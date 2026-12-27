@@ -432,8 +432,10 @@ jobs:
       # change and the saving rounds to nothing. The cost is that these images no longer share layers
       # with a gzip pull of the same base, and that a client which cannot read zstd cannot read them,
       # which is acceptable because these are pulled by an installer that ships Podman.
+      #
+      # Through push-image, which stops a push ghcr.io stops answering and makes it again.
       - id: push
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: $/.github/actions/push-image
         with:
           context: .
           file: ${{ matrix.image }}/Dockerfile
@@ -453,7 +455,8 @@ jobs:
           # overwriting each other's cache and none of them reading their own.
           cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.platform.arch }}
           cache-to: type=gha,mode=max,ignore-error=true,scope=${{ matrix.image }}-${{ matrix.platform.arch }}
-          provenance: true
+          # Naming the run that built it, as docker/build-push-action does.
+          provenance: builder-id=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
           sbom: true
       # A matrix job's outputs are not addressable by the jobs that consume them, so the digest
       # travels as a file. One artifact per image and architecture, because same-named artifacts
