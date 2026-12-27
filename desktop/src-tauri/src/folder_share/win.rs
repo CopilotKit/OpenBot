@@ -512,20 +512,31 @@ fn open_passage(dir: &Node, name: &Name) -> io::Result<Held<Node>> {
 /// path too. A WSL folder at `\\wsl.localhost` reads serial 0 in every distribution, and its file
 /// ID is the Linux inode, so two distributions' folders can share both; the path (which names
 /// the distribution) tells them apart. The inode is given out again to a folder made again at the
-/// same path, so there its creation time is kept too.
+/// same path, so there its birth time is kept too: in a WSL folder, as Linux keeps it
+/// (`wsl::birth_in_wsl`), since the creation time Windows shows there changes as the folder is
+/// written; on any other such volume, its creation time.
 pub(super) fn identity_of(node: &Node) -> io::Result<super::FolderIdentity> {
     use std::hash::{Hash, Hasher};
     let info = file_info(node)?;
     let volume = info.dwVolumeSerialNumber;
     let number = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
     let (place, born) = if volume == 0 {
+        let path = final_path(node)?;
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        final_path(node)?.hash(&mut hasher);
-        let created = info.ftCreationTime;
-        (
-            hasher.finish(),
-            (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime),
-        )
+        path.hash(&mut hasher);
+        let wsl = String::from_utf16(&path)
+            .ok()
+            .and_then(|text| super::wsl::place_of(&text));
+        let born = match wsl {
+            Some((distribution, linux)) => {
+                super::wsl::birth_in_wsl(&linux, number, |command| in_wsl(&distribution, command))?
+            }
+            None => {
+                let created = info.ftCreationTime;
+                (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime)
+            }
+        };
+        (hasher.finish(), born)
     } else {
         (0, 0)
     };

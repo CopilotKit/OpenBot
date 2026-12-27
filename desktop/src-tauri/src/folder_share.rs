@@ -803,18 +803,19 @@ pub struct FolderIdentity {
     /// (every WSL distribution at `\\wsl.localhost` reads serial 0): its path, with the
     /// distribution's name in it, as a hash. 0 elsewhere.
     place: u64,
-    /// On such a volume, its creation time as the volume reports it: a folder deleted and made
-    /// again at the same path takes the same file ID there (a Linux inode is given out again).
+    /// On such a volume, when it was made: a folder deleted and made again at the same path takes
+    /// the same file ID there (a Linux inode is given out again). In a WSL folder, its birth time
+    /// as Linux keeps it, to the nanosecond; elsewhere on such a volume, its creation time.
     /// Compared as the rest is (see `still_granted`). 0 elsewhere.
     born: u64,
 }
 
 impl FolderIdentity {
     /// Whether this, the folder opened now, is still `granted`: all of it, `born` included, for
-    /// reading as for writing. That relies on a WSL folder's creation time staying the same while
-    /// the folder is written and across a restart of WSL (the Windows test
-    /// `a_wsl_folder_is_the_same_while_written_and_not_once_made_again`). Where it did not, a
-    /// WSL folder's share would be refused, to read and to write, until it is granted again.
+    /// reading as for writing. A WSL folder's birth time is set once, when it is made, so it is
+    /// the same while the folder is written and across a restart of WSL (the Windows test
+    /// `a_wsl_folder_is_the_same_while_written_and_not_once_made_again`). Where it can't be read,
+    /// there is no identity, and the folder is refused.
     fn still_granted(&self, granted: &FolderIdentity) -> bool {
         self == granted
     }
@@ -3750,39 +3751,150 @@ pub(crate) mod tests {
         assert_eq!(names, [".openbot-backups", "notes.txt"]);
     }
 
-    /// A WSL folder's identity: the same while files in it change and after WSL restarts, and not
-    /// the same once it is deleted and made again at its path (where its inode comes back). Each
-    /// value is printed. WSL restarts (`wsl.exe --shutdown`, which stops every distribution) only
-    /// with `OPENBOT_TEST_WSL_RESTART=1`. Needs no administrator.
+    /// A WSL folder for `a_wsl_folder_is_the_same_while_written_and_not_once_made_again`: made
+    /// from Windows, or inside Linux (`/bin/mkdir`, as a person's own folders are).
+    #[cfg(windows)]
+    struct WslTestFolder {
+        root: PathBuf,
+        distribution: String,
+        linux: String,
+        in_linux: bool,
+    }
+
+    #[cfg(windows)]
+    impl WslTestFolder {
+        fn make(&self) {
+            if self.in_linux {
+                win::in_wsl(
+                    &self.distribution,
+                    Some(("/bin/mkdir", vec!["--".into(), self.linux.clone()])),
+                )
+                .unwrap();
+            } else {
+                fs::create_dir(&self.root).unwrap();
+            }
+        }
+
+        /// What each side says of the folder, printed: the creation time Windows shows (100 ns
+        /// since 1601), and Linux's own inode, birth, change and modification times.
+        fn times(&self, when: &str) {
+            use std::os::windows::fs::MetadataExt;
+            let windows = fs::metadata(&self.root).map(|folder| folder.creation_time());
+            let linux = win::in_wsl(
+                &self.distribution,
+                Some((
+                    "/bin/stat",
+                    ["-c", "%i %.9W %.9Z %.9Y", "--", &self.linux]
+                        .map(String::from)
+                        .to_vec(),
+                )),
+            );
+            println!(
+                "{} folder ({}), {when}: Windows creation time {windows:?}; Linux inode, \
+                 birth, change, modification: {linux:?}",
+                if self.in_linux {
+                    "Linux-made"
+                } else {
+                    "Windows-made"
+                },
+                self.linux,
+            );
+        }
+    }
+
+    /// A WSL folder's identity: the same while files in it change (two approved changes under the
+    /// first grant) and after WSL restarts, and not the same once it is deleted and made again
+    /// at its path (where its inode comes back). For a folder made from Windows, and one made
+    /// inside Linux with a name a shell would read. Both sides' times are printed at each step.
+    /// WSL restarts (`wsl.exe --shutdown`, which stops every distribution) only with
+    /// `OPENBOT_TEST_WSL_RESTART=1`. Needs GNU coreutils' `stat` in the distribution, and no
+    /// administrator.
     #[cfg(windows)]
     #[test]
     fn a_wsl_folder_is_the_same_while_written_and_not_once_made_again() {
-        let Some(root) = wsl_folder("openbot-test-again") else {
+        let Some(plain) = wsl_folder("openbot-test-again") else {
             return;
         };
-        let first = folder_identity(&root).unwrap();
-        fs::write(root.join("notes.txt"), "a file made in it").unwrap();
-        let written = change_notes(&root);
-        let after_writing = folder_identity(&root).unwrap();
-        println!("first {first:?}\nafter writing in it ({written:?}) {after_writing:?}");
-        let mut after_restart = None;
+        let (distribution, plain_linux) = wsl::place_of(&plain.to_string_lossy()).unwrap();
+        let name = format!("-odd $(touch pwned) 'q' `x` ;y {}", std::process::id());
+        let (parent, _) = plain_linux.rsplit_once('/').unwrap();
+        let folders = [
+            WslTestFolder {
+                root: plain.clone(),
+                distribution: distribution.clone(),
+                linux: plain_linux.clone(),
+                in_linux: false,
+            },
+            WslTestFolder {
+                root: plain.parent().unwrap().join(&name),
+                distribution: distribution.clone(),
+                linux: format!("{parent}/{name}"),
+                in_linux: true,
+            },
+        ];
+        folders[1].make();
+        let mut granted = Vec::new();
+        for folder in &folders {
+            folder.times("granted");
+            let first = folder_identity(&folder.root).unwrap();
+            fs::write(folder.root.join("notes.txt"), "a file made in it").unwrap();
+            folder.times("after a file was made in it");
+            let mut written = Vec::new();
+            for change in 1..=2 {
+                let answer = write_file_pinned(
+                    &folder.root,
+                    first,
+                    &[b"notes.txt"],
+                    format!("{change}-notes.txt").as_bytes(),
+                    format!("change {change}").as_bytes(),
+                    &|| false,
+                );
+                folder.times(&format!("after approved change {change} ({answer:?})"));
+                written.push(answer.map_err(|error| error.to_string()));
+            }
+            let after_writing = folder_identity(&folder.root);
+            println!("first {first:?}; after writing in it {after_writing:?}");
+            granted.push((
+                first,
+                written,
+                after_writing.map_err(|error| error.to_string()),
+            ));
+        }
+        let mut after_restart = Vec::new();
         if std::env::var_os("OPENBOT_TEST_WSL_RESTART").is_some() {
             let stopped = crate::quiet::command("wsl.exe").arg("--shutdown").status();
-            let again = folder_identity(&root).unwrap();
-            println!("after wsl --shutdown ({stopped:?}) {again:?}");
-            after_restart = Some(again);
+            println!("wsl --shutdown answered {stopped:?}");
+            for folder in &folders {
+                let again = folder_identity(&folder.root).map_err(|error| error.to_string());
+                folder.times(&format!("after wsl --shutdown ({again:?})"));
+                after_restart.push(again);
+            }
         }
-        fs::remove_dir_all(&root).unwrap();
-        fs::create_dir(&root).unwrap();
-        let made_again = folder_identity(&root).unwrap();
-        let read_again = Share::open_pinned(&root, first, false).map(|_| ());
-        let _ = fs::remove_dir_all(&root);
-        println!("made again {made_again:?}; shared to read under the first grant: {read_again:?}");
-        assert_eq!(after_writing, first, "changed by writing in it");
-        if let Some(again) = after_restart {
-            assert_eq!(again, first, "changed by a WSL restart");
+        let mut made_again = Vec::new();
+        for (folder, (first, ..)) in folders.iter().zip(&granted) {
+            fs::remove_dir_all(&folder.root).unwrap();
+            folder.make();
+            let again = folder_identity(&folder.root).map_err(|error| error.to_string());
+            let read = Share::open_pinned(&folder.root, *first, false).map(|_| ());
+            folder.times(&format!(
+                "made again ({again:?}; shared to read under the first grant: {read:?})"
+            ));
+            made_again.push((again, read.is_err()));
+            let _ = fs::remove_dir_all(&folder.root);
         }
-        assert_ne!(made_again, first, "a folder made again reads as the same");
-        assert!(read_again.is_err(), "a folder made again is shared to read");
+        for (index, (first, written, after_writing)) in granted.iter().enumerate() {
+            let which = &folders[index].linux;
+            assert_eq!(written, &[Ok(true), Ok(true)], "{which}");
+            assert_eq!(after_writing, &Ok(*first), "changed by writing in {which}");
+            if let Some(again) = after_restart.get(index) {
+                assert_eq!(again, &Ok(*first), "changed by a WSL restart: {which}");
+            }
+            let (again, refused) = &made_again[index];
+            assert!(
+                again.as_ref().is_ok_and(|again| again != first),
+                "{which} made again reads as the same: {again:?}"
+            );
+            assert!(refused, "{which} made again is shared to read");
+        }
     }
 }

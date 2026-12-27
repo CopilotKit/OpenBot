@@ -70,6 +70,65 @@ pub(super) fn stat_command(path: &str) -> Option<(&'static str, Vec<String>)> {
     ))
 }
 
+/// What `stat` prints of a folder for `birth_command`: its inode, then its birth time in seconds
+/// with nine decimals. GNU coreutils' `stat` has it; BusyBox's has no birth time at all.
+pub(super) const BIRTH_FORMAT: &str = "%i %.9W";
+
+/// `stat` of `path` itself (never followed), printing `BIRTH_FORMAT`.
+pub(super) fn birth_command(path: &str) -> Option<(&'static str, Vec<String>)> {
+    let path = linux_path(path)?;
+    Some((
+        "/bin/stat",
+        vec!["-c".into(), BIRTH_FORMAT.into(), "--".into(), path],
+    ))
+}
+
+/// A WSL folder's birth time, in nanoseconds since 1970, as its own Linux file system keeps it.
+/// It is set once, when the folder is made, so it stays the same while the folder is written and
+/// across a restart of WSL, and a folder made again at the path (which gets the same inode back)
+/// has another. Windows reads no birth time through WSL's redirector: WSL's 9P server sends a
+/// folder's access, change and modification times only, so the creation time Windows shows is not
+/// the folder's birth.
+///
+/// `run` runs a command from `birth_command` in the folder's distribution. The answer must name
+/// `inode`, the folder that is open, and a birth time the file system knows. A command that fails,
+/// a `stat` without birth times, an unknown birth (0) or another inode is an error, never a value:
+/// the folder is then refused, never taken for the one granted.
+pub(super) fn birth_in_wsl(
+    path: &str,
+    inode: u64,
+    run: impl FnOnce(Option<(&'static str, Vec<String>)>) -> std::io::Result<String>,
+) -> std::io::Result<u64> {
+    let said = run(birth_command(path))?;
+    let unread = || {
+        std::io::Error::other(format!(
+            "the WSL folder's birth time could not be read (stat answered {said:?}); GNU \
+             coreutils' stat is needed in the distribution"
+        ))
+    };
+    let mut words = said.split_ascii_whitespace();
+    let (Some(node), Some(born), None) = (words.next(), words.next(), words.next()) else {
+        return Err(unread());
+    };
+    if node.parse::<u64>().ok() != Some(inode) {
+        return Err(std::io::Error::other(
+            "the folder at its Linux path is not the one that is open",
+        ));
+    }
+    let (seconds, nanos) = born.split_once('.').ok_or_else(unread)?;
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    if !digits(seconds) || nanos.len() != 9 || !digits(nanos) {
+        return Err(unread());
+    }
+    let seconds: u64 = seconds.parse().map_err(|_| unread())?;
+    let nanos: u64 = nanos.parse().map_err(|_| unread())?;
+    seconds
+        .checked_mul(1_000_000_000)
+        .and_then(|whole| whole.checked_add(nanos))
+        .filter(|born| *born != 0)
+        .ok_or_else(unread)
+}
+
 /// `chgrp` of `path` to the group `gid`, by number.
 pub(super) fn chgrp_command(gid: u32, path: &str) -> Option<(&'static str, Vec<String>)> {
     let path = linux_path(path)?;
@@ -356,6 +415,61 @@ mod tests {
         );
         assert_eq!(getfacl_command(&["/srv/a", "-rf"]), None);
         assert_eq!(ls_command(&["srv/a"]), None);
+    }
+
+    /// A WSL folder's birth time is what GNU `stat` says of the open folder's inode, to the
+    /// nanosecond. A call that fails (as one does while WSL restarts), BusyBox's `stat`, an
+    /// unknown birth and another inode each refuse the folder, never read as a value.
+    #[test]
+    fn a_wsl_folders_birth_is_read_from_linux_and_no_answer_is_never_one() {
+        let path = "/home/me/-odd $(touch pwned) 'q' `x` ;y";
+        let asked = std::cell::RefCell::new(None);
+        let answer = |said: &'static str| {
+            let asked = &asked;
+            move |command: Option<(&'static str, Vec<String>)>| {
+                *asked.borrow_mut() = command;
+                Ok(said.to_owned())
+            }
+        };
+        assert_eq!(
+            birth_in_wsl(path, 35, answer("35 1798358043.123456789\n")).unwrap(),
+            1_798_358_043_123_456_789
+        );
+        assert_eq!(
+            asked.borrow().clone().unwrap(),
+            (
+                "/bin/stat",
+                ["-c", BIRTH_FORMAT, "--", path].map(String::from).to_vec()
+            )
+        );
+        for said in [
+            "",
+            "35",
+            "35 0",
+            "35 0.000000000",
+            "35 -",
+            "35 %.9W",
+            "35 ?",
+            "35 1798358043",
+            "35 1798358043.1234",
+            "35 1798358043.123456789 x",
+            "35 -1798358043.123456789",
+            "36 1798358043.123456789",
+            "x 1798358043.123456789",
+        ] {
+            assert!(birth_in_wsl(path, 35, answer(said)).is_err(), "{said:?}");
+        }
+        // The read itself failed: WSL stopping answers ERROR_OPERATION_ABORTED (995).
+        let failed = birth_in_wsl(path, 35, |_| Err(std::io::Error::from_raw_os_error(995)));
+        assert_eq!(failed.unwrap_err().raw_os_error(), Some(995));
+        // A path that can't be passed as one argument reaches no command.
+        let mut ran = false;
+        let refused = birth_in_wsl("srv/notes", 35, |command| {
+            ran = command.is_some();
+            Err(std::io::Error::other("refused"))
+        });
+        assert!(refused.is_err());
+        assert!(!ran);
     }
 
     /// What GNU coreutils and BusyBox `stat` print for a regular file, and answers that are not
