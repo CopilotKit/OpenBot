@@ -4,6 +4,6 @@
 import type { MoveNotesParameter } from "./moveNotesParameter";
 
 export type GetImportVerificationHeaders = {
-  /** Optional. Says why the client reads the notes. before-remove: the client reads them to show the person before it removes the OpenBot the move came from. confirmed: the person has confirmed the notes, and the client removes that OpenBot next. Leaving it out reads the import as without it. */
+  /** Optional. Says why the client reads the notes. before-remove: the client reads them to show the person before it removes the OpenBot the move came from. confirmed: the person has confirmed the notes, and the client removes that OpenBot next. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. Leaving it out does what the call does without it. A value the server doesn't recognise is treated as absent, never refused. */
   "OpenBot-Move-Notes"?: MoveNotesParameter;
 };
