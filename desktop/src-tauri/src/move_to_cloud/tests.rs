@@ -1862,6 +1862,12 @@ a matching check asked with `confirmed`. `released` counts the times they went.
 #[derive(Default)]
 struct Rollout {
     import_echo: Option<&'static str>,
+    /// What `uploadImportPart` and `getImport` send back, when not what `createImport` does: Some(None)
+    /// for a call answered by a server from before the header.
+    upload_echo: Option<Option<&'static str>>,
+    get_echo: Option<Option<&'static str>>,
+    /// The header each upload, apply and `getImport` was sent with, as "METHOD value".
+    import_calls: Mutex<Vec<String>>,
     checks: Mutex<std::collections::VecDeque<(serde_json::Value, Option<&'static str>)>>,
     asked: Mutex<Vec<String>>,
     released: Mutex<u32>,
@@ -1900,6 +1906,31 @@ impl Rollout {
         if self.released() > 0 {
             *self.both.lock().unwrap() += 1;
         }
+    }
+
+    /// `response` to an upload, apply or `getImport` (`call`), with what that call sends back as the
+    /// header: what `createImport` does, unless this call's own is given. Its header on record.
+    fn import_call(&self, call: &str, request: &Request, mut response: Response) -> Response {
+        let sent = request
+            .headers
+            .get("openbot-move-notes")
+            .cloned()
+            .unwrap_or_default();
+        self.import_calls
+            .lock()
+            .unwrap()
+            .push(format!("{} {sent}", request.method));
+        let echo = match call {
+            "upload" => self.upload_echo.unwrap_or(self.import_echo),
+            "get" => self.get_echo.unwrap_or(self.import_echo),
+            _ => self.import_echo,
+        };
+        if let Some(echo) = echo.filter(|_| !sent.is_empty()) {
+            response
+                .headers
+                .push(("OpenBot-Move-Notes".into(), echo.into()));
+        }
+        response
     }
 
     /// The header each check was asked with, in order.
@@ -1949,6 +1980,25 @@ impl Rollout {
         }
         response
     }
+}
+
+/// `response` to an import call, with the header sent back as `rollout` says (`Rollout::import_call`);
+/// without a rollout, a server that sends back what it was sent.
+fn echoed(
+    rollout: &Option<Arc<Rollout>>,
+    call: &str,
+    request: &Request,
+    mut response: Response,
+) -> Response {
+    if let Some(rollout) = rollout {
+        return rollout.import_call(call, request, response);
+    }
+    if let Some(sent) = request.headers.get("openbot-move-notes") {
+        response
+            .headers
+            .push(("OpenBot-Move-Notes".into(), sent.clone()));
+    }
+    response
 }
 
 fn cloud_openbot_rolling(
@@ -2036,22 +2086,25 @@ fn cloud_openbot_rolling(
                     return json_response(409, serde_json::json!({"code": "IMPORT_PART_MISMATCH"}));
                 }
                 parts.lock().unwrap().insert(number, request.body.clone());
-                json_response(200, import("receiving"))
+                echoed(&rollout, "upload", request, json_response(200, import("receiving")))
             }
             ("POST", "/imp_1/apply") => {
                 if parts.lock().unwrap().len() != expected.len() {
                     return json_response(409, serde_json::json!({"code": "IMPORT_INCOMPLETE"}));
                 }
-                json_response(202, import("importing"))
+                echoed(&rollout, "apply", request, json_response(202, import("importing")))
             }
-            ("GET", "/imp_1") => match stops {
-                Some(sentence) => {
-                    let mut failed = import("failed");
-                    failed["error"] = sentence.into();
-                    json_response(200, failed)
-                }
-                None => json_response(200, import("imported")),
-            },
+            ("GET", "/imp_1") => {
+                let answer = match stops {
+                    Some(sentence) => {
+                        let mut failed = import("failed");
+                        failed["error"] = sentence.into();
+                        json_response(200, failed)
+                    }
+                    None => json_response(200, import("imported")),
+                };
+                echoed(&rollout, "get", request, answer)
+            }
             ("GET", "/imp_1/verification") => match &rollout {
                 Some(rollout) => rollout.check(request),
                 None => json_response(200, verify.clone()),
@@ -4585,4 +4638,47 @@ fn a_confirmed_that_matches_short_keeps_regular_stopped() {
     assert!(kept.is_some_and(|kept| kept.released), "the record doesn't hold it");
     assert_eq!(rollout.both(), 0);
     let _ = std::fs::remove_dir_all(home);
+}
+
+/**
+During the rollout an upload, or `getImport`, can be answered by a server from before the header
+while `createImport` sent it back. Every import call carries the header, and one answered without
+it makes the move one with an earlier server's notes: the person is asked once, `confirmed` isn't
+sent, and the earlier OpenBot stays whole.
+*/
+#[test]
+fn an_import_call_answered_without_the_header_asks_the_person_once() {
+    for late in ["upload", "get"] {
+        let rollout = Arc::new(Rollout {
+            import_echo: Some(MOVE_NOTES_BEFORE_REMOVE),
+            upload_echo: (late == "upload").then_some(None),
+            get_echo: (late == "get").then_some(None),
+            checks: Mutex::new(
+                vec![(
+                    checked_with_note(true, Some(false)),
+                    Some(MOVE_NOTES_BEFORE_REMOVE),
+                )]
+                .into(),
+            ),
+            ..Rollout::default()
+        });
+        let (outcome, here, _, home) = rolled_move(rollout.clone(), false);
+        let calls = rollout.import_calls.lock().unwrap().clone();
+        assert!(!calls.is_empty(), "{late}");
+        for call in &calls {
+            assert!(call.ends_with(MOVE_NOTES_BEFORE_REMOVE), "{late}: {call}");
+        }
+        let moved = outcome.unwrap();
+        assert!(
+            moved.to_confirm.is_some(),
+            "{late}: removed on an answer without the header"
+        );
+        assert!(
+            !rollout.asked().contains(&MOVE_NOTES_CONFIRMED.to_owned()),
+            "{late}: {:?}",
+            rollout.asked()
+        );
+        assert!(here.complete(), "{late}");
+        let _ = std::fs::remove_dir_all(home);
+    }
 }

@@ -537,8 +537,9 @@ pub struct Import {
     /// Once imported, the notes the server has for the move: kept before the check is asked.
     #[serde(default)]
     pub notes: Vec<Note>,
-    /// `createImport` was answered with `MOVE_NOTES_HEADER: before-remove`: the server holds the
-    /// routines until the app sends `confirmed`. Only on the import `create_import` gave.
+    /// This answer carried `MOVE_NOTES_HEADER: before-remove`. Every import call carries the header
+    /// and reads it back: the move counts as one with a server that holds the routines until the
+    /// app sends `confirmed` only when each answer said so (`run`, `wait_for_import_on`).
     #[serde(skip)]
     pub holds_routines: bool,
 }
@@ -1178,8 +1179,11 @@ pub fn run(
     }
     let total: u64 = parts.iter().map(|part| part.bytes).sum::<u64>().max(1);
     let mut sent = 0u64;
+    // Each answer of the move sent the header back: an upload answered without it is a server
+    // from before it, as a `createImport` answered without it is.
+    let mut echoed = import.holds_routines;
     for part in &parts {
-        send_part(local, cloud, &export.id, &import.id, part, asked.limits)?;
+        echoed &= send_part(local, cloud, &export.id, &import.id, part, asked.limits)?;
         sent += part.bytes;
         progress.running(Stage::Upload, Some(sent as f64 / total as f64));
     }
@@ -1195,7 +1199,7 @@ pub fn run(
     // A server from before `OpenBot-Move-Notes` (no echo on the import) lets the routines go in
     // its check when it matches: on a Retry that check isn't asked (`old_server_may_verify`), and
     // the import waits on the server for a later try. Nothing here was stopped or changed.
-    let echoed = import.holds_routines;
+    let echoed = echoed && imported.holds_routines;
     if !echoed && !old_server_may_verify(here.tried_before(), &imported) {
         return Err(Failure::Stopped {
             said: FINISH_LATER.to_owned(),
@@ -1561,7 +1565,7 @@ fn send_part(
     import: &str,
     part: &Part,
     limits: Limits,
-) -> Result<(), Failure> {
+) -> Result<bool, Failure> {
     let mut last = String::new();
     for _ in 0..limits.part_tries.max(1) {
         let bytes = match download_whole(local, export, part, limits.part_tries) {
@@ -1572,7 +1576,8 @@ fn send_part(
             }
         };
         match cloud.upload(import, part.number, &bytes) {
-            Ok(_) => return Ok(()),
+            // Whether the answer that took it sent the header back.
+            Ok(taken) => return Ok(taken.holds_routines),
             Err(NotSent::Again(detail)) => last = detail,
             Err(NotSent::Final(failure)) => return Err(failure),
         }
@@ -1656,9 +1661,15 @@ fn wait_for_import_on(
     // Applying a failed import goes on from where it stopped: once more, then it is a failure.
     let mut applies = 0;
     let mut import = cloud.apply(id).map_err(failed)?;
+    // Whether every answer here sent the header back (`Import::holds_routines`), on the import
+    // returned.
+    let mut echoed = import.holds_routines;
     loop {
         match import.status.as_str() {
-            "imported" => return Ok(import),
+            "imported" => {
+                import.holds_routines = echoed;
+                return Ok(import);
+            }
             "failed" if applies >= 1 => {
                 if let Some(said) = reason_of(import.error.as_deref()) {
                     return Err(Failure::Stopped {
@@ -1672,6 +1683,7 @@ fn wait_for_import_on(
             "failed" => {
                 applies += 1;
                 import = cloud.apply(id).map_err(failed)?;
+                echoed &= import.holds_routines;
                 continue;
             }
             _ => {}
@@ -1684,6 +1696,7 @@ fn wait_for_import_on(
         }
         clock.sleep(backoff.next_wait());
         import = cloud.import(id).map_err(failed)?;
+        echoed &= import.holds_routines;
     }
 }
 
@@ -2822,10 +2835,12 @@ impl Cloud for Api {
             .send(reqwest::Method::PUT, &path, &|request| {
                 request
                     .header("Idempotency-Key", &key)
+                    .header(MOVE_NOTES_HEADER, MOVE_NOTES_BEFORE_REMOVE)
                     .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
                     .body(bytes.to_vec())
             })
             .map_err(NotSent::Again)?;
+        let holds = answered.move_notes.as_deref() == Some(MOVE_NOTES_BEFORE_REMOVE);
         if let Some(refused) = part_refused(answered.status, &answered.body) {
             log::warn!("{}", refusal(&reqwest::Method::PUT, &path, &answered));
             return Err(NotSent::Final(match refused {
@@ -2836,22 +2851,23 @@ impl Cloud for Api {
                 },
             }));
         }
-        parse(&reqwest::Method::PUT, &path, answered).map_err(NotSent::Again)
+        let mut import: Import =
+            parse(&reqwest::Method::PUT, &path, answered).map_err(NotSent::Again)?;
+        import.holds_routines = holds;
+        Ok(import)
     }
 
     fn apply(&mut self, id: &str) -> Result<Import, String> {
-        self.move_notes_json(
+        self.import_answered(
             reqwest::Method::POST,
             &self.in_organization(&format!("/imports/{id}/apply")),
-            MOVE_NOTES_BEFORE_REMOVE,
         )
     }
 
     fn import(&mut self, id: &str) -> Result<Import, String> {
-        self.json(
+        self.import_answered(
             reqwest::Method::GET,
             &self.in_organization(&format!("/imports/{id}")),
-            None,
         )
     }
 
@@ -2865,15 +2881,13 @@ impl Cloud for Api {
 }
 
 impl Api {
-    /// `json` with no body, carrying `MOVE_NOTES_HEADER` as `notes`.
-    fn move_notes_json<T: serde::de::DeserializeOwned>(
-        &self,
-        method: reqwest::Method,
-        path: &str,
-        notes: &str,
-    ) -> Result<T, String> {
-        let (answer, _) = self.move_notes_answered(method, path, notes)?;
-        Ok(answer)
+    /// The import, asked with `MOVE_NOTES_HEADER: before-remove`, and whether the answer sent it
+    /// back (`Import::holds_routines`).
+    fn import_answered(&self, method: reqwest::Method, path: &str) -> Result<Import, String> {
+        let (mut import, echoed): (Import, _) =
+            self.move_notes_answered(method, path, MOVE_NOTES_BEFORE_REMOVE)?;
+        import.holds_routines = echoed.as_deref() == Some(MOVE_NOTES_BEFORE_REMOVE);
+        Ok(import)
     }
 
     /// The same, with what the server sent back as `MOVE_NOTES_HEADER`.
