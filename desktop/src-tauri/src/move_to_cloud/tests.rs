@@ -531,6 +531,9 @@ struct MemoryHere {
 }
 
 impl Here for MemoryHere {
+    fn alone(&mut self) -> Result<bool, String> {
+        Ok(true)
+    }
     fn footprint(&mut self) -> Option<u64> {
         Some(self.held)
     }
@@ -713,6 +716,9 @@ fn a_dropped_or_damaged_part_is_fetched_again() {
 struct SameComputer(MemoryHere);
 
 impl Here for SameComputer {
+    fn alone(&mut self) -> Result<bool, String> {
+        Ok(true)
+    }
     fn footprint(&mut self) -> Option<u64> {
         self.0.footprint()
     }
@@ -737,6 +743,9 @@ struct EarlierOpenBot {
 }
 
 impl Here for EarlierOpenBot {
+    fn alone(&mut self) -> Result<bool, String> {
+        Ok(true)
+    }
     fn footprint(&mut self) -> Option<u64> {
         self.here.footprint()
     }
@@ -866,6 +875,9 @@ struct RegularDatabase {
 }
 
 impl Here for RegularDatabase {
+    fn alone(&mut self) -> Result<bool, String> {
+        Ok(true)
+    }
     fn footprint(&mut self) -> Option<u64> {
         self.here.footprint()
     }
@@ -1523,6 +1535,9 @@ impl MacWithSnapshot {
 
 /// As `desktop_move`'s `ThisComputer` measures: the parts found once, then measured again.
 impl Here for MacWithSnapshot {
+    fn alone(&mut self) -> Result<bool, String> {
+        Ok(true)
+    }
     fn footprint(&mut self) -> Option<u64> {
         let parts = self.parts();
         self.measured.measure(|| parts)
@@ -2200,6 +2215,9 @@ struct RealHere {
 }
 
 impl Here for RealHere {
+    fn alone(&mut self) -> Result<bool, String> {
+        Ok(true)
+    }
     fn footprint(&mut self) -> Option<u64> {
         Some(footprint(&crate::uninstall::installation_parts(
             &self.root,
@@ -2434,11 +2452,20 @@ struct HeldHere {
     stops: u32,
     /// Someone else uses this OpenBot too: the removal can't wait for the person here.
     shared: bool,
+    /// Who uses it, as its database answers at the start of the move (`Here::alone`).
+    people: Result<bool, String>,
 }
 
 impl Here for HeldHere {
     fn may_wait(&mut self) -> bool {
         !self.shared
+    }
+    /// As `compose exec` asks it: its database answers only while it runs.
+    fn alone(&mut self) -> Result<bool, String> {
+        if self.stops > 0 {
+            return Err("its database is stopped".to_owned());
+        }
+        self.people.clone()
     }
     fn footprint(&mut self) -> Option<u64> {
         self.real.footprint()
@@ -2497,7 +2524,7 @@ fn rolled_move(
     rollout: Arc<Rollout>,
     retry: bool,
 ) -> (Result<Moved, Failure>, HeldHere, Api, PathBuf) {
-    rolled_move_as(rollout, retry, false)
+    rolled_move_as(rollout, retry, false, Ok(true))
 }
 
 /// `rolled_move`, where someone else uses OpenBot here too.
@@ -2505,13 +2532,14 @@ fn rolled_move_shared(
     rollout: Arc<Rollout>,
     retry: bool,
 ) -> (Result<Moved, Failure>, HeldHere, Api, PathBuf) {
-    rolled_move_as(rollout, retry, true)
+    rolled_move_as(rollout, retry, true, Ok(true))
 }
 
 fn rolled_move_as(
     rollout: Arc<Rollout>,
     retry: bool,
     shared: bool,
+    people: Result<bool, String>,
 ) -> (Result<Moved, Failure>, HeldHere, Api, PathBuf) {
     let home = crate::test_support::temp_root("move-rollout");
     let root = installation(&home);
@@ -2562,6 +2590,7 @@ fn rolled_move_as(
         retry,
         stops: 0,
         shared,
+        people,
     };
     let outcome = run(
         &mut local,
@@ -4752,5 +4781,72 @@ fn a_move_that_needs_the_person_but_cant_wait_sends_no_confirmed() {
     );
     assert_eq!(rollout.released(), 0);
     assert!(here.complete());
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/**
+Someone else uses the earlier OpenBot, or who uses it can't be read, as asked at the start while it
+runs: the move ends there, with nothing copied, uploaded, stopped or let go, and nothing on record.
+"Finish the move" afterwards finds nothing, and removes nothing.
+*/
+#[test]
+fn a_move_of_an_openbot_someone_else_uses_ends_before_anything_is_copied() {
+    for (people, said) in [
+        (Ok(false), SHARED),
+        (Err("its database didn't answer".to_owned()), PEOPLE_UNREAD),
+    ] {
+        let rollout = Rollout::new(
+            Some(MOVE_NOTES_BEFORE_REMOVE),
+            vec![(
+                checked_with_note(true, Some(false)),
+                Some(MOVE_NOTES_BEFORE_REMOVE),
+            )],
+        );
+        let (outcome, mut here, mut cloud, home) =
+            rolled_move_as(rollout.clone(), false, false, people);
+        assert!(
+            matches!(&outcome, Err(Failure::Stopped { said: ended }) if ended == said),
+            "{outcome:?}"
+        );
+        assert!(rollout.import_calls.lock().unwrap().is_empty());
+        assert!(rollout.asked().is_empty(), "{:?}", rollout.asked());
+        assert_eq!(rollout.released(), 0);
+        assert_eq!(here.stops, 0, "it was stopped");
+        assert!(here.running());
+        assert_eq!(crate::move_waiting::read(&here.record).unwrap(), None);
+        assert_eq!(
+            finish_after_restart(&mut cloud, &mut here, false),
+            crate::move_waiting::Finished::Nothing
+        );
+        assert!(here.complete());
+        let _ = std::fs::remove_dir_all(home);
+    }
+}
+
+/**
+Who uses it is asked at the start of the move, while it runs: its database can't answer once the
+move stops it for the check (`compose exec` on a stopped database), and the move still lets the
+routines go and removes it.
+*/
+#[test]
+fn who_uses_it_is_asked_before_the_move_stops_it() {
+    let rollout = Rollout::new(
+        Some(MOVE_NOTES_BEFORE_REMOVE),
+        vec![
+            (
+                checked_with_note(true, Some(false)),
+                Some(MOVE_NOTES_BEFORE_REMOVE),
+            ),
+            (
+                checked_with_note(true, Some(false)),
+                Some(MOVE_NOTES_BEFORE_REMOVE),
+            ),
+        ],
+    );
+    let (outcome, here, _, home) = rolled_move(rollout.clone(), false);
+    assert!(outcome.is_ok(), "{outcome:?}");
+    assert!(here.stops > 0);
+    assert_eq!(rollout.released(), 1);
+    assert!(here.released_at_removal.is_some(), "it wasn't removed");
     let _ = std::fs::remove_dir_all(home);
 }

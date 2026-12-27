@@ -705,7 +705,19 @@ pub trait Here {
     fn kept(&self) -> bool {
         false
     }
+    /// Whether nobody but the person moving uses this OpenBot, asked of it at the start, while it
+    /// runs: Ok(false) when someone else does, Err when that can't be read. Its answer is what the
+    /// record keeps (`Waiting::alone`); nothing is asked of it once it is stopped.
+    fn alone(&mut self) -> Result<bool, String> {
+        Err("who uses this OpenBot isn't asked here".to_owned())
+    }
 }
+
+/// Said when someone else uses this OpenBot: nothing was copied, stopped or let go.
+pub const SHARED: &str = "Someone else uses this OpenBot, so it can't be moved from here.";
+
+/// Said when who uses this OpenBot can't be read: nothing was copied, stopped or let go.
+pub const PEOPLE_UNREAD: &str = "Couldn't check who uses this OpenBot. Try again.";
 
 /// Said when the removal needs the person and can't wait for them on this computer.
 pub const CANT_WAIT: &str = "This move needs you to confirm before your earlier OpenBot is \
@@ -1172,6 +1184,22 @@ pub fn run(
             });
         }
     }
+    // Who uses it, asked first, while it runs: someone else, or no answer that can be read, and
+    // the move ends here, with nothing copied, stopped or let go.
+    match here.alone() {
+        Ok(true) => {}
+        Ok(false) => {
+            return Err(Failure::Stopped {
+                said: SHARED.to_owned(),
+            })
+        }
+        Err(detail) => {
+            log::warn!("[move] who uses this OpenBot couldn't be read: {detail}");
+            return Err(Failure::Stopped {
+                said: PEOPLE_UNREAD.to_owned(),
+            });
+        }
+    }
 
     // 1. The import on Cloud first: its key seals the keys in the export. Always given, so apps
     //    connected with a key move connected; the model key only when the person brings it.
@@ -1249,6 +1277,8 @@ pub fn run(
     // asked: what the check expects, and whether it came from a server that holds the routines.
     let mut record = here.record(&imported).map_err(failed(Stage::Verify))?;
     if let Some((_, waiting)) = record.as_mut() {
+        // Asked at the start: nobody else uses it.
+        waiting.alone = true;
         waiting.expected = export.counts.clone();
         waiting.echoed = echoed;
         waiting.kept_kinds = kept_kinds.clone();
@@ -1368,10 +1398,29 @@ pub fn run(
     here.moved().map_err(failed(Stage::Verify))?;
     let before = here.footprint();
     let free_before = here.free_space();
+    // The record as it is now decides (`move_waiting::removal_allowed`); a Here that keeps none
+    // (only ever in tests) is held to the same rule by what this run asked and was answered.
+    let now = record.as_ref().map_or_else(
+        || Waiting {
+            alone: true,
+            released,
+            notes: notes.clone(),
+            ..Waiting::default()
+        },
+        |(_, waiting)| waiting.clone(),
+    );
     let left_behind = if stays.is_some() || waits.is_some() {
         Vec::new()
-    } else {
+    } else if crate::move_waiting::removal_allowed(&now) {
         here.remove()
+    } else {
+        log::warn!("[move] the record doesn't let the earlier OpenBot go; nothing is removed");
+        return ends(
+            here,
+            &mut record,
+            released,
+            failed(Stage::Remove)("the move's record doesn't let it be removed".to_owned()),
+        );
     };
     // Removed: the record is done with. Kept by its gate (`stays`), or kept by the removal after the
     // routines went (`Here::kept`), it stays, stopped.

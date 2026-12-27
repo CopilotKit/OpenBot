@@ -1009,6 +1009,7 @@ pub async fn move_finish<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<
             }),
             move_waiting::Finished::MoveAgain => Err(Problem::plain(RAN_WHILE_WAITING)),
             move_waiting::Finished::NothingReleased => Err(Problem::plain(NOTHING_WENT)),
+            move_waiting::Finished::Shared => Err(Problem::plain(moving::SHARED)),
             move_waiting::Finished::Unfinished(said) => Err(Problem::plain(said)),
             move_waiting::Finished::Removed { notes, left } => {
                 forget_root(&app, &root(&app));
@@ -1093,8 +1094,9 @@ impl<R: tauri::Runtime> move_waiting::Finish for CloudFinish<R> {
         self.cloud(waiting)?.confirmed(&waiting.import_id)
     }
 
-    /// Who uses it was asked before it was stopped for the wait (`ThisComputer::hold`), and it
-    /// hasn't run since: removed as the move removes it.
+    /// Only once the record lets it go (`move_waiting::removal_allowed`, asked by `finish`): nobody
+    /// else uses it, as asked at the start of the move, and it hasn't run since. Removed as the move
+    /// removes it.
     fn remove(&mut self, waiting: &move_waiting::Waiting) -> Result<Vec<String>, String> {
         if root(&self.app) != waiting.source {
             return Err(
@@ -1490,6 +1492,22 @@ impl<R: tauri::Runtime> moving::Here for ThisComputer<R> {
 
     fn kept(&self) -> bool {
         self.kept.is_some()
+    }
+
+    /// Who uses OpenBot here, asked of its running database before anything of the move, and kept
+    /// for the removal's gate (`remove`): it isn't asked again once it is stopped.
+    fn alone(&mut self) -> Result<bool, String> {
+        let root = root(&self.app);
+        let answer = people_here(&self.app, &root);
+        self.people = Some(answer.clone());
+        let answer = answer?;
+        match openbot_desktop_lib::scv1_tables::others(Ok(answer.as_str()), None) {
+            None => Ok(true),
+            Some(openbot_desktop_lib::scv1_tables::PEOPLE_UNREAD) => {
+                Err("its answer about who uses it can't be read".to_owned())
+            }
+            Some(_) => Ok(false),
+        }
     }
 
     /// A move to OpenBot Cloud on record and not settled (`move_waiting`).

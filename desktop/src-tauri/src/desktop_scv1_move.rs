@@ -373,18 +373,8 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
             return tauri::async_runtime::spawn_blocking(move || {
                 let mut finishing = finishing;
                 let finished = move_waiting::finish(&finishing.folder.clone(), &mut finishing);
-                let nothing_went = matches!(finished, move_waiting::Finished::NothingReleased);
-                let said = finished_said(&finishing.folder, &scv1, finished);
-                match said {
-                    // Nothing went: the earlier OpenBot starts again as it was before the move.
-                    Err(problem) if nothing_went => Err(
-                        match put_back(&finishing.folder, &scv1, &mut finishing.regular) {
-                            Some(also) => Problem::plain(format!("{} {also}", problem.said)),
-                            None => problem,
-                        },
-                    ),
-                    said => said,
-                }
+                let folder = finishing.folder.clone();
+                after_finish(&folder, &scv1, finished, &mut finishing.regular)
             })
             .await
             .map_err(|error| {
@@ -415,11 +405,12 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
         // How the earlier OpenBot is, on record before the move changes anything.
         let (recording, recorded_in, recorded_from) = (app.clone(), folder.clone(), scv1.clone());
         tauri::async_runtime::spawn_blocking(move || {
-            record_regular_before(
-                &recorded_in,
-                &recorded_from,
-                &mut ThisRegular { app: recording },
-            )
+            let mut regular = ThisRegular { app: recording };
+            // The move starts the earlier OpenBot for its export: native gives up the message
+            // channels a move that is run again carried, first.
+            channels_back_first(&recorded_in, &mut regular)
+                .map_err(|detail| Problem::with(CHANNELS_HELD, detail))?;
+            record_regular_before(&recorded_in, &recorded_from, &mut regular)
         })
         .await
         .map_err(|error| {
@@ -825,6 +816,36 @@ impl<H: RegularHere> move_waiting::Finish for NativeFinish<H> {
 }
 
 /**
+What finishing a move that waits came to (`finished_said`), and the earlier OpenBot after it: where
+nothing went, it starts again as it was before the move (`put_back`); where it runs the move again,
+native gives up the message channels at once (`channels_back_first`). Either way native gives them
+up first.
+*/
+fn after_finish(
+    folder: &Path,
+    scv1: &Path,
+    finished: move_waiting::Finished,
+    regular: &mut dyn RegularHere,
+) -> Result<Done, Problem> {
+    use move_waiting::Finished;
+    let nothing_went = matches!(finished, Finished::NothingReleased | Finished::Shared);
+    let move_again = matches!(finished, Finished::MoveAgain);
+    let said = finished_said(folder, scv1, finished);
+    if move_again {
+        if let Err(detail) = channels_back_first(folder, regular) {
+            log::warn!("[scv1 move] the delivery settings stayed with this OpenBot: {detail}");
+        }
+    }
+    match said {
+        Err(problem) if nothing_went => Err(match put_back(folder, scv1, regular) {
+            Some(also) => Problem::plain(format!("{} {also}", problem.said)),
+            None => problem,
+        }),
+        said => said,
+    }
+}
+
+/**
 What finishing a move that waits came to, as the window takes it (`Done`), from what
 `move_waiting::finish` said. A change on the earlier OpenBot while it waited puts the move back to
 run again (`Next::Move`), with its routines off as every move runs it, and the window runs it at once
@@ -867,6 +888,15 @@ fn finished_said(
             .map_err(journal_problem)?;
             Err(Problem::plain(NOTHING_WENT))
         }
+        // Someone else may use it, and nothing went: as above, with why.
+        Finished::Shared => {
+            Journal::update(folder, scv1, |journal| {
+                journal.kept = Some(moving::SHARED.to_owned());
+                journal.kept_for.clear();
+            })
+            .map_err(journal_problem)?;
+            Err(Problem::plain(moving::SHARED))
+        }
         Finished::Removed { notes, left } => Ok(Done {
             notes: said(&notes),
             left_behind: left,
@@ -903,10 +933,11 @@ fn confirmed_removal(
 
 /**
 scv1 removed once the person confirmed a move that waited: through the journal and the carry checks
-of `remove_scv1`, and on record as begun before anything goes (`begin_removal`). Who uses it and
-what it ran were asked before it was stopped for the wait, and it hasn't run since
-(`RegularHere::ran_since_pause`), so its database, stopped now, isn't asked again: as a removal on
-record as begun isn't (`removal_on_record`).
+of `remove_scv1`, and on record as begun before anything goes (`begin_removal`). Only once the
+record lets it go (`move_waiting::removal_allowed`, asked by `finish`): nobody else uses it, as
+asked at the start of the move, and it hasn't run since (`RegularHere::ran_since_pause`), so its
+database, stopped now, isn't asked again: as a removal on record as begun isn't
+(`removal_on_record`).
 */
 fn remove_scv1_confirmed(
     root: &Path,
@@ -1425,6 +1456,8 @@ fn move_into_native(
         removed: None,
         retry,
         waiting_dir: folder.clone(),
+        people: None,
+        ran: None,
     };
     let asked = scv1_asked();
     let mut told = crate::desktop_move::Told { app: app.clone() };
@@ -1594,9 +1627,29 @@ struct Scv1Here {
     retry: bool,
     /// The move's own folder (`Journal::folder`), where the notes are kept (`move_waiting`).
     waiting_dir: PathBuf,
+    /// Who uses it, asked of its database at the start of the move, while it runs (`alone`): what
+    /// the check before removal reads, once it is stopped.
+    people: Option<Result<String, String>>,
+    /// What it ran since the export started, asked before it was stopped for the check
+    /// (`ran_since`): what the removal reads, once it is stopped.
+    ran: Option<Result<Option<String>, String>>,
 }
 
 impl Scv1Here {
+    /// Who uses it, as asked at the start of the move (`alone`).
+    fn people_asked(&self) -> Result<String, String> {
+        self.people
+            .clone()
+            .unwrap_or_else(|| Err("who uses it wasn't asked before it was stopped".to_owned()))
+    }
+
+    /// What it ran since the export started, as asked before it was stopped (`ran_since`).
+    fn ran_asked(&self) -> Result<Option<String>, String> {
+        self.ran
+            .clone()
+            .unwrap_or_else(|| Err("what it ran wasn't asked before it was stopped".to_owned()))
+    }
+
     fn person(&self) -> Option<String> {
         self.person.lock().ok().and_then(|person| person.clone())
     }
@@ -2163,8 +2216,26 @@ impl moving::Here for Scv1Here {
         Ok(())
     }
 
+    /// Asked while it still runs, before it is stopped for the check, and kept for the removal.
     fn ran_since(&mut self) -> Result<Option<String>, String> {
-        scv1_ran_since(&self.engine, &self.root, self.export_started.as_deref())
+        let ran = scv1_ran_since(&self.engine, &self.root, self.export_started.as_deref());
+        self.ran = Some(ran.clone());
+        ran
+    }
+
+    /// Who uses it, asked of its database at the start of the move, while it runs, and kept for
+    /// the check before removal: `compose exec` can't ask it once it is stopped.
+    fn alone(&mut self) -> Result<bool, String> {
+        let answer = scv1_people(&self.engine, &self.root);
+        self.people = Some(answer.clone());
+        let answer = answer?;
+        match scv1_tables::others(Ok(answer.as_str()), None) {
+            None => Ok(true),
+            Some(scv1_tables::PEOPLE_UNREAD) => {
+                Err("its answer about who uses it can't be read".to_owned())
+            }
+            Some(_) => Ok(false),
+        }
     }
 
     /// Each workspace file the export left out for its size, copied from scv1's shared computer
@@ -2286,8 +2357,9 @@ impl moving::Here for Scv1Here {
             }
         }
         let computer = computer.into_iter();
-        // Anyone but the person moved who uses it, asked again now (`scv1_tables::others`).
-        let people = scv1_people(&self.engine, &self.root);
+        // Anyone but the person moved who uses it, as asked at the start, while it ran
+        // (`scv1_tables::others`): it is stopped now.
+        let people = self.people_asked();
         let person = self.person();
         let others =
             scv1_tables::others(people.as_deref().map_err(String::as_str), person.as_deref())
@@ -2369,10 +2441,9 @@ impl moving::Here for Scv1Here {
     }
 
     fn remove(&mut self) -> Vec<String> {
-        let engine = self.engine.clone();
-        let root = self.root.clone();
-        let asking = (self.engine.clone(), self.root.clone());
-        let since = self.export_started.clone();
+        // Both asked while it ran: it is stopped now, and its database can't answer.
+        let people = self.people_asked();
+        let ran = self.ran_asked();
         let person = self.person();
         let places = native_places(&self.app).ok();
         match remove_scv1(
@@ -2380,8 +2451,8 @@ impl moving::Here for Scv1Here {
             places
                 .as_ref()
                 .map(|(native, folder)| (native.as_path(), folder.as_path())),
-            move || scv1_people(&engine, &root),
-            move || scv1_ran_since(&asking.0, &asking.1, since.as_deref()),
+            move || people,
+            move || ran,
             person.as_deref(),
             || uninstall_scv1(&self.root),
         ) {
@@ -2766,7 +2837,64 @@ trait RegularHere {
     fn ran_since_pause(&mut self, _root: &Path, _since: u64) -> Result<bool, String> {
         Err("not asked here".to_owned())
     }
+    /// The delivery settings the move carried into native (`Journal::delivery_carried`, by
+    /// `folder`'s journal) taken back out of native's store, and native's server started again
+    /// without them when any were taken (`restart_for_delivery`'s restart). Err: some stayed, or
+    /// the restart failed, and native may still answer on them.
+    fn give_back_channels(&mut self, folder: &Path) -> Result<(), String>;
 }
+
+/**
+THE RULE that at most one OpenBot answers on the message channels (Slack, Teams, text, push): before
+anything starts the earlier OpenBot again, native gives up the delivery settings the move carried
+and is restarted without them (`RegularHere::give_back_channels`). Err: it may still hold them, and
+the earlier OpenBot stays stopped. Every start of the earlier OpenBot after a move goes through
+here: `put_back_as`, and the move run again (`scv1_move_run`).
+*/
+fn channels_back_first(folder: &Path, here: &mut dyn RegularHere) -> Result<(), String> {
+    here.give_back_channels(folder)
+}
+
+/**
+The delivery settings on record as carried (`Journal::delivery_carried`) taken out of native's store
+in `native`: what native's server reads at launch. Ok(true) when any were still in it, so its server
+starts again without them. Err: the journal can't be read, or one stayed in the store. The list
+comes off the journal once the store holds none; should that write fail, the store already holds
+none, and the next try finds nothing to take.
+*/
+fn delivery_given_back(folder: &Path, native: &Path) -> Result<bool, String> {
+    let journal = Journal::read(folder);
+    if let Some(detail) = journal.unreadable {
+        return Err(detail);
+    }
+    let mut held = false;
+    let mut stayed = Vec::new();
+    for setting in &journal.delivery_carried {
+        let name = scv1_delivery::stored_name(setting);
+        if !openbot_desktop_lib::vault::stored(native, &name) {
+            continue;
+        }
+        held = true;
+        if let Err(problem) = openbot_desktop_lib::vault::forget(native, &name) {
+            log::warn!(
+                "[scv1 move] the delivery setting {setting} stayed in this OpenBot's store: {}",
+                logging_said(&problem)
+            );
+            stayed.push(setting.clone());
+        }
+    }
+    if !stayed.is_empty() {
+        return Err(format!("still in its store: {}", stayed.join(", ")));
+    }
+    if let Err(error) = Journal::change(folder, |journal| journal.delivery_carried.clear()) {
+        log::warn!("[scv1 move] the delivery settings given back aren't on record: {error}");
+    }
+    Ok(held)
+}
+
+/// Said when native couldn't give the delivery settings back: the earlier OpenBot stays stopped.
+const CHANNELS_HELD: &str = "This OpenBot couldn't hand Slack, Teams, text and push back to your \
+     earlier OpenBot, so the earlier one stays stopped. Try again.";
 
 /// What Regular's services are raised again with: what its last Start gave them.
 struct Restart {
@@ -2935,6 +3063,11 @@ fn put_back_as(
     if held_by_move(folder, scv1) {
         log::info!("[scv1 move] the earlier OpenBot stays stopped: the move holds it");
         return Some(ROUTINES_HELD.to_owned());
+    }
+    // Never both on the message channels: native gives them up first.
+    if let Err(detail) = channels_back_first(folder, here) {
+        log::warn!("[scv1 move] the delivery settings stayed with this OpenBot: {detail}");
+        return Some(CHANNELS_HELD.to_owned());
     }
     let mut restarted = Ok(());
     if before.machine == Some(true) {
@@ -3238,6 +3371,25 @@ struct ThisRegular {
 }
 
 impl RegularHere for ThisRegular {
+    fn give_back_channels(&mut self, folder: &Path) -> Result<(), String> {
+        if Journal::read(folder).delivery_carried.is_empty() {
+            return Ok(());
+        }
+        let (native, _) = native_places(&self.app).map_err(|problem| problem.said)?;
+        if !delivery_given_back(folder, &native)? {
+            return Ok(());
+        }
+        // Its server reads them only at launch: started again without them.
+        let shell = self.app.state::<Shell>();
+        let _startup = shell.startup.lock().unwrap();
+        shell
+            .local()
+            .restart(&self.app)
+            .map_err(|problem| logging_said(&problem))?;
+        log::info!("[scv1 move] the delivery settings are the earlier OpenBot's again");
+        Ok(())
+    }
+
     fn now(&mut self, root: &Path) -> Result<RegularBefore, String> {
         use uninstall::Computer;
         let mut computer = crate::ThisComputerAtUninstall;
@@ -4494,6 +4646,8 @@ mod tests {
         services_start: Result<(), String>,
         /// What a look after a removal finds still here.
         left_after: Result<Vec<String>, String>,
+        /// How giving the delivery settings back goes (`give_back_channels`).
+        channels: Result<(), String>,
         done: Arc<Mutex<Vec<&'static str>>>,
         /// What each raise of its services was given: its Bot, and its host token.
         raised: Arc<Mutex<Vec<(bool, String)>>>,
@@ -4514,6 +4668,7 @@ mod tests {
                 server: Ok(services),
                 services_start: Ok(()),
                 left_after: Ok(Vec::new()),
+                channels: Ok(()),
                 done: Arc::default(),
                 raised: Arc::default(),
             }
@@ -4561,6 +4716,20 @@ mod tests {
         fn left_after_removal(&mut self, _: &Path) -> Result<Vec<String>, String> {
             self.done.lock().unwrap().push("looked after removal");
             self.left_after.clone()
+        }
+        /// As this computer gives them back (`delivery_given_back`), from native's real store
+        /// beside the journal's folder (`move_with_delivery`); "channels given back" stands for
+        /// native's restart without them.
+        fn give_back_channels(&mut self, folder: &Path) -> Result<(), String> {
+            if Journal::read(folder).delivery_carried.is_empty() {
+                return Ok(());
+            }
+            self.channels.clone()?;
+            let native = folder.parent().unwrap().join("native");
+            if delivery_given_back(folder, &native)? {
+                self.done.lock().unwrap().push("channels given back");
+            }
+            Ok(())
         }
     }
 
@@ -6194,5 +6363,299 @@ mod tests {
         );
         assert!(scv1.join(".env").is_file());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /**
+    Native held Slack, Teams, text and push while the move waited, and the move ends with nothing
+    let go (or someone else uses the earlier OpenBot): native gives them up and is restarted
+    without them before the earlier OpenBot starts again. When they can't be given back, the
+    earlier OpenBot stays stopped. A move run again (`MoveAgain`) gives them up the same way before
+    the move starts the earlier OpenBot for its export.
+    */
+    #[test]
+    fn only_one_openbot_answers_on_the_channels_after_a_move_that_waited() {
+        for (ended, gives_back) in [
+            (move_waiting::Finished::NothingReleased, true),
+            (move_waiting::Finished::Shared, true),
+            (move_waiting::Finished::MoveAgain, true),
+            (move_waiting::Finished::NothingReleased, false),
+        ] {
+            let case = format!("{ended:?}, given back: {gives_back}");
+            let mut regular = FakeRegular::new(Some(true), true);
+            if !gives_back {
+                regular.channels = Err("its store didn't answer".to_owned());
+            }
+            let (base, scv1, folder, native) = move_with_delivery(&regular);
+            Journal::update(&folder, &scv1, |journal| journal.mark(Step::Moved)).unwrap();
+            let move_again = matches!(ended, move_waiting::Finished::MoveAgain);
+            let said = after_finish(&folder, &scv1, ended, &mut regular.clone());
+            let done = regular.done();
+            let given = done.iter().position(|step| *step == "channels given back");
+            let started = done.iter().position(|step| *step == "services started");
+            if gives_back {
+                assert!(given.is_some(), "{case}: native kept them: {done:?}");
+                if !move_again {
+                    assert!(started.is_some(), "{case}: not put back: {done:?}");
+                    assert!(given < started, "{case}: both answered: {done:?}");
+                }
+                assert!(
+                    scv1_delivery::environment(&native).unwrap().is_empty(),
+                    "{case}: native still starts with them"
+                );
+            } else {
+                assert_eq!(started, None, "{case}: started beside native: {done:?}");
+                assert!(
+                    !who_answers(&regular, &scv1, &native).contains(&"Regular"),
+                    "{case}"
+                );
+                let said = said.unwrap_err().said;
+                assert!(said.ends_with(CHANNELS_HELD), "{case}: {said}");
+            }
+            let _ = std::fs::remove_dir_all(&base);
+        }
+    }
+
+    /// A move into native that waited, finished as `scv1_move_run` finishes it, with the earlier
+    /// OpenBot as `regular`: what the check and `confirmed` answer, and whether it ran since.
+    struct Waited {
+        regular: FakeRegular,
+        ran: Result<bool, String>,
+        check: Result<moving::Verification, String>,
+        confirmed: Result<moving::Verification, String>,
+        sent_confirmed: u32,
+        removed: u32,
+    }
+
+    impl move_waiting::Finish for Waited {
+        fn stop(&mut self, waiting: &move_waiting::Waiting) -> Result<(), String> {
+            self.regular.stop(&waiting.source);
+            Ok(())
+        }
+        fn ran_since_pause(&mut self, _: &move_waiting::Waiting) -> Result<bool, String> {
+            self.ran.clone()
+        }
+        fn check(&mut self, _: &move_waiting::Waiting) -> Result<moving::Verification, String> {
+            self.check.clone()
+        }
+        fn confirmed(&mut self, _: &move_waiting::Waiting) -> Result<moving::Verification, String> {
+            self.sent_confirmed += 1;
+            self.confirmed.clone()
+        }
+        fn remove(&mut self, _: &move_waiting::Waiting) -> Result<Vec<String>, String> {
+            self.removed += 1;
+            Ok(Vec::new())
+        }
+    }
+
+    fn answered(matches: bool, short: bool) -> moving::Verification {
+        moving::Verification {
+            matches,
+            kinds: vec![moving::VerifiedKind {
+                kind: "bots".to_owned(),
+                expected: 3,
+                found: if short { 2 } else { 3 },
+                left_out: 0,
+            }],
+            notes: Vec::new(),
+            reconnect: Vec::new(),
+            carried: Vec::new(),
+            holds_routines: true,
+        }
+    }
+
+    /**
+    Every way a move into native that waited can end (`r8-move-endings`), held to both rules:
+
+    - a) The earlier OpenBot is removed only when its record says nobody else uses it, the routines
+      went, and the person confirmed where they had to (`move_waiting::removal_allowed`).
+    - b) It never starts again while native holds the message channels: native gives them up first
+      (`channels_back_first`).
+    */
+    #[test]
+    fn every_ending_of_a_move_that_waited_keeps_both_rules() {
+        use move_waiting::Waiting;
+        type Shape = fn(&mut Waiting);
+        type Answer = Result<moving::Verification, String>;
+        type Row = (&'static str, Shape, Result<bool, String>, Answer, Answer);
+        let rows: Vec<Row> = vec![
+            (
+                "finished",
+                |_| {},
+                Ok(false),
+                Ok(answered(true, false)),
+                Ok(answered(true, false)),
+            ),
+            (
+                "check got no answer",
+                |_| {},
+                Ok(false),
+                Err("no answer".to_owned()),
+                Ok(answered(true, false)),
+            ),
+            (
+                "check didn't match",
+                |_| {},
+                Ok(false),
+                Ok(answered(false, false)),
+                Ok(answered(true, false)),
+            ),
+            (
+                "confirmed got no answer",
+                |_| {},
+                Ok(false),
+                Ok(answered(true, false)),
+                Err("no answer".to_owned()),
+            ),
+            (
+                "confirmed short",
+                |_| {},
+                Ok(false),
+                Ok(answered(true, false)),
+                Ok(answered(true, true)),
+            ),
+            (
+                "reopened after confirmed was sent",
+                |w| w.confirmed_sent = true,
+                Ok(false),
+                Ok(answered(true, false)),
+                Ok(answered(true, false)),
+            ),
+            (
+                "reopened mid-check",
+                |w| w.checking = true,
+                Ok(false),
+                Ok(answered(true, false)),
+                Ok(answered(true, false)),
+            ),
+            (
+                "ran while it waited",
+                |_| {},
+                Ok(true),
+                Ok(answered(true, false)),
+                Ok(answered(true, false)),
+            ),
+            (
+                "whether it ran can't be told",
+                |_| {},
+                Err("no answer".to_owned()),
+                Ok(answered(true, false)),
+                Ok(answered(true, false)),
+            ),
+            (
+                "ran after the routines went",
+                |w| w.released = true,
+                Ok(true),
+                Ok(answered(true, false)),
+                Ok(answered(true, false)),
+            ),
+            (
+                "someone else uses it",
+                |w| w.alone = false,
+                Ok(false),
+                Ok(answered(true, false)),
+                Ok(answered(true, false)),
+            ),
+            (
+                "someone else uses it, routines gone",
+                |w| {
+                    w.alone = false;
+                    w.released = true;
+                },
+                Ok(false),
+                Ok(answered(true, false)),
+                Ok(answered(true, false)),
+            ),
+            (
+                "someone else uses it, confirmed sent",
+                |w| {
+                    w.alone = false;
+                    w.confirmed_sent = true;
+                },
+                Ok(false),
+                Ok(answered(true, false)),
+                Ok(answered(true, false)),
+            ),
+            (
+                "a Retry not confirmed",
+                |w| w.retry = true,
+                Ok(false),
+                Ok(answered(true, false)),
+                Ok(answered(true, false)),
+            ),
+            (
+                "a Retry confirmed",
+                |w| {
+                    w.retry = true;
+                    w.confirmed = Some(w.key());
+                },
+                Ok(false),
+                Ok(answered(true, false)),
+                Ok(answered(true, false)),
+            ),
+        ];
+        for (name, shape, ran, check, confirmed) in rows {
+            let regular = FakeRegular::new(Some(true), true);
+            let (base, scv1, folder, native) = move_with_delivery(&regular);
+            Journal::update(&folder, &scv1, |journal| journal.mark(Step::Moved)).unwrap();
+            let mut on_record = Waiting {
+                into: move_waiting::MovedInto::Native,
+                source: scv1.clone(),
+                import_id: "imp_1".to_owned(),
+                expected: vec![moving::Count {
+                    kind: "bots".to_owned(),
+                    count: 3,
+                }],
+                echoed: true,
+                alone: true,
+                waits: true,
+                paused_at: Some(1),
+                ..Waiting::default()
+            };
+            shape(&mut on_record);
+            move_waiting::keep(&folder, &on_record).unwrap();
+            let mut waited = Waited {
+                regular: regular.clone(),
+                ran,
+                check,
+                confirmed,
+                sent_confirmed: 0,
+                removed: 0,
+            };
+            let finished = move_waiting::finish(&folder, &mut waited);
+            let ended = format!("{finished:?}");
+            let _ = after_finish(&folder, &scv1, finished, &mut regular.clone());
+            // a) Removed only as the record allowed it, and nothing that lets the routines go is
+            //    sent for a record that doesn't say nobody else uses it.
+            if waited.removed > 0 {
+                let mut allowed = on_record.clone();
+                allowed.released = true;
+                assert!(
+                    move_waiting::removal_allowed(&allowed),
+                    "{name}: removed ({ended})"
+                );
+            }
+            if !on_record.alone {
+                assert_eq!(
+                    (waited.sent_confirmed, waited.removed),
+                    (0, 0),
+                    "{name} ({ended})"
+                );
+            }
+            // b) Never started beside native on the channels.
+            let done = regular.done();
+            let given = done.iter().position(|step| *step == "channels given back");
+            if let Some(started) = done.iter().position(|step| *step == "services started") {
+                assert!(
+                    given.is_some_and(|given| given < started),
+                    "{name}: started while native held the channels ({ended}): {done:?}"
+                );
+            }
+            assert_ne!(
+                who_answers(&regular, &scv1, &native),
+                vec!["Regular", "native"],
+                "{name}: both answer ({ended})"
+            );
+            let _ = std::fs::remove_dir_all(&base);
+        }
     }
 }

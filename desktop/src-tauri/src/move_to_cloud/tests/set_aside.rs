@@ -182,6 +182,9 @@ impl Source for Cut<'_> {
 }
 
 impl Here for EarlierOnEngine {
+    fn alone(&mut self) -> Result<bool, String> {
+        Ok(true)
+    }
     fn footprint(&mut self) -> Option<u64> {
         Some(1)
     }

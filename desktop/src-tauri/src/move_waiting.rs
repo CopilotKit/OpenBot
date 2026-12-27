@@ -161,6 +161,22 @@ impl Waiting {
     }
 }
 
+/**
+THE RULE before the earlier OpenBot is removed, on every way to it (`move_to_cloud::run`, `finish`):
+the record says nobody else uses it, as it was asked at the start of the move (`alone`; a record
+without the field says nothing, and counts as someone else), the routines went (`released`), and
+the person confirmed where they had to (`may_remove`). Anything else, and nothing is removed.
+*/
+pub fn removal_allowed(waiting: &Waiting) -> bool {
+    alone_on_record(waiting) && waiting.released && waiting.may_remove()
+}
+
+/// Whether the record says nobody but the person moving uses the earlier OpenBot: the one place
+/// that reads it. Nothing that lets the routines go is sent, and nothing is removed, without it.
+pub fn alone_on_record(waiting: &Waiting) -> bool {
+    waiting.alone
+}
+
 /// What is on record in `dir`. None: nothing waits. Err: the record can't be read.
 pub fn read(dir: &Path) -> Result<Option<Waiting>, String> {
     match std::fs::read(dir.join(FILE)) {
@@ -257,6 +273,9 @@ pub enum Finished {
     /// An answer that can be read said nothing went and the move didn't finish: the record is
     /// taken off, and the earlier OpenBot may run again as it did. Nothing removed.
     NothingReleased,
+    /// The record doesn't say nobody else uses the earlier OpenBot, and nothing went: the record is
+    /// taken off, and the earlier OpenBot may run again as it did (`move_to_cloud::SHARED`).
+    Shared,
     /// Removed: the notes, and what couldn't be removed.
     Removed {
         notes: Vec<MoveNote>,
@@ -300,6 +319,10 @@ pub fn finish(dir: &Path, with: &mut dyn Finish) -> Finished {
             return Finished::Unfinished(RECORD_UNREADABLE.to_owned());
         }
     };
+    // Someone else uses it, or the record doesn't say: nothing more is sent, nothing is removed.
+    if !alone_on_record(&waiting) {
+        return shared(dir, &waiting);
+    }
     // Asked of the person first, when it waits on them and its last check was settled.
     if !waiting.confirmed_sent
         && !waiting.checking
@@ -355,7 +378,7 @@ pub fn finish(dir: &Path, with: &mut dyn Finish) -> Finished {
     }
     // Right before the removal: the record on disk is still this move, as it was confirmed.
     match read(dir) {
-        Ok(Some(now)) if now == waiting && now.released && now.may_remove() => {}
+        Ok(Some(now)) if now == waiting && removal_allowed(&now) => {}
         Ok(_) => return Finished::Ask(waiting.to_confirm()),
         Err(detail) => {
             log::warn!("[move] {detail}");
@@ -374,6 +397,27 @@ pub fn finish(dir: &Path, with: &mut dyn Finish) -> Finished {
         }
         Err(said) => Finished::Unfinished(said),
     }
+}
+
+/**
+A move whose record doesn't say nobody else uses the earlier OpenBot (`alone_on_record`). Where
+nothing can have gone (no `confirmed` sent, nothing released, no check unanswered on a server that
+lets the routines go with it), the record is taken off and the move ends with nothing let go
+(`Shared`). Otherwise it stays stopped, on record, and is never removed.
+*/
+fn shared(dir: &Path, waiting: &Waiting) -> Finished {
+    let may_have_gone =
+        waiting.released || waiting.confirmed_sent || (waiting.checking && !waiting.echoed);
+    if may_have_gone {
+        log::warn!("[move] someone else may use the earlier OpenBot; it stays stopped, on record");
+        return Finished::Unfinished(crate::move_to_cloud::SHARED.to_owned());
+    }
+    log::info!("[move] someone else may use the earlier OpenBot; the move ends, nothing let go");
+    if let Err(error) = clear(dir) {
+        log::warn!("[move] the move's record stayed: {error}");
+        return Finished::Unfinished(RECORD_UNREADABLE.to_owned());
+    }
+    Finished::Shared
 }
 
 /**

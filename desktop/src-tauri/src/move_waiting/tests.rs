@@ -44,6 +44,7 @@ fn waiting(notes: &[Note]) -> Waiting {
         waits: true,
         paused_at: Some(1),
         echoed: true,
+        alone: true,
         ..Waiting::default()
     }
 }
@@ -676,4 +677,68 @@ fn a_note_with_more_items_than_shown_counts_the_rest() {
     let shown = plain_notes(&[note("many", &items, Some(true))], &[], true);
     assert_eq!(shown[0].items.len(), 21);
     assert_eq!(shown[0].items.last().unwrap(), "And 5 more.");
+}
+
+/**
+A record that doesn't say nobody else uses the earlier OpenBot (someone else does, who uses it
+couldn't be read, or an older record without the field), into native or OpenBot Cloud, in every
+state the window offers "Finish the move" from: `finish` sends no `confirmed`, asks no check, and
+removes nothing. Where nothing can have gone, the record is taken off and the move ends with nothing
+let go; where the routines went or may have, it stays stopped, on record.
+*/
+#[test]
+fn a_record_that_doesnt_say_nobody_else_uses_it_is_never_removed() {
+    for into in [MovedInto::Native, MovedInto::Cloud] {
+        for state in ["waits", "checking", "released", "confirmed_sent"] {
+            for field_missing in [false, true] {
+                let case = format!("{into:?}, {state}, field missing: {field_missing}");
+                let dir = folder("not-alone");
+                let mut on_record = Waiting {
+                    into,
+                    retry: false,
+                    notes: Vec::new(),
+                    alone: false,
+                    ..waiting(&[])
+                };
+                match state {
+                    "checking" => on_record.checking = true,
+                    "released" => on_record.released = true,
+                    "confirmed_sent" => on_record.confirmed_sent = true,
+                    _ => {}
+                }
+                if field_missing {
+                    let mut written = serde_json::to_value(&on_record).unwrap();
+                    written.as_object_mut().unwrap().remove("alone");
+                    keep(&dir, &on_record).unwrap();
+                    std::fs::write(dir.join(FILE), serde_json::to_vec(&written).unwrap()).unwrap();
+                } else {
+                    keep(&dir, &on_record).unwrap();
+                }
+                let matched = checked(Vec::new());
+                let mut earlier = Earlier {
+                    check: Some(Ok(matched.clone())),
+                    confirmed: Some(Ok(matched)),
+                    ..Earlier::default()
+                };
+                let finished = finish(&dir, &mut earlier);
+                assert_eq!(
+                    (earlier.asked_check, earlier.sent_confirmed, earlier.removed),
+                    (0, 0, 0),
+                    "{case}"
+                );
+                if matches!(state, "released" | "confirmed_sent") {
+                    assert_eq!(
+                        finished,
+                        Finished::Unfinished(crate::move_to_cloud::SHARED.to_owned()),
+                        "{case}"
+                    );
+                    assert!(read(&dir).unwrap().is_some(), "{case}");
+                } else {
+                    assert_eq!(finished, Finished::Shared, "{case}");
+                    assert_eq!(read(&dir).unwrap(), None, "{case}");
+                }
+                let _ = std::fs::remove_dir_all(&dir);
+            }
+        }
+    }
 }
