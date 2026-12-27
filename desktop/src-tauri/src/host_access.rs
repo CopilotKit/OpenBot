@@ -6910,6 +6910,156 @@ mod seam {
         assert_eq!(mode, 0o755, "landed as {mode:o}");
     }
 
+    /// The one backup an approved change made.
+    fn only_backup(root: &Path) -> PathBuf {
+        let backups = fs::read_dir(root.join(BACKUP_FOLDER))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect::<Vec<_>>();
+        assert_eq!(backups.len(), 1, "{backups:?}");
+        backups.into_iter().next().unwrap()
+    }
+
+    /// A file with its own group and access list, both stricter than its folder's: the file an
+    /// approved change puts in its place, and the backup of the old one, keep them.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_approved_file_change_keeps_the_files_group_and_access_list() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        // The file's group, its permission bits, and its access list as `ls -le` lists it.
+        fn rules(path: &Path) -> (u32, u32, Vec<String>) {
+            let metadata = fs::metadata(path).unwrap();
+            let listed = Command::new("/bin/ls")
+                .arg("-le")
+                .arg(path)
+                .output()
+                .unwrap();
+            assert!(listed.status.success(), "{listed:?}");
+            let entries = String::from_utf8(listed.stdout)
+                .unwrap()
+                .lines()
+                .skip(1)
+                .map(|line| line.trim().to_string())
+                .collect();
+            (metadata.gid(), metadata.mode() & 0o777, entries)
+        }
+        let broker = Broker::new();
+        let file = broker.root.join("private.txt");
+        fs::write(&file, "private\n").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+        let folder_group = fs::metadata(&broker.root).unwrap().gid();
+        let mut groups = vec![0 as libc::gid_t; 64];
+        let count = unsafe { libc::getgroups(groups.len() as libc::c_int, groups.as_mut_ptr()) };
+        assert!(count > 0);
+        let group = groups[..count as usize]
+            .iter()
+            .copied()
+            .find(|group| *group != folder_group)
+            .expect("this account is in a second group");
+        std::os::unix::fs::chown(&file, None, Some(group)).unwrap();
+        let added = Command::new("/bin/chmod")
+            .args(["+a", "user:nobody deny read"])
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(added.status.success(), "{added:?}");
+        let before = rules(&file);
+        assert_eq!(before.2, vec!["0: user:nobody deny read".to_string()]);
+        let mut operation = Broker::operation(
+            HostOperationKind::WriteFile,
+            Some("private.txt"),
+            None,
+            true,
+        );
+        operation.content = Some("changed\n".into());
+        let answer = broker.answer(&operation);
+        let backup = only_backup(&broker.root);
+        let (replaced, kept) = (rules(&file), rules(&backup));
+        println!(
+            "folder group {folder_group}; before {before:?}; replaced {replaced:?}; backup {kept:?}"
+        );
+        assert!(answer.is_ok(), "{answer:?}");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "changed\n");
+        assert_eq!(fs::read_to_string(&backup).unwrap(), "private\n");
+        assert_eq!(replaced, before);
+        assert_eq!((kept.0, kept.2), (before.0, before.2));
+    }
+
+    /// A file with its own access list, owner only, in a folder others may read: the file an
+    /// approved change puts in its place, and the backup of the old one, keep that list.
+    #[cfg(windows)]
+    #[test]
+    fn an_approved_file_change_keeps_the_files_access_list() {
+        use windows::core::{HSTRING, PWSTR};
+        use windows::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HLOCAL};
+        use windows::Win32::Security::Authorization::{
+            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW,
+            SDDL_REVISION_1, SE_FILE_OBJECT,
+        };
+        use windows::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
+        fn dacl(path: &Path) -> String {
+            let mut descriptor = PSECURITY_DESCRIPTOR::default();
+            let status = unsafe {
+                GetNamedSecurityInfoW(
+                    &HSTRING::from(path.as_os_str()),
+                    SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION,
+                    None,
+                    None,
+                    None,
+                    None,
+                    &mut descriptor,
+                )
+            };
+            assert_eq!(status, ERROR_SUCCESS);
+            let mut text = PWSTR::null();
+            unsafe {
+                ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                    descriptor,
+                    SDDL_REVISION_1,
+                    DACL_SECURITY_INFORMATION,
+                    &mut text,
+                    None,
+                )
+            }
+            .unwrap();
+            let sddl = unsafe { text.to_string() }.unwrap();
+            unsafe {
+                LocalFree(Some(HLOCAL(text.0.cast())));
+                LocalFree(Some(HLOCAL(descriptor.0)));
+            }
+            sddl
+        }
+        let broker = Broker::new();
+        let file = broker.root.join("private.txt");
+        fs::write(&file, "private\n").unwrap();
+        let user = std::env::var("USERNAME").unwrap();
+        let owner_only = Command::new("icacls")
+            .arg(&file)
+            .args(["/inheritance:r", "/grant:r"])
+            .arg(format!("{user}:(F)"))
+            .output()
+            .unwrap();
+        assert!(owner_only.status.success(), "{owner_only:?}");
+        let before = dacl(&file);
+        assert_ne!(before, dacl(&broker.root));
+        let mut operation = Broker::operation(
+            HostOperationKind::WriteFile,
+            Some("private.txt"),
+            None,
+            true,
+        );
+        operation.content = Some("changed\n".into());
+        let answer = broker.answer(&operation);
+        let backup = only_backup(&broker.root);
+        let (replaced, kept) = (dacl(&file), dacl(&backup));
+        println!("before {before}; replaced {replaced}; backup {kept}");
+        assert!(answer.is_ok(), "{answer:?}");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "changed\n");
+        assert_eq!(replaced, before);
+        assert_eq!(kept, before);
+    }
+
     /// A command that may not write is handed a read-only folder; only one the Bot asked to be
     /// writable gets it writable.
     #[test]
