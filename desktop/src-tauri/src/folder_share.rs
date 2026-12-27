@@ -549,6 +549,12 @@ thread_local! {
         const { std::cell::Cell::new(std::time::Duration::ZERO) };
 }
 
+/// Waits this thread's `SLOW_PIECES` before a piece: a test's slow disk, never a retry.
+#[cfg(test)]
+fn slow_piece() {
+    std::thread::sleep(SLOW_PIECES.with(|slow| slow.get()));
+}
+
 /// Copies `from` into the new file `to` a piece at a time, whatever its size. Before each piece it
 /// asks `stopped`, and ends (`Interrupted`) once that says yes.
 fn copy_contents(from: &File, to: &File, stopped: &dyn Fn() -> bool) -> io::Result<()> {
@@ -562,7 +568,7 @@ fn copy_contents(from: &File, to: &File, stopped: &dyn Fn() -> bool) -> io::Resu
             ));
         }
         #[cfg(test)]
-        std::thread::sleep(SLOW_PIECES.with(|slow| slow.get()));
+        slow_piece();
         let read = match read_at(from, &mut piece, offset) {
             Ok(0) => return Ok(()),
             Ok(read) => read,
