@@ -81,10 +81,13 @@ SOURCES = {
         url: "https://cairographics.org/releases/pixman-0.46.4.tar.gz",
         sha256: "d09c44ebc3bd5bee7021c79f922fe8fb2fb57f7320f55e97ff9914d2346a591c",
     },
+    # Debian's original source archive of the v4.9.1 tag (commit 9c744e1e52aa), stored by its SHA-1
+    # on snapshot.debian.org so the file can't change; the SHA-256 is the one in Debian's signed
+    # libslirp_4.9.1-1.dsc. GitLab generates its tag archives on request, so their bytes can change.
     "libslirp" => {
         version: "4.9.1",
-        url: "https://gitlab.freedesktop.org/slirp/libslirp/-/archive/v4.9.1/libslirp-v4.9.1.tar.gz",
-        sha256: "3970542143b7c11e6a09a4d2b50f30a133473c41f15ed0bdcc3b7a1c450d9a5c",
+        url: "https://snapshot.debian.org/file/f4d94ea1ac0581748d1ac17d67dcc16158c59b1b/libslirp_4.9.1.orig.tar.bz2",
+        sha256: "3caff6e2de445f4995629d4929c55419f661b2b1d14f12481e155a71c1e8f811",
     },
     "qemu" => {
         version: "10.2.0",
