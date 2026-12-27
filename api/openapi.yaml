@@ -31576,6 +31576,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/MoveNotes'
       requestBody:
         required: false
         content:
@@ -31590,6 +31591,8 @@ paths:
               $ref: '#/components/headers/PrivateNoStore'
             X-Request-Id:
               $ref: '#/components/headers/RequestId'
+            OpenBot-Move-Notes:
+              $ref: '#/components/headers/MoveNotes'
           content:
             application/json:
               schema:
@@ -31718,6 +31721,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/MoveNotes'
       requestBody:
         required: true
         content:
@@ -31733,6 +31737,8 @@ paths:
               $ref: '#/components/headers/PrivateNoStore'
             X-Request-Id:
               $ref: '#/components/headers/RequestId'
+            OpenBot-Move-Notes:
+              $ref: '#/components/headers/MoveNotes'
           content:
             application/json:
               schema:
@@ -31780,6 +31786,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/MoveNotes'
       responses:
         '202':
           description: Importing, or where the import stands.
@@ -31788,6 +31795,8 @@ paths:
               $ref: '#/components/headers/PrivateNoStore'
             X-Request-Id:
               $ref: '#/components/headers/RequestId'
+            OpenBot-Move-Notes:
+              $ref: '#/components/headers/MoveNotes'
           content:
             application/json:
               schema:
@@ -41488,6 +41497,17 @@ components:
         minimum: 1
         maximum: 10000
       example: 1
+    MoveNotes:
+      name: OpenBot-Move-Notes
+      in: header
+      required: false
+      description: 'Optional. Says why the client reads the notes. before-remove: the client reads them to show the person before it removes the OpenBot the move came from. confirmed: the person has confirmed the notes, and the client removes that OpenBot next. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. Leaving it out does what the call does without it. A value the server doesn''t recognise is treated as absent, never refused.'
+      schema:
+        type: string
+        enum:
+          - before-remove
+          - confirmed
+      example: before-remove
     ImportId:
       name: importId
       in: path
@@ -41499,17 +41519,6 @@ components:
         maxLength: 64
         pattern: ^[A-Za-z0-9_-]+$
       example: imp_0e1f2a3b4c5d6f1d
-    MoveNotes:
-      name: OpenBot-Move-Notes
-      in: header
-      required: false
-      description: 'Optional. Says why the client reads the notes. before-remove: the client reads them to show the person before it removes the OpenBot the move came from. confirmed: the person has confirmed the notes, and the client removes that OpenBot next. Leaving it out reads the import as without it.'
-      schema:
-        type: string
-        enum:
-          - before-remove
-          - confirmed
-      example: before-remove
     ConversationRunId:
       name: runId
       in: path
@@ -42048,7 +42057,7 @@ components:
         type: string
         const: bytes
     MoveNotes:
-      description: The OpenBot-Move-Notes value the request sent, when the server knows it. Absent otherwise.
+      description: 'The OpenBot-Move-Notes value the request sent, echoed unchanged when the server recognises it. Absent otherwise: when the request sent none, or a value the server doesn''t recognise.'
       schema:
         type: string
         x-extensible-enum:

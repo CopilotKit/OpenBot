@@ -338,6 +338,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/MoveNotes'
       requestBody:
         required: false
         content:
@@ -352,6 +353,8 @@ paths:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
             X-Request-Id:
               $ref: './common.yaml#/components/headers/RequestId'
+            OpenBot-Move-Notes:
+              $ref: '#/components/headers/MoveNotes'
           content:
             application/json:
               schema:
@@ -492,6 +495,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/MoveNotes'
       requestBody:
         required: true
         content:
@@ -507,6 +511,8 @@ paths:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
             X-Request-Id:
               $ref: './common.yaml#/components/headers/RequestId'
+            OpenBot-Move-Notes:
+              $ref: '#/components/headers/MoveNotes'
           content:
             application/json:
               schema:
@@ -575,6 +581,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/MoveNotes'
       responses:
         '202':
           description: Importing, or where the import stands.
@@ -583,6 +590,8 @@ paths:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
             X-Request-Id:
               $ref: './common.yaml#/components/headers/RequestId'
+            OpenBot-Move-Notes:
+              $ref: '#/components/headers/MoveNotes'
           content:
             application/json:
               schema:
@@ -695,8 +704,11 @@ components:
         Optional. Says why the client reads the notes. before-remove: the
         client reads them to show the person before it removes the OpenBot
         the move came from. confirmed: the person has confirmed the notes,
-        and the client removes that OpenBot next. Leaving it out reads the
-        import as without it.
+        and the client removes that OpenBot next. Sent on each call of a
+        move: createImport, uploadImportPart, applyImport, getImport and
+        getImportVerification. Leaving it out does what the call does without
+        it. A value the server doesn't recognise is treated as absent, never
+        refused.
       schema:
         type: string
         enum: [before-remove, confirmed]
@@ -704,8 +716,9 @@ components:
   headers:
     MoveNotes:
       description: >-
-        The OpenBot-Move-Notes value the request sent, when the server knows
-        it. Absent otherwise.
+        The OpenBot-Move-Notes value the request sent, echoed unchanged when
+        the server recognises it. Absent otherwise: when the request sent
+        none, or a value the server doesn't recognise.
       schema:
         type: string
         x-extensible-enum: [before-remove, confirmed]
