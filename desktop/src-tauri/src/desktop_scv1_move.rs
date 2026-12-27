@@ -377,14 +377,12 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
                 let said = finished_said(&finishing.folder, &scv1, finished);
                 match said {
                     // Nothing went: the earlier OpenBot starts again as it was before the move.
-                    Err(problem) if nothing_went => Err(match put_back(
-                        &finishing.folder,
-                        &scv1,
-                        &mut finishing.regular,
-                    ) {
-                        Some(also) => Problem::plain(format!("{} {also}", problem.said)),
-                        None => problem,
-                    }),
+                    Err(problem) if nothing_went => Err(
+                        match put_back(&finishing.folder, &scv1, &mut finishing.regular) {
+                            Some(also) => Problem::plain(format!("{} {also}", problem.said)),
+                            None => problem,
+                        },
+                    ),
                     said => said,
                 }
             })

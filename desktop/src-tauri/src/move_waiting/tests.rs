@@ -533,7 +533,11 @@ fn a_match_with_short_counts_still_let_the_routines_go() {
             ..Earlier::default()
         };
         let finished = finish(&dir, &mut earlier);
-        assert_ne!(finished, Finished::NothingReleased, "at confirmed: {at_confirmed}");
+        assert_ne!(
+            finished,
+            Finished::NothingReleased,
+            "at confirmed: {at_confirmed}"
+        );
         assert!(
             matches!(finished, Finished::Unfinished(_)),
             "at confirmed: {at_confirmed}: {finished:?}"
@@ -575,7 +579,10 @@ fn a_run_since_the_stop_where_the_routines_may_have_gone_asks_again() {
         assert_eq!((earlier.removed, earlier.sent_confirmed), (0, 0), "{case}");
         assert!(earlier.stopped >= 1, "{case}: not stopped");
         let kept = read(&dir).unwrap().unwrap();
-        assert!(!kept.is_confirmed(), "{case}: the old confirmation still counts");
+        assert!(
+            !kept.is_confirmed(),
+            "{case}: the old confirmation still counts"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

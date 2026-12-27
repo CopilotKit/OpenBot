@@ -2086,13 +2086,23 @@ fn cloud_openbot_rolling(
                     return json_response(409, serde_json::json!({"code": "IMPORT_PART_MISMATCH"}));
                 }
                 parts.lock().unwrap().insert(number, request.body.clone());
-                echoed(&rollout, "upload", request, json_response(200, import("receiving")))
+                echoed(
+                    &rollout,
+                    "upload",
+                    request,
+                    json_response(200, import("receiving")),
+                )
             }
             ("POST", "/imp_1/apply") => {
                 if parts.lock().unwrap().len() != expected.len() {
                     return json_response(409, serde_json::json!({"code": "IMPORT_INCOMPLETE"}));
                 }
-                echoed(&rollout, "apply", request, json_response(202, import("importing")))
+                echoed(
+                    &rollout,
+                    "apply",
+                    request,
+                    json_response(202, import("importing")),
+                )
             }
             ("GET", "/imp_1") => {
                 let answer = match stops {
@@ -4574,7 +4584,13 @@ fn rolled_again(rollout: Arc<Rollout>, here: &mut HeldHere) -> (Result<Moved, Fa
     rollout.watch(here.routines_on.clone());
     here.rollout = rollout;
     here.retry = true;
-    let outcome = run(&mut local, &mut cloud, here, &asked(), &mut Steps::default());
+    let outcome = run(
+        &mut local,
+        &mut cloud,
+        here,
+        &asked(),
+        &mut Steps::default(),
+    );
     (outcome, cloud, sent)
 }
 
@@ -4614,7 +4630,10 @@ fn a_retry_after_an_unanswered_confirmed_asks_the_same_import_again() {
         .filter(|line| line.starts_with("POST ") && line.ends_with("/imports"))
         .cloned()
         .collect();
-    assert!(made.is_empty(), "a new import was made: {made:?} ({retried:?})");
+    assert!(
+        made.is_empty(),
+        "a new import was made: {made:?} ({retried:?})"
+    );
     let after = crate::move_waiting::read(&here.record).unwrap().unwrap();
     assert_eq!(after.import_id, before.import_id);
     assert!(after.confirmed_sent, "the record was written over");
@@ -4655,9 +4674,15 @@ fn a_confirmed_that_matches_short_keeps_regular_stopped() {
     let (outcome, here, _, home) = rolled_move(rollout.clone(), false);
     assert!(outcome.is_err(), "{outcome:?}");
     assert_eq!(rollout.released(), 1);
-    assert!(here.complete() && !here.running(), "started after its routines went");
+    assert!(
+        here.complete() && !here.running(),
+        "started after its routines went"
+    );
     let kept = crate::move_waiting::read(&here.record).unwrap();
-    assert!(kept.is_some_and(|kept| kept.released), "the record doesn't hold it");
+    assert!(
+        kept.is_some_and(|kept| kept.released),
+        "the record doesn't hold it"
+    );
     assert_eq!(rollout.both(), 0);
     let _ = std::fs::remove_dir_all(home);
 }

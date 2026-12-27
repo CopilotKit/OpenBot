@@ -892,9 +892,7 @@ pub async fn move_waiting_now<R: tauri::Runtime>(
     blocking(move || {
         for dir in waiting_dirs(&app) {
             match move_waiting::read(&dir) {
-                Ok(Some(waiting)) if waiting.unsettled() => {
-                    return Ok(Some(waiting.to_confirm()))
-                }
+                Ok(Some(waiting)) if waiting.unsettled() => return Ok(Some(waiting.to_confirm())),
                 Ok(_) => {}
                 Err(detail) => return Err(Problem::with(move_waiting::RECORD_UNREADABLE, detail)),
             }
