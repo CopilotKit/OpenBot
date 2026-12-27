@@ -87,23 +87,21 @@ impl GuestReadiness {
         {
             return Err(invalid("Invalid managed guest readiness inputs."));
         }
-        let (stream, peer) = loop {
-            let time_left = remaining(deadline)?;
-            match self.listener.accept() {
-                Ok(accepted) => break accepted,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    thread::sleep(time_left.min(Duration::from_millis(20)));
-                }
-                Err(error) => return Err(error),
-            }
-        };
-        openbot_desktop_lib::native_vnext_process::verify_peer_process(
-            qemu_pid,
-            peer,
-            stream.local_addr()?,
-        )
-        .map_err(|_| denied("Guest readiness did not come from the owned QEMU child."))?;
+        // Another local process that connects first is dropped, and the wait for QEMU goes on.
+        let stream = accept_owned(
+            || self.listener.accept(),
+            |stream, peer| {
+                Ok(
+                    openbot_desktop_lib::native_vnext_process::verify_peer_process(
+                        qemu_pid,
+                        *peer,
+                        stream.local_addr()?,
+                    )
+                    .is_ok(),
+                )
+            },
+            deadline,
+        )?;
         stream.set_nonblocking(false)?;
         challenge(stream, qemu_pid, deadline, recorder_ports, relay_ports)
     }
@@ -170,24 +168,41 @@ impl GuestReadiness {
         {
             return Err(invalid("Invalid managed guest readiness inputs."));
         }
-        let stream = loop {
-            let time_left = remaining(deadline)?;
-            match self.listener.accept() {
-                Ok((stream, _)) => break stream,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    thread::sleep(time_left.min(Duration::from_millis(20)));
-                }
-                Err(error) => return Err(error),
-            }
-        };
-        if peer_identity(&stream)? != (qemu_pid, self.uid) {
-            return Err(denied(
-                "Guest readiness did not come from the owned QEMU child.",
-            ));
-        }
+        let stream = accept_owned(
+            || self.listener.accept(),
+            |stream, _| Ok(peer_identity(stream)? == (qemu_pid, self.uid)),
+            deadline,
+        )?;
         stream.set_nonblocking(false)?;
         challenge(stream, qemu_pid, deadline, recorder_ports, relay_ports)
+    }
+}
+
+/// Accept connections until one passes `owned`, or the deadline. A connection that does not is
+/// closed and the wait goes on, as the carrier does: another local process that connects first
+/// must not end the Start.
+fn accept_owned<S, A>(
+    mut accept: impl FnMut() -> io::Result<(S, A)>,
+    mut owned: impl FnMut(&S, &A) -> io::Result<bool>,
+    deadline: Instant,
+) -> io::Result<S> {
+    loop {
+        let time_left = remaining(deadline)?;
+        match accept() {
+            Ok((stream, peer)) => {
+                if owned(&stream, &peer)? {
+                    return Ok(stream);
+                }
+                log::warn!(
+                    "[native guest] a guest readiness connection not from the owned QEMU child was closed"
+                );
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                thread::sleep(time_left.min(Duration::from_millis(20)));
+            }
+            Err(error) => return Err(error),
+        }
     }
 }
 
@@ -664,6 +679,79 @@ mod tests {
         if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_socket()) {
             fs::remove_file(path).unwrap();
         }
+    }
+
+    /// Another local process that connects to the readiness listener first is dropped, and the
+    /// owned child (here `nc`, standing in for QEMU) is still heard: the challenge reaches it.
+    #[test]
+    fn another_peer_connecting_first_does_not_end_the_wait_for_the_owned_child() {
+        use std::io::Read as _;
+        // Short: a Unix socket path is at most 104 bytes on macOS.
+        let base = PathBuf::from("/tmp").join(format!("gri-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir(&base).unwrap();
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let directory = base.canonicalize().unwrap();
+        let ready = GuestReadiness::listen(&directory).unwrap();
+        let other = UnixStream::connect(ready.socket_path()).unwrap();
+        let mut child = Command::new("/usr/bin/nc")
+            .arg("-U")
+            .arg(ready.socket_path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        let mut stdout = child.stdout.take().unwrap();
+        let pid = child.id();
+        let verifier = thread::spawn(move || {
+            ready.verify(pid, Instant::now() + Duration::from_secs(10), &[], &[])
+        });
+        stdin.write_all(format!("{REQUEST}\n").as_bytes()).unwrap();
+        let (sent, heard) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let mut answer = [0u8; 26];
+            let _ = sent.send(stdout.read_exact(&mut answer).map(|()| answer));
+        });
+        let answer = heard.recv_timeout(Duration::from_secs(10));
+        drop(stdin);
+        let result = verifier.join().unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+        drop(other);
+        let _ = fs::remove_dir_all(&base);
+        let error = result.err().expect("an empty report was accepted");
+        // The owned child sent no report, so it ends there: past the peer check.
+        assert_ne!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
+        assert_eq!(
+            &answer.unwrap().unwrap(),
+            b"openbot-guest-challenge/1 ",
+            "the challenge did not reach the owned child"
+        );
+    }
+
+    /// The same wait, as the Windows listener runs it (TCP on loopback, the peer's address checked).
+    #[test]
+    fn a_tcp_peer_not_owned_is_closed_and_the_owned_peer_accepted() {
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let other = std::net::TcpStream::connect(address).unwrap();
+        let owned = std::net::TcpStream::connect(address).unwrap();
+        let expected = owned.local_addr().unwrap();
+        let mut seen = Vec::new();
+        let stream = accept_owned(
+            || listener.accept(),
+            |_, peer: &std::net::SocketAddr| {
+                seen.push(*peer);
+                Ok(*peer == expected)
+            },
+            Instant::now() + Duration::from_secs(5),
+        )
+        .unwrap();
+        assert_eq!(stream.peer_addr().unwrap(), expected);
+        assert_eq!(seen, [other.local_addr().unwrap(), expected]);
     }
 
     #[test]
