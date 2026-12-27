@@ -259,8 +259,18 @@ mod tests {
     fn a_delivery_setting_kept_there_that_cant_be_read_is_named_to_set_again() {
         let (scv1, native) = roots();
         std::fs::write(scv1.join(".env"), "TWILIO_ACCOUNT_SID=ACmade-up\n").unwrap();
-        // Kept in scv1's credential store, but not as a file that can be read.
-        std::fs::create_dir_all(scv1.join(".secrets").join("TWILIO_AUTH_TOKEN.secret")).unwrap();
+        // Kept in scv1's credential store, but not as a file that can be read: under the name this
+        // platform's store reads (Windows keeps `.dpapi`, the others `.secret`).
+        let extension = if cfg!(target_os = "windows") {
+            "dpapi"
+        } else {
+            "secret"
+        };
+        std::fs::create_dir_all(
+            scv1.join(".secrets")
+                .join(format!("TWILIO_AUTH_TOKEN.{extension}")),
+        )
+        .unwrap();
         let done = carry(&scv1, &native).unwrap();
         assert_eq!(done.carried, vec!["TWILIO_ACCOUNT_SID"]);
         assert_eq!(done.set_again, vec!["TWILIO_AUTH_TOKEN"]);
