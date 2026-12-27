@@ -13937,8 +13937,15 @@ fn recorder_host_environment() -> recorder_host::HostEnvironment {
     recorder_host_environment_at(root)
 }
 
-// In its own file, beside the host's environment it drives.
-#[cfg(test)]
+// In its own file, beside the host's environment it drives. Built where the native front is
+// (`native_front_held_by_this_desktop`): elsewhere no port is ever proved this Desktop's.
+#[cfg(all(
+    test,
+    any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )
+))]
 mod recorder_host_native_tests;
 
 /// The native server's install token, as Start keeps it in the installation's vault
