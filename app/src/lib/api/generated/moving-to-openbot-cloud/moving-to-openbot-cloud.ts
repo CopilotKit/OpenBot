@@ -28,6 +28,7 @@ import type {
   ExportInput,
   ExportNotFoundResponse,
   ExportNotReadyResponse,
+  GetImportVerificationHeaders,
   IdempotencyConflictResponse,
   Import,
   ImportBundleRefusedResponse,
@@ -2041,6 +2042,7 @@ export const getGetImportVerificationUrl = (
 export const getImportVerification = async (
   organizationId: string,
   importId: string,
+  headers?: GetImportVerificationHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ImportVerification> => {
   return apiRequest<ImportVerification>(
@@ -2048,6 +2050,7 @@ export const getImportVerification = async (
     {
       ...options,
       method: "GET",
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -2083,6 +2086,7 @@ export const getGetImportVerificationQueryOptions = <
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportVerificationHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -2103,7 +2107,7 @@ export const getGetImportVerificationQueryOptions = <
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getImportVerification>>
   > = ({ signal }) =>
-    getImportVerification(organizationId, importId, {
+    getImportVerification(organizationId, importId, headers, {
       signal,
       ...requestOptions,
     });
@@ -2157,6 +2161,7 @@ export function useGetImportVerification<
 >(
   organizationId: string,
   importId: string,
+  headers: undefined | GetImportVerificationHeaders,
   options: {
     query: Partial<
       UseQueryOptions<
@@ -2199,6 +2204,7 @@ export function useGetImportVerification<
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportVerificationHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -2241,6 +2247,7 @@ export function useGetImportVerification<
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportVerificationHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -2275,6 +2282,7 @@ export function useGetImportVerification<
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportVerificationHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -2296,6 +2304,7 @@ export function useGetImportVerification<
   const queryOptions = getGetImportVerificationQueryOptions(
     organizationId,
     importId,
+    headers,
     options,
   );
 
