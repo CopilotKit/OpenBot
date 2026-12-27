@@ -624,8 +624,11 @@ paths:
         organization now, read from what is stored here rather than from the
         import's own tally, beside what the bundle held. matches is true only
         when every kind is all here, apart from what the notes say OpenBot
-        Cloud left out on purpose. OpenBot Desktop removes nothing on the
-        person's computer until it does. Also lists the apps to connect again.
+        Cloud left out on purpose. A second try of a move from a computer
+        matches only with the OpenBot-Move-Notes header. Moves between
+        organizations are not affected. OpenBot Desktop removes nothing on the
+        person's computer until it matches. Also lists the apps to connect
+        again.
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -707,8 +710,9 @@ components:
         confirmed the notes, and the client removes that OpenBot next. Any
         other value is treated as absent, never refused. Sent on each call of
         a move: createImport, uploadImportPart, applyImport, getImport and
-        getImportVerification. Without it, getImportVerification can answer
-        matches: false for a move whose notes the person still has to see.
+        getImportVerification. A second try of a move from a computer matches
+        only with this header: without it, getImportVerification answers
+        matches: false. Moves between organizations are not affected.
       schema:
         type: string
       example: before-remove
@@ -894,7 +898,7 @@ components:
           description: The names of the items, such as the Bots, when there are a few.
           items:
             type: string
-        actInRegularFirst:
+        actBeforeRemoval:
           type: boolean
           description: >-
             True when the person must act in the OpenBot the move came from

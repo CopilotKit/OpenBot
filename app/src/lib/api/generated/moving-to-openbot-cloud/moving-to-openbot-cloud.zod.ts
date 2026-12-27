@@ -764,7 +764,7 @@ export const CreateImportHeader = zod.object({
     .string()
     .optional()
     .describe(
-      "Optional. Says why the client reads the notes. Two values are known: before-remove, the client reads them to show the person before it removes the OpenBot the move came from; and confirmed, the person has confirmed the notes, and the client removes that OpenBot next. Any other value is treated as absent, never refused. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. Without it, getImportVerification can answer matches: false for a move whose notes the person still has to see.",
+      "Optional. Says why the client reads the notes. Two values are known: before-remove, the client reads them to show the person before it removes the OpenBot the move came from; and confirmed, the person has confirmed the notes, and the client removes that OpenBot next. Any other value is treated as absent, never refused. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. A second try of a move from a computer matches only with this header: without it, getImportVerification answers matches: false. Moves between organizations are not affected.",
     ),
 });
 
@@ -970,7 +970,7 @@ export const CreateImportResponse = zod.object({
             .describe(
               "The names of the items, such as the Bots, when there are a few.",
             ),
-          actInRegularFirst: zod
+          actBeforeRemoval: zod
             .boolean()
             .optional()
             .describe(
@@ -1324,7 +1324,7 @@ export const ListImportsResponse = zod.object({
                 .describe(
                   "The names of the items, such as the Bots, when there are a few.",
                 ),
-              actInRegularFirst: zod
+              actBeforeRemoval: zod
                 .boolean()
                 .optional()
                 .describe(
@@ -1485,7 +1485,7 @@ export const GetImportHeader = zod.object({
     .string()
     .optional()
     .describe(
-      "Optional. Says why the client reads the notes. Two values are known: before-remove, the client reads them to show the person before it removes the OpenBot the move came from; and confirmed, the person has confirmed the notes, and the client removes that OpenBot next. Any other value is treated as absent, never refused. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. Without it, getImportVerification can answer matches: false for a move whose notes the person still has to see.",
+      "Optional. Says why the client reads the notes. Two values are known: before-remove, the client reads them to show the person before it removes the OpenBot the move came from; and confirmed, the person has confirmed the notes, and the client removes that OpenBot next. Any other value is treated as absent, never refused. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. A second try of a move from a computer matches only with this header: without it, getImportVerification answers matches: false. Moves between organizations are not affected.",
     ),
 });
 
@@ -1661,7 +1661,7 @@ export const GetImportResponse = zod.object({
             .describe(
               "The names of the items, such as the Bots, when there are a few.",
             ),
-          actInRegularFirst: zod
+          actBeforeRemoval: zod
             .boolean()
             .optional()
             .describe(
@@ -1836,7 +1836,7 @@ export const UploadImportPartHeader = zod.object({
     .string()
     .optional()
     .describe(
-      "Optional. Says why the client reads the notes. Two values are known: before-remove, the client reads them to show the person before it removes the OpenBot the move came from; and confirmed, the person has confirmed the notes, and the client removes that OpenBot next. Any other value is treated as absent, never refused. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. Without it, getImportVerification can answer matches: false for a move whose notes the person still has to see.",
+      "Optional. Says why the client reads the notes. Two values are known: before-remove, the client reads them to show the person before it removes the OpenBot the move came from; and confirmed, the person has confirmed the notes, and the client removes that OpenBot next. Any other value is treated as absent, never refused. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. A second try of a move from a computer matches only with this header: without it, getImportVerification answers matches: false. Moves between organizations are not affected.",
     ),
 });
 
@@ -2016,7 +2016,7 @@ export const UploadImportPartResponse = zod.object({
             .describe(
               "The names of the items, such as the Bots, when there are a few.",
             ),
-          actInRegularFirst: zod
+          actBeforeRemoval: zod
             .boolean()
             .optional()
             .describe(
@@ -2186,7 +2186,7 @@ export const ApplyImportHeader = zod.object({
     .string()
     .optional()
     .describe(
-      "Optional. Says why the client reads the notes. Two values are known: before-remove, the client reads them to show the person before it removes the OpenBot the move came from; and confirmed, the person has confirmed the notes, and the client removes that OpenBot next. Any other value is treated as absent, never refused. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. Without it, getImportVerification can answer matches: false for a move whose notes the person still has to see.",
+      "Optional. Says why the client reads the notes. Two values are known: before-remove, the client reads them to show the person before it removes the OpenBot the move came from; and confirmed, the person has confirmed the notes, and the client removes that OpenBot next. Any other value is treated as absent, never refused. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. A second try of a move from a computer matches only with this header: without it, getImportVerification answers matches: false. Moves between organizations are not affected.",
     ),
 });
 
@@ -2362,7 +2362,7 @@ export const ApplyImportResponse = zod.object({
             .describe(
               "The names of the items, such as the Bots, when there are a few.",
             ),
-          actInRegularFirst: zod
+          actBeforeRemoval: zod
             .boolean()
             .optional()
             .describe(
@@ -2488,7 +2488,7 @@ export const ApplyImportResponse = zod.object({
 });
 
 /**
- * Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. OpenBot Desktop removes nothing on the person's computer until it does. Also lists the apps to connect again.
+ * Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. A second try of a move from a computer matches only with the OpenBot-Move-Notes header. Moves between organizations are not affected. OpenBot Desktop removes nothing on the person's computer until it matches. Also lists the apps to connect again.
  * @summary Check that everything arrived
  */
 export const getImportVerificationPathOrganizationIdMin = 1;
@@ -2520,7 +2520,7 @@ export const GetImportVerificationHeader = zod.object({
     .string()
     .optional()
     .describe(
-      "Optional. Says why the client reads the notes. Two values are known: before-remove, the client reads them to show the person before it removes the OpenBot the move came from; and confirmed, the person has confirmed the notes, and the client removes that OpenBot next. Any other value is treated as absent, never refused. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. Without it, getImportVerification can answer matches: false for a move whose notes the person still has to see.",
+      "Optional. Says why the client reads the notes. Two values are known: before-remove, the client reads them to show the person before it removes the OpenBot the move came from; and confirmed, the person has confirmed the notes, and the client removes that OpenBot next. Any other value is treated as absent, never refused. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. A second try of a move from a computer matches only with this header: without it, getImportVerification answers matches: false. Moves between organizations are not affected.",
     ),
 });
 
@@ -2624,7 +2624,7 @@ export const GetImportVerificationResponse = zod.object({
           .describe(
             "The names of the items, such as the Bots, when there are a few.",
           ),
-        actInRegularFirst: zod
+        actBeforeRemoval: zod
           .boolean()
           .optional()
           .describe(
