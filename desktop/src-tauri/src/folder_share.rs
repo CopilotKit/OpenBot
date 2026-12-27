@@ -714,8 +714,8 @@ thread_local! {
         const { std::cell::Cell::new(std::time::Duration::ZERO) };
 }
 
-/// A host folder as a test's `ON_CREATE` is handed it.
-#[cfg(test)]
+/// A host folder as a test's `ON_CREATE` is handed it, where a test reads it (Mac and Windows).
+#[cfg(all(test, any(target_os = "macos", windows)))]
 pub(crate) type HostFolder = Node;
 
 /// What a test's `ON_CREATE` is: called with a file just made and its folder.
@@ -1654,7 +1654,7 @@ fn make_private(dir: &OwnedFd) -> io::Result<()> {
     cvt(unsafe { libc::fstat(fd, stat.as_mut_ptr()) })?;
     let stat = unsafe { stat.assume_init() };
     let private = stat.st_uid == unsafe { libc::geteuid() }
-        && u32::from(stat.st_mode) & 0o7777 == 0o700
+        && stat.st_mode as u32 & 0o7777 == 0o700
         && !has_access_list(fd)?;
     if !private {
         return Err(io::Error::new(
