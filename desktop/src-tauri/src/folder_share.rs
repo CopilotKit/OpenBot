@@ -441,7 +441,9 @@ pub const BACKUP_FOLDER: &str = ".openbot-backups";
 /// which must still be the one `identity` names. Every name is opened as the share opens the
 /// guest's: one at a time from the open root, never through a symlink or junction, so nothing
 /// outside the one file (and its backup) is written. A regular file already there is first copied
-/// to `BACKUP_FOLDER/<backup>` in the root; the answer says whether it was. A link, a directory or a
+/// to `BACKUP_FOLDER/<backup>` in the root; the answer says whether it was. The file that takes its
+/// place keeps its permission bits, group and access list, and the backup its group and access
+/// list; where they can't be kept, nothing is replaced. A link, a directory or a
 /// device at the name is refused, and so is a folder on the way that is a link.
 pub fn write_file_pinned(
     root: &Path,
@@ -482,44 +484,56 @@ pub fn write_file_pinned(
     }
     let parent: &Node = held.as_deref().unwrap_or(&root);
     let name = component(file).map_err(refused(file))?;
-    let mut mode = 0o644;
-    let backed_up = match open_file(parent, &name, dotl::RDONLY) {
-        Ok(existing) => {
-            // The permission bits only, as a change of mode from the guest: never set-user-id,
-            // set-group-id or sticky.
-            mode = fstat_file(&existing)?.mode & 0o777;
-            let mut old = Vec::new();
-            (&*existing as &File).read_to_end(&mut old)?;
-            let folder = component(BACKUP_FOLDER.as_bytes()).map_err(refused(b"backups"))?;
-            match make_dir(&root, &folder, 0o700) {
-                Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
-                _ => {}
-            }
-            let backups = open_dir(&root, &folder)?;
-            let copy = component(backup).map_err(refused(backup))?;
-            let copy = create_file(&backups, &copy, 1 | dotl::TRUNC | dotl::EXCL, 0o600)?;
-            write_all_at(&copy, &old)?;
-            sync_file(&copy)?;
-            true
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+    let existing = match open_file(parent, &name, dotl::RDONLY) {
+        Ok(existing) => Some(existing),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error),
     };
+    let mut mode = 0o644;
+    if let Some(existing) = &existing {
+        // The permission bits only, as a change of mode from the guest: never set-user-id,
+        // set-group-id or sticky.
+        mode = fstat_file(existing)?.mode & 0o777;
+        let mut old = Vec::new();
+        (&**existing as &File).read_to_end(&mut old)?;
+        let folder = component(BACKUP_FOLDER.as_bytes()).map_err(refused(b"backups"))?;
+        match make_dir(&root, &folder, 0o700) {
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
+            _ => {}
+        }
+        let backups = open_dir(&root, &folder)?;
+        let copy_name = component(backup).map_err(refused(backup))?;
+        let copy = create_file(&backups, &copy_name, 1 | dotl::TRUNC | dotl::EXCL, 0o600)?;
+        // The backup stays 0600, and takes the old file's group and access list too.
+        let copied = write_all_at(&copy, &old)
+            .and_then(|()| copy_access(existing, &copy, false))
+            .and_then(|()| sync_file(&copy));
+        if let Err(error) = copied {
+            let _ = unlink(&backups, &copy_name, false);
+            return Err(error);
+        }
+    }
     // Into a new file that then takes the old one's place, so a file hard-linked to one outside
-    // the folder leaves that one as it was, and a failure never leaves the file half written.
+    // the folder leaves that one as it was, and a failure never leaves the file half written. It
+    // takes the old file's access rules before the rename; if they can't be given, the old file
+    // stays.
     let mut new_name = b".openbot-new-".to_vec();
     new_name.extend_from_slice(backup);
     let temporary = component(&new_name).map_err(refused(&new_name))?;
     let written = create_file(parent, &temporary, 1 | dotl::TRUNC | dotl::EXCL, 0o600)?;
     let replaced = write_all_at(&written, content)
         .and_then(|()| set_permissions(&written, mode))
+        .and_then(|()| match &existing {
+            Some(existing) => copy_access(existing, &written, true),
+            None => Ok(()),
+        })
         .and_then(|()| sync_file(&written))
         .and_then(|()| rename(parent, &temporary, parent, &name));
     if let Err(error) = replaced {
         let _ = unlink(parent, &temporary, false);
         return Err(error);
     }
-    Ok(backed_up)
+    Ok(existing.is_some())
 }
 
 fn write_all_at(file: &File, mut data: &[u8]) -> io::Result<()> {
@@ -1313,6 +1327,104 @@ fn make_dir(dir: &OwnedFd, name: &CStr, mode: u32) -> io::Result<()> {
 #[cfg(unix)]
 fn set_permissions(file: &File, mode: u32) -> io::Result<()> {
     cvt(unsafe { libc::fchmod(file.as_raw_fd(), mode as libc::mode_t) })?;
+    Ok(())
+}
+
+/// Gives the new file `to` the access rules of `from` beyond its permission bits: its group, and
+/// its access list (a Mac's extended ACL, Linux's POSIX ACL). `to` ends with exactly `from`'s
+/// list, none if it has none, whatever its new folder would give it. Where it can't, the error
+/// says so and the caller writes nothing in `from`'s place.
+#[cfg(unix)]
+fn copy_access(from: &File, to: &File, _beside: bool) -> io::Result<()> {
+    let group = |file: &File| -> io::Result<libc::gid_t> {
+        let mut stat = MaybeUninit::<libc::stat>::uninit();
+        cvt(unsafe { libc::fstat(file.as_raw_fd(), stat.as_mut_ptr()) })?;
+        Ok(unsafe { stat.assume_init() }.st_gid)
+    };
+    let wanted = group(from)?;
+    if group(to)? != wanted {
+        cvt(unsafe { libc::fchown(to.as_raw_fd(), libc::uid_t::MAX, wanted) })?;
+    }
+    copy_access_list(from, to)
+}
+
+/// Whether an error says the file system keeps no access lists.
+#[cfg(unix)]
+fn no_access_lists(error: &io::Error) -> bool {
+    error
+        .raw_os_error()
+        .is_some_and(|code| code == libc::ENOTSUP || code == libc::EOPNOTSUPP)
+}
+
+#[cfg(target_os = "macos")]
+fn copy_access_list(from: &File, to: &File) -> io::Result<()> {
+    use std::os::raw::{c_int, c_void};
+    /// `acl_type_t`'s `ACL_TYPE_EXTENDED`, the one kind of list a Mac keeps.
+    const ACL_TYPE_EXTENDED: c_int = 0x0000_0100;
+    extern "C" {
+        fn acl_get_fd_np(fd: c_int, kind: c_int) -> *mut c_void;
+        fn acl_set_fd_np(fd: c_int, acl: *mut c_void, kind: c_int) -> c_int;
+        fn acl_init(count: c_int) -> *mut c_void;
+        fn acl_free(object: *mut c_void) -> c_int;
+    }
+    let mut list = unsafe { acl_get_fd_np(from.as_raw_fd(), ACL_TYPE_EXTENDED) };
+    let none = list.is_null();
+    if none {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() != Some(libc::ENOENT) && !no_access_lists(&error) {
+            return Err(error);
+        }
+        // No list: `to` gets an empty one, so it keeps nothing its folder passes down either.
+        list = unsafe { acl_init(0) };
+        if list.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    let set = cvt(unsafe { acl_set_fd_np(to.as_raw_fd(), list, ACL_TYPE_EXTENDED) });
+    unsafe { acl_free(list) };
+    match set {
+        // A file system without access lists: nothing to keep, and nothing was passed down.
+        Err(error) if none && no_access_lists(&error) => Ok(()),
+        other => other.map(drop),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn copy_access_list(from: &File, to: &File) -> io::Result<()> {
+    const NAME: &CStr = c"system.posix_acl_access";
+    let mut list = vec![0u8; 64 * 1024];
+    let length = unsafe {
+        libc::fgetxattr(
+            from.as_raw_fd(),
+            NAME.as_ptr(),
+            list.as_mut_ptr().cast(),
+            list.len(),
+        )
+    };
+    if length < 0 {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() != Some(libc::ENODATA) && !no_access_lists(&error) {
+            return Err(error);
+        }
+        // No list: `to` keeps none either, whatever its folder passes down.
+        return match cvt(unsafe { libc::fremovexattr(to.as_raw_fd(), NAME.as_ptr()) }) {
+            Err(error)
+                if error.raw_os_error() == Some(libc::ENODATA) || no_access_lists(&error) =>
+            {
+                Ok(())
+            }
+            other => other.map(drop),
+        };
+    }
+    cvt(unsafe {
+        libc::fsetxattr(
+            to.as_raw_fd(),
+            NAME.as_ptr(),
+            list.as_ptr().cast(),
+            length as usize,
+            0,
+        )
+    })?;
     Ok(())
 }
 

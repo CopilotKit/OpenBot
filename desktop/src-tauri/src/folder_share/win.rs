@@ -587,7 +587,7 @@ pub(super) fn open_file(dir: &Node, name: &Name, flags: u32) -> io::Result<Held<
 }
 
 /// As `open_file`, creating it. Windows has no mode to give it; a chmod that clears the owner's
-/// write bit makes it read-only.
+/// write bit makes it read-only. It gets its folder's access list (`copy_access` gives it another).
 pub(super) fn create_file(
     dir: &Node,
     name: &Name,
@@ -782,6 +782,68 @@ pub(super) fn set_permissions(file: &File, mode: u32) -> io::Result<()> {
         return Ok(());
     }
     set_attributes(&node, attributes)
+}
+
+/// Gives the new file `to` the access list (DACL) of `from`. `beside`: `to` takes `from`'s place
+/// in the same folder, so it takes what that folder passes down only if `from` did. Otherwise (a
+/// backup, kept in another folder) it gets `from`'s list as it is now, what was passed down
+/// included, and takes nothing from its own folder. Where it can't, the error says so and the
+/// caller writes nothing in `from`'s place.
+pub(super) fn copy_access(from: &File, to: &File, beside: bool) -> io::Result<()> {
+    use windows::Win32::{
+        Foundation::{LocalFree, HLOCAL},
+        Security::{
+            Authorization::{GetSecurityInfo, SetSecurityInfo, SE_FILE_OBJECT},
+            GetSecurityDescriptorControl, ACL, DACL_SECURITY_INFORMATION,
+            PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SE_DACL_PROTECTED,
+            UNPROTECTED_DACL_SECURITY_INFORMATION,
+        },
+    };
+    const READ_CONTROL: u32 = 0x0002_0000;
+    const WRITE_DAC: u32 = 0x0004_0000;
+    let mut list: *mut ACL = ptr::null_mut();
+    let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    win32(
+        unsafe {
+            GetSecurityInfo(
+                handle(from),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                None,
+                None,
+                Some(&mut list),
+                None,
+                Some(&mut descriptor),
+            )
+        }
+        .ok(),
+    )?;
+    let copied = (|| {
+        let (mut control, mut revision) = (0u16, 0u32);
+        win32(unsafe { GetSecurityDescriptorControl(descriptor, &mut control, &mut revision) })?;
+        let inheritance = if !beside || control & SE_DACL_PROTECTED.0 != 0 {
+            PROTECTED_DACL_SECURITY_INFORMATION
+        } else {
+            UNPROTECTED_DACL_SECURITY_INFORMATION
+        };
+        let target = reopen(to, READ_CONTROL | WRITE_DAC, FILE_FLAG_OPEN_REPARSE_POINT.0)?;
+        win32(
+            unsafe {
+                SetSecurityInfo(
+                    handle(&target),
+                    SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION | inheritance,
+                    None,
+                    None,
+                    Some(list.cast_const()),
+                    None,
+                )
+            }
+            .ok(),
+        )
+    })();
+    unsafe { LocalFree(Some(HLOCAL(descriptor.0))) };
+    copied
 }
 
 /// `attributes` without read-only, as a change of attributes: zero means "unchanged" there, so a
