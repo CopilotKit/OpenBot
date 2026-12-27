@@ -798,6 +798,10 @@ fn write_all_at(file: &File, mut data: &[u8], mut offset: u64) -> io::Result<()>
 pub struct FolderIdentity {
     volume: u64,
     node: u64,
+    /// On a Windows volume with no serial number, where file IDs alone don't tell folders apart
+    /// (every WSL distribution at `\\wsl.localhost` reads serial 0): its path, with the
+    /// distribution's name in it, as a hash. 0 elsewhere.
+    place: u64,
 }
 
 /// The identity of the folder at the canonical path `root`, opened as `Share::open` opens it: a
@@ -1484,6 +1488,7 @@ fn identity_of(fd: &OwnedFd) -> io::Result<FolderIdentity> {
     Ok(FolderIdentity {
         volume: stat.st_dev as u64,
         node: stat.st_ino as u64,
+        place: 0,
     })
 }
 
@@ -3451,5 +3456,26 @@ mod tests {
         );
         assert_eq!(after.unwrap(), "changed");
         assert_eq!(kept, before);
+    }
+
+    /// Whether a WSL folder deleted and made again at the same path reads as the same folder:
+    /// printed, for the record (its file ID is the Linux inode, which the Linux file system may
+    /// give out again). Run by name with `--ignored`. Needs no administrator.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "a measurement: run by name with --ignored and OPENBOT_TEST_WSL_FOLDER"]
+    fn a_wsl_folder_made_again_at_its_path_reads_as_the_same_or_not() {
+        let Some(root) = wsl_folder("openbot-test-again") else {
+            return;
+        };
+        let first = folder_identity(&root).unwrap();
+        fs::remove_dir(&root).unwrap();
+        fs::create_dir(&root).unwrap();
+        let again = folder_identity(&root).unwrap();
+        let _ = fs::remove_dir_all(&root);
+        println!(
+            "a WSL folder made again at its path: first {first:?}, again {again:?}, same: {}",
+            first == again
+        );
     }
 }

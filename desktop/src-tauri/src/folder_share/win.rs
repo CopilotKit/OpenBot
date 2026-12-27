@@ -504,12 +504,24 @@ fn open_passage(dir: &Node, name: &Name) -> io::Result<Held<Node>> {
     }
 }
 
-/// What an open folder is, whatever its path: its volume and file ID.
+/// What an open folder is: its volume and file ID, and, on a volume with no serial number, its
+/// path too. A WSL folder at `\\wsl.localhost` reads serial 0 in every distribution, and its file
+/// ID is the Linux inode, so two distributions' folders can share both; the path (which names
+/// the distribution) tells them apart.
 pub(super) fn identity_of(node: &Node) -> io::Result<super::FolderIdentity> {
-    let (volume, node) = file_id(node)?;
+    use std::hash::{Hash, Hasher};
+    let (volume, number) = file_id(node)?;
+    let place = if volume == 0 {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        final_path(node)?.hash(&mut hasher);
+        hasher.finish()
+    } else {
+        0
+    };
     Ok(super::FolderIdentity {
         volume: u64::from(volume),
-        node,
+        node: number,
+        place,
     })
 }
 
