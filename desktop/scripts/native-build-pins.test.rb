@@ -4,7 +4,7 @@
 # build-windows-native-helpers.rb compiles onto, are pinned to SHA-256s (native_build_pins.rb), and a
 # file that does not match is refused.
 #
-# Uses the network (PyPI, the Bun release) and the Xcode Python. Usage:
+# Uses the network (PyPI, the Bun release) and, on macOS, the Xcode Python. Usage:
 #   ruby desktop/scripts/native-build-pins.test.rb
 require "digest"
 require "tmpdir"
@@ -47,39 +47,59 @@ assert(windows.include?("NativeBuildPins::WINDOWS_BUN.fetch(:version)"),
 NativeBuildPins::BUILD_TOOL_WHEELS.each_value { |hash| assert(hash.match?(/\A[0-9a-f]{64}\z/), "Bad pin #{hash}") }
 
 Dir.mktmpdir("native-build-pins-test-") do |work|
-    # pip installs the pinned wheels into the Xcode Python's venv, as the Mac rebuild does.
-    tools = File.join(work, "tools")
-    assert(system("/usr/bin/python3", "-m", "venv", tools), "Cannot make a venv")
-    ok, message = outcome { NativeBuildPins.install_build_tools(tools) }
-    assert(ok, "The pinned build tools did not install: #{message}")
-    assert(system(File.join(tools, "bin/meson"), "--version", out: File::NULL), "meson did not install")
-    # A wrong hash is refused.
-    swapped = NativeBuildPins::BUILD_TOOL_WHEELS.merge("packaging==25.0" => "0" * 64)
-    fresh = File.join(work, "fresh")
-    assert(system("/usr/bin/python3", "-m", "venv", fresh), "Cannot make a venv")
-    ok, message = outcome { NativeBuildPins.install_build_tools(fresh, wheels: swapped) }
-    assert(!ok && message.include?("pinned build tools failed"), "pip took a wheel whose hash does not match: #{message}")
-    # What an old environment held is gone after a fresh install.
-    planted = File.join(tools, "lib", "planted-unpinned-tool")
-    File.write(planted, "")
-    ok, message = outcome { NativeBuildPins.fresh_build_tools(tools) }
-    assert(ok && !File.exist?(planted), "An old build-tools environment was kept: #{message}")
-    assert(system(File.join(tools, "bin/meson"), "--version", out: File::NULL), "meson did not install afresh")
+    # pip installs the pinned wheels into the Xcode Python's venv, as the Mac rebuild does. Mac only:
+    # the ninja pin is the macOS universal2 wheel, which pip has no match for on another OS.
+    if RUBY_PLATFORM.include?("darwin")
+        tools = File.join(work, "tools")
+        assert(system("/usr/bin/python3", "-m", "venv", tools), "Cannot make a venv")
+        ok, message = outcome { NativeBuildPins.install_build_tools(tools) }
+        assert(ok, "The pinned build tools did not install: #{message}")
+        assert(system(File.join(tools, "bin/meson"), "--version", out: File::NULL), "meson did not install")
+        # A wrong hash is refused.
+        swapped = NativeBuildPins::BUILD_TOOL_WHEELS.merge("packaging==25.0" => "0" * 64)
+        fresh = File.join(work, "fresh")
+        assert(system("/usr/bin/python3", "-m", "venv", fresh), "Cannot make a venv")
+        ok, message = outcome { NativeBuildPins.install_build_tools(fresh, wheels: swapped) }
+        assert(!ok && message.include?("pinned build tools failed"),
+            "pip took a wheel whose hash does not match: #{message}")
+        # What an old environment held is gone after a fresh install.
+        planted = File.join(tools, "lib", "planted-unpinned-tool")
+        File.write(planted, "")
+        ok, message = outcome { NativeBuildPins.fresh_build_tools(tools) }
+        assert(ok && !File.exist?(planted), "An old build-tools environment was kept: #{message}")
+        assert(system(File.join(tools, "bin/meson"), "--version", out: File::NULL), "meson did not install afresh")
+    else
+        puts "Skipped the pip install of the pinned build tools: it runs on macOS only, not on #{RUBY_PLATFORM}"
+    end
 
     # The Windows Bun: the pinned release unpacks to an x64 PE image; a wrong hash is refused.
-    bun = NativeBuildPins.windows_bun(File.join(work, "bun"))
-    data = File.binread(bun, 4096)
-    pe = data[0x3c, 4].unpack1("V")
-    assert(data[0, 2] == "MZ" && data[pe, 4] == "PE\0\0" && data[pe + 4, 2].unpack1("v") == 0x8664,
-        "The pinned Windows Bun is not an x64 PE image")
-    wrong = NativeBuildPins::WINDOWS_BUN.merge(sha256: "f" * 64)
+    # windows_bun unpacks the zip with tar, which reads zip as bsdtar (macOS, Windows), not as GNU
+    # tar (Linux). Elsewhere the same download and hash checks run through fetch_pinned, unpacked.
+    pin = NativeBuildPins::WINDOWS_BUN
+    unpacks = RUBY_PLATFORM.match?(/darwin|mingw|mswin/)
+    get = lambda do |directory|
+        next NativeBuildPins.windows_bun(directory) if unpacks
+        NativeBuildPins.fetch_pinned(pin.fetch(:url), pin.fetch(:sha256),
+            File.join(directory, File.basename(pin.fetch(:url))))
+    end
+    bun = get.call(File.join(work, "bun"))
+    if unpacks
+        data = File.binread(bun, 4096)
+        pe = data[0x3c, 4].unpack1("V")
+        assert(data[0, 2] == "MZ" && data[pe, 4] == "PE\0\0" && data[pe + 4, 2].unpack1("v") == 0x8664,
+            "The pinned Windows Bun is not an x64 PE image")
+    else
+        puts "Skipped unpacking the pinned Windows Bun: this OS's tar does not read zip (#{RUBY_PLATFORM})"
+    end
+    wrong = pin.merge(sha256: "f" * 64)
     ok, message = outcome { NativeBuildPins.windows_bun(File.join(work, "bun-wrong"), wrong) }
     assert(!ok && message.include?("not the pinned"), "A Bun that does not match its pin was used: #{message}")
     # A cached file that was changed afterwards is fetched again, then checked.
     zip = File.join(work, "bun", "bun-windows-x64.zip")
     File.binwrite(zip, "tampered")
-    ok, message = outcome { NativeBuildPins.windows_bun(File.join(work, "bun")) }
-    assert(ok, "A tampered cached Bun was not replaced by the pinned one: #{message}")
+    ok, message = outcome { get.call(File.join(work, "bun")) }
+    assert(ok && Digest::SHA256.file(zip).hexdigest == pin.fetch(:sha256),
+        "A tampered cached Bun was not replaced by the pinned one: #{message}")
 end
 
 puts "native-build-pins tests passed"
