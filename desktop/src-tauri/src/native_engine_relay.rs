@@ -328,6 +328,7 @@ mod tests {
                 let read = stream.read(&mut buffer).unwrap_or(0);
                 let text = String::from_utf8_lossy(&buffer[..read]).into_owned();
                 record.lock().unwrap().push(text);
+                // exact-wait: a test fake's chosen answer delay, not a retry
                 thread::sleep(delay);
                 let _ = stream.write_all(
                     b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok",

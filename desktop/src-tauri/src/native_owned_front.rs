@@ -397,7 +397,7 @@ async fn serve(listener: AsyncListener, front: Arc<Front>, artifacts: bool) {
                 if warnings.failed(Instant::now()) {
                     log::warn!("native front: accept failed, accepting again: {error}");
                 }
-                tokio::time::sleep(ACCEPT_PAUSE).await;
+                tokio::time::sleep(crate::backoff::jittered(ACCEPT_PAUSE)).await;
                 continue;
             }
         };

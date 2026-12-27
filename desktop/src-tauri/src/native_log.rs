@@ -229,6 +229,7 @@ impl Log {
         let started = Instant::now();
         let mut seen = self.end();
         while started.elapsed() < SETTLE_MAX {
+            // exact-wait: waits on this process's own log writer
             std::thread::sleep(SETTLED);
             let now = self.end();
             if now == seen {

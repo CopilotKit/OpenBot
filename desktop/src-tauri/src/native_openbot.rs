@@ -1260,7 +1260,9 @@ fn confirm_engine(
         if Instant::now() >= deadline {
             return Err(engine_problem(name, last));
         }
-        std::thread::sleep(Duration::from_millis(500));
+        std::thread::sleep(openbot_desktop_lib::backoff::jittered(
+            Duration::from_millis(500),
+        ));
     }
     if let Err(error) = sweep() {
         log::warn!(

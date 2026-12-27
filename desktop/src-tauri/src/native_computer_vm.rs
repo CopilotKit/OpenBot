@@ -3577,6 +3577,7 @@ mod windows_tests {
         let probed = shared.join("probe.done");
         let deadline = Instant::now() + Duration::from_secs(240);
         while !probed.exists() && Instant::now() < deadline {
+            // exact-wait: polls a local file this test's guest writes
             thread::sleep(Duration::from_millis(200));
         }
         println!("WIN_PROBE_DONE={}", probed.exists());

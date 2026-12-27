@@ -452,6 +452,7 @@ def settle():
             pass
         if time.monotonic() > deadline:
             raise Refused("engine never answered its health route")
+        # exact-wait: polls this guest's own engine on loopback
         time.sleep(1)
     # Only once the new engine is healthy: earlier digests' folders go.
     keep = config["tar"]["sha256"]
@@ -634,6 +635,7 @@ def load_carried_rules():
             break
         if time.monotonic() > deadline:
             raise Refused("the governed uplink's firewall never loaded")
+        # exact-wait: polls this guest's own local nft table
         time.sleep(1)
     jumps = [
         item["rule"]
