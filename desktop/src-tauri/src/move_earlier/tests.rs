@@ -75,6 +75,7 @@ fn waiting_with(notes: &[Note]) -> Waiting {
     }
 }
 
+#[cfg(unix)]
 fn mode(path: &Path) -> u32 {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
@@ -124,6 +125,7 @@ fn each_noted_items_earlier_text_comes_from_the_export_the_move_sent() {
     assert_eq!(items[2], None, "an item the export didn't carry is missing");
     assert!(look[0].iter().all(|item| item.named));
 
+    #[cfg(unix)]
     assert_eq!(mode(&dir.join(FILE)), 0o600);
     move_waiting::clear(&dir).unwrap();
     assert!(!dir.join(FILE).exists(), "the kept text outlived the move");
@@ -309,6 +311,7 @@ fn a_saved_copy_goes_into_the_picked_folder_and_never_over_a_file() {
     assert_ne!(first, second);
     for saved in [&first, &second] {
         assert_eq!(saved.parent(), Some(picked.as_path()));
+        #[cfg(unix)]
         assert_eq!(mode(saved), 0o600);
         let text = std::fs::read_to_string(saved).unwrap();
         assert!(text.contains("Plan my week."), "{text}");
