@@ -1470,11 +1470,12 @@ fn move_into_native(
         log::warn!("[scv1 move] {}: {}", failure.kind(), failure.detail());
         let mut problem = match &failure {
             moving::Failure::Stopped { said } => Problem::plain(said.clone()),
-            moving::Failure::Mismatch { detail } => match not_here_said(detail) {
-                Some(said) => Problem::with(said, detail.clone()),
-                None => Problem::with(here_said(&failure), detail.clone()),
+            // The window's detail may name items the log line above never does.
+            moving::Failure::Mismatch { detail, .. } => match not_here_said(detail) {
+                Some(said) => Problem::with(said, failure.shown().to_owned()),
+                None => Problem::with(here_said(&failure), failure.shown().to_owned()),
             },
-            _ => Problem::with(here_said(&failure), failure.detail().to_owned()),
+            _ => Problem::with(here_said(&failure), failure.shown().to_owned()),
         };
         problem.kind = Some(failure.kind());
         problem
@@ -4046,6 +4047,7 @@ mod tests {
             notes: Vec::new(),
             reconnect: Vec::new(),
             carried: Vec::new(),
+            not_matching: Vec::new(),
             holds_routines: false,
         };
         let detail = moving::not_all_here(&exported, &verified, moving::SAME_COMPUTER_ARRIVES, &[])
@@ -4103,6 +4105,7 @@ mod tests {
             ],
             reconnect: Vec::new(),
             carried: Vec::new(),
+            not_matching: Vec::new(),
             holds_routines: false,
         };
         let detail = moving::not_all_here(&exported, &verified, moving::SAME_COMPUTER_ARRIVES, &[])
@@ -6589,6 +6592,7 @@ mod tests {
             notes: Vec::new(),
             reconnect: Vec::new(),
             carried: Vec::new(),
+            not_matching: Vec::new(),
             holds_routines: true,
         }
     }

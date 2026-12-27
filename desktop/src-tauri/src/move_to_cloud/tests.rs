@@ -265,6 +265,7 @@ fn verification(matches: bool, kinds: &[(&str, u64, u64, u64)]) -> Verification 
         notes: Vec::new(),
         reconnect: Vec::new(),
         carried: Vec::new(),
+        not_matching: Vec::new(),
         holds_routines: false,
     }
 }
@@ -618,6 +619,62 @@ fn a_move_that_arrives_and_matches_removes_openbot_and_says_what_it_freed() {
 
 /// Without the model key, the export is asked for none, and still gets the import's key, which the
 /// keys of apps connected with a key are sealed to.
+/**
+A first move whose check doesn't match, naming a memory: nothing is removed, the window's detail
+names it, and no line of the log does, the one the window logs for a failed move included.
+*/
+#[test]
+fn a_named_item_that_doesnt_match_on_the_first_run_is_shown_and_never_logged() {
+    if crate::test_support::isolated_process(
+        "move_to_cloud::tests::a_named_item_that_doesnt_match_on_the_first_run_is_shown_and_never_logged",
+    ) {
+        return;
+    }
+    let logged = crate::test_support::captured_log();
+    let mut local = MemoryLocal::new(bundle(&[1000, 400, 7]));
+    let mut cloud = MemoryCloud {
+        verification: Some(
+            serde_json::from_value(serde_json::json!({
+                "importId": "imp_1", "matches": false, "kinds": [], "notes": [], "reconnect": [],
+                "notMatching": [{ "kind": "memories", "name": "Trip plans" }, { "kind": "files" }]
+            }))
+            .unwrap(),
+        ),
+        ..MemoryCloud::default()
+    };
+    let mut here = here();
+    let failure = run(
+        &mut local,
+        &mut cloud,
+        &mut here,
+        &asked(),
+        &mut Steps::default(),
+    )
+    .expect_err("a check that doesn't match moves nothing");
+    assert!(!here.removed);
+    // The window's detail names it.
+    assert!(
+        failure
+            .shown()
+            .contains("the check didn't match: memory “Trip plans”, file"),
+        "{}",
+        failure.shown()
+    );
+    // As the window logs a failed move (`desktop_move`, `desktop_scv1_move`).
+    log::warn!("[move] {}: {}", failure.kind(), failure.detail());
+    let lines = logged.lock().unwrap().clone();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("the check didn't match: 1 memory, 1 file")),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().all(|line| !line.contains("Trip plans")),
+        "{lines:?}"
+    );
+}
+
 #[test]
 fn the_model_key_stays_unless_the_person_brings_it() {
     let mut local = MemoryLocal::new(bundle(&[10]));

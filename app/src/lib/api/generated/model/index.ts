@@ -1525,6 +1525,7 @@ export * from "./importSyncSource";
 export * from "./importSyncSourceAnswer";
 export * from "./importSyncSourceUnreachableResponse";
 export * from "./importVerification";
+export * from "./importVerificationItem";
 export * from "./importVerificationKind";
 export * from "./inactiveComputersStopped";
 export * from "./invalidAiConnectionResponse";

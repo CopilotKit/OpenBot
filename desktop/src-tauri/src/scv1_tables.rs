@@ -1670,6 +1670,7 @@ mod tests {
             notes: Vec::new(),
             reconnect: Vec::new(),
             carried: Vec::new(),
+            not_matching: Vec::new(),
             holds_routines: false,
         }
     }
@@ -1817,6 +1818,7 @@ mod tests {
             notes: Vec::new(),
             reconnect: Vec::new(),
             carried: Vec::new(),
+            not_matching: Vec::new(),
             holds_routines: false,
         };
         assert_eq!(not_arrived(&carried, &answer(1)), Vec::<String>::new());

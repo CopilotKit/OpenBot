@@ -2554,6 +2554,8 @@ export const getImportVerificationResponseCarriedItemAppIdMin = 1;
 
 export const getImportVerificationResponseCarriedItemAppNameMin = 1;
 
+export const getImportVerificationResponseNotMatchingItemNameMin = 1;
+
 export const GetImportVerificationResponse = zod.object({
   importId: zod.string().min(getImportVerificationResponseImportIdMin),
   matches: zod
@@ -2734,4 +2736,23 @@ export const GetImportVerificationResponse = zod.object({
     )
     .optional()
     .describe("The apps that came across connected."),
+  notMatching: zod
+    .array(
+      zod.object({
+        kind: zod
+          .string()
+          .describe(
+            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
+          ),
+        name: zod
+          .string()
+          .min(getImportVerificationResponseNotMatchingItemNameMin)
+          .optional()
+          .describe("The item's name, when the caller may see it."),
+      }),
+    )
+    .optional()
+    .describe(
+      "What doesn't match, item by item: empty when matches. name is left out when the caller may not see the item; then only its kind is shown.",
+    ),
 });

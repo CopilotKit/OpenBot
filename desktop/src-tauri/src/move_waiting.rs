@@ -18,7 +18,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::move_to_cloud::{move_notes, short_of, Count, MoveNote, ToConfirm, Verification};
+use crate::move_to_cloud::{
+    move_notes, short_of, short_shown, Count, MoveNote, ToConfirm, Verification,
+};
 
 /// The record's file, in the app's own folder.
 pub const FILE: &str = "move-waiting.json";
@@ -295,7 +297,7 @@ pub const RECORD_UNREADABLE: &str = "OpenBot couldn't read its record of the mov
 pub const CHECK_AGAIN: &str = "OpenBot couldn't check the move again, so your earlier OpenBot \
      stays, stopped. Try again in a moment.";
 
-/// Said when the check was answered and doesn't match: what doesn't (`short_of`), that nothing is
+/// Said when the check was answered and doesn't match: what doesn't (`short_shown`), that nothing is
 /// removed, and where to get help when it keeps not matching.
 pub fn not_matching(what: &str) -> String {
     format!(
@@ -517,7 +519,9 @@ fn asked(
             return Err(Finished::Unfinished(RECORD_UNREADABLE.to_owned()));
         }
     }
+    // `short` for the log, never naming an item; `shown` for the screen, naming them.
     let short = short_of(&waiting.expected, &answer);
+    let shown = short_shown(&waiting.expected, &answer);
     if answer.matches && short.is_none() {
         waiting.checking = false;
         if let Err(error) = keep(dir, waiting) {
@@ -538,7 +542,7 @@ fn asked(
             return Err(Finished::Unfinished(RECORD_UNREADABLE.to_owned()));
         }
         return Err(Finished::Unfinished(not_matching(
-            short.as_deref().unwrap_or("the check didn't match"),
+            shown.as_deref().unwrap_or("the check didn't match"),
         )));
     }
     // An earlier call that got no answer may have let them go: only after `confirmed` was sent
@@ -555,7 +559,7 @@ fn asked(
     }
     log::warn!("[move] the check didn't match, and the routines may have gone: it stays stopped");
     Err(Finished::Unfinished(not_matching(
-        short.as_deref().unwrap_or("the check didn't match"),
+        shown.as_deref().unwrap_or("the check didn't match"),
     )))
 }
 

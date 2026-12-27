@@ -210,6 +210,7 @@ mod tests {
         let failures = [
             moving::Failure::Mismatch {
                 detail: "runs since the export started: bot_runs".into(),
+                shown: None,
             },
             moving::Failure::Failed {
                 stage: moving::Stage::Upload,

@@ -578,10 +578,86 @@ pub struct Verification {
     /// The apps that came across connected.
     #[serde(default)]
     pub carried: Vec<CarriedApp>,
+    /// What doesn't match, item by item; empty when it matches, or from a server before it.
+    #[serde(default, rename = "notMatching")]
+    pub not_matching: Vec<NotMatching>,
     /// The answer carried `MOVE_NOTES_HEADER: before-remove`: this server holds the routines until
     /// the app sends `confirmed`, and let none go with this answer. Each answer says it for itself.
     #[serde(skip)]
     pub holds_routines: bool,
+}
+
+/// An item the check says doesn't match: its kind, and its name when the person may see it.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct NotMatching {
+    pub kind: String,
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// The most items the screen names; the rest are counted.
+const MOST_NAMED: usize = 10;
+/// The most characters of an item's name the screen shows.
+const NAME_CHARS: usize = 80;
+
+impl NotMatching {
+    /// The kind in a word, one of it (`memory`) or more (`memories`).
+    fn word(&self, one: bool) -> String {
+        let (one_word, more) = match self.kind.as_str() {
+            "bots" => ("Bot", "Bots"),
+            "settings" => ("settings", "settings"),
+            "memories" => ("memory", "memories"),
+            "model-keys" => ("model key", "model keys"),
+            kind => (kind.strip_suffix('s').unwrap_or(kind), kind),
+        };
+        if one { one_word } else { more }.to_owned()
+    }
+
+    /**
+    For the screen only, never the log: the kind in a word, with the name in quotes when there is
+    one (`memory “Trip plans”`), without control or direction characters, cut to `NAME_CHARS`.
+    */
+    pub fn said(&self) -> String {
+        let word = self.word(true);
+        let name = self.name.as_deref().map(|name| {
+            crate::move_earlier::shown(&name.replace(['\n', '\t'], " "), NAME_CHARS)
+                .trim()
+                .to_owned()
+        });
+        match name.filter(|name| !name.is_empty()) {
+            Some(name) => format!("{word} “{name}”"),
+            None => word,
+        }
+    }
+}
+
+/// The items for the screen: at most `MOST_NAMED`, then how many more.
+fn items_shown(items: &[NotMatching]) -> String {
+    let mut said: Vec<String> = items
+        .iter()
+        .take(MOST_NAMED)
+        .map(NotMatching::said)
+        .collect();
+    if items.len() > MOST_NAMED {
+        said.push(format!("and {} more", items.len() - MOST_NAMED));
+    }
+    said.join(", ")
+}
+
+/// The items for the log: how many of each kind, never a name (`2 memories, 1 file`).
+fn items_counted(items: &[NotMatching]) -> String {
+    let mut kinds: Vec<(&NotMatching, usize)> = Vec::new();
+    for item in items {
+        match kinds.iter_mut().find(|(seen, _)| seen.kind == item.kind) {
+            Some((_, count)) => *count += 1,
+            None => kinds.push((item, 1)),
+        }
+    }
+    kinds
+        .iter()
+        .map(|(item, count)| format!("{count} {}", item.word(*count == 1)))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1024,8 +1100,14 @@ pub enum Failure {
     it, so the window doesn't say to.
     */
     Stopped { said: String },
-    /// Cloud has the import, but not everything in it: what was short, for the log.
-    Mismatch { detail: String },
+    /**
+    Cloud has the import, but not everything in it: what was short, for the log (`detail`, which
+    names no item), and for the window when it names items the log doesn't (`shown`).
+    */
+    Mismatch {
+        detail: String,
+        shown: Option<String>,
+    },
     /**
     The organization the person chose doesn't let them use Bots (`Organization.canMoveIn` is
     false), so the move was refused before anything was packed up or sent. `said` names it.
@@ -1075,8 +1157,19 @@ impl Failure {
     /// For the log. Cloud's own sentence is the whole of what it said.
     pub fn detail(&self) -> &str {
         match self {
-            Failure::Failed { detail, .. } | Failure::Mismatch { detail } => detail,
+            Failure::Failed { detail, .. } | Failure::Mismatch { detail, .. } => detail,
             Failure::Stopped { said } | Failure::NotAllowed { said } => said,
+        }
+    }
+
+    /// For the window, below its sentence: `detail`, or what didn't match with the items named.
+    /// Never logged.
+    pub fn shown(&self) -> &str {
+        match self {
+            Failure::Mismatch {
+                shown: Some(shown), ..
+            } => shown,
+            _ => self.detail(),
         }
     }
 }
@@ -1263,11 +1356,17 @@ pub fn run(
     if !here.kept_until_arrived().is_empty() {
         let now = local.estimate().map_err(failed(Stage::Verify))?;
         if let Some(grew) = grew_since(&export.counts, &now.counts) {
-            return Err(Failure::Mismatch { detail: grew });
+            return Err(Failure::Mismatch {
+                detail: grew,
+                shown: None,
+            });
         }
         // A run can change what was exported without adding to it.
         if let Some(ran) = here.ran_since().map_err(failed(Stage::Verify))? {
-            return Err(Failure::Mismatch { detail: ran });
+            return Err(Failure::Mismatch {
+                detail: ran,
+                shown: None,
+            });
         }
     }
     let (kept, aside_said) = match &aside {
@@ -1302,11 +1401,21 @@ pub fn run(
     });
     if let Some(short) = short {
         // Where what was kept aside is, or why it couldn't be, as one more line.
-        let detail = match &aside_said {
+        let with_aside = |short: String| match &aside_said {
             Some(said) => format!("{short}\n{said}"),
             None => short,
         };
-        return ends(here, &mut record, released, Failure::Mismatch { detail });
+        // The same, with the items the server names, for the window only.
+        let shown = short_shown(&export.counts, &verification)
+            .filter(|shown| *shown != short)
+            .map(with_aside);
+        let detail = with_aside(short);
+        return ends(
+            here,
+            &mut record,
+            released,
+            Failure::Mismatch { detail, shown },
+        );
     }
     progress.done(Stage::Verify);
 
@@ -1387,12 +1496,16 @@ pub fn run(
             }
         }
         if let Some(short) = short_of(&export.counts, &confirmed) {
+            let shown = short_shown(&export.counts, &confirmed)
+                .filter(|shown| *shown != short)
+                .map(|shown| format!("the check asked as confirmed: {shown}"));
             return ends(
                 here,
                 &mut record,
                 released,
                 Failure::Mismatch {
                     detail: format!("the check asked as confirmed: {short}"),
+                    shown,
                 },
             );
         }
@@ -1587,11 +1700,35 @@ pub fn arrived(
 What Cloud is short of, or None when everything is there: Cloud must say `matches`, and for every
 kind the export counted, what Cloud found plus what it left out on purpose must reach the export's
 own count. A kind the export counted that Cloud doesn't list at all is short.
+
+For the log: what the server says doesn't match is counted by kind, never named. `short_shown` is
+the same for the screen, with the items named.
 */
 pub fn short_of(exported: &[Count], verification: &Verification) -> Option<String> {
+    short(exported, verification, items_counted)
+}
+
+/// What `short_of` says, with the items the server says don't match named: for the screen only.
+pub fn short_shown(exported: &[Count], verification: &Verification) -> Option<String> {
+    short(exported, verification, items_shown)
+}
+
+fn short(
+    exported: &[Count],
+    verification: &Verification,
+    items: fn(&[NotMatching]) -> String,
+) -> Option<String> {
     let mut short = Vec::new();
     if !verification.matches {
-        short.push("the check didn't match".to_owned());
+        // What the server says doesn't match, item by item, when it says any.
+        short.push(if verification.not_matching.is_empty() {
+            "the check didn't match".to_owned()
+        } else {
+            format!(
+                "the check didn't match: {}",
+                items(&verification.not_matching)
+            )
+        });
         // Why: each table of the earlier OpenBot's database the check counted short, by name and
         // count. With a check that matched, a short table keeps the earlier OpenBot another way.
         for kind in verification

@@ -27,6 +27,7 @@ fn checked(notes: Vec<Note>) -> Verification {
         notes,
         reconnect: Vec::new(),
         carried: Vec::new(),
+        not_matching: Vec::new(),
         holds_routines: true,
     }
 }
@@ -475,6 +476,166 @@ fn a_check_that_never_matches_again_says_what_and_where_to_get_help() {
     assert!(said.contains("Get setup help"), "{said}");
     assert_eq!(earlier.removed, 0);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What the screen says for a check, read from the server's answer as sent, that doesn't match after
+/// one that got no answer (`asked_unanswered`), without the echo.
+fn said_for_mismatch(name: &str, answer: serde_json::Value) -> String {
+    let dir = folder(name);
+    keep(&dir, &asked_unanswered(&[])).unwrap();
+    let verification: Verification = serde_json::from_value(answer).unwrap();
+    let mut earlier = Earlier {
+        check: Some(Ok(verification)),
+        ..Earlier::default()
+    };
+    let Finished::Unfinished(said) = finish(&dir, &mut earlier) else {
+        panic!("not left unfinished");
+    };
+    assert_eq!(earlier.removed, 0);
+    let _ = std::fs::remove_dir_all(&dir);
+    said
+}
+
+/**
+A check that doesn't match names what the server says doesn't (`notMatching`): each item's kind in a
+word, with its name.
+*/
+#[test]
+fn a_check_that_doesnt_match_names_the_items_the_server_names() {
+    let said = said_for_mismatch(
+        "not-matching-named",
+        serde_json::json!({
+            "importId": "imp_1", "matches": false, "kinds": [], "notes": [], "reconnect": [],
+            "notMatching": [
+                { "kind": "memories", "name": "Trip plans" },
+                { "kind": "files", "name": "plan.pdf" }
+            ]
+        }),
+    );
+    assert_eq!(
+        said,
+        not_matching("the check didn't match: memory “Trip plans”, file “plan.pdf”")
+    );
+}
+
+/// An item the person may not see comes without its name: only its kind is said.
+#[test]
+fn a_check_that_doesnt_match_says_only_the_kind_of_an_item_without_a_name() {
+    let said = said_for_mismatch(
+        "not-matching-kind-only",
+        serde_json::json!({
+            "importId": "imp_1", "matches": false, "kinds": [], "notes": [], "reconnect": [],
+            "notMatching": [{ "kind": "check-ins" }, { "kind": "routines", "name": "Daily digest" }]
+        }),
+    );
+    assert_eq!(
+        said,
+        not_matching("the check didn't match: check-in, routine “Daily digest”")
+    );
+}
+
+/// A server's answer that doesn't match and names `items`, each a memory called by its name.
+fn naming(items: &[&str]) -> serde_json::Value {
+    let named: Vec<serde_json::Value> = items
+        .iter()
+        .map(|name| serde_json::json!({ "kind": "memories", "name": name }))
+        .collect();
+    serde_json::json!({
+        "importId": "imp_1", "matches": false, "kinds": [], "notes": [], "reconnect": [],
+        "notMatching": named
+    })
+}
+
+/**
+A check that let the routines go and still doesn't match, naming a memory: the screen names it, and
+no line of the log does. The log says how many of each kind.
+*/
+#[test]
+fn a_named_item_that_doesnt_match_is_shown_and_never_logged() {
+    if crate::test_support::isolated_process(
+        "move_waiting::tests::a_named_item_that_doesnt_match_is_shown_and_never_logged",
+    ) {
+        return;
+    }
+    let logged = crate::test_support::captured_log();
+    let dir = folder("named-not-logged");
+    let on_record = Waiting {
+        released: true,
+        ..waiting(&[])
+    };
+    keep(&dir, &on_record).unwrap();
+    confirm(&dir, &on_record.key()).unwrap();
+    let mut earlier = Earlier {
+        check: Some(Ok(serde_json::from_value(naming(&["Trip plans"])).unwrap())),
+        ..Earlier::default()
+    };
+    let Finished::Unfinished(said) = finish(&dir, &mut earlier) else {
+        panic!("not left unfinished");
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(said.contains("memory “Trip plans”"), "{said}");
+    let lines = logged.lock().unwrap().clone();
+    assert!(
+        lines.iter().any(|line| line.contains("isn't whole")),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().all(|line| !line.contains("Trip plans")),
+        "{lines:?}"
+    );
+}
+
+/// Ten items are named at most; the rest are counted.
+#[test]
+fn at_most_ten_items_are_named_then_how_many_more() {
+    let names: Vec<String> = (1..=12).map(|n| format!("Note {n}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let said = said_for_mismatch("not-matching-twelve", naming(&names));
+    assert!(said.contains("memory “Note 10”, and 2 more"), "{said}");
+    assert!(!said.contains("Note 11"), "{said}");
+}
+
+/// A name is shown without control or direction characters, and a long one is cut.
+#[test]
+fn a_name_is_shown_without_its_direction_characters() {
+    let long = "x".repeat(200);
+    let said = said_for_mismatch(
+        "not-matching-direction",
+        naming(&["Trip\u{202E}\u{2066} plans\n", &long]),
+    );
+    assert!(said.contains("memory “Trip plans”"), "{said}");
+    assert!(
+        !said.contains('\u{202E}') && !said.contains('\u{2066}'),
+        "{said}"
+    );
+    assert!(!said.contains(&long), "{said}");
+    assert!(said.contains('…'), "{said}");
+}
+
+/// A server from before `notMatching`, or one that names nothing: the screen says what it said.
+#[test]
+fn a_check_that_doesnt_match_without_items_says_what_it_said() {
+    for (name, answer) in [
+        (
+            "not-matching-absent",
+            serde_json::json!({
+                "importId": "imp_1", "matches": false, "kinds": [], "notes": [], "reconnect": []
+            }),
+        ),
+        (
+            "not-matching-empty",
+            serde_json::json!({
+                "importId": "imp_1", "matches": false, "kinds": [], "notes": [], "reconnect": [],
+                "notMatching": []
+            }),
+        ),
+    ] {
+        assert_eq!(
+            said_for_mismatch(name, answer),
+            not_matching("the check didn't match"),
+            "{name}"
+        );
+    }
 }
 
 /**

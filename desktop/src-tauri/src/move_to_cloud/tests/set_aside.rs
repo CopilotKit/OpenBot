@@ -500,7 +500,7 @@ fn a_big_file_on_a_real_shared_computer_is_kept_whole_and_the_earlier_openbot_go
         eprintln!("full: {moved:?}, removed: {}", here.removed);
         assert!(!here.removed);
         match moved {
-            Err(Failure::Mismatch { detail }) => {
+            Err(Failure::Mismatch { detail, .. }) => {
                 assert!(detail.contains(scv1_set_aside::NO_ROOM), "{detail}")
             }
             other => panic!("{other:?}"),

@@ -832,7 +832,8 @@ fn move_now<R: tauri::Runtime>(
         // OpenBot Cloud's own sentence is the whole of what it said: nothing to show beside it.
         let mut problem = match &failure {
             moving::Failure::Stopped { said } => Problem::plain(said.clone()),
-            _ => Problem::with(failure.said(), failure.detail().to_owned()),
+            // The window's detail may name items the log line above never does.
+            _ => Problem::with(failure.said(), failure.shown().to_owned()),
         };
         problem.kind = Some(failure.kind());
         problem
