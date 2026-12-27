@@ -9,13 +9,29 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-/// The server and the share a network path names, and whether anything follows the share.
-/// `None` for any other path.
+/// The server and the share a network path names: the server without the port or `SSL` a WebDAV
+/// path gives after `@` (`\\server@SSL@443\share`). `None` for any other path.
 pub fn unc_parts(path: &str) -> Option<(String, String)> {
+    let (server, share) = unc_names(path)?;
+    let host = server.split('@').next().unwrap_or("");
+    Some((plain(host), share))
+}
+
+/// Windows drops a name's trailing dots and spaces.
+fn plain(name: &str) -> String {
+    name.trim_end_matches(['.', ' ']).to_owned()
+}
+
+/// The server, as written, and the share a network path names; its prefix in any case.
+fn unc_names(path: &str) -> Option<(String, String)> {
     let text = path.replace('/', "\\");
-    let rest = text
-        .strip_prefix(r"\\?\UNC\")
-        .or_else(|| text.strip_prefix(r"\\.\UNC\"))
+    let prefix = |long: &str| {
+        text.get(..long.len())
+            .filter(|start| start.eq_ignore_ascii_case(long))
+            .map(|_| &text[long.len()..])
+    };
+    let rest = prefix(r"\\?\UNC\")
+        .or_else(|| prefix(r"\\.\UNC\"))
         .or_else(|| text.strip_prefix(r"\\"))?;
     // `\\?\C:\` and `\\.\pipe\` are not network paths.
     if rest.starts_with(['?', '.']) && rest[1..].starts_with('\\') {
@@ -24,8 +40,6 @@ pub fn unc_parts(path: &str) -> Option<(String, String)> {
     let mut names = rest.split('\\').filter(|name| !name.is_empty());
     let server = names.next()?;
     let share = names.next().unwrap_or("");
-    // Windows drops a name's trailing dots and spaces.
-    let plain = |name: &str| name.trim_end_matches(['.', ' ']).to_owned();
     Some((plain(server), plain(share)))
 }
 
@@ -79,43 +93,67 @@ fn is_this_computer_address(address: IpAddr, this: &ThisComputer) -> bool {
         || this.addresses.contains(&address)
 }
 
-/// Whether the network path `path` leads back to this computer: its server is `localhost`, a
+/// Where a network path's server is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Destination {
+    /// Another computer.
+    Elsewhere,
+    /// This computer.
+    ThisComputer,
+    /// A name that could not be looked up, so it may be either.
+    NotFound,
+}
+
+/// Where the network path `path` leads: back to this computer when its server is `localhost`, a
 /// loopback or unspecified address, one of `this` computer's names or addresses, or a name that
-/// `resolve` finds at one of them. WSL's own servers (`wsl.localhost`, `wsl$`) are not.
-pub fn leads_to_this_computer(
+/// `resolve` finds at one of them. A name `resolve` can't look up (`None`) is `NotFound`. WSL's
+/// own servers (`wsl.localhost`, `wsl$`, without `@`) are `Elsewhere`. `None` for a path that is
+/// no network path.
+pub fn destination(
     path: &str,
     this: &ThisComputer,
-    resolve: impl Fn(&str) -> Vec<IpAddr>,
-) -> bool {
-    let Some((server, _)) = unc_parts(path) else {
-        return false;
-    };
+    resolve: impl Fn(&str) -> Option<Vec<IpAddr>>,
+) -> Option<Destination> {
+    let (written, _) = unc_names(path)?;
+    let (server, _) = unc_parts(path)?;
     let server = server.to_ascii_lowercase();
-    if server == "wsl.localhost" || server == "wsl$" {
-        return false;
+    let written = written.to_ascii_lowercase();
+    if written == "wsl.localhost" || written == "wsl$" {
+        return Some(Destination::Elsewhere);
     }
+    let here = |yes: bool| {
+        if yes {
+            Destination::ThisComputer
+        } else {
+            Destination::Elsewhere
+        }
+    };
     if server == "localhost" || server.ends_with(".localhost") || server == "." {
-        return true;
+        return Some(Destination::ThisComputer);
     }
     if let Some(address) = literal_address(&server) {
-        return is_this_computer_address(address, this);
+        return Some(here(is_this_computer_address(address, this)));
     }
     if this
         .names
         .iter()
         .any(|name| server == name.trim_end_matches('.').to_ascii_lowercase())
     {
-        return true;
+        return Some(Destination::ThisComputer);
     }
-    resolve(&server)
-        .into_iter()
-        .any(|address| is_this_computer_address(address, this))
+    Some(match resolve(&server) {
+        Some(found) if !found.is_empty() => here(
+            found
+                .into_iter()
+                .any(|address| is_this_computer_address(address, this)),
+        ),
+        _ => Destination::NotFound,
+    })
 }
 
-/// This computer's names and addresses, as Windows gives them.
+/// This computer's names, as Windows gives them, and every address of its network adapters.
 #[cfg(windows)]
 pub fn this_computer() -> ThisComputer {
-    use std::net::ToSocketAddrs;
     use windows::core::PWSTR;
     use windows::Win32::System::SystemInformation::{
         ComputerNameDnsFullyQualified, ComputerNameDnsHostname, ComputerNamePhysicalNetBIOS,
@@ -140,13 +178,71 @@ pub fn this_computer() -> ThisComputer {
     if let Some(name) = std::env::var_os("COMPUTERNAME") {
         names.push(name.to_string_lossy().into_owned());
     }
-    let mut addresses = Vec::new();
-    for name in &names {
-        if let Ok(found) = (name.as_str(), 0).to_socket_addrs() {
-            addresses.extend(found.map(|address| address.ip()));
-        }
+    ThisComputer {
+        names,
+        addresses: adapter_addresses(),
     }
-    ThisComputer { names, addresses }
+}
+
+/// The unicast addresses of every network adapter of this computer, whether or not a name
+/// resolves to them (a VPN's, a virtual switch's).
+#[cfg(windows)]
+fn adapter_addresses() -> Vec<IpAddr> {
+    use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
+    use windows::Win32::NetworkManagement::IpHelper::{
+        GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER,
+        GAA_FLAG_SKIP_FRIENDLY_NAME, GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH,
+    };
+    use windows::Win32::Networking::WinSock::{
+        AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR_IN, SOCKADDR_IN6,
+    };
+    let flags = GAA_FLAG_SKIP_ANYCAST
+        | GAA_FLAG_SKIP_MULTICAST
+        | GAA_FLAG_SKIP_DNS_SERVER
+        | GAA_FLAG_SKIP_FRIENDLY_NAME;
+    // Aligned for the list Windows writes into it.
+    let mut buffer: Vec<u64> = vec![0; 16 * 1024 / 8];
+    let mut said = ERROR_BUFFER_OVERFLOW.0;
+    for _ in 0..4 {
+        let mut size = (buffer.len() * 8) as u32;
+        said = unsafe {
+            GetAdaptersAddresses(
+                AF_UNSPEC.0 as u32,
+                flags,
+                None,
+                Some(buffer.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>()),
+                &mut size,
+            )
+        };
+        if said != ERROR_BUFFER_OVERFLOW.0 {
+            break;
+        }
+        buffer = vec![0; (size as usize).div_ceil(8)];
+    }
+    let mut addresses = Vec::new();
+    if said != ERROR_SUCCESS.0 {
+        return addresses;
+    }
+    let mut adapter = buffer.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+    while let Some(this) = unsafe { adapter.as_ref() } {
+        let mut unicast = this.FirstUnicastAddress;
+        while let Some(entry) = unsafe { unicast.as_ref() } {
+            let socket = entry.Address.lpSockaddr;
+            if let Some(family) = unsafe { socket.as_ref() }.map(|socket| socket.sa_family) {
+                if family == AF_INET {
+                    let v4 = unsafe { &*socket.cast::<SOCKADDR_IN>() };
+                    let raw = unsafe { v4.sin_addr.S_un.S_addr };
+                    addresses.push(IpAddr::V4(Ipv4Addr::from(u32::from_be(raw))));
+                } else if family == AF_INET6 {
+                    let v6 = unsafe { &*socket.cast::<SOCKADDR_IN6>() };
+                    addresses.push(IpAddr::V6(Ipv6Addr::from(unsafe { v6.sin6_addr.u.Byte })));
+                }
+            }
+            unicast = entry.Next;
+        }
+        adapter = this.Next;
+    }
+    addresses
 }
 
 /// Off Windows, a network path is never one this computer serves itself.
@@ -155,13 +251,13 @@ pub fn this_computer() -> ThisComputer {
     ThisComputer::default()
 }
 
-/// The addresses `server` resolves to (port 445, SMB's), none where it doesn't resolve.
-pub fn resolve(server: &str) -> Vec<IpAddr> {
+/// The addresses `server` resolves to (port 445, SMB's); `None` where it can't be looked up.
+pub fn resolve(server: &str) -> Option<Vec<IpAddr>> {
     use std::net::ToSocketAddrs;
     (server, 445)
         .to_socket_addrs()
+        .ok()
         .map(|found| found.map(|address| address.ip()).collect())
-        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -183,6 +279,8 @@ mod tests {
             r"\\server\print$\x64",
             r"\\server\C$.\Windows",
             "//server/C$/Windows",
+            r"\\?\unc\server\C$\Windows",
+            r"\\server@SSL\C$\Windows",
         ] {
             assert!(in_administrative_share(path), "{path:?}");
         }
@@ -214,14 +312,18 @@ mod tests {
                 "fe80::1234".parse().unwrap(),
             ],
         };
-        let resolve = |server: &str| -> Vec<IpAddr> {
+        let resolve = |server: &str| -> Option<Vec<IpAddr>> {
             match server {
-                "alias.corp.example" => vec!["192.168.1.20".parse().unwrap()],
-                "loop.example" => vec!["127.0.0.1".parse().unwrap()],
-                "files.corp.example" => vec!["192.168.1.30".parse().unwrap()],
-                _ => vec![],
+                "alias.corp.example" => Some(vec!["192.168.1.20".parse().unwrap()]),
+                "loop.example" => Some(vec!["127.0.0.1".parse().unwrap()]),
+                "files.corp.example" | "desk-10" | "desk-1.other.example" => {
+                    Some(vec!["192.168.1.30".parse().unwrap()])
+                }
+                "nothing.example" => Some(vec![]),
+                _ => None,
             }
         };
+        let leads = |path: &str| destination(path, &this, resolve);
         for path in [
             r"\\localhost\Users\me",
             r"\\LOCALHOST.\Users",
@@ -241,22 +343,40 @@ mod tests {
             r"\\alias.corp.example\Users",
             r"\\loop.example\Users",
             "//localhost/Users",
+            // WebDAV: the server's port or SSL after `@`.
+            r"\\localhost@80\DavWWWRoot\x",
+            r"\\localhost@SSL\DavWWWRoot",
+            r"\\127.0.0.1@8080\x",
+            r"\\desk-1@SSL@443\Users",
+            r"\\wsl.localhost@80\Ubuntu\home",
+            // The long prefix in any case.
+            r"\\?\unc\localhost\share",
+            r"\\?\Unc\127.0.0.1\share",
+            r"\\.\unc\desk-1\Users",
         ] {
-            assert!(leads_to_this_computer(path, &this, resolve), "{path:?}");
+            assert_eq!(leads(path), Some(Destination::ThisComputer), "{path:?}");
         }
         for path in [
             r"\\files.corp.example\Users",
             r"\\192.168.1.30\Users",
             r"\\desk-10\Users",
             r"\\DESK-1.other.example\Users",
-            r"\\unknown\Users",
             r"\\wsl.localhost\Ubuntu\home",
             r"\\wsl$\Ubuntu\home",
-            r"\\?\C:\Users",
-            r"C:\Users",
-            "/Users/me",
+            r"\\?\unc\wsl.localhost\Ubuntu\home",
         ] {
-            assert!(!leads_to_this_computer(path, &this, resolve), "{path:?}");
+            assert_eq!(leads(path), Some(Destination::Elsewhere), "{path:?}");
+        }
+        // A name that can't be looked up, or that finds no address, may be this computer.
+        for path in [
+            r"\\unknown\Users",
+            r"\\nothing.example\Users",
+            r"\\unknown@SSL\Users",
+        ] {
+            assert_eq!(leads(path), Some(Destination::NotFound), "{path:?}");
+        }
+        for path in [r"\\?\C:\Users", r"C:\Users", "/Users/me"] {
+            assert_eq!(leads(path), None, "{path:?}");
         }
     }
 }

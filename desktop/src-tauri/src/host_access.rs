@@ -2932,14 +2932,23 @@ const THIS_COMPUTER: &str = "That network path leads back to this computer. Choo
 /// that the checks on them hold. Not a network path: `None`.
 fn network_refusal(text: &str) -> Option<&'static str> {
     use crate::network_path::{
-        in_administrative_share, leads_to_this_computer, resolve, this_computer,
+        destination, in_administrative_share, resolve, this_computer, Destination,
     };
     crate::network_path::unc_parts(text)?;
     if in_administrative_share(text) {
         return Some(ADMINISTRATIVE_SHARE);
     }
-    leads_to_this_computer(text, &this_computer(), resolve).then_some(THIS_COMPUTER)
+    match destination(text, &this_computer(), resolve)? {
+        Destination::Elsewhere => None,
+        Destination::ThisComputer => Some(THIS_COMPUTER),
+        Destination::NotFound => Some(SERVER_NOT_FOUND),
+    }
 }
+
+/// Why a network path whose server can't be looked up is refused.
+const SERVER_NOT_FOUND: &str = "OpenBot couldn't look up the server of that network path, so it \
+                                can't tell whether it is this computer. Check the path, or try \
+                                again once the network is back.";
 
 /// Why the folder at the canonical path `root` is not shared, if it is in a WSL distribution
 /// (`\\wsl.localhost` or `\\wsl$`) and is one `wsl_grant::refusal` keeps from a Bot, by the
@@ -4073,13 +4082,14 @@ mod tests {
             r"\\127.0.0.1\Users",
             r"\\?\UNC\localhost\Projects\",
             r"\\0--1.ipv6-literal.net\Users",
+            r"\\localhost@SSL\DavWWWRoot\Users",
+            r"\\?\unc\127.0.0.1@8080\Users",
         ] {
             assert_eq!(refused(typed), THIS_COMPUTER, "{typed}");
         }
+        // `.invalid` is never found, so it may be this computer.
         let inside_hidden = refused(r"\\server.invalid\users$\alice");
-        assert_ne!(inside_hidden, ADMINISTRATIVE_SHARE);
-        assert_ne!(inside_hidden, HIDDEN_SHARE);
-        assert_ne!(inside_hidden, THIS_COMPUTER);
+        assert_eq!(inside_hidden, SERVER_NOT_FOUND);
     }
 
     /// This computer's own administrative shares, as a person would pick them, each refused with
@@ -7985,11 +7995,11 @@ mod seam {
         // A test share is on this computer, which is never granted by a network path (that is
         // `a_network_path_back_to_this_computer_is_never_granted`); from here on, its canonical
         // path stands for a share on another computer.
-        let local = crate::network_path::leads_to_this_computer(
+        let local = crate::network_path::destination(
             &share.path.to_string_lossy(),
             &crate::network_path::this_computer(),
             crate::network_path::resolve,
-        );
+        ) == Some(crate::network_path::Destination::ThisComputer);
         let root = if local {
             assert!(
                 matches!(&picked, Err(HostAccessError::Denied(message)) if message == THIS_COMPUTER),
