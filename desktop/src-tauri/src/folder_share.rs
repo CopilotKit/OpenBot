@@ -3802,6 +3802,37 @@ pub(crate) mod tests {
         }
     }
 
+    /// The folder's identity once WSL answers again after `wsl --shutdown`: until then a read
+    /// fails (ERROR_OPERATION_ABORTED, 995, or ERROR_BAD_NET_NAME, 67), and each failure is
+    /// printed and never taken for an identity. The distribution is started before each try, and
+    /// the tries wait longer each time, at random, for two minutes in all; past that, the last
+    /// error.
+    #[cfg(windows)]
+    fn identity_once_wsl_is_back(folder: &WslTestFolder) -> Result<FolderIdentity, String> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        let mut backoff = crate::backoff::Backoff::new(
+            std::time::Duration::from_millis(250),
+            std::time::Duration::from_secs(5),
+        );
+        loop {
+            let _ = win::in_wsl(&folder.distribution, Some(("/bin/true", Vec::new())));
+            match folder_identity(&folder.root) {
+                Ok(identity) => return Ok(identity),
+                Err(error) => {
+                    println!(
+                        "{}: not read yet after wsl --shutdown: {error}",
+                        folder.linux
+                    );
+                    let wait = backoff.next_wait();
+                    if std::time::Instant::now() + wait > deadline {
+                        return Err(error.to_string());
+                    }
+                    std::thread::sleep(wait);
+                }
+            }
+        }
+    }
+
     /// A WSL folder's identity: the same while files in it change (two approved changes under the
     /// first grant) and after WSL restarts, and not the same once it is deleted and made again
     /// at its path (where its inode comes back). For a folder made from Windows, and one made
@@ -3865,9 +3896,18 @@ pub(crate) mod tests {
             let stopped = crate::quiet::command("wsl.exe").arg("--shutdown").status();
             println!("wsl --shutdown answered {stopped:?}");
             for folder in &folders {
-                let again = folder_identity(&folder.root).map_err(|error| error.to_string());
-                folder.times(&format!("after wsl --shutdown ({again:?})"));
-                after_restart.push(again);
+                let again = identity_once_wsl_is_back(folder);
+                // The whole identity again, under the first grant, as a share compares it.
+                let first = granted[after_restart.len()].0;
+                let shared = Share::open_pinned(&folder.root, first, false).map(|_| ());
+                folder.times(&format!(
+                    "after wsl --shutdown ({again:?}; shared under the first grant: {shared:?})"
+                ));
+                after_restart.push(
+                    again.and_then(|again| {
+                        shared.map(|()| again).map_err(|error| error.to_string())
+                    }),
+                );
             }
         }
         let mut made_again = Vec::new();
