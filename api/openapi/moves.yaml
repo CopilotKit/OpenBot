@@ -626,10 +626,12 @@ paths:
         when every kind is all here, apart from what the notes say OpenBot
         Cloud left out on purpose. A second try of a move from a computer
         matches only with the OpenBot-Move-Notes header. The same goes for a
-        first try with a note that has actBeforeRemoval true. Moves between
-        organizations are not affected. OpenBot Desktop removes nothing on the
-        person's computer until it matches. Also lists the apps to connect
-        again.
+        first try with a note that has actBeforeRemoval true. In those cases a
+        match with before-remove leaves the moved routines off, and only this
+        call with confirmed that matches starts them; until then they stay
+        off. This call is safe to repeat. Moves between organizations are not
+        affected. OpenBot Desktop removes nothing on the person's computer
+        until it matches. Also lists the apps to connect again.
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -714,7 +716,11 @@ components:
         getImportVerification. A second try of a move from a computer matches
         only with this header: without it, getImportVerification answers
         matches: false. The same goes for a first try with a note that has
-        actBeforeRemoval true. Moves between organizations are not affected.
+        actBeforeRemoval true. In those cases a match with before-remove
+        leaves the moved routines off, and only a getImportVerification call
+        with confirmed that matches starts them; until then they stay off.
+        That call is safe to repeat. Moves between organizations are not
+        affected.
       schema:
         type: string
       example: before-remove
