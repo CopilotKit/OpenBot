@@ -506,9 +506,10 @@ pub fn write_file_pinned(
         let backups = open_dir(&root, &folder)?;
         let copy_name = component(backup).map_err(refused(backup))?;
         let copy = create_file(&backups, &copy_name, 1 | dotl::TRUNC | dotl::EXCL, 0o600)?;
-        // The backup stays 0600, and takes the old file's group and access list too.
-        let copied = copy_contents(existing, &copy, stopped)
-            .and_then(|()| copy_access(existing, &copy, false))
+        // The backup stays 0600, and takes the old file's group and access list while it is still
+        // empty: no content is copied under the rules its folder passes down.
+        let copied = copy_access(existing, &copy, false)
+            .and_then(|()| copy_contents(existing, &copy, stopped))
             .and_then(|()| sync_file(&copy));
         if let Err(error) = copied {
             drop(copy);
@@ -518,20 +519,20 @@ pub fn write_file_pinned(
     }
     // Into a new file that then takes the old one's place, so a file hard-linked to one outside
     // the folder leaves that one as it was, and a failure never leaves the file half written. It
-    // takes the old file's access rules before the rename; if they can't be given, the old file
-    // stays.
+    // takes the old file's access rules while it is still empty, before any content; if they can't
+    // be given, nothing is written, it is removed, and the old file stays.
     let mut new_name = b".openbot-new-".to_vec();
     new_name.extend_from_slice(backup);
     let temporary = component(&new_name).map_err(refused(&new_name))?;
     let written = create_file(parent, &temporary, 1 | dotl::TRUNC | dotl::EXCL, 0o600)?;
-    let replaced = write_contents(&written, content)
-        .and_then(|()| set_permissions(&written, mode))
-        .and_then(|()| match &existing {
-            Some(existing) => copy_access(existing, &written, true),
-            None => Ok(()),
-        })
-        .and_then(|()| sync_file(&written))
-        .and_then(|()| rename(parent, &temporary, parent, &name));
+    let replaced = match &existing {
+        Some(existing) => copy_access(existing, &written, true),
+        None => Ok(()),
+    }
+    .and_then(|()| write_contents(&written, content))
+    .and_then(|()| set_permissions(&written, mode))
+    .and_then(|()| sync_file(&written))
+    .and_then(|()| rename(parent, &temporary, parent, &name));
     if let Err(error) = replaced {
         let _ = unlink(parent, &temporary, false);
         return Err(error);
