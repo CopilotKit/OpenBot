@@ -964,6 +964,12 @@ export const CreateImportResponse = zod.object({
             .describe(
               "The names of the items, such as the Bots, when there are a few.",
             ),
+          actInRegularFirst: zod
+            .boolean()
+            .optional()
+            .describe(
+              "True when the person must act in the OpenBot the move came from (such as copying what they want to keep) before a client removes it: a client shows the note with its items, and removes that OpenBot only after the person confirms. False when the note asks nothing of that OpenBot. A client reads a note that names items without this field as true.",
+            ),
           bots: zod
             .array(
               zod.object({
@@ -1312,6 +1318,12 @@ export const ListImportsResponse = zod.object({
                 .describe(
                   "The names of the items, such as the Bots, when there are a few.",
                 ),
+              actInRegularFirst: zod
+                .boolean()
+                .optional()
+                .describe(
+                  "True when the person must act in the OpenBot the move came from (such as copying what they want to keep) before a client removes it: a client shows the note with its items, and removes that OpenBot only after the person confirms. False when the note asks nothing of that OpenBot. A client reads a note that names items without this field as true.",
+                ),
               bots: zod
                 .array(
                   zod.object({
@@ -1633,6 +1645,12 @@ export const GetImportResponse = zod.object({
             .optional()
             .describe(
               "The names of the items, such as the Bots, when there are a few.",
+            ),
+          actInRegularFirst: zod
+            .boolean()
+            .optional()
+            .describe(
+              "True when the person must act in the OpenBot the move came from (such as copying what they want to keep) before a client removes it: a client shows the note with its items, and removes that OpenBot only after the person confirms. False when the note asks nothing of that OpenBot. A client reads a note that names items without this field as true.",
             ),
           bots: zod
             .array(
@@ -1977,6 +1995,12 @@ export const UploadImportPartResponse = zod.object({
             .describe(
               "The names of the items, such as the Bots, when there are a few.",
             ),
+          actInRegularFirst: zod
+            .boolean()
+            .optional()
+            .describe(
+              "True when the person must act in the OpenBot the move came from (such as copying what they want to keep) before a client removes it: a client shows the note with its items, and removes that OpenBot only after the person confirms. False when the note asks nothing of that OpenBot. A client reads a note that names items without this field as true.",
+            ),
           bots: zod
             .array(
               zod.object({
@@ -2311,6 +2335,12 @@ export const ApplyImportResponse = zod.object({
             .describe(
               "The names of the items, such as the Bots, when there are a few.",
             ),
+          actInRegularFirst: zod
+            .boolean()
+            .optional()
+            .describe(
+              "True when the person must act in the OpenBot the move came from (such as copying what they want to keep) before a client removes it: a client shows the note with its items, and removes that OpenBot only after the person confirms. False when the note asks nothing of that OpenBot. A client reads a note that names items without this field as true.",
+            ),
           bots: zod
             .array(
               zod.object({
@@ -2557,6 +2587,12 @@ export const GetImportVerificationResponse = zod.object({
           .optional()
           .describe(
             "The names of the items, such as the Bots, when there are a few.",
+          ),
+        actInRegularFirst: zod
+          .boolean()
+          .optional()
+          .describe(
+            "True when the person must act in the OpenBot the move came from (such as copying what they want to keep) before a client removes it: a client shows the note with its items, and removes that OpenBot only after the person confirms. False when the note asks nothing of that OpenBot. A client reads a note that names items without this field as true.",
           ),
         bots: zod
           .array(
