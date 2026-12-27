@@ -881,9 +881,11 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
     await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
     const stop = page.getByRole("button", { name: "Stop the Bot" });
     await stop.waitFor({ timeout: 15_000 });
+    // at once: what is proven is that Stop is up with no message drawn yet, the history held back.
     expect(await page.getByText(ASKED).count()).toBe(0);
     await stop.click();
     await composer(page);
+    // at once: the history is held back still, so Stop was pressed with no message on the page.
     expect(await page.getByText(ASKED).count()).toBe(0);
   }
   for (const engine of engines) {
