@@ -30,7 +30,7 @@ mock.module("./Mark", () => ({
 }));
 
 process.env.VITE_OPENBOT_NATIVE = "true";
-const { ROUTINES_WAIT } = await import("./MoveConfirm");
+const { NO_MOVE_WAITING, ROUTINES_WAIT } = await import("./MoveConfirm");
 const { Scv1MoveRun } = await import("./Scv1Move");
 const { DoneOnceConfirmed } = await import("./MoveToCloud");
 
@@ -158,6 +158,7 @@ test("the move to OpenBot Cloud asks again when a newer note arrives, then finis
         leftBehind: [],
         toConfirm,
       }}
+      onEnded={() => {}}
     />,
   );
   await userEvent.click(
@@ -200,6 +201,7 @@ test("a move whose check got no answer offers to check again", async () => {
           confirmNeeded: false,
         },
       }}
+      onEnded={() => {}}
     />,
   );
   const again = await screen.findByRole("button", { name: "Check again" });
@@ -207,4 +209,147 @@ test("a move whose check got no answer offers to check again", async () => {
   await userEvent.click(again);
   await screen.findByRole("heading", { name: "You're on OpenBot Cloud" });
   expect(invokeCalls.map((call) => call.command)).toEqual(["move_finish"]);
+});
+
+/** A Retry whose check got no answer: the notes before its removal wait for the person. */
+const unchecked = {
+  key: "k5",
+  notes: toConfirm.notes,
+  checked: false,
+  confirmNeeded: true,
+};
+const checkedAgain = {
+  key: "k6",
+  notes: toConfirm.notes,
+  checked: true,
+  confirmNeeded: true,
+};
+
+/**
+ * Check again, on a move whose removal waits for the person, only asks the check: it never confirms
+ * for them. The notes that come back ask them, and only Remove earlier OpenBot confirms.
+ */
+test("on the move from the earlier OpenBot, Check again never confirms the removal", async () => {
+  let runs = 0;
+  invokeHandler = async (command) => {
+    if (command === "scv1_move_run") {
+      runs += 1;
+      if (runs === 1)
+        return {
+          notes: [],
+          leftBehind: [],
+          removedBytes: null,
+          toConfirm: unchecked,
+        };
+      if (runs === 2)
+        return {
+          notes: [],
+          leftBehind: [],
+          removedBytes: null,
+          toConfirm: checkedAgain,
+        };
+      return { notes: [], leftBehind: [], removedBytes: 1000 };
+    }
+    return null;
+  };
+  let done = false;
+  const screen = render(
+    <Scv1MoveRun
+      root="/r"
+      starting={[]}
+      onDone={() => {
+        done = true;
+      }}
+    />,
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Check again" }),
+  );
+  const remove = await screen.findByRole("button", {
+    name: "Remove earlier OpenBot",
+  });
+  expect(invokeCalls.map((call) => call.command)).not.toContain("move_confirm");
+  expect(runs).toBe(2);
+  await userEvent.click(remove);
+  await waitFor(() => expect(done).toBe(true));
+  expect(
+    invokeCalls.filter((call) => call.command !== "scv1_move_status"),
+  ).toEqual([
+    { command: "scv1_move_run", args: { root: "/r" } },
+    { command: "scv1_move_run", args: { root: "/r" } },
+    { command: "move_confirm", args: { key: "k6" } },
+    { command: "scv1_move_run", args: { root: "/r" } },
+  ]);
+});
+
+test("on the move to OpenBot Cloud, Check again never confirms the removal", async () => {
+  let finishes = 0;
+  invokeHandler = async (command) => {
+    if (command === "move_finish") {
+      finishes += 1;
+      return finishes === 1
+        ? { notes: [], leftBehind: [], removed: false, toConfirm: checkedAgain }
+        : { notes: [], leftBehind: [], removed: true };
+    }
+    return null;
+  };
+  const screen = render(
+    <DoneOnceConfirmed
+      moved={{
+        removedBytes: null,
+        diskGainedBytes: null,
+        apps: [],
+        notes: [],
+        leftBehind: [],
+        toConfirm: unchecked,
+      }}
+      onEnded={() => {}}
+    />,
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Check again" }),
+  );
+  const remove = await screen.findByRole("button", {
+    name: "Remove earlier OpenBot",
+  });
+  expect(invokeCalls.map((call) => call.command)).toEqual(["move_finish"]);
+  await userEvent.click(remove);
+  await screen.findByRole("heading", { name: "You're on OpenBot Cloud" });
+  expect(invokeCalls).toEqual([
+    { command: "move_finish", args: undefined },
+    { command: "move_confirm", args: { key: "k6" } },
+    { command: "move_finish", args: undefined },
+  ]);
+});
+
+/**
+ * Finishing found nothing on record (`removed` false, nothing to confirm): the move ended, and the
+ * screen never says it finished.
+ */
+test("a finish that removed nothing and asks nothing never says the move finished", async () => {
+  invokeHandler = async (command) =>
+    command === "move_finish"
+      ? { notes: [], leftBehind: [], removed: false, toConfirm: null }
+      : null;
+  const ended: unknown[] = [];
+  const screen = render(
+    <DoneOnceConfirmed
+      moved={{
+        removedBytes: null,
+        diskGainedBytes: null,
+        apps: [],
+        notes: [],
+        leftBehind: [],
+        toConfirm: checkedAgain,
+      }}
+      onEnded={(problem) => ended.push(problem)}
+    />,
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Remove earlier OpenBot" }),
+  );
+  await waitFor(() => expect(ended).toEqual([{ said: NO_MOVE_WAITING }]));
+  expect(
+    screen.queryByRole("heading", { name: "You're on OpenBot Cloud" }),
+  ).toBeNull();
 });

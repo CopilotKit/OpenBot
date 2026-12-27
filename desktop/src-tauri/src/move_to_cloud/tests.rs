@@ -5025,6 +5025,117 @@ fn finishing_signed_in_elsewhere_sends_nothing_and_says_where_to_sign_in() {
     let _ = std::fs::remove_dir_all(home);
 }
 
+/// The record of a move into OpenBot Cloud at `cloud`, into the organization the person is in, as
+/// the app keeps it.
+fn went_to(here: &HeldHere, cloud: &Api) {
+    let mut waiting = crate::move_waiting::read(&here.record).unwrap().unwrap();
+    waiting.address = Some(cloud.base.clone());
+    waiting.organization = Some("org_mine".to_owned());
+    crate::move_waiting::keep(&here.record, &waiting).unwrap();
+}
+
+/**
+A Retry whose first check got no answer: Check again asks the check before anything else, and the
+notes that come back wait for the person. Only their own confirmation of those notes sends
+`confirmed` and removes the earlier OpenBot, once.
+*/
+#[test]
+fn a_retry_whose_check_got_no_answer_checks_again_and_removes_only_once_the_person_confirms() {
+    let matching = (
+        checked_with_note(true, Some(false)),
+        Some(MOVE_NOTES_BEFORE_REMOVE),
+    );
+    let rollout = Rollout::new(Some(MOVE_NOTES_BEFORE_REMOVE), vec![no_answer(), matching]);
+    let (outcome, mut here, cloud, home) = rolled_move(rollout.clone(), true);
+    assert!(outcome.is_err(), "{outcome:?}");
+    went_to(&here, &cloud);
+    let waiting = crate::move_waiting::read(&here.record).unwrap().unwrap();
+    let first = waiting.to_confirm();
+    assert!(!first.checked && first.confirm_needed, "{first:?}");
+    let record = here.record.clone();
+    let live = || Some((cloud.base.clone(), Box::new(Bearer) as Box<dyn Credentials>));
+    let no_sign_in = |_: &str| Err::<Box<dyn Credentials>, String>("no sign-in asked".to_owned());
+    let before = rollout.asked().len();
+    // Check again: the check is asked, and the notes wait for the person.
+    let checked = finish_into_cloud(&record, live(), no_sign_in, &mut here);
+    let Ok(crate::move_waiting::Finished::Ask(asked)) = checked else {
+        panic!("{checked:?}");
+    };
+    assert!(asked.checked && asked.confirm_needed, "{asked:?}");
+    assert_eq!(rollout.asked()[before..], [MOVE_NOTES_BEFORE_REMOVE]);
+    assert!(here.finished.is_empty() && here.complete());
+    assert_eq!(rollout.released(), 0);
+    // Remove earlier OpenBot: the person's confirmation of these notes.
+    crate::move_waiting::confirm(&record, &asked.key).unwrap();
+    let finished = finish_into_cloud(&record, live(), no_sign_in, &mut here);
+    assert!(
+        matches!(finished, Ok(crate::move_waiting::Finished::Removed { .. })),
+        "{finished:?}"
+    );
+    assert_eq!(rollout.asked().last().unwrap(), MOVE_NOTES_CONFIRMED);
+    assert_eq!(here.finished, vec!["moved", "removed"]);
+    assert_eq!((rollout.released(), rollout.both()), (1, 0));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/**
+A Retry into OpenBot Cloud with no note to act on, whose removal waits for the person, where the
+earlier OpenBot ran after the move stopped it, against a server that holds the routines until
+`confirmed`: it is stopped again, the person reads that it ran and confirms again, and only then is
+`confirmed` sent. The routines go once, never in both places, and the earlier OpenBot is removed.
+*/
+#[test]
+fn a_retry_into_cloud_where_the_earlier_openbot_ran_asks_again_then_sends_confirmed() {
+    let matching = (
+        checked_with_note(true, Some(false)),
+        Some(MOVE_NOTES_BEFORE_REMOVE),
+    );
+    let rollout = Rollout::new(Some(MOVE_NOTES_BEFORE_REMOVE), vec![matching]);
+    let (outcome, mut here, cloud, home) = rolled_move(rollout.clone(), true);
+    assert!(
+        outcome.unwrap().to_confirm.is_some(),
+        "the removal didn't wait"
+    );
+    went_to(&here, &cloud);
+    let record = here.record.clone();
+    let live = || Some((cloud.base.clone(), Box::new(Bearer) as Box<dyn Credentials>));
+    let no_sign_in = |_: &str| Err::<Box<dyn Credentials>, String>("no sign-in asked".to_owned());
+    // The person confirms the notes as the record holds them.
+    let asked = crate::move_waiting::read(&record)
+        .unwrap()
+        .unwrap()
+        .to_confirm();
+    assert!(asked.checked && asked.confirm_needed, "{asked:?}");
+    crate::move_waiting::confirm(&record, &asked.key).unwrap();
+    // The earlier OpenBot ran while the move waited.
+    here.routines_on
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let finished = finish_into_cloud(&record, live(), no_sign_in, &mut here);
+    let Ok(crate::move_waiting::Finished::Ask(again)) = finished else {
+        panic!("{finished:?}");
+    };
+    assert_eq!(again.notes[0].text, crate::move_waiting::RAN_SINCE);
+    assert!(again.confirm_needed, "{again:?}");
+    assert!(!here.running(), "not stopped again");
+    assert!(here.held().unwrap(), "the record let it start again");
+    assert!(
+        !rollout.asked().contains(&MOVE_NOTES_CONFIRMED.to_owned()),
+        "{:?}",
+        rollout.asked()
+    );
+    assert_eq!(rollout.released(), 0);
+    crate::move_waiting::confirm(&record, &again.key).unwrap();
+    let finished = finish_into_cloud(&record, live(), no_sign_in, &mut here);
+    assert!(
+        matches!(finished, Ok(crate::move_waiting::Finished::Removed { .. })),
+        "{finished:?}"
+    );
+    assert_eq!(rollout.asked().last().unwrap(), MOVE_NOTES_CONFIRMED);
+    assert_eq!(here.finished, vec!["moved", "removed"]);
+    assert_eq!((rollout.released(), rollout.both()), (1, 0));
+    let _ = std::fs::remove_dir_all(home);
+}
+
 /**
 The check matches and the check before removal keeps the earlier OpenBot (`Here::stays`), against a
 server that lets the routines go only with `confirmed` and against one from before the echo, which

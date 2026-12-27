@@ -265,8 +265,8 @@ pub enum Finished {
     Nothing,
     /// The person reads the notes and confirms, again or for the first time. Nothing removed.
     Ask(ToConfirm),
-    /// The earlier OpenBot ran since it was stopped, or that can't be told: the move runs once
-    /// more, with its routines off, and the person is asked again. Nothing removed.
+    /// The earlier OpenBot ran since it was stopped, or that can't be told, on a move into native:
+    /// the move runs once more, with its routines off, and the person is asked again. Nothing removed.
     MoveAgain,
     /// Not finished: the sentence the window says. The earlier OpenBot stays as it is, stopped.
     Unfinished(String),
@@ -421,15 +421,19 @@ fn shared(dir: &Path, waiting: &Waiting) -> Finished {
 }
 
 /**
-The earlier OpenBot ran since it was stopped for a check, or that can't be told. Where nothing went
-and nothing was sent (no check unanswered, no `confirmed`, nothing released) and no note asks the
-person to act first, the record is taken off and the move runs once more (`MoveAgain`). Otherwise
-the routines went or may have gone: it is stopped again and never started by this app, nothing is
-removed, and the person is told it ran and confirms again (`ran_since`), from this stop on.
+The earlier OpenBot ran since it was stopped for a check, or that can't be told. For a move into
+native where nothing went and nothing was sent (no check unanswered, no `confirmed`, nothing
+released) and no note asks the person to act first, the record is taken off and the move runs once
+more (`MoveAgain`). Otherwise, and always for a move into OpenBot Cloud, whose import holds the
+routines until `confirmed`: it is stopped again and never started by this app, nothing is removed,
+and the person is told it ran and confirms again (`ran_since`), from this stop on.
 */
 fn ran_since(dir: &Path, waiting: &mut Waiting, with: &mut dyn Finish) -> Finished {
     let may_have_gone = waiting.released || waiting.confirmed_sent || waiting.checking;
-    if !may_have_gone && !waiting.notes.iter().any(|note| note.act_first) {
+    if waiting.into == MovedInto::Native
+        && !may_have_gone
+        && !waiting.notes.iter().any(|note| note.act_first)
+    {
         log::info!("[move] the earlier OpenBot ran while the move waited; moving again");
         if let Err(error) = clear(dir) {
             log::warn!("[move] the move's record stayed: {error}");

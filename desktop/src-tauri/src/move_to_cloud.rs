@@ -2914,8 +2914,13 @@ pub fn finish_into_cloud<E>(
             ))
         }
     };
-    // The person reads and confirms first: nothing is signed in to or sent until they have.
-    if waiting.person_needed() && !waiting.is_confirmed() {
+    // The person reads and confirms first, as `finish` asks it: nothing is signed in to or sent
+    // until they have. A check without a settled answer, or a `confirmed` sent, is asked again first.
+    if !waiting.confirmed_sent
+        && !waiting.checking
+        && waiting.person_needed()
+        && !waiting.is_confirmed()
+    {
         return Ok(crate::move_waiting::Finished::Ask(waiting.to_confirm()));
     }
     let (Some(address), Some(organization)) =

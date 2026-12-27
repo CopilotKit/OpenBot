@@ -28,7 +28,13 @@ import {
 import { BusinessBooker } from "./BusinessBooker";
 import { cloudAddress, cloudHost, cloudWebAddress } from "./CloudSignIn";
 import { ExternalLink } from "./ExternalLink";
-import { MoveConfirm, moveWaitingNow, type ToConfirm } from "./MoveConfirm";
+import {
+  MoveConfirm,
+  moveEnded,
+  moveWaitingNow,
+  NO_MOVE_WAITING,
+  type ToConfirm,
+} from "./MoveConfirm";
 import { asProblem, InlineFailure, type Problem } from "./Problem";
 import {
   type Progress,
@@ -713,7 +719,11 @@ export function MoveToCloud({
         }}
       />
     );
-  if (screen.at === "waiting") return <WaitingToFinish />;
+  // A finish that ended the move, with nothing removed: what happened, Try again and Keep.
+  const ended = (problem: Problem) => {
+    if (alive.current) setScreen({ at: "failed", problem });
+  };
+  if (screen.at === "waiting") return <WaitingToFinish onEnded={ended} />;
   if (screen.at === "failed") {
     const { problem } = screen;
     return (
@@ -771,7 +781,7 @@ export function MoveToCloud({
       </Sheet>
     );
   }
-  return <DoneOnceConfirmed moved={screen.moved} />;
+  return <DoneOnceConfirmed moved={screen.moved} onEnded={ended} />;
 }
 
 /**
@@ -1222,9 +1232,17 @@ type Finished = {
 /**
  * The move done. When the removal of OpenBot on this computer waits for the person, the notes come
  * first, with one way on, to confirm (`MoveConfirm`); then `move_finish` checks again and removes
- * it, and the result says what it did. Nothing about the removal is said before it happened.
+ * it, and the result says what it did. Nothing about the removal is said before it happened. Only a
+ * removal (`removed`) finishes it; a finish that ended the move otherwise goes to `onEnded`.
  */
-export function DoneOnceConfirmed({ moved: first }: { moved: Moved }) {
+export function DoneOnceConfirmed({
+  moved: first,
+  onEnded,
+}: {
+  moved: Moved;
+  /** The move ended with nothing removed, and nothing of it on record: what happened. */
+  onEnded: (problem: Problem) => void;
+}) {
   const [moved, setMoved] = useState(first);
   const [problem, setProblem] = useState<Problem | null>(null);
   if (moved.toConfirm) {
@@ -1232,18 +1250,24 @@ export function DoneOnceConfirmed({ moved: first }: { moved: Moved }) {
     const finish = () => {
       setProblem(null);
       invoke<Finished>("move_finish").then(
-        (finished) =>
-          setMoved((now) =>
-            finished.toConfirm
-              ? { ...now, toConfirm: finished.toConfirm }
-              : {
-                  ...now,
-                  toConfirm: null,
-                  notes: [...now.notes, ...finished.notes],
-                  leftBehind: finished.leftBehind,
-                },
-          ),
-        (error) => setProblem(asProblem(error)),
+        (finished) => {
+          if (finished.toConfirm) {
+            const again = finished.toConfirm;
+            setMoved((now) => ({ ...now, toConfirm: again }));
+          } else if (finished.removed) {
+            setMoved((now) => ({
+              ...now,
+              toConfirm: null,
+              notes: [...now.notes, ...finished.notes],
+              leftBehind: finished.leftBehind,
+            }));
+          } else onEnded({ said: NO_MOVE_WAITING });
+        },
+        async (error) => {
+          const failed = asProblem(error);
+          if (await moveEnded({ cloud: true })) onEnded(failed);
+          else setProblem(failed);
+        },
       );
     };
     return (
@@ -1256,9 +1280,10 @@ export function DoneOnceConfirmed({ moved: first }: { moved: Moved }) {
 /**
  * The move cut off before it finished: its record holds it, and OpenBot on this computer stays
  * stopped until it does. Finish asks OpenBot Cloud again (`move_finish`), signing in first if the
- * app has no sign-in there; the person confirms first where the move needs them to.
+ * app has no sign-in there; the person confirms first where the move needs them to. Only a removal
+ * (`removed`) finishes it; a finish that ended the move otherwise goes to `onEnded`, with no Finish.
  */
-function WaitingToFinish() {
+function WaitingToFinish({ onEnded }: { onEnded: (problem: Problem) => void }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [toConfirm, setToConfirm] = useState<ToConfirm | null>(null);
@@ -1270,11 +1295,15 @@ function WaitingToFinish() {
       (done) => {
         setBusy(false);
         if (done.toConfirm) setToConfirm(done.toConfirm);
-        else setFinished([...done.notes, ...done.leftBehind]);
+        else if (done.removed) setFinished([...done.notes, ...done.leftBehind]);
+        else onEnded({ said: NO_MOVE_WAITING });
       },
-      (error) => {
+      async (error) => {
+        const failed = asProblem(error);
+        const over = await moveEnded({ cloud: true });
         setBusy(false);
-        setProblem(asProblem(error));
+        if (over) onEnded(failed);
+        else setProblem(failed);
       },
     );
   };

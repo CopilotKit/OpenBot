@@ -41,7 +41,13 @@ import {
   MoveToCloud,
   moveOffered,
 } from "./MoveToCloud";
-import { MoveConfirm, moveWaitingNow, type ToConfirm } from "./MoveConfirm";
+import {
+  MoveConfirm,
+  moveEnded,
+  moveWaitingNow,
+  NO_MOVE_WAITING,
+  type ToConfirm,
+} from "./MoveConfirm";
 import { NativeEvaluationAccount } from "./NativeEvaluationAccount";
 import { NativeStartSteps, nativeStartBegins } from "./NativePartProgress";
 import { REGULAR } from "./nativeBuild";
@@ -243,6 +249,11 @@ type Launch =
       /** Opened from a launch on this computer: the move hasn't switched the app yet. */
       local?: boolean;
     }
+  /**
+   * Finishing the move ended it with nothing removed, and nothing of it is on record: what happened,
+   * and the way back to the OpenBot the app is set to (this computer's, when `local`).
+   */
+  | { at: "ended"; address: string; problem: Problem; local: boolean }
   /** The first screen with that OpenBot's address, to sign in to it again or choose otherwise. */
   | {
       at: "connect";
@@ -512,18 +523,37 @@ function Setup() {
 
   if (launch.at === "waiting") {
     const now = launch;
+    const local = Boolean(now.local);
     const finish = async () => {
       try {
-        const finished = await invoke<{ toConfirm?: ToConfirm | null }>(
-          "move_finish",
-        );
+        const finished = await invoke<{
+          toConfirm?: ToConfirm | null;
+          removed?: boolean;
+        }>("move_finish");
         if (!alive.current) return;
         if (finished.toConfirm) {
           setLaunch({ ...now, toConfirm: finished.toConfirm, problem: null });
           return;
         }
+        // From this computer, only the removal finishes the move and puts the app on OpenBot Cloud.
+        if (local && !finished.removed) {
+          setLaunch({
+            at: "ended",
+            address: now.address,
+            problem: { said: NO_MOVE_WAITING },
+            local,
+          });
+          return;
+        }
       } catch (error) {
-        if (alive.current) setLaunch({ ...now, problem: asProblem(error) });
+        const problem = asProblem(error);
+        const over = await moveEnded(local ? { cloud: true } : {});
+        if (!alive.current) return;
+        setLaunch(
+          over
+            ? { at: "ended", address: now.address, problem, local }
+            : { ...now, problem },
+        );
         return;
       }
       // Finished from this computer, the app is on OpenBot Cloud now: opened where it went.
@@ -542,6 +572,28 @@ function Setup() {
         problem={now.problem}
         onConfirmed={() => void finish()}
       />
+    );
+  }
+  if (launch.at === "ended") {
+    const { address, problem, local } = launch;
+    const back = async () => {
+      if (local) {
+        setLaunch({ at: "local", address, choose: false });
+        return;
+      }
+      setLaunch({ at: "opening" });
+      await openSaved(address, { alive, setLaunch, stopReconnecting });
+    };
+    return (
+      <SetupPage heading="The move didn't finish">
+        <p className="lede">{problem.said}</p>
+        <p>Your Bots and their work are on this computer, just as they were.</p>
+        <div className="row">
+          <button type="button" onClick={() => void back()}>
+            {local ? "Use OpenBot on this computer" : "Open OpenBot"}
+          </button>
+        </div>
+      </SetupPage>
     );
   }
   if (launch.at === "local")

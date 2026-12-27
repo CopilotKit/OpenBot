@@ -34,6 +34,10 @@ export const ROUTINES_HERE =
 /** Said on the screen while the removal waits: the routines run nowhere until the person confirms. */
 export const ROUTINES_WAIT = "Your routines start here once you confirm.";
 
+/** Said when finishing found no move on record: nothing was removed, and nothing finished. */
+export const NO_MOVE_WAITING =
+  "No move is waiting to finish on this computer, so nothing was removed.";
+
 /**
  * The move is done and checked, and the earlier OpenBot is stopped but not removed: the notes, each
  * with what it names, and one way on, to confirm. There is no way to keep the earlier OpenBot: the
@@ -58,8 +62,9 @@ export function MoveConfirm({
   const checked = toConfirm.checked !== false;
   const confirmNeeded = toConfirm.confirmNeeded !== false;
   const confirm = () => {
-    // Nothing to confirm: the way on finishes the move, asking the check again first.
-    if (!confirmNeeded) {
+    // Nothing to confirm, or Check again: the way on asks the check again and confirms nothing.
+    // The notes that come back ask the person, where they must confirm.
+    if (!checked || !confirmNeeded) {
       onConfirmed();
       return;
     }
@@ -146,4 +151,16 @@ export function moveWaitingNow(
   return only.cloud
     ? invoke<ToConfirm | null>("move_waiting_now", { cloud: true })
     : invoke<ToConfirm | null>("move_waiting_now");
+}
+
+/**
+ * Whether a finish that didn't finish ended the move: nothing of it is on record now
+ * (`move_waiting_now`), as after an answer that said nothing went. False when that can't be read:
+ * the move still waits.
+ */
+export function moveEnded(only: { cloud?: boolean } = {}): Promise<boolean> {
+  return moveWaitingNow(only).then(
+    (waiting) => waiting === null,
+    () => false,
+  );
 }

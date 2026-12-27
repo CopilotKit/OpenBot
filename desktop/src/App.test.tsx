@@ -1802,6 +1802,38 @@ test("a launch on this computer after a move cut off at its last check opens on 
   expect(strays).toEqual([]);
 });
 
+test("a launch on this computer after a move whose finish ended with nothing sent says so, opens nothing elsewhere, and goes back to OpenBot here", async () => {
+  waitingNow = { notes: [], key: "k1", checked: false, confirmNeeded: false };
+  // The check answered matches:false: the record is taken off (`NothingReleased`).
+  const said =
+    "The move to OpenBot Cloud didn't finish, and nothing changed: start OpenBot on this computer as before, and try the move again later.";
+  setupRootConfiguration("/tmp/move-ended", async () => emptyConfiguration());
+  withLocalCli({
+    connection: THIS_COMPUTER,
+    record_setup_event: null,
+    move_finish: () => {
+      waitingNow = null;
+      throw { said };
+    },
+  });
+  const view = await renderApp();
+  await userEvent.click(
+    await view.findByRole("button", { name: "Check again" }),
+  );
+  await view.findByText(said);
+  expect(view.queryByRole("button", { name: "Check again" })).toBeNull();
+  expect(view.queryByText("Opening OpenBot…")).toBeNull();
+  await userEvent.click(
+    view.getByRole("button", { name: "Use OpenBot on this computer" }),
+  );
+  await view.findByRole("radio", { name: /^OpenBot \(Self-Contained\)/ });
+  const commands = invokeCalls.map((call) => call.command);
+  expect(commands.filter((command) => command === "move_finish")).toHaveLength(
+    1,
+  );
+  expect(commands).not.toContain("show_connected");
+});
+
 test("a launch after the sign-in ended says so once, with the address filled in and Sign in again", async () => {
   const said =
     "The OpenBot at openbot.example.com ended your sign-in. You may have signed out somewhere else, or an admin changed your access. Sign in again to keep going.";
