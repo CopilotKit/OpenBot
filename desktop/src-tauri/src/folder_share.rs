@@ -658,10 +658,18 @@ pub fn write_file_pinned_within(
     let old = fstat_file(&existing)?;
     let mode = old.mode & 0o777;
     let folder = component(BACKUP_FOLDER.as_bytes()).map_err(refused(b"backups"))?;
-    match make_dir(&root, &folder, 0o700) {
+    // The backups folder this change made, if it made it: removed again when the change leaves no
+    // backup in it (`MadeFolder`).
+    let made = match make_dir(&root, &folder, 0o700) {
+        Ok(()) => stat_at(&root, &folder).ok().map(|made| made.ino),
         Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
-        _ => {}
-    }
+        Err(_) => None,
+    };
+    let mut made = MadeFolder {
+        root: &root,
+        name: &folder,
+        ino: made,
+    };
     let backups = open_dir(&root, &folder)?;
     let copy_name = component(backup).map_err(refused(backup))?;
     match stat_at(&backups, &copy_name) {
@@ -758,7 +766,36 @@ pub fn write_file_pinned_within(
             "the old file is no longer at its name, and the new file could not take it: {error}"
         )));
     }
+    drop(backups);
+    made.ino = None;
     Ok(true)
+}
+
+/**
+The backups folder a change made (`ino`, its file number once made), removed again when the change
+returns without a backup in it: only that same folder (the same file number, still a folder), and
+only while it is empty, with a plain remove of an empty folder, never of what is in it. Made by
+another change, or since replaced, it stays.
+*/
+struct MadeFolder<'a> {
+    root: &'a Node,
+    name: &'a Name,
+    ino: Option<u64>,
+}
+
+impl Drop for MadeFolder<'_> {
+    fn drop(&mut self) {
+        let Some(ino) = self.ino else {
+            return;
+        };
+        match stat_at(self.root, self.name) {
+            Ok(found) if found.ino == ino && found.mode & S_IFMT == S_IFDIR => {
+                // Refused while anything is in it: a backup that is kept stays, and so does it.
+                let _ = unlink(self.root, self.name, true);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Ok when the file at `name` in `dir` is still the one `before` describes, as its backup was
@@ -3923,10 +3960,55 @@ pub(crate) mod tests {
             "granted notes"
         );
         assert_eq!(fs::read_to_string(&taken).unwrap(), "someone else's");
+        // The backups folder this change made is gone again, not left empty.
+        assert!(
+            !folders.granted.join(BACKUP_FOLDER).exists(),
+            "left: {:?}",
+            names_in(&folders.granted)
+        );
+    }
+
+    /// A backups folder that was there before the refused change stays, with what is in it; and a
+    /// folder put at its name meanwhile is never the one removed.
+    #[test]
+    fn a_refused_write_leaves_a_backups_folder_it_did_not_make() {
+        let folders = Folders::new();
+        let identity = folder_identity(&folders.granted).unwrap();
+        fs::create_dir(folders.granted.join(BACKUP_FOLDER)).unwrap();
+        fs::write(
+            folders.granted.join(BACKUP_FOLDER).join("0-old.txt"),
+            "kept",
+        )
+        .unwrap();
+        fs::write(folders.granted.join(".openbot-new-1-notes.txt"), "taken").unwrap();
+        let written = write_file_pinned(
+            &folders.granted,
+            identity,
+            &[b"notes.txt"],
+            b"1-notes.txt",
+            b"changed",
+            &|| false,
+        );
+        assert!(written.is_err(), "{written:?}");
         assert_eq!(
             names_in(&folders.granted.join(BACKUP_FOLDER)),
-            Vec::<String>::new()
+            ["0-old.txt"]
         );
+        // Empty and there before: it stays too.
+        let empty = Folders::new();
+        let identity = folder_identity(&empty.granted).unwrap();
+        fs::create_dir(empty.granted.join(BACKUP_FOLDER)).unwrap();
+        fs::write(empty.granted.join(".openbot-new-1-notes.txt"), "taken").unwrap();
+        let written = write_file_pinned(
+            &empty.granted,
+            identity,
+            &[b"notes.txt"],
+            b"1-notes.txt",
+            b"changed",
+            &|| false,
+        );
+        assert!(written.is_err(), "{written:?}");
+        assert!(empty.granted.join(BACKUP_FOLDER).is_dir());
     }
 
     /// An approved change to `notes.txt` in `folders`' granted folder, backed up as `1-notes.txt`,
@@ -4094,10 +4176,7 @@ pub(crate) mod tests {
             names_in(&folders.granted.join(BACKUP_FOLDER)),
             Vec::<String>::new()
         );
-        assert_eq!(
-            names_in(&folders.granted),
-            [".openbot-backups", "notes.txt", "sub"]
-        );
+        assert_eq!(names_in(&folders.granted), ["notes.txt", "sub"]);
         let error = written.unwrap_err();
         assert_eq!(
             WriteRefusal::of(&error),
@@ -4158,10 +4237,7 @@ pub(crate) mod tests {
             "granted notes"
         );
         assert_eq!(backups, Vec::<String>::new());
-        assert_eq!(
-            names_in(&folders.granted),
-            [".openbot-backups", "notes.txt", "sub"]
-        );
+        assert_eq!(names_in(&folders.granted), ["notes.txt", "sub"]);
         let error = written.unwrap_err();
         assert_eq!(
             WriteRefusal::of(&error),
@@ -4200,10 +4276,7 @@ pub(crate) mod tests {
             names_in(&folders.granted.join(BACKUP_FOLDER)),
             Vec::<String>::new()
         );
-        assert_eq!(
-            names_in(&folders.granted),
-            [".openbot-backups", "notes.txt", "sub"]
-        );
+        assert_eq!(names_in(&folders.granted), ["notes.txt", "sub"]);
         assert_eq!(written.unwrap_err().kind(), io::ErrorKind::Interrupted);
     }
 
@@ -4246,7 +4319,7 @@ pub(crate) mod tests {
         assert!(written.is_err(), "{written:?}");
         assert_eq!(held, "granted notes");
         assert_eq!(backups, Vec::<String>::new());
-        assert_eq!(left, [".openbot-backups", "notes.txt", "sub"]);
+        assert_eq!(left, ["notes.txt", "sub"]);
     }
 
     /// As the Mac test of the same name: a file that no one may delete, in a folder where no one
@@ -4279,7 +4352,7 @@ pub(crate) mod tests {
         assert!(changed.is_err(), "{changed:?}");
         assert_eq!(held, "granted notes");
         assert_eq!(backups, Vec::<String>::new());
-        assert_eq!(left, [".openbot-backups", "notes.txt", "sub"]);
+        assert_eq!(left, ["notes.txt", "sub"]);
     }
 
     /// The WSL calls of one change share one time limit: each may take only what the ones before
@@ -4494,10 +4567,7 @@ pub(crate) mod tests {
             fs::read_to_string(folders.granted.join("notes.txt")).unwrap(),
             "changed"
         );
-        assert_eq!(
-            names_in(&folders.granted),
-            [".openbot-backups", "notes.txt", "sub"]
-        );
+        assert_eq!(names_in(&folders.granted), ["notes.txt", "sub"]);
     }
 
     #[cfg(windows)]
