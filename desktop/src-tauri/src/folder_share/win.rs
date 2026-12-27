@@ -1340,7 +1340,7 @@ pub(super) fn unlink(dir: &Node, name: &Name, directory: bool) -> io::Result<()>
 }
 
 /// A `FILE_RENAME_INFORMATION` or `FILE_LINK_INFORMATION` (they share a layout) naming `name`
-/// relative to `root` (a full NT path when `root` is null), 8-byte aligned, and its length.
+/// relative to `root`, 8-byte aligned, and its length.
 fn rename_buffer(flags: u32, root: HANDLE, name: &[u16]) -> (Vec<u64>, usize) {
     let head = offset_of!(FILE_RENAME_INFORMATION, FileName);
     let length = head + name.len() * 2;
@@ -1398,12 +1398,13 @@ fn final_path(node: &impl AsRawHandle) -> io::Result<Vec<u16>> {
     }
 }
 
-/// A folder held open by its path while a rename names it by that path: it can't be renamed,
-/// moved or deleted while held (the hold does not share delete), and it was `dir` when taken.
+/// A folder on a network volume held open by its path while a rename into it runs: it can't be
+/// renamed, moved or deleted while held (the hold does not share delete), and it was `dir` when
+/// taken.
 struct HeldFolder {
     held: File,
-    /// Its full NT path (`\??\UNC\server\share\...`), as a rename names it.
-    nt_path: Vec<u16>,
+    /// Its path (`\\?\UNC\server\share\...`).
+    path: Vec<u16>,
 }
 
 impl HeldFolder {
@@ -1414,10 +1415,7 @@ impl HeldFolder {
             .share_mode(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0)
             .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0)
             .open(OsString::from_wide(&path))?;
-        let held = HeldFolder {
-            held,
-            nt_path: nt_path(&path)?,
-        };
+        let held = HeldFolder { held, path };
         held.is(dir)?;
         Ok(held)
     }
@@ -1429,39 +1427,12 @@ impl HeldFolder {
             .access_mode(FILE_READ_ATTRIBUTES.0 | SYNCHRONIZE.0)
             .share_mode(SHARE_ALL)
             .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0)
-            .open(OsString::from_wide(&self.nt_path_as_win32()))?;
+            .open(OsString::from_wide(&self.path))?;
         if file_id(&self.held)? != wanted || file_id(&at_path)? != wanted {
             return Err(os_error(ERROR_ACCESS_DENIED));
         }
         Ok(())
     }
-
-    fn nt_path_as_win32(&self) -> Vec<u16> {
-        let mut path: Vec<u16> = r"\\?\".encode_utf16().collect();
-        path.extend_from_slice(&self.nt_path[4..]);
-        path
-    }
-
-    /// `name` in the folder, as a full NT path.
-    fn child(&self, name: &Name) -> Vec<u16> {
-        let mut path = self.nt_path.clone();
-        if path.last() != Some(&u16::from(b'\\')) {
-            path.push(u16::from(b'\\'));
-        }
-        path.extend_from_slice(&name.0);
-        path
-    }
-}
-
-/// A `\\?\...` path as the NT path it stands for (`\??\...`).
-fn nt_path(path: &[u16]) -> io::Result<Vec<u16>> {
-    let prefix: Vec<u16> = r"\\?\".encode_utf16().collect();
-    let Some(rest) = path.strip_prefix(prefix.as_slice()) else {
-        return Err(os_error(ERROR_INVALID_NAME));
-    };
-    let mut nt: Vec<u16> = r"\??\".encode_utf16().collect();
-    nt.extend_from_slice(rest);
-    Ok(nt)
 }
 
 fn as_bytes(buffer: &[u64], length: usize) -> &[u8] {
@@ -1475,10 +1446,8 @@ fn as_bytes(buffer: &[u64], length: usize) -> &[u8] {
 /// refuse it too); Linux calls a directory in use busy, so that reads as `EBUSY`, not as a
 /// permission the person never set.
 ///
-/// On a network volume the new name is a full path: SMB carries a rename only that way
-/// (MS-FSCC 2.4.37.2: `RootDirectory` is zero for network operations). `to` is then held open by
-/// that path, so it can't be swapped while the path stands for it, and must still be at that path,
-/// with the file in it, once the rename is done.
+/// On a network volume `to` is also held open by its path while the rename runs, so it can't be
+/// moved or swapped then, and must still be at that path, with the file in it, once it is done.
 pub(super) fn rename(from: &Node, old: &Name, to: &Node, new: &Name) -> io::Result<()> {
     // Such a name already there is replaced, not made.
     new_name(to, new)?;
@@ -1495,10 +1464,7 @@ pub(super) fn rename(from: &Node, old: &Name, to: &Node, new: &Name) -> io::Resu
     } else {
         None
     };
-    let named = |flags: u32| match &held {
-        Some(held) => rename_buffer(flags, HANDLE::default(), &held.child(new)),
-        None => rename_buffer(flags, handle(to), &new.0),
-    };
+    let named = |flags: u32| rename_buffer(flags, handle(to), &new.0);
     let (posix, length) = named(
         FILE_RENAME_REPLACE_IF_EXISTS
             | FILE_RENAME_POSIX_SEMANTICS

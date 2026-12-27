@@ -3289,12 +3289,12 @@ mod tests {
             .any(|name| name.starts_with(".openbot-new-")));
     }
 
-    /// On a network volume the new file takes the old one's place by its full path, while the
-    /// folder is held: the change lands, with nothing left beside it. Driven on NTFS, with every
-    /// volume read as a network one. Needs no administrator.
+    /// On a network volume the new file takes the old one's place while the folder is held, with
+    /// the old file closed first: the change lands, with nothing left beside it. Driven on NTFS,
+    /// with every volume read as a network one. Needs no administrator.
     #[cfg(windows)]
     #[test]
-    fn on_a_network_volume_a_change_renames_by_path_and_lands() {
+    fn on_a_network_volume_a_change_holds_its_folder_and_lands() {
         let folders = Folders::new();
         // Held open as another program would hold it, sharing read, write and delete.
         let _open = fs::OpenOptions::new()
