@@ -1871,7 +1871,7 @@ impl Inner {
         // volume, file ID and path, and takes the birth time read here.
         let mut lookups = Lookups::of(&[&grant.root], &stopped)?;
         let change = Change::new(&stopped);
-        let identity = folder_identity_within(&grant.root, &change).map_err(&not_written)?;
+        let identity = folder_identity_within(&grant.root, &change).map_err(not_written)?;
         if identity != grant.identity {
             log::info!(
                 "[host access] operation {} could not write its file: the folder is no longer the \
@@ -1905,7 +1905,7 @@ impl Inner {
                 content.as_bytes(),
                 &change,
             )
-            .map_err(&not_written)?;
+            .map_err(not_written)?;
         }
         Ok(OperationSuccess::output(format!(
             "Wrote file. Backup, if the file existed, is {BACKUP_FOLDER}/{backup_name}"
