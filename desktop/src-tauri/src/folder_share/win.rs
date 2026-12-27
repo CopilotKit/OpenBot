@@ -785,28 +785,76 @@ pub(super) fn set_permissions(file: &File, mode: u32) -> io::Result<()> {
 }
 
 /// Gives the new file `to` the access list (DACL) of `from`. `beside`: `to` takes `from`'s place
-/// in the same folder, so it takes what that folder passes down only if `from` did. Otherwise (a
-/// backup, kept in another folder) it gets `from`'s list as it is now, what was passed down
-/// included, and takes nothing from its own folder. Where it can't, the error says so and the
-/// caller writes nothing in `from`'s place.
+/// in the same folder, so it takes what that folder passes down only if `from` did and that gives
+/// it the same entries `from` has. A file moved in from another folder keeps the entries it took
+/// there; then `to` gets `from`'s entries as they are, protected from what its folder passes down.
+/// Otherwise (a backup, kept in another folder) it gets `from`'s list as it is now, what was
+/// passed down included, and takes nothing from its own folder. Where it can't, the error says so
+/// and the caller writes nothing in `from`'s place.
 pub(super) fn copy_access(from: &File, to: &File, beside: bool) -> io::Result<()> {
-    use windows::Win32::{
-        Foundation::{LocalFree, HLOCAL},
-        Security::{
-            Authorization::{GetSecurityInfo, SetSecurityInfo, SE_FILE_OBJECT},
-            GetSecurityDescriptorControl, ACL, DACL_SECURITY_INFORMATION,
-            PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SE_DACL_PROTECTED,
-            UNPROTECTED_DACL_SECURITY_INFORMATION,
-        },
+    use windows::Win32::Security::{
+        Authorization::{SetSecurityInfo, SE_FILE_OBJECT},
+        GetSecurityDescriptorControl, DACL_SECURITY_INFORMATION, OBJECT_SECURITY_INFORMATION,
+        PROTECTED_DACL_SECURITY_INFORMATION, SE_DACL_PROTECTED,
+        UNPROTECTED_DACL_SECURITY_INFORMATION,
     };
     const READ_CONTROL: u32 = 0x0002_0000;
     const WRITE_DAC: u32 = 0x0004_0000;
+    with_access_list(from, |descriptor, list| {
+        let (mut control, mut revision) = (0u16, 0u32);
+        win32(unsafe { GetSecurityDescriptorControl(descriptor, &mut control, &mut revision) })?;
+        let target = reopen(to, READ_CONTROL | WRITE_DAC, FILE_FLAG_OPEN_REPARSE_POINT.0)?;
+        let set = |inheritance: OBJECT_SECURITY_INFORMATION| {
+            win32(
+                unsafe {
+                    SetSecurityInfo(
+                        handle(&target),
+                        SE_FILE_OBJECT,
+                        DACL_SECURITY_INFORMATION | inheritance,
+                        None,
+                        None,
+                        Some(list.cast_const()),
+                        None,
+                    )
+                }
+                .ok(),
+            )
+        };
+        if !beside || control & SE_DACL_PROTECTED.0 != 0 {
+            return set(PROTECTED_DACL_SECURITY_INFORMATION);
+        }
+        set(UNPROTECTED_DACL_SECURITY_INFORMATION)?;
+        let wanted = effective_entries(list.cast_const())?;
+        let taken = with_access_list(&target, |_, list| effective_entries(list.cast_const()))?;
+        if taken == wanted {
+            return Ok(());
+        }
+        set(PROTECTED_DACL_SECURITY_INFORMATION)
+    })
+}
+
+/// Runs `use_list` on the security descriptor of `node` and its access list (DACL), null for
+/// none, and frees them after.
+fn with_access_list<T>(
+    node: &impl AsRawHandle,
+    use_list: impl FnOnce(
+        windows::Win32::Security::PSECURITY_DESCRIPTOR,
+        *mut windows::Win32::Security::ACL,
+    ) -> io::Result<T>,
+) -> io::Result<T> {
+    use windows::Win32::{
+        Foundation::{LocalFree, HLOCAL},
+        Security::{
+            Authorization::{GetSecurityInfo, SE_FILE_OBJECT},
+            ACL, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+        },
+    };
     let mut list: *mut ACL = ptr::null_mut();
     let mut descriptor = PSECURITY_DESCRIPTOR::default();
     win32(
         unsafe {
             GetSecurityInfo(
-                handle(from),
+                handle(node),
                 SE_FILE_OBJECT,
                 DACL_SECURITY_INFORMATION,
                 None,
@@ -818,32 +866,37 @@ pub(super) fn copy_access(from: &File, to: &File, beside: bool) -> io::Result<()
         }
         .ok(),
     )?;
-    let copied = (|| {
-        let (mut control, mut revision) = (0u16, 0u32);
-        win32(unsafe { GetSecurityDescriptorControl(descriptor, &mut control, &mut revision) })?;
-        let inheritance = if !beside || control & SE_DACL_PROTECTED.0 != 0 {
-            PROTECTED_DACL_SECURITY_INFORMATION
-        } else {
-            UNPROTECTED_DACL_SECURITY_INFORMATION
-        };
-        let target = reopen(to, READ_CONTROL | WRITE_DAC, FILE_FLAG_OPEN_REPARSE_POINT.0)?;
-        win32(
-            unsafe {
-                SetSecurityInfo(
-                    handle(&target),
-                    SE_FILE_OBJECT,
-                    DACL_SECURITY_INFORMATION | inheritance,
-                    None,
-                    None,
-                    Some(list.cast_const()),
-                    None,
-                )
-            }
-            .ok(),
-        )
-    })();
+    let used = use_list(descriptor, list);
     unsafe { LocalFree(Some(HLOCAL(descriptor.0))) };
-    copied
+    used
+}
+
+/// What each entry of `list` allows or denies, in order, whether it was set on the file or passed
+/// down to it: its bytes with the inherited flag cleared. `None` for no list (every access).
+fn effective_entries(
+    list: *const windows::Win32::Security::ACL,
+) -> io::Result<Option<Vec<Vec<u8>>>> {
+    use windows::Win32::Security::{GetAce, ACE_HEADER};
+    /// `INHERITED_ACE`, in an entry's flags.
+    const INHERITED: u8 = 0x10;
+    if list.is_null() {
+        return Ok(None);
+    }
+    let count = unsafe { (*list).AceCount };
+    (0..u32::from(count))
+        .map(|index| {
+            let mut entry: *mut c_void = ptr::null_mut();
+            win32(unsafe { GetAce(list, index, &mut entry) })?;
+            let header = unsafe { &*(entry as *const ACE_HEADER) };
+            let mut bytes = unsafe {
+                std::slice::from_raw_parts(entry as *const u8, usize::from(header.AceSize))
+            }
+            .to_vec();
+            bytes[1] &= !INHERITED;
+            Ok(bytes)
+        })
+        .collect::<io::Result<Vec<_>>>()
+        .map(Some)
 }
 
 /// `attributes` without read-only, as a change of attributes: zero means "unchanged" there, so a
