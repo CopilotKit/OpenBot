@@ -551,6 +551,20 @@ pub fn write_file_pinned(
     content: &[u8],
     stopped: &dyn Fn() -> bool,
 ) -> io::Result<bool> {
+    write_file_pinned_within(root, identity, path, backup, content, &Change::new(stopped))
+}
+
+/// `write_file_pinned` as part of `change`, whose Stop and WSL time it shares with what the
+/// change did before it (`wsl_view`, say).
+#[allow(clippy::needless_borrow)]
+pub fn write_file_pinned_within(
+    root: &Path,
+    identity: FolderIdentity,
+    path: &[&[u8]],
+    backup: &[u8],
+    content: &[u8],
+    change: &Change,
+) -> io::Result<bool> {
     fn refused(name: &[u8]) -> impl FnOnce(Fail) -> io::Error + '_ {
         move |Fail(code)| {
             io::Error::new(
@@ -562,9 +576,8 @@ pub fn write_file_pinned(
             )
         }
     }
-    let change = Change::new(stopped);
     let root = open_root(root)?;
-    if identity_of(&root, &change)? != identity {
+    if identity_of(&root, change)? != identity {
         return Err(
             WriteRefusal::FolderReplaced.error("the folder is no longer the one that was granted")
         );
@@ -946,21 +959,32 @@ const WSL_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// One approved change in `write_file_pinned`: whether it was stopped, and how much of
 /// `WSL_LIMIT` its WSL calls have left.
-struct Change<'a> {
+pub struct Change<'a> {
     stopped: &'a dyn Fn() -> bool,
     wsl_left: std::cell::Cell<std::time::Duration>,
 }
 
 impl<'a> Change<'a> {
-    fn new(stopped: &'a dyn Fn() -> bool) -> Self {
+    pub fn new(stopped: &'a dyn Fn() -> bool) -> Self {
         Change {
             stopped,
             wsl_left: std::cell::Cell::new(WSL_LIMIT),
         }
     }
 
+    /// One WSL call of the change: asked only while it was not stopped (`go_on`), given what is
+    /// left of the change's time, which it then uses up.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn call<T>(&self, run: impl FnOnce(std::time::Duration) -> io::Result<T>) -> io::Result<T> {
+        let limit = self.wsl_time()?;
+        let started = std::time::Instant::now();
+        let said = run(limit);
+        self.spent(started.elapsed());
+        said
+    }
+
     /// `Interrupted` once the change was stopped.
-    fn go_on(&self, when: &str) -> io::Result<()> {
+    pub fn go_on(&self, when: &str) -> io::Result<()> {
         if (self.stopped)() {
             return Err(io::Error::new(
                 io::ErrorKind::Interrupted,
@@ -1118,18 +1142,49 @@ pub struct WslView {
 }
 
 /// `WslView` of the canonical path `root` in a WSL distribution (`\\?\UNC\wsl.localhost\...`),
-/// read by the distribution itself within `WSL_LIMIT` for all its calls. `None` off Windows, where
-/// there is none.
-pub fn wsl_view(root: &Path) -> Option<WslView> {
+/// read by the distribution itself, each call one of `change`'s (`wsl_view_with`). `Ok(None)` off
+/// Windows, where there is none.
+pub fn wsl_view(root: &Path, change: &Change) -> io::Result<Option<WslView>> {
     #[cfg(windows)]
     {
-        Some(win::wsl_view(root))
+        win::wsl_view(root, change).map(Some)
     }
     #[cfg(not(windows))]
     {
-        let _ = root;
-        None
+        let _ = (root, change);
+        Ok(None)
     }
+}
+
+/// `WslView` of the Windows path `root`, with `run` running a program in a distribution within a
+/// time limit. Each call is one of `change`'s: asked only while it was not stopped, within what is
+/// left of its time. Stopped is `Interrupted`, and nothing more runs; a call that fails or ran out
+/// of time is an answer not read (`None`).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn wsl_view_with(
+    root: &str,
+    change: &Change,
+    mut run: impl FnMut(&str, Option<(&str, Vec<String>)>, std::time::Duration) -> io::Result<String>,
+) -> io::Result<WslView> {
+    let Some((distribution, linux)) = wsl::place_of(root) else {
+        return Ok(WslView {
+            linux: None,
+            mounts: None,
+            home: None,
+        });
+    };
+    let mut ask = |command| match change.call(|limit| run(&distribution, command, limit)) {
+        Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
+        said => Ok(said.ok()),
+    };
+    let mounts = ask(wsl::mounts_command())?.and_then(|said| crate::wsl_grant::parse_mounts(&said));
+    let home =
+        ask(wsl::environ_command())?.and_then(|said| crate::wsl_grant::home_from_environ(&said));
+    Ok(WslView {
+        linux: Some(linux),
+        mounts,
+        home,
+    })
 }
 
 /// The identity of the folder at the canonical path `root`, opened as `Share::open` opens it: a
@@ -3874,6 +3929,63 @@ pub(crate) mod tests {
             stopped.wsl_time().unwrap_err().kind(),
             io::ErrorKind::Interrupted
         );
+    }
+
+    /// The mount table and home of a WSL folder are read as calls of the change: none once it was
+    /// stopped (`Interrupted`, and no call made), and a stop between them ends it before the
+    /// second. Each is given what is left of the change's time.
+    #[test]
+    fn a_wsl_folders_mounts_and_home_are_read_only_while_the_change_goes_on() {
+        let root = r"\\?\UNC\wsl.localhost\Ubuntu\home\ob\project";
+        let calls = std::cell::RefCell::new(Vec::new());
+        let run = |distribution: &str,
+                   command: Option<(&str, Vec<String>)>,
+                   limit: std::time::Duration| {
+            calls
+                .borrow_mut()
+                .push((distribution.to_owned(), command.unwrap().1, limit));
+            Ok(match calls.borrow().len() {
+                1 => "/dev/sdc / ext4 rw 0 0\nC:\\134 /mnt/c 9p rw 0 0\n".to_owned(),
+                _ => "HOME=/home/ob\0".to_owned(),
+            })
+        };
+        let view = wsl_view_with(root, &Change::new(&|| false), run).unwrap();
+        assert_eq!(view.linux.as_deref(), Some("/home/ob/project"));
+        assert_eq!(view.mounts.unwrap().len(), 2);
+        assert_eq!(view.home.as_deref(), Some("/home/ob"));
+        assert_eq!(
+            calls
+                .borrow()
+                .iter()
+                .map(|(distribution, args, _)| (distribution.as_str(), args[1].as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("Ubuntu", "/proc/self/mounts"),
+                ("Ubuntu", "/proc/self/environ"),
+            ]
+        );
+        let (first, second) = (calls.borrow()[0].2, calls.borrow()[1].2);
+        assert_eq!(first, WSL_LIMIT);
+        assert!(second <= first && second > WSL_LIMIT - std::time::Duration::from_secs(1));
+
+        calls.borrow_mut().clear();
+        let stopped = wsl_view_with(root, &Change::new(&|| true), run);
+        assert_eq!(
+            stopped.err().map(|error| error.kind()),
+            Some(io::ErrorKind::Interrupted)
+        );
+        assert!(calls.borrow().is_empty(), "{:?}", calls.borrow());
+
+        // Stopped after the first call: the second is never made.
+        let asked = std::cell::Cell::new(0);
+        let stop_after_one = || asked.get() > 0;
+        let once = |_: &str, _: Option<(&str, Vec<String>)>, _: std::time::Duration| {
+            asked.set(asked.get() + 1);
+            Ok("/dev/sdc / ext4 rw 0 0\n".to_owned())
+        };
+        let ended = wsl_view_with(root, &Change::new(&stop_after_one), once);
+        assert!(ended.is_err());
+        assert_eq!(asked.get(), 1);
     }
 
     /// An approved change to `notes.txt` in `root`, backed up as `1-notes.txt`.

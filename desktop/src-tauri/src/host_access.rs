@@ -19,8 +19,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::{Address, Engine};
 use crate::folder_share::{
-    folder_identity, is_hidden_share_root, is_share_root, write_file_pinned, FolderIdentity,
-    WriteRefusal, BACKUP_FOLDER,
+    folder_identity, is_hidden_share_root, is_share_root, write_file_pinned_within, Change,
+    FolderIdentity, WriteRefusal, BACKUP_FOLDER,
 };
 use crate::quiet::said as command_said;
 
@@ -1818,7 +1818,9 @@ impl Inner {
             .collect::<Vec<_>>();
         {
             let _effect = self.effect_lock.lock().expect("host effect lock poisoned");
-            verify_mount_root(&grant.root, &self.config.forbidden_paths)?;
+            let stopped = || self.stopped_during(operation, &grant);
+            let change = Change::new(&stopped);
+            verify_mount_root_within(&grant.root, &self.config.forbidden_paths, &change)?;
             let folder = MountedFolder {
                 root: grant.root.clone(),
                 ids: folders_without_links(&grant.root).map_err(folder_refusal)?,
@@ -1827,13 +1829,13 @@ impl Inner {
             // As a writable sandbox would be: never beside one that can write around it.
             self.refuse_beside_a_writer(&folder)?;
             self.ensure_operation_still_allowed(operation, &grant)?;
-            write_file_pinned(
+            write_file_pinned_within(
                 &grant.root,
                 grant.identity,
                 &names,
                 backup_name.as_bytes(),
                 content.as_bytes(),
-                &|| self.stopped_during(operation, &grant),
+                &change,
             )
             .map_err(|error| {
                 log::info!(
@@ -2819,14 +2821,28 @@ const NOT_WRITTEN_TIMED_OUT: &str =
 /// real path is the grant's folder exactly and passes the forbidden paths. See also
 /// `Inner::refuse_beside_a_writer`.
 fn verify_mount_root(root: &Path, configured_forbidden: &[PathBuf]) -> HostAccessResult<()> {
+    verify_mount_root_within(root, configured_forbidden, &Change::new(&|| false))
+}
+
+/// `verify_mount_root` as the first step of `change`: asked only while it was not stopped, and
+/// each WSL call one of the change's, within its time.
+fn verify_mount_root_within(
+    root: &Path,
+    configured_forbidden: &[PathBuf],
+    change: &Change,
+) -> HostAccessResult<()> {
+    change
+        .go_on("before the folder was checked")
+        .map_err(|_| HostAccessError::Denied(STOPPED.into()))?;
     folders_without_links(root).map_err(folder_refusal)?;
-    let resolved = match validate_grant_root(root, configured_forbidden) {
-        Ok(resolved) => resolved,
-        Err(HostAccessError::Denied(message)) if message.contains("unavailable") => {
-            return Err(HostAccessError::Sandbox(FOLDER_GONE.into()));
-        }
-        Err(error) => return Err(error),
-    };
+    let resolved =
+        match validate_grant_root_within(root, &forbidden_paths(configured_forbidden), change) {
+            Ok(resolved) => resolved,
+            Err(HostAccessError::Denied(message)) if message.contains("unavailable") => {
+                return Err(HostAccessError::Sandbox(FOLDER_GONE.into()));
+            }
+            Err(error) => return Err(error),
+        };
     if resolved != root {
         return Err(HostAccessError::Sandbox(FOLDER_CHANGED.into()));
     }
@@ -2927,30 +2943,48 @@ fn network_refusal(text: &str) -> Option<&'static str> {
 
 /// Why the folder at the canonical path `root` is not shared, if it is in a WSL distribution
 /// (`\\wsl.localhost` or `\\wsl$`) and is one `wsl_grant::refusal` keeps from a Bot, by the
-/// distribution's own mount table and home. A distribution that can't be asked is refused.
-fn wsl_refusal(root: &Path) -> Option<&'static str> {
+/// distribution's own mount table and home. A distribution that can't be asked is refused. Its
+/// calls are `change`'s: a stop before one ends the check (`STOPPED`), and nothing more runs.
+fn wsl_refusal(root: &Path, change: &Change) -> HostAccessResult<Option<&'static str>> {
     use crate::wsl_grant::{refusal, Refusal};
-    let (server, _) = crate::network_path::unc_parts(&root.to_string_lossy())?;
+    let Some((server, _)) = crate::network_path::unc_parts(&root.to_string_lossy()) else {
+        return Ok(None);
+    };
     if !["wsl.localhost", "wsl$"]
         .iter()
         .any(|wsl| server.eq_ignore_ascii_case(wsl))
     {
-        return None;
+        return Ok(None);
     }
-    let why = match crate::folder_share::wsl_view(root) {
+    let view = crate::folder_share::wsl_view(root, change)
+        .map_err(|_| HostAccessError::Denied(STOPPED.into()))?;
+    let why = match view {
         Some(crate::folder_share::WslView {
             linux: Some(linux),
             mounts,
             home,
-        }) => refusal(&linux, mounts.as_deref(), home.as_deref(), HOME_PROTECTED)?,
-        _ => Refusal::MountsUnknown,
+        }) => refusal(&linux, mounts.as_deref(), home.as_deref(), HOME_PROTECTED),
+        _ => Some(Refusal::MountsUnknown),
     };
-    Some(why.said())
+    Ok(why.map(Refusal::said))
 }
+
+/// What the Bot is told of an operation stopped before it ran.
+const STOPPED: &str = "Host access was stopped before execution.";
 
 fn validate_grant_root_with_forbidden(
     path: &Path,
     forbidden: &ForbiddenPaths,
+) -> HostAccessResult<PathBuf> {
+    validate_grant_root_within(path, forbidden, &Change::new(&|| false))
+}
+
+/// `validate_grant_root_with_forbidden` as part of `change`: a WSL folder's checks are its calls.
+/// Choosing a folder is no change yet: there, they have `WSL_LIMIT` alone.
+fn validate_grant_root_within(
+    path: &Path,
+    forbidden: &ForbiddenPaths,
+    change: &Change,
 ) -> HostAccessResult<PathBuf> {
     // Checked on the path as given, so it is refused with this message even where this account
     // cannot open the share, and again on the canonical path.
@@ -2968,7 +3002,7 @@ fn validate_grant_root_with_forbidden(
     if is_share_root(&root) && is_hidden_share_root(&root.to_string_lossy()) {
         return Err(HostAccessError::Denied(HIDDEN_SHARE.into()));
     }
-    if let Some(why) = wsl_refusal(&root) {
+    if let Some(why) = wsl_refusal(&root, change)? {
         return Err(HostAccessError::Denied(why.into()));
     }
     // Refused here too, so the picker answers at once rather than every operation failing later.
@@ -7053,6 +7087,38 @@ mod tests {
         assert!(validate_grant_root(&child, &[]).is_ok());
         assert!(validate_grant_root(&home, &[]).is_err());
         fs::remove_dir_all(child).unwrap();
+    }
+
+    /// The check before an approved change uses the folder is the change's first step: stopped
+    /// before it, the check says so and looks at nothing, and the folder is left as it was.
+    #[test]
+    fn a_stop_before_the_folder_is_checked_for_a_change_ends_it_and_leaves_nothing() {
+        let Some(home) = home_dir() else {
+            return;
+        };
+        let root = home.join(format!("openbot-stop-before-check-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let root = canonical(&root).unwrap();
+        fs::write(root.join("notes.txt"), "kept").unwrap();
+        let asked = std::cell::Cell::new(0);
+        let stopped = || {
+            asked.set(asked.get() + 1);
+            true
+        };
+        let answer = verify_mount_root_within(&root, &[], &Change::new(&stopped));
+        let left = fs::read_dir(&root)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        let going_on = verify_mount_root_within(&root, &[], &Change::new(&|| false));
+        fs::remove_dir_all(&root).unwrap();
+        assert!(
+            matches!(&answer, Err(HostAccessError::Denied(said)) if said == STOPPED),
+            "{answer:?}"
+        );
+        assert_eq!(asked.get(), 1, "asked once, before anything else");
+        assert_eq!(left, ["notes.txt"]);
+        assert!(going_on.is_ok(), "{going_on:?}");
     }
 
     #[test]
