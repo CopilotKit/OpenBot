@@ -74,12 +74,17 @@ pub(super) fn stat_command(path: &str) -> Option<(&'static str, Vec<String>)> {
 /// with nine decimals. GNU coreutils' `stat` has it; BusyBox's has no birth time at all.
 pub(super) const BIRTH_FORMAT: &str = "%i %.9W";
 
-/// `stat` of `path` itself (never followed), printing `BIRTH_FORMAT`.
+/// `stat` of `path` itself (never followed), printing `BIRTH_FORMAT`, in the C locale (through
+/// `env`, no shell), so the decimals follow a point.
 pub(super) fn birth_command(path: &str) -> Option<(&'static str, Vec<String>)> {
     let path = linux_path(path)?;
     Some((
-        "/bin/stat",
-        vec!["-c".into(), BIRTH_FORMAT.into(), "--".into(), path],
+        "/usr/bin/env",
+        ["LC_ALL=C", "/bin/stat", "-c", BIRTH_FORMAT, "--"]
+            .into_iter()
+            .map(str::to_owned)
+            .chain([path])
+            .collect(),
     ))
 }
 
@@ -114,7 +119,8 @@ pub(super) fn birth_in_wsl(
         return Err(super::WriteRefusal::FolderReplaced
             .error("the folder at its Linux path is not the one that is open"));
     }
-    let (seconds, nanos) = born.split_once('.').ok_or_else(unread)?;
+    // A point, or a comma where `env` could not set the C locale.
+    let (seconds, nanos) = born.split_once(['.', ',']).ok_or_else(unread)?;
     let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
     if !digits(seconds) || nanos.len() != 9 || !digits(nanos) {
         return Err(unread());
@@ -245,6 +251,13 @@ pub(super) fn mkdir_command(mode: u32, path: &str) -> Option<(&'static str, Vec<
             path,
         ],
     ))
+}
+
+/// Whether `mode` (type and permission bits, as `stat` says them) is a private folder's: a folder
+/// that only its owner may read, write or enter.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(super) fn is_private_folder(mode: u32) -> bool {
+    mode & 0o170000 == 0o040000 && mode & 0o777 == 0o700
 }
 
 /// A file's inode, owner, group and mode (type and permission bits), as `stat` says them.
@@ -462,9 +475,16 @@ mod tests {
         assert_eq!(
             asked.borrow().clone().unwrap(),
             (
-                "/bin/stat",
-                ["-c", BIRTH_FORMAT, "--", path].map(String::from).to_vec()
+                "/usr/bin/env",
+                ["LC_ALL=C", "/bin/stat", "-c", BIRTH_FORMAT, "--", path]
+                    .map(String::from)
+                    .to_vec()
             )
+        );
+        // A distribution whose language writes a decimal comma.
+        assert_eq!(
+            birth_in_wsl(path, 35, answer("35 1798358043,123456789\n")).unwrap(),
+            1_798_358_043_123_456_789
         );
         for said in [
             "",
@@ -478,6 +498,7 @@ mod tests {
             "35 1798358043.1234",
             "35 1798358043.123456789 x",
             "35 -1798358043.123456789",
+            "35 1798358043,123.456789",
         ] {
             let refused = birth_in_wsl(path, 35, answer(said)).unwrap_err();
             assert_eq!(
@@ -524,6 +545,18 @@ mod tests {
         );
         for path in ["-rf", "srv/x", "", "/srv/a\0b"] {
             assert_eq!(mkdir_command(0o700, path), None, "{path:?}");
+        }
+    }
+
+    /// The private folder `mkdir` made is a folder whose permission bits are 0700, whatever else
+    /// it takes from its parent (set-group-ID, which a folder made in such a folder keeps).
+    #[test]
+    fn a_private_folder_is_one_with_mode_0700_also_in_a_set_group_id_folder() {
+        for mode in [0o040700, 0o042700] {
+            assert!(is_private_folder(mode), "{mode:o}");
+        }
+        for mode in [0o040750, 0o040777, 0o100700, 0o120700, 0o040600] {
+            assert!(!is_private_folder(mode), "{mode:o}");
         }
     }
 

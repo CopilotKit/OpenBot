@@ -1374,10 +1374,7 @@ pub(super) fn wsl_stage(
     )?;
     let made = open_dir(dir, name).and_then(|stage| {
         let stat = wsl_stat_for(change, &distribution, &path)?;
-        if stat.mode & S_IFMT != S_IFDIR
-            || stat.mode & 0o7777 != 0o700
-            || stat.inode != file_id(&*stage)?.1
-        {
+        if !super::wsl::is_private_folder(stat.mode) || stat.inode != file_id(&*stage)?.1 {
             return Err(super::WriteRefusal::AccessRules
                 .error("a private folder for the new file could not be made in the WSL folder"));
         }
