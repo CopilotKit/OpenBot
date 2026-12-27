@@ -1886,6 +1886,7 @@ impl Inner {
                              there if needed."
                         ));
                     }
+                    Some(WriteRefusal::NewNotConfirmed) => NOT_CONFIRMED_NEW_FILE,
                     None => {
                         "The file could not be written in the approved folder. A link, a folder \
                          or a device at that path is never written through."
@@ -2855,6 +2856,12 @@ const NOT_WRITTEN_IN_USE: &str =
 const NOT_WRITTEN_TIMED_OUT: &str =
     "Nothing was written: the folder's WSL distribution took too long to answer. Try again once it \
      is running.";
+
+/// An approved new file that may have been written, but whose folder could not confirm it. No file
+/// was at its name, so there is no backup.
+const NOT_CONFIRMED_NEW_FILE: &str =
+    "The file may have been written, but the folder could not confirm it. No file was at that path \
+     before, so there is no backup. Check the file.";
 
 /// The approved folder, checked again just before the engine is given it.
 ///
@@ -7805,6 +7812,28 @@ mod seam {
         );
         assert!(!said.starts_with("Nothing was written"), "{said}");
         assert!(said.contains(&named), "{said}");
+    }
+
+    /// The same for a file new to the folder: there was no old content, so the answer names no
+    /// backup, and none is made.
+    #[test]
+    fn a_new_file_not_confirmed_after_its_rename_names_no_backup() {
+        let broker = Broker::new();
+        let mut operation =
+            Broker::operation(HostOperationKind::WriteFile, Some("fresh.txt"), None, true);
+        operation.content = Some("new\n".into());
+        crate::folder_share::UNCONFIRMED_RENAME.with(|rename| rename.set(1));
+        let answer = broker.answer(&operation);
+        crate::folder_share::UNCONFIRMED_RENAME.with(|rename| rename.set(0));
+        println!("answered {answer:?}");
+        assert_eq!(
+            fs::read_to_string(broker.root.join("fresh.txt")).unwrap(),
+            "new\n"
+        );
+        assert!(!broker.root.join(BACKUP_FOLDER).exists());
+        let said = answer.unwrap_err();
+        assert!(!said.starts_with("Nothing was written"), "{said}");
+        assert!(!said.contains(BACKUP_FOLDER), "{said}");
     }
 
     /// A list and a read reach the backend once each, over the grant's folder, read-only, and each

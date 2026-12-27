@@ -452,6 +452,9 @@ pub enum WriteRefusal {
     /// failed (a network folder that dropped, say): the file may hold the new content, and its
     /// backup is kept. Also where the rename failed and the old file is no longer at its name.
     NotConfirmed,
+    /// As `NotConfirmed`, for a file new to the folder: it may be at its name, and there is no old
+    /// content, so no backup.
+    NewNotConfirmed,
     /// In a WSL folder, whether the file has a Linux access list could not be told: the
     /// distribution has neither `getfacl` (the acl package) nor GNU `ls`.
     NeedsAcl,
@@ -618,9 +621,17 @@ pub fn write_file_pinned_within(
             let _ = unlink(parent, &temporary, false);
             return Err(error);
         }
-        if let Err(error) = rename(parent, &temporary, parent, &name) {
+        let renamed = rename(parent, &temporary, parent, &name);
+        #[cfg(test)]
+        let renamed = renamed.and_then(|()| match rename_check_fails() {
+            true => Err(io::Error::other("the check after the rename failed")),
+            false => Ok(()),
+        });
+        if let Err(error) = renamed {
             if is_at(&written, parent, &name, &error) != Some(false) {
-                return Err(not_confirmed(error));
+                return Err(WriteRefusal::NewNotConfirmed.error(format!(
+                    "the new file may be at its name, but that could not be confirmed: {error}"
+                )));
             }
             drop(written);
             let _ = unlink(parent, &temporary, false);
