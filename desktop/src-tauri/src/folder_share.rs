@@ -428,6 +428,85 @@ pub struct Share {
     writable: bool,
 }
 
+/// The folder, in a grant's root, where `write_file_in` keeps a copy of each file it replaces.
+pub const BACKUP_FOLDER: &str = ".openbot-backups";
+
+/// Writes `content` to the file at `path` (plain names, from the root down) in the folder `root`.
+/// Every name is opened as the share opens the guest's: one at a time from the open root, never
+/// through a symlink or junction, so nothing outside the one file (and its backup) is written. A
+/// regular file already there is first copied to `BACKUP_FOLDER/<backup>` in the root; the answer
+/// says whether it was. A link, a directory or a device at the name is refused, and so is a folder
+/// on the way that is a link.
+pub fn write_file_in(
+    root: &Path,
+    path: &[&[u8]],
+    backup: &[u8],
+    content: &[u8],
+) -> io::Result<bool> {
+    fn refused(name: &[u8]) -> impl FnOnce(Fail) -> io::Error + '_ {
+        move |Fail(code)| {
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!(
+                    "the name {:?} cannot be written (errno {code})",
+                    String::from_utf8_lossy(name)
+                ),
+            )
+        }
+    }
+    let root = open_root(root)?;
+    let Some((file, folders)) = path.split_last() else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "no file name to write",
+        ));
+    };
+    let mut held: Option<Held<Node>> = None;
+    for folder in folders {
+        let name = component(folder).map_err(refused(folder))?;
+        let next = open_dir(held.as_deref().unwrap_or(&root), &name)?;
+        held = Some(next);
+    }
+    let parent: &Node = held.as_deref().unwrap_or(&root);
+    let name = component(file).map_err(refused(file))?;
+    let backed_up = match open_file(parent, &name, dotl::RDONLY) {
+        Ok(existing) => {
+            let mut old = Vec::new();
+            (&*existing as &File).read_to_end(&mut old)?;
+            let folder = component(BACKUP_FOLDER.as_bytes()).map_err(refused(b"backups"))?;
+            match make_dir(&root, &folder, 0o700) {
+                Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
+                _ => {}
+            }
+            let backups = open_dir(&root, &folder)?;
+            let copy = component(backup).map_err(refused(backup))?;
+            let copy = create_file(&backups, &copy, 1 | dotl::TRUNC | dotl::EXCL, 0o600)?;
+            write_all_at(&copy, &old)?;
+            sync_file(&copy)?;
+            true
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error),
+    };
+    let written = create_file(parent, &name, 1 | dotl::TRUNC, 0o644)?;
+    write_all_at(&written, content)?;
+    sync_file(&written)?;
+    Ok(backed_up)
+}
+
+fn write_all_at(file: &File, mut data: &[u8]) -> io::Result<()> {
+    let mut offset = 0u64;
+    while !data.is_empty() {
+        let wrote = write_at(file, data, offset)?;
+        if wrote == 0 {
+            return Err(io::ErrorKind::WriteZero.into());
+        }
+        data = &data[wrote..];
+        offset += wrote as u64;
+    }
+    Ok(())
+}
+
 impl Share {
     /// `root` is the grant's canonical folder. It is opened here, refusing a symlink.
     pub fn open(root: &Path, writable: bool) -> io::Result<Self> {

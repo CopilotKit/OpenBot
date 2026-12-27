@@ -18,6 +18,7 @@ use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{Address, Engine};
+use crate::folder_share::{write_file_in, BACKUP_FOLDER};
 use crate::quiet::said as command_said;
 
 #[cfg(test)]
@@ -1678,25 +1679,47 @@ impl Inner {
             self.ensure_approved_in_time(operation, &grant, LapsedAction::FileChange)?;
         }
         let relative = host_relative_for_write(&grant.root, &target)?;
-        let target_path = container_path(&relative);
         let backup_name = backup_name_for(&relative);
-        let backup_path = format!("{APPROVED_MOUNT}/.openbot-backups/{backup_name}");
-        let script = format!(
-            "mkdir -p -- {backup_dir} && if [ -e {target} ]; then cp -- {target} {backup}; fi && cat > {target}",
-            backup_dir = shell_quote(format!("{APPROVED_MOUNT}/.openbot-backups")),
-            target = shell_quote(target_path),
-            backup = shell_quote(backup_path.clone()),
-        );
-        let ran = self.run_container_with_stdin(
-            &operation.operation_id,
-            &grant,
-            true,
-            &script,
-            content.as_bytes(),
-        )?;
-        self.finished(ran, "Writing the file")?;
+        // Desktop writes the one file itself, from the open folder, never through a link: nothing
+        // else in the folder is made writable.
+        let names = relative
+            .components()
+            .filter_map(|component| match component {
+                Component::Normal(name) => Some(name.as_encoded_bytes()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        {
+            let _effect = self.effect_lock.lock().expect("host effect lock poisoned");
+            verify_mount_root(&grant.root, &self.config.forbidden_paths)?;
+            let folder = MountedFolder {
+                root: grant.root.clone(),
+                ids: folders_without_links(&grant.root).map_err(folder_refusal)?,
+                writable: true,
+            };
+            // As a writable sandbox would be: never beside one that can write around it.
+            self.refuse_beside_a_writer(&folder)?;
+            self.ensure_operation_still_allowed(operation, &grant)?;
+            write_file_in(
+                &grant.root,
+                &names,
+                backup_name.as_bytes(),
+                content.as_bytes(),
+            )
+            .map_err(|error| {
+                log::info!(
+                    "[host access] operation {} could not write its file: {error}",
+                    operation.operation_id
+                );
+                HostAccessError::Denied(
+                    "The file could not be written in the approved folder. A link, a folder or \
+                     a device at that path is never written through."
+                        .into(),
+                )
+            })?;
+        }
         Ok(OperationSuccess::output(format!(
-            "Wrote file. Backup, if the file existed, is .openbot-backups/{backup_name}"
+            "Wrote file. Backup, if the file existed, is {BACKUP_FOLDER}/{backup_name}"
         )))
     }
 
@@ -6453,6 +6476,53 @@ mod seam {
             let _ = fs::remove_dir_all(&self.root);
             let _ = fs::remove_dir_all(&self.outside);
         }
+    }
+
+    /// An approved change to one file is written by Desktop itself: the backend is handed nothing,
+    /// the old text is kept in `.openbot-backups`, and a symlink at the path is never written
+    /// through.
+    #[test]
+    fn an_approved_file_change_writes_only_that_file_on_the_host() {
+        let broker = Broker::new();
+        let write = |path: &str, content: &str| {
+            let mut operation =
+                Broker::operation(HostOperationKind::WriteFile, Some(path), None, true);
+            operation.content = Some(content.into());
+            broker.answer(&operation)
+        };
+        let answer = write("notes.txt", "changed\n");
+        let asked = broker.asked();
+        println!("approved change answered {answer:?}; the backend was handed {asked:?}");
+        assert_eq!(asked, vec![]);
+        assert!(answer.is_ok(), "{answer:?}");
+        assert_eq!(
+            fs::read_to_string(broker.root.join("notes.txt")).unwrap(),
+            "changed\n"
+        );
+        let backups = fs::read_dir(broker.root.join(".openbot-backups"))
+            .unwrap()
+            .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(backups, vec!["hello\n".to_string()]);
+        assert!(write("sub/new.txt", "new\n").is_ok());
+        assert_eq!(
+            fs::read_to_string(broker.root.join("sub/new.txt")).unwrap(),
+            "new\n"
+        );
+        #[cfg(unix)]
+        {
+            // A symlink in the folder to a file outside it, and one to a folder inside it.
+            assert!(write("escape", "through the link\n").is_err());
+            std::os::unix::fs::symlink(broker.root.join("sub"), broker.root.join("sub-link"))
+                .unwrap();
+            assert!(write("sub-link/linked.txt", "through the link\n").is_err());
+            assert!(!broker.root.join("sub/linked.txt").exists());
+        }
+        assert_eq!(
+            fs::read_to_string(broker.outside.join("secret.txt")).unwrap(),
+            "not yours\n"
+        );
+        assert_eq!(broker.asked(), vec![]);
     }
 
     /// A list and a read reach the backend once each, over the grant's folder, read-only, and each
