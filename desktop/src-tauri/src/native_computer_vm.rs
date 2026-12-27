@@ -2267,7 +2267,7 @@ fn problem(detail: impl std::fmt::Display) -> Problem {
 
 /// A failed QEMU launch. When QEMU itself stopped (`StoppedWhileStarting`), the details and the main
 /// log say so first, with its exit status and the last lines it printed to agent-computer.log since
-/// `from` (a reset connection alone hides that), less any line that could hold a key or token.
+/// `from` (a reset connection alone does not show that), less any line that could hold a key or token.
 /// Only QEMU's lines: other sidecars' output stays in their own logs.
 fn start_problem(
     step: &str,

@@ -540,7 +540,7 @@ RULESET = engine_ruleset(RELAY_ACCEPT)
 # - The engine's 10.0.2.100:3001 is marked for the governed uplink (so it routes there, and leaves
 #   from the uplink's address, uplink.nft `guest_source`) and led to 198.51.100.254:3001.
 #   The DNAT counts what it leads (`counter`), so a check can see that only the engine's
-#   connections took it: the accept below would drop anyone else's anyway, and hides a wider DNAT.
+#   connections took it: the accept below would drop anyone else's anyway, so it alone would not show a wider DNAT.
 # - On the carrier's card, every connection to the alias's 3001 is dropped but the engine's.
 # Nobody else's connection is led anywhere: the Bot's shell keeps its drop at 10.0.2.100:3001
 # (`RULESET`), and the alias's 3001 refuses it. Every other alias port stays refused to the engine

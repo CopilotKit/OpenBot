@@ -287,8 +287,8 @@ pub fn people_query() -> String {
 
 /**
 What a session asking `people_query` sets before it asks: read only, and row security off, so a
-rule on the database that would hide a person from the login makes the question fail instead of
-answering fewer people. A filtered answer could read as one person and remove the OpenBot with
+rule on the database that would keep a person out of the login's view makes the question fail
+instead of answering fewer people. A filtered answer could read as one person and remove the OpenBot with
 someone else's account in it; a failed one keeps it (`others`). Set for the session, not
 `SET LOCAL`: Regular's settings each run in a transaction of their own (`people_psql_args`).
 */
@@ -1547,7 +1547,7 @@ impl<L: Local, R: FnMut(&str) -> Result<Vec<Value>, String>> Local for WithRegul
     }
 }
 
-/// Read every line of a reader, for a test's fake database.
+/// Read every line of a reader, for a test's stand-in database.
 #[cfg(test)]
 fn lines(mut read: impl std::io::Read) -> Vec<String> {
     let mut text = String::new();
