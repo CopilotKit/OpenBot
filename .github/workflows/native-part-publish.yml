@@ -47,7 +47,7 @@ name: Native part publish
 # main only, three times over: GitHub makes an environment that does not exist yet with no rules, and
 # a branch copy of this file can drop any check written in it. So every job that names an environment
 # refuses another ref in its job-level `if` and again in its first step ("Refuse any ref but main"),
-# and the environments themselves must allow the main branch only, with required reviewers and no
+# and the environments themselves must allow the main branch only, with required reviewers, and
 # admins held to the same rules. Never store the parts key or the AWS role as a repository secret.
 on:
   workflow_dispatch:
