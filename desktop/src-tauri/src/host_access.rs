@@ -5965,13 +5965,51 @@ mod tests {
         grace: Duration,
         peer: Option<PeerCheck>,
     ) -> (HostAccess, PathBuf) {
-        let mut config = HostAccessConfig::new(
-            &server.base_url,
-            "token",
-            Address::new(Engine::Docker, None),
-            DEFAULT_IMAGE,
-            vec![],
-        );
+        polling_broker_on(
+            server,
+            grace,
+            Isolation::containers(Address::new(Engine::Docker, None), DEFAULT_IMAGE),
+            peer,
+        )
+    }
+
+    /// Native's sandbox, standing in: the Agent Computer guest, which needs no container engine.
+    /// Nothing runs on it in these tests, and nothing it made is ever left.
+    struct GuestStandIn;
+
+    impl SandboxBackend for GuestStandIn {
+        fn ensure_ready(&self) -> HostAccessResult<()> {
+            Ok(())
+        }
+        fn create(&self, _: &HostAccessConfig, _: &SandboxJob<'_>) -> HostAccessResult<()> {
+            Err(HostAccessError::Runtime("nothing runs in this test".into()))
+        }
+        fn run(&self, _: &HostAccessConfig, _: &str, _: &[u8]) -> HostAccessResult<Ran> {
+            Err(HostAccessError::Runtime("nothing runs in this test".into()))
+        }
+        fn remove(&self, _: &str) -> HostAccessResult<()> {
+            Ok(())
+        }
+        fn verify_none_left(&self, _: &str) -> HostAccessResult<()> {
+            Ok(())
+        }
+        fn describe(&self) -> String {
+            "a stand-in for the Agent Computer guest".into()
+        }
+        fn public_failure(&self, _: &str, _: &HostAccessConfig) -> String {
+            "Nothing ran.".into()
+        }
+    }
+
+    /// `polling_broker` on `isolation`, sending its token only where `peer` admits.
+    fn polling_broker_on(
+        server: &RestartingServer,
+        grace: Duration,
+        isolation: Isolation,
+        peer: Option<PeerCheck>,
+    ) -> (HostAccess, PathBuf) {
+        let mut config =
+            HostAccessConfig::with_isolation(&server.base_url, "token", isolation, vec![]);
         config.poll_interval = Duration::from_millis(20);
         config.slowest_poll = Duration::from_millis(100);
         config.server_away_grace = grace;
@@ -6056,11 +6094,17 @@ mod tests {
      * new token (`moved_to`), on its own port or another. That ended every folder the person had
      * approved, where Regular's restart keeps them (the test above). The folders are now held
      * across the move and handed back to the restarted server, with its new token, as Regular's are.
+     * On native's own sandbox, so no container engine is asked anything (none need be installed).
      */
     #[test]
     fn a_folder_approved_before_a_native_restart_is_held_and_handed_back_to_the_new_server() {
         let before = RestartingServer::start();
-        let (host, root) = polling_broker(&before, Duration::from_secs(60));
+        let (host, root) = polling_broker_on(
+            &before,
+            Duration::from_secs(60),
+            Isolation::Backend(Arc::new(GuestStandIn)),
+            None,
+        );
         wait_until("the broker polled", || before.asked("/desktop/next") >= 1);
 
         let after = RestartingServer::start();
