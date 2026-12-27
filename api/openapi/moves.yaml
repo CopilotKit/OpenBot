@@ -925,6 +925,34 @@ components:
             (bot-key-not-brought); absent otherwise.
           items:
             $ref: '#/components/schemas/MoveNoteBot'
+        records:
+          type: array
+          description: >-
+            For each of items, in the same order, the record of the move's own
+            bundle that the item names, so a client finds it in the copy of
+            the bundle it sent rather than by reading the item's words; null
+            for an item that names no one record. Absent when no item names
+            one.
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/MoveNoteRecord'
+              - type: 'null'
+    MoveNoteRecord:
+      type: object
+      description: >-
+        A record of a move's bundle: a row by its table and the columns that
+        key it, or a workspace file (table workspace-file) by its Bot and path.
+        Ids and paths only, never what the record holds.
+      required: [table, key]
+      properties:
+        table:
+          type: string
+          description: The row's table, or the record's kind for a workspace file.
+        key:
+          type: object
+          description: Each column that keys the record, with its value there.
+          additionalProperties:
+            type: string
     MoveNoteBot:
       type: object
       required: [id, name]

@@ -1878,6 +1878,8 @@ export * from "./moveKind";
 export * from "./moveNotAllowedResponse";
 export * from "./moveNote";
 export * from "./moveNoteBot";
+export * from "./moveNoteRecord";
+export * from "./moveNoteRecordKey";
 export * from "./moveNotesParameter";
 export * from "./moveRecipientKey";
 export * from "./moveUnavailableResponse";
