@@ -135,8 +135,10 @@ def repeated_key(text)
             open.push(nil)
         elsif scanner.skip(/[\]}]/)
             open.pop
-        else
-            scanner.skip(/[^"{}\[\]]+/)
+        elsif !scanner.skip(/[^"{}\[\]\/]+/)
+            # A "/" outside a string (a comment, which JSON.parse takes and serde doesn't) or a lone
+            # quote: fail closed.
+            raise JSON::ParserError, "it is not plain JSON"
         end
     end
     nil

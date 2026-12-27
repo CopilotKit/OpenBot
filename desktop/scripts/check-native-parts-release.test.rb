@@ -225,9 +225,21 @@ Dir.mktmpdir("check-native-parts-release-test-") do |work|
                     File.write(File.join(committed, name), stable)
                 end
             end
-            output, error, status = Open3.capture3({ "CI" => nil }.merge(env), RbConfig.ruby, GATE, "--policy", path,
-                "--expect-public-key", key, "--committed-dir", committed, *extra)
-            [output + error, status.success?]
+            # A gate that doesn't finish in 60 s is stopped, and counts as refused for that reason.
+            said = "#{path}.said"
+            pid = Process.spawn({ "CI" => nil }.merge(env), RbConfig.ruby, GATE, "--policy", path,
+                "--expect-public-key", key, "--committed-dir", committed, *extra, out: said, err: [:child, :out])
+            deadline = Time.now + 60
+            status = nil
+            until (status = Process.wait2(pid, Process::WNOHANG)&.last)
+                if Time.now > deadline
+                    Process.kill("KILL", pid)
+                    Process.wait(pid)
+                    return ["the gate was still running after 60 s, and was stopped\n#{File.read(said)}", false]
+                end
+                sleep 0.05
+            end
+            [File.read(said), status.success?]
         end
         refused = lambda do |(text, ok), pattern, what|
             assert(!ok, "#{what} passed the gate:\n#{text}")
@@ -286,6 +298,10 @@ Dir.mktmpdir("check-native-parts-release-test-") do |work|
         refused.call(gate.call(policy, *local), /no signing keys/, "A policy with no keys")
         refused.call(gate.call(keyed.call("extra" => 1), *local), /unknown field "extra"/, "An unknown field")
         refused.call(gate.call('{"kind":"openbot-native-parts-policy","kind":"x"}', *local), /duplicate key/, "A repeated key")
+        # Ruby's JSON.parse takes /* */ comments; Desktop's serde reader doesn't. One with a lone quote
+        # in it could keep a repeated key out of the key check, or stop that check from finishing.
+        refused.call(gate.call('{"kind":"openbot-native-parts-policy" /* " */,"kind":"x"}', *local), /not plain JSON/,
+            "A comment with a lone quote")
 
         # A release is on stable: any other channel is refused before anything is downloaded.
         text, ok = gate.call(for_channel("beta", "keys" => [public_key]), *local)

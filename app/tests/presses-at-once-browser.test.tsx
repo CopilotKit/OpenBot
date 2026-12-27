@@ -1011,7 +1011,7 @@ describe.skipIf(!asked)("a press answers at once", () => {
         // The reads land newest first: the slow first one, saying on, comes back last.
         for (const gate of [...server.heldReviews].reverse()) {
           gate.release();
-          await page.waitForTimeout(250);
+          await still(page);
         }
         await still(page);
         expect(server.saved).toEqual([true, false]);

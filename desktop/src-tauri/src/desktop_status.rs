@@ -287,6 +287,14 @@ started and theirs (the server, the front, the engine, native Platform, PostgreS
 QEMU and its carrier), each at its resident size (its working set on Windows). The app's own
 process is left out. Empty where it can't be read.
 */
+// Only the builds with native Self-Contained read it (`desktop_status` in main.rs).
+#[cfg_attr(
+    not(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )),
+    allow(dead_code)
+)]
 pub fn own_processes() -> Vec<Part> {
     descendants_of(std::process::id())
 }
@@ -436,6 +444,7 @@ fn descendants_of(root: u32) -> Vec<Part> {
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
+#[allow(dead_code)]
 fn descendants_of(_: u32) -> Vec<Part> {
     Vec::new()
 }
