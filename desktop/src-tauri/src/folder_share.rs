@@ -1196,12 +1196,14 @@ pub fn is_hidden_share_root(path: &str) -> bool {
 }
 
 /// A folder in a WSL distribution as the distribution says it: its Linux path (`None` where the
-/// path can't be passed to it as one plain argument), its mount table and its default user's
-/// home (`None` where they could not be read).
+/// path can't be passed to it as one plain argument), its mount table, its default user's home
+/// and `/home`, each resolved by the distribution (`None` where they could not be read, or a home
+/// resolves to `/`).
 pub struct WslView {
     pub linux: Option<String>,
     pub mounts: Option<Vec<crate::wsl_grant::Mount>>,
     pub home: Option<String>,
+    pub users: Option<String>,
 }
 
 /// `WslView` of the canonical path `root` in a WSL distribution (`\\?\UNC\wsl.localhost\...`),
@@ -1234,6 +1236,7 @@ pub(crate) fn wsl_view_with(
             linux: None,
             mounts: None,
             home: None,
+            users: None,
         });
     };
     let mut ask = |command| match change.call(|limit| run(&distribution, command, limit)) {
@@ -1243,10 +1246,19 @@ pub(crate) fn wsl_view_with(
     let mounts = ask(wsl::mounts_command())?.and_then(|said| crate::wsl_grant::parse_mounts(&said));
     let home =
         ask(wsl::environ_command())?.and_then(|said| crate::wsl_grant::home_from_environ(&said));
+    let mut resolved = |path: Option<String>| -> io::Result<Option<String>> {
+        let Some(path) = path else {
+            return Ok(None);
+        };
+        Ok(ask(wsl::resolve_command(&path))?.and_then(|said| wsl::parse_resolved(&said)))
+    };
+    let home = resolved(home)?;
+    let users = resolved(home.as_ref().map(|_| "/home".to_owned()))?;
     Ok(WslView {
         linux: Some(linux),
         mounts,
         home,
+        users,
     })
 }
 
@@ -4054,9 +4066,9 @@ pub(crate) mod tests {
         );
     }
 
-    /// The mount table and home of a WSL folder are read as calls of the change: none once it was
-    /// stopped (`Interrupted`, and no call made), and a stop between them ends it before the
-    /// second. Each is given what is left of the change's time.
+    /// The mount table and home of a WSL folder, and the home and `/home` resolved, are read as
+    /// calls of the change: none once it was stopped (`Interrupted`, and no call made), and a stop
+    /// between them ends it before the next. Each is given what is left of the change's time.
     #[test]
     fn a_wsl_folders_mounts_and_home_are_read_only_while_the_change_goes_on() {
         let root = r"\\?\UNC\wsl.localhost\Ubuntu\home\ob\project";
@@ -4064,27 +4076,36 @@ pub(crate) mod tests {
         let run = |distribution: &str,
                    command: Option<(&str, Vec<String>)>,
                    limit: std::time::Duration| {
+            let (program, args) = command.unwrap();
             calls
                 .borrow_mut()
-                .push((distribution.to_owned(), command.unwrap().1, limit));
+                .push((distribution.to_owned(), args.clone(), limit));
             Ok(match calls.borrow().len() {
                 1 => "/dev/sdc / ext4 rw 0 0\nC:\\134 /mnt/c 9p rw 0 0\n".to_owned(),
-                _ => "HOME=/home/ob\0".to_owned(),
+                2 => "HOME=/home/ob\0".to_owned(),
+                _ if program == "/usr/bin/readlink" => format!("/var{}\n", args[2]),
+                _ => String::new(),
             })
         };
         let view = wsl_view_with(root, &Change::new(&|| false), run).unwrap();
         assert_eq!(view.linux.as_deref(), Some("/home/ob/project"));
         assert_eq!(view.mounts.unwrap().len(), 2);
-        assert_eq!(view.home.as_deref(), Some("/home/ob"));
+        assert_eq!(view.home.as_deref(), Some("/var/home/ob"));
+        assert_eq!(view.users.as_deref(), Some("/var/home"));
         assert_eq!(
             calls
                 .borrow()
                 .iter()
-                .map(|(distribution, args, _)| (distribution.as_str(), args[1].as_str()))
+                .map(|(distribution, args, _)| (
+                    distribution.as_str(),
+                    args.last().unwrap().as_str()
+                ))
                 .collect::<Vec<_>>(),
             [
                 ("Ubuntu", "/proc/self/mounts"),
                 ("Ubuntu", "/proc/self/environ"),
+                ("Ubuntu", "/home/ob"),
+                ("Ubuntu", "/home"),
             ]
         );
         let (first, second) = (calls.borrow()[0].2, calls.borrow()[1].2);

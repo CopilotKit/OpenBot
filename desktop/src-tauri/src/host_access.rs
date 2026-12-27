@@ -3140,7 +3140,13 @@ fn wsl_refusal_of(
             linux: Some(linux),
             mounts,
             home,
-        }) => refusal(&linux, mounts.as_deref(), home.as_deref(), HOME_PROTECTED),
+            users,
+        }) => {
+            // Without `/home` resolved, the homes in it can't be told either.
+            let home = home.as_deref().filter(|_| users.is_some());
+            let users = users.as_deref().unwrap_or("/home");
+            refusal(&linux, mounts.as_deref(), home, users, HOME_PROTECTED)
+        }
         _ => Some(Refusal::MountsUnknown),
     };
     Ok(why.map(Refusal::said))
@@ -7367,9 +7373,11 @@ mod tests {
     fn a_wsl_folder_is_checked_against_the_mount_table_before_each_use() {
         let table = std::cell::RefCell::new(String::new());
         let run = |_: &str, command: Option<(&str, Vec<String>)>, _: Duration| {
-            let (_, args) = command.unwrap();
+            let (program, args) = command.unwrap();
             Ok(if args[1] == "/proc/self/mounts" {
                 table.borrow().clone()
+            } else if program == "/usr/bin/readlink" {
+                format!("{}\n", args[2])
             } else {
                 "HOME=/home/ob\0".to_owned()
             })
@@ -7400,6 +7408,70 @@ mod tests {
             }
             assert_eq!(checked("/home/ob/other"), None, "{kind}");
         }
+    }
+
+    /// A WSL folder is checked against its distribution's home as the distribution resolves it
+    /// (`readlink -f`), and against the folders under `/home` as resolved: a home whose path goes
+    /// through a link, has a double slash, or is `/`, or that can't be resolved.
+    #[test]
+    fn a_wsl_folder_is_checked_against_the_home_as_the_distribution_resolves_it() {
+        let home = std::cell::RefCell::new(String::new());
+        let resolved = std::cell::RefCell::new(HashMap::<String, String>::new());
+        let run = |_: &str, command: Option<(&str, Vec<String>)>, _: Duration| {
+            let (program, args) = command.unwrap();
+            match (program, args.last().map(String::as_str)) {
+                (_, Some("/proc/self/mounts")) => Ok("/dev/sdc / ext4 rw 0 0\n".to_owned()),
+                (_, Some("/proc/self/environ")) => Ok(format!("HOME={}\0", home.borrow())),
+                ("/usr/bin/readlink", Some(path)) if args[..2] == ["-f", "--"] => resolved
+                    .borrow()
+                    .get(path)
+                    .map(|to| format!("{to}\n"))
+                    .ok_or_else(|| std::io::Error::other("readlink failed")),
+                _ => Err(std::io::Error::other("not asked")),
+            }
+        };
+        let checked = |linux: &str| {
+            let root = format!(r"\\?\UNC\wsl.localhost\Fedora{}", linux.replace('/', r"\"));
+            wsl_refusal_of(
+                crate::folder_share::wsl_view_with(&root, &Change::new(&|| false), run).map(Some),
+            )
+            .unwrap()
+        };
+        let kept = Some(crate::wsl_grant::Refusal::Protected.said());
+        let unknown = Some(crate::wsl_grant::Refusal::HomeUnknown.said());
+        // /home is a link to /var/home.
+        *resolved.borrow_mut() = HashMap::from([
+            ("/home/ob".into(), "/var/home/ob".into()),
+            ("/home//ob".into(), "/var/home/ob".into()),
+            ("/home".into(), "/var/home".into()),
+        ]);
+        for typed in ["/home/ob", "/home//ob"] {
+            *home.borrow_mut() = typed.into();
+            for linux in [
+                "/var/home/ob",
+                "/var/home/ob/.ssh",
+                "/var/home",
+                "/var/home/other",
+                "/var/home/other/.aws",
+                "/home/other/.ssh",
+            ] {
+                assert_eq!(checked(linux), kept, "{linux} with HOME={typed}");
+            }
+            for linux in ["/var/home/ob/project", "/var/home/other/work"] {
+                assert_eq!(checked(linux), None, "{linux} with HOME={typed}");
+            }
+        }
+        // A home that resolves to / or can't be resolved.
+        *resolved.borrow_mut() =
+            HashMap::from([("/".into(), "/".into()), ("/home".into(), "/home".into())]);
+        for typed in ["/", "/home/gone"] {
+            *home.borrow_mut() = typed.into();
+            assert_eq!(checked("/srv/project"), unknown, "HOME={typed}");
+        }
+        // /home that can't be resolved.
+        *resolved.borrow_mut() = HashMap::from([("/home/ob".into(), "/home/ob".into())]);
+        *home.borrow_mut() = "/home/ob".into();
+        assert_eq!(checked("/srv/project"), unknown, "/home not resolved");
     }
 
     #[test]

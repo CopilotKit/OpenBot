@@ -126,12 +126,14 @@ fn within(outer: &str, inner: &str) -> bool {
 }
 
 /// Why the folder at the Linux path `path` in a distribution is not shared, given its mount
-/// table (`None`: not read) and its default user's home (`None`: not read; then nothing is
-/// shared), with `protected` the folders kept from a Bot inside a home. `None`: it may be shared.
+/// table (`None`: not read), its default user's home (`None`: not read; then nothing is shared)
+/// and the folder `users` that `/home` resolves to, with `protected` the folders kept from a Bot
+/// inside a home. `None`: it may be shared.
 pub fn refusal(
     path: &str,
     mounts: Option<&[Mount]>,
     home: Option<&str>,
+    users: &str,
     protected: &[&str],
 ) -> Option<Refusal> {
     let path = trimmed(path);
@@ -153,17 +155,23 @@ pub fn refusal(
         return Some(Refusal::HomeUnknown);
     };
     // As on Windows: a home and every folder above it; the kept folders in it, and the system's
-    // own, on, inside and above them. Every user's folder directly under /home counts as a home,
-    // as the default user's does wherever it is.
+    // own, on, inside and above them. Every user's folder directly under /home, as named and as
+    // resolved, counts as a home, as the default user's does wherever it is.
     let mut homes = vec![home.to_owned()];
-    if let Some(user) = path
-        .strip_prefix("/home/")
-        .and_then(|rest| rest.split('/').next())
-        .filter(|user| !user.is_empty())
-    {
-        homes.push(format!("/home/{user}"));
+    let all_users = ["/home", trimmed(users)];
+    for users in all_users {
+        if let Some(user) = path
+            .strip_prefix(users)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .and_then(|rest| rest.split('/').next())
+            .filter(|user| !user.is_empty())
+        {
+            homes.push(format!("{users}/{user}"));
+        }
     }
-    if path == "/home" || homes.iter().any(|home| within(path, home)) {
+    if all_users.iter().any(|users| within(path, users))
+        || homes.iter().any(|home| within(path, home))
+    {
         return Some(Refusal::Protected);
     }
     let mut kept: Vec<String> = ["/etc", "/root"].map(String::from).to_vec();
@@ -260,7 +268,8 @@ proc /proc proc rw,nosuid,nodev,noexec,noatime 0 0
         )
         .unwrap();
         let home = Some("/home/ob");
-        let at = |path: &str, mounts: Option<&[Mount]>| refusal(path, mounts, home, &protected);
+        let at =
+            |path: &str, mounts: Option<&[Mount]>| refusal(path, mounts, home, "/home", &protected);
         for path in [
             "/mnt/c",
             "/mnt/c/Users/me/notes",
@@ -313,7 +322,8 @@ proc /proc proc rw,nosuid,nodev,noexec,noatime 0 0
             assert_eq!(at(path, Some(&ubuntu)), None, "{path}");
         }
         // A home outside /home is kept too.
-        let elsewhere = |path: &str| refusal(path, Some(&ubuntu), Some("/srv/ob"), &protected);
+        let elsewhere =
+            |path: &str| refusal(path, Some(&ubuntu), Some("/srv/ob"), "/home", &protected);
         assert_eq!(elsewhere("/srv/ob/.ssh"), Some(Refusal::Protected));
         assert_eq!(elsewhere("/srv"), Some(Refusal::Protected));
         assert_eq!(elsewhere("/home"), Some(Refusal::Protected));
@@ -322,13 +332,13 @@ proc /proc proc rw,nosuid,nodev,noexec,noatime 0 0
         // With no home known, nothing is shared.
         for path in ["/home/ob/project", "/home/ob/.ssh", "/srv/grant"] {
             assert_eq!(
-                refusal(path, Some(&ubuntu), None, &protected),
+                refusal(path, Some(&ubuntu), None, "/home", &protected),
                 Some(Refusal::HomeUnknown),
                 "{path}"
             );
         }
         assert_eq!(
-            refusal("/mnt/c", Some(&ubuntu), None, &protected),
+            refusal("/mnt/c", Some(&ubuntu), None, "/home", &protected),
             Some(Refusal::WindowsFolder)
         );
     }
@@ -346,7 +356,7 @@ proc /proc proc rw,nosuid,nodev,noexec,noatime 0 0
              C:\\134 /mnt/c 9p rw,noatime,aname=drvfs;path=C:\\;uid=1000;gid=1000 0 0\n",
         )
         .unwrap();
-        let at = |path: &str| refusal(path, Some(&wslg), Some("/home/ob"), &[".ssh"]);
+        let at = |path: &str| refusal(path, Some(&wslg), Some("/home/ob"), "/home", &[".ssh"]);
         for path in ["/home/ob/project", "/home/ob/project/src", "/srv/grant"] {
             assert_eq!(at(path), None, "{path}");
         }

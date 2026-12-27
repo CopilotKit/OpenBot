@@ -144,6 +144,19 @@ pub(super) fn environ_command() -> Option<(&'static str, Vec<String>)> {
     Some(("/bin/cat", vec!["--".into(), "/proc/self/environ".into()]))
 }
 
+/// `readlink -f` of `path`: the path with every link in it followed, as the distribution resolves
+/// it.
+pub(super) fn resolve_command(path: &str) -> Option<(&'static str, Vec<String>)> {
+    let path = linux_path(path)?;
+    Some(("/usr/bin/readlink", vec!["-f".into(), "--".into(), path]))
+}
+
+/// What `resolve_command` printed: one absolute path, never `/` itself; `None` otherwise.
+pub(super) fn parse_resolved(said: &str) -> Option<String> {
+    let path = said.strip_suffix('\n').unwrap_or(said);
+    (path.starts_with('/') && path != "/" && !path.contains(['\n', '\0'])).then(|| path.to_owned())
+}
+
 /// `chgrp` of `path` to the group `gid`, by number.
 pub(super) fn chgrp_command(gid: u32, path: &str) -> Option<(&'static str, Vec<String>)> {
     let path = linux_path(path)?;
