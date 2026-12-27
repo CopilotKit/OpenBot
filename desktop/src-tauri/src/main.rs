@@ -6920,6 +6920,11 @@ async fn start_stack<R: tauri::Runtime>(
     // converts to the plain half, so a path without its own sentence reads as it always did.
 ) -> Result<(), openbot_desktop_lib::problem::Problem> {
     desktop_connected::local_only(&app)?;
+    // A move to OpenBot Cloud asked its check with OpenBot here stopped: it stays so until an
+    // answer settles it (`desktop_move::held_by_move`).
+    if let Some(said) = desktop_move::held_by_move(&app) {
+        return Err(Problem::refusal(said));
+    }
     if let Some(host) = native_host(&app)? {
         let root = host.root(Some(&stack::root_from(&root)))?;
         #[cfg(any(
@@ -19585,6 +19590,10 @@ fn main() {
             desktop_move::move_to_cloud,
             desktop_move::cancel_move,
             desktop_move::open_moved_cloud,
+            // Either move, when its removal waits for the person. See `move_waiting`.
+            desktop_move::move_waiting_now,
+            desktop_move::move_confirm,
+            desktop_move::move_finish,
             // The move from the OpenBot installed before (scv1) into this one. See
             // `desktop_scv1_move`.
             desktop_scv1_move::scv1_move_pending,

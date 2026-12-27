@@ -25,7 +25,7 @@ The work is in `openbot_desktop_lib::move_to_cloud`. This is the wiring:
 use crate::local_openbot::NoServerApi;
 use crate::{Problem, Shell};
 use openbot_desktop_lib::move_to_cloud::{self as moving, Answer, Stage};
-use openbot_desktop_lib::{own_podman, stack, uninstall};
+use openbot_desktop_lib::{move_waiting, own_podman, stack, uninstall};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -800,6 +800,9 @@ fn move_now<R: tauri::Runtime>(
         organization: cloud.organization().to_owned(),
         footprint: moving::Footprint::default(),
         kept: None,
+        people: None,
+        // A move tried before and not finished makes this one a Retry.
+        retry: config_dir(app).map_or(true, |dir| moving::tried_before(&dir)),
     };
     let source = source_name();
     let asked = moving::Asked {
@@ -818,6 +821,15 @@ fn move_now<R: tauri::Runtime>(
             problem.kind = Some(failure.kind());
             problem
         })?;
+    // Removed, or kept by its gate: the notes kept for the removal are done with. A removal that
+    // waits keeps them until the person confirms (`move_finish`).
+    if moved.to_confirm.is_none() {
+        if let Some(dir) = config_dir(app) {
+            if let Err(error) = move_waiting::clear(&dir) {
+                log::warn!("[move] the move's notes stayed after the removal: {error}");
+            }
+        }
+    }
     // OpenBot stayed on this computer: the result says why first, and counts nothing removed.
     if let Some(said) = here.kept {
         moved.notes.insert(0, said.to_owned());
@@ -853,6 +865,215 @@ fn move_now<R: tauri::Runtime>(
         }
     };
     Ok(moved)
+}
+
+/**
+The move whose removal waits for the person, either move's: what they read and confirm, or None.
+The window opens on it at launch, and stays on it until they confirm (`move_waiting`). A record that
+can't be read is said as a move that waits with nothing to confirm yet: never as none.
+*/
+#[tauri::command]
+pub async fn move_waiting_now<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<Option<moving::ToConfirm>, Problem> {
+    blocking(move || {
+        for dir in waiting_dirs(&app) {
+            match move_waiting::read(&dir) {
+                Ok(Some(waiting)) if waiting.waits || waiting.checking || waiting.released => {
+                    return Ok(Some(waiting.to_confirm()))
+                }
+                Ok(_) => {}
+                Err(detail) => return Err(Problem::with(move_waiting::RECORD_UNREADABLE, detail)),
+            }
+        }
+        Ok(None)
+    })
+    .await
+}
+
+/// Said when Start is asked while the move to OpenBot Cloud keeps OpenBot here stopped.
+pub(crate) const HELD_BY_MOVE: &str = "Your move to OpenBot Cloud isn't finished, so OpenBot on \
+     this computer stays stopped: its routines may already run in OpenBot Cloud. Open the move to \
+     finish it.";
+
+/**
+Whether the move to OpenBot Cloud keeps OpenBot here stopped: its record says a check was asked
+and not settled, that the routines went, or that the removal waits for the person. A record that
+can't be read keeps it stopped too. None: nothing holds it.
+*/
+pub(crate) fn held_by_move<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<&'static str> {
+    let dir = config_dir(app)?;
+    match move_waiting::read(&dir) {
+        Ok(Some(waiting))
+            if waiting.into == move_waiting::MovedInto::Cloud
+                && (waiting.checking || waiting.released || waiting.waits) =>
+        {
+            Some(HELD_BY_MOVE)
+        }
+        Ok(_) => None,
+        Err(detail) => {
+            log::warn!("[move] {detail}");
+            Some(HELD_BY_MOVE)
+        }
+    }
+}
+
+/// Where either move keeps what waits: the app's own folder (the move to OpenBot Cloud), and the
+/// move from the earlier OpenBot's own folder (`desktop_scv1_move`), when there is one.
+fn waiting_dirs<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<PathBuf> {
+    config_dir(app)
+        .into_iter()
+        .chain(crate::desktop_scv1_move::waiting_folder(app))
+        .collect()
+}
+
+/**
+The person confirmed the move that waits, read as `key` (`move_waiting::confirm`): saved, for that
+exact move only. Nothing is removed here: `move_finish` (or, for the move from the earlier OpenBot,
+`scv1_move_run`) does that, checking it again first.
+*/
+#[tauri::command]
+pub async fn move_confirm<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    key: String,
+) -> Result<(), Problem> {
+    blocking(move || {
+        let mut refused = move_waiting::NOT_THIS_MOVE.to_owned();
+        for dir in waiting_dirs(&app) {
+            match move_waiting::confirm(&dir, &key) {
+                Ok(_) => {
+                    log::info!("[move] the person confirmed the removal");
+                    return Ok(());
+                }
+                Err(said) => refused = said,
+            }
+        }
+        Err(Problem::plain(refused))
+    })
+    .await
+}
+
+/// What finishing the move to OpenBot Cloud that waited came to, for the window.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Finished {
+    /// Removed: the notes, each in one line, and what couldn't be removed.
+    notes: Vec<String>,
+    left_behind: Vec<String>,
+    removed: bool,
+    /// Still waiting: what the person reads and confirms (again).
+    to_confirm: Option<moving::ToConfirm>,
+}
+
+/// The move to OpenBot Cloud that waited, finished once the person confirmed (`move_waiting::finish`).
+#[tauri::command]
+pub async fn move_finish<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<Finished, Problem> {
+    blocking(move || {
+        let dir = waiting_dir(&app)?;
+        let mut finishing = CloudFinish { app: app.clone() };
+        match move_waiting::finish(&dir, &mut finishing) {
+            move_waiting::Finished::Nothing => Ok(Finished::default()),
+            move_waiting::Finished::Ask(asked) => Ok(Finished {
+                to_confirm: Some(asked),
+                ..Finished::default()
+            }),
+            move_waiting::Finished::MoveAgain => Err(Problem::plain(RAN_WHILE_WAITING)),
+            move_waiting::Finished::NothingReleased => Err(Problem::plain(NOTHING_WENT)),
+            move_waiting::Finished::Unfinished(said) => Err(Problem::plain(said)),
+            move_waiting::Finished::Removed { notes, left } => {
+                forget_root(&app, &root(&app));
+                Ok(Finished {
+                    notes: notes.iter().map(moving::MoveNote::said).collect(),
+                    left_behind: left,
+                    removed: true,
+                    to_confirm: None,
+                })
+            }
+        }
+    })
+    .await
+}
+
+/**
+Said when OpenBot on this computer ran while the move to OpenBot Cloud waited: what it did since may
+not be in OpenBot Cloud, so it isn't removed. This app is on OpenBot Cloud and doesn't start it, so
+only the person did.
+*/
+const RAN_WHILE_WAITING: &str = "OpenBot on this computer ran while the move waited, so it wasn't \
+     removed: what it did since may not be in OpenBot Cloud. Copy what you want from it, then \
+     uninstall it yourself.";
+
+/// Said when the move to OpenBot Cloud ended with nothing let go: OpenBot here may start again.
+const NOTHING_WENT: &str = "The move to OpenBot Cloud didn't finish, and nothing changed: \
+     start OpenBot on this computer as before, and try the move again later.";
+
+/// The move to OpenBot Cloud that waits, finished on this computer and on OpenBot Cloud.
+struct CloudFinish<R: tauri::Runtime> {
+    app: tauri::AppHandle<R>,
+}
+
+impl<R: tauri::Runtime> CloudFinish<R> {
+    /// OpenBot Cloud, as the move asked it, with the sign-in the app holds now.
+    fn cloud(&self, waiting: &move_waiting::Waiting) -> Result<moving::Api, String> {
+        let address = waiting
+            .address
+            .as_deref()
+            .ok_or("OpenBot Cloud's address isn't on record")?;
+        let organization = waiting
+            .organization
+            .as_deref()
+            .ok_or("the organization isn't on record")?;
+        let (now, signed_in) = crate::desktop_connected::signed_in_now(&self.app)
+            .ok_or("the app isn't signed in to OpenBot Cloud")?;
+        if now.trim_end_matches('/') != address.trim_end_matches('/') {
+            return Err("the app is signed in to another OpenBot".to_owned());
+        }
+        moving::Api::at(address, signed_in.credentials(), organization)
+    }
+}
+
+impl<R: tauri::Runtime> move_waiting::Finish for CloudFinish<R> {
+    /// Stopped as Stop stops it, nothing deleted.
+    fn stop(&mut self, waiting: &move_waiting::Waiting) -> Result<(), String> {
+        crate::stop_everything(&self.app, &waiting.source).into_result()
+    }
+
+    /// Native runs only with this app, which is on OpenBot Cloud now; Regular, as the move into
+    /// native tells (`regular_ran_since`).
+    fn ran_since_pause(&mut self, waiting: &move_waiting::Waiting) -> Result<bool, String> {
+        let since = waiting
+            .paused_at
+            .ok_or("when the wait began isn't on record")?;
+        if native_parts(&self.app).is_some() {
+            return Ok(crate::desktop_scv1_move::native_runs(&self.app));
+        }
+        crate::desktop_scv1_move::regular_ran_since_now(&waiting.source, since)
+    }
+
+    fn check(&mut self, waiting: &move_waiting::Waiting) -> Result<moving::Verification, String> {
+        use moving::Cloud as _;
+        self.cloud(waiting)?.verification(&waiting.import_id)
+    }
+
+    fn confirmed(
+        &mut self,
+        waiting: &move_waiting::Waiting,
+    ) -> Result<moving::Verification, String> {
+        use moving::Cloud as _;
+        self.cloud(waiting)?.confirmed(&waiting.import_id)
+    }
+
+    /// Who uses it was asked before it was stopped for the wait (`ThisComputer::hold`), and it
+    /// hasn't run since: removed as the move removes it.
+    fn remove(&mut self, waiting: &move_waiting::Waiting) -> Result<Vec<String>, String> {
+        if root(&self.app) != waiting.source {
+            return Err(
+                "OpenBot on this computer isn't the one that moved, so nothing was removed."
+                    .to_owned(),
+            );
+        }
+        Ok(uninstall_here(&self.app, &waiting.source))
+    }
 }
 
 /// Cancel while the browser sign-in waits.
@@ -1094,6 +1315,65 @@ struct ThisComputer<R: tauri::Runtime> {
     /// Why OpenBot stays on this computer, when the removal kept it (`remove_regular_if_alone`):
     /// what the result says first.
     kept: Option<&'static str>,
+    /// Who uses the OpenBot here, asked of its database once the move is checked, while it still
+    /// runs (`stays`): the removal's gate reads this answer, now or once the person confirmed.
+    people: Option<Result<String, String>>,
+    /// A move tried before and not finished (`Recorded::failed_move`): this try is a Retry, and its
+    /// removal waits for the person (`hold`).
+    retry: bool,
+}
+
+/// The app's own folder, where a move to OpenBot Cloud that waits is on record (`move_waiting`).
+pub(crate) fn waiting_dir<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<PathBuf, Problem> {
+    config_dir(app).ok_or_else(|| Problem::plain(move_waiting::RECORD_UNREADABLE))
+}
+
+/// Who uses the OpenBot at `root`, asked of its own running database: native's, or Regular's when
+/// it is the one the move exported.
+fn people_here<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    root: &Path,
+) -> Result<String, String> {
+    if native_parts(app).is_some() {
+        return native_people(app, root);
+    }
+    let (moved_root, engine) = regular_moved(app);
+    match engine {
+        _ if moved_root != root => Err(format!(
+            "the OpenBot moved ({}) isn't the one removed ({})",
+            moved_root.display(),
+            root.display()
+        )),
+        Some(engine) => crate::desktop_scv1_move::scv1_people(&engine, root),
+        None => Err("OpenBot isn't running here".to_owned()),
+    }
+}
+
+/// OpenBot's software and data at `root` removed, once its gate passed: native's, or Regular's with
+/// Podman when it goes with it. What couldn't be, in plain words.
+fn uninstall_here<R: tauri::Runtime>(app: &tauri::AppHandle<R>, root: &Path) -> Vec<String> {
+    let stop = |root: &Path| {
+        if let Err(detail) = crate::stop_everything(app, root).into_result() {
+            log::warn!("[move] OpenBot didn't stop cleanly before removal: {detail}");
+        }
+    };
+    stop(root);
+    if let Some(store) = native_parts(app) {
+        return remove_native(root, &store);
+    }
+    let mut left = uninstall::stop_with(
+        &mut crate::ThisComputerAtUninstall,
+        root,
+        uninstall::Asked { delete_data: true },
+        &mut |line| log::info!("[move] {line}"),
+    );
+    left.extend(own_podman::remove(
+        &mut own_podman::ThisComputer,
+        &downloads(root),
+    ));
+    left
 }
 
 impl<R: tauri::Runtime> moving::Here for ThisComputer<R> {
@@ -1117,6 +1397,67 @@ impl<R: tauri::Runtime> moving::Here for ThisComputer<R> {
             .map_err(|problem| problem.detail.unwrap_or(problem.said))
     }
 
+    /// Who uses OpenBot here, asked once the move is checked, while it still runs, for the gate
+    /// before its removal (`remove`, or once the person confirmed). Nothing keeps it here.
+    fn stays(&mut self, _verification: &moving::Verification) -> Option<String> {
+        if self.people.is_none() {
+            let root = root(&self.app);
+            self.people = Some(people_here(&self.app, &root));
+        }
+        None
+    }
+
+    /// The record of the move to OpenBot Cloud, in the app's own folder (`move_waiting`).
+    fn record(
+        &mut self,
+        import: &moving::Import,
+    ) -> Result<Option<(PathBuf, move_waiting::Waiting)>, String> {
+        let dir = waiting_dir(&self.app).map_err(|problem| problem.said)?;
+        Ok(Some((
+            dir,
+            move_waiting::Waiting {
+                into: move_waiting::MovedInto::Cloud,
+                source: root(&self.app),
+                import_id: import.id.clone(),
+                address: Some(self.address.clone()),
+                organization: Some(self.organization.clone()),
+                retry: self.retry,
+                ..move_waiting::Waiting::default()
+            },
+        )))
+    }
+
+    /**
+    Stopped as Stop stops it, nothing deleted, right before each check and `confirmed`: who uses
+    it asked of its database first, for the gate before its removal. A stop that fails asks no
+    check.
+    */
+    fn stop(&mut self) -> Result<(), String> {
+        let root = root(&self.app);
+        if self.people.is_none() {
+            self.people = Some(people_here(&self.app, &root));
+        }
+        crate::stop_everything(&self.app, &root)
+            .into_result()
+            .map_err(|detail| {
+                format!("OpenBot on this computer didn't stop before the check: {detail}")
+            })
+    }
+
+    /// It waits for the person only when nobody else uses it: otherwise the gate keeps it as it
+    /// always has (`remove`).
+    fn may_wait(&mut self) -> bool {
+        matches!(
+            &self.people,
+            Some(Ok(answer))
+                if openbot_desktop_lib::scv1_tables::others(Ok(answer.as_str()), None).is_none()
+        )
+    }
+
+    fn tried_before(&self) -> bool {
+        self.retry
+    }
+
     /**
     OpenBot removed from this computer: stopped as Stop stops it, then everything the uninstaller's
     "Delete the application data" removes (`uninstall::stop_with`): the backend OpenBot created,
@@ -1136,11 +1477,13 @@ impl<R: tauri::Runtime> moving::Here for ThisComputer<R> {
                 log::warn!("[move] OpenBot didn't stop cleanly before removal: {detail}");
             }
         };
+        // Asked once the move was checked (`stays`), while it still ran; asked now otherwise.
+        let asked = self.people.take();
         // Native runs no engine, machine or Podman of OpenBot's: its installation and parts go,
         // when nobody else uses it, asked of its own database while it still runs.
         if let Some(store) = native_parts(&self.app) {
             let removed = remove_native_if_alone(
-                || native_people(&self.app, &root),
+                || asked.unwrap_or_else(|| native_people(&self.app, &root)),
                 || {
                     stop(&root);
                     remove_native(&root, &store)
@@ -1161,16 +1504,7 @@ impl<R: tauri::Runtime> moving::Here for ThisComputer<R> {
         }
         // Who uses Regular is asked of its database while it still runs, before it is stopped.
         // Asked of the OpenBot the move exported, and only when it is the one removed here.
-        let (moved_root, engine) = regular_moved(&self.app);
-        let people = || match engine {
-            _ if moved_root != root => Err(format!(
-                "the OpenBot moved ({}) isn't the one removed ({})",
-                moved_root.display(),
-                root.display()
-            )),
-            Some(engine) => crate::desktop_scv1_move::scv1_people(&engine, &root),
-            None => Err("OpenBot isn't running here".to_owned()),
-        };
+        let people = || asked.unwrap_or_else(|| people_here(&self.app, &root));
         let removed = remove_regular_if_alone(people, || {
             stop(&root);
             let mut left = uninstall::stop_with(
