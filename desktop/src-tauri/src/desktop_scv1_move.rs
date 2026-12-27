@@ -2131,9 +2131,13 @@ fn take_back_delivery(folder: &Path, native: &Path) {
         }
         let carried = std::mem::take(&mut journal.delivery_carried);
         for setting in carried {
-            if let Err(problem) =
-                openbot_desktop_lib::vault::forget(native, &scv1_delivery::stored_name(&setting))
-            {
+            let name = scv1_delivery::stored_name(&setting);
+            // Native's server may have started with it: it starts again without it before the
+            // earlier OpenBot does (`channels_back_first`).
+            if openbot_desktop_lib::vault::stored(native, &name) {
+                journal.delivery_restart_due = true;
+            }
+            if let Err(problem) = openbot_desktop_lib::vault::forget(native, &name) {
                 log::warn!(
                     "[scv1 move] the delivery setting {setting} stayed in this OpenBot's store: {}",
                     logging_said(&problem)
@@ -2886,10 +2890,33 @@ fn delivery_given_back(folder: &Path, native: &Path) -> Result<bool, String> {
     if !stayed.is_empty() {
         return Err(format!("still in its store: {}", stayed.join(", ")));
     }
-    if let Err(error) = Journal::change(folder, |journal| journal.delivery_carried.clear()) {
+    // The restart is due until it succeeded (`restart_done`), at this try or a later one. A list
+    // still on record counts too: an earlier try may have taken them out and not restarted.
+    let due = held || journal.delivery_restart_due || !journal.delivery_carried.is_empty();
+    // Native's store is the truth: unrecorded, the list stays and the next try restarts again.
+    if let Err(error) = Journal::change(folder, |journal| {
+        journal.delivery_carried.clear();
+        journal.delivery_restart_due = due;
+    }) {
         log::warn!("[scv1 move] the delivery settings given back aren't on record: {error}");
     }
-    Ok(held)
+    Ok(due)
+}
+
+/// Native's server started again without the delivery settings: no restart is due any more.
+fn restart_done(folder: &Path) {
+    if let Err(error) = Journal::change(folder, |journal| journal.delivery_restart_due = false) {
+        log::warn!(
+            "[scv1 move] the restart without the delivery settings isn't on record: {error}"
+        );
+    }
+}
+
+/// Whether native may still hold delivery settings the move carried: some on record, or a restart
+/// without them still due.
+fn delivery_due(folder: &Path) -> bool {
+    let journal = Journal::read(folder);
+    !journal.delivery_carried.is_empty() || journal.delivery_restart_due
 }
 
 /// Said when native couldn't give the delivery settings back: the earlier OpenBot stays stopped.
@@ -3372,20 +3399,23 @@ struct ThisRegular {
 
 impl RegularHere for ThisRegular {
     fn give_back_channels(&mut self, folder: &Path) -> Result<(), String> {
-        if Journal::read(folder).delivery_carried.is_empty() {
+        if !delivery_due(folder) {
             return Ok(());
         }
         let (native, _) = native_places(&self.app).map_err(|problem| problem.said)?;
         if !delivery_given_back(folder, &native)? {
             return Ok(());
         }
-        // Its server reads them only at launch: started again without them.
+        // Its server reads them only at launch: started again without them. A server that isn't
+        // running holds none, and starts without them.
         let shell = self.app.state::<Shell>();
         let _startup = shell.startup.lock().unwrap();
-        shell
-            .local()
-            .restart(&self.app)
-            .map_err(|problem| logging_said(&problem))?;
+        match shell.local().restart(&self.app) {
+            Ok(()) => {}
+            Err(problem) if problem.said == crate::local_openbot::NOT_RUNNING => {}
+            Err(problem) => return Err(logging_said(&problem)),
+        }
+        restart_done(folder);
         log::info!("[scv1 move] the delivery settings are the earlier OpenBot's again");
         Ok(())
     }
@@ -4646,8 +4676,9 @@ mod tests {
         services_start: Result<(), String>,
         /// What a look after a removal finds still here.
         left_after: Result<Vec<String>, String>,
-        /// How giving the delivery settings back goes (`give_back_channels`).
-        channels: Result<(), String>,
+        /// How many of native's restarts without the delivery settings fail before one succeeds
+        /// (`give_back_channels`).
+        restart_fails: Arc<Mutex<u32>>,
         done: Arc<Mutex<Vec<&'static str>>>,
         /// What each raise of its services was given: its Bot, and its host token.
         raised: Arc<Mutex<Vec<(bool, String)>>>,
@@ -4668,7 +4699,7 @@ mod tests {
                 server: Ok(services),
                 services_start: Ok(()),
                 left_after: Ok(Vec::new()),
-                channels: Ok(()),
+                restart_fails: Arc::default(),
                 done: Arc::default(),
                 raised: Arc::default(),
             }
@@ -4721,14 +4752,23 @@ mod tests {
         /// beside the journal's folder (`move_with_delivery`); "channels given back" stands for
         /// native's restart without them.
         fn give_back_channels(&mut self, folder: &Path) -> Result<(), String> {
-            if Journal::read(folder).delivery_carried.is_empty() {
+            if !delivery_due(folder) {
                 return Ok(());
             }
-            self.channels.clone()?;
             let native = folder.parent().unwrap().join("native");
-            if delivery_given_back(folder, &native)? {
-                self.done.lock().unwrap().push("channels given back");
+            if !delivery_given_back(folder, &native)? {
+                return Ok(());
             }
+            {
+                let mut fails = self.restart_fails.lock().unwrap();
+                if *fails > 0 {
+                    *fails -= 1;
+                    self.done.lock().unwrap().push("native restart failed");
+                    return Err("native's server didn't start again".to_owned());
+                }
+            }
+            self.done.lock().unwrap().push("channels given back");
+            restart_done(folder);
             Ok(())
         }
     }
@@ -5191,6 +5231,8 @@ mod tests {
         std::fs::write(first.join(".env"), REGULAR_DELIVERY).unwrap();
         carry_on_record(&folder, &first, &native, || carry_delivery(&first, &native)).unwrap();
         record_regular_before(&folder, &second, &mut FakeRegular::new(Some(true), false)).unwrap();
+        // Native may have started with them: it starts again without them before the first
+        // folder's OpenBot does.
         take_back_delivery(&folder, &native);
         let native_holds: Vec<&str> = CARRIED
             .into_iter()
@@ -5223,7 +5265,12 @@ mod tests {
         assert_eq!(due, [true, true, false]);
         assert_eq!(
             done[0],
-            vec!["stopped", "machine started", "services started"],
+            vec![
+                "stopped",
+                "channels given back",
+                "machine started",
+                "services started"
+            ],
             "the first folder wasn't put back"
         );
         assert_eq!(at_first.raised(), vec![(true, REGULAR_TOKEN.to_owned())]);
@@ -6381,9 +6428,9 @@ mod tests {
             (move_waiting::Finished::NothingReleased, false),
         ] {
             let case = format!("{ended:?}, given back: {gives_back}");
-            let mut regular = FakeRegular::new(Some(true), true);
+            let regular = FakeRegular::new(Some(true), true);
             if !gives_back {
-                regular.channels = Err("its store didn't answer".to_owned());
+                *regular.restart_fails.lock().unwrap() = 1;
             }
             let (base, scv1, folder, native) = move_with_delivery(&regular);
             Journal::update(&folder, &scv1, |journal| journal.mark(Step::Moved)).unwrap();
@@ -6415,6 +6462,53 @@ mod tests {
         }
     }
 
+    /**
+    Native's restart without the delivery settings fails the first time: the earlier OpenBot stays
+    stopped. At the next try native is restarted first, then the earlier OpenBot starts. The same
+    when the settings were taken back at a launch (`take_back_delivery`) after native's server may
+    have started with them.
+    */
+    #[test]
+    fn a_restart_without_the_channels_that_failed_is_done_before_the_earlier_openbot_starts() {
+        for at_launch in [false, true] {
+            let case = format!("taken back at a launch: {at_launch}");
+            let regular = FakeRegular::new(Some(true), true);
+            *regular.restart_fails.lock().unwrap() = 1;
+            let (base, scv1, folder, native) = move_with_delivery(&regular);
+            if at_launch {
+                take_back_delivery(&folder, &native);
+            } else {
+                Journal::update(&folder, &scv1, |journal| journal.mark(Step::Moved)).unwrap();
+                let first = after_finish(
+                    &folder,
+                    &scv1,
+                    move_waiting::Finished::NothingReleased,
+                    &mut regular.clone(),
+                );
+                assert!(first.is_err(), "{case}");
+                assert!(
+                    !regular.done().contains(&"services started"),
+                    "{case}: started beside native: {:?}",
+                    regular.done()
+                );
+            }
+            // At a launch the first try is the put-back's own; here, the second.
+            put_back(&folder, &scv1, &mut regular.clone());
+            if at_launch {
+                assert!(!regular.done().contains(&"services started"), "{case}");
+                put_back(&folder, &scv1, &mut regular.clone());
+            }
+            let done = regular.done();
+            let given = done.iter().position(|step| *step == "channels given back");
+            let started = done.iter().position(|step| *step == "services started");
+            assert!(
+                given.is_some() && started.is_some() && given < started,
+                "{case}: {done:?}"
+            );
+            let _ = std::fs::remove_dir_all(&base);
+        }
+    }
+
     /// A move into native that waited, finished as `scv1_move_run` finishes it, with the earlier
     /// OpenBot as `regular`: what the check and `confirmed` answer, and whether it ran since.
     struct Waited {
@@ -6424,10 +6518,39 @@ mod tests {
         confirmed: Result<moving::Verification, String>,
         sent_confirmed: u32,
         removed: u32,
+        /// The server from before the echo: any match lets the routines go. Otherwise only a
+        /// `confirmed` that matches does.
+        old_server: bool,
+        /// The server let the moved routines go: they run in native from now on.
+        released: bool,
+        /// The last `confirmed` sent was answered with a match.
+        confirmed_matched: bool,
+        /// What was done, in order: "stop", "check", "confirmed", "remove".
+        events: Vec<&'static str>,
+    }
+
+    impl Waited {
+        /// The server's answer as it sends it, and what it let go.
+        fn answer(
+            &mut self,
+            answer: Result<moving::Verification, String>,
+            confirmed: bool,
+        ) -> Result<moving::Verification, String> {
+            let mut answer = answer?;
+            answer.holds_routines = !self.old_server;
+            if answer.matches && (confirmed || self.old_server) {
+                self.released = true;
+            }
+            if confirmed {
+                self.confirmed_matched = answer.matches;
+            }
+            Ok(answer)
+        }
     }
 
     impl move_waiting::Finish for Waited {
         fn stop(&mut self, waiting: &move_waiting::Waiting) -> Result<(), String> {
+            self.events.push("stop");
             self.regular.stop(&waiting.source);
             Ok(())
         }
@@ -6435,13 +6558,16 @@ mod tests {
             self.ran.clone()
         }
         fn check(&mut self, _: &move_waiting::Waiting) -> Result<moving::Verification, String> {
-            self.check.clone()
+            self.events.push("check");
+            self.answer(self.check.clone(), false)
         }
         fn confirmed(&mut self, _: &move_waiting::Waiting) -> Result<moving::Verification, String> {
+            self.events.push("confirmed");
             self.sent_confirmed += 1;
-            self.confirmed.clone()
+            self.answer(self.confirmed.clone(), true)
         }
         fn remove(&mut self, _: &move_waiting::Waiting) -> Result<Vec<String>, String> {
+            self.events.push("remove");
             self.removed += 1;
             Ok(Vec::new())
         }
@@ -6464,12 +6590,19 @@ mod tests {
     }
 
     /**
-    Every way a move into native that waited can end (`r8-move-endings`), held to both rules:
+    Every way a move into native that waited can end (`r8-move-endings`), against a server that lets
+    the routines go only with a `confirmed` that matches and against one from before the echo, held
+    to three rules:
 
     - a) The earlier OpenBot is removed only when its record says nobody else uses it, the routines
       went, and the person confirmed where they had to (`move_waiting::removal_allowed`).
     - b) It never starts again while native holds the message channels: native gives them up first
       (`channels_back_first`).
+    - c) The moved routines run in one OpenBot at most: once they went, the earlier OpenBot never
+      starts again (`held_by_move`).
+
+    And the order: stopped before each check and `confirmed`, removed only after a `confirmed` that
+    matched, and no `confirmed` to a server from before the echo.
     */
     #[test]
     fn every_ending_of_a_move_that_waited_keeps_both_rules() {
@@ -6592,8 +6725,57 @@ mod tests {
                 Ok(answered(true, false)),
                 Ok(answered(true, false)),
             ),
+            (
+                "closed after confirmed was answered, before the removal",
+                |w| {
+                    w.confirmed_sent = true;
+                    w.released = true;
+                },
+                Ok(false),
+                Ok(answered(true, false)),
+                Ok(answered(true, false)),
+            ),
+            (
+                "a plain first move, nothing for the person",
+                |w| w.waits = false,
+                Ok(false),
+                Ok(answered(true, false)),
+                Ok(answered(true, false)),
+            ),
+            // Not through `finish`: the check before removal kept it (`stays`) once the check
+            // matched, as `run` leaves the record; `settle_after_move` puts it back.
+            (
+                KEPT_AT_REMOVAL,
+                |w| w.waits = false,
+                Ok(false),
+                Ok(answered(true, false)),
+                Ok(answered(true, false)),
+            ),
         ];
-        for (name, shape, ran, check, confirmed) in rows {
+        for old_server in [false, true] {
+            for (name, shape, ran, check, confirmed) in rows.iter().cloned() {
+                every_ending_row(name, shape, ran, check, confirmed, old_server);
+            }
+        }
+    }
+
+    /// The row whose move ended at its removal, kept by the check before it (`stays`).
+    const KEPT_AT_REMOVAL: &str = "kept at removal after a matching check";
+
+    /// One row of `every_ending_of_a_move_that_waited_keeps_both_rules`, against `old_server`.
+    fn every_ending_row(
+        name: &str,
+        shape: fn(&mut move_waiting::Waiting),
+        ran: Result<bool, String>,
+        check: Result<moving::Verification, String>,
+        confirmed: Result<moving::Verification, String>,
+        old_server: bool,
+    ) {
+        use move_waiting::Waiting;
+        let kept_at_removal = name == KEPT_AT_REMOVAL;
+        let name = format!("{name}, old server: {old_server}");
+        let name = name.as_str();
+        {
             let regular = FakeRegular::new(Some(true), true);
             let (base, scv1, folder, native) = move_with_delivery(&regular);
             Journal::update(&folder, &scv1, |journal| journal.mark(Step::Moved)).unwrap();
@@ -6605,13 +6787,22 @@ mod tests {
                     kind: "bots".to_owned(),
                     count: 3,
                 }],
-                echoed: true,
+                echoed: !old_server,
                 alone: true,
                 waits: true,
                 paused_at: Some(1),
                 ..Waiting::default()
             };
             shape(&mut on_record);
+            // As `run` leaves it: the old server's matching check let the routines go.
+            if kept_at_removal && old_server {
+                on_record.released = true;
+            }
+            // The old server is never sent `confirmed` (`run`): no record of one waits on it.
+            if old_server && on_record.confirmed_sent && !on_record.released {
+                let _ = std::fs::remove_dir_all(&base);
+                return;
+            }
             move_waiting::keep(&folder, &on_record).unwrap();
             let mut waited = Waited {
                 regular: regular.clone(),
@@ -6620,10 +6811,61 @@ mod tests {
                 confirmed,
                 sent_confirmed: 0,
                 removed: 0,
+                old_server,
+                released: on_record.released,
+                confirmed_matched: false,
+                events: Vec::new(),
             };
-            let finished = move_waiting::finish(&folder, &mut waited);
-            let ended = format!("{finished:?}");
-            let _ = after_finish(&folder, &scv1, finished, &mut regular.clone());
+            let ended = if kept_at_removal {
+                let kept = settle_after_move(
+                    &folder,
+                    &scv1,
+                    &native,
+                    &[],
+                    RemovalRan::Kept("a table no move carries".to_owned()),
+                    &mut regular.clone(),
+                );
+                format!("kept: {kept:?}")
+            } else {
+                // A plain first move with nothing for the person goes on without a screen.
+                let finished = move_waiting::finish(&folder, &mut waited);
+                if !on_record.waits && !on_record.unsettled() {
+                    assert_eq!(finished, move_waiting::Finished::Nothing, "{name}");
+                }
+                let ended = format!("{finished:?}");
+                let _ = after_finish(&folder, &scv1, finished, &mut regular.clone());
+                ended
+            };
+            // The order: stopped right before each check and `confirmed`; removed only after a
+            // `confirmed` that matched, or, on the old server, with no `confirmed` sent at all.
+            for (at, event) in waited.events.iter().enumerate() {
+                if matches!(*event, "check" | "confirmed") {
+                    assert_eq!(waited.events[at - 1], "stop", "{name}: {:?}", waited.events);
+                }
+            }
+            if old_server {
+                assert_eq!(waited.sent_confirmed, 0, "{name}: {:?}", waited.events);
+            }
+            // Closed or cut off after `confirmed` may have reached the server: reopened, the move
+            // sends it again from its record and finishes, and the earlier OpenBot stays stopped.
+            if name.starts_with("reopened after confirmed was sent") {
+                assert_eq!(
+                    (waited.sent_confirmed, waited.removed),
+                    (1, 1),
+                    "{name}: {:?}",
+                    waited.events
+                );
+            }
+            if name.starts_with("closed after confirmed was answered") {
+                assert_eq!(waited.removed, 1, "{name}: {:?}", waited.events);
+            }
+            if waited.removed > 0 && !old_server {
+                assert!(
+                    on_record.released || waited.confirmed_matched,
+                    "{name}: removed without a matching confirmed: {:?}",
+                    waited.events
+                );
+            }
             // a) Removed only as the record allowed it, and nothing that lets the routines go is
             //    sent for a record that doesn't say nobody else uses it.
             if waited.removed > 0 {
@@ -6655,6 +6897,15 @@ mod tests {
                 vec!["Regular", "native"],
                 "{name}: both answer ({ended})"
             );
+            // c) The moved routines run in one OpenBot at most: once the server let them go, the
+            //    earlier OpenBot never starts again with its own.
+            if waited.released {
+                assert!(
+                    !regular.done().contains(&"services started"),
+                    "{name}: started after the routines went ({ended}): {:?}",
+                    regular.done()
+                );
+            }
             let _ = std::fs::remove_dir_all(&base);
         }
     }

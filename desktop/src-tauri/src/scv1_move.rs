@@ -126,6 +126,11 @@ pub struct Journal {
     /// out of native's store again, so the two never answer on the same channels.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub delivery_carried: Vec<String>,
+    /// Delivery settings came out of native's store, and its server hasn't yet started again
+    /// without them: it may still answer on them, so the earlier OpenBot doesn't start until it
+    /// has. Cleared only once that restart succeeded.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub delivery_restart_due: bool,
     /// A move from this folder was tried before: the next try is a Retry, and its removal waits for
     /// the person (`move_waiting`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
