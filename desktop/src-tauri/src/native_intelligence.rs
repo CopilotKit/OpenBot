@@ -732,6 +732,13 @@ impl Intelligence {
         })
     }
 
+    /// The broker's check before it sends that token: see [`OpenBot::host_access_peer`].
+    pub(super) fn openbot_host_access_peer(
+        &self,
+    ) -> Option<openbot_desktop_lib::host_access::PeerCheck> {
+        self.openbot.as_ref().map(OpenBot::host_access_peer)
+    }
+
     /// The running Computer guest's ports, where folder operations run: see
     /// [`OpenBot::guest_ports`].
     pub(super) fn openbot_guest_ports(

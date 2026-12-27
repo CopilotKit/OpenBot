@@ -298,6 +298,12 @@ impl OwnedChild {
         }
     }
 
+    /// Whether this child still runs and answers on `port`: then the listener there is its own, as
+    /// verified at launch, because no other process can take a listener while it is held.
+    pub fn serves(&mut self, port: u16) -> bool {
+        port == self.address.port() && self.assert_running().is_ok()
+    }
+
     fn assert_running(&mut self) -> io::Result<()> {
         if self.child.try_wait()?.is_some() {
             Err(io::Error::new(

@@ -103,8 +103,9 @@ pub(super) struct OpenBot {
     computer: Computer,
     _database: DatabaseBridge,
     install_token: Zeroizing<String>,
-    /// The per-run token the server takes from Desktop's folder-access broker, as Regular's
-    /// `OPENBOT_DESKTOP_HOST_TOKEN`. Kept, so the broker can answer to it (`host_access`).
+    /// The token the server takes from Desktop's folder-access broker, as Regular's
+    /// `OPENBOT_DESKTOP_HOST_TOKEN`, new at each start of the server. Kept, so the broker can answer
+    /// to it (`host_access`).
     host_token: Zeroizing<String>,
     /// What starting the server again takes: the program, its folder, every setting but the AI
     /// connection's and the port, the connection it runs on, and the port it answers on.
@@ -339,7 +340,6 @@ impl OpenBot {
             pair("OPENBOT_NATIVE_SELF_CONTAINED", "true"),
             pair("OPENBOT_INTELLIGENCE_PLATFORM_V2", "true"),
             pair("OPENBOT_INSTALL_TOKEN", &**install_token),
-            pair("OPENBOT_DESKTOP_HOST_TOKEN", &**host_token),
             pair("OPENBOT_PUBLIC_URL", front.origin()),
             pair("OPENBOT_APP_URL", front.origin()),
             pair("TRUSTED_ORIGINS", front.origin()),
@@ -375,7 +375,15 @@ impl OpenBot {
         if let Some(token) = learning.token {
             environment.push(pair("OPENBOT_LEARNING_MODEL_TOKEN", token));
         }
-        let server = launch_server(&program, root, &environment, &usage, &connection, port)?;
+        let server = launch_server(
+            &program,
+            root,
+            &environment,
+            &usage,
+            &connection,
+            &host_token,
+            port,
+        )?;
         let engine_child = launch_engine(&program, root, &engine, port)?;
         let mut openbot = Self {
             server: Arc::new(Mutex::new(server)),
@@ -453,6 +461,13 @@ impl OpenBot {
         (format!("http://127.0.0.1:{}", self.port), &self.host_token)
     }
 
+    /// The broker's check before it sends the host token (`host_access::PeerCheck`): the port is
+    /// the one this server answers on, and the child Desktop started still runs and holds it. While
+    /// the server starts again its lock is held, so the check waits.
+    pub(super) fn host_access_peer(&self) -> openbot_desktop_lib::host_access::PeerCheck {
+        host_access_peer_of(&self.server)
+    }
+
     /// The managed Computer guest's ports, where folder operations run
     /// (`native_host_access::ComputerGuest`). `None` for a test transport with no guest.
     pub(super) fn guest_ports(&self) -> Option<Arc<dyn crate::native_host_access::GuestPorts>> {
@@ -505,6 +520,9 @@ impl OpenBot {
     fn start_server_again(&mut self, connection: Connection) -> Result<(), Problem> {
         let mut server = self.server.lock().unwrap();
         server.stop().map_err(openbot_problem)?;
+        // A new host token for each start: one sent to whatever held the port meanwhile is never
+        // taken again.
+        let host_token = Zeroizing::new(random_hex());
         let port = self.port;
         let (started, port, connection, outcome) = match launch_server(
             &self.program,
@@ -512,6 +530,7 @@ impl OpenBot {
             &self.base,
             &self.usage,
             &connection,
+            &host_token,
             port,
         ) {
             Ok(started) => (started, port, connection, Ok(())),
@@ -522,6 +541,7 @@ impl OpenBot {
                     &self.base,
                     &self.usage,
                     &self.connection,
+                    &host_token,
                     port,
                 ) {
                     Ok(started) => (started, port),
@@ -533,6 +553,7 @@ impl OpenBot {
                             &self.base,
                             &self.usage,
                             &self.connection,
+                            &host_token,
                             port,
                         )?;
                         (started, port)
@@ -543,6 +564,7 @@ impl OpenBot {
         };
         *server = started;
         drop(server);
+        self.host_token = host_token;
         self.port = port;
         self.connection = connection;
         // The engine reaches its model and OpenBot's tools at the server's port, which moved.
@@ -795,16 +817,30 @@ fn launch_environment(
     Ok(environment)
 }
 
+/// The broker's check for the server `server` holds: see [`OpenBot::host_access_peer`].
+pub(super) fn host_access_peer_of(
+    server: &Arc<Mutex<OwnedChild>>,
+) -> openbot_desktop_lib::host_access::PeerCheck {
+    let server = Arc::downgrade(server);
+    openbot_desktop_lib::host_access::PeerCheck::new(move |port| {
+        server
+            .upgrade()
+            .is_some_and(|server| server.lock().is_ok_and(|mut child| child.serves(port)))
+    })
+}
+
 fn launch_server(
     program: &Path,
     root: &Path,
     base: &[(OsString, OsString)],
     usage: &UsageEnvironment,
     connection: &Connection,
+    host_token: &str,
     port: u16,
 ) -> Result<OwnedChild, Problem> {
     let mut with_usage = base.to_vec();
     with_usage.extend(usage().into_iter().map(|(name, value)| pair(name, value)));
+    with_usage.push(pair("OPENBOT_DESKTOP_HOST_TOKEN", host_token));
     let environment = launch_environment(&with_usage, connection, root, port)?;
     let log = native_log::Log::open(root, native_log::Part::OpenBot).map_err(openbot_problem)?;
     // Only a refusal from this start is read: an earlier one's sentence is taken away first.

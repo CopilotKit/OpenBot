@@ -62,9 +62,55 @@ pub struct HostAccessConfig {
     pub memory: String,
     pub cpus: String,
     pub pids_limit: String,
+    /// Native: proves that the port asked is still the server Desktop started, before the token is
+    /// sent there. `None` for Regular.
+    pub peer: Option<PeerCheck>,
 }
 
+/**
+A check that the port the broker is about to send its token to is the server Desktop started.
+
+Native starts its server again on the same port, after a moment in which nothing holds it. The
+check runs before every request; a port that fails it is asked nothing and counts as a server that
+did not answer.
+*/
+#[derive(Clone)]
+pub struct PeerCheck(Arc<dyn Fn(u16) -> bool + Send + Sync>);
+
+impl PeerCheck {
+    pub fn new(serves: impl Fn(u16) -> bool + Send + Sync + 'static) -> Self {
+        Self(Arc::new(serves))
+    }
+
+    fn admits(&self, base_url: &str) -> bool {
+        reqwest::Url::parse(base_url)
+            .ok()
+            .and_then(|url| url.port_or_known_default())
+            .is_some_and(|port| (self.0)(port))
+    }
+}
+
+impl std::fmt::Debug for PeerCheck {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PeerCheck")
+    }
+}
+
+/// Whether the token may go to `base_url`: always for Regular, and for native only to the server
+/// Desktop started (`PeerCheck`).
+fn peer_admits(peer: Option<&PeerCheck>, base_url: &str) -> bool {
+    peer.is_none_or(|peer| peer.admits(base_url))
+}
+
+const NOT_OUR_SERVER: &str = "the port is not the OpenBot server Desktop started";
+
 impl HostAccessConfig {
+    /// The same settings, sending the token only where `peer` admits.
+    pub fn verified_by(mut self, peer: PeerCheck) -> Self {
+        self.peer = Some(peer);
+        self
+    }
+
     /// Regular: each operation in a container on `engine`, from `image`.
     pub fn new(
         base_url: impl Into<String>,
@@ -102,6 +148,7 @@ impl HostAccessConfig {
             memory: DEFAULT_MEMORY.into(),
             cpus: DEFAULT_CPUS.into(),
             pids_limit: DEFAULT_PIDS_LIMIT.into(),
+            peer: None,
         }
     }
 }
@@ -767,13 +814,18 @@ impl HostAccess {
         Ok(Self { inner })
     }
 
-    /// This broker, answering at `base_url` from now on: the same server, started again on another
-    /// port (native's does when its AI connection changes). This one stops first, so its folders
+    /// This broker, answering at `base_url` with `token` from now on: the same server, started
+    /// again with a new token, on its own port or another. This one stops first, so its folders
     /// end, as they do whenever the server starts again, and the person chooses them again.
-    pub fn moved_to(&self, base_url: impl Into<String>) -> HostAccessResult<Self> {
+    pub fn moved_to(
+        &self,
+        base_url: impl Into<String>,
+        token: impl Into<String>,
+    ) -> HostAccessResult<Self> {
         self.stop()?;
         let mut config = self.inner.config.clone();
         config.base_url = base_url.into();
+        config.token = token.into();
         Self::start_with_approval(config, self.inner.approval.clone())
     }
 
@@ -1038,6 +1090,11 @@ fn broker_loop(inner: Arc<Inner>) {
 }
 
 impl Inner {
+    /// Whether the token may be sent to the server now (`PeerCheck`).
+    fn peer_admits(&self) -> bool {
+        peer_admits(self.config.peer.as_ref(), &self.config.base_url)
+    }
+
     fn is_stopped(&self) -> bool {
         self.state.lock().expect("host state poisoned").stopped
     }
@@ -1120,6 +1177,9 @@ impl Inner {
         if held.is_empty() {
             return Ok(0);
         }
+        if !self.peer_admits() {
+            return Err(ServerFailure::NoAnswer(NOT_OUR_SERVER.into()));
+        }
         let url = endpoint(&self.config.base_url, "/api/host-access/desktop/restore");
         let response = client
             .post(url)
@@ -1198,6 +1258,9 @@ impl Inner {
         runtime: &tokio::runtime::Runtime,
         client: &reqwest::Client,
     ) -> Result<Option<Polled>, ServerFailure> {
+        if !self.peer_admits() {
+            return Err(ServerFailure::NoAnswer(NOT_OUR_SERVER.into()));
+        }
         let url = endpoint(&self.config.base_url, "/api/host-access/desktop/next");
         let wait = self.config.long_poll_wait;
         let started = Instant::now();
@@ -1338,6 +1401,10 @@ impl Inner {
             grant: None,
             error: Some(error),
         };
+        if !self.peer_admits() {
+            log::warn!("[host access] did not post a refusal: {NOT_OUR_SERVER}");
+            return;
+        }
         let url = endpoint(&self.config.base_url, "/api/host-access/desktop/result");
         if let Err(error) = client
             .post(url)
@@ -1396,6 +1463,10 @@ impl Inner {
                 }
             }
         };
+        if !self.peer_admits() {
+            log::warn!("[host access] did not post a result: {NOT_OUR_SERVER}");
+            return;
+        }
         let url = endpoint(&self.config.base_url, "/api/host-access/desktop/result");
         if let Err(error) = client
             .post(url)
@@ -1804,34 +1875,40 @@ impl Inner {
             expires_at: u64,
         }
         let url = endpoint(&self.config.base_url, "/api/host-access/desktop/shown");
+        let base_url = self.config.base_url.clone();
+        let peer = self.config.peer.clone();
         let token = self.config.token.clone();
         let operation_id = operation.operation_id.clone();
         let worker_operation_id = operation_id.clone();
         let deadline = thread::Builder::new()
             .name("openbot-host-shown".into())
             .spawn(move || {
+                let admitted = peer_admits(peer.as_ref(), &base_url);
                 // No proxy, as in `broker_loop`: the request is only for this computer's server.
-                let sent = Client::builder()
-                    .no_proxy()
-                    .timeout(Duration::from_secs(5))
-                    .default_headers(crate::client_version::headers())
-                    .build()
-                    .and_then(|client| {
-                        client
-                            .post(url)
-                            .bearer_auth(token)
-                            .json(&serde_json::json!({ "operationId": worker_operation_id }))
-                            .send()
-                    });
+                let sent = admitted.then(|| {
+                    Client::builder()
+                        .no_proxy()
+                        .timeout(Duration::from_secs(5))
+                        .default_headers(crate::client_version::headers())
+                        .build()
+                        .and_then(|client| {
+                            client
+                                .post(url)
+                                .bearer_auth(token)
+                                .json(&serde_json::json!({ "operationId": worker_operation_id }))
+                                .send()
+                        })
+                });
                 let outcome = match sent {
-                    Ok(response) if response.status().is_success() => {
+                    None => ShownOutcome::NoAnswer(NOT_OUR_SERVER.into()),
+                    Some(Ok(response)) if response.status().is_success() => {
                         match response.json::<Shown>() {
                             Ok(shown) => ShownOutcome::Restarted(shown.expires_at),
                             Err(error) => ShownOutcome::Unreadable(error.to_string()),
                         }
                     }
-                    Ok(response) => ShownOutcome::Kept(response.status().to_string()),
-                    Err(error) => ShownOutcome::NoAnswer(error.to_string()),
+                    Some(Ok(response)) => ShownOutcome::Kept(response.status().to_string()),
+                    Some(Err(error)) => ShownOutcome::NoAnswer(error.to_string()),
                 };
                 let line = shown_log_line(&worker_operation_id, &outcome, now_millis());
                 match outcome {

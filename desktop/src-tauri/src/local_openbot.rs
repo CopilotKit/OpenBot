@@ -338,11 +338,10 @@ impl NativeServer<'_> {
 }
 
 /**
-Run `work` on the native OpenBot server, then bring folder access to the port the server answers on
-now, whether `work` succeeded or not. Starting the server again always moves it to a new port, and
-a connection the server refuses still starts it again, on its earlier connection, on another port
-(`native_openbot::OpenBot::start_server_again`): the broker followed only a success, and polled the
-port of a server that was gone until the next Start.
+Run `work` on the native OpenBot server, then bring folder access to the port and host token the
+server answers with now, whether `work` succeeded or not. Each start of the server takes a new host
+token, and one that will not start on its own port moves to another
+(`native_openbot::OpenBot::start_server_again`).
 */
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
@@ -355,17 +354,13 @@ fn on_native_server<T>(
     let (done, moved) = {
         let mut owned = shell.native_intelligence.lock().unwrap();
         let intelligence = owned.as_mut().ok_or_else(|| Problem::plain(NOT_RUNNING))?;
-        let before = intelligence
-            .openbot_host_access()
-            .map(|(base_url, _)| base_url);
+        let before = intelligence.openbot_host_access();
         let done = work(intelligence);
-        let after = intelligence
-            .openbot_host_access()
-            .map(|(base_url, _)| base_url);
+        let after = intelligence.openbot_host_access();
         (done, after.filter(|after| Some(after) != before.as_ref()))
     };
-    if let Some(base_url) = moved {
-        follow_moved_server(shell, base_url);
+    if let Some((base_url, token)) = moved {
+        follow_moved_server(shell, base_url, token);
     }
     done
 }
@@ -754,23 +749,32 @@ impl LocalOpenBot {
                 all(target_os = "windows", target_arch = "x86_64")
             ))]
             LocalOpenBot::Native { root } => {
-                let (base_url, token, ports) = shell
+                let (base_url, token, ports, peer) = shell
                     .native_intelligence
                     .lock()
                     .unwrap()
                     .as_ref()
                     .and_then(|intelligence| {
                         let (base_url, token) = intelligence.openbot_host_access()?;
-                        Some((base_url, token, intelligence.openbot_guest_ports()))
+                        Some((
+                            base_url,
+                            token,
+                            intelligence.openbot_guest_ports(),
+                            intelligence.openbot_host_access_peer()?,
+                        ))
                     })
                     .ok_or_else(|| Problem::plain(NOT_RUNNING))?;
-                Ok(Some(host_access::HostAccessConfig::with_isolation(
-                    base_url,
-                    token,
-                    crate::native_host_access::ComputerGuest::isolation(ports),
-                    // As Regular: the installation itself is never a folder a Bot can be given.
-                    vec![root.clone()],
-                )))
+                Ok(Some(
+                    host_access::HostAccessConfig::with_isolation(
+                        base_url,
+                        token,
+                        crate::native_host_access::ComputerGuest::isolation(ports),
+                        // As Regular: the installation itself is never a folder a Bot can be given.
+                        vec![root.clone()],
+                    )
+                    // The token goes only to the server Desktop started.
+                    .verified_by(peer),
+                ))
             }
             LocalOpenBot::None => Err(Problem::plain(NOT_RUNNING)),
         }
@@ -808,14 +812,14 @@ pub(crate) fn start_host_access(
     Ok(())
 }
 
-/// The native server started again on another port, `base_url` (`on_native_server`): its folder
-/// access follows it there. A failure leaves folder access off until the next Start, and says why
+/// The native server started again at `base_url` with a new host `token` (`on_native_server`): its
+/// folder access follows it. A failure leaves folder access off until the next Start, and says why
 /// in the log.
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
     all(target_os = "windows", target_arch = "x86_64")
 ))]
-fn follow_moved_server(shell: &Shell, base_url: String) {
+fn follow_moved_server(shell: &Shell, base_url: String, token: String) {
     let mut slot = shell.host_access.lock().unwrap();
     let Some(broker) = slot.take() else {
         log::info!(
@@ -823,7 +827,7 @@ fn follow_moved_server(shell: &Shell, base_url: String) {
         );
         return;
     };
-    match broker.moved_to(base_url) {
+    match broker.moved_to(base_url, token) {
         Ok(moved) => *slot = Some(moved),
         Err(error) => log::warn!(
             "[host access] folder access could not follow the server to its new port, so it is off until the next Start: {error}"
@@ -1764,6 +1768,140 @@ mod installed_and_status_tests {
                 "about": ["OpenBot (Self-Contained)"],
                 "trayReadsHeld": true,
             })
+        );
+    }
+
+    const BROKER_FIXTURE_PORT: &str = "OPENBOT_TEST_BROKER_SERVER_PORT";
+    const BROKER_TOKEN: &str = "synthetic-native-host-token-9c41";
+
+    /// The stand-in for the native server the folder-access broker asks: answers every request,
+    /// and writes to `asked` in its folder whether each of the broker's carried the host token.
+    /// Does nothing in an ordinary test run.
+    #[test]
+    fn broker_server_fixture() {
+        let Ok(port) = std::env::var(BROKER_FIXTURE_PORT) else {
+            return;
+        };
+        let listener =
+            std::net::TcpListener::bind(("127.0.0.1", port.parse::<u16>().unwrap())).unwrap();
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut request = [0; 4096];
+            let read = stream.read(&mut request).unwrap_or(0);
+            let text = String::from_utf8_lossy(&request[..read]).to_lowercase();
+            if read > 0 && !text.starts_with("get /health") {
+                let carried = text.contains(&format!("authorization: bearer {BROKER_TOKEN}"));
+                let mut asked = fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open("asked")
+                    .unwrap();
+                let _ = asked.write_all(if carried { b"token\n" } else { b"none\n" });
+            }
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        }
+    }
+
+    /**
+    The folder-access broker sends the host token only to the server child Desktop started.
+
+    A real child this app started serves the broker. It stops, as on a restart, and another
+    listener binds the same port at once. The child must have been sent the token, and the other
+    listener nothing at all.
+    */
+    #[test]
+    fn host_access_token_goes_only_to_the_server_desktop_started() {
+        use openbot_desktop_lib::host_access::{DenyAllApprovalUi, HostAccess, HostAccessConfig};
+        use std::time::Instant;
+
+        let home = crate::test_support::temp_root("native-broker-same-port");
+        let directory = home.join("server");
+        private_dir(&directory);
+        let directory = directory.canonicalize().unwrap();
+        let port = crate::native_intelligence::free_port().unwrap();
+        let child = OwnedChild::launch(Launch {
+            executable: &std::env::current_exe().unwrap().canonicalize().unwrap(),
+            directory: &directory,
+            args: &[
+                OsString::from("--exact"),
+                OsString::from("local_openbot::installed_and_status_tests::broker_server_fixture"),
+                OsString::from("--nocapture"),
+            ],
+            env: &[(
+                OsString::from(BROKER_FIXTURE_PORT),
+                OsString::from(port.to_string()),
+            )],
+            port,
+            health_path: "/health",
+            timeout: Duration::from_secs(30),
+            log: None,
+        })
+        .unwrap();
+        let server = Arc::new(Mutex::new(child));
+        let mut config = HostAccessConfig::with_isolation(
+            format!("http://127.0.0.1:{port}"),
+            BROKER_TOKEN,
+            crate::native_host_access::ComputerGuest::isolation(None),
+            Vec::new(),
+        )
+        .verified_by(crate::native_openbot::host_access_peer_of(&server));
+        config.poll_interval = Duration::from_millis(20);
+        config.slowest_poll = Duration::from_millis(50);
+        config.long_poll_wait = Duration::from_millis(200);
+        let broker = HostAccess::start_with_approval(config, Arc::new(DenyAllApprovalUi)).unwrap();
+
+        // The real child is asked, with the token.
+        let asked = directory.join("asked");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let real_child_asked = loop {
+            let carried = fs::read_to_string(&asked).is_ok_and(|asked| asked.contains("token"));
+            if carried || Instant::now() >= deadline {
+                break carried;
+            }
+            // exact-wait: the broker's first ask reaches the child.
+            std::thread::sleep(Duration::from_millis(20));
+        };
+
+        // The server stops, as a restart stops it, and another listener takes the same port.
+        server.lock().unwrap().stop().unwrap();
+        let other = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+        other.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut other_sent = Vec::new();
+        while Instant::now() < deadline {
+            match other.accept() {
+                Ok((mut stream, _)) => {
+                    stream.set_nonblocking(false).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(1)))
+                        .unwrap();
+                    let mut request = [0; 4096];
+                    let read = stream.read(&mut request).unwrap_or(0);
+                    let text = String::from_utf8_lossy(&request[..read]).to_lowercase();
+                    other_sent.push(if text.contains(BROKER_TOKEN) {
+                        "the token"
+                    } else {
+                        "a request without it"
+                    });
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    // exact-wait: watches for the broker's next ask on the port.
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(error) => panic!("accept failed: {error}"),
+            }
+        }
+        let _ = broker.stop();
+        println!(
+            "the real child was sent the token: {real_child_asked}; the other listener on port \
+             {port} was sent: {other_sent:?}"
+        );
+        let _ = fs::remove_dir_all(&home);
+        assert!(real_child_asked, "the real child was never asked");
+        assert!(
+            other_sent.is_empty(),
+            "the other listener on the port was sent {other_sent:?}"
         );
     }
 }
