@@ -97,7 +97,11 @@ check runs before every request; a port that fails it is asked nothing and count
 did not answer.
 */
 #[derive(Clone)]
-pub struct PeerCheck(Arc<dyn Fn(u16, Option<&str>) -> bool + Send + Sync>);
+pub struct PeerCheck(Arc<Serves>);
+
+/// Whether the port given is the server Desktop started, and, given a host token, whether that
+/// start was given it (`PeerCheck::per_start`).
+type Serves = dyn Fn(u16, Option<&str>) -> bool + Send + Sync;
 
 impl PeerCheck {
     pub fn new(serves: impl Fn(u16) -> bool + Send + Sync + 'static) -> Self {
@@ -130,6 +134,12 @@ impl std::fmt::Debug for PeerCheck {
 /// (`move_to_cloud::Api::verified_by`).
 pub(crate) fn peer_admits(peer: Option<&PeerCheck>, base_url: &str) -> bool {
     peer.is_none_or(|peer| peer.admits(base_url, None))
+}
+
+/// `peer_admits`, for the broker's `host_token`: for native, only to the start that was given it,
+/// so a broker left with an earlier start's token sends nothing and holds its folders.
+fn peer_admits_host_token(peer: Option<&PeerCheck>, base_url: &str, host_token: &str) -> bool {
+    peer.is_none_or(|peer| peer.admits(base_url, Some(host_token)))
 }
 
 pub(crate) const NOT_OUR_SERVER: &str = "the port is not the OpenBot server Desktop started";
@@ -1183,7 +1193,11 @@ fn broker_loop(inner: Arc<Inner>, holding: bool) {
 impl Inner {
     /// Whether the token may be sent to the server now (`PeerCheck`).
     fn peer_admits(&self) -> bool {
-        peer_admits(self.config.peer.as_ref(), &self.config.base_url)
+        peer_admits_host_token(
+            self.config.peer.as_ref(),
+            &self.config.base_url,
+            &self.config.token,
+        )
     }
 
     fn is_stopped(&self) -> bool {
@@ -2018,7 +2032,7 @@ impl Inner {
         let deadline = thread::Builder::new()
             .name("openbot-host-shown".into())
             .spawn(move || {
-                let admitted = peer_admits(peer.as_ref(), &base_url);
+                let admitted = peer_admits_host_token(peer.as_ref(), &base_url, &token);
                 // No proxy, as in `broker_loop`: the request is only for this computer's server.
                 let sent = admitted.then(|| {
                     Client::builder()
@@ -6090,8 +6104,7 @@ mod tests {
                     && host_token.is_none_or(|token| *started_with.lock().unwrap() == token)
             })
         };
-        let (host, root) =
-            polling_broker_verified_by(&server, Duration::from_secs(60), Some(peer));
+        let (host, root) = polling_broker_verified_by(&server, Duration::from_secs(60), Some(peer));
         wait_until("the broker polled", || server.asked("/desktop/next") >= 1);
 
         // The server stops, and starts again on the same port with a new token.

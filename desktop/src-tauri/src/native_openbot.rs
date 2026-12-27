@@ -107,6 +107,9 @@ pub(super) struct OpenBot {
     /// `OPENBOT_DESKTOP_HOST_TOKEN`, new at each start of the server. Kept, so the broker can answer
     /// to it (`host_access`).
     host_token: Zeroizing<String>,
+    /// The host token the running start of the server was given, set while the server's lock is
+    /// held, so the broker's check (`host_access_peer`) admits only that start.
+    started_with: Arc<Mutex<Zeroizing<String>>>,
     /// What starting the server again takes: the program, its folder, every setting but the AI
     /// connection's and the port, the connection it runs on, and the port it answers on.
     program: PathBuf,
@@ -394,6 +397,7 @@ impl OpenBot {
             computer,
             _database: database,
             install_token,
+            started_with: Arc::new(Mutex::new(host_token.clone())),
             host_token,
             program,
             root: root.to_path_buf(),
@@ -462,10 +466,12 @@ impl OpenBot {
     }
 
     /// The broker's check before it sends the host token (`host_access::PeerCheck`): the port is
-    /// the one this server answers on, and the child Desktop started still runs and holds it. While
-    /// the server starts again its lock is held, so the check waits.
+    /// the one this server answers on, the child Desktop started still runs and holds it, and that
+    /// start was given the token sent. While the server starts again its lock is held, so the check
+    /// waits; after it, a broker with the earlier token is admitted nowhere and holds its folders
+    /// until they move to the new token (`HostAccess::moved_to`).
     pub(super) fn host_access_peer(&self) -> openbot_desktop_lib::host_access::PeerCheck {
-        host_access_peer_of(&self.server)
+        host_access_peer_of_start(&self.server, &self.started_with)
     }
 
     /// The managed Computer guest's ports, where folder operations run
@@ -563,6 +569,7 @@ impl OpenBot {
             }
         };
         *server = started;
+        *self.started_with.lock().unwrap() = host_token.clone();
         drop(server);
         self.host_token = host_token;
         self.port = port;
@@ -817,7 +824,9 @@ fn launch_environment(
     Ok(environment)
 }
 
-/// The broker's check for the server `server` holds: see [`OpenBot::host_access_peer`].
+/// Tests: the check that the port is the child `server` holds, for any token (the part of
+/// [`OpenBot::host_access_peer`] that does not depend on which start was given it).
+#[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
 pub(super) fn host_access_peer_of(
     server: &Arc<Mutex<OwnedChild>>,
 ) -> openbot_desktop_lib::host_access::PeerCheck {
@@ -826,6 +835,31 @@ pub(super) fn host_access_peer_of(
         server
             .upgrade()
             .is_some_and(|server| server.lock().is_ok_and(|mut child| child.serves(port)))
+    })
+}
+
+/// The broker's check for the child `server` holds, admitting a host token only where the running
+/// start was given it (`started_with`): see [`OpenBot::host_access_peer`]. A check with no host
+/// token, as for the install token, admits any start.
+fn host_access_peer_of_start(
+    server: &Arc<Mutex<OwnedChild>>,
+    started_with: &Arc<Mutex<Zeroizing<String>>>,
+) -> openbot_desktop_lib::host_access::PeerCheck {
+    let server = Arc::downgrade(server);
+    let started_with = Arc::downgrade(started_with);
+    openbot_desktop_lib::host_access::PeerCheck::per_start(move |port, host_token| {
+        server.upgrade().is_some_and(|server| {
+            server.lock().is_ok_and(|mut child| {
+                child.serves(port)
+                    && host_token.is_none_or(|host_token| {
+                        started_with.upgrade().is_some_and(|started_with| {
+                            started_with
+                                .lock()
+                                .is_ok_and(|given| given.as_str() == host_token)
+                        })
+                    })
+            })
+        })
     })
 }
 
