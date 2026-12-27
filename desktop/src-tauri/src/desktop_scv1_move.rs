@@ -372,7 +372,20 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
             return tauri::async_runtime::spawn_blocking(move || {
                 let mut finishing = finishing;
                 let finished = move_waiting::finish(&finishing.folder.clone(), &mut finishing);
-                finished_said(&finishing.folder, &scv1, finished)
+                let nothing_went = matches!(finished, move_waiting::Finished::NothingReleased);
+                let said = finished_said(&finishing.folder, &scv1, finished);
+                match said {
+                    // Nothing went: the earlier OpenBot starts again as it was before the move.
+                    Err(problem) if nothing_went => Err(match put_back(
+                        &finishing.folder,
+                        &scv1,
+                        &mut finishing.regular,
+                    ) {
+                        Some(also) => Problem::plain(format!("{} {also}", problem.said)),
+                        None => problem,
+                    }),
+                    said => said,
+                }
             })
             .await
             .map_err(|error| {
@@ -389,7 +402,13 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
     }
     // Every engine command from here on is scv1's: its Compose provider and Docker configuration.
     use_scv1_engine_folders(&scv1);
-    if journal.next() == Next::Move {
+    // Moved, with no record of this move and its removal not begun: nothing confirmed the removal,
+    // so it is moved again, never only removed.
+    let on_record = matches!(
+        move_waiting::read(&folder),
+        Ok(Some(waiting)) if waiting.into == move_waiting::MovedInto::Native && waiting.source == scv1
+    );
+    if journal.next() == Next::Move || (!journal.removal_begun && !on_record) {
         // A try after an earlier one is a Retry, on record before anything of this one starts: its
         // removal waits for the person.
         let retry = journal.tried;
@@ -839,8 +858,16 @@ fn finished_said(
             })
         }
         Finished::Unfinished(sentence) => Err(Problem::plain(sentence)),
-        // Nothing went: the record is off, and a put-back starts it as it was (`put_back`).
-        Finished::NothingReleased => Err(Problem::plain(NOTHING_WENT)),
+        // Nothing went: the record is off, and the move runs again from the top (`Next::Move`),
+        // never only its removal. The caller puts the earlier OpenBot back as it was (`put_back`).
+        Finished::NothingReleased => {
+            Journal::update(folder, scv1, |journal| {
+                journal.kept = Some(NOTHING_WENT.to_owned());
+                journal.kept_for.clear();
+            })
+            .map_err(journal_problem)?;
+            Err(Problem::plain(NOTHING_WENT))
+        }
         Finished::Removed { notes, left } => Ok(Done {
             notes: said(&notes),
             left_behind: left,
@@ -6143,5 +6170,26 @@ mod tests {
         assert!(ended.is_err());
         scv1.compose(&["up", "-d", "--wait", "postgres"]);
         scv1.has_its_own("after a failed move");
+    }
+
+    /**
+    A move whose removal waited ends with nothing let go (its check didn't match), and the person
+    starts the earlier OpenBot and selects Retry: the move runs again from the top. Its removal is
+    never what runs next, so nothing of it is removed.
+    */
+    #[test]
+    fn a_move_that_let_nothing_go_is_moved_again_never_removed() {
+        let (base, scv1, folder) = regular_folders();
+        record_regular_before(&folder, &scv1, &mut FakeRegular::new(Some(true), true)).unwrap();
+        Journal::update(&folder, &scv1, |journal| journal.mark(Step::Moved)).unwrap();
+        let said = finished_said(&folder, &scv1, move_waiting::Finished::NothingReleased);
+        assert!(said.is_err());
+        assert_eq!(
+            Journal::for_source(&folder, &scv1).next(),
+            Next::Move,
+            "the Retry would remove it"
+        );
+        assert!(scv1.join(".env").is_file());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
