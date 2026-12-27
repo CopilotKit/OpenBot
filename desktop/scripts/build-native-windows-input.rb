@@ -65,6 +65,12 @@ TRUST_OVERRIDES = %w[BAKED_LICENSE_KEYS_JSON BAKED_MASTER_PUBLIC_KEY].freeze
 COMPILE = ["--compile", "--minify", "--target=#{BUN_TARGET}", "--no-compile-autoload-dotenv",
     "--no-compile-autoload-bunfig"].freeze
 HELPER_ENTRY = "desktop/native-vnext/operator-license.ts"
+# The server's entry points in its checkout: the server, and the programs it runs beside it.
+SERVER_ENTRY = File.join("server", "src", "openbot.ts")
+SERVER_PROGRAMS = {
+    "openbot/bin/openbot-artifacts-compiler.mjs" => File.join("server", "src", "artifacts", "compile", "worker.ts"),
+    "openbot/bin/artifacts-bucket.mjs" => File.join("server", "scripts", "artifacts-bucket.ts"),
+}.freeze
 # What the backend part copies unchanged (as the server's own rules say).
 BACKEND_COPIED = {
     "openbot/shared/model-providers.json" => "openbot/engine/model-providers.json",
@@ -544,11 +550,11 @@ Dir.mktmpdir(".windows-input-", out) do |work|
     begin
         run(bun145, "scripts/openbot-release.ts", "stamp", "package.json", "openbot/package.json", env: benv, chdir: backend)
         flags = [*COMPILE, "--sourcemap=none", "--compile-executable-path=#{bun.fetch('bun-1.4.5-windows')}", *NO_TRUST_OVERRIDE]
-        run(bun145, "build", *flags, "server/src/openbot.ts", "--outfile", server, env: benv, chdir: backend)
+        run(bun145, "build", *flags, SERVER_ENTRY, "--outfile", server, env: benv, chdir: backend)
         # The same source on the same Bun for this machine, to ask it what the Dockerfile asks.
         linux_flags = flags.map { |flag| flag == "--target=#{BUN_TARGET}" ? "--target=bun-linux-x64" : flag }
             .reject { |flag| flag.start_with?("--compile-executable-path") }
-        run(bun145, "build", *linux_flags, "server/src/openbot.ts", "--outfile", linux_server, env: benv, chdir: backend)
+        run(bun145, "build", *linux_flags, SERVER_ENTRY, "--outfile", linux_server, env: benv, chdir: backend)
     ensure
         stamped.each { |file, bytes| File.binwrite(File.join(backend, file), bytes) }
     end
@@ -558,12 +564,11 @@ Dir.mktmpdir(".windows-input-", out) do |work|
     bytes = File.binread(server)
     abort "openbot.exe lacks the engine command" unless bytes.include?("LANGGRAPH_TS") || bytes.include?("engine-main")
     put.call("openbot/bin/openbot.exe", from: server, executable: true,
-        source: "server/src/openbot.ts: bun build #{flags.reject { |flag| flag.start_with?('--compile-executable-path') }.join(' ')} " \
+        source: "#{SERVER_ENTRY}: bun build #{flags.reject { |flag| flag.start_with?('--compile-executable-path') }.join(' ')} " \
             "on Bun 1.4.5 for Windows (release #{release} stamped)")
     run(linux_server, "cedar-check", chdir: work)
     FileUtils.rm_f(linux_server)
-    { "openbot/bin/openbot-artifacts-compiler.mjs" => "server/src/artifacts/compile/worker.ts",
-      "openbot/bin/artifacts-bucket.mjs" => "server/scripts/artifacts-bucket.ts" }.each do |relative, entry|
+    SERVER_PROGRAMS.each do |relative, entry|
         built = File.join(work, File.basename(relative))
         run(bun145, "build", "--target=bun", "--minify", "--sourcemap=none", entry, "--outfile", built, env: benv, chdir: backend)
         put.call(relative, from: built, executable: false, source: "#{entry}: bun build --target=bun --minify --sourcemap=none")

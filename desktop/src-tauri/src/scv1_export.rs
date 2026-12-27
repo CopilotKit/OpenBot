@@ -67,7 +67,7 @@ pub const PAUSED_SETTINGS: &str = ".env.scv1-move";
 
 /**
 scv1's server settings for the export, with nothing on its clock: its own `.env` as it is, and
-`OPENBOT_SCHEDULED_RUNS=off` (1.3's server/src/schedules/scheduled-runs.ts: no routine, goal,
+`OPENBOT_SCHEDULED_RUNS=off` (1.3's server's scheduled runs: no routine, goal,
 check-in, Chief of Staff look or morning brief starts by itself). With its clock on, the
 export's server would run routines while the export reads, and a move of an install with routines
 would fail "runs since the export started: bot_runs, schedule_runs". The move's routines are paused here

@@ -976,16 +976,16 @@ credential (the server, `own`: the connect-code exchange,
 whose code in the body is the credential, and `recorder-connections/current`, `recorder/me`,
 `recorder/learning`, `recorder/activity`, `recorder/browser-tasks/next` and
 `recorder/browser-tasks/{id}/result`, signed with its connection's bearer), and the capture pass in
-the runtime only with that bearer (`server/src/app.ts:2029-2039`, which lets past the single-user gate
+the runtime only with that bearer (the server's app, which lets past the single-user gate
 only a request whose `Authorization` starts with RECORDER_BEARER_PREFIX). These exact methods and
 paths, and a CORS preflight to them, and nothing else: never a socket, a query only where the
 operation takes one. Each only with its own credential: the bearer (an `Authorization` that is not
 `Bearer obr_…` is refused), or for the exchange none and the extension's Origin.
 
 Only with no `Origin` or the Recorder extension's own (`recorder_install::allowed_origins`, its fixed
-id and its store ids): the origins of the extension that `trustedOrigin` (`server/src/request-trust.ts:
-134-143`) admits beside the deployment's pages, which are this front's own and need no exception. The
-server answers CORS for them as Regular's does (`corsOrigin`, request-trust.ts:149-154), and only them.
+id and its store ids): the origins of the extension that the server's `trustedOrigin` admits beside
+the deployment's pages, which are this front's own and need no exception. The server answers CORS
+for them as Regular's does (`corsOrigin`), and only them.
 */
 fn recorder_call(request: &Request<Incoming>) -> Option<Option<HeaderValue>> {
     let headers = request.headers();
@@ -1085,10 +1085,10 @@ fn recorder_answer(front: &Front, response: Response<Incoming>) -> Response<Body
 /**
 Whether `request` carries this install's token in its header, as a program of the person's on this
 machine sends it to Regular's server (the Recorder's native host among them, asking for a connect
-code). Regular's server admits that request as the install's own (`server/src/request-trust.ts:
-101-126`, `installTokenOf` and `isInstallToken`: the `x-openbot-install-token` header, compared as
-SHA-256 digests in constant time; `singleUserRefusal` 302-313), and refuses it as another site's when a
-browser made it from one (`crossSiteRequest` 173-185): an `Origin` that is not this front's own, or none
+code). Regular's server admits that request as the install's own (its request trust,
+`installTokenOf` and `isInstallToken`: the `x-openbot-install-token` header, compared as
+SHA-256 digests in constant time; `singleUserRefusal`), and refuses it as another site's when a
+browser made it from one (`crossSiteRequest`): an `Origin` that is not this front's own, or none
 and `Sec-Fetch-Site` saying `cross-site` or `same-site`. The front listens on 127.0.0.1 only and its
 `Host` is checked first, which stands for that function's address checks.
 */
