@@ -21,6 +21,10 @@ export type ToConfirm = {
   key: string;
   /** The routines already run here: the earlier OpenBot stays stopped, and isn't to be started. */
   released?: boolean;
+  /** The last check was answered. False: it is asked again, and nothing is said as checked. */
+  checked?: boolean;
+  /** The removal waits for the person's confirmation. False: the way on finishes without one. */
+  confirmNeeded?: boolean;
 };
 
 /** Said instead when the routines already run here (`released`). */
@@ -51,7 +55,14 @@ export function MoveConfirm({
 }) {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const checked = toConfirm.checked !== false;
+  const confirmNeeded = toConfirm.confirmNeeded !== false;
   const confirm = () => {
+    // Nothing to confirm: the way on finishes the move, asking the check again first.
+    if (!confirmNeeded) {
+      onConfirmed();
+      return;
+    }
     setConfirming(true);
     setProblem(null);
     invoke("move_confirm", { key: toConfirm.key }).then(
@@ -74,23 +85,35 @@ export function MoveConfirm({
           {failure && <InlineFailure problem={failure} />}
           <div className="row">
             <button type="button" disabled={confirming} onClick={confirm}>
-              Remove earlier OpenBot
+              {!checked
+                ? "Check again"
+                : confirmNeeded
+                  ? "Remove earlier OpenBot"
+                  : "Finish the move"}
             </button>
           </div>
         </>
       }
     >
-      {toConfirm.released ? (
+      {!checked ? (
         <StatusLine working={false}>
-          Everything moved and was checked. Your earlier OpenBot isn't removed
-          until you confirm. {ROUTINES_HERE}
+          The last check of the move got no answer, so your earlier OpenBot
+          stays stopped and isn't removed. Check again to finish the move.
+        </StatusLine>
+      ) : toConfirm.released ? (
+        <StatusLine working={false}>
+          Everything moved and was checked.{" "}
+          {confirmNeeded &&
+            "Your earlier OpenBot isn't removed until you confirm. "}
+          {ROUTINES_HERE}
         </StatusLine>
       ) : (
         <>
           <StatusLine working={false}>
             Everything moved and was checked. Your earlier OpenBot is stopped,
             and isn't removed until you confirm. To copy something from it, open
-            your earlier OpenBot app, then come back here.
+            your earlier OpenBot app, then come back here: you confirm once
+            more after it ran.
           </StatusLine>
           <StatusLine working={false}>{ROUTINES_WAIT}</StatusLine>
         </>

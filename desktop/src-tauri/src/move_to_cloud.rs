@@ -472,6 +472,11 @@ pub fn plain_notes(notes: &[Note], kept_kinds: &[String], echoed: bool) -> Vec<M
                         };
                         plain(&worded, ITEM_CHARS)
                     })
+                    // Items past what is shown are counted, never dropped without a word.
+                    .chain(
+                        (note.items.len() > MOST_ITEMS)
+                            .then(|| format!("And {} more.", note.items.len() - MOST_ITEMS)),
+                    )
                     .collect(),
                 act_first: act,
             }
@@ -498,6 +503,12 @@ pub struct ToConfirm {
     /// The routines already run in the OpenBot the move went into: the earlier one stays stopped,
     /// and the person isn't asked to start it.
     pub released: bool,
+    /// The last check was answered. False: a check was asked with no answer yet, and the way on
+    /// asks it again.
+    pub checked: bool,
+    /// The removal waits for the person's confirmation (`Waiting::person_needed`, not yet
+    /// confirmed). False: the way on finishes the move without one.
+    pub confirm_needed: bool,
 }
 
 /// A file this OpenBot left out for its size, kept on this computer and checked whole
@@ -689,7 +700,16 @@ pub trait Here {
     fn held(&mut self) -> Result<bool, String> {
         Ok(false)
     }
+    /// `remove` kept it (someone else uses it, or a check before removal didn't pass): its record
+    /// stays, so nothing starts it after the routines went.
+    fn kept(&self) -> bool {
+        false
+    }
 }
+
+/// Said when the removal needs the person and can't wait for them on this computer.
+pub const CANT_WAIT: &str = "This move needs you to confirm before your earlier OpenBot is \
+     removed, and someone else uses OpenBot on this computer, so nothing was removed.";
 
 /// Said when a move is asked while an earlier try of it isn't finished (`Here::held`).
 pub const FINISH_FIRST: &str = "Your earlier try of this move isn't finished. Open the move to \
@@ -697,8 +717,8 @@ pub const FINISH_FIRST: &str = "Your earlier try of this move isn't finished. Op
 
 /// Said when a Retry meets a server from before `OpenBot-Move-Notes` (`old_server_may_verify`):
 /// nothing changed here, and a later try finishes the move.
-pub const FINISH_LATER: &str = "OpenBot Cloud needs an update before this move can finish. Your \
-     OpenBot here keeps working; try again later and it continues where it left off.";
+pub const FINISH_LATER: &str = "OpenBot Cloud needs an update before this move can finish. \
+     Nothing was removed; try again later and it continues where it left off.";
 
 /// The note a server from before `OpenBot-Move-Notes` gets on top of its own (`move_notes`): the
 /// person confirms once before the removal.
@@ -1294,6 +1314,25 @@ pub fn run(
             failed(Stage::Verify)("the move's record has nowhere to be kept".to_owned()),
         );
     }
+    // The person is needed and the removal can't wait for them here (someone else uses this
+    // OpenBot, or that can't be told): `confirmed` is never sent without them, and nothing is
+    // removed. Routines that already went keep it stopped, on record.
+    let person_needed = record
+        .as_ref()
+        .map_or(notes.iter().any(|note| note.act_first), |(_, waiting)| {
+            waiting.person_needed()
+        });
+    if stays.is_none() && waits.is_none() && person_needed {
+        log::info!("[move] the removal needs the person, and can't wait for them here");
+        return ends(
+            here,
+            &mut record,
+            released,
+            Failure::Stopped {
+                said: CANT_WAIT.to_owned(),
+            },
+        );
+    }
     // Removed now: where the server holds the routines, they are let go first (`confirmed`),
     // asked with this OpenBot stopped, and only a match that can be read removes it.
     if stays.is_none() && waits.is_none() && !released {
@@ -1334,8 +1373,9 @@ pub fn run(
     } else {
         here.remove()
     };
-    // Removed: the record is done with. Kept by its gate (`stays`), it stays, stopped.
-    if stays.is_none() && waits.is_none() {
+    // Removed: the record is done with. Kept by its gate (`stays`), or kept by the removal after the
+    // routines went (`Here::kept`), it stays, stopped.
+    if stays.is_none() && waits.is_none() && !here.kept() {
         if let Some((dir, _)) = &record {
             if let Err(error) = crate::move_waiting::clear(dir) {
                 log::warn!("[move] the move's record stayed after the removal: {error}");
@@ -1376,6 +1416,8 @@ pub fn run(
             notes,
             key,
             released,
+            checked: true,
+            confirm_needed: true,
         }),
     })
 }

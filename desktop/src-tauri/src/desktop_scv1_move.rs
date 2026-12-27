@@ -2346,6 +2346,10 @@ impl moving::Here for Scv1Here {
         self.retry
     }
 
+    fn kept(&self) -> bool {
+        self.stays.is_some()
+    }
+
     /// A move from this folder on record and not settled (`move_waiting`).
     fn held(&mut self) -> Result<bool, String> {
         Ok(move_waiting::read(&self.waiting_dir)?

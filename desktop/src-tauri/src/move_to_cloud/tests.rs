@@ -2422,9 +2422,14 @@ struct HeldHere {
     rollout: Arc<Rollout>,
     retry: bool,
     stops: u32,
+    /// Someone else uses this OpenBot too: the removal can't wait for the person here.
+    shared: bool,
 }
 
 impl Here for HeldHere {
+    fn may_wait(&mut self) -> bool {
+        !self.shared
+    }
     fn footprint(&mut self) -> Option<u64> {
         self.real.footprint()
     }
@@ -2482,6 +2487,22 @@ fn rolled_move(
     rollout: Arc<Rollout>,
     retry: bool,
 ) -> (Result<Moved, Failure>, HeldHere, Api, PathBuf) {
+    rolled_move_as(rollout, retry, false)
+}
+
+/// `rolled_move`, where someone else uses OpenBot here too.
+fn rolled_move_shared(
+    rollout: Arc<Rollout>,
+    retry: bool,
+) -> (Result<Moved, Failure>, HeldHere, Api, PathBuf) {
+    rolled_move_as(rollout, retry, true)
+}
+
+fn rolled_move_as(
+    rollout: Arc<Rollout>,
+    retry: bool,
+    shared: bool,
+) -> (Result<Moved, Failure>, HeldHere, Api, PathBuf) {
     let home = crate::test_support::temp_root("move-rollout");
     let root = installation(&home);
     let parts = bundle(&[70_000, 30_000, 5]);
@@ -2530,6 +2551,7 @@ fn rolled_move(
         rollout,
         retry,
         stops: 0,
+        shared,
     };
     let outcome = run(
         &mut local,
@@ -4681,4 +4703,29 @@ fn an_import_call_answered_without_the_header_asks_the_person_once() {
         assert!(here.complete(), "{late}");
         let _ = std::fs::remove_dir_all(home);
     }
+}
+
+/**
+A Retry where someone else uses OpenBot here, so the removal can't wait for the person: `confirmed`
+is never sent, and nothing went. The earlier OpenBot runs again as it did.
+*/
+#[test]
+fn a_move_that_needs_the_person_but_cant_wait_sends_no_confirmed() {
+    let rollout = Rollout::new(
+        Some(MOVE_NOTES_BEFORE_REMOVE),
+        vec![(
+            checked_with_note(true, Some(false)),
+            Some(MOVE_NOTES_BEFORE_REMOVE),
+        )],
+    );
+    let (outcome, here, _, home) = rolled_move_shared(rollout.clone(), true);
+    assert!(outcome.is_err(), "{outcome:?}");
+    assert!(
+        !rollout.asked().contains(&MOVE_NOTES_CONFIRMED.to_owned()),
+        "{:?}",
+        rollout.asked()
+    );
+    assert_eq!(rollout.released(), 0);
+    assert!(here.complete());
+    let _ = std::fs::remove_dir_all(home);
 }

@@ -600,3 +600,73 @@ fn a_note_read_from_the_server_by_its_field_name() {
     assert!(unsaid.act_before_removal.is_none());
     assert!(crate::move_to_cloud::act_first(&unsaid, true));
 }
+
+/**
+The person was asked to copy something from the earlier OpenBot and started it to do so, with the
+routines held on the server: that is no reason to move again. It is stopped, and the person confirms
+once more; then `confirmed` is sent and it is removed.
+*/
+#[test]
+fn starting_the_earlier_openbot_to_copy_asks_once_more_then_finishes() {
+    let dir = folder("copied");
+    let on_record = waiting(&the_note());
+    keep(&dir, &on_record).unwrap();
+    confirm(&dir, &on_record.key()).unwrap();
+    let mut started = Earlier {
+        ran: Some(Ok(true)),
+        check: Some(Ok(checked(the_note()))),
+        confirmed: Some(Ok(checked(the_note()))),
+        ..Earlier::default()
+    };
+    let Finished::Ask(again) = finish(&dir, &mut started) else {
+        panic!("not asked again");
+    };
+    assert!(started.stopped >= 1);
+    assert_eq!((started.removed, started.sent_confirmed), (0, 0));
+    confirm(&dir, &again.key).unwrap();
+    let mut quit = Earlier {
+        ran: Some(Ok(false)),
+        check: Some(Ok(checked(the_note()))),
+        confirmed: Some(Ok(checked(the_note()))),
+        ..Earlier::default()
+    };
+    let finished = finish(&dir, &mut quit);
+    assert!(matches!(finished, Finished::Removed { .. }), "{finished:?}");
+    assert_eq!((quit.sent_confirmed, quit.removed), (1, 1));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
+A record whose check is unanswered, or whose routines went, with nothing the person must confirm, is
+still the move the window shows: confirming it is saved, so finishing it can run.
+*/
+#[test]
+fn every_record_the_window_shows_can_be_confirmed() {
+    for case in ["checking", "released"] {
+        let dir = folder("confirm-any");
+        let mut on_record = Waiting {
+            retry: false,
+            waits: false,
+            notes: Vec::new(),
+            ..waiting(&[])
+        };
+        if case == "checking" {
+            on_record.checking = true;
+        } else {
+            on_record.released = true;
+        }
+        keep(&dir, &on_record).unwrap();
+        assert!(confirm(&dir, &on_record.key()).is_ok(), "{case}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A note naming more items than are shown says how many more there are.
+#[test]
+fn a_note_with_more_items_than_shown_counts_the_rest() {
+    let items: Vec<String> = (0..25).map(|n| format!("item {n}")).collect();
+    let items: Vec<&str> = items.iter().map(String::as_str).collect();
+    let shown = plain_notes(&[note("many", &items, Some(true))], &[], true);
+    assert_eq!(shown[0].items.len(), 21);
+    assert_eq!(shown[0].items.last().unwrap(), "And 5 more.");
+}

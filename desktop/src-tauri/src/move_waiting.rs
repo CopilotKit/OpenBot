@@ -155,6 +155,8 @@ impl Waiting {
             notes: ran.into_iter().chain(self.notes.iter().cloned()).collect(),
             key: self.key(),
             released: self.released,
+            checked: !self.checking,
+            confirm_needed: self.person_needed() && !self.is_confirmed(),
         }
     }
 }
@@ -214,11 +216,11 @@ pub fn clear(dir: &Path) -> std::io::Result<()> {
 pub const NOT_THIS_MOVE: &str =
     "The notes changed since you read them. Read them again, then confirm.";
 
-/// The person confirmed the move whose key is `key`: saved, only when that is the move that waits
-/// now, as it is now.
+/// The person confirmed the move whose key is `key`: saved, only when that is the move on record
+/// and not settled now (`Waiting::unsettled`), as it is now.
 pub fn confirm(dir: &Path, key: &str) -> Result<Waiting, String> {
     let mut waiting = read(dir)?
-        .filter(|waiting| waiting.waits && waiting.key() == key)
+        .filter(|waiting| waiting.unsettled() && waiting.key() == key)
         .ok_or_else(|| NOT_THIS_MOVE.to_owned())?;
     waiting.confirmed = Some(key.to_owned());
     keep(dir, &waiting).map_err(|error| format!("the confirmation couldn't be saved: {error}"))?;

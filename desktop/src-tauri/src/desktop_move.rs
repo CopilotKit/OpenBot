@@ -835,7 +835,8 @@ fn move_now<R: tauri::Runtime>(
         })?;
     // Removed, or kept by its gate: the notes kept for the removal are done with. A removal that
     // waits keeps them until the person confirms (`move_finish`).
-    if moved.to_confirm.is_none() {
+    // Kept after the routines went: the record stays, and keeps OpenBot here stopped.
+    if moved.to_confirm.is_none() && here.kept.is_none() {
         if let Some(dir) = config_dir(app) {
             if let Err(error) = move_waiting::clear(&dir) {
                 log::warn!("[move] the move's notes stayed after the removal: {error}");
@@ -1487,6 +1488,10 @@ impl<R: tauri::Runtime> moving::Here for ThisComputer<R> {
 
     fn tried_before(&self) -> bool {
         self.retry
+    }
+
+    fn kept(&self) -> bool {
+        self.kept.is_some()
     }
 
     /// A move to OpenBot Cloud on record and not settled (`move_waiting`).

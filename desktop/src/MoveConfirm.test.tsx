@@ -174,3 +174,36 @@ test("the move to OpenBot Cloud asks again when a newer note arrives, then finis
     { command: "move_confirm", args: { key: "k3" } },
   ]);
 });
+
+/**
+ * The move's last check got no answer: the screen says so, never that everything was checked, and
+ * its one way on asks the check again (`move_finish`) without a confirmation.
+ */
+test("a move whose check got no answer offers to check again", async () => {
+  invokeHandler = async (command) =>
+    command === "move_finish"
+      ? { notes: [COPY_FIRST], leftBehind: [], removed: true }
+      : null;
+  const screen = render(
+    <DoneOnceConfirmed
+      moved={{
+        removedBytes: null,
+        diskGainedBytes: null,
+        apps: [],
+        notes: [],
+        leftBehind: [],
+        toConfirm: {
+          key: "k4",
+          notes: [],
+          checked: false,
+          confirmNeeded: false,
+        },
+      }}
+    />,
+  );
+  const again = await screen.findByRole("button", { name: "Check again" });
+  expect(screen.queryByText(/was checked/)).toBeNull();
+  await userEvent.click(again);
+  await screen.findByRole("heading", { name: "You're on OpenBot Cloud" });
+  expect(invokeCalls.map((call) => call.command)).toEqual(["move_finish"]);
+});
