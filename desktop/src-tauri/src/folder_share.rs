@@ -493,51 +493,138 @@ pub fn write_file_pinned(
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error),
     };
-    let mut mode = 0o644;
-    if let Some(existing) = &existing {
-        // The permission bits only, as a change of mode from the guest: never set-user-id,
-        // set-group-id or sticky.
-        mode = fstat_file(existing)?.mode & 0o777;
-        let folder = component(BACKUP_FOLDER.as_bytes()).map_err(refused(b"backups"))?;
-        match make_dir(&root, &folder, 0o700) {
-            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
-            _ => {}
-        }
-        let backups = open_dir(&root, &folder)?;
-        let copy_name = component(backup).map_err(refused(backup))?;
-        let copy = create_file(&backups, &copy_name, 1 | dotl::TRUNC | dotl::EXCL, 0o600)?;
-        // The backup stays 0600, and takes the old file's group and access list while it is still
-        // empty: no content is copied under the rules its folder passes down.
-        let copied = copy_access(existing, &copy, false)
-            .and_then(|()| copy_contents(existing, &copy, stopped))
-            .and_then(|()| sync_file(&copy));
-        if let Err(error) = copied {
-            drop(copy);
-            let _ = unlink(&backups, &copy_name, false);
-            return Err(error);
-        }
-    }
-    // Into a new file that then takes the old one's place, so a file hard-linked to one outside
-    // the folder leaves that one as it was, and a failure never leaves the file half written. It
-    // takes the old file's access rules while it is still empty, before any content; if they can't
-    // be given, nothing is written, it is removed, and the old file stays.
     let mut new_name = b".openbot-new-".to_vec();
     new_name.extend_from_slice(backup);
     let temporary = component(&new_name).map_err(refused(&new_name))?;
-    let written = create_file(parent, &temporary, 1 | dotl::TRUNC | dotl::EXCL, 0o600)?;
-    let replaced = match &existing {
-        Some(existing) => copy_access(existing, &written, true),
-        None => Ok(()),
+    let Some(existing) = &existing else {
+        // A file new to the folder takes what the folder passes down, as any file made there does.
+        let written = create_file(parent, &temporary, 1 | dotl::TRUNC | dotl::EXCL, 0o600)?;
+        let made = write_contents(&written, content)
+            .and_then(|()| set_permissions(&written, 0o644))
+            .and_then(|()| sync_file(&written))
+            .and_then(|()| rename(parent, &temporary, parent, &name));
+        if let Err(error) = made {
+            drop(written);
+            let _ = unlink(parent, &temporary, false);
+            return Err(error);
+        }
+        return Ok(false);
+    };
+    // The permission bits only, as a change of mode from the guest: never set-user-id,
+    // set-group-id or sticky.
+    let mode = fstat_file(existing)?.mode & 0o777;
+    let folder = component(BACKUP_FOLDER.as_bytes()).map_err(refused(b"backups"))?;
+    match make_dir(&root, &folder, 0o700) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
+        _ => {}
     }
-    .and_then(|()| write_contents(&written, content))
-    .and_then(|()| set_permissions(&written, mode))
-    .and_then(|()| sync_file(&written))
-    .and_then(|()| rename(parent, &temporary, parent, &name));
-    if let Err(error) = replaced {
-        let _ = unlink(parent, &temporary, false);
+    let backups = open_dir(&root, &folder)?;
+    let copy_name = component(backup).map_err(refused(backup))?;
+    match stat_at(&backups, &copy_name) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
+        Err(error) => return Err(error),
+    }
+    // The backup is made where no other account can open it, stays 0600, and takes the old file's
+    // group and access list before any content is copied into it.
+    let copy = create_private(&backups, &temporary)?;
+    let copied = copy_access(existing, &copy.file, false)
+        .and_then(|()| copy_contents(existing, &copy.file, stopped))
+        .and_then(|()| sync_file(&copy.file))
+        .and_then(|()| place_private(&copy, &backups, &temporary, &copy_name));
+    if let Err(error) = copied {
+        discard_private(copy, &backups, &temporary);
         return Err(error);
     }
-    Ok(existing.is_some())
+    // Into a new file that then takes the old one's place, so a file hard-linked to one outside
+    // the folder leaves that one as it was, and a failure never leaves the file half written. It
+    // is made where no other account can open it, and takes the old file's access rules before
+    // any content; if they can't be given, nothing is written, nothing is left, and the old file
+    // stays.
+    let written = create_private(parent, &temporary)?;
+    let replaced = copy_access(existing, &written.file, true)
+        .and_then(|()| write_contents(&written.file, content))
+        .and_then(|()| set_permissions(&written.file, mode))
+        .and_then(|()| sync_file(&written.file))
+        .and_then(|()| place_private(&written, parent, &temporary, &name));
+    if let Err(error) = replaced {
+        discard_private(written, parent, &temporary);
+        return Err(error);
+    }
+    Ok(true)
+}
+
+/// A new, empty file that no account but this one can open, so it can be given its rules before
+/// any content goes in. Mac and Linux: made in a folder of its own, made this account's alone
+/// before anything is made in it (`make_private`). Windows: made with an access list that lets
+/// only its owner in, set as the file is made (`create_owner_only`).
+struct Private {
+    /// The file's own folder.
+    #[cfg(unix)]
+    stage: Held<Node>,
+    file: Held<File>,
+}
+
+/// The file's name in its own folder.
+#[cfg(unix)]
+const STAGED: &CStr = c"file";
+
+/// Makes the private file `name` in `dir`: on Mac and Linux, a folder `name` that is this
+/// account's alone, then the file in it. Where the folder can't be made private, nothing is made
+/// and nothing is left.
+#[cfg(unix)]
+fn create_private(dir: &Node, name: &Name) -> io::Result<Private> {
+    make_dir(dir, name, 0o700)?;
+    let made = open_dir(dir, name).and_then(|stage| {
+        make_private(&stage)?;
+        let file = create_file(&stage, STAGED, 1 | dotl::TRUNC | dotl::EXCL, 0o600)?;
+        #[cfg(test)]
+        on_create(&file, &stage);
+        Ok(Private { stage, file })
+    });
+    if made.is_err() {
+        let _ = unlink(dir, name, true);
+    }
+    made
+}
+
+/// Makes the private file `name` in `dir`: on Windows, the file itself, owner only.
+#[cfg(windows)]
+fn create_private(dir: &Node, name: &Name) -> io::Result<Private> {
+    let file = create_owner_only(dir, name)?;
+    #[cfg(test)]
+    on_create(&file, dir);
+    Ok(Private { file })
+}
+
+/// Moves the private file `name` in `dir` to `to` in `dir`, and removes its own folder.
+fn place_private(private: &Private, dir: &Node, name: &Name, to: &Name) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        rename(&private.stage, STAGED, dir, to)?;
+        let _ = unlink(dir, name, true);
+        Ok(())
+    }
+    #[cfg(windows)]
+    {
+        let _ = private;
+        rename(dir, name, dir, to)
+    }
+}
+
+/// Removes the private file `name` in `dir`, and its own folder.
+fn discard_private(private: Private, dir: &Node, name: &Name) {
+    #[cfg(unix)]
+    {
+        let _ = unlink(&private.stage, STAGED, false);
+        drop(private);
+        let _ = unlink(dir, name, true);
+    }
+    #[cfg(windows)]
+    {
+        drop(private);
+        let _ = unlink(dir, name, false);
+    }
 }
 
 /// How much of the old file `write_file_pinned` holds in memory at once.
@@ -549,6 +636,30 @@ thread_local! {
     /// test can make a copy slow.
     pub static SLOW_PIECES: std::cell::Cell<std::time::Duration> =
         const { std::cell::Cell::new(std::time::Duration::ZERO) };
+}
+
+/// A host folder as a test's `ON_CREATE` is handed it.
+#[cfg(test)]
+pub(crate) type HostFolder = Node;
+
+/// What a test's `ON_CREATE` is: called with a file just made and its folder.
+#[cfg(test)]
+pub(crate) type OnCreate = fn(&File, &Node);
+
+#[cfg(test)]
+thread_local! {
+    /// Called on this thread with each backup or replacing file as soon as it is made, and the
+    /// folder it was made in, so a test can see who could open it before its rules are set.
+    pub static ON_CREATE: std::cell::Cell<Option<OnCreate>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Hands a file just made, and its folder, to this thread's `ON_CREATE`.
+#[cfg(test)]
+fn on_create(file: &File, folder: &Node) {
+    if let Some(hook) = ON_CREATE.with(|hook| hook.get()) {
+        hook(file, folder);
+    }
 }
 
 /// Waits this thread's `SLOW_PIECES` before a piece: a test's slow disk, never a retry.
@@ -1385,6 +1496,116 @@ fn make_dir(dir: &OwnedFd, name: &CStr, mode: u32) -> io::Result<()> {
 fn set_permissions(file: &File, mode: u32) -> io::Result<()> {
     cvt(unsafe { libc::fchmod(file.as_raw_fd(), mode as libc::mode_t) })?;
     Ok(())
+}
+
+/// Makes the new, empty folder `dir` this account's alone before anything is made in it: no
+/// access list, so a file made in it takes no rules from it, and mode 0700 whatever the umask, so
+/// no other account can reach a file in it. Reads its owner, mode and list back from the open
+/// folder; where any of them doesn't hold (another account's folder at the name, say), the error
+/// says so.
+#[cfg(unix)]
+fn make_private(dir: &OwnedFd) -> io::Result<()> {
+    let fd = dir.as_raw_fd();
+    clear_access_list(fd)?;
+    cvt(unsafe { libc::fchmod(fd, 0o700) })?;
+    let mut stat = MaybeUninit::<libc::stat>::uninit();
+    cvt(unsafe { libc::fstat(fd, stat.as_mut_ptr()) })?;
+    let stat = unsafe { stat.assume_init() };
+    let private = stat.st_uid == unsafe { libc::geteuid() }
+        && u32::from(stat.st_mode) & 0o7777 == 0o700
+        && !has_access_list(fd)?;
+    if !private {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "a folder for the new file could not be made private",
+        ));
+    }
+    Ok(())
+}
+
+/// Gives the folder `fd` an empty access list: it passes nothing down.
+#[cfg(target_os = "macos")]
+fn clear_access_list(fd: libc::c_int) -> io::Result<()> {
+    use std::os::raw::{c_int, c_void};
+    extern "C" {
+        fn acl_init(count: c_int) -> *mut c_void;
+        fn acl_set_fd_np(fd: c_int, acl: *mut c_void, kind: c_int) -> c_int;
+        fn acl_free(object: *mut c_void) -> c_int;
+    }
+    let list = unsafe { acl_init(0) };
+    if list.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    let set = cvt(unsafe { acl_set_fd_np(fd, list, ACL_TYPE_EXTENDED) });
+    unsafe { acl_free(list) };
+    match set {
+        // A file system without access lists: nothing is passed down.
+        Err(error) if no_access_lists(&error) => Ok(()),
+        other => other.map(drop),
+    }
+}
+
+/// Whether `fd` has an access list with any entry in it.
+#[cfg(target_os = "macos")]
+fn has_access_list(fd: libc::c_int) -> io::Result<bool> {
+    use std::os::raw::{c_int, c_void};
+    /// `acl_entry_id_t`'s `ACL_FIRST_ENTRY`.
+    const ACL_FIRST_ENTRY: c_int = 0;
+    extern "C" {
+        fn acl_get_fd_np(fd: c_int, kind: c_int) -> *mut c_void;
+        fn acl_get_entry(acl: *mut c_void, id: c_int, entry: *mut *mut c_void) -> c_int;
+        fn acl_free(object: *mut c_void) -> c_int;
+    }
+    let list = unsafe { acl_get_fd_np(fd, ACL_TYPE_EXTENDED) };
+    if list.is_null() {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::ENOENT) || no_access_lists(&error) {
+            return Ok(false);
+        }
+        return Err(error);
+    }
+    let mut entry = std::ptr::null_mut();
+    let found = unsafe { acl_get_entry(list, ACL_FIRST_ENTRY, &mut entry) } == 0;
+    unsafe { acl_free(list) };
+    Ok(found)
+}
+
+/// `acl_type_t`'s `ACL_TYPE_EXTENDED`, the one kind of list a Mac keeps.
+#[cfg(target_os = "macos")]
+const ACL_TYPE_EXTENDED: std::os::raw::c_int = 0x0000_0100;
+
+/// A folder's two POSIX access lists: its own, and the one it passes down.
+#[cfg(target_os = "linux")]
+const ACCESS_LISTS: [&CStr; 2] = [c"system.posix_acl_default", c"system.posix_acl_access"];
+
+/// Removes both access lists of the folder `fd`: it passes nothing down.
+#[cfg(target_os = "linux")]
+fn clear_access_list(fd: libc::c_int) -> io::Result<()> {
+    for name in ACCESS_LISTS {
+        match cvt(unsafe { libc::fremovexattr(fd, name.as_ptr()) }) {
+            Err(error)
+                if error.raw_os_error() == Some(libc::ENODATA) || no_access_lists(&error) => {}
+            other => {
+                other?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether the folder `fd` has either access list.
+#[cfg(target_os = "linux")]
+fn has_access_list(fd: libc::c_int) -> io::Result<bool> {
+    for name in ACCESS_LISTS {
+        if unsafe { libc::fgetxattr(fd, name.as_ptr(), std::ptr::null_mut(), 0) } >= 0 {
+            return Ok(true);
+        }
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() != Some(libc::ENODATA) && !no_access_lists(&error) {
+            return Err(error);
+        }
+    }
+    Ok(false)
 }
 
 /// Gives the new file `to` the access rules of `from` beyond its permission bits: its group, and

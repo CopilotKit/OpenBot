@@ -7472,17 +7472,31 @@ mod seam {
         let mut operation = Broker::operation(HostOperationKind::WriteFile, Some(name), None, true);
         operation.content = Some(content);
         let backups = broker.root.join(BACKUP_FOLDER);
+        // The files under `folder` whose names start with `starts`, and those in a folder of that
+        // name (where a file is made before it takes its place), that hold some content.
         let written = |folder: &Path, starts: &str| -> Vec<PathBuf> {
-            fs::read_dir(folder)
-                .map(|entries| {
-                    entries
-                        .filter_map(Result::ok)
-                        .filter(|entry| entry.file_name().to_string_lossy().starts_with(starts))
-                        .map(|entry| entry.path())
-                        .filter(|path| fs::metadata(path).is_ok_and(|metadata| metadata.len() > 0))
-                        .collect()
+            let named = |folder: &Path, starts: &str| -> Vec<PathBuf> {
+                fs::read_dir(folder)
+                    .map(|entries| {
+                        entries
+                            .filter_map(Result::ok)
+                            .filter(|entry| entry.file_name().to_string_lossy().starts_with(starts))
+                            .map(|entry| entry.path())
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            named(folder, starts)
+                .into_iter()
+                .flat_map(|path| match fs::symlink_metadata(&path) {
+                    Ok(metadata) if metadata.is_dir() => named(&path, ""),
+                    _ => vec![path],
                 })
-                .unwrap_or_default()
+                .filter(|path| {
+                    fs::symlink_metadata(path)
+                        .is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0)
+                })
+                .collect()
         };
         std::thread::scope(|scope| {
             let writing = scope.spawn(|| {
@@ -7612,6 +7626,243 @@ mod seam {
         assert!(!backup.is_empty() && !new.is_empty());
         assert_eq!(differ(&backup), vec![]);
         assert_eq!(differ(&new), vec![]);
+    }
+
+    /// The handles `open_as_another_account` opened, and how many files it was shown.
+    #[cfg(any(target_os = "macos", windows))]
+    static OPENED_AS_ANOTHER: Mutex<(Vec<fs::File>, usize)> = Mutex::new((Vec::new(), 0));
+
+    /// Called as each backup or replacing file is made. Where the rules of the new file and its
+    /// folder at that moment let an account other than this one open it, opens it as that
+    /// account would and keeps the handle: a handle, once open, reads whatever is written later.
+    /// Mac: another account reaches the file when the folder's permission bits let group or
+    /// others search it, or an entry of its access list allows; it may open it when the file's
+    /// bits let group or others read it, or an entry of its list allows.
+    #[cfg(target_os = "macos")]
+    fn open_as_another_account(file: &fs::File, folder: &std::os::fd::OwnedFd) {
+        use std::os::fd::{AsRawFd, RawFd};
+        use std::os::raw::{c_char, c_int, c_void};
+        use std::os::unix::ffi::OsStrExt;
+        const ACL_TYPE_EXTENDED: c_int = 0x0000_0100;
+        extern "C" {
+            fn acl_get_fd_np(fd: c_int, kind: c_int) -> *mut c_void;
+            fn acl_to_text(acl: *mut c_void, length: *mut isize) -> *mut c_char;
+            fn acl_free(object: *mut c_void) -> c_int;
+        }
+        fn mode(fd: RawFd) -> u32 {
+            let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+            assert_eq!(unsafe { libc::fstat(fd, stat.as_mut_ptr()) }, 0);
+            u32::from(unsafe { stat.assume_init() }.st_mode)
+        }
+        fn list_allows(fd: RawFd) -> bool {
+            let list = unsafe { acl_get_fd_np(fd, ACL_TYPE_EXTENDED) };
+            if list.is_null() {
+                return false;
+            }
+            let text = unsafe { acl_to_text(list, std::ptr::null_mut()) };
+            let allows = !text.is_null()
+                && unsafe { std::ffi::CStr::from_ptr(text) }
+                    .to_string_lossy()
+                    .contains(":allow");
+            unsafe {
+                if !text.is_null() {
+                    acl_free(text.cast());
+                }
+                acl_free(list);
+            }
+            allows
+        }
+        let (folder, made) = (folder.as_raw_fd(), file.as_raw_fd());
+        let reached = mode(folder) & 0o011 != 0 || list_allows(folder);
+        let readable = mode(made) & 0o044 != 0 || list_allows(made);
+        let mut opened = OPENED_AS_ANOTHER.lock().unwrap();
+        opened.1 += 1;
+        if reached && readable {
+            // Opened for reading by the path it has now, as another account would open it.
+            let mut path = vec![0u8; libc::PATH_MAX as usize];
+            assert_ne!(
+                unsafe { libc::fcntl(made, libc::F_GETPATH, path.as_mut_ptr()) },
+                -1
+            );
+            let path = std::ffi::CStr::from_bytes_until_nul(&path).unwrap();
+            let path = Path::new(std::ffi::OsStr::from_bytes(path.to_bytes()));
+            opened.0.push(fs::File::open(path).unwrap());
+        }
+    }
+
+    /// Makes an approved change to an owner-only file in a folder every account may read, with
+    /// `open_as_another_account` called as each file is made, and answers the change's answer,
+    /// how many files were made, and how many bytes each handle it opened reads afterwards.
+    #[cfg(any(target_os = "macos", windows))]
+    fn read_by_another_account(
+        broker: &Broker,
+        name: &str,
+        hook: fn(&fs::File, &crate::folder_share::HostFolder),
+    ) -> (Result<String, String>, usize, Vec<usize>) {
+        let mut operation = Broker::operation(HostOperationKind::WriteFile, Some(name), None, true);
+        operation.content = Some("changed\n".repeat(64 * 1024));
+        let answer = std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    crate::folder_share::ON_CREATE.with(|on| on.set(Some(hook)));
+                    broker.answer(&operation)
+                })
+                .join()
+                .unwrap()
+        });
+        let (opened, made) = std::mem::take(&mut *OPENED_AS_ANOTHER.lock().unwrap());
+        let read = opened
+            .into_iter()
+            .map(|mut handle| {
+                use std::io::{Read, Seek};
+                handle.seek(std::io::SeekFrom::Start(0)).unwrap();
+                let mut seen = Vec::new();
+                handle.read_to_end(&mut seen).unwrap();
+                seen.len()
+            })
+            .collect();
+        (answer, made, read)
+    }
+
+    /// No other account can open the backup or the file that takes the old one's place before
+    /// they have the old file's rules: in a folder every account may read, an owner-only file's
+    /// backup and replacement are never open to another account, so nothing written into them
+    /// reaches one.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn another_account_cannot_open_a_backup_or_new_file_before_its_rules_are_set() {
+        use std::os::unix::fs::PermissionsExt;
+        let broker = Broker::new();
+        let file = broker.root.join("private.txt");
+        fs::write(&file, "private\n").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        let shared = Command::new("/bin/chmod")
+            .args([
+                "+a",
+                "group:everyone allow list,search,file_inherit,directory_inherit",
+            ])
+            .arg(&broker.root)
+            .output()
+            .unwrap();
+        assert!(shared.status.success(), "{shared:?}");
+        let (answer, made, read) =
+            read_by_another_account(&broker, "private.txt", open_as_another_account);
+        println!(
+            "the change answered {answer:?}; {made} files were made; another account opened {} \
+             of them and read {read:?} bytes from each",
+            read.len()
+        );
+        assert!(answer.is_ok(), "{answer:?}");
+        assert_eq!(made, 2);
+        assert_eq!(read, Vec::<usize>::new());
+        let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    /// As the Mac's `open_as_another_account`, on Windows: another account may open the file when
+    /// it has no access list, or an entry of its list allows any account but its owner (`OW`).
+    #[cfg(windows)]
+    fn open_as_another_account(file: &fs::File, _folder: &std::os::windows::io::OwnedHandle) {
+        use std::os::windows::io::AsRawHandle;
+        use windows::core::PWSTR;
+        use windows::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HANDLE, HLOCAL};
+        use windows::Win32::Security::Authorization::{
+            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
+            SE_FILE_OBJECT,
+        };
+        use windows::Win32::Security::{ACL, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
+        let mut list: *mut ACL = std::ptr::null_mut();
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        let status = unsafe {
+            GetSecurityInfo(
+                HANDLE(file.as_raw_handle()),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                None,
+                None,
+                Some(&mut list),
+                None,
+                Some(&mut descriptor),
+            )
+        };
+        assert_eq!(status, ERROR_SUCCESS);
+        let mut text = PWSTR::null();
+        unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                descriptor,
+                SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION,
+                &mut text,
+                None,
+            )
+        }
+        .unwrap();
+        let sddl = unsafe { text.to_string() }.unwrap();
+        let no_list = list.is_null();
+        unsafe {
+            LocalFree(Some(HLOCAL(text.0.cast())));
+            LocalFree(Some(HLOCAL(descriptor.0)));
+        }
+        let others_allowed = no_list
+            || sddl.split('(').skip(1).any(|entry| {
+                let fields = entry.trim_end_matches(')').split(';').collect::<Vec<_>>();
+                fields.first() == Some(&"A") && fields.get(5) != Some(&"OW")
+            });
+        let mut opened = OPENED_AS_ANOTHER.lock().unwrap();
+        opened.1 += 1;
+        if others_allowed {
+            // Opened again for reading, as another account would open it.
+            use std::os::windows::io::{FromRawHandle, RawHandle};
+            use windows::Win32::Storage::FileSystem::{
+                ReOpenFile, FILE_FLAGS_AND_ATTRIBUTES, FILE_GENERIC_READ, FILE_SHARE_DELETE,
+                FILE_SHARE_READ, FILE_SHARE_WRITE,
+            };
+            let reading = unsafe {
+                ReOpenFile(
+                    HANDLE(file.as_raw_handle()),
+                    FILE_GENERIC_READ.0,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    FILE_FLAGS_AND_ATTRIBUTES(0),
+                )
+            }
+            .unwrap();
+            opened
+                .0
+                .push(unsafe { fs::File::from_raw_handle(reading.0 as RawHandle) });
+        }
+    }
+
+    /// As the Mac test of the same name: in a folder every account may read, an owner-only
+    /// file's backup and replacement are never open to another account before their rules are
+    /// set.
+    #[cfg(windows)]
+    #[test]
+    fn another_account_cannot_open_a_backup_or_new_file_before_its_rules_are_set() {
+        let broker = Broker::new();
+        let_everyone_read(&broker.root);
+        let file = broker.root.join("private.txt");
+        fs::write(&file, "private\n").unwrap();
+        let user = std::env::var("USERNAME").unwrap();
+        let owner_only = Command::new("icacls")
+            .arg(&file)
+            .args(["/inheritance:r", "/grant:r"])
+            .arg(format!("{user}:(F)"))
+            .output()
+            .unwrap();
+        assert!(owner_only.status.success(), "{owner_only:?}");
+        let before = dacl_text(&file).unwrap();
+        let (answer, made, read) =
+            read_by_another_account(&broker, "private.txt", open_as_another_account);
+        let after = dacl_text(&file).unwrap();
+        println!(
+            "the change answered {answer:?}; {made} files were made; another account opened {} \
+             of them and read {read:?} bytes from each; list before {before}, after {after}",
+            read.len()
+        );
+        assert!(answer.is_ok(), "{answer:?}");
+        assert_eq!(made, 2);
+        assert_eq!(read, Vec::<usize>::new());
+        assert_eq!(after, before);
     }
 
     /// The access list (DACL) of the file at `path`, as SDDL, while it is still there.

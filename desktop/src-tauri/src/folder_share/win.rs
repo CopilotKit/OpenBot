@@ -270,6 +270,28 @@ fn open_raw(
     options: u32,
     follow: bool,
 ) -> io::Result<OwnedHandle> {
+    open_raw_secured(
+        dir,
+        name,
+        access,
+        disposition,
+        options,
+        follow,
+        windows::Win32::Security::PSECURITY_DESCRIPTOR::default(),
+    )
+}
+
+/// As `open_raw`; a file or directory it makes takes the security descriptor `security`, when
+/// there is one, as it is made.
+fn open_raw_secured(
+    dir: &Node,
+    name: &Name,
+    access: u32,
+    disposition: NTCREATEFILE_CREATE_DISPOSITION,
+    options: u32,
+    follow: bool,
+    security: windows::Win32::Security::PSECURITY_DESCRIPTOR,
+) -> io::Result<OwnedHandle> {
     let bytes = u16::try_from(name.0.len() * 2).map_err(|_| os_error(206))?;
     let object = UNICODE_STRING {
         Length: bytes,
@@ -281,7 +303,7 @@ fn open_raw(
         RootDirectory: handle(dir),
         ObjectName: &object,
         Attributes: OBJ_CASE_INSENSITIVE,
-        SecurityDescriptor: ptr::null(),
+        SecurityDescriptor: security.0.cast_const().cast(),
         SecurityQualityOfService: ptr::null(),
     };
     let mut options = options | FILE_SYNCHRONOUS_IO_NONALERT.0;
@@ -595,6 +617,52 @@ pub(super) fn create_file(
     _mode: u32,
 ) -> io::Result<Held<File>> {
     open_file_with(dir, name, flags, true)
+}
+
+/// Makes the regular file `name` in `dir`, for writing, with an access list that lets only its
+/// owner in (`D:P(A;;FA;;;OW)`, protected, so nothing its folder passes down is added). `NtCreateFile`
+/// sets it as the file is made, so no other account can open the file until `copy_access` gives
+/// it its rules. A name already there is refused.
+pub(super) fn create_owner_only(dir: &Node, name: &Name) -> io::Result<Held<File>> {
+    use super::dotl;
+    use windows::core::w;
+    use windows::Win32::{
+        Foundation::{LocalFree, HLOCAL},
+        Security::{
+            Authorization::{
+                ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+            },
+            PSECURITY_DESCRIPTOR,
+        },
+    };
+    if new_name(dir, name)? {
+        return Err(os_error(ERROR_FILE_EXISTS));
+    }
+    let slot = Slot::take()?;
+    let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    win32(unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            w!("D:P(A;;FA;;;OW)"),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            None,
+        )
+    })?;
+    let made = open_raw_secured(
+        dir,
+        name,
+        file_access(1 | dotl::TRUNC) | FILE_READ_ATTRIBUTES.0,
+        FILE_CREATE,
+        FILE_NON_DIRECTORY_FILE.0,
+        false,
+        descriptor,
+    );
+    unsafe { LocalFree(Some(HLOCAL(descriptor.0))) };
+    let node = Held {
+        inner: made?,
+        _slot: slot,
+    };
+    Ok(node.into_file())
 }
 
 /// A file or directory `name` in `dir`, opened for a change of attributes (or of size, when
