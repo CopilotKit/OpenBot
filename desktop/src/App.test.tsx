@@ -48,6 +48,8 @@ type Deferred<T> = {
 };
 
 let invokeCalls: Array<{ command: string; args?: unknown }> = [];
+/** What `move_waiting_now` answers: a move that waits for the person, or none. */
+let waitingNow: unknown = null;
 let invokeHandler: Invoke = async () => {
   throw new Error("invoke handler was not installed");
 };
@@ -73,6 +75,8 @@ mock.module("@tauri-apps/api/core", () => ({
       return Promise.resolve(null);
     // Asked every second while a CLI call runs: not a step of the sequence.
     if (command === "local_eval_steps") return Promise.resolve(localSteps);
+    // Asked at a connected launch: a move that waits for the person (`waitingNow`), or none.
+    if (command === "move_waiting_now") return Promise.resolve(waitingNow);
     // What the window tells the log when an answer reaches it: not a step either.
     if (command === "local_eval_answer_landed") {
       answerNotes.push(args);
@@ -163,6 +167,7 @@ afterEach(() => {
   // What the window keeps between launches (`thisComputer.ts`) is one test's own.
   localStorage.clear();
   invokeCalls = [];
+  waitingNow = null;
   localSteps = null;
   progressListeners.clear();
   quitListeners.clear();
@@ -1719,6 +1724,50 @@ test("a launch that is connected and signed in opens OpenBot and asks nothing of
   ]);
   expect(view.getByRole("status").textContent).toBe("Opening OpenBot…");
   expect(view.queryAllByRole("button")).toEqual([]);
+  expect(strays).toEqual([]);
+});
+
+test("a launch after a restart opens on the move that waits for the person, and finishing it opens OpenBot", async () => {
+  waitingNow = {
+    notes: [
+      {
+        text: "Copy what you want to keep from your earlier OpenBot before you remove it.",
+        items: ["Bot Planner: may have changed on your earlier OpenBot"],
+        actFirst: true,
+      },
+    ],
+    key: "k1",
+  };
+  const strays = connectedShell({
+    connection: { mode: "connected", address: ELSEWHERE, signedIn: true },
+    scv1_found: false,
+    move_confirm: null,
+    move_finish: { notes: [], leftBehind: [], removed: true, toConfirm: null },
+    show_connected: null,
+  });
+  const view = await renderApp();
+  expect(
+    await view.findByRole("heading", {
+      name: "Before your earlier OpenBot is removed",
+    }),
+  ).toBeTruthy();
+  expect(
+    view.getByText("Bot Planner: may have changed on your earlier OpenBot"),
+  ).toBeTruthy();
+  expect(invokeCalls.map((call) => call.command)).not.toContain(
+    "show_connected",
+  );
+  await userEvent.click(
+    view.getByRole("button", { name: "Remove earlier OpenBot" }),
+  );
+  await view.findByText("Opening OpenBot…");
+  expect(invokeCalls.map((call) => call.command)).toEqual([
+    "connection",
+    "scv1_found",
+    "move_confirm",
+    "move_finish",
+    "show_connected",
+  ]);
   expect(strays).toEqual([]);
 });
 

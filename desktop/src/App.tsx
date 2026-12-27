@@ -41,6 +41,7 @@ import {
   MoveToCloud,
   moveOffered,
 } from "./MoveToCloud";
+import { MoveConfirm, moveWaitingNow, type ToConfirm } from "./MoveConfirm";
 import { NativeEvaluationAccount } from "./NativeEvaluationAccount";
 import { NativeStartSteps, nativeStartBegins } from "./NativePartProgress";
 import { REGULAR } from "./nativeBuild";
@@ -229,6 +230,17 @@ type Launch =
    * OpenBot didn't answer, and the window opens it again by itself (`openSaved`).
    */
   | { at: "opening"; offline?: { host: string; problem: Problem } }
+  /**
+   * The move to OpenBot Cloud is done and checked, and removing OpenBot on this computer waits for
+   * the person (`move_waiting_now`): the window opens on its notes until they confirm, before the
+   * saved connection opens. `problem`: finishing it didn't.
+   */
+  | {
+      at: "waiting";
+      address: string;
+      toConfirm: ToConfirm;
+      problem: Problem | null;
+    }
   /** The first screen with that OpenBot's address, to sign in to it again or choose otherwise. */
   | {
       at: "connect";
@@ -416,6 +428,21 @@ function Setup() {
             setLaunch({ at: "earlier", address, problem: null, busy: false });
             return;
           }
+          // A move that waits for the person opens on its notes, until they confirm.
+          const waiting = await moveWaitingNow().catch((error) => {
+            console.warn("move_waiting_now", error);
+            return null;
+          });
+          if (!alive.current) return;
+          if (waiting) {
+            setLaunch({
+              at: "waiting",
+              address,
+              toConfirm: waiting,
+              problem: null,
+            });
+            return;
+          }
           setLaunch({ at: "opening" });
           await openSaved(address, { alive, setLaunch, stopReconnecting });
           return;
@@ -460,6 +487,33 @@ function Setup() {
   }, [connecting, askEarlier]);
   const gate = chooserGate(earlier);
 
+  if (launch.at === "waiting") {
+    const now = launch;
+    const finish = async () => {
+      try {
+        const finished = await invoke<{ toConfirm?: ToConfirm | null }>(
+          "move_finish",
+        );
+        if (!alive.current) return;
+        if (finished.toConfirm) {
+          setLaunch({ ...now, toConfirm: finished.toConfirm, problem: null });
+          return;
+        }
+      } catch (error) {
+        if (alive.current) setLaunch({ ...now, problem: asProblem(error) });
+        return;
+      }
+      setLaunch({ at: "opening" });
+      await openSaved(now.address, { alive, setLaunch, stopReconnecting });
+    };
+    return (
+      <MoveConfirm
+        toConfirm={now.toConfirm}
+        problem={now.problem}
+        onConfirmed={() => void finish()}
+      />
+    );
+  }
   if (launch.at === "local")
     return <LocalSetup address={launch.address} choose={launch.choose} />;
   if (launch.at === "earlier") {

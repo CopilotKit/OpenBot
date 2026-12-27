@@ -28,6 +28,7 @@ import {
 import { BusinessBooker } from "./BusinessBooker";
 import { cloudAddress, cloudHost, cloudWebAddress } from "./CloudSignIn";
 import { ExternalLink } from "./ExternalLink";
+import { MoveConfirm, type ToConfirm } from "./MoveConfirm";
 import { asProblem, type Problem } from "./Problem";
 import {
   type Progress,
@@ -116,6 +117,11 @@ export type Moved = {
    * organization's name. Null (or absent, from an older shell) when it couldn't be asked.
    */
   account?: MovedAccount | null;
+  /**
+   * The removal of OpenBot on this computer waits for the person: the notes to read first, and the
+   * key of this exact move. Absent (from an older shell) or null: it doesn't wait.
+   */
+  toConfirm?: ToConfirm | null;
 };
 
 /** The OpenBot Cloud account and organization a move went into (`Moved.account`). */
@@ -754,7 +760,7 @@ export function MoveToCloud({
       </Sheet>
     );
   }
-  return <Done moved={screen.moved} />;
+  return <DoneOnceConfirmed moved={screen.moved} />;
 }
 
 /**
@@ -1192,6 +1198,48 @@ export function reconnectPage(app: ReconnectApp): string {
   return /^[a-z0-9_-]+$/.test(app.appId) && path.length <= 100
     ? path
     : RECONNECT_LIST;
+}
+
+/** What finishing a move that waited came to (`move_finish`). */
+type Finished = {
+  notes: string[];
+  leftBehind: string[];
+  removed: boolean;
+  toConfirm?: ToConfirm | null;
+};
+
+/**
+ * The move done. When the removal of OpenBot on this computer waits for the person, the notes come
+ * first, with one way on, to confirm (`MoveConfirm`); then `move_finish` checks again and removes
+ * it, and the result says what it did. Nothing about the removal is said before it happened.
+ */
+export function DoneOnceConfirmed({ moved: first }: { moved: Moved }) {
+  const [moved, setMoved] = useState(first);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  if (moved.toConfirm) {
+    const asked = moved.toConfirm;
+    const finish = () => {
+      setProblem(null);
+      invoke<Finished>("move_finish").then(
+        (finished) =>
+          setMoved((now) =>
+            finished.toConfirm
+              ? { ...now, toConfirm: finished.toConfirm }
+              : {
+                  ...now,
+                  toConfirm: null,
+                  notes: [...now.notes, ...finished.notes],
+                  leftBehind: finished.leftBehind,
+                },
+          ),
+        (error) => setProblem(asProblem(error)),
+      );
+    };
+    return (
+      <MoveConfirm toConfirm={asked} onConfirmed={finish} problem={problem} />
+    );
+  }
+  return <Done moved={moved} />;
 }
 
 function Done({ moved }: { moved: Moved }) {

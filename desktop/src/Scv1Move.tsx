@@ -9,6 +9,7 @@ import {
   stageRows,
   stopped,
 } from "./MoveToCloud";
+import { MoveConfirm, type ToConfirm } from "./MoveConfirm";
 import { asProblem, InlineFailure, type Problem } from "./Problem";
 import type { ModelChoice } from "./ProviderPicker";
 import { SetupPage } from "./SetupPage";
@@ -82,6 +83,13 @@ export type Scv1Moved = {
   removedBytes: number | null;
   /** Why this OpenBot's server didn't start again with the delivery settings that came. */
   restartFailed?: string | null;
+  /**
+   * The removal waits for the person: the notes to read, and the key of this exact move. The
+   * earlier OpenBot is stopped, not removed, until they confirm (`MoveConfirm`).
+   */
+  toConfirm?: ToConfirm | null;
+  /** The earlier OpenBot ran while the move waited: the move runs once more, at once. */
+  moveAgain?: boolean;
 };
 
 /** The rows of the move itself, after the earlier OpenBot's own start rows. No sign-in here. */
@@ -316,6 +324,8 @@ export function Scv1MoveRun({
   // The move done, with something to say before Start: what to sign in to or set again, or a
   // restart for delivery that failed.
   const [result, setResult] = useState<Scv1Moved | null>(null);
+  // The removal waits for the person to read the notes and confirm.
+  const [toConfirm, setToConfirm] = useState<ToConfirm | null>(null);
   const done = useRef(onDone);
   done.current = onDone;
 
@@ -334,6 +344,15 @@ export function Scv1MoveRun({
     invoke<Scv1Moved>("scv1_move_run", { root }).then(
       (moved) => {
         if (!alive) return;
+        if (moved.moveAgain) {
+          setAttempt((n) => n + 1);
+          return;
+        }
+        if (moved.toConfirm) {
+          setToConfirm(moved.toConfirm);
+          return;
+        }
+        setToConfirm(null);
         if (moved.notes.length > 0 || moved.restartFailed) setResult(moved);
         else done.current(moved);
       },
@@ -350,6 +369,14 @@ export function Scv1MoveRun({
     };
   }, [root, attempt, fromPutBack, restoring]);
 
+  // Asked before the earlier OpenBot is removed; confirmed, the move runs again to finish it.
+  if (toConfirm && !problem)
+    return (
+      <MoveConfirm
+        toConfirm={toConfirm}
+        onConfirmed={() => setAttempt((n) => n + 1)}
+      />
+    );
   if (result)
     return (
       <Scv1MoveResult moved={result} onDone={() => done.current(result)} />
