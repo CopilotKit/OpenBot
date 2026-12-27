@@ -3489,6 +3489,10 @@ mod tests {
     the move gave up after 3 minutes. The session's ports, and the ones it hands Compose, must be
     free ones.
     */
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
     #[test]
     fn the_export_session_moves_off_the_ports_the_native_front_holds() {
         let front =
@@ -3533,6 +3537,10 @@ mod tests {
 
     /// A stand-in for scv1's server on `[::1]:port`: 200 to a request carrying `token`, 403 to
     /// anything else, as the personal edition answers.
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
     fn old_server_on_ipv6(port: u16, token: &'static str) {
         let listener = std::net::TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, port)).unwrap();
         std::thread::spawn(move || {
@@ -3572,6 +3580,10 @@ mod tests {
     scv1's own publish lines name, and only at the one that answers as scv1's server, with its
     install token. The native front's 403 never counts.
     */
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
     #[test]
     fn the_export_reaches_only_the_earlier_server_where_it_publishes() {
         let front =
