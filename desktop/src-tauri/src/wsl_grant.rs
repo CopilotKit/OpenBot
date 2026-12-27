@@ -23,6 +23,8 @@ pub enum Refusal {
     WindowsFolder,
     /// The mount table could not be read, so whether it is one of those can't be told.
     MountsUnknown,
+    /// The default user's home could not be read, so the folders kept in it can't be told.
+    HomeUnknown,
     /// The home folder, a folder above it, or a folder kept from a Bot on every system.
     Protected,
 }
@@ -43,6 +45,11 @@ impl Refusal {
                 "OpenBot couldn't read which Windows folders the WSL distribution reaches, so it \
                  can't tell whether that is one. If it is, choose the folder by its Windows path; \
                  otherwise try again once the distribution is running."
+            }
+            Refusal::HomeUnknown => {
+                "OpenBot couldn't read the WSL distribution's home folder, so it can't tell \
+                 whether that folder is one kept from a Bot. Try again once the distribution is \
+                 running."
             }
             Refusal::Protected => "That folder cannot be granted to a Bot.",
         }
@@ -121,8 +128,8 @@ fn within(outer: &str, inner: &str) -> bool {
 }
 
 /// Why the folder at the Linux path `path` in a distribution is not shared, given its mount
-/// table (`None`: not read) and its default user's home, with `protected` the folders kept from a
-/// Bot inside a home. `None`: it may be shared.
+/// table (`None`: not read) and its default user's home (`None`: not read; then nothing is
+/// shared), with `protected` the folders kept from a Bot inside a home. `None`: it may be shared.
 pub fn refusal(
     path: &str,
     mounts: Option<&[Mount]>,
@@ -143,13 +150,26 @@ pub fn refusal(
     }) {
         return Some(Refusal::WindowsFolder);
     }
-    // As on Windows: the home and every folder above it; the kept folders in it, and the system's
-    // own, on, inside and above them.
+    // Without the home, the folders kept in it can't be told.
+    let Some(home) = home.map(trimmed) else {
+        return Some(Refusal::HomeUnknown);
+    };
+    // As on Windows: a home and every folder above it; the kept folders in it, and the system's
+    // own, on, inside and above them. Every user's folder directly under /home counts as a home,
+    // as the default user's does wherever it is.
+    let mut homes = vec![home.to_owned()];
+    if let Some(user) = path
+        .strip_prefix("/home/")
+        .and_then(|rest| rest.split('/').next())
+        .filter(|user| !user.is_empty())
+    {
+        homes.push(format!("/home/{user}"));
+    }
+    if path == "/home" || homes.iter().any(|home| within(path, home)) {
+        return Some(Refusal::Protected);
+    }
     let mut kept: Vec<String> = ["/etc", "/root"].map(String::from).to_vec();
-    if let Some(home) = home.map(trimmed) {
-        if within(path, home) {
-            return Some(Refusal::Protected);
-        }
+    for home in &homes {
         kept.extend(
             protected
                 .iter()
@@ -277,6 +297,11 @@ proc /proc proc rw,nosuid,nodev,noexec,noatime 0 0
             "/etc/ssh",
             "/root",
             "/root/project",
+            // Every user's home under /home is kept as the default user's is.
+            "/home/other",
+            "/home/other/.ssh",
+            "/home/other/.aws/credentials",
+            "/home/other/.config/gh",
         ] {
             assert_eq!(at(path, Some(&ubuntu)), Some(Refusal::Protected), "{path}");
         }
@@ -289,11 +314,21 @@ proc /proc proc rw,nosuid,nodev,noexec,noatime 0 0
         ] {
             assert_eq!(at(path, Some(&ubuntu)), None, "{path}");
         }
-        // With no home known, the rest still holds.
-        assert_eq!(
-            refusal("/home/ob/project", Some(&ubuntu), None, &protected),
-            None
-        );
+        // A home outside /home is kept too.
+        let elsewhere = |path: &str| refusal(path, Some(&ubuntu), Some("/srv/ob"), &protected);
+        assert_eq!(elsewhere("/srv/ob/.ssh"), Some(Refusal::Protected));
+        assert_eq!(elsewhere("/srv"), Some(Refusal::Protected));
+        assert_eq!(elsewhere("/home"), Some(Refusal::Protected));
+        assert_eq!(elsewhere("/home/ob/.gnupg"), Some(Refusal::Protected));
+        assert_eq!(elsewhere("/srv/ob/project"), None);
+        // With no home known, nothing is shared.
+        for path in ["/home/ob/project", "/home/ob/.ssh", "/srv/grant"] {
+            assert_eq!(
+                refusal(path, Some(&ubuntu), None, &protected),
+                Some(Refusal::HomeUnknown),
+                "{path}"
+            );
+        }
         assert_eq!(
             refusal("/mnt/c", Some(&ubuntu), None, &protected),
             Some(Refusal::WindowsFolder)
