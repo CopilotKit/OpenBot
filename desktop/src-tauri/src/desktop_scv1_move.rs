@@ -691,12 +691,25 @@ pub(crate) fn waiting_folder<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Op
 }
 
 /// Whether this app runs native OpenBot now.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
 pub(crate) fn native_runs<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     app.state::<Shell>()
         .native_intelligence
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .is_some()
+}
+
+/// Whether this app runs native OpenBot now: never on a platform without native.
+#[cfg(not(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+)))]
+pub(crate) fn native_runs<R: tauri::Runtime>(_app: &tauri::AppHandle<R>) -> bool {
+    false
 }
 
 /// Whether Regular at `root` ran since `since`, asked of this computer now (`regular_ran_since`).
