@@ -1676,6 +1676,7 @@ test("Cloud startup keeps one sidebar and inset pane while checking and opening"
   const opening = deferred<void>();
   const strays = connectedShell({
     connection: connection.promise,
+    scv1_found: false,
     show_connected: opening.promise,
   });
   const view = await renderApp();
@@ -1706,12 +1707,14 @@ test("Cloud startup keeps one sidebar and inset pane while checking and opening"
 test("a launch that is connected and signed in opens OpenBot and asks nothing of this computer", async () => {
   const strays = connectedShell({
     connection: { mode: "connected", address: ELSEWHERE, signedIn: true },
+    scv1_found: false,
     show_connected: null,
   });
   // The development double mount included: OpenBot is opened once.
   const view = await renderApp(true);
   expect(invokeCalls.map((call) => call.command)).toEqual([
     "connection",
+    "scv1_found",
     "show_connected",
   ]);
   expect(view.getByRole("status").textContent).toBe("Opening OpenBot…");
@@ -1725,6 +1728,7 @@ test("a launch after the sign-in ended says so once, with the address filled in 
   let notices = 0;
   const strays = connectedShell({
     connection: { mode: "connected", address: ELSEWHERE, signedIn: false },
+    scv1_found: false,
     // Answered once, as the shell does.
     take_connection_notice: () => {
       notices += 1;
@@ -1757,6 +1761,7 @@ test("a launch after the sign-in ended says so once, with the address filled in 
   expect(asked().map((call) => call.command)).toEqual([
     "connection",
     "take_connection_notice",
+    "scv1_found",
     "check_openbot_address",
     "connect_to_openbot",
   ]);
@@ -1792,6 +1797,7 @@ test("with OpenBot Cloud off, a launch whose sign-in to Cloud's address ended op
   let notices = 0;
   const strays = connectedShell({
     connection: { mode: "connected", address: CLOUD, signedIn: false },
+    scv1_found: false,
     take_connection_notice: () => {
       notices += 1;
       return notices === 1 ? { kind: "session-ended", message: said } : null;
@@ -2427,6 +2433,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     let notices = 0;
     const strays = connectedShell({
       connection: { mode: "connected", address: CLOUD, signedIn: false },
+      scv1_found: false,
       take_connection_notice: () => {
         notices += 1;
         return notices === 1 ? { kind: "session-ended", message: said } : null;
@@ -2448,6 +2455,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     expect(asked().map((call) => call.command)).toEqual([
       "connection",
       "take_connection_notice",
+      "scv1_found",
       "check_openbot_address",
       "connect_to_openbot",
     ]);
@@ -2460,6 +2468,7 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
   withLocalCli({
     connection: { mode: "connected", address: ELSEWHERE, signedIn: false },
     take_connection_notice: { kind: "choose", message: null },
+    scv1_found: false,
     use_this_computer: null,
     record_setup_event: null,
   });
@@ -2475,10 +2484,12 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
   ).toBe(ELSEWHERE);
   expect(view.queryByRole("alert")).toBeNull();
   expect(buttons(view)).toEqual(["Back", "Connect"]);
-  // Nothing of an install on this computer has been asked for yet.
+  // Nothing of an install on this computer has been asked for yet: only whether an earlier
+  // OpenBot is here, read only.
   expect(asked().map((call) => call.command)).toEqual([
     "connection",
     "take_connection_notice",
+    "scv1_found",
   ]);
   // The first screen shown again is counted once, as a Sign in again is.
   expect(setupEvents()).toEqual([
@@ -2496,6 +2507,7 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
   expect(asked().map((call) => call.command)).toEqual([
     "connection",
     "take_connection_notice",
+    "scv1_found",
     "selected_root",
     "default_root",
     "already_configured",
@@ -2507,8 +2519,8 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
   await userEvent.click(view.getByRole("button", { name: "Continue" }));
   await view.findByRole("button", { name: "Install" });
   const commands = asked().map((call) => call.command);
-  expect(commands.indexOf("use_this_computer")).toBe(5);
-  expect(commands.lastIndexOf("already_configured")).toBeGreaterThan(5);
+  expect(commands.indexOf("use_this_computer")).toBe(6);
+  expect(commands.lastIndexOf("already_configured")).toBeGreaterThan(6);
   // The window then says the first screen of the setup this computer starts, as the shell's own
   // IPC test of `use_this_computer` takes it to.
   expect(setupEvents()).toEqual([
@@ -2632,6 +2644,7 @@ test("a launch offline with a saved sign-in stays opening, says it is reconnecti
   let shows = 0;
   const strays = connectedShell({
     connection: { mode: "connected", address: ELSEWHERE, signedIn: true },
+    scv1_found: false,
     show_connected: () => {
       shows += 1;
       if (shows <= 2) throw UNREACHABLE;
@@ -2654,6 +2667,7 @@ test("a launch offline with a saved sign-in stays opening, says it is reconnecti
   expect(view.queryByLabelText("Your company's OpenBot address")).toBeNull();
   expect(asked().map((call) => call.command)).toEqual([
     "connection",
+    "scv1_found",
     "show_connected",
     "show_connected",
     "show_connected",
@@ -2670,6 +2684,7 @@ test("Stop reconnecting shows the connect screen with why, and Try again opens i
   let shows = 0;
   const strays = connectedShell({
     connection: { mode: "connected", address: ELSEWHERE, signedIn: true },
+    scv1_found: false,
     show_connected: () => {
       shows += 1;
       if (shows === 1) throw UNREACHABLE;
@@ -2691,6 +2706,7 @@ test("Stop reconnecting shows the connect screen with why, and Try again opens i
   await view.findByText("Opening OpenBot…");
   expect(asked().map((call) => call.command)).toEqual([
     "connection",
+    "scv1_found",
     "show_connected",
     "show_connected",
   ]);
@@ -2710,20 +2726,23 @@ test("Back from a saved connection switches it back to this computer, and setup 
   withLocalCli({
     connection: { mode: "connected", address: ELSEWHERE, signedIn: false },
     take_connection_notice: null,
+    scv1_found: false,
     use_this_computer: null,
     record_setup_event: null,
   });
   const view = await renderApp();
-  // Connected: nothing of an install on this computer has been asked for.
+  // Connected: nothing of an install on this computer has been asked for, only whether an earlier
+  // OpenBot is here, read only.
   expect(asked().map((call) => call.command)).toEqual([
     "connection",
     "take_connection_notice",
+    "scv1_found",
   ]);
   await userEvent.click(view.getByRole("button", { name: "Back" }));
   await view.findByRole("button", { name: "Install" });
   const commands = asked().map((call) => call.command);
-  expect(commands.indexOf("use_this_computer")).toBe(2);
-  expect(commands.indexOf("default_root")).toBeGreaterThan(2);
+  expect(commands.indexOf("use_this_computer")).toBe(3);
+  expect(commands.indexOf("default_root")).toBeGreaterThan(3);
   expect(
     view.getByRole("radio", { name: /^OpenBot \(Self-Contained\)/ }),
   ).toHaveProperty("checked", true);
