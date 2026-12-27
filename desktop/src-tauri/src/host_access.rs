@@ -3125,8 +3125,10 @@ impl Lookups {
 
 /// Why a network path whose server can't be looked up is refused.
 const SERVER_NOT_FOUND: &str = "OpenBot couldn't look up the server of that network path, so it \
-                                can't tell whether it is this computer. Check the path, or try \
-                                again once the network is back.";
+                                can't tell whether it is this computer. Choose the folder by its \
+                                server's full name (for a DFS share, the domain's full name, \
+                                such as corp.example.com), or, for files kept offline, try again \
+                                once the network is back.";
 
 /// Why the folder at the canonical path `root` is not shared, if it is in a WSL distribution
 /// (`\\wsl.localhost` or `\\wsl$`) and is one `wsl_grant::refusal` keeps from a Bot, by the
@@ -7375,6 +7377,13 @@ mod tests {
         assert_eq!(
             network_refusal(&other.to_string_lossy(), &looked_up),
             Some(SERVER_NOT_FOUND)
+        );
+        // A virtual machine host's shared folder is granted by its name, without a lookup, and
+        // a drive's share on it is still refused.
+        assert_eq!(network_refusal(r"\\Mac\Home\project", &looked_up), None);
+        assert_eq!(
+            network_refusal(r"\\psf\C$\Users", &looked_up),
+            Some(ADMINISTRATIVE_SHARE)
         );
     }
 

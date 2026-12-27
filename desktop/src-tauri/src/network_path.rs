@@ -103,11 +103,16 @@ pub enum Destination {
     NotFound,
 }
 
+/// The servers, in lower case, of the shared folders a virtual machine's host or a remote desktop
+/// gives its guest: Parallels (`Mac`, `psf`), VMware (`vmware-host`), VirtualBox (`vboxsvr`) and
+/// Remote Desktop (`tsclient`). Their network providers answer for them; no resolver knows them.
+const VIRTUAL_MACHINE_HOSTS: [&str; 5] = ["mac", "psf", "vmware-host", "vboxsvr", "tsclient"];
+
 /// Where the network path `path` leads: back to this computer when its server is `localhost`, a
 /// loopback or unspecified address, one of `this` computer's names or addresses, or a name that
 /// `resolve` finds at one of them. A name `resolve` can't look up (`None`) is `NotFound`. WSL's
-/// own servers (`wsl.localhost`, `wsl$`, without `@`) are `Elsewhere`. `None` for a path that is
-/// no network path.
+/// own servers (`wsl.localhost`, `wsl$`) and a virtual machine's host (`VIRTUAL_MACHINE_HOSTS`),
+/// each written exactly, without `@`, are `Elsewhere`. `None` for a path that is no network path.
 pub fn destination(
     path: &str,
     this: &ThisComputer,
@@ -139,6 +144,9 @@ pub fn destination(
         .any(|name| server == name.trim_end_matches('.').to_ascii_lowercase())
     {
         return Some(Destination::ThisComputer);
+    }
+    if VIRTUAL_MACHINE_HOSTS.contains(&written.as_str()) {
+        return Some(Destination::Elsewhere);
     }
     Some(match resolve(&server) {
         Some(found) if !found.is_empty() => here(
@@ -413,6 +421,54 @@ mod tests {
         for path in [r"\\?\C:\Users", r"C:\Users", "/Users/me"] {
             assert_eq!(leads(path), None, "{path:?}");
         }
+    }
+
+    /// The shared folders a virtual machine's host or a remote desktop gives (Parallels, VMware,
+    /// VirtualBox, Remote Desktop) are another computer by their fixed names, which no resolver
+    /// knows. Any other name that can't be looked up is still not found, and a known name with
+    /// more to it, or this computer's own name, is not one of them.
+    #[test]
+    fn a_virtual_machine_hosts_shared_folder_is_another_computer_by_name() {
+        let this = ThisComputer {
+            names: vec!["MAC".into()],
+            ..ThisComputer::default()
+        };
+        let other = ThisComputer::default();
+        let resolve = |_: &str| -> Option<Vec<IpAddr>> { None };
+        for path in [
+            r"\\Mac\Home",
+            r"\\mac\Home\Documents",
+            r"\\psf\Home",
+            r"\\PSF\Host\x",
+            r"\\vmware-host\Shared Folders\x",
+            r"\\VBoxSvr\shared",
+            r"\\tsclient\C\Users",
+            r"\\?\UNC\psf\Home",
+            "//tsclient/D",
+        ] {
+            assert_eq!(
+                destination(path, &other, resolve),
+                Some(Destination::Elsewhere),
+                "{path:?}"
+            );
+        }
+        for path in [
+            r"\\corp\dfs\x",
+            r"\\mac.example\Home",
+            r"\\macbook\Home",
+            r"\\psf@SSL\Home",
+            r"\\tsclient2\C",
+        ] {
+            assert_eq!(
+                destination(path, &other, resolve),
+                Some(Destination::NotFound),
+                "{path:?}"
+            );
+        }
+        assert_eq!(
+            destination(r"\\Mac\Home", &this, resolve),
+            Some(Destination::ThisComputer)
+        );
     }
 
     /// A lookup that doesn't answer ends at its time limit, as not found, and at once when it is
