@@ -776,13 +776,13 @@ mod tests {
         assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
         assert!(!parent.join("x").exists());
         let list = std::fs::read_to_string(parent.join(FOLDER).join(RENAMED_LIST)).unwrap();
-        for original in [
-            "Research/../x",
-            "Research/linked/in.txt",
-            "Research/CON.txt",
-        ] {
+        for original in ["Research/../x", "Research/CON.txt"] {
             assert!(list.contains(original), "{list}");
         }
+        // The link is only planted where a test can make one without extra rights (not Windows);
+        // without it, `linked` is an ordinary folder and its file keeps its name.
+        #[cfg(unix)]
+        assert!(list.contains("Research/linked/in.txt"), "{list}");
         // On a disk that tells case apart both keep their names; on one that doesn't, the second
         // is renamed and listed.
         let names: Vec<String> = kept
