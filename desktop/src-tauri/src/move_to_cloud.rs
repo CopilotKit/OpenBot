@@ -139,11 +139,13 @@ pub fn record_failed_move(config_dir: &Path) -> std::io::Result<()> {
 - Answering that offer again with Keep: final, like a Keep with no failed move before it. A move
   that failed again meanwhile doesn't bring another offer.
 - Chosen again in the same release, before any update: still offered again once.
-- Any Keep: a move tried before stays tried (`tried_before`), so the next move is a Retry.
+- Any Keep: a move tried before stays tried (`tried_before`), so the next move is a Retry. So does a
+  record that can't be read, which counts as tried.
 */
 pub fn record_kept(config_dir: &Path, release: &str) -> std::io::Result<Recorded> {
+    // Read before the write: a record that can't be read counts as tried, and stays so.
+    let tried = tried_before(config_dir);
     let before = on_record(config_dir);
-    let tried = before.tried || before.failed_move || before.kept_after_failed_move_in.is_some();
     let pending = before
         .kept_after_failed_move_in
         .filter(|_| before.answer == Some(Answer::Kept));
@@ -482,7 +484,8 @@ pub fn plain_item(item: &str) -> String {
 /**
 `text` with the server's name for the earlier OpenBot, the word "Regular", said as the person knows
 it: "your earlier OpenBot" ("Your earlier OpenBot" where a sentence starts with it). Only the whole
-word: "Regularly" stays.
+word: "Regularly" stays. Only for the server's own wording, never a name the person chose
+(`earlier_words_after_name`).
 */
 pub fn earlier_words(text: &str) -> String {
     const WORD: &str = "Regular";
@@ -514,6 +517,19 @@ pub fn earlier_words(text: &str) -> String {
     }
     said.push_str(rest);
     said
+}
+
+/**
+An item of a note with the server's own wording said plainly (`earlier_words`), and the name the
+person chose left as they wrote it. The server writes an item as its name, then ": " and what
+happened to it; the name is everything before the last ": ". An item with no ": " is a name or a
+path only, and is left whole.
+*/
+fn earlier_words_after_name(item: &str) -> String {
+    match item.rsplit_once(": ") {
+        Some((name, said)) => format!("{name}: {}", earlier_words(said)),
+        None => item.to_owned(),
+    }
 }
 
 /**
@@ -557,7 +573,7 @@ pub fn plain_notes(notes: &[Note], kept_kinds: &[String], echoed: bool) -> Vec<M
                         } else {
                             item.clone()
                         };
-                        plain(&earlier_words(&worded), ITEM_CHARS)
+                        plain(&earlier_words_after_name(&worded), ITEM_CHARS)
                     })
                     // Items past what is shown are counted, never dropped without a word.
                     .chain(

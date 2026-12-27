@@ -237,6 +237,62 @@ fn a_move_after_a_keep_that_followed_a_failed_move_is_a_retry() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An answer file that can't be read counts as tried (`tried_before`), and a Keep chosen over it
+/// keeps it so: the next move is a Retry, as after any other Keep that followed a try.
+#[test]
+fn a_keep_over_an_answer_file_that_cant_be_read_leaves_the_next_move_a_retry() {
+    let dir = crate::test_support::temp_root("move-keep-over-damaged");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(FILE), "{").unwrap();
+    assert!(tried_before(&dir));
+    record_kept(&dir, "1.2.0").unwrap();
+    assert_eq!(answered(&dir), Some(Answer::Kept));
+    assert!(
+        tried_before(&dir),
+        "a Keep over an answer file that can't be read made the next move a first try"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/**
+The server calls the earlier OpenBot "Regular" in its own wording, and the app says "your earlier
+OpenBot" there. A name the person chose keeps every word as they wrote it: a routine "Regular
+check-in", a conversation "Regular: weekly", a file under `Regular/`.
+*/
+#[test]
+fn the_word_regular_is_said_plainly_only_in_the_servers_own_wording() {
+    let note: Note = serde_json::from_value(serde_json::json!({
+        "code": "regular-changed-both",
+        "message": "Some things changed on Regular since your last move. Copy what you want from Regular.",
+        "items": [
+            "Routine Regular check-in: instruction changed on Regular; copy what you want from Regular",
+            "Conversation Regular: weekly: name changed on Regular; copy what you want from Regular",
+            "schedules: Regular check-in (time)",
+            "Regular/plan.md",
+        ],
+        "actBeforeRemoval": true,
+    }))
+    .unwrap();
+    let shown = plain_notes(&[note], &[], true);
+    assert_eq!(
+        shown[0].text,
+        "Some things changed on your earlier OpenBot since your last move. Copy what you want from \
+         your earlier OpenBot."
+    );
+    assert_eq!(
+        shown[0].items,
+        vec![
+            "Routine Regular check-in: instruction changed on your earlier OpenBot; copy what you \
+             want from your earlier OpenBot",
+            "Conversation Regular: weekly: name changed on your earlier OpenBot; copy what you want \
+             from your earlier OpenBot",
+            "Routine Regular check-in: time changed on your earlier OpenBot and here; copy what you \
+             want from it",
+            "Regular/plan.md",
+        ]
+    );
+}
+
 /// The file reads both ways: what 1.2.0-rc.3 and earlier wrote reads here as it did there, and what
 /// this release writes reads there as the same answer.
 #[test]
