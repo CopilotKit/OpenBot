@@ -468,8 +468,14 @@ mod tests {
     #[test]
     fn leftover_run_folders_go_and_nothing_else_does() {
         use std::os::unix::fs::PermissionsExt as _;
-        // Short, for the monitor socket's path (sun_path).
-        let data = Path::new("/private/tmp").join(format!("nrf-{}", std::process::id()));
+        // Short, for the monitor socket's path (sun_path), and with no link on the way: macOS's
+        // /tmp is a link to /private/tmp.
+        let temp = if cfg!(target_os = "macos") {
+            "/private/tmp"
+        } else {
+            "/tmp"
+        };
+        let data = Path::new(temp).join(format!("nrf-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);
         std::fs::create_dir_all(&data).unwrap();
         let folder = |name: &str, mode: u32| {
