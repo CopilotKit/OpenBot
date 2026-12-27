@@ -818,6 +818,25 @@ impl FolderIdentity {
     }
 }
 
+/// Whether `path` is a network share's own root (`\\server\share`, `\\?\UNC\server\share\`): the
+/// top of its volume, yet a folder a person may share as a whole. Never a WSL distribution's root
+/// (`\\wsl.localhost\<distribution>`), which is a whole Linux file system. False off Windows.
+pub fn is_share_root(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let mut parts = path.components();
+    let server = match parts.next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::UNC(server, _) | Prefix::VerbatimUNC(server, _) => server,
+            _ => return false,
+        },
+        _ => return false,
+    };
+    let wsl = ["wsl.localhost", "wsl$"]
+        .iter()
+        .any(|host| server.eq_ignore_ascii_case(host));
+    !wsl && parts.all(|part| part == Component::RootDir)
+}
+
 /// The identity of the folder at the canonical path `root`, opened as `Share::open` opens it: a
 /// link at any component of the path is refused.
 pub fn folder_identity(root: &Path) -> io::Result<FolderIdentity> {
@@ -2118,7 +2137,7 @@ impl Encoder {
 /// The guest's side of these tests forges raw 9P requests, as a compromised guest could; a real
 /// Linux-protocol client drives the same server in `tests/folder_share.rs`.
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     #[cfg(unix)]
     use std::os::unix::{fs::symlink, net::UnixStream as Stream};
@@ -3191,6 +3210,21 @@ mod tests {
             Nested::served_notes(Share::open_pinned(&nested.app, granted, true)).unwrap(),
             "app notes"
         );
+    }
+
+    /// What a guest reads of the file `name` in the root of `share`, over 9P as the guest reads it.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) fn guest_reads(share: Share, name: &str) -> Result<String, u32> {
+        let mut guest = Guest::serving(share);
+        guest.walk(ROOT, 2, &[name])?;
+        guest.lopen(2, 0)?;
+        Ok(String::from_utf8_lossy(&guest.read(2)?).into_owned())
+    }
+
+    /// The access list of the file at `path`, as SDDL text.
+    #[cfg(windows)]
+    pub(crate) fn access_list_of(path: &Path) -> String {
+        win::access_list_text(path)
     }
 
     /// The names in `folder`, sorted.

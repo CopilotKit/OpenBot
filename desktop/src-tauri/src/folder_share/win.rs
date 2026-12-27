@@ -478,13 +478,17 @@ pub(super) fn open_root(root: &Path) -> io::Result<Held<Node>> {
             _ => return Err(os_error(ERROR_INVALID_NAME)),
         }
     }
-    let Some((last, above)) = names.split_last() else {
-        return Err(os_error(ERROR_INVALID_NAME));
-    };
     if !volume.has_root() {
         return Err(os_error(ERROR_INVALID_NAME));
     }
-    let mut dir = open_volume_root(&volume)?;
+    let Some((last, above)) = names.split_last() else {
+        // A network share granted as a whole: its root is the folder, opened as any folder is.
+        if super::is_share_root(root) {
+            return open_volume_root(&volume, DIRECTORY_ACCESS);
+        }
+        return Err(os_error(ERROR_INVALID_NAME));
+    };
+    let mut dir = open_volume_root(&volume, PASSAGE_ACCESS)?;
     for name in above {
         dir = open_passage(&dir, name)?;
     }
@@ -533,8 +537,9 @@ pub(super) fn identity_of(node: &Node) -> io::Result<super::FolderIdentity> {
     })
 }
 
-/// A volume's root directory (`\\?\C:\`), refusing a link, opened to pass through only.
-fn open_volume_root(root: &Path) -> io::Result<Held<Node>> {
+/// A volume's root directory (`\\?\C:\`), refusing a link, opened for `access`: to pass through
+/// only, or as the grant's folder where that is a network share's root.
+fn open_volume_root(root: &Path, access: u32) -> io::Result<Held<Node>> {
     let slot = Slot::take()?;
     let open = |follow: bool| {
         let mut flags = FILE_FLAG_BACKUP_SEMANTICS.0;
@@ -542,7 +547,7 @@ fn open_volume_root(root: &Path) -> io::Result<Held<Node>> {
             flags |= FILE_FLAG_OPEN_REPARSE_POINT.0;
         }
         OpenOptions::new()
-            .access_mode(PASSAGE_ACCESS)
+            .access_mode(access)
             .share_mode(SHARE_ALL)
             .custom_flags(flags)
             .open(root)

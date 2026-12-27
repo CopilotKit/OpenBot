@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::{Address, Engine};
 use crate::folder_share::{
-    folder_identity, write_file_pinned, FolderIdentity, WriteRefusal, BACKUP_FOLDER,
+    folder_identity, is_share_root, write_file_pinned, FolderIdentity, WriteRefusal, BACKUP_FOLDER,
 };
 use crate::quiet::said as command_said;
 
@@ -2828,7 +2828,7 @@ type FolderId = PathBuf;
 fn folders_without_links(path: &Path) -> std::io::Result<Vec<FolderId>> {
     let mut folders = path
         .ancestors()
-        .filter(|folder| folder.parent().is_some())
+        .filter(|folder| folder.parent().is_some() || is_share_root(folder))
         .collect::<Vec<_>>();
     folders.reverse();
     let mut ids = Vec::new();
@@ -2876,7 +2876,8 @@ fn validate_grant_root_with_forbidden(
     let root = canonical(path)?;
     // Refused here too, so the picker answers at once rather than every operation failing later.
     mount_text(&root)?;
-    if root.parent().is_none() {
+    // A network share's root is the top of its volume, but a folder the person may share whole.
+    if root.parent().is_none() && !is_share_root(&root) {
         return Err(HostAccessError::Denied(
             "The filesystem root cannot be granted.".into(),
         ));
@@ -3169,8 +3170,19 @@ fn backup_name_for(relative: &Path) -> String {
 }
 
 fn display_name_for(root: &Path) -> String {
+    // A network share granted whole has no last name of its own: it is called by its share's.
+    let share = || match root.components().next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            std::path::Prefix::UNC(_, share) | std::path::Prefix::VerbatimUNC(_, share) => {
+                share.to_str()
+            }
+            _ => None,
+        },
+        _ => None,
+    };
     root.file_name()
         .and_then(OsStr::to_str)
+        .or_else(share)
         .filter(|name| !name.is_empty())
         .unwrap_or("Selected folder")
         .to_string()
@@ -6965,6 +6977,8 @@ mod seam {
         backend: Arc<Recording>,
         root: PathBuf,
         outside: PathBuf,
+        /// Whether the broker made `root`, and so removes it when dropped.
+        made_root: bool,
     }
 
     impl Broker {
@@ -6987,6 +7001,12 @@ mod seam {
             fs::write(outside.join("secret.txt"), "not yours\n").unwrap();
             #[cfg(unix)]
             std::os::unix::fs::symlink(outside.join("secret.txt"), root.join("escape")).unwrap();
+            Self::at(root, outside, true)
+        }
+
+        /// A broker as `new` makes it, holding its grant on `root`. When dropped it removes
+        /// `outside`, and `root` only if it made it (`made_root`).
+        fn at(root: PathBuf, outside: PathBuf, made_root: bool) -> Self {
             let backend = Arc::new(Recording::default());
             let config = HostAccessConfig::with_isolation(
                 "http://127.0.0.1:9",
@@ -7031,6 +7051,7 @@ mod seam {
                 backend,
                 root,
                 outside,
+                made_root,
             }
         }
 
@@ -7072,7 +7093,9 @@ mod seam {
 
     impl Drop for Broker {
         fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.root);
+            if self.made_root {
+                let _ = fs::remove_dir_all(&self.root);
+            }
             let _ = fs::remove_dir_all(&self.outside);
         }
     }
@@ -7526,6 +7549,131 @@ mod seam {
         assert_eq!(fs::read_to_string(&file).unwrap(), "changed\n");
         assert_eq!(replaced, before);
         assert_eq!(kept, before);
+    }
+
+    /// A network share's own root, for a test: `OPENBOT_TEST_SMB_SHARE` (a share this user may
+    /// write, such as `\\localhost\obtest`), or else a new folder shared here as
+    /// `\\localhost\openbot-root-...`, which needs an administrator. `None`, said on stderr, when
+    /// neither can be had. Only what the test made is removed after.
+    #[cfg(windows)]
+    struct WholeShare {
+        path: PathBuf,
+        made: Option<(String, PathBuf)>,
+        file: Option<PathBuf>,
+    }
+
+    #[cfg(windows)]
+    impl WholeShare {
+        fn new(unique: &str) -> Option<Self> {
+            if let Some(given) = std::env::var_os("OPENBOT_TEST_SMB_SHARE") {
+                return Some(WholeShare {
+                    path: PathBuf::from(given),
+                    made: None,
+                    file: None,
+                });
+            }
+            let local = std::env::temp_dir().join(unique);
+            fs::create_dir(&local).unwrap();
+            let made = Command::new("net")
+                .args([
+                    "share",
+                    &format!("{unique}={}", local.display()),
+                    "/grant:Everyone,FULL",
+                ])
+                .output();
+            if !made.as_ref().is_ok_and(|made| made.status.success()) {
+                eprintln!(
+                    "SKIPPED: no SMB share. Set OPENBOT_TEST_SMB_SHARE to a share this user may \
+                     write, or run as an administrator so the test can share a folder ({made:?})"
+                );
+                let _ = fs::remove_dir_all(&local);
+                return None;
+            }
+            Some(WholeShare {
+                path: PathBuf::from(format!(r"\\localhost\{unique}")),
+                made: Some((unique.to_string(), local)),
+                file: None,
+            })
+        }
+    }
+
+    #[cfg(windows)]
+    impl Drop for WholeShare {
+        fn drop(&mut self) {
+            if let Some(file) = &self.file {
+                let _ = fs::remove_file(file);
+                let backups = self.path.join(BACKUP_FOLDER);
+                let name = file.file_name().unwrap().to_string_lossy().into_owned();
+                for entry in fs::read_dir(&backups).into_iter().flatten().flatten() {
+                    if entry.file_name().to_string_lossy().ends_with(&name) {
+                        let _ = fs::remove_file(entry.path());
+                    }
+                }
+                let _ = fs::remove_dir(&backups);
+            }
+            if let Some((share, local)) = &self.made {
+                let _ = Command::new("net")
+                    .args(["share", share, "/delete", "/y"])
+                    .output();
+                let _ = fs::remove_dir_all(local);
+            }
+        }
+    }
+
+    /// A whole network share, `\\server\share` itself, is granted as any folder is: the picker
+    /// takes it and names it by the share, the guest reads a file in it through the folder share,
+    /// and an approved change to that file lands, with its backup and the file's access list.
+    #[cfg(windows)]
+    #[test]
+    fn a_whole_network_share_is_granted_read_and_changed() {
+        let unique = fresh_id("openbot-root");
+        let Some(mut share) = WholeShare::new(&unique) else {
+            return;
+        };
+        let root = validate_grant_root(&share.path, &[]);
+        println!("the picker answered {root:?} for {:?}", share.path);
+        let root = root.unwrap();
+        let share_name = share
+            .path
+            .to_string_lossy()
+            .trim_end_matches('\\')
+            .rsplit('\\')
+            .next()
+            .unwrap()
+            .to_string();
+        assert!(is_share_root(&root), "{root:?}");
+        assert_eq!(
+            display_name_for(&root).to_lowercase(),
+            share_name.to_lowercase()
+        );
+        let name = format!("{unique}.txt");
+        let file = root.join(&name);
+        fs::write(&file, "shared\n").unwrap();
+        share.file = Some(file.clone());
+        let before = crate::folder_share::tests::access_list_of(&file);
+        let read =
+            crate::folder_share::Share::open_pinned(&root, folder_identity(&root).unwrap(), false)
+                .map(|served| crate::folder_share::tests::guest_reads(served, &name));
+        println!("the guest read {read:?}");
+        assert_eq!(read.unwrap(), Ok("shared\n".to_string()));
+        let outside = std::env::temp_dir().join(format!("{unique}-outside"));
+        fs::create_dir_all(&outside).unwrap();
+        let broker = Broker::at(root.clone(), outside, false);
+        let mut operation =
+            Broker::operation(HostOperationKind::WriteFile, Some(&name), None, true);
+        operation.content = Some("changed\n".into());
+        let answer = broker.answer(&operation);
+        println!("an approved change at the share's root answered {answer:?}");
+        assert!(answer.is_ok(), "{answer:?}");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "changed\n");
+        assert_eq!(crate::folder_share::tests::access_list_of(&file), before);
+        let backed_up: Vec<_> = fs::read_dir(root.join(BACKUP_FOLDER))
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(&name))
+            .map(|entry| fs::read_to_string(entry.path()).unwrap())
+            .collect();
+        assert_eq!(backed_up, ["shared\n"]);
     }
 
     /// Runs an approved change of `name` to `content`, a piece at a time, and while it runs reads
