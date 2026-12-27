@@ -193,8 +193,9 @@ func forwardTCP(ctx context.Context, request *tcp.ForwarderRequest, dial dialDes
 			request.Complete(true)
 			return
 		}
-		if guest := acceptTCP(ctx, request); guest != nil {
+		if guest, endpoint := acceptTCP(ctx, request); guest != nil {
 			serveTCPDNS(ctx, guest, resolve)
+			drainGuest(ctx, endpoint)
 		}
 		return
 	}
@@ -210,11 +211,13 @@ func forwardTCP(ctx context.Context, request *tcp.ForwarderRequest, dial dialDes
 	stopUpstream := context.AfterFunc(ctx, func() { _ = upstream.Close() })
 	defer stopUpstream()
 
-	guest := acceptTCP(ctx, request)
+	guest, endpoint := acceptTCP(ctx, request)
 	if guest == nil {
 		return
 	}
 	defer guest.Close()
+	// Last, before the session slot is released: the guest-side endpoint is finished.
+	defer drainGuest(ctx, endpoint)
 	stopGuest := context.AfterFunc(ctx, func() { _ = guest.Close() })
 	defer stopGuest()
 	finished := make(chan struct{})
@@ -245,10 +248,40 @@ func forwardTCP(ctx context.Context, request *tcp.ForwarderRequest, dial dialDes
 	}
 }
 
-func acceptTCP(ctx context.Context, request *tcp.ForwarderRequest) *gonet.TCPConn {
+// How long a finished session may wait for the guest to take what is still queued for it. A guest
+// that keeps its window shut (and answers every probe) would otherwise keep the endpoint and its
+// send buffer in memory for as long as it likes, after its session slot was released.
+var guestDrainTimeout = 30 * time.Second
+
+// drainGuest returns once the guest-side endpoint is finished: closed, timed-wait or failed. Past
+// guestDrainTimeout, or once the carrier stops, it aborts the endpoint, which frees its buffers.
+// The caller holds its session slot until then, so at most maxSessions endpoints exist at once.
+func drainGuest(ctx context.Context, endpoint tcpip.Endpoint) {
+	deadline := time.NewTimer(guestDrainTimeout)
+	defer deadline.Stop()
+	poll := time.NewTicker(20 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		switch tcp.EndpointState(endpoint.State()) {
+		case tcp.StateClose, tcp.StateTimeWait, tcp.StateError:
+			return
+		}
+		select {
+		case <-ctx.Done():
+			endpoint.Abort()
+			return
+		case <-deadline.C:
+			endpoint.Abort()
+			return
+		case <-poll.C:
+		}
+	}
+}
+
+func acceptTCP(ctx context.Context, request *tcp.ForwarderRequest) (*gonet.TCPConn, tcpip.Endpoint) {
 	if ctx.Err() != nil {
 		request.Complete(true)
-		return nil
+		return nil, nil
 	}
 	var notifications waiter.Queue
 	handshakeDone := make(chan struct{})
@@ -271,13 +304,13 @@ func acceptTCP(ctx context.Context, request *tcp.ForwarderRequest) *gonet.TCPCon
 	stopWakeup()
 	request.Complete(failure != nil)
 	if failure != nil {
-		return nil
+		return nil, nil
 	}
 	if ctx.Err() != nil {
 		incoming.Abort()
-		return nil
+		return nil, nil
 	}
-	return gonet.NewTCPConn(&notifications, incoming)
+	return gonet.NewTCPConn(&notifications, incoming), incoming
 }
 
 // `echo` takes a guest echo request itself (true), before the stack could answer it for any address.
