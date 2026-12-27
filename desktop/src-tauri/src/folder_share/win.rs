@@ -1180,17 +1180,12 @@ fn keep_owner_and_mode_in_wsl(from: &File, to: &File, beside: bool) -> io::Resul
     if got.gid != wanted.gid {
         in_wsl(
             &distribution,
-            "/bin/chgrp",
-            &[&wanted.gid.to_string(), &to_path],
+            super::wsl::chgrp_command(wanted.gid, &to_path),
         )?;
         got = open_at(to, &to_path)?;
     }
     if got.mode & 0o7777 != mode {
-        in_wsl(
-            &distribution,
-            "/bin/chmod",
-            &[&format!("{mode:o}"), &to_path],
-        )?;
+        in_wsl(&distribution, super::wsl::chmod_command(mode, &to_path))?;
         got = open_at(to, &to_path)?;
     }
     if (got.uid, got.gid, got.mode & 0o7777) != (wanted.uid, wanted.gid, mode) {
@@ -1213,24 +1208,26 @@ pub(super) fn wsl_place(node: &impl AsRawHandle) -> io::Result<(String, String)>
 
 /// What the distribution's `stat` says of `path` (the link itself, never followed).
 pub(super) fn wsl_stat(distribution: &str, path: &str) -> io::Result<super::wsl::LinuxStat> {
-    let said = in_wsl(
-        distribution,
-        "/bin/stat",
-        &["-c", super::wsl::STAT_FORMAT, path],
-    )?;
+    let said = in_wsl(distribution, super::wsl::stat_command(path))?;
     super::wsl::parse_stat(&said)
         .ok_or_else(|| io::Error::other(format!("stat in WSL answered {said:?}")))
 }
 
-/// `program` with `args` in `distribution`, as its default user, without a shell; what it
-/// printed, or an error with what it said.
-pub(super) fn in_wsl(distribution: &str, program: &str, args: &[&str]) -> io::Result<String> {
-    let output = crate::quiet::output_within(
-        crate::quiet::command("wsl.exe")
-            .args(["-d", distribution, "--cd", "/", "--exec", program])
-            .args(args),
-        WSL_LIMIT,
-    )?;
+/// A `program` and its `args` (from `wsl::stat_command` and the like) in `distribution`, as its
+/// default user, without a shell (`wsl::wsl_arguments`); what it printed, or an error with what
+/// it said. A command that could not be built safely is refused, and nothing runs.
+pub(super) fn in_wsl(
+    distribution: &str,
+    command: Option<(&str, Vec<String>)>,
+) -> io::Result<String> {
+    let refused = || {
+        super::WriteRefusal::AccessRules
+            .error("the file's Linux path or distribution cannot be passed to WSL as it is")
+    };
+    let (program, args) = command.ok_or_else(refused)?;
+    let arguments = super::wsl::wsl_arguments(distribution, program, &args).ok_or_else(refused)?;
+    let output =
+        crate::quiet::output_within(crate::quiet::command("wsl.exe").args(&arguments), WSL_LIMIT)?;
     if !output.status.success() {
         return Err(io::Error::other(format!(
             "{program} in WSL failed ({}): {}{}",

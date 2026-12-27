@@ -16,10 +16,7 @@ pub(super) fn place_of(path: &str) -> Option<(String, String)> {
         return None;
     }
     let (distribution, rest) = rest.split_once('\\').unwrap_or((rest, ""));
-    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
-    if !distribution.starts_with(|c: char| c.is_ascii_alphanumeric())
-        || !distribution.chars().all(plain)
-    {
+    if !plain_distribution(distribution) {
         return None;
     }
     let names: Vec<&str> = rest.split('\\').filter(|name| !name.is_empty()).collect();
@@ -30,6 +27,62 @@ pub(super) fn place_of(path: &str) -> Option<(String, String)> {
         return None;
     }
     Some((distribution.to_owned(), format!("/{}", names.join("/"))))
+}
+
+/// Whether `name` is a distribution name `wsl.exe -d` takes as one plain argument: letters,
+/// digits, `.`, `_` and `-`, starting with a letter or digit, so it is never read as an option.
+fn plain_distribution(name: &str) -> bool {
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
+    name.starts_with(|c: char| c.is_ascii_alphanumeric()) && name.chars().all(plain)
+}
+
+/// `wsl.exe`'s arguments to run `program` with `args` in `distribution`, as its default user:
+/// `--exec` runs the program itself, with no shell, so no argument is ever read as a command
+/// line. `None` for a distribution that is not plain or a program that is not an absolute path.
+pub(super) fn wsl_arguments(
+    distribution: &str,
+    program: &str,
+    args: &[String],
+) -> Option<Vec<String>> {
+    if !plain_distribution(distribution) || !program.starts_with('/') {
+        return None;
+    }
+    let mut all: Vec<String> = ["-d", distribution, "--cd", "/", "--exec", program]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    all.extend_from_slice(args);
+    Some(all)
+}
+
+/// A Linux path for `stat`, `chgrp` and `chmod`: absolute, so it can never start with `-`, and
+/// without a NUL. It always follows `--` as well.
+fn linux_path(path: &str) -> Option<String> {
+    (path.starts_with('/') && !path.contains('\0')).then(|| path.to_owned())
+}
+
+/// `stat` of `path` itself (never followed), printing `STAT_FORMAT`.
+pub(super) fn stat_command(path: &str) -> Option<(&'static str, Vec<String>)> {
+    let path = linux_path(path)?;
+    Some((
+        "/bin/stat",
+        vec!["-c".into(), STAT_FORMAT.into(), "--".into(), path],
+    ))
+}
+
+/// `chgrp` of `path` to the group `gid`, by number.
+pub(super) fn chgrp_command(gid: u32, path: &str) -> Option<(&'static str, Vec<String>)> {
+    let path = linux_path(path)?;
+    Some(("/bin/chgrp", vec!["--".into(), gid.to_string(), path]))
+}
+
+/// `chmod` of `path` to the permission bits `mode`, in octal.
+pub(super) fn chmod_command(mode: u32, path: &str) -> Option<(&'static str, Vec<String>)> {
+    let path = linux_path(path)?;
+    Some((
+        "/bin/chmod",
+        vec!["--".into(), format!("{:o}", mode & 0o7777), path],
+    ))
 }
 
 /// A file's inode, owner, group and mode (type and permission bits), as `stat` says them.
@@ -88,6 +141,69 @@ mod tests {
         ] {
             assert_eq!(place_of(other), None, "{other}");
         }
+    }
+
+    /// Names a person or a program in the distribution may give a file, folder or distribution:
+    /// each reaches `stat`, `chgrp` and `chmod` as one argument after `--`, never as an option or
+    /// a command, and `wsl.exe` runs the program with no shell.
+    #[test]
+    fn wsl_calls_take_every_name_as_one_plain_argument() {
+        let names = [
+            "a b.txt",
+            "it's \"quoted\".txt",
+            "$HOME.txt",
+            "$(touch pwned).txt",
+            "`touch pwned`.txt",
+            "line\nbreak.txt",
+            "-rf",
+            "--help",
+            "; rm -rf ~",
+        ];
+        for name in names {
+            let windows = format!(r"\\?\UNC\wsl.localhost\Ubuntu\srv\{name}\{name}");
+            let (distribution, path) = place_of(&windows).expect(name);
+            assert_eq!(distribution, "Ubuntu");
+            assert_eq!(path, format!("/srv/{name}/{name}"));
+            let (program, args) = stat_command(&path).expect(name);
+            assert_eq!(program, "/bin/stat");
+            assert_eq!(args, ["-c", STAT_FORMAT, "--", path.as_str()]);
+            let (program, args) = chgrp_command(1000, &path).expect(name);
+            assert_eq!(program, "/bin/chgrp");
+            assert_eq!(args, ["--", "1000", path.as_str()]);
+            let (program, args) = chmod_command(0o100640, &path).expect(name);
+            assert_eq!(program, "/bin/chmod");
+            assert_eq!(args, ["--", "640", path.as_str()]);
+            assert_eq!(
+                wsl_arguments(&distribution, program, &args).expect(name),
+                [
+                    "-d",
+                    "Ubuntu",
+                    "--cd",
+                    "/",
+                    "--exec",
+                    "/bin/chmod",
+                    "--",
+                    "640",
+                    path.as_str()
+                ]
+            );
+            // As a distribution's name, none is taken.
+            assert_eq!(
+                place_of(&format!(r"\\?\UNC\wsl.localhost\{name}\srv")),
+                None,
+                "{name:?}"
+            );
+            assert_eq!(wsl_arguments(name, "/bin/stat", &[]), None, "{name:?}");
+        }
+        // A path that is not absolute, or holds a NUL, and a program that is not absolute.
+        for path in ["-rf", "srv/notes.txt", "", "/srv/a\0b"] {
+            assert_eq!(stat_command(path), None, "{path:?}");
+            assert_eq!(chgrp_command(1000, path), None, "{path:?}");
+            assert_eq!(chmod_command(0o640, path), None, "{path:?}");
+        }
+        assert_eq!(wsl_arguments("Ubuntu", "stat", &[]), None);
+        assert_eq!(wsl_arguments("-d", "/bin/stat", &[]), None);
+        assert_eq!(wsl_arguments("", "/bin/stat", &[]), None);
     }
 
     /// What GNU coreutils and BusyBox `stat` print for a regular file, and answers that are not

@@ -3565,6 +3565,68 @@ pub(crate) mod tests {
         (stat.uid, stat.gid, stat.mode & 0o7777)
     }
 
+    /// In a real WSL folder, `stat` and `chmod` through `wsl.exe` reach a file by each of these
+    /// names, as one path: none is read as an option, and none runs a command (each would make
+    /// `pwned` in the folder). Needs no administrator.
+    #[cfg(windows)]
+    #[test]
+    fn wsl_calls_reach_a_file_by_any_name_and_run_nothing_it_says() {
+        let Some(root) = wsl_folder("openbot-test-names") else {
+            return;
+        };
+        let anchor = root.join("anchor.txt");
+        fs::write(&anchor, "").unwrap();
+        let (distribution, anchor_linux) =
+            win::wsl_place(&fs::File::open(&anchor).unwrap()).unwrap();
+        let folder = anchor_linux.trim_end_matches("/anchor.txt").to_owned();
+        // A name run by a shell would make this file in the default user's home.
+        let home = win::in_wsl(
+            &distribution,
+            Some(("/usr/bin/printenv", vec!["HOME".into()])),
+        )
+        .unwrap();
+        let pwned = format!("{}/openbot-pwned", home.trim_end());
+        let remove = |path: &str| {
+            let _ = win::in_wsl(
+                &distribution,
+                Some(("/bin/rm", vec!["-f".into(), "--".into(), path.into()])),
+            );
+        };
+        remove(&pwned);
+        let names = [
+            "a b.txt",
+            "it's \"quoted\".txt",
+            "$HOME.txt",
+            "$(cd;touch openbot-pwned)",
+            "`cd;touch openbot-pwned`",
+            "x;cd;touch openbot-pwned",
+            "line\nbreak.txt",
+            "-rf",
+            "--help",
+        ];
+        let mut answers = Vec::new();
+        for name in names {
+            let path = format!("{folder}/{name}");
+            let made = win::in_wsl(
+                &distribution,
+                Some(("/bin/touch", vec!["--".into(), path.clone()])),
+            );
+            let mode = win::in_wsl(&distribution, wsl::chmod_command(0o600, &path))
+                .and_then(|_| win::wsl_stat(&distribution, &path));
+            println!("{name:?}: made {made:?}, then {mode:?}");
+            answers.push((name, made.is_ok(), mode.ok().map(|stat| stat.mode)));
+            remove(&path);
+        }
+        let ran = win::wsl_stat(&distribution, &pwned).is_ok();
+        remove(&pwned);
+        let _ = fs::remove_dir_all(&root);
+        assert!(!ran, "a name was run as a command");
+        for (name, made, mode) in answers {
+            assert!(made, "{name:?} was not made");
+            assert_eq!(mode, Some(0o100600), "{name:?}");
+        }
+    }
+
     /// An approved change to a file in a real WSL folder lands and keeps the file's Linux owner,
     /// group and mode (here 0640, narrower than a new file's); the backup keeps the owner and
     /// group, and only its owner may read it. Needs no administrator.
@@ -3577,7 +3639,7 @@ pub(crate) mod tests {
         let notes = root.join("notes.txt");
         fs::write(&notes, "granted notes").unwrap();
         let (distribution, linux) = win::wsl_place(&fs::File::open(&notes).unwrap()).unwrap();
-        win::in_wsl(&distribution, "/bin/chmod", &["640", &linux]).unwrap();
+        win::in_wsl(&distribution, wsl::chmod_command(0o640, &linux)).unwrap();
         let before = wsl_owner_and_mode(&notes);
         let changed = change_notes(&root);
         println!("an approved change in a WSL folder answered {changed:?}");
