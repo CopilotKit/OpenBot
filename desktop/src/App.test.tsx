@@ -1785,6 +1785,7 @@ test("a launch that finishes the waiting move says what couldn't be removed befo
   const strays = connectedShell({
     connection: { mode: "connected", address: ELSEWHERE, signedIn: true },
     scv1_found: false,
+    move_earlier_text: [],
     move_confirm: null,
     move_finish: {
       notes: [],
@@ -1807,6 +1808,7 @@ test("a launch that finishes the waiting move says what couldn't be removed befo
   expect(asked().map((call) => call.command)).toEqual([
     "connection",
     "scv1_found",
+    "move_earlier_text",
     "move_confirm",
     "move_finish",
     "show_connected",
@@ -2634,6 +2636,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     const strays = connectedShell({
       connection: { mode: "connected", address: CLOUD, signedIn: false },
       scv1_found: false,
+      move_earlier_text: [],
       move_confirm: null,
       // The first finish signs in (the shell's own browser sign-in) and asks the person; only the
       // finish after their confirmation removes anything.
@@ -2666,6 +2669,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     ).toBeTruthy();
     expect(asked().map((call) => call.command)).toEqual([
       "connection",
+      "move_earlier_text",
       "move_finish",
     ]);
     await userEvent.click(
@@ -2674,6 +2678,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     await view.findByText("Opening OpenBot…");
     expect(asked().map((call) => call.command)).toEqual([
       "connection",
+      "move_earlier_text",
       "move_finish",
       "move_confirm",
       "move_finish",
@@ -2691,6 +2696,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     const strays = connectedShell({
       connection: { mode: "connected", address: CLOUD, signedIn: false },
       scv1_found: false,
+      move_earlier_text: [],
       // Signed in by the finish, the move is asked: nothing confirmed, nothing opened.
       move_finish: {
         notes: [],
@@ -2707,7 +2713,9 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     await view.findByRole("button", { name: "Remove earlier OpenBot" });
     expect(asked().map((call) => call.command)).toEqual([
       "connection",
+      "move_earlier_text",
       "move_finish",
+      "move_earlier_text",
     ]);
     expect(strays).toEqual([]);
   });
