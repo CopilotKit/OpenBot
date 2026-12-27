@@ -3318,10 +3318,10 @@ mod tests {
         );
     }
 
-    /// A folder on a real SMB share: `OPENBOT_TEST_SMB_FOLDER` (a folder on a share this user may
-    /// write, made beforehand by an administrator), or else a share of a new folder made here as
-    /// `\\localhost\openbot-test-...`, which needs an administrator. `None`, said on stderr, when
-    /// neither can be had.
+    /// A new folder on a real SMB share: in `OPENBOT_TEST_SMB_FOLDER` (a folder on a share this
+    /// user may write, made beforehand by an administrator), or else in a share made here as
+    /// `\\localhost\openbot-test-...`, which needs an administrator. Always a folder in the share,
+    /// never the share's own root. `None`, said on stderr, when neither can be had.
     #[cfg(windows)]
     struct SmbFolder {
         root: PathBuf,
@@ -3367,7 +3367,10 @@ mod tests {
                 let _ = fs::remove_dir_all(&local);
                 return None;
             }
-            let root = PathBuf::from(format!(r"\\localhost\{unique}"));
+            // A grant's folder is opened one name at a time below its volume's root; a share's
+            // root has no name of its own there.
+            let root = PathBuf::from(format!(r"\\localhost\{unique}")).join("granted");
+            fs::create_dir(&root).unwrap();
             Some(SmbFolder {
                 root: root.canonicalize().unwrap(),
                 share: Some(unique),
