@@ -435,6 +435,8 @@ paths:
         - webSession: []
         - appOAuth: [imports:read]
         - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/MoveNotes'
       responses:
         '200':
           description: The import.
@@ -443,6 +445,8 @@ paths:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
             X-Request-Id:
               $ref: './common.yaml#/components/headers/RequestId'
+            OpenBot-Move-Notes:
+              $ref: '#/components/headers/MoveNotes'
           content:
             application/json:
               schema:
@@ -618,6 +622,8 @@ paths:
         - webSession: []
         - appOAuth: [imports:read]
         - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/MoveNotes'
       responses:
         '200':
           description: The counts.
@@ -626,6 +632,8 @@ paths:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
             X-Request-Id:
               $ref: './common.yaml#/components/headers/RequestId'
+            OpenBot-Move-Notes:
+              $ref: '#/components/headers/MoveNotes'
           content:
             application/json:
               schema:
@@ -679,7 +687,29 @@ components:
         minimum: 1
         maximum: 10000
       example: 1
+    MoveNotes:
+      name: OpenBot-Move-Notes
+      in: header
+      required: false
+      description: >-
+        Optional. Says why the client reads the notes. before-remove: the
+        client reads them to show the person before it removes the OpenBot
+        the move came from. confirmed: the person has confirmed the notes,
+        and the client removes that OpenBot next. Leaving it out reads the
+        import as without it.
+      schema:
+        type: string
+        enum: [before-remove, confirmed]
+      example: before-remove
   headers:
+    MoveNotes:
+      description: >-
+        The OpenBot-Move-Notes value the request sent, when the server knows
+        it. Absent otherwise.
+      schema:
+        type: string
+        x-extensible-enum: [before-remove, confirmed]
+      example: before-remove
     PartETag:
       description: The part's SHA-256 in hex, quoted.
       schema:
@@ -852,6 +882,15 @@ components:
           description: The names of the items, such as the Bots, when there are a few.
           items:
             type: string
+        actInRegularFirst:
+          type: boolean
+          description: >-
+            True when the person must act in the OpenBot the move came from
+            (such as copying what they want to keep) before a client removes
+            it: a client shows the note with its items, and removes that
+            OpenBot only after the person confirms. False when the note asks
+            nothing of that OpenBot. A client reads a note that names items
+            without this field as true.
         bots:
           type: array
           description: >-

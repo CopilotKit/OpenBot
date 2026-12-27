@@ -20,6 +20,8 @@ export interface MoveNote {
   message: string;
   /** The names of the items, such as the Bots, when there are a few. */
   items?: string[];
+  /** True when the person must act in the OpenBot the move came from (such as copying what they want to keep) before a client removes it: a client shows the note with its items, and removes that OpenBot only after the person confirms. False when the note asks nothing of that OpenBot. A client reads a note that names items without this field as true. */
+  actInRegularFirst?: boolean;
   /** The Bots the note is about, by their id here, so a client can open each one. Only on a note about Bots that need something done (bot-key-not-brought); absent otherwise. */
   bots?: MoveNoteBot[];
 }
