@@ -914,6 +914,11 @@ pub const FINISH_FIRST: &str = "Your earlier try of this move isn't finished. Op
 pub const FINISH_LATER: &str = "OpenBot Cloud needs an update before this move can finish. \
      Nothing was removed; try again later and it continues where it left off.";
 
+/// `FINISH_LATER` on a move into native Self-Contained on this computer (`Target::ThisComputer`):
+/// the server is this OpenBot's own runtime, and only its update changes it.
+pub const THIS_OPENBOT_FINISH_LATER: &str = "This OpenBot needs an update before this move can \
+     finish. Nothing was removed. Update OpenBot, then try again.";
+
 /// The note a server from before `OpenBot-Move-Notes` gets on top of its own (`move_notes`): the
 /// person confirms once before the removal.
 pub const OLD_SERVER_NOTE: &str = "If you tried this move before, changes you made here since \
@@ -1348,11 +1353,21 @@ impl Default for Limits {
     }
 }
 
+/// Where the move goes: what the person reads names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// OpenBot Cloud.
+    Cloud,
+    /// Native Self-Contained, on this same computer: its own runtime is the server.
+    ThisComputer,
+}
+
 /// Everything the move needs to be told.
 pub struct Asked<'a> {
     pub include_model_keys: bool,
     pub source_name: &'a str,
     pub limits: Limits,
+    pub target: Target,
 }
 
 /**
@@ -1449,8 +1464,12 @@ pub fn run(
     // the import waits on the server for a later try. Nothing here was stopped or changed.
     let echoed = echoed && imported.holds_routines;
     if !echoed && !old_server_may_verify(here.tried_before(), &imported) {
+        let said = match asked.target {
+            Target::Cloud => FINISH_LATER,
+            Target::ThisComputer => THIS_OPENBOT_FINISH_LATER,
+        };
         return Err(Failure::Stopped {
-            said: FINISH_LATER.to_owned(),
+            said: said.to_owned(),
         });
     }
     // What it left out for its size, kept on this computer first, checked whole; and what stays

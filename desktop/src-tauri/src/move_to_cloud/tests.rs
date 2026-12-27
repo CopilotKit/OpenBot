@@ -64,6 +64,7 @@ fn asked() -> Asked<'static> {
         include_model_keys: true,
         source_name: "Sam's MacBook",
         limits: quick(),
+        target: Target::Cloud,
     }
 }
 
@@ -2712,7 +2713,7 @@ fn rolled_move(
     rollout: Arc<Rollout>,
     retry: bool,
 ) -> (Result<Moved, Failure>, HeldHere, Api, PathBuf) {
-    rolled_move_as(rollout, retry, false, Ok(true), None)
+    rolled_move_to(rollout, retry, false, Ok(true), None, Target::Cloud)
 }
 
 /// `rolled_move`, where someone else uses OpenBot here too.
@@ -2729,6 +2730,18 @@ fn rolled_move_as(
     shared: bool,
     people: Result<bool, String>,
     stays: Option<String>,
+) -> (Result<Moved, Failure>, HeldHere, Api, PathBuf) {
+    rolled_move_to(rollout, retry, shared, people, stays, Target::Cloud)
+}
+
+/// `rolled_move_as`, into `target`.
+fn rolled_move_to(
+    rollout: Arc<Rollout>,
+    retry: bool,
+    shared: bool,
+    people: Result<bool, String>,
+    stays: Option<String>,
+    target: Target,
 ) -> (Result<Moved, Failure>, HeldHere, Api, PathBuf) {
     let home = crate::test_support::temp_root("move-rollout");
     let root = installation(&home);
@@ -2787,7 +2800,7 @@ fn rolled_move_as(
         &mut local,
         &mut cloud,
         &mut here,
-        &asked(),
+        &Asked { target, ..asked() },
         &mut Steps::default(),
     );
     (outcome, here, cloud, home)
@@ -2886,6 +2899,32 @@ fn an_earlier_server_on_a_retry_asks_no_check_and_keeps_regular_running() {
         panic!("{outcome:?}");
     };
     assert_eq!(said, FINISH_LATER);
+    assert!(rollout.asked().is_empty(), "a check was asked");
+    assert!(here.complete() && here.running());
+    assert_eq!((here.stops, rollout.released()), (0, 0));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/**
+The same Retry into native Self-Contained on this computer: there is no OpenBot Cloud in this move,
+so the person reads that this OpenBot needs an update, and nothing about Cloud.
+*/
+#[test]
+fn an_earlier_server_on_a_retry_into_this_computer_asks_for_this_openbots_update() {
+    let rollout = Rollout::new(None, vec![(checked_with_note(true, None), None)]);
+    let (outcome, here, _, home) = rolled_move_to(
+        rollout.clone(),
+        true,
+        false,
+        Ok(true),
+        None,
+        Target::ThisComputer,
+    );
+    let Err(Failure::Stopped { said }) = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(said, THIS_OPENBOT_FINISH_LATER);
+    assert!(!said.contains("Cloud"), "{said}");
     assert!(rollout.asked().is_empty(), "a check was asked");
     assert!(here.complete() && here.running());
     assert_eq!((here.stops, rollout.released()), (0, 0));

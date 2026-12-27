@@ -1514,6 +1514,7 @@ fn scv1_asked() -> moving::Asked<'static> {
         include_model_keys: false,
         source_name: "OpenBot on this computer",
         limits: moving::Limits::default(),
+        target: moving::Target::ThisComputer,
     }
 }
 
@@ -3573,6 +3574,13 @@ mod tests {
     use serde_json::{json, Value};
     use sha2::{Digest, Sha256};
     use std::io::{Read as _, Write as _};
+
+    /// The move from scv1 goes into native on this computer: a Retry against a server from before
+    /// the move's notes names this OpenBot's update, never OpenBot Cloud.
+    #[test]
+    fn the_scv1_move_is_into_this_computer() {
+        assert_eq!(scv1_asked().target, moving::Target::ThisComputer);
+    }
 
     fn sha256_hex(bytes: &[u8]) -> String {
         Sha256::digest(bytes)

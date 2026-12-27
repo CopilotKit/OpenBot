@@ -824,6 +824,7 @@ fn move_now<R: tauri::Runtime>(
         include_model_keys,
         source_name: &source,
         limits: moving::Limits::default(),
+        target: moving::Target::Cloud,
     };
     let ran = moving::run(&mut local, &mut cloud, &mut here, &asked, &mut told);
     keep_earlier(&local, &dir);
