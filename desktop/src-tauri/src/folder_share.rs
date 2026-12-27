@@ -441,7 +441,8 @@ pub const BACKUP_FOLDER: &str = ".openbot-backups";
 /// which must still be the one `identity` names. Every name is opened as the share opens the
 /// guest's: one at a time from the open root, never through a symlink or junction, so nothing
 /// outside the one file (and its backup) is written. A regular file already there is first copied
-/// to `BACKUP_FOLDER/<backup>` in the root; the answer says whether it was. The file that takes its
+/// to `BACKUP_FOLDER/<backup>` in the root, a piece at a time (never read whole into memory); the
+/// answer says whether it was. The file that takes its
 /// place keeps its permission bits, group and access list, and the backup its group and access
 /// list; where they can't be kept, nothing is replaced. A link, a directory or a
 /// device at the name is refused, and so is a folder on the way that is a link.
@@ -494,8 +495,6 @@ pub fn write_file_pinned(
         // The permission bits only, as a change of mode from the guest: never set-user-id,
         // set-group-id or sticky.
         mode = fstat_file(existing)?.mode & 0o777;
-        let mut old = Vec::new();
-        (&**existing as &File).read_to_end(&mut old)?;
         let folder = component(BACKUP_FOLDER.as_bytes()).map_err(refused(b"backups"))?;
         match make_dir(&root, &folder, 0o700) {
             Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
@@ -505,7 +504,7 @@ pub fn write_file_pinned(
         let copy_name = component(backup).map_err(refused(backup))?;
         let copy = create_file(&backups, &copy_name, 1 | dotl::TRUNC | dotl::EXCL, 0o600)?;
         // The backup stays 0600, and takes the old file's group and access list too.
-        let copied = write_all_at(&copy, &old)
+        let copied = copy_contents(existing, &copy)
             .and_then(|()| copy_access(existing, &copy, false))
             .and_then(|()| sync_file(&copy));
         if let Err(error) = copied {
@@ -521,7 +520,7 @@ pub fn write_file_pinned(
     new_name.extend_from_slice(backup);
     let temporary = component(&new_name).map_err(refused(&new_name))?;
     let written = create_file(parent, &temporary, 1 | dotl::TRUNC | dotl::EXCL, 0o600)?;
-    let replaced = write_all_at(&written, content)
+    let replaced = write_all_at(&written, content, 0)
         .and_then(|()| set_permissions(&written, mode))
         .and_then(|()| match &existing {
             Some(existing) => copy_access(existing, &written, true),
@@ -536,8 +535,26 @@ pub fn write_file_pinned(
     Ok(existing.is_some())
 }
 
-fn write_all_at(file: &File, mut data: &[u8]) -> io::Result<()> {
+/// How much of the old file `write_file_pinned` holds in memory at once.
+const PIECE: usize = 64 * 1024;
+
+/// Copies `from` into the new file `to` a piece at a time, whatever its size.
+fn copy_contents(from: &File, to: &File) -> io::Result<()> {
+    let mut piece = vec![0u8; PIECE];
     let mut offset = 0u64;
+    loop {
+        let read = match read_at(from, &mut piece, offset) {
+            Ok(0) => return Ok(()),
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        write_all_at(to, &piece[..read], offset)?;
+        offset += read as u64;
+    }
+}
+
+fn write_all_at(file: &File, mut data: &[u8], mut offset: u64) -> io::Result<()> {
     while !data.is_empty() {
         let wrote = write_at(file, data, offset)?;
         if wrote == 0 {
