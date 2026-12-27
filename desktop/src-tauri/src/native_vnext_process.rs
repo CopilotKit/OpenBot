@@ -38,6 +38,44 @@ fn test_patience_secs() -> Option<u64> {
     }
 }
 
+/// Lib tests run at once in one process, and the patience is process-wide. A test that raises it
+/// holds this for writing; a test that needs the default deadlines holds it for reading.
+#[cfg(test)]
+static TEST_PATIENCE_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+/// Raises the patience until dropped, also on a panic, and then puts back the value before it.
+#[cfg(test)]
+pub(crate) struct RaisedTestPatience {
+    previous: u64,
+    _lock: std::sync::RwLockWriteGuard<'static, ()>,
+}
+
+#[cfg(test)]
+impl Drop for RaisedTestPatience {
+    fn drop(&mut self) {
+        TEST_PATIENCE_SECS.store(self.previous, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn raise_test_patience(secs: u64) -> RaisedTestPatience {
+    let lock = TEST_PATIENCE_LOCK
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    RaisedTestPatience {
+        previous: TEST_PATIENCE_SECS.swap(secs, Ordering::Relaxed),
+        _lock: lock,
+    }
+}
+
+/// Keeps every default deadline while held: no test raises the patience meanwhile.
+#[cfg(test)]
+pub(crate) fn default_test_patience() -> std::sync::RwLockReadGuard<'static, ()> {
+    TEST_PATIENCE_LOCK
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// The overall deadline: at least the test patience from now.
 pub fn test_patience(default: Duration) -> Duration {
     test_patience_secs().map_or(default, |secs| default.max(Duration::from_secs(secs)))

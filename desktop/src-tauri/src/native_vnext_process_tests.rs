@@ -80,6 +80,7 @@ fn serve_fixture(listener: TcpListener) {
 
 #[test]
 fn recorder_secondary_listener_is_verified_before_use() {
+    let _patience = default_test_patience();
     let root = PrivateRoot::new();
     let primary = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let secondary = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -136,6 +137,7 @@ fn fixture_outbound_peer() {
 
 #[test]
 fn recorder_outbound_peer_requires_the_exact_live_child_connection() {
+    let _patience = default_test_patience();
     let front = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     front.set_nonblocking(true).unwrap();
     let SocketAddr::V4(address) = front.local_addr().unwrap() else {
@@ -189,6 +191,7 @@ fn recorder_outbound_peer_requires_the_exact_live_child_connection() {
 
 #[test]
 fn foreign_health_is_neither_owned_nor_stopped() {
+    let _patience = default_test_patience();
     let root = PrivateRoot::new();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -214,6 +217,7 @@ fn foreign_health_is_neither_owned_nor_stopped() {
 
 #[test]
 fn foreign_peer_winning_the_bind_race_never_receives_a_readiness_request() {
+    let _patience = default_test_patience();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let SocketAddr::V4(address) = listener.local_addr().unwrap() else {
         unreachable!()
@@ -246,6 +250,7 @@ fn foreign_peer_winning_the_bind_race_never_receives_a_readiness_request() {
 
 #[test]
 fn failed_readiness_is_reaped_and_the_same_address_can_retry() {
+    let _patience = default_test_patience();
     let root = PrivateRoot::new();
     let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .unwrap()
@@ -338,6 +343,7 @@ installation, each line dated, and the log is closed for writing once the child 
 */
 #[test]
 fn a_launched_process_prints_to_its_log_under_the_installation() {
+    let _patience = default_test_patience();
     let root = PrivateRoot::new();
     let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .unwrap()
@@ -454,6 +460,7 @@ fn launch_shell(
 /// with what it printed.
 #[test]
 fn a_sidecar_that_stops_while_starting_puts_none_of_its_output_in_the_error() {
+    let _patience = default_test_patience();
     let root = PrivateRoot::new();
     let log = crate::native_log::Log::open(&root.0, crate::native_log::Part::Files).unwrap();
     let error = launch_shell(
@@ -474,6 +481,7 @@ fn a_sidecar_that_stops_while_starting_puts_none_of_its_output_in_the_error() {
 /// returns at once: no wait for an exit that is not coming.
 #[test]
 fn a_failed_start_of_a_running_child_adds_no_wait() {
+    let _patience = default_test_patience();
     let root = PrivateRoot::new();
     let log = crate::native_log::Log::open(&root.0, crate::native_log::Part::Files).unwrap();
     let started = Instant::now();

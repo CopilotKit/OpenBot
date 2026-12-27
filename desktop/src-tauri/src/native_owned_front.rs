@@ -1849,7 +1849,7 @@ mod tests {
         use crate::native_vnext_process::Launch;
         use std::os::unix::fs::DirBuilderExt;
         // `lsof` on a busy Mac takes seconds; the ownership check waits for it.
-        crate::native_vnext_process::set_test_patience(120);
+        let _patience = crate::native_vnext_process::raise_test_patience(120);
         let root = std::env::temp_dir().join(format!(
             "openbot-native-front-{}",
             URL_SAFE_NO_PAD.encode(rand::random::<[u8; 9]>())
@@ -2022,7 +2022,7 @@ mod tests {
         use crate::native_vnext_process::Launch;
         use std::os::unix::fs::DirBuilderExt;
         // `lsof` on a busy Mac takes seconds; the ownership check waits for it.
-        crate::native_vnext_process::set_test_patience(120);
+        let _patience = crate::native_vnext_process::raise_test_patience(120);
         let root = std::env::temp_dir().join(format!(
             "openbot-native-front-{}",
             URL_SAFE_NO_PAD.encode(rand::random::<[u8; 9]>())
@@ -2816,7 +2816,7 @@ mod tests {
     fn a_response_that_streams_past_the_header_deadline_is_never_cut() {
         use crate::native_vnext_process::Launch;
         use std::os::unix::fs::DirBuilderExt;
-        crate::native_vnext_process::set_test_patience(120);
+        let _patience = crate::native_vnext_process::raise_test_patience(120);
         let root = std::env::temp_dir().join(format!(
             "openbot-native-front-{}",
             URL_SAFE_NO_PAD.encode(rand::random::<[u8; 9]>())
