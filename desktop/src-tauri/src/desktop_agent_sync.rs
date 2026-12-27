@@ -170,7 +170,9 @@ fn installation_identity(root: &std::path::Path) -> Option<String> {
                 .bytes()
                 .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
     };
-    match vault::recall(root, IDENTITY) {
+    // From the store, never the process's cache, which still holds the identity of an installation
+    // a reset in this session replaced.
+    match vault::recall_from_the_store(root, IDENTITY) {
         Ok(Some(id)) if made_here(&id) => return Some(id),
         Ok(_) => {}
         Err(problem) => {
@@ -881,6 +883,58 @@ mod native_server_tests {
         assert_eq!(
             old_port_later, 0,
             "the server on the old port was sent the history"
+        );
+    }
+
+    /**
+    A reset makes the installation again, with a credential store of its own. In the same session,
+    the yes to the installation before it doesn't carry over: nothing is sent until the person is
+    asked again.
+    */
+    #[cfg(not(windows))] // Windows finds the home folder through the system, never the environment.
+    #[test]
+    fn a_reset_in_the_same_session_sends_nothing_until_asked_again() {
+        const NAME: &str = "desktop_agent_sync::native_server_tests::\
+                            a_reset_in_the_same_session_sends_nothing_until_asked_again";
+        if crate::test_support::isolated_process(NAME) {
+            return;
+        }
+        let home = a_home_with_one_conversation("agent-sync-reset-home");
+        let (app, server) = crate::local_openbot::testing::native_app("agent-sync-reset");
+        app.manage(State::default());
+        answer_for_test(app.handle(), |_, _| {
+            MessageDialogResult::Custom(SEND.into())
+        });
+        let turned_on = set(app.handle(), "claude-code", Some(true), None, None).map(|_| ());
+        run_due(app.handle());
+        let sent_before = imports(&server);
+
+        // Reset: the installation and its credential store are made again, in this session.
+        let root = app
+            .state::<crate::Shell>()
+            .native_serving_for_test
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .root
+            .clone();
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let synced_now = sync_now(app.handle(), None).map(|_| ());
+        run_due(app.handle());
+        let sent_after_reset = imports(&server) - sent_before;
+        println!(
+            "RESET turned_on={turned_on:?} sent_before={sent_before} sync_now={synced_now:?} \
+             sent_after_reset={sent_after_reset}"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+
+        assert!(turned_on.is_ok(), "the yes was refused: {turned_on:?}");
+        assert!(sent_before > 0, "nothing was sent after the yes");
+        assert_eq!(
+            sent_after_reset, 0,
+            "the installation made again was sent the history without asking"
         );
     }
 

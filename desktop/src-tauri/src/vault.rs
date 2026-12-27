@@ -216,6 +216,12 @@ pub fn recall(root: &Path, name: &str) -> Result<Option<String>, Problem> {
     recall_no_ui(root, name)
 }
 
+/// `recall` from the store itself, never this process's cache: for a value that must change when
+/// the installation is made again in this session.
+pub fn recall_from_the_store(root: &Path, name: &str) -> Result<Option<String>, Problem> {
+    recall_from_store(root, name)
+}
+
 /// `recall`, for a folder that may keep no credentials at all: with no credential folder there is
 /// no secret, and none is made (`vault_dir` makes one only for a write).
 pub fn recall_if_kept(root: &Path, name: &str) -> Result<Option<String>, Problem> {
