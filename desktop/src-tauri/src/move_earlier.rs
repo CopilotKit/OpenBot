@@ -149,6 +149,31 @@ struct KeptFile {
     short: bool,
     #[serde(default)]
     left_out: Vec<String>,
+    /// Each record left out for the size, by what it is found by alone (`found_by`).
+    #[serde(default)]
+    dropped: Vec<Kept>,
+}
+
+/// The longest field kept on a record left out for the size, to find it by.
+const FOUND_BY_MOST: usize = 1024;
+
+/// `record` with only the short text and number fields at its top level, which the server names
+/// a record by (`NoteRecord.key`).
+fn found_by(record: &Value) -> Value {
+    let Some(fields) = record.as_object() else {
+        return Value::Null;
+    };
+    Value::Object(
+        fields
+            .iter()
+            .filter(|(_, value)| match value {
+                Value::String(said) => said.len() <= FOUND_BY_MOST,
+                Value::Number(_) => true,
+                _ => false,
+            })
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect(),
+    )
 }
 
 /// Each item of a note shown, with the earlier OpenBot's text for it.
@@ -239,10 +264,15 @@ impl Lines {
     }
 
     /// `record` kept, when it fits in what is left of `most`. One that doesn't is left out alone
-    /// (`short`), and the records after it are still kept where they fit. Whether it was kept.
+    /// (`short`, and `dropped` by what it is found by), and the records after it are still kept
+    /// where they fit. Whether it was kept.
     fn push(&mut self, table: &str, record: Value, size: usize) -> bool {
         if self.bytes + size > self.most {
             self.kept.short = true;
+            self.kept.dropped.push(Kept {
+                table: table.to_owned(),
+                record: found_by(&record),
+            });
             return false;
         }
         self.bytes += size;
@@ -783,8 +813,9 @@ fn counts_the_rest(item: &str) -> bool {
 }
 
 /**
-Each note's items, with the earlier OpenBot's text for each, from `kept`. Where some records were
-left out for the size, an item whose record isn't kept says so (`LEFT_OUT`).
+Each note's items, with the earlier OpenBot's text for each, from `kept`. An item whose record was
+left out for the size says so (`LEFT_OUT`); one never kept, such as a row of keys, or not in the
+export, says it can't be shown here (`NOT_SHOWN`), at any size.
 */
 fn items_from(kept: &KeptFile, to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> {
     to_confirm
@@ -800,10 +831,10 @@ fn items_from(kept: &KeptFile, to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> 
                         .then(|| note.records.get(at).cloned().flatten())
                         .flatten();
                     let text = record.as_ref().and_then(|record| text_for(record, kept));
-                    let left_out = kept.short
-                        && record.as_ref().is_some_and(|record| {
-                            !kept.records.iter().any(|each| is_named(each, record))
-                        });
+                    let left_out = record.as_ref().is_some_and(|record| {
+                        !kept.records.iter().any(|each| is_named(each, record))
+                            && kept.dropped.iter().any(|each| is_named(each, record))
+                    });
                     let why = if left_out { LEFT_OUT } else { NOT_SHOWN };
                     EarlierItem {
                         named,

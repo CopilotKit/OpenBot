@@ -662,6 +662,55 @@ fn what_doesnt_fit_is_said_and_never_shown_as_complete() {
 }
 
 /**
+Past the size kept, only an item whose record was left out for the size says it was too large. A
+credentials or AI connection row is never kept, at any size, and a record the export didn't carry
+was never there: each says it can't be shown here, as it does below the size.
+*/
+#[test]
+fn only_a_record_left_out_for_the_size_says_it_was_too_large() {
+    let records = [
+        json!({"t": "row", "table": "credentials", "row": {"id": "c1", "provider": "openai",
+            "value": "secret"}}),
+        json!({"t": "row", "table": "ai_connections", "row": {"id": "a1", "value": "secret"}}),
+        json!({"t": "row", "table": "schedules", "row": {"id": "s1", "title": "Mornings"}}),
+        json!({"t": "row", "table": "schedules", "row": {"id": "big", "title": "x".repeat(2000)}}),
+    ];
+    let items = [
+        "A credential",
+        "An AI connection",
+        "Routine Mornings",
+        "Routine Big",
+        "Routine Gone",
+    ];
+    let named = [
+        row("credentials", "c1"),
+        row("ai_connections", "a1"),
+        row("schedules", "s1"),
+        row("schedules", "big"),
+        row("schedules", "gone"),
+    ];
+    let dir = folder("too-large");
+    let mut keep = Keep::with_most(Served::of(&records), 1000);
+    sent(&mut keep);
+    let waiting = waiting_with(&[note(&items, &named)]);
+    move_waiting::keep(&dir, &waiting).unwrap();
+    keep.save(&dir).unwrap();
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    let why: Vec<Option<&str>> = look[0].iter().map(|item| item.why.as_deref()).collect();
+    assert_eq!(
+        why,
+        vec![
+            Some(NOT_SHOWN),
+            Some(NOT_SHOWN),
+            None,
+            Some(LEFT_OUT),
+            Some(NOT_SHOWN)
+        ]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
 An artifact page's document is named by its artifact, owner and key, and the owner
 and key columns were taken out with the secrets, so it never showed. It shows its content.
 */
