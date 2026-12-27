@@ -1858,6 +1858,7 @@ impl Inner {
                     ));
                 }
                 Some(WriteRefusal::NewNotConfirmed) => NOT_CONFIRMED_NEW_FILE,
+                Some(WriteRefusal::ChangedMeanwhile) => NOT_WRITTEN_CHANGED_MEANWHILE,
                 None => {
                     "The file could not be written in the approved folder. A link, a folder \
                      or a device at that path is never written through."
@@ -2867,6 +2868,10 @@ const NOT_WRITTEN_IN_USE: &str =
 const NOT_WRITTEN_TIMED_OUT: &str =
     "Nothing was written: the folder's WSL distribution took too long to answer. Try again once it \
      is running.";
+
+/// An approved file change not made, because the file was changed after the change began.
+const NOT_WRITTEN_CHANGED_MEANWHILE: &str =
+    "Nothing was written: the file was changed in the meantime. Read it again, then try again.";
 
 /// An approved new file that may have been written, but whose folder could not confirm it. No file
 /// was at its name, so there is no backup.

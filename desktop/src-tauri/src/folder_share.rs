@@ -455,6 +455,9 @@ pub enum WriteRefusal {
     /// As `NotConfirmed`, for a file new to the folder: it may be at its name, and there is no old
     /// content, so no backup.
     NewNotConfirmed,
+    /// The file was changed in the meantime, by another program or the person: after its backup
+    /// was copied. Nothing was written, nothing is left, and the file as changed stays.
+    ChangedMeanwhile,
     /// In a WSL folder, whether the file has a Linux access list could not be told: the
     /// distribution has neither `getfacl` (the acl package) nor GNU `ls`.
     NeedsAcl,
@@ -547,7 +550,9 @@ impl WriteRefusal {
 /// confirmed (the checks after the rename failed), the backup is kept and the error is
 /// `WriteRefusal::NotConfirmed`; no backup is removed once that rename may have happened. The
 /// same where the rename failed and the old file is no longer at its name: a backup is removed
-/// only while the old file itself is still there.
+/// only while the old file itself is still there. A file changed after its backup was copied
+/// (another file number, size or modification time right before the rename) is not replaced:
+/// nothing is left, and the error is `WriteRefusal::ChangedMeanwhile`.
 pub fn write_file_pinned(
     root: &Path,
     identity: FolderIdentity,
@@ -708,9 +713,11 @@ pub fn write_file_pinned_within(
     // renames (an SMB share) refuses to replace a file that is open, here as anywhere.
     drop(existing);
     // Asked last right before the rename: a change stopped (or its folder revoked) until then
-    // leaves nothing behind. After the rename, nothing stops it.
-    let replaced =
-        replaced.and_then(|()| change.go_on("before the new file took the old one's place"));
+    // leaves nothing behind. After the rename, nothing stops it. So does a file changed since its
+    // backup was copied (`unchanged_since`): the change it was given stays.
+    let replaced = replaced
+        .and_then(|()| change.go_on("before the new file took the old one's place"))
+        .and_then(|()| unchanged_since(parent, &name, &old));
     if let Err(error) = replaced {
         discard_private(written, parent, &temporary);
         remove_placed(copy, &backups, &copy_name);
@@ -741,6 +748,19 @@ pub fn write_file_pinned_within(
         )));
     }
     Ok(true)
+}
+
+/// Ok when the file at `name` in `dir` is still the one `before` describes, as its backup was
+/// copied from: the same file number, size and modification time. Otherwise it was changed in
+/// the meantime (saved again, replaced or removed), and `ChangedMeanwhile`.
+fn unchanged_since(dir: &Node, name: &Name, before: &Stat) -> io::Result<()> {
+    let now = stat_at(dir, name).map_err(|error| {
+        WriteRefusal::ChangedMeanwhile.wrap("the file was changed in the meantime", error)
+    })?;
+    if (now.ino, now.size, now.mtime) == (before.ino, before.size, before.mtime) {
+        return Ok(());
+    }
+    Err(WriteRefusal::ChangedMeanwhile.error("the file was changed in the meantime"))
 }
 
 /// Whether `file`, which a rename to `to` in `dir` just failed to move (`error`), is at `to` now:
@@ -841,6 +861,10 @@ fn place_private(private: &Private, dir: &Node, name: &Name, to: &Name) -> io::R
     #[cfg(test)]
     if rename_empties_its_name() {
         let _ = unlink(dir, to, false);
+        if ANOTHER_AT_NAME.with(|another| another.get()) {
+            let made = create_file(dir, to, 1 | dotl::TRUNC | dotl::EXCL, 0o644)?;
+            write_contents(&made, b"another")?;
+        }
         return Err(io::Error::other(
             "the rename failed after its name was emptied",
         ));
@@ -985,6 +1009,8 @@ thread_local! {
     /// to was emptied, as a server that removes the old file first and then fails the rename
     /// leaves it. 0: none.
     pub static EMPTIED_RENAME: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// Whether `EMPTIED_RENAME` then puts another file, holding "another", at the name.
+    pub static ANOTHER_AT_NAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether this rename fails after its name is emptied, on this thread (`EMPTIED_RENAME`).
@@ -3926,6 +3952,94 @@ pub(crate) mod tests {
         assert_eq!(
             WriteRefusal::of(&error),
             Some(WriteRefusal::NotConfirmed),
+            "{error}"
+        );
+    }
+
+    /// The same, with another file put at the name before the rename failed: the backup is kept,
+    /// the other file stays as it is, and the answer says the change is not confirmed.
+    #[test]
+    fn a_rename_that_fails_with_another_file_at_the_name_keeps_the_backup() {
+        let folders = Folders::new();
+        let identity = folder_identity(&folders.granted).unwrap();
+        EMPTIED_RENAME.with(|rename| rename.set(2));
+        ANOTHER_AT_NAME.with(|another| another.set(true));
+        let written = write_file_pinned(
+            &folders.granted,
+            identity,
+            &[b"notes.txt"],
+            b"1-notes.txt",
+            b"changed",
+            &|| false,
+        );
+        EMPTIED_RENAME.with(|rename| rename.set(0));
+        ANOTHER_AT_NAME.with(|another| another.set(false));
+        let backups = names_in(&folders.granted.join(BACKUP_FOLDER));
+        println!(
+            "answered {written:?}; backups: {backups:?}; in the folder: {:?}",
+            names_in(&folders.granted)
+        );
+        assert_eq!(
+            fs::read_to_string(folders.granted.join("notes.txt")).unwrap(),
+            "another"
+        );
+        assert_eq!(backups, ["1-notes.txt"]);
+        assert_eq!(
+            fs::read_to_string(folders.granted.join(BACKUP_FOLDER).join("1-notes.txt")).unwrap(),
+            "granted notes"
+        );
+        let error = written.unwrap_err();
+        assert_eq!(
+            WriteRefusal::of(&error),
+            Some(WriteRefusal::NotConfirmed),
+            "{error}"
+        );
+    }
+
+    /// The file is saved again by the person after its backup was copied and before the new file
+    /// takes its place: nothing is written, the person's text stays, and nothing is left, no
+    /// backup and no new file.
+    #[test]
+    fn a_file_changed_after_its_backup_was_copied_is_not_replaced() {
+        let folders = Folders::new();
+        let identity = folder_identity(&folders.granted).unwrap();
+        let notes = folders.granted.join("notes.txt");
+        let placed = folders.granted.join(BACKUP_FOLDER).join("1-notes.txt");
+        let saved = std::cell::Cell::new(false);
+        // Asked before each piece and right before the rename: once the backup is in place, the
+        // person saves the file.
+        let stopped = || {
+            if placed.exists() && !saved.replace(true) {
+                fs::write(&notes, "saved meanwhile").unwrap();
+            }
+            false
+        };
+        let written = write_file_pinned(
+            &folders.granted,
+            identity,
+            &[b"notes.txt"],
+            b"1-notes.txt",
+            b"changed",
+            &stopped,
+        );
+        println!(
+            "answered {written:?}; in the folder: {:?}",
+            names_in(&folders.granted)
+        );
+        assert!(saved.get());
+        assert_eq!(fs::read_to_string(&notes).unwrap(), "saved meanwhile");
+        assert_eq!(
+            names_in(&folders.granted.join(BACKUP_FOLDER)),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            names_in(&folders.granted),
+            [".openbot-backups", "notes.txt", "sub"]
+        );
+        let error = written.unwrap_err();
+        assert_eq!(
+            WriteRefusal::of(&error),
+            Some(WriteRefusal::ChangedMeanwhile),
             "{error}"
         );
     }
