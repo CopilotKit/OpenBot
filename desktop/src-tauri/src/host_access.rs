@@ -3127,13 +3127,15 @@ fn validate_grant_root_within(
 ) -> HostAccessResult<PathBuf> {
     let stopped = || change.stopped();
     // Checked on the path as given, so it is refused with this message even where this account
-    // cannot open the share, and again on the canonical path.
-    lookups.add(path, &stopped)?;
-    if let Some(why) = network_refusal(&path.to_string_lossy(), lookups) {
-        return Err(HostAccessError::Denied(why.into()));
-    }
-    if is_hidden_share_root(&path.to_string_lossy()) {
+    // cannot open the share, and again on the canonical path. A whole hidden share is refused
+    // before its server is looked up, as an administrative share is in `network_refusal`.
+    let typed = path.to_string_lossy();
+    if is_hidden_share_root(&typed) && !crate::network_path::in_administrative_share(&typed) {
         return Err(HostAccessError::Denied(HIDDEN_SHARE.into()));
+    }
+    lookups.add(path, &stopped)?;
+    if let Some(why) = network_refusal(&typed, lookups) {
+        return Err(HostAccessError::Denied(why.into()));
     }
     let root = canonical(path)?;
     // The canonical path too: a drive letter mapped to a network share is the share's path here.
