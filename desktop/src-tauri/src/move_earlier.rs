@@ -8,13 +8,14 @@ from it is shown from what the move already read on this computer: each record o
 that has a name, as it went (`Keep`), kept in one file (`FILE`) beside the move's record, readable by
 this user alone, and deleted with it (`move_waiting::clear`).
 
-What is kept: a record's own text fields, by name, cut to a size a screen holds. Never a field that
-holds a key, a token, a password or a secret, never a file's bytes, and nothing of a table of
-connections or keys. An item no kept record names, or names more than once, is said to be missing:
-nothing is guessed.
+What is kept: only records of the kinds a note names in plain words (`WORDS`: a Bot, a Conversation,
+a Routine, a Memory, a Skill), and of those a record's own text fields, by name, cut to a size a
+screen holds. Never a field that holds a key, a token, a password, a secret, an address, a header,
+an environment or a setting, never a file's bytes, and nothing of a table of connections or keys. An
+item no kept record names, or names more than once, is said to be missing: nothing is guessed.
 
 Save a copy (`save_copy`) writes the notes and that text into one new file in a folder the person
-picked, readable by them alone, never over a file already there.
+picked, never over a file already there.
 */
 
 use std::collections::HashMap;
@@ -52,8 +53,16 @@ const NOT_TEXT: &[&str] = &[
     "person-name",
 ];
 
-/// A part of a field's or table's name that says it holds a secret, a key or a connection.
+/// A part of a field's, table's or kind's name that says it holds a secret, a key, a connection, an
+/// address, a header, an environment or a setting.
 const SECRET: &[&str] = &[
+    "url",
+    "uri",
+    "webhook",
+    "header",
+    "env",
+    "config",
+    "endpoint",
     "key",
     "secret",
     "token",
@@ -90,7 +99,10 @@ pub struct EarlierItem {
 /// Records, a line each, as they come out of the data parts' gzip stream.
 #[derive(Default)]
 struct Lines {
+    /// The line not yet ended.
     pending: Vec<u8>,
+    /// How much of `pending` was searched for its end already.
+    searched: usize,
     kept: Vec<Kept>,
 }
 
@@ -116,10 +128,17 @@ impl Lines {
 impl Write for Lines {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         self.pending.extend_from_slice(bytes);
-        while let Some(end) = self.pending.iter().position(|byte| *byte == b'\n') {
-            let line: Vec<u8> = self.pending.drain(..=end).collect();
-            self.line(&line[..line.len() - 1]);
+        let mut pending = std::mem::take(&mut self.pending);
+        let mut start = 0;
+        let mut from = self.searched;
+        while let Some(at) = pending[from..].iter().position(|byte| *byte == b'\n') {
+            self.line(&pending[start..from + at]);
+            start = from + at + 1;
+            from = start;
         }
+        pending.drain(..start);
+        self.searched = pending.len();
+        self.pending = pending;
         Ok(bytes.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {
@@ -138,10 +157,19 @@ fn secret(name: &str) -> bool {
     SECRET.iter().any(|part| name.contains(part))
 }
 
-/// A record as it is kept, or None: it has no name, holds no text, or is a secret's.
+/// Whether a record of `kind` is one a note names in plain words (`WORDS`).
+fn known_kind(kind: &str) -> bool {
+    let kind = kind_key(kind);
+    WORDS
+        .iter()
+        .any(|(_, kinds)| kinds.iter().any(|known| kind_key(known) == kind))
+}
+
+/// A record as it is kept, or None: it is of a kind no note names, has no name, holds no text, or
+/// is a secret's.
 fn kept_of(record: &Value) -> Option<Kept> {
     let t = record["t"].as_str()?;
-    if NOT_TEXT.contains(&t) {
+    if NOT_TEXT.contains(&t) || secret(t) {
         return None;
     }
     let (kind, fields) = if t == "row" {
@@ -153,6 +181,9 @@ fn kept_of(record: &Value) -> Option<Kept> {
     } else {
         (t, record.as_object()?)
     };
+    if !known_kind(kind) {
+        return None;
+    }
     let (name_field, name) = NAME_FIELDS.iter().find_map(|field| {
         fields
             .get(*field)
@@ -315,7 +346,8 @@ fn write_private(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
     written
 }
 
-/// A new file at `path`, readable by this user alone. An error when anything is there already.
+/// A new file at `path`: on macOS and Linux readable by this user alone, on Windows with its
+/// folder's rights. An error when anything is there already.
 fn private_new(path: &Path) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -325,6 +357,30 @@ fn private_new(path: &Path) -> std::io::Result<std::fs::File> {
         options.mode(0o600);
     }
     options.open(path)
+}
+
+/// Each kept file a write left half done in `dir` (`write_private`), taken off with the record.
+pub fn remove_partials(dir: &Path) -> std::io::Result<()> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    let start = format!("{FILE}.");
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if name.starts_with(&start) && name.ends_with(".partial") {
+            match std::fs::remove_file(entry.path()) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 
 /// What is kept in `dir`. Nothing when it can't be read.
@@ -508,8 +564,9 @@ fn copy_text(to_confirm: &ToConfirm, earlier: &[Vec<EarlierItem>]) -> String {
 
 /**
 The notes of the move that waits (`to_confirm`) and the earlier text of each item, kept in `dir`,
-saved as one new file in `folder`, the folder the person picked: readable by them alone, and never
-over a file already there (the next free name instead). Where it went, or why it couldn't be saved.
+saved as one new file in `folder`, the folder the person picked, and never over a file already there
+(the next free name instead). On macOS and Linux only they may read it; on Windows it takes the
+folder's rights. Where it went, or why it couldn't be saved.
 */
 pub fn save_copy(dir: &Path, to_confirm: &ToConfirm, folder: &Path) -> Result<PathBuf, String> {
     let text = copy_text(to_confirm, &earlier(dir, to_confirm));

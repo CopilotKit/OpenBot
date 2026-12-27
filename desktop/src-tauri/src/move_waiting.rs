@@ -220,7 +220,8 @@ pub fn keep(dir: &Path, waiting: &Waiting) -> std::io::Result<()> {
     written
 }
 
-/// The record taken off, with the earlier text kept beside it (`move_earlier::FILE`): the removal
+/// The record taken off, with the earlier text kept beside it (`move_earlier::FILE`, and any copy of
+/// it a write left half done): the removal
 /// is done, or the move ended.
 pub fn clear(dir: &Path) -> std::io::Result<()> {
     for file in [crate::move_earlier::FILE, FILE] {
@@ -229,7 +230,7 @@ pub fn clear(dir: &Path) -> std::io::Result<()> {
             _ => {}
         }
     }
-    Ok(())
+    crate::move_earlier::remove_partials(dir)
 }
 
 /// Said when the confirmation isn't for the move that waits now.

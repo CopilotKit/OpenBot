@@ -130,6 +130,105 @@ fn each_noted_items_earlier_text_comes_from_the_export_the_move_sent() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/**
+Only a Bot's, a Conversation's, a Routine's, a Memory's or a Skill's text is kept, and of those never a
+field that holds an address, a header, an environment or a setting. A plugin's address with its key,
+a routine's webhook address and a named record of a kind the screen doesn't know never reach the kept
+file nor a saved copy: those items are said to be missing.
+*/
+#[test]
+fn only_the_known_kinds_text_is_kept_and_never_an_address() {
+    let dir = folder("narrow");
+    let picked = folder("narrow-picked");
+    std::fs::create_dir_all(&picked).unwrap();
+    let mut keep = Keep::new(Served::of(&[
+        json!({"t": "plugin", "name": "Calendar",
+               "url": "https://cal.example/mcp?apiKey=PLUGINKEY111", "about": "PLUGINTEXT222"}),
+        json!({"t": "row", "table": "plugins", "row": {
+            "name": "Mail", "url": "https://mail.example/?k=PLUGINKEY333"}}),
+        json!({"t": "row", "table": "schedules", "row": {
+            "name": "Mornings", "time": "06:30",
+            "webhook": "https://hooks.example/WEBHOOK444",
+            "notifyUri": "https://n.example/URI555",
+            "callbackEndpoint": "https://e.example/ENDPOINT666",
+            "Headers": "X-Thing: HEADER777",
+            "envVars": "ENV888",
+            "configJson": "CONFIG999"}}),
+        json!({"t": "gadget", "name": "Widget", "about": "UNKNOWNKIND000"}),
+    ]));
+    sent(&mut keep);
+    let waiting = waiting_with(&[note(&[
+        "Calendar",
+        "plugins: Mail (url)",
+        "schedules: Mornings (changed, not known)",
+        "Widget",
+    ])]);
+    move_waiting::keep(&dir, &waiting).unwrap();
+    keep.save(&dir).unwrap();
+
+    let look = earlier(&dir, &waiting.to_confirm());
+    let items: Vec<Option<&str>> = look[0].iter().map(|item| item.text.as_deref()).collect();
+    assert_eq!(items, vec![None, None, Some("time: 06:30"), None]);
+
+    let kept = std::fs::read_to_string(dir.join(FILE)).unwrap();
+    let copy =
+        std::fs::read_to_string(save_copy(&dir, &waiting.to_confirm(), &picked).unwrap()).unwrap();
+    for value in [
+        "PLUGINKEY111",
+        "PLUGINTEXT222",
+        "PLUGINKEY333",
+        "WEBHOOK444",
+        "URI555",
+        "ENDPOINT666",
+        "HEADER777",
+        "ENV888",
+        "CONFIG999",
+        "UNKNOWNKIND000",
+    ] {
+        assert!(!kept.contains(value), "{value} kept: {kept}");
+        assert!(!copy.contains(value), "{value} in the copy: {copy}");
+    }
+    assert_eq!(copy.matches(MISSING).count(), 3, "{copy}");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&picked);
+}
+
+/// Taking the record off also takes a kept file a write left half done.
+#[test]
+fn clearing_the_record_takes_a_half_written_kept_file() {
+    let dir = folder("partial");
+    std::fs::create_dir_all(&dir).unwrap();
+    let partial = dir.join(format!("{FILE}.4242.partial"));
+    std::fs::write(&partial, b"[]").unwrap();
+    std::fs::write(dir.join("other.txt"), b"mine").unwrap();
+    move_waiting::clear(&dir).unwrap();
+    assert!(
+        !partial.exists(),
+        "a half-written kept file outlived the move"
+    );
+    assert!(dir.join("other.txt").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A record's lines are read whole however the stream cuts them, one byte or many at a time.
+#[test]
+fn lines_are_read_whole_however_the_stream_cuts_them() {
+    let mut lines = Lines::default();
+    let text = concat!(
+        r#"{"t":"bot","name":"A","instructions":"one"}"#,
+        "\n",
+        r#"{"t":"bot","name":"B","instructions":"two"}"#,
+        "\n",
+    );
+    for byte in text.as_bytes() {
+        lines.write_all(std::slice::from_ref(byte)).unwrap();
+    }
+    lines.write_all(text.as_bytes()).unwrap();
+    let names: Vec<&str> = lines.kept.iter().map(|kept| kept.name.as_str()).collect();
+    assert_eq!(names, vec!["A", "B", "A", "B"]);
+    assert!(lines.pending.is_empty());
+}
+
 /// A move that sent nothing (refused before its export) keeps no text over the one that waits.
 #[test]
 fn a_move_that_sent_nothing_keeps_the_text_of_the_one_that_waits() {
