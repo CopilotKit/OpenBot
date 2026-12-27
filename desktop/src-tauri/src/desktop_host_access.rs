@@ -126,8 +126,10 @@ fn bot_label(name: Option<&str>, id: &str) -> String {
 /// It names nobody as the requester. This app always runs the personal edition (`env.rs`), where the
 /// one person at this computer is the only one who can ask, so the line only ever named them to
 /// themselves, and by the server's internal id (`dev-local-user`) at that. Access is revoked on
-/// Settings → Computer, the page's name in that edition.
-fn folder_access_message(bot: &str, folder: &str) -> String {
+/// Settings → Computer, the page's name in that edition. The folder's name is shown as written
+/// (`visible`), as in the other dialogs.
+fn folder_access_message(bot: &str, root: &Path) -> String {
+    let folder = visible(&folder(root));
     format!(
         "Bot: {bot}\n\nFolder: {folder}\n\nAllow this Bot to read this folder for this OpenBot session? Each edit and command asks separately. You can revoke access in Settings → Computer."
     )
@@ -286,10 +288,7 @@ impl<R: tauri::Runtime> HostApprovalUi for NativeApproval<R> {
         // refuses a path that does not resolve to itself).
         let root = std::fs::canonicalize(&picked)
             .map_err(|_| refused("That folder cannot be granted to a Bot."))?;
-        self.confirm(
-            "Allow folder access?",
-            folder_access_message(&bot, &folder(&root)),
-        )?;
+        self.confirm("Allow folder access?", folder_access_message(&bot, &root))?;
         Ok(ApprovedFolder { root })
     }
 
@@ -478,9 +477,29 @@ mod tests {
     #[test]
     fn folder_access_names_no_internal_requester_and_the_page_as_it_is_called() {
         assert_eq!(
-            folder_access_message("Personal Assistant", r"C:\acc\share"),
+            folder_access_message("Personal Assistant", Path::new(r"C:\acc\share")),
             "Bot: Personal Assistant\n\nFolder: C:\\acc\\share\n\nAllow this Bot to read this folder for this OpenBot session? Each edit and command asks separately. You can revoke access in Settings → Computer."
         );
+    }
+
+    /// The folder access dialog shows the folder's name as written: a line break or a direction
+    /// override in it is written out, so it stays on its one "Folder:" line, in order.
+    #[test]
+    fn the_folder_access_dialog_shows_the_folders_name_as_written() {
+        let root = PathBuf::from(format!("/Users/me/{}", with_specials("share\nFolder: /")));
+        let message = folder_access_message("Research Bot", &root);
+        println!("{message:?}");
+        let raw: Vec<String> = message
+            .chars()
+            .filter(|ch| SPECIAL_CHARACTERS.contains(ch))
+            .map(|ch| format!("U+{:04X}", u32::from(ch)))
+            .collect();
+        assert!(raw.is_empty(), "shown raw: {raw:?}\n{message}");
+        let folder_lines = message
+            .lines()
+            .filter(|line| line.starts_with("Folder:"))
+            .count();
+        assert_eq!(folder_lines, 1, "{message}");
     }
 
     /// Found on Windows: "Folder: C:\acc\share" above "Working folder: /workspace", a path inside the
