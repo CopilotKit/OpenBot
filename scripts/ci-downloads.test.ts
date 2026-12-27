@@ -132,8 +132,6 @@ export const ACTIONS: Record<string, string> = {
     "downloads nothing; retries its STS call",
   "docker/setup-buildx-action":
     "BuildKit's image through @docker/actions-toolkit pullWithRetry: 5 tries",
-  "docker/build-push-action":
-    "BuildKit retries a base image's transient errors (util/resolver/retryhandler)",
   "docker/login-action": "downloads nothing (signs in to a registry)",
   "sigstore/cosign-installer":
     "curl --retry 6 --retry-all-errors --retry-max-time 120 from v4.1.4 (v4.1.2 had --retry alone, which a DNS failure does not trigger)",
@@ -150,8 +148,10 @@ export const ACTIONS: Record<string, string> = {
     "GitHub's API through @octokit/plugin-retry (4 tries) and plugin-throttling; its git fetch and push run once (src/git-command-manager.ts)",
 };
 
-/** Actions that call an API once, with nothing to try it again: what to use instead. */
+/** Actions that ask once, with nothing to try it again: what to use instead. */
 const REFUSED: Record<string, string> = {
+  "docker/build-push-action":
+    "has no limit on a push the registry never answers (14 minutes of nothing, 26 Dec 2026); use $/.github/actions/push-image",
   "zizmorcore/zizmor-action":
     "runs zizmor once, so one refused call to GitHub's API fails the check; run scripts/zizmor.sh",
 };

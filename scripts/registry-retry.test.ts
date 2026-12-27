@@ -105,6 +105,50 @@ describe("a registry that has not caught up", () => {
   });
 });
 
+// ghcr.io can stop answering without an error (26 Dec 2026). A Mac without GNU timeout has no limit.
+describe.skipIf(!Bun.which("timeout"))(
+  "a registry that stops answering",
+  () => {
+    /** A `docker` that never ends its first `hangs` calls, then prints the digest. */
+    function hangingDocker(hangs: number) {
+      const docker = fakeDocker(0);
+      const path = join(docker.env.PATH.split(":")[0], "docker");
+      writeFileSync(
+        path,
+        readFileSync(path, "utf8").replace(
+          /^if .*$/m,
+          `if [ "$n" -le ${hangs} ]; then exec sleep 60; fi`,
+        ),
+      );
+      return {
+        ...docker,
+        env: {
+          ...docker.env,
+          // Timed on purpose: the limit is what this tests, against a call that never ends. The call
+          // that does end answers at once.
+          REGISTRY_RETRY_TRY_SECONDS: "4",
+        },
+      };
+    }
+
+    test("is asked again once the try's time is up", () => {
+      const docker = hangingDocker(1);
+      const { code, out } = run(docker.env);
+      expect(code).toBe(0);
+      expect(docker.calls()).toBe(2);
+      expect(out.trim()).toBe(DIGEST);
+    });
+
+    test("fails after three such tries, naming the command", () => {
+      const docker = hangingDocker(99);
+      const { code, err } = run(docker.env);
+      expect(code).toBe(124);
+      expect(docker.calls()).toBe(3);
+      expect(err).toContain("::error::The registry stopped answering");
+    });
+  },
+);
+
 /** A command that reads or writes a registry by name: a join, a read-back, a copy, a signature. */
 const REGISTRY_COMMAND =
   /imagetools (create|inspect)|\bcrane |\bcosign (sign|verify|attest|copy|triangulate)\b|docker manifest inspect|\boras |\bskopeo |\bregctl /;

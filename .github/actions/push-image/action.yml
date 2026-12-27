@@ -1,0 +1,73 @@
+name: Build and push an image
+description: >-
+  Builds an image and pushes it, or writes a build cache, and tries again when the registry stops
+  answering or fails (push.sh says how). Takes docker/build-push-action's inputs of the same names,
+  and builds on the job's own builder (docker/setup-buildx-action).
+
+inputs:
+  context:
+    description: The build's context, a folder.
+    default: .
+  file:
+    description: The Dockerfile. Empty for the context's own.
+    default: ""
+  platforms:
+    description: The platforms, comma-separated. Empty for the runner's own.
+    default: ""
+  build-args:
+    description: Build arguments, one a line.
+    default: ""
+  outputs:
+    description: Where the image goes (`type=image,...,push=true`).
+    default: ""
+  cache-from:
+    description: A build cache to read.
+    default: ""
+  cache-to:
+    description: A build cache to write.
+    default: ""
+  provenance:
+    description: What `docker buildx build --provenance` takes.
+    default: "false"
+  sbom:
+    description: '"true" attaches an SBOM.'
+    default: "false"
+
+outputs:
+  digest:
+    description: The digest pushed.
+    value: ${{ steps.push.outputs.digest }}
+
+runs:
+  using: composite
+  steps:
+    # BuildKit's `type=gha` cache takes its address and token from the environment, which the runner
+    # gives an action and not a `run` step
+    # (https://docs.docker.com/build/cache/backends/gha/#authentication). Written to a file push.sh
+    # reads and deletes, so no later step has them.
+    - id: cache
+      if: contains(inputs.cache-from, 'type=gha') || contains(inputs.cache-to, 'type=gha')
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const fs = require("node:fs");
+          const file = `${process.env.RUNNER_TEMP}/push-image-cache-${require("node:crypto").randomUUID()}.env`;
+          const names = ["ACTIONS_RUNTIME_TOKEN", "ACTIONS_RESULTS_URL", "ACTIONS_CACHE_URL", "ACTIONS_CACHE_SERVICE_V2"];
+          const lines = names.filter((name) => process.env[name]).map((name) => `export ${name}='${process.env[name]}'`);
+          fs.writeFileSync(file, `${lines.join("\n")}\n`, { mode: 0o600 });
+          core.setOutput("file", file);
+    - id: push
+      shell: bash
+      env:
+        PUSH_CONTEXT: ${{ inputs.context }}
+        PUSH_FILE: ${{ inputs.file }}
+        PUSH_PLATFORMS: ${{ inputs.platforms }}
+        PUSH_BUILD_ARGS: ${{ inputs.build-args }}
+        PUSH_OUTPUTS: ${{ inputs.outputs }}
+        PUSH_CACHE_FROM: ${{ inputs.cache-from }}
+        PUSH_CACHE_TO: ${{ inputs.cache-to }}
+        PUSH_PROVENANCE: ${{ inputs.provenance }}
+        PUSH_SBOM: ${{ inputs.sbom }}
+        PUSH_CACHE_ENV: ${{ steps.cache.outputs.file }}
+        SCRIPT: ${{ github.action_path }}/push.sh
+      run: bash "$SCRIPT"
