@@ -524,7 +524,7 @@ pub fn write_file_pinned(
     new_name.extend_from_slice(backup);
     let temporary = component(&new_name).map_err(refused(&new_name))?;
     let written = create_file(parent, &temporary, 1 | dotl::TRUNC | dotl::EXCL, 0o600)?;
-    let replaced = write_all_at(&written, content, 0)
+    let replaced = write_contents(&written, content)
         .and_then(|()| set_permissions(&written, mode))
         .and_then(|()| match &existing {
             Some(existing) => copy_access(existing, &written, true),
@@ -544,7 +544,8 @@ const PIECE: usize = 64 * 1024;
 
 #[cfg(test)]
 thread_local! {
-    /// How long each piece of a backup takes on this thread, so a test can make a copy slow.
+    /// How long each piece of a backup, or of a new file's content, takes on this thread, so a
+    /// test can make a copy slow.
     pub static SLOW_PIECES: std::cell::Cell<std::time::Duration> =
         const { std::cell::Cell::new(std::time::Duration::ZERO) };
 }
@@ -578,6 +579,18 @@ fn copy_contents(from: &File, to: &File, stopped: &dyn Fn() -> bool) -> io::Resu
         write_all_at(to, &piece[..read], offset)?;
         offset += read as u64;
     }
+}
+
+/// Writes `content` into the new file `to` a piece at a time, as `copy_contents` copies.
+fn write_contents(to: &File, content: &[u8]) -> io::Result<()> {
+    let mut offset = 0u64;
+    for piece in content.chunks(PIECE) {
+        #[cfg(test)]
+        slow_piece();
+        write_all_at(to, piece, offset)?;
+        offset += piece.len() as u64;
+    }
+    Ok(())
 }
 
 fn write_all_at(file: &File, mut data: &[u8], mut offset: u64) -> io::Result<()> {

@@ -7459,6 +7459,244 @@ mod seam {
         assert_eq!(kept, before);
     }
 
+    /// Runs an approved change of `name` to `content`, a piece at a time, and while it runs reads
+    /// `rules` of the backup and of the new file each time either holds some content. Answers
+    /// the change's answer, then what was read of the backup and of the new file.
+    #[cfg(any(target_os = "macos", windows))]
+    fn rules_while_written<T>(
+        broker: &Broker,
+        name: &str,
+        content: String,
+        rules: impl Fn(&Path) -> Option<T>,
+    ) -> (Result<String, String>, Vec<T>, Vec<T>) {
+        let mut operation = Broker::operation(HostOperationKind::WriteFile, Some(name), None, true);
+        operation.content = Some(content);
+        let backups = broker.root.join(BACKUP_FOLDER);
+        let written = |folder: &Path, starts: &str| -> Vec<PathBuf> {
+            fs::read_dir(folder)
+                .map(|entries| {
+                    entries
+                        .filter_map(Result::ok)
+                        .filter(|entry| entry.file_name().to_string_lossy().starts_with(starts))
+                        .map(|entry| entry.path())
+                        .filter(|path| fs::metadata(path).is_ok_and(|metadata| metadata.len() > 0))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        std::thread::scope(|scope| {
+            let writing = scope.spawn(|| {
+                crate::folder_share::SLOW_PIECES.with(|slow| slow.set(Duration::from_millis(20)));
+                broker.answer(&operation)
+            });
+            let (mut backup, mut new) = (Vec::new(), Vec::new());
+            while !writing.is_finished() {
+                for path in written(&backups, "") {
+                    backup.extend(rules(&path));
+                }
+                for path in written(&broker.root, ".openbot-new-") {
+                    new.extend(rules(&path));
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            (writing.join().unwrap(), backup, new)
+        })
+    }
+
+    /// While an approved change copies a large file to its backup and writes the file that takes
+    /// its place, both already have the old file's group and access list, not the ones their
+    /// folders pass down.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_large_file_change_writes_its_backup_and_new_file_under_the_files_rules() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        // The file's group and its access list as `ls -le` lists it, while it is still there.
+        fn rules(path: &Path) -> Option<(u32, Vec<String>)> {
+            let group = fs::metadata(path).ok()?.gid();
+            let listed = Command::new("/bin/ls").arg("-le").arg(path).output().ok()?;
+            if !listed.status.success() {
+                return None;
+            }
+            let entries = String::from_utf8(listed.stdout)
+                .ok()?
+                .lines()
+                .skip(1)
+                .map(|line| line.trim().to_string())
+                .collect();
+            Some((group, entries))
+        }
+        let broker = Broker::new();
+        let file = broker.root.join("private.bin");
+        let size = 1024 * 1024;
+        let old = (0..size).map(|at| (at * 7 % 251) as u8).collect::<Vec<_>>();
+        fs::write(&file, &old).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+        let folder_group = fs::metadata(&broker.root).unwrap().gid();
+        let mut groups = vec![0 as libc::gid_t; 64];
+        let count = unsafe { libc::getgroups(groups.len() as libc::c_int, groups.as_mut_ptr()) };
+        assert!(count > 0);
+        let group = groups[..count as usize]
+            .iter()
+            .copied()
+            .find(|group| *group != folder_group)
+            .expect("this account is in a second group");
+        std::os::unix::fs::chown(&file, None, Some(group)).unwrap();
+        let private = Command::new("/bin/chmod")
+            .args(["+a", "user:nobody deny read"])
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(private.status.success(), "{private:?}");
+        // The folder lets every account read what is made in it from now on.
+        let shared = Command::new("/bin/chmod")
+            .args([
+                "+a",
+                "group:everyone allow read,file_inherit,directory_inherit",
+            ])
+            .arg(&broker.root)
+            .output()
+            .unwrap();
+        assert!(shared.status.success(), "{shared:?}");
+        let before = rules(&file).unwrap();
+        assert_eq!(
+            before,
+            (group, vec!["0: user:nobody deny read".to_string()])
+        );
+        let (answer, backup, new) =
+            rules_while_written(&broker, "private.bin", "x".repeat(size), rules);
+        // Each other set of rules that was read, once.
+        let differ = |seen: &[(u32, Vec<String>)]| {
+            let mut other = seen
+                .iter()
+                .filter(|rules| **rules != before)
+                .cloned()
+                .collect::<Vec<_>>();
+            other.dedup();
+            other
+        };
+        println!(
+            "folder group {folder_group}; file {before:?}; read the backup {} times, other rules \
+             {:?}; read the new file {} times, other rules {:?}",
+            backup.len(),
+            differ(&backup),
+            new.len(),
+            differ(&new)
+        );
+        assert!(answer.is_ok(), "{answer:?}");
+        assert!(fs::read(only_backup(&broker.root)).unwrap() == old);
+        assert!(!backup.is_empty() && !new.is_empty());
+        assert_eq!(differ(&backup), vec![]);
+        assert_eq!(differ(&new), vec![]);
+    }
+
+    /// The access list (DACL) of the file at `path`, as SDDL, while it is still there.
+    #[cfg(windows)]
+    fn dacl_text(path: &Path) -> Option<String> {
+        use windows::core::{HSTRING, PWSTR};
+        use windows::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HLOCAL};
+        use windows::Win32::Security::Authorization::{
+            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW,
+            SDDL_REVISION_1, SE_FILE_OBJECT,
+        };
+        use windows::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        let status = unsafe {
+            GetNamedSecurityInfoW(
+                &HSTRING::from(path.as_os_str()),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                None,
+                None,
+                None,
+                None,
+                &mut descriptor,
+            )
+        };
+        if status != ERROR_SUCCESS {
+            return None;
+        }
+        let mut text = PWSTR::null();
+        let converted = unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                descriptor,
+                SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION,
+                &mut text,
+                None,
+            )
+        };
+        let sddl = converted
+            .ok()
+            .and_then(|()| unsafe { text.to_string() }.ok());
+        unsafe {
+            if !text.is_null() {
+                LocalFree(Some(HLOCAL(text.0.cast())));
+            }
+            LocalFree(Some(HLOCAL(descriptor.0)));
+        }
+        sddl
+    }
+
+    /// Grants every account read on `folder` and all it passes down to.
+    #[cfg(windows)]
+    fn let_everyone_read(folder: &Path) {
+        let shared = Command::new("icacls")
+            .arg(folder)
+            .args(["/grant", "*S-1-1-0:(OI)(CI)(R)"])
+            .output()
+            .unwrap();
+        assert!(shared.status.success(), "{shared:?}");
+    }
+
+    /// While an approved change copies a large file to its backup and writes the file that takes
+    /// its place, both already have the old file's access list, not the one their folders pass
+    /// down.
+    #[cfg(windows)]
+    #[test]
+    fn a_large_file_change_writes_its_backup_and_new_file_under_the_files_access_list() {
+        let broker = Broker::new();
+        let_everyone_read(&broker.root);
+        let file = broker.root.join("private.bin");
+        let size = 1024 * 1024;
+        let old = (0..size).map(|at| (at * 7 % 251) as u8).collect::<Vec<_>>();
+        fs::write(&file, &old).unwrap();
+        let user = std::env::var("USERNAME").unwrap();
+        let owner_only = Command::new("icacls")
+            .arg(&file)
+            .args(["/inheritance:r", "/grant:r"])
+            .arg(format!("{user}:(F)"))
+            .output()
+            .unwrap();
+        assert!(owner_only.status.success(), "{owner_only:?}");
+        let before = dacl_text(&file).unwrap();
+        assert_ne!(Some(&before), dacl_text(&broker.root).as_ref());
+        let (answer, backup, new) =
+            rules_while_written(&broker, "private.bin", "x".repeat(size), dacl_text);
+        // Each other list that was read, once.
+        let differ = |seen: &[String]| {
+            let mut other = seen
+                .iter()
+                .filter(|dacl| **dacl != before)
+                .cloned()
+                .collect::<Vec<_>>();
+            other.dedup();
+            other
+        };
+        println!(
+            "file {before}; read the backup {} times, other lists {:?}; read the new file {} \
+             times, other lists {:?}",
+            backup.len(),
+            differ(&backup),
+            new.len(),
+            differ(&new)
+        );
+        assert!(answer.is_ok(), "{answer:?}");
+        assert!(fs::read(only_backup(&broker.root)).unwrap() == old);
+        assert!(!backup.is_empty() && !new.is_empty());
+        assert_eq!(differ(&backup), Vec::<String>::new());
+        assert_eq!(differ(&new), Vec::<String>::new());
+    }
+
     /// A command that may not write is handed a read-only folder; only one the Bot asked to be
     /// writable gets it writable.
     #[test]
