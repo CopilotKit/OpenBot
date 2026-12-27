@@ -6166,20 +6166,11 @@ mod tests {
     /// A broker polling `server`, holding one live grant for `bot-a`, the folders held for
     /// `grace` when the server stops answering.
     fn polling_broker(server: &RestartingServer, grace: Duration) -> (HostAccess, PathBuf) {
-        polling_broker_verified_by(server, grace, None)
-    }
-
-    /// `polling_broker`, sending its token only where `peer` admits.
-    fn polling_broker_verified_by(
-        server: &RestartingServer,
-        grace: Duration,
-        peer: Option<PeerCheck>,
-    ) -> (HostAccess, PathBuf) {
         polling_broker_on(
             server,
             grace,
             Isolation::containers(Address::new(Engine::Docker, None), DEFAULT_IMAGE),
-            peer,
+            None,
         )
     }
 
@@ -6365,7 +6356,8 @@ mod tests {
      * earlier start's token must not send it to the new start, which refuses it, and must not end
      * the folders on that refusal: they are held until `moved_to` hands them to the broker with the
      * new token. The check before each send (`PeerCheck::per_start`) admits only the start that was
-     * given the token, as native's does.
+     * given the token, as native's does. On native's own sandbox, so no container engine is asked
+     * anything (none need be installed).
      */
     #[test]
     fn a_folder_approved_before_a_native_restart_on_the_same_port_is_kept_with_the_new_token() {
@@ -6383,7 +6375,12 @@ mod tests {
                     && host_token.is_none_or(|token| *started_with.lock().unwrap() == token)
             })
         };
-        let (host, root) = polling_broker_verified_by(&server, Duration::from_secs(60), Some(peer));
+        let (host, root) = polling_broker_on(
+            &server,
+            Duration::from_secs(60),
+            Isolation::Backend(Arc::new(GuestStandIn)),
+            Some(peer),
+        );
         wait_until("the broker polled", || server.asked("/desktop/next") >= 1);
 
         // The server stops, and starts again on the same port with a new token.
