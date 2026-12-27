@@ -740,9 +740,11 @@ pub fn write_file_pinned_within(
         }
         // The backup goes only while the old file itself is still at its name: then nothing was
         // written. With no file there, another one, or a name that can't be read, the backup may
-        // be the only copy of the old content, and is kept.
+        // be the only copy of the old content, and is kept. The old file is known by its file
+        // number, size and modification time together, as `unchanged_since` knows it: a file
+        // number alone can be given again to a file made once the old one is removed.
         match stat_at(parent, &name) {
-            Ok(found) if found.ino == old.ino => {
+            Ok(found) if (found.ino, found.size, found.mtime) == (old.ino, old.size, old.mtime) => {
                 discard_private(written, parent, &temporary);
                 remove_placed(copy, &backups, &copy_name);
                 return Err(WriteRefusal::NotReplaced
