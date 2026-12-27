@@ -1213,24 +1213,32 @@ describe("a Windows runtime is signed before its manifest is written", () => {
       expect(`${name}: ${String(job.if ?? "")}`).toContain(
         "github.ref == 'refs/heads/main'",
       );
-    expect(
-      (jobs.sign as { environment?: unknown }).environment,
-    ).toBe("native-part-publish");
+    expect((jobs.sign as { environment?: unknown }).environment).toBe(
+      "native-part-publish",
+    );
   });
 
   const refStep = (ref: string, script: string) =>
-    Bun.spawnSync(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script], {
-      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", GITHUB_REF: ref },
-    });
+    Bun.spawnSync(
+      ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+      {
+        env: { PATH: process.env.PATH ?? "/usr/bin:/bin", GITHUB_REF: ref },
+      },
+    );
 
   test("every job that names an environment first runs a step that refuses another ref", () => {
     for (const [name, job] of environmentJobs) {
       const first = job.steps?.[0];
-      expect(`${name}: ${first?.name}`).toBe(`${name}: Refuse any ref but main`);
+      expect(`${name}: ${first?.name}`).toBe(
+        `${name}: Refuse any ref but main`,
+      );
       // Checked here under bash, so it runs under bash there too, even in a pwsh job.
       const shell = (first as { shell?: string } | undefined)?.shell;
-      const jobShell = (job as { defaults?: { run?: { shell?: string } } }).defaults?.run?.shell;
-      expect(`${name}: ${shell ?? jobShell ?? "bash"}`).toMatch(new RegExp(`^${name}: bash`));
+      const jobShell = (job as { defaults?: { run?: { shell?: string } } })
+        .defaults?.run?.shell;
+      expect(`${name}: ${shell ?? jobShell ?? "bash"}`).toMatch(
+        new RegExp(`^${name}: bash`),
+      );
       const script = String(first?.run ?? "");
       for (const ref of [
         "refs/heads/other-branch",
@@ -1250,9 +1258,16 @@ describe("a Windows runtime is signed before its manifest is written", () => {
 
   test("a dispatch from another ref runs no job that names an environment", () => {
     for (const part of ["runtime", "guest", "desktop"]) {
-      const results = plan(dispatch(part, "publish"), {}, false, "refs/heads/other-branch");
+      const results = plan(
+        dispatch(part, "publish"),
+        {},
+        false,
+        "refs/heads/other-branch",
+      );
       for (const [name] of environmentJobs)
-        expect(`${part} ${name}: ${results[name]}`).toBe(`${part} ${name}: skipped`);
+        expect(`${part} ${name}: ${results[name]}`).toBe(
+          `${part} ${name}: skipped`,
+        );
     }
   });
 });
@@ -2109,35 +2124,50 @@ describe("a dry run keeps no signed descriptor", () => {
     const whole = /^\$\{\{([\s\S]*)\}\}$/.exec(body);
     if (whole?.[1]) body = whole[1].trim();
     if (!STATUS_FUNCTION.test(body)) body = `success() && (${body})`;
-    const functions = ["success", "always", "failure", "cancelled"].map((name) => ({
-      name,
-      minArgs: 0,
-      maxArgs: 0,
-      call: () => new data.BooleanData(name === "success" || name === "always"),
-    }));
-    const tree = new Parser(new Lexer(body).lex().tokens, ["github", "inputs", "steps"], functions).parse();
+    const functions = ["success", "always", "failure", "cancelled"].map(
+      (name) => ({
+        name,
+        minArgs: 0,
+        maxArgs: 0,
+        call: () =>
+          new data.BooleanData(name === "success" || name === "always"),
+      }),
+    );
+    const tree = new Parser(
+      new Lexer(body).lex().tokens,
+      ["github", "inputs", "steps"],
+      functions,
+    ).parse();
     const context = JSON.parse(
       JSON.stringify({ github: { ref: "refs/heads/main" }, inputs, steps: {} }),
       data.reviver,
     ) as data.Dictionary;
-    const value = new Evaluator(tree, context, new Map(functions.map((f) => [f.name, f]))).evaluate();
-    return value.kind === data.Kind.Boolean ? (value as data.BooleanData).value : Boolean(value.coerceString());
+    const value = new Evaluator(
+      tree,
+      context,
+      new Map(functions.map((f) => [f.name, f])),
+    ).evaluate();
+    return value.kind === data.Kind.Boolean
+      ? (value as data.BooleanData).value
+      : Boolean(value.coerceString());
   };
 
   test("sign uploads its signed layout only when publish is on", () => {
     const uploads = (jobs.sign?.steps ?? []).filter((step) =>
-      String((step as { uses?: string }).uses ?? "").startsWith("actions/upload-artifact@"),
+      String((step as { uses?: string }).uses ?? "").startsWith(
+        "actions/upload-artifact@",
+      ),
     ) as (Step & { if?: string })[];
     expect(uploads.length).toBeGreaterThan(0);
     for (const part of ["runtime", "guest"])
       for (const mode of ["publish", "republish"]) {
         for (const step of uploads) {
-          expect(`${part} ${mode} dry run: ${stepRuns(step.if, dispatch(part, mode, false))}`).toBe(
-            `${part} ${mode} dry run: false`,
-          );
-          expect(`${part} ${mode} publish: ${stepRuns(step.if, dispatch(part, mode, true))}`).toBe(
-            `${part} ${mode} publish: true`,
-          );
+          expect(
+            `${part} ${mode} dry run: ${stepRuns(step.if, dispatch(part, mode, false))}`,
+          ).toBe(`${part} ${mode} dry run: false`);
+          expect(
+            `${part} ${mode} publish: ${stepRuns(step.if, dispatch(part, mode, true))}`,
+          ).toBe(`${part} ${mode} publish: true`);
         }
       }
   });
