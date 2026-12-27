@@ -550,7 +550,7 @@ pub fn write_file_pinned(
     let mut new_name = b".openbot-new-".to_vec();
     new_name.extend_from_slice(backup);
     let temporary = component(&new_name).map_err(refused(&new_name))?;
-    let Some(existing) = &existing else {
+    let Some(existing) = existing else {
         // A file new to the folder takes what the folder passes down, as any file made there does.
         let written = create_file(parent, &temporary, 1 | dotl::TRUNC | dotl::EXCL, 0o600)?;
         let made = write_contents(&written, content)
@@ -566,7 +566,7 @@ pub fn write_file_pinned(
     };
     // The permission bits only, as a change of mode from the guest: never set-user-id,
     // set-group-id or sticky.
-    let mode = fstat_file(existing)?.mode & 0o777;
+    let mode = fstat_file(&existing)?.mode & 0o777;
     let folder = component(BACKUP_FOLDER.as_bytes()).map_err(refused(b"backups"))?;
     match make_dir(&root, &folder, 0o700) {
         Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
@@ -582,11 +582,11 @@ pub fn write_file_pinned(
     // The backup is made where no other account can open it, stays 0600, and takes the old file's
     // group and access list before any content is copied into it.
     let copy = create_private(&backups, &temporary)?;
-    let copied = copy_access(existing, &copy.file, false)
+    let copied = copy_access(&existing, &copy.file, false)
         .map_err(|error| {
             WriteRefusal::AccessRules.wrap("the backup could not take the file's rules", error)
         })
-        .and_then(|()| copy_contents(existing, &copy.file, stopped))
+        .and_then(|()| copy_contents(&existing, &copy.file, stopped))
         .and_then(|()| sync_file(&copy.file))
         .and_then(|()| place_private(&copy, &backups, &temporary, &copy_name));
     if let Err(error) = copied {
@@ -599,27 +599,30 @@ pub fn write_file_pinned(
     // any content; if they can't be given, nothing is written, nothing is left, and the old file
     // stays. The backup is removed again then, so no backup is left of a change that never
     // happened.
-    let replaced = create_private(parent, &temporary).and_then(|written| {
-        let replaced = copy_access(existing, &written.file, true)
-            .map_err(|error| {
-                WriteRefusal::AccessRules
-                    .wrap("the new file could not take the file's rules", error)
-            })
-            .and_then(|()| write_contents(&written.file, content))
-            .and_then(|()| set_permissions(&written.file, mode))
-            .and_then(|()| sync_file(&written.file))
-            .and_then(|()| {
-                place_private(&written, parent, &temporary, &name).map_err(|error| {
-                    WriteRefusal::NotReplaced
-                        .wrap("the new file could not take the old one's place", error)
-                })
-            });
-        if replaced.is_err() {
-            discard_private(written, parent, &temporary);
+    let written = match create_private(parent, &temporary) {
+        Ok(written) => written,
+        Err(error) => {
+            let _ = unlink(&backups, &copy_name, false);
+            return Err(error);
         }
-        replaced
+    };
+    let replaced = copy_access(&existing, &written.file, true)
+        .map_err(|error| {
+            WriteRefusal::AccessRules.wrap("the new file could not take the file's rules", error)
+        })
+        .and_then(|()| write_contents(&written.file, content))
+        .and_then(|()| set_permissions(&written.file, mode))
+        .and_then(|()| sync_file(&written.file));
+    // The old file is closed before the new one takes its place: a file system without POSIX
+    // renames (an SMB share) refuses to replace a file that is open, here as anywhere.
+    drop(existing);
+    let replaced = replaced.and_then(|()| {
+        place_private(&written, parent, &temporary, &name).map_err(|error| {
+            WriteRefusal::NotReplaced.wrap("the new file could not take the old one's place", error)
+        })
     });
     if let Err(error) = replaced {
+        discard_private(written, parent, &temporary);
         let _ = unlink(&backups, &copy_name, false);
         return Err(error);
     }
@@ -3279,6 +3282,134 @@ mod tests {
         assert!(!names_in(&folders.granted)
             .iter()
             .any(|name| name.starts_with(".openbot-new-")));
+    }
+
+    /// On a network volume the new file takes the old one's place by its full path, while the
+    /// folder is held: the change lands, with nothing left beside it. Driven on NTFS, with every
+    /// volume read as a network one. Needs no administrator.
+    #[cfg(windows)]
+    #[test]
+    fn on_a_network_volume_a_change_renames_by_path_and_lands() {
+        let folders = Folders::new();
+        // Held open as another program would hold it, sharing read, write and delete.
+        let _open = fs::OpenOptions::new()
+            .read(true)
+            .open(folders.granted.join("notes.txt"))
+            .unwrap();
+        win::REMOTE.with(|remote| remote.set(true));
+        let changed = change_notes(&folders.granted);
+        win::REMOTE.with(|remote| remote.set(false));
+        assert!(
+            changed.as_ref().is_ok_and(|existed| *existed),
+            "{changed:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(folders.granted.join("notes.txt")).unwrap(),
+            "changed"
+        );
+        assert_eq!(
+            names_in(&folders.granted),
+            [".openbot-backups", "notes.txt", "sub"]
+        );
+    }
+
+    /// A folder on a real SMB share: `OPENBOT_TEST_SMB_FOLDER` (a folder on a share this user may
+    /// write, made beforehand by an administrator), or else a share of a new folder made here as
+    /// `\\localhost\openbot-test-...`, which needs an administrator. `None`, said on stderr, when
+    /// neither can be had.
+    #[cfg(windows)]
+    struct SmbFolder {
+        root: PathBuf,
+        share: Option<String>,
+        local: Option<PathBuf>,
+    }
+
+    #[cfg(windows)]
+    impl SmbFolder {
+        fn new() -> Option<Self> {
+            let unique = format!(
+                "openbot-test-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            );
+            if let Some(given) = std::env::var_os("OPENBOT_TEST_SMB_FOLDER") {
+                let root = PathBuf::from(given).join(&unique);
+                fs::create_dir(&root).unwrap();
+                return Some(SmbFolder {
+                    root: root.canonicalize().unwrap(),
+                    share: None,
+                    local: None,
+                });
+            }
+            let local = std::env::temp_dir().join(&unique);
+            fs::create_dir(&local).unwrap();
+            let made = std::process::Command::new("net")
+                .args([
+                    "share",
+                    &format!("{unique}={}", local.display()),
+                    "/grant:Everyone,FULL",
+                ])
+                .output();
+            if !made.as_ref().is_ok_and(|made| made.status.success()) {
+                eprintln!(
+                    "SKIPPED: no SMB share. Set OPENBOT_TEST_SMB_FOLDER to a folder on a share \
+                     this user may write, or run as an administrator so the test can share one \
+                     ({made:?})"
+                );
+                let _ = fs::remove_dir_all(&local);
+                return None;
+            }
+            let root = PathBuf::from(format!(r"\\localhost\{unique}"));
+            Some(SmbFolder {
+                root: root.canonicalize().unwrap(),
+                share: Some(unique),
+                local: Some(local),
+            })
+        }
+    }
+
+    #[cfg(windows)]
+    impl Drop for SmbFolder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+            if let Some(share) = &self.share {
+                let _ = std::process::Command::new("net")
+                    .args(["share", share, "/delete", "/y"])
+                    .output();
+            }
+            if let Some(local) = &self.local {
+                let _ = fs::remove_dir_all(local);
+            }
+        }
+    }
+
+    /// An approved change to a file in a folder on an SMB share lands, keeps the file's access
+    /// list, and leaves nothing beside it.
+    #[cfg(windows)]
+    #[test]
+    fn an_approved_change_lands_in_a_folder_on_an_smb_share() {
+        let Some(smb) = SmbFolder::new() else {
+            return;
+        };
+        let notes = smb.root.join("notes.txt");
+        fs::write(&notes, "granted notes").unwrap();
+        let before = win::access_list_text(&notes);
+        let changed = change_notes(&smb.root);
+        println!("an approved change on an SMB share answered {changed:?}");
+        assert!(
+            changed.as_ref().is_ok_and(|existed| *existed),
+            "{changed:?}"
+        );
+        assert_eq!(fs::read_to_string(&notes).unwrap(), "changed");
+        assert_eq!(win::access_list_text(&notes), before);
+        assert_eq!(names_in(&smb.root), [".openbot-backups", "notes.txt"]);
+        assert_eq!(
+            fs::read_to_string(smb.root.join(BACKUP_FOLDER).join("1-notes.txt")).unwrap(),
+            "granted notes"
+        );
     }
 
     /// A new folder in the WSL folder `OPENBOT_TEST_WSL_FOLDER` (say

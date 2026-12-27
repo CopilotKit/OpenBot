@@ -37,9 +37,9 @@ use windows::{
     Wdk::{
         Foundation::OBJECT_ATTRIBUTES,
         Storage::FileSystem::{
-            FileDispositionInformation, FileDispositionInformationEx, FileFsFullSizeInformation,
-            FileLinkInformation, FileRenameInformation, FileRenameInformationEx,
-            FileStatLxInformation, NtCreateFile, NtQueryInformationFile,
+            FileDispositionInformation, FileDispositionInformationEx, FileFsDeviceInformation,
+            FileFsFullSizeInformation, FileLinkInformation, FileRenameInformation,
+            FileRenameInformationEx, FileStatLxInformation, NtCreateFile, NtQueryInformationFile,
             NtQueryVolumeInformationFile, NtSetEaFile, NtSetInformationFile, FILE_CREATE,
             FILE_DIRECTORY_FILE, FILE_DISPOSITION_DELETE,
             FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE, FILE_DISPOSITION_POSIX_SEMANTICS,
@@ -50,7 +50,9 @@ use windows::{
             LX_FILE_METADATA_HAS_MODE, LX_FILE_METADATA_HAS_UID, NTCREATEFILE_CREATE_DISPOSITION,
             NTCREATEFILE_CREATE_OPTIONS,
         },
-        System::SystemServices::FILE_FS_FULL_SIZE_INFORMATION,
+        System::SystemServices::{
+            FILE_FS_DEVICE_INFORMATION, FILE_FS_FULL_SIZE_INFORMATION, FILE_REMOTE_DEVICE,
+        },
     },
     Win32::{
         Foundation::{
@@ -991,11 +993,44 @@ fn effective_entries(
         .map(Some)
 }
 
+/// The access list of the file at `path`, as SDDL text.
+#[cfg(test)]
+pub(super) fn access_list_text(path: &Path) -> String {
+    use windows::Win32::{
+        Foundation::{LocalFree, HLOCAL},
+        Security::{
+            Authorization::{
+                ConvertSecurityDescriptorToStringSecurityDescriptorW, SDDL_REVISION_1,
+            },
+            DACL_SECURITY_INFORMATION,
+        },
+    };
+    let file = File::open(path).unwrap();
+    with_access_list(&file, |descriptor, _| {
+        let mut text = windows::core::PWSTR::null();
+        win32(unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                descriptor,
+                SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION,
+                &mut text,
+                None,
+            )
+        })?;
+        let said = unsafe { text.to_string() }.unwrap_or_default();
+        unsafe { LocalFree(Some(HLOCAL(text.0.cast()))) };
+        Ok(said)
+    })
+    .unwrap()
+}
+
 #[cfg(test)]
 thread_local! {
     /// On this thread, every volume reads as one that keeps no Windows access list (as a WSL
     /// folder at `\\wsl.localhost` reads), so a test drives that case on NTFS.
     pub(super) static NO_ACCESS_LISTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// On this thread, every volume reads as a network one (an SMB share).
+    pub(super) static REMOTE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether the volume `node` is on keeps Windows access lists (`FILE_PERSISTENT_ACLS`).
@@ -1292,24 +1327,129 @@ pub(super) fn unlink(dir: &Node, name: &Name, directory: bool) -> io::Result<()>
     }
 }
 
-/// A `FILE_RENAME_INFORMATION` or `FILE_LINK_INFORMATION` (they share a layout) naming `new` in
-/// `to`, 8-byte aligned.
-fn rename_buffer(flags: u32, to: &Node, new: &Name) -> Vec<u64> {
+/// A `FILE_RENAME_INFORMATION` or `FILE_LINK_INFORMATION` (they share a layout) naming `name`
+/// relative to `root` (a full NT path when `root` is null), 8-byte aligned, and its length.
+fn rename_buffer(flags: u32, root: HANDLE, name: &[u16]) -> (Vec<u64>, usize) {
     let head = offset_of!(FILE_RENAME_INFORMATION, FileName);
-    let length = head + new.0.len() * 2;
+    let length = head + name.len() * 2;
     let mut buffer = vec![0u64; length.div_ceil(8) + 1];
     let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFORMATION>();
     unsafe {
         (*info).Anonymous.Flags = flags;
-        (*info).RootDirectory = handle(to);
-        (*info).FileNameLength = (new.0.len() * 2) as u32;
+        (*info).RootDirectory = root;
+        (*info).FileNameLength = (name.len() * 2) as u32;
         ptr::copy_nonoverlapping(
-            new.0.as_ptr(),
+            name.as_ptr(),
             buffer.as_mut_ptr().cast::<u8>().add(head).cast::<u16>(),
-            new.0.len(),
+            name.len(),
         );
     }
-    buffer
+    (buffer, length)
+}
+
+/// Whether `node` is on a network volume: an SMB share, or a WSL folder at `\\wsl.localhost`.
+fn is_remote(node: &impl AsRawHandle) -> io::Result<bool> {
+    #[cfg(test)]
+    if REMOTE.with(std::cell::Cell::get) {
+        return Ok(true);
+    }
+    let mut device = FILE_FS_DEVICE_INFORMATION::default();
+    let mut status = IO_STATUS_BLOCK::default();
+    nt(unsafe {
+        NtQueryVolumeInformationFile(
+            handle(node),
+            &mut status,
+            (&mut device as *mut FILE_FS_DEVICE_INFORMATION).cast(),
+            size_of::<FILE_FS_DEVICE_INFORMATION>() as u32,
+            FileFsDeviceInformation,
+        )
+    })?;
+    Ok(device.Characteristics & FILE_REMOTE_DEVICE != 0)
+}
+
+/// The path `node` is open at now, as `\\?\C:\...` or `\\?\UNC\server\share\...`.
+fn final_path(node: &impl AsRawHandle) -> io::Result<Vec<u16>> {
+    let mut path = vec![0u16; 1024];
+    loop {
+        // FILE_NAME_NORMALIZED | VOLUME_NAME_DOS.
+        let length = unsafe {
+            GetFinalPathNameByHandleW(handle(node), &mut path, GETFINALPATHNAMEBYHANDLE_FLAGS(0))
+        } as usize;
+        match length {
+            0 => return Err(io::Error::last_os_error()),
+            fits if fits < path.len() => {
+                path.truncate(fits);
+                return Ok(path);
+            }
+            needed => path.resize(needed + 1, 0),
+        }
+    }
+}
+
+/// A folder held open by its path while a rename names it by that path: it can't be renamed,
+/// moved or deleted while held (the hold does not share delete), and it was `dir` when taken.
+struct HeldFolder {
+    held: File,
+    /// Its full NT path (`\??\UNC\server\share\...`), as a rename names it.
+    nt_path: Vec<u16>,
+}
+
+impl HeldFolder {
+    fn take(dir: &Node) -> io::Result<Self> {
+        let path = final_path(dir)?;
+        let held = OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES.0 | SYNCHRONIZE.0)
+            .share_mode(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0)
+            .open(OsString::from_wide(&path))?;
+        let held = HeldFolder {
+            held,
+            nt_path: nt_path(&path)?,
+        };
+        held.is(dir)?;
+        Ok(held)
+    }
+
+    /// Refused unless what is held, and what its path names now, are both `dir`.
+    fn is(&self, dir: &Node) -> io::Result<()> {
+        let wanted = file_id(dir)?;
+        let at_path = OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES.0 | SYNCHRONIZE.0)
+            .share_mode(SHARE_ALL)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0)
+            .open(OsString::from_wide(&self.nt_path_as_win32()))?;
+        if file_id(&self.held)? != wanted || file_id(&at_path)? != wanted {
+            return Err(os_error(ERROR_ACCESS_DENIED));
+        }
+        Ok(())
+    }
+
+    fn nt_path_as_win32(&self) -> Vec<u16> {
+        let mut path: Vec<u16> = r"\\?\".encode_utf16().collect();
+        path.extend_from_slice(&self.nt_path[4..]);
+        path
+    }
+
+    /// `name` in the folder, as a full NT path.
+    fn child(&self, name: &Name) -> Vec<u16> {
+        let mut path = self.nt_path.clone();
+        if path.last() != Some(&u16::from(b'\\')) {
+            path.push(u16::from(b'\\'));
+        }
+        path.extend_from_slice(&name.0);
+        path
+    }
+}
+
+/// A `\\?\...` path as the NT path it stands for (`\??\...`).
+fn nt_path(path: &[u16]) -> io::Result<Vec<u16>> {
+    let prefix: Vec<u16> = r"\\?\".encode_utf16().collect();
+    let Some(rest) = path.strip_prefix(prefix.as_slice()) else {
+        return Err(os_error(ERROR_INVALID_NAME));
+    };
+    let mut nt: Vec<u16> = r"\??\".encode_utf16().collect();
+    nt.extend_from_slice(rest);
+    Ok(nt)
 }
 
 fn as_bytes(buffer: &[u64], length: usize) -> &[u8] {
@@ -1322,6 +1462,11 @@ fn as_bytes(buffer: &[u64], length: usize) -> &[u8] {
 /// directory while anything under it is open, by the guest or by any program (WSL's drive mounts
 /// refuse it too); Linux calls a directory in use busy, so that reads as `EBUSY`, not as a
 /// permission the person never set.
+///
+/// On a network volume the new name is a full path: SMB carries a rename only that way
+/// (MS-FSCC 2.4.37.2: `RootDirectory` is zero for network operations). `to` is then held open by
+/// that path, so it can't be swapped while the path stands for it, and must still be at that path,
+/// with the file in it, once the rename is done.
 pub(super) fn rename(from: &Node, old: &Name, to: &Node, new: &Name) -> io::Result<()> {
     // Such a name already there is replaced, not made.
     new_name(to, new)?;
@@ -1333,22 +1478,40 @@ pub(super) fn rename(from: &Node, old: &Name, to: &Node, new: &Name) -> io::Resu
         0,
         false,
     )?;
-    let length = offset_of!(FILE_RENAME_INFORMATION, FileName) + new.0.len() * 2;
-    let posix = rename_buffer(
+    let held = if is_remote(to)? {
+        Some(HeldFolder::take(to)?)
+    } else {
+        None
+    };
+    let named = |flags: u32| match &held {
+        Some(held) => rename_buffer(flags, HANDLE::default(), &held.child(new)),
+        None => rename_buffer(flags, handle(to), &new.0),
+    };
+    let (posix, length) = named(
         FILE_RENAME_REPLACE_IF_EXISTS
             | FILE_RENAME_POSIX_SEMANTICS
             | FILE_RENAME_IGNORE_READONLY_ATTRIBUTE,
-        to,
-        new,
     );
-    let attempt = || match set_information(&node, as_bytes(&posix, length), FileRenameInformationEx)
-    {
-        Err(error) if unsupported(&error) => {
-            // The older form: its first byte is ReplaceIfExists.
-            let classic = rename_buffer(1, to, new);
-            set_information(&node, as_bytes(&classic, length), FileRenameInformation)
+    let attempt = || {
+        let renamed =
+            match set_information(&node, as_bytes(&posix, length), FileRenameInformationEx) {
+                Err(error) if unsupported(&error) => {
+                    // The older form: its first byte is ReplaceIfExists.
+                    let (classic, length) = named(1);
+                    set_information(&node, as_bytes(&classic, length), FileRenameInformation)
+                }
+                other => other,
+            };
+        match (&held, renamed) {
+            (Some(held), Ok(())) => {
+                held.is(to)?;
+                match kind_at(to, new, &node)? {
+                    Some((_, true)) => Ok(()),
+                    _ => Err(os_error(ERROR_ACCESS_DENIED)),
+                }
+            }
+            (_, renamed) => renamed,
         }
-        other => other,
     };
     // Ok(the result) unless Windows refused it as it refuses a directory in the way or in use:
     // ACCESS_DENIED (NTFS), or the name existing (the older form, on FAT and exFAT). That is Err.
@@ -1399,23 +1562,14 @@ pub(super) fn rename(from: &Node, old: &Name, to: &Node, new: &Name) -> io::Resu
 /// of the same handle again (`ReOpenFile`) can never gain access the handle lacks. The open is
 /// only an access check, never used, so where the path leads now does not matter.
 fn may_add_directory(dir: &Node) -> bool {
-    let mut path = vec![0u16; 1024];
-    let length = loop {
-        // FILE_NAME_NORMALIZED | VOLUME_NAME_DOS.
-        let length = unsafe {
-            GetFinalPathNameByHandleW(handle(dir), &mut path, GETFINALPATHNAMEBYHANDLE_FLAGS(0))
-        } as usize;
-        match length {
-            0 => return false,
-            fits if fits < path.len() => break fits,
-            needed => path.resize(needed + 1, 0),
-        }
+    let Ok(path) = final_path(dir) else {
+        return false;
     };
     OpenOptions::new()
         .access_mode(FILE_ADD_SUBDIRECTORY.0)
         .share_mode(SHARE_ALL)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0)
-        .open(OsString::from_wide(&path[..length]))
+        .open(OsString::from_wide(&path))
         .is_ok()
 }
 
@@ -1434,9 +1588,8 @@ pub(super) fn hard_link(dir: &Node, name: &Name, to: &Node, new: &Name) -> io::R
         offset_of!(FILE_LINK_INFORMATION, FileName),
         offset_of!(FILE_RENAME_INFORMATION, FileName)
     );
-    let length = offset_of!(FILE_LINK_INFORMATION, FileName) + new.0.len() * 2;
     // ReplaceIfExists false: an existing name is EEXIST, as link(2) says.
-    let buffer = rename_buffer(0, to, new);
+    let (buffer, length) = rename_buffer(0, handle(to), &new.0);
     set_information(&node, as_bytes(&buffer, length), FileLinkInformation)
 }
 
