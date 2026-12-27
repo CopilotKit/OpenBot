@@ -40,10 +40,10 @@ use std::{
 };
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use openbot_desktop_lib::folder_share::Share;
+use openbot_desktop_lib::folder_share::{Change, Share};
 use openbot_desktop_lib::host_access::{
     timed_out_sentence, HostAccessConfig, HostAccessError, HostAccessResult, Isolation, Ran,
-    SandboxBackend, SandboxJob,
+    SandboxBackend, SandboxJob, STOPPED,
 };
 use serde_json::{json, Value};
 
@@ -121,6 +121,9 @@ pub(crate) fn socket_chardev(id: &str, path: &str) -> Value {
 pub(crate) struct ComputerGuest {
     ports: Option<Arc<dyn GuestPorts>>,
     operations: Mutex<HashMap<String, Operation>>,
+    /// Each operation's folder, opened and checked by `prepare` before the effect lock, until
+    /// `create` serves it.
+    prepared: Mutex<HashMap<String, Share>>,
 }
 
 /// One operation's plugged share.
@@ -206,6 +209,7 @@ impl ComputerGuest {
         ComputerGuest {
             ports,
             operations: Mutex::new(HashMap::new()),
+            prepared: Mutex::new(HashMap::new()),
         }
     }
 
@@ -319,6 +323,17 @@ fn share_ports(ports: &dyn GuestPorts) -> io::Result<Vec<String>> {
         .unwrap_or_default())
 }
 
+/// `job`'s folder, opened and checked to be the one granted, as part of `change`.
+fn open_share(job: &SandboxJob<'_>, change: &Change) -> HostAccessResult<Share> {
+    Share::open_pinned_within(job.root, job.identity, job.writable, change).map_err(|error| {
+        if error.kind() == io::ErrorKind::Interrupted {
+            HostAccessError::Denied(STOPPED.into())
+        } else {
+            HostAccessError::Runtime(format!("{NOT_THE_FOLDER}: {error}"))
+        }
+    })
+}
+
 fn is_share_id(name: &str) -> bool {
     name.strip_prefix(SHARE_ID_PREFIX)
         .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
@@ -329,13 +344,30 @@ impl SandboxBackend for ComputerGuest {
         self.agent().map(drop)
     }
 
+    /// The folder is opened, and checked to be the one granted, here, once, before the effect
+    /// lock: a WSL folder's birth time may take a while to read, and a stop ends it. The share
+    /// `create` makes then serves this open folder, so nothing done to its path later redirects it.
+    fn prepare(&self, job: &SandboxJob<'_>, stopped: &dyn Fn() -> bool) -> HostAccessResult<()> {
+        let share = open_share(job, &Change::new(stopped))?;
+        self.prepared
+            .lock()
+            .unwrap()
+            .insert(job.name.to_owned(), share);
+        Ok(())
+    }
+
+    fn unprepare(&self, name: &str) {
+        self.prepared.lock().unwrap().remove(name);
+    }
+
     fn create(&self, _: &HostAccessConfig, job: &SandboxJob<'_>) -> HostAccessResult<()> {
         {
             let ports = Arc::clone(self.ports()?);
-            // The folder is opened, and checked to be the one granted, here, once: the share
-            // then serves this open folder, so nothing done to its path later redirects it.
-            let share = Share::open_pinned(job.root, job.identity, job.writable)
-                .map_err(|error| HostAccessError::Runtime(format!("{NOT_THE_FOLDER}: {error}")))?;
+            let prepared = self.prepared.lock().unwrap().remove(job.name);
+            let share = match prepared {
+                Some(share) => share,
+                None => open_share(job, &Change::new(&|| false))?,
+            };
             let number = NEXT_SHARE.fetch_add(1, Ordering::SeqCst);
             let id = format!("{SHARE_ID_PREFIX}{number}");
             let stream = ports.plug(&id).map_err(|error| {
@@ -922,6 +954,33 @@ mod tests {
         assert!(guest.run(&config(), "op", &[]).is_err());
         assert!(guest.remove("op").is_ok());
         assert!(guest.verify_none_left("label").is_ok());
+    }
+
+    /// The folder is opened and checked in `prepare`, before the effect lock, and only while the
+    /// operation goes on: a stop before it opens nothing and keeps nothing. What is prepared is
+    /// kept for `create` until `unprepare` lets go of it.
+    #[test]
+    fn a_folder_is_opened_before_the_effect_lock_and_only_while_the_operation_goes_on() {
+        let guest = ComputerGuest::new(None);
+        let folder = std::env::temp_dir().canonicalize().unwrap();
+        let job = SandboxJob {
+            name: "op",
+            instance_label: "label",
+            root: &folder,
+            identity: folder_identity(&folder).unwrap(),
+            writable: false,
+            script: "true",
+        };
+        let stopped = guest.prepare(&job, &|| true);
+        assert!(
+            matches!(&stopped, Err(HostAccessError::Denied(said)) if said == STOPPED),
+            "{stopped:?}"
+        );
+        assert!(guest.prepared.lock().unwrap().is_empty());
+        guest.prepare(&job, &|| false).unwrap();
+        assert!(guest.prepared.lock().unwrap().contains_key("op"));
+        guest.unprepare("op");
+        assert!(guest.prepared.lock().unwrap().is_empty());
     }
 
     /// Each failure tells the Bot what happened and what to do: wait for a starting guest, not

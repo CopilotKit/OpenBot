@@ -1214,8 +1214,20 @@ impl Share {
     /// As `open`, and refused unless the folder opened is still the one `identity` names (see
     /// `folder_identity`). The share then serves that open folder, never the path again.
     pub fn open_pinned(root: &Path, identity: FolderIdentity, writable: bool) -> io::Result<Self> {
+        Self::open_pinned_within(root, identity, writable, &Change::new(&|| false))
+    }
+
+    /// `open_pinned` as part of `change`: opened only while it was not stopped (`Interrupted`),
+    /// and a WSL folder's birth time read as one of its calls.
+    pub fn open_pinned_within(
+        root: &Path,
+        identity: FolderIdentity,
+        writable: bool,
+        change: &Change,
+    ) -> io::Result<Self> {
+        change.go_on("before the folder was opened")?;
         let share = Share::open(root, writable)?;
-        let now = identity_of(&share.root, &Change::new(&|| false))?;
+        let now = identity_of(&share.root, change)?;
         if !now.still_granted(&identity) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,

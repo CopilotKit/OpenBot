@@ -262,6 +262,17 @@ pub trait SandboxBackend: Send + Sync + 'static {
     /// Whether it can run anything now (the sandbox image is there, the guest can mount a share).
     /// Asked before each operation, so nothing is made when it cannot.
     fn ensure_ready(&self) -> HostAccessResult<()>;
+    /// What may wait for `job` (opening its folder, reading what it is), done before the effect
+    /// lock that Stop waits for, and ended once `stopped`. `create` then uses it; `unprepare` lets
+    /// go of what `create` didn't use. Nothing, by default.
+    fn prepare(&self, job: &SandboxJob<'_>, stopped: &dyn Fn() -> bool) -> HostAccessResult<()> {
+        let _ = (job, stopped);
+        Ok(())
+    }
+    /// Lets go of what `prepare` kept for the sandbox `name`, if `create` didn't take it.
+    fn unprepare(&self, name: &str) {
+        let _ = name;
+    }
     /// Make the sandbox for `job`, not yet running, with the folder shared into it.
     fn create(&self, config: &HostAccessConfig, job: &SandboxJob<'_>) -> HostAccessResult<()>;
     /// Run the sandbox `create` made to its end or its time limit, with `stdin` as its input.
@@ -2269,8 +2280,25 @@ impl Inner {
         let name = fresh_container_name(operation_id);
         let sandbox = self.config.isolation.backend();
         let stopped = || self.stopped_for(operation_id, grant);
-        // Before the effect lock, which Stop waits for.
+        let job = SandboxJob {
+            name: &name,
+            instance_label: &self.instance_label,
+            root: &grant.root,
+            identity: grant.identity,
+            writable,
+            script,
+        };
+        // Before the effect lock, which Stop waits for: what may wait, each ended by a stop.
         let mut lookups = Lookups::of(&[&grant.root], &stopped)?;
+        sandbox.prepare(&job, &stopped)?;
+        // What `create` doesn't take is let go of on every way out.
+        struct Unprepare<'a>(&'a dyn SandboxBackend, &'a str);
+        impl Drop for Unprepare<'_> {
+            fn drop(&mut self) {
+                self.0.unprepare(self.1);
+            }
+        }
+        let _unprepare = Unprepare(sandbox, &name);
         let checked = |lookups: &mut Lookups| {
             verify_mount_root_within(
                 &grant.root,
@@ -2293,17 +2321,7 @@ impl Inner {
             // Sandboxes are only added under the effect lock, so once this passes no sandbox that
             // can write around the folder starts before this one is recorded below.
             self.refuse_beside_a_writer(&folder)?;
-            sandbox.create(
-                &self.config,
-                &SandboxJob {
-                    name: &name,
-                    instance_label: &self.instance_label,
-                    root: &grant.root,
-                    identity: grant.identity,
-                    writable,
-                    script,
-                },
-            )?;
+            sandbox.create(&self.config, &job)?;
             // Checked once more between `create` and the sandbox's start.
             if let Err(error) = checked(&mut lookups) {
                 let _ = self.remove_container(&name);
@@ -2980,17 +2998,20 @@ fn network_refusal(text: &str, lookups: &Lookups) -> Option<&'static str> {
 /// How long the lookup of a network path's server may take.
 const LOOKUP_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// This computer's names and addresses, and the servers of one operation's network paths, each
-/// looked up once, within `LOOKUP_LIMIT`, before the operation takes the effect lock. Under it,
-/// nothing more is looked up (`sealed`): a server not looked up before is not found.
+/// This computer's names and addresses, the servers of one operation's network paths, each
+/// looked up once within `LOOKUP_LIMIT`, and why a WSL folder among them is refused, read from
+/// the distribution as `wsl_refusal` reads it: all before the operation takes the effect lock.
+/// Under it, nothing more is looked up or read (`sealed`): a server not looked up before is not
+/// found, and a WSL folder not read before is refused as one whose mounts are unknown.
 struct Lookups {
     this: crate::network_path::ThisComputer,
     found: HashMap<String, Option<Vec<std::net::IpAddr>>>,
+    wsl: HashMap<PathBuf, Option<&'static str>>,
     sealed: bool,
 }
 
 impl Lookups {
-    /// The servers of `paths` looked up, ended by `stopped`. Sealed.
+    /// The servers of `paths` looked up, and their WSL folders read, ended by `stopped`. Sealed.
     fn of(paths: &[&Path], stopped: &dyn Fn() -> bool) -> HostAccessResult<Self> {
         Self::of_with(paths, stopped, crate::network_path::resolve)
     }
@@ -3000,26 +3021,42 @@ impl Lookups {
         stopped: &dyn Fn() -> bool,
         resolve: fn(&str) -> Option<Vec<std::net::IpAddr>>,
     ) -> HostAccessResult<Self> {
-        let mut lookups = Lookups {
-            this: crate::network_path::this_computer(),
-            found: HashMap::new(),
-            sealed: false,
-        };
+        let mut lookups = Lookups::as_asked();
+        let change = Change::new(stopped);
         for path in paths {
             lookups.add_with(path, stopped, resolve)?;
+            lookups.wsl_refusal(path, &change)?;
         }
         lookups.sealed = true;
         Ok(lookups)
     }
 
-    /// Unsealed: looks up each server it is asked about (when a folder is chosen, not under the
-    /// effect lock).
+    /// Unsealed: looks up each server, and reads each WSL folder, as it is asked about (when a
+    /// folder is chosen, not under the effect lock).
     fn as_asked() -> Self {
         Lookups {
             this: crate::network_path::this_computer(),
             found: HashMap::new(),
+            wsl: HashMap::new(),
             sealed: false,
         }
+    }
+
+    /// `wsl_refusal` of `root`, read once, its calls `change`'s; sealed, what was read before.
+    fn wsl_refusal(
+        &mut self,
+        root: &Path,
+        change: &Change,
+    ) -> HostAccessResult<Option<&'static str>> {
+        if let Some(why) = self.wsl.get(root) {
+            return Ok(*why);
+        }
+        if self.sealed {
+            return Ok(in_wsl(root).then(|| crate::wsl_grant::Refusal::MountsUnknown.said()));
+        }
+        let why = wsl_refusal(root, change)?;
+        self.wsl.insert(root.to_owned(), why);
+        Ok(why)
     }
 
     /// The server of `path` looked up too, unless sealed.
@@ -3079,13 +3116,7 @@ const SERVER_NOT_FOUND: &str = "OpenBot couldn't look up the server of that netw
 /// calls are `change`'s: a stop before one ends the check (`STOPPED`), and nothing more runs.
 fn wsl_refusal(root: &Path, change: &Change) -> HostAccessResult<Option<&'static str>> {
     use crate::wsl_grant::{refusal, Refusal};
-    let Some((server, _)) = crate::network_path::unc_parts(&root.to_string_lossy()) else {
-        return Ok(None);
-    };
-    if !["wsl.localhost", "wsl$"]
-        .iter()
-        .any(|wsl| server.eq_ignore_ascii_case(wsl))
-    {
+    if !in_wsl(root) {
         return Ok(None);
     }
     let view = crate::folder_share::wsl_view(root, change)
@@ -3101,8 +3132,17 @@ fn wsl_refusal(root: &Path, change: &Change) -> HostAccessResult<Option<&'static
     Ok(why.map(Refusal::said))
 }
 
+/// Whether `root` is a path in a WSL distribution (`\\wsl.localhost` or `\\wsl$`).
+fn in_wsl(root: &Path) -> bool {
+    crate::network_path::unc_parts(&root.to_string_lossy()).is_some_and(|(server, _)| {
+        ["wsl.localhost", "wsl$"]
+            .iter()
+            .any(|wsl| server.eq_ignore_ascii_case(wsl))
+    })
+}
+
 /// What the Bot is told of an operation stopped before it ran.
-const STOPPED: &str = "Host access was stopped before execution.";
+pub const STOPPED: &str = "Host access was stopped before execution.";
 
 fn validate_grant_root_with_forbidden(
     path: &Path,
@@ -3146,7 +3186,7 @@ fn validate_grant_root_within(
     if is_share_root(&root) && is_hidden_share_root(&root.to_string_lossy()) {
         return Err(HostAccessError::Denied(HIDDEN_SHARE.into()));
     }
-    if let Some(why) = wsl_refusal(&root, change)? {
+    if let Some(why) = lookups.wsl_refusal(&root, change)? {
         return Err(HostAccessError::Denied(why.into()));
     }
     // Refused here too, so the picker answers at once rather than every operation failing later.
@@ -7423,11 +7463,23 @@ mod seam {
     #[derive(Default)]
     struct Recording {
         asked: Mutex<Vec<Asked>>,
+        /// How long `prepare` takes, whatever happens meanwhile: a folder slow to open.
+        prepare_takes: Mutex<Duration>,
+        /// The sandboxes `prepare` was asked for, and those `unprepare` let go of.
+        prepared: Mutex<(Vec<String>, Vec<String>)>,
     }
 
     impl SandboxBackend for Recording {
         fn ensure_ready(&self) -> HostAccessResult<()> {
             Ok(())
+        }
+        fn prepare(&self, job: &SandboxJob<'_>, _: &dyn Fn() -> bool) -> HostAccessResult<()> {
+            self.prepared.lock().unwrap().0.push(job.name.into());
+            std::thread::sleep(*self.prepare_takes.lock().unwrap());
+            Ok(())
+        }
+        fn unprepare(&self, name: &str) {
+            self.prepared.lock().unwrap().1.push(name.into());
         }
         fn create(&self, _: &HostAccessConfig, job: &SandboxJob<'_>) -> HostAccessResult<()> {
             self.asked.lock().unwrap().push(Asked::Create {
@@ -7730,6 +7782,37 @@ mod seam {
             assert!(!writable);
             assert_eq!((ran, removed), (name, name));
         }
+    }
+
+    /// What the backend prepares for a sandbox (its folder opened and checked, which may take a
+    /// while) is done before the effect lock: Stop, which waits for that lock, doesn't wait for
+    /// it. Stopped, the sandbox is never made, and what was prepared is let go of.
+    #[test]
+    fn stop_does_not_wait_for_a_sandbox_being_prepared() {
+        let broker = Broker::new();
+        let takes = Duration::from_secs(3);
+        *broker.backend.prepare_takes.lock().unwrap() = takes;
+        let operation = Broker::operation(HostOperationKind::ListFiles, None, None, false);
+        let (answer, stop_took) = std::thread::scope(|scope| {
+            let listing = scope.spawn(|| broker.answer(&operation));
+            let started = Instant::now();
+            while broker.backend.prepared.lock().unwrap().0.is_empty() {
+                assert!(
+                    started.elapsed() < Duration::from_secs(10),
+                    "nothing was prepared"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let stopping = Instant::now();
+            broker.inner.stop().unwrap();
+            let stop_took = stopping.elapsed();
+            (listing.join().unwrap(), stop_took)
+        });
+        assert!(stop_took < takes / 2, "stop waited {stop_took:?}");
+        assert!(answer.is_err(), "{answer:?}");
+        assert!(broker.asked().is_empty());
+        let (prepared, let_go) = std::mem::take(&mut *broker.backend.prepared.lock().unwrap());
+        assert_eq!(prepared, let_go);
     }
 
     /// Outside the grant, `..`, and a symlink out of it are refused by the broker itself: the
