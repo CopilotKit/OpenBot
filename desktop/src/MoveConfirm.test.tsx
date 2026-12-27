@@ -125,7 +125,8 @@ test("a note's text is never markup", async () => {
  * only the finish that removes says so.
  */
 test("the move to OpenBot Cloud asks again when a newer note arrives, then finishes", async () => {
-  const newer = "Routine Mornings: time changed on your earlier OpenBot and here; copy what you want from it";
+  const newer =
+    "Routine Mornings: time changed on your earlier OpenBot and here; copy what you want from it";
   let finishes = 0;
   invokeHandler = async (command) => {
     if (command === "move_finish") {
@@ -167,12 +168,12 @@ test("the move to OpenBot Cloud asks again when a newer note arrives, then finis
     screen.getByRole("button", { name: "Remove earlier OpenBot" }),
   );
   await screen.findByRole("heading", { name: "You're on OpenBot Cloud" });
-  expect(
-    invokeCalls.filter((call) => call.command === "move_confirm"),
-  ).toEqual([
-    { command: "move_confirm", args: { key: "k1" } },
-    { command: "move_confirm", args: { key: "k3" } },
-  ]);
+  expect(invokeCalls.filter((call) => call.command === "move_confirm")).toEqual(
+    [
+      { command: "move_confirm", args: { key: "k1" } },
+      { command: "move_confirm", args: { key: "k3" } },
+    ],
+  );
 });
 
 /**

@@ -752,13 +752,15 @@ fn move_now<R: tauri::Runtime>(
         return Err(Problem::plain(crate::desktop_connected::NOTHING_HERE));
     }
     // An earlier try that isn't settled is finished (`move_finish`), never moved over: a new import
-    // would write over what its record holds.
+    // would write over what its record holds. The window offers that finish (`MOVE_WAITING`).
     let dir = waiting_dir(app)?;
     match move_waiting::read(&dir) {
         Ok(Some(waiting))
             if waiting.into == move_waiting::MovedInto::Cloud && waiting.unsettled() =>
         {
-            return Err(Problem::plain(moving::FINISH_FIRST));
+            let mut problem = Problem::plain(WAITING_TO_FINISH);
+            problem.kind = Some(MOVE_WAITING);
+            return Err(problem);
         }
         Ok(_) => {}
         Err(detail) => return Err(Problem::with(move_waiting::RECORD_UNREADABLE, detail)),
@@ -888,9 +890,17 @@ can't be read is said as a move that waits with nothing to confirm yet: never as
 #[tauri::command]
 pub async fn move_waiting_now<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
+    cloud: Option<bool>,
 ) -> Result<Option<moving::ToConfirm>, Problem> {
     blocking(move || {
-        for dir in waiting_dirs(&app) {
+        // A launch on this computer asks only of the move to OpenBot Cloud: the move into native
+        // goes on from its own screen (`scv1_move_run`).
+        let dirs = if cloud == Some(true) {
+            config_dir(&app).into_iter().collect()
+        } else {
+            waiting_dirs(&app)
+        };
+        for dir in dirs {
             match move_waiting::read(&dir) {
                 Ok(Some(waiting)) if waiting.unsettled() => return Ok(Some(waiting.to_confirm())),
                 Ok(_) => {}
@@ -901,6 +911,16 @@ pub async fn move_waiting_now<R: tauri::Runtime>(
     })
     .await
 }
+
+/// Said when the move to OpenBot Cloud waits to finish: its record holds a check or `confirmed`
+/// asked with no answer yet, or a removal still to do. The window offers Finish (`move_finish`).
+const WAITING_TO_FINISH: &str = "Your move is waiting to finish.";
+
+/// The kind of problem said while the move to OpenBot Cloud waits to finish.
+const MOVE_WAITING: &str = "move-waiting";
+
+/// Said when the move to OpenBot Cloud is already being finished.
+const FINISHING: &str = "OpenBot is already finishing your move.";
 
 /// Said when Start is asked while the move to OpenBot Cloud keeps OpenBot here stopped.
 pub(crate) const HELD_BY_MOVE: &str = "Your move to OpenBot Cloud isn't finished, so OpenBot on \
@@ -995,13 +1015,54 @@ pub struct Finished {
     to_confirm: Option<moving::ToConfirm>,
 }
 
-/// The move to OpenBot Cloud that waited, finished once the person confirmed (`move_waiting::finish`).
+/**
+The move to OpenBot Cloud that waited, finished (`moving::finish_into_cloud`): once the person
+confirmed where they had to, or straight on where nothing waits on them, as after a close or a lost
+connection. Without the app's own sign-in to OpenBot Cloud, it signs in as the move does, at the
+record's address. One at a time, and never beside a move.
+*/
 #[tauri::command]
 pub async fn move_finish<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<Finished, Problem> {
-    blocking(move || {
-        let dir = waiting_dir(&app)?;
-        let mut finishing = CloudFinish { app: app.clone() };
-        match move_waiting::finish(&dir, &mut finishing) {
+    if state(&app).running.swap(true, Ordering::SeqCst) {
+        return Err(Problem::plain(FINISHING));
+    }
+    let opened = std::sync::Arc::new(AtomicBool::new(false));
+    let opening = opened.clone();
+    let worker = app.clone();
+    let finished = blocking(move || finish_now(&worker, &opening)).await;
+    state(&app).running.store(false, Ordering::SeqCst);
+    if opened.load(Ordering::SeqCst) {
+        crate::bring_to_front(&app, "the move to OpenBot Cloud signed in");
+    }
+    finished
+}
+
+fn finish_now<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    opened: &AtomicBool,
+) -> Result<Finished, Problem> {
+    {
+        let dir = waiting_dir(app)?;
+        let live = crate::desktop_connected::signed_in_now(app)
+            .map(|(address, signed_in)| (address, signed_in.credentials()));
+        let mut told = Told { app: app.clone() };
+        let finished = moving::finish_into_cloud(
+            &dir,
+            live,
+            |address| {
+                signed_in(app, address, opened, &mut told).map(|session| {
+                    Box::new(SessionCredentials(session)) as Box<dyn moving::Credentials>
+                })
+            },
+            &mut CloudFinish { app: app.clone() },
+        );
+        let finished = match finished {
+            Ok(finished) => finished,
+            Err(moving::FinishRefused::SignIn(problem)) => return Err(problem),
+            Err(moving::FinishRefused::Elsewhere(said)) => return Err(Problem::plain(said)),
+        };
+        let app = app.clone();
+        match finished {
             move_waiting::Finished::Nothing => Ok(Finished::default()),
             move_waiting::Finished::Ask(asked) => Ok(Finished {
                 to_confirm: Some(asked),
@@ -1021,8 +1082,7 @@ pub async fn move_finish<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<
                 })
             }
         }
-    })
-    .await
+    }
 }
 
 /**
@@ -1044,26 +1104,19 @@ struct CloudFinish<R: tauri::Runtime> {
 }
 
 impl<R: tauri::Runtime> CloudFinish<R> {
-    /// OpenBot Cloud, as the move asked it, with the sign-in the app holds now.
-    fn cloud(&self, waiting: &move_waiting::Waiting) -> Result<moving::Api, String> {
-        let address = waiting
-            .address
-            .as_deref()
-            .ok_or("OpenBot Cloud's address isn't on record")?;
-        let organization = waiting
-            .organization
-            .as_deref()
-            .ok_or("the organization isn't on record")?;
-        let (now, signed_in) = crate::desktop_connected::signed_in_now(&self.app)
-            .ok_or("the app isn't signed in to OpenBot Cloud")?;
-        if now.trim_end_matches('/') != address.trim_end_matches('/') {
-            return Err("the app is signed in to another OpenBot".to_owned());
+    /// The OpenBot on this computer is the one that moved.
+    fn the_one_that_moved(&self, waiting: &move_waiting::Waiting) -> Result<(), String> {
+        if root(&self.app) != waiting.source {
+            return Err(
+                "OpenBot on this computer isn't the one that moved, so nothing was removed."
+                    .to_owned(),
+            );
         }
-        moving::Api::at(address, signed_in.credentials(), organization)
+        Ok(())
     }
 }
 
-impl<R: tauri::Runtime> move_waiting::Finish for CloudFinish<R> {
+impl<R: tauri::Runtime> moving::FinishHere for CloudFinish<R> {
     /// Stopped as Stop stops it, nothing deleted.
     fn stop(&mut self, waiting: &move_waiting::Waiting) -> Result<(), String> {
         crate::stop_everything(&self.app, &waiting.source).into_result()
@@ -1081,29 +1134,24 @@ impl<R: tauri::Runtime> move_waiting::Finish for CloudFinish<R> {
         crate::desktop_scv1_move::regular_ran_since_now(&waiting.source, since)
     }
 
-    fn check(&mut self, waiting: &move_waiting::Waiting) -> Result<moving::Verification, String> {
-        use moving::Cloud as _;
-        self.cloud(waiting)?.verification(&waiting.import_id)
-    }
-
-    fn confirmed(
-        &mut self,
-        waiting: &move_waiting::Waiting,
-    ) -> Result<moving::Verification, String> {
-        use moving::Cloud as _;
-        self.cloud(waiting)?.confirmed(&waiting.import_id)
+    /// As the move keeps it (`ThisComputer::moved`): the app on OpenBot Cloud from its next launch,
+    /// at the record's address and organization.
+    fn moved(&mut self, waiting: &move_waiting::Waiting) -> Result<(), String> {
+        self.the_one_that_moved(waiting)?;
+        let (Some(address), Some(organization)) = (&waiting.address, &waiting.organization) else {
+            return Err("where the move went isn't on record".to_owned());
+        };
+        let dir = config_dir(&self.app).ok_or("the app has no configuration folder")?;
+        moving::record_moved(&dir).map_err(|error| error.to_string())?;
+        crate::desktop_connected::keep_moved_choice(&self.app, address, organization)
+            .map_err(|problem| problem.detail.unwrap_or(problem.said))
     }
 
     /// Only once the record lets it go (`move_waiting::removal_allowed`, asked by `finish`): nobody
     /// else uses it, as asked at the start of the move, and it hasn't run since. Removed as the move
     /// removes it.
     fn remove(&mut self, waiting: &move_waiting::Waiting) -> Result<Vec<String>, String> {
-        if root(&self.app) != waiting.source {
-            return Err(
-                "OpenBot on this computer isn't the one that moved, so nothing was removed."
-                    .to_owned(),
-            );
-        }
+        self.the_one_that_moved(waiting)?;
         Ok(uninstall_here(&self.app, &waiting.source))
     }
 }

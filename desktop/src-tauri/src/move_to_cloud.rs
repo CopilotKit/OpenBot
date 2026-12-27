@@ -2820,6 +2820,145 @@ pub fn not_allowed_in(organization: &str) -> String {
     )
 }
 
+/// This computer's side of finishing a move to OpenBot Cloud that waited (`finish_into_cloud`).
+pub trait FinishHere {
+    /// Stopped, nothing deleted, right before each check and each `confirmed`.
+    fn stop(&mut self, waiting: &Waiting) -> Result<(), String>;
+    /// Whether it ran since it was stopped for the wait.
+    fn ran_since_pause(&mut self, waiting: &Waiting) -> Result<bool, String>;
+    /// The app on OpenBot Cloud from its next launch: kept once `confirmed` matched, before
+    /// anything here is removed, so a close between the two never shows an empty OpenBot here.
+    fn moved(&mut self, waiting: &Waiting) -> Result<(), String>;
+    /// Removed as the move removes it.
+    fn remove(&mut self, waiting: &Waiting) -> Result<Vec<String>, String>;
+}
+
+/// Why `finish_into_cloud` didn't ask OpenBot Cloud anything: the record is as it was.
+#[derive(Debug)]
+pub enum FinishRefused<E> {
+    /// The sign-in didn't finish.
+    SignIn(E),
+    /// Signed in elsewhere than the move went, or OpenBot Cloud couldn't be read: the sentence.
+    Elsewhere(String),
+}
+
+/// Said when the sign-in isn't where the move went: what to sign in to.
+pub fn sign_in_where_it_went(address: &str, organization: &str) -> String {
+    format!(
+        "Your move went to OpenBot Cloud at {address}, into the organization {organization}. \
+         Sign in there with the account you moved with to finish it. Nothing was sent or removed."
+    )
+}
+
+/// Said when OpenBot Cloud couldn't be read before finishing: nothing was sent.
+pub const FINISH_UNREACHED: &str = "OpenBot couldn't reach OpenBot Cloud to finish your move. \
+     Nothing was sent or removed. Try again.";
+
+/// OpenBot Cloud as the record of a move into it says: its own address and organization.
+struct CloudParts<'a> {
+    cloud: Option<Api>,
+    here: &'a mut dyn FinishHere,
+}
+
+impl crate::move_waiting::Finish for CloudParts<'_> {
+    fn stop(&mut self, waiting: &Waiting) -> Result<(), String> {
+        self.here.stop(waiting)
+    }
+    fn ran_since_pause(&mut self, waiting: &Waiting) -> Result<bool, String> {
+        self.here.ran_since_pause(waiting)
+    }
+    fn check(&mut self, waiting: &Waiting) -> Result<Verification, String> {
+        let cloud = self
+            .cloud
+            .as_mut()
+            .ok_or("the app isn't signed in to OpenBot Cloud")?;
+        cloud.verification(&waiting.import_id)
+    }
+    fn confirmed(&mut self, waiting: &Waiting) -> Result<Verification, String> {
+        let cloud = self
+            .cloud
+            .as_mut()
+            .ok_or("the app isn't signed in to OpenBot Cloud")?;
+        Cloud::confirmed(cloud, &waiting.import_id)
+    }
+    fn remove(&mut self, waiting: &Waiting) -> Result<Vec<String>, String> {
+        self.here.moved(waiting)?;
+        self.here.remove(waiting)
+    }
+}
+
+/**
+The move to OpenBot Cloud on record in `dir`, finished (`move_waiting::finish`) against OpenBot Cloud
+at the record's own address and in its own organization, never another one. `live` is the app's
+sign-in now, used when it is to that address; otherwise `sign_in` signs in there, as the move does.
+Before anything is sent, the signed-in account must belong to the record's organization: otherwise
+nothing is sent, stopped or removed, and the record stays as it was.
+*/
+pub fn finish_into_cloud<E>(
+    dir: &Path,
+    live: Option<(String, Box<dyn Credentials>)>,
+    sign_in: impl FnOnce(&str) -> Result<Box<dyn Credentials>, E>,
+    here: &mut dyn FinishHere,
+) -> Result<crate::move_waiting::Finished, FinishRefused<E>> {
+    let waiting = match crate::move_waiting::read(dir) {
+        Ok(Some(waiting))
+            if waiting.into == crate::move_waiting::MovedInto::Cloud && waiting.unsettled() =>
+        {
+            waiting
+        }
+        // Nothing of OpenBot Cloud is needed: `finish` says what is on record.
+        _ => {
+            return Ok(crate::move_waiting::finish(
+                dir,
+                &mut CloudParts { cloud: None, here },
+            ))
+        }
+    };
+    // The person reads and confirms first: nothing is signed in to or sent until they have.
+    if waiting.person_needed() && !waiting.is_confirmed() {
+        return Ok(crate::move_waiting::Finished::Ask(waiting.to_confirm()));
+    }
+    let (Some(address), Some(organization)) =
+        (waiting.address.clone(), waiting.organization.clone())
+    else {
+        return Err(FinishRefused::Elsewhere(FINISH_UNREACHED.to_owned()));
+    };
+    let address = address.trim_end_matches('/').to_owned();
+    let credentials = match live {
+        Some((now, credentials)) if now.trim_end_matches('/') == address => credentials,
+        _ => sign_in(&address).map_err(FinishRefused::SignIn)?,
+    };
+    let cloud = Api::open_in(&address, credentials, |list| {
+        if list.iter().any(|each| each.id == organization) {
+            Ok(organization.clone())
+        } else {
+            Err(Failure::NotAllowed {
+                said: sign_in_where_it_went(&address, &organization),
+            })
+        }
+    })
+    .map_err(|failure| match failure {
+        Failure::NotAllowed { said } => {
+            log::warn!("[move] the sign-in isn't where the move went; nothing was sent");
+            FinishRefused::Elsewhere(said)
+        }
+        other => {
+            log::warn!(
+                "[move] OpenBot Cloud couldn't be read to finish the move: {}",
+                other.detail()
+            );
+            FinishRefused::Elsewhere(FINISH_UNREACHED.to_owned())
+        }
+    })?;
+    Ok(crate::move_waiting::finish(
+        dir,
+        &mut CloudParts {
+            cloud: Some(cloud),
+            here,
+        },
+    ))
+}
+
 impl Local for Api {
     fn estimate(&mut self) -> Result<Estimate, String> {
         self.json(

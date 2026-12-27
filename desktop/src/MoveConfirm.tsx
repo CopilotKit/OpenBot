@@ -112,8 +112,8 @@ export function MoveConfirm({
           <StatusLine working={false}>
             Everything moved and was checked. Your earlier OpenBot is stopped,
             and isn't removed until you confirm. To copy something from it, open
-            your earlier OpenBot app, then come back here: you confirm once
-            more after it ran.
+            your earlier OpenBot app, then come back here: you confirm once more
+            after it ran.
           </StatusLine>
           <StatusLine working={false}>{ROUTINES_WAIT}</StatusLine>
         </>
@@ -136,7 +136,14 @@ export function MoveConfirm({
   );
 }
 
-/** The move that waits for the person, either move's, or null (`move_waiting_now`). */
-export function moveWaitingNow(): Promise<ToConfirm | null> {
-  return invoke<ToConfirm | null>("move_waiting_now");
+/**
+ * The move that waits for the person, either move's, or null (`move_waiting_now`). `cloud`: only the
+ * move to OpenBot Cloud's, as a launch on this computer asks it.
+ */
+export function moveWaitingNow(
+  only: { cloud?: boolean } = {},
+): Promise<ToConfirm | null> {
+  return only.cloud
+    ? invoke<ToConfirm | null>("move_waiting_now", { cloud: true })
+    : invoke<ToConfirm | null>("move_waiting_now");
 }

@@ -739,6 +739,42 @@ test("a move that fails removes nothing, and Try again moves again", async () =>
   }
 });
 
+test("a move cut off at its last check says it waits to finish, and Finish finishes it", async () => {
+  const view = await atConfirm();
+  // The connection went between the matching check and the answer to `confirmed`: the record
+  // holds the move, and OpenBot here stays stopped.
+  answers.move_to_cloud = () => {
+    throw {
+      said: "OpenBot couldn't reach OpenBot Cloud. Check your internet connection and try again.",
+      kind: "move-failed",
+    };
+  };
+  answers.move_waiting_now = (args: unknown) =>
+    (args as { cloud?: boolean } | undefined)?.cloud
+      ? { notes: [], key: "k1", checked: false, confirmNeeded: false }
+      : null;
+  answers.move_finish = {
+    notes: [],
+    leftBehind: [],
+    removed: true,
+    toConfirm: null,
+  };
+  await userEvent.click(
+    view.getByRole("button", { name: "Move to OpenBot Cloud" }),
+  );
+  await view.findByRole("heading", { name: "Your move is waiting to finish." });
+  expect(
+    view.queryByText("Nothing was removed from this computer."),
+  ).toBeNull();
+  expect(
+    view.queryByRole("button", { name: "Keep OpenBot on this computer" }),
+  ).toBeNull();
+  await userEvent.click(view.getByRole("button", { name: "Finish the move" }));
+  await view.findByRole("heading", { name: "Your move is finished" });
+  expect(called("move_finish")).toHaveLength(1);
+  expect(called("move_to_cloud")).toHaveLength(1);
+});
+
 test("a move OpenBot Cloud stopped for a reason says that reason, with no try again of its own", async () => {
   const view = await atConfirm();
   // As `move_to_cloud` answers when the import says why it stopped (`Failure::Stopped`).

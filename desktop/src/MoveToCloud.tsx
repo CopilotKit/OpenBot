@@ -28,8 +28,8 @@ import {
 import { BusinessBooker } from "./BusinessBooker";
 import { cloudAddress, cloudHost, cloudWebAddress } from "./CloudSignIn";
 import { ExternalLink } from "./ExternalLink";
-import { MoveConfirm, type ToConfirm } from "./MoveConfirm";
-import { asProblem, type Problem } from "./Problem";
+import { MoveConfirm, moveWaitingNow, type ToConfirm } from "./MoveConfirm";
+import { asProblem, InlineFailure, type Problem } from "./Problem";
 import {
   type Progress,
   SetupProgress,
@@ -446,6 +446,8 @@ type Screen =
   | { at: "moving" }
   | { at: "where"; destinations: MoveDestination[] }
   | { at: "failed"; problem: Problem }
+  /** The move was cut off before it finished, and its record holds it (`move_waiting_now`). */
+  | { at: "waiting" }
   | { at: "done"; moved: Moved };
 
 /**
@@ -625,6 +627,14 @@ export function MoveToCloud({
       }
       // Refused before anything was packed up: no step of the move failed, none had begun.
       if (problem.kind !== "move-not-allowed") setStages((now) => stopped(now));
+      // Cut off once its record held it (a check or `confirmed` with no answer): it waits to
+      // finish, and OpenBot here stays stopped until it does.
+      const waiting = await moveWaitingNow({ cloud: true }).catch(() => null);
+      if (!alive.current) return;
+      if (waiting) {
+        setScreen({ at: "waiting" });
+        return;
+      }
       setScreen({ at: "failed", problem });
     } finally {
       stop?.();
@@ -703,6 +713,7 @@ export function MoveToCloud({
         }}
       />
     );
+  if (screen.at === "waiting") return <WaitingToFinish />;
   if (screen.at === "failed") {
     const { problem } = screen;
     return (
@@ -1240,6 +1251,85 @@ export function DoneOnceConfirmed({ moved: first }: { moved: Moved }) {
     );
   }
   return <Done moved={moved} />;
+}
+
+/**
+ * The move cut off before it finished: its record holds it, and OpenBot on this computer stays
+ * stopped until it does. Finish asks OpenBot Cloud again (`move_finish`), signing in first if the
+ * app has no sign-in there; the person confirms first where the move needs them to.
+ */
+function WaitingToFinish() {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [toConfirm, setToConfirm] = useState<ToConfirm | null>(null);
+  const [finished, setFinished] = useState<string[] | null>(null);
+  const finish = () => {
+    setBusy(true);
+    setProblem(null);
+    invoke<Finished>("move_finish").then(
+      (done) => {
+        setBusy(false);
+        if (done.toConfirm) setToConfirm(done.toConfirm);
+        else setFinished([...done.notes, ...done.leftBehind]);
+      },
+      (error) => {
+        setBusy(false);
+        setProblem(asProblem(error));
+      },
+    );
+  };
+  if (finished)
+    return (
+      <Sheet>
+        <h1>Your move is finished</h1>
+        <p className="lede">
+          {WHAT_MOVES} are in your OpenBot Cloud account now.
+        </p>
+        {finished.map((said) => (
+          <p key={said}>{said}</p>
+        ))}
+        <StepFooter>
+          <div className="row">
+            <button
+              type="button"
+              onClick={() =>
+                void invoke("open_moved_cloud", { path: "/" }).catch((error) =>
+                  setProblem(asProblem(error)),
+                )
+              }
+            >
+              Open OpenBot
+            </button>
+          </div>
+        </StepFooter>
+      </Sheet>
+    );
+  if (toConfirm)
+    return (
+      <MoveConfirm
+        toConfirm={toConfirm}
+        problem={problem}
+        onConfirmed={finish}
+      />
+    );
+  return (
+    <Sheet>
+      <h1>Your move is waiting to finish.</h1>
+      <p className="lede">
+        OpenBot on this computer stays stopped until the move finishes. Finish
+        checks with OpenBot Cloud again, and removes nothing unless everything
+        arrived.
+      </p>
+      <StepFooter>
+        {problem && <InlineFailure problem={problem} />}
+        <div className="row">
+          <button type="button" disabled={busy} onClick={finish}>
+            Finish the move
+          </button>
+        </div>
+      </StepFooter>
+    </Sheet>
+  );
 }
 
 function Done({ moved }: { moved: Moved }) {

@@ -240,6 +240,8 @@ type Launch =
       address: string;
       toConfirm: ToConfirm;
       problem: Problem | null;
+      /** Opened from a launch on this computer: the move hasn't switched the app yet. */
+      local?: boolean;
     }
   /** The first screen with that OpenBot's address, to sign in to it again or choose otherwise. */
   | {
@@ -447,6 +449,27 @@ function Setup() {
           await openSaved(address, { alive, setLaunch, stopReconnecting });
           return;
         }
+        // The move to OpenBot Cloud cut off before it finished (a close, a crash, a lost
+        // connection): the app stays on this computer until it does, and opens on it.
+        if (found.mode !== "connected") {
+          const waiting = await moveWaitingNow({ cloud: true }).catch(
+            (error) => {
+              console.warn("move_waiting_now", error);
+              return null;
+            },
+          );
+          if (!alive.current) return;
+          if (waiting) {
+            setLaunch({
+              at: "waiting",
+              address,
+              toConfirm: waiting,
+              problem: null,
+              local: true,
+            });
+            return;
+          }
+        }
         const notice = await invoke<ConnectionNotice | null>(
           "take_connection_notice",
         ).catch(() => null);
@@ -503,8 +526,15 @@ function Setup() {
         if (alive.current) setLaunch({ ...now, problem: asProblem(error) });
         return;
       }
+      // Finished from this computer, the app is on OpenBot Cloud now: opened where it went.
+      let address = now.address;
+      if (now.local) {
+        const found = await invoke<Connection>("connection").catch(() => null);
+        if (!alive.current) return;
+        address = found?.address ?? address;
+      }
       setLaunch({ at: "opening" });
-      await openSaved(now.address, { alive, setLaunch, stopReconnecting });
+      await openSaved(address, { alive, setLaunch, stopReconnecting });
     };
     return (
       <MoveConfirm

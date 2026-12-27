@@ -1886,6 +1886,9 @@ struct Rollout {
     checks: Mutex<std::collections::VecDeque<(serde_json::Value, Option<&'static str>)>>,
     asked: Mutex<Vec<String>>,
     released: Mutex<u32>,
+    /// How many `confirmed` that let the routines go lose their answer on the way back: the
+    /// server let them go, the app reads no answer.
+    lost_after_release: Mutex<u32>,
     /// Whether the earlier OpenBot's routines can run now (`HeldHere`), and the times the server
     /// let them go while they could: they ran in both places.
     routines_on: Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
@@ -1975,7 +1978,9 @@ impl Rollout {
             None => true,
             Some(_) => sent == MOVE_NOTES_CONFIRMED,
         };
-        if matched && lets_go {
+        // A server that holds them lets them go once: `confirmed` again answers as before.
+        let already = echo.is_some() && self.released() > 0;
+        if matched && lets_go && !already {
             *self.released.lock().unwrap() += 1;
             let on = self
                 .routines_on
@@ -1985,6 +1990,11 @@ impl Rollout {
                 .is_some_and(|on| on.load(std::sync::atomic::Ordering::SeqCst));
             if on {
                 *self.both.lock().unwrap() += 1;
+            }
+            let mut lost = self.lost_after_release.lock().unwrap();
+            if *lost > 0 {
+                *lost -= 1;
+                return json_response(500, serde_json::json!({"code": "INTERNAL"}));
             }
         }
         let mut response = json_response(200, body);
@@ -2456,6 +2466,26 @@ struct HeldHere {
     people: Result<bool, String>,
     /// What the check before removal keeps it for (`Here::stays`), or None.
     stays: Option<String>,
+    /// What finishing did here (`FinishHere`), in order: "moved", "removed".
+    finished: Vec<&'static str>,
+}
+
+/// As the app finishes a move into OpenBot Cloud that waited (`finish_into_cloud`).
+impl FinishHere for HeldHere {
+    fn stop(&mut self, _waiting: &Waiting) -> Result<(), String> {
+        Here::stop(self)
+    }
+    fn ran_since_pause(&mut self, _waiting: &Waiting) -> Result<bool, String> {
+        Ok(self.running())
+    }
+    fn moved(&mut self, _waiting: &Waiting) -> Result<(), String> {
+        self.finished.push("moved");
+        Here::moved(self)
+    }
+    fn remove(&mut self, _waiting: &Waiting) -> Result<Vec<String>, String> {
+        self.finished.push("removed");
+        Ok(Here::remove(self))
+    }
 }
 
 impl Here for HeldHere {
@@ -2598,6 +2628,7 @@ fn rolled_move_as(
         shared,
         people,
         stays,
+        finished: Vec::new(),
     };
     let outcome = run(
         &mut local,
@@ -2627,7 +2658,7 @@ fn finish_after_restart(
     }
     impl crate::move_waiting::Finish for Finishing<'_> {
         fn stop(&mut self, _: &Waiting) -> Result<(), String> {
-            self.here.stop()
+            Here::stop(self.here)
         }
         fn ran_since_pause(&mut self, _: &Waiting) -> Result<bool, String> {
             Ok(false)
@@ -2639,7 +2670,7 @@ fn finish_after_restart(
             self.cloud.confirmed(&waiting.import_id)
         }
         fn remove(&mut self, _: &Waiting) -> Result<Vec<String>, String> {
-            Ok(self.here.remove())
+            Ok(Here::remove(self.here))
         }
     }
     crate::move_waiting::finish(&dir, &mut Finishing { cloud, here })
@@ -4828,6 +4859,170 @@ fn a_move_of_an_openbot_someone_else_uses_ends_before_anything_is_copied() {
         assert!(here.complete());
         let _ = std::fs::remove_dir_all(home);
     }
+}
+
+/// A plain first move whose `confirmed` gets no answer, as `run` leaves it: `lost` when the server
+/// let the routines go before the answer was lost. The record says where the move went, as the
+/// app keeps it.
+fn cut_off_at_confirmed(lost: bool, organization: &str) -> (Arc<Rollout>, HeldHere, Api, PathBuf) {
+    let matching = (
+        checked_with_note(true, Some(false)),
+        Some(MOVE_NOTES_BEFORE_REMOVE),
+    );
+    let checks = if lost {
+        vec![matching.clone()]
+    } else {
+        vec![matching.clone(), (serde_json::Value::Null, None), matching]
+    };
+    let rollout = Rollout::new(Some(MOVE_NOTES_BEFORE_REMOVE), checks);
+    *rollout.lost_after_release.lock().unwrap() = u32::from(lost);
+    let (outcome, here, cloud, home) = rolled_move(rollout.clone(), false);
+    assert!(outcome.is_err(), "{outcome:?}");
+    let mut waiting = crate::move_waiting::read(&here.record).unwrap().unwrap();
+    assert!(waiting.confirmed_sent && waiting.unsettled(), "{waiting:?}");
+    waiting.address = Some(cloud.base.clone());
+    waiting.organization = Some(organization.to_owned());
+    crate::move_waiting::keep(&here.record, &waiting).unwrap();
+    (rollout, here, cloud, home)
+}
+
+/**
+A plain first move cut off between the matching check and the answer to `confirmed`: the app
+closed or crashed there (`a`), or lost the connection while it stayed open (`b`). Either way only
+the record is left, and the app has no sign-in to OpenBot Cloud. Finishing signs in where the
+record says, sends `confirmed` again, and only on its matching answer keeps the app on OpenBot
+Cloud and then removes the earlier OpenBot, once. The routines never run in both places.
+*/
+#[test]
+fn a_plain_first_move_cut_off_at_confirmed_finishes_after_signing_in_again() {
+    let (rollout, mut here, cloud, home) = cut_off_at_confirmed(false, "org_mine");
+    assert_eq!(rollout.released(), 0);
+    assert!(
+        here.held().unwrap(),
+        "started again while confirmed may have gone"
+    );
+    let mut signed_in = Vec::new();
+    let finished = finish_into_cloud(
+        &here.record.clone(),
+        None,
+        |address| {
+            signed_in.push(address.to_owned());
+            Ok::<Box<dyn Credentials>, String>(Box::new(Bearer))
+        },
+        &mut here,
+    );
+    assert!(
+        matches!(finished, Ok(crate::move_waiting::Finished::Removed { .. })),
+        "{finished:?}"
+    );
+    assert_eq!(signed_in, vec![cloud.base.clone()]);
+    assert_eq!(rollout.asked().last().unwrap(), MOVE_NOTES_CONFIRMED);
+    assert_eq!(here.finished, vec!["moved", "removed"]);
+    assert_eq!((rollout.released(), rollout.both()), (1, 0));
+    assert_eq!(here.released_at_removal, Some(1));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/**
+A plain first move whose `confirmed` the server took, letting the routines go, while its answer
+never came back. Finishing sends `confirmed` again, reads the matching answer, and removes the
+earlier OpenBot once: the routines went once, and never ran in both places.
+*/
+#[test]
+fn a_confirmed_the_server_took_without_an_answer_finishes_once() {
+    let (rollout, mut here, cloud, home) = cut_off_at_confirmed(true, "org_mine");
+    assert_eq!(rollout.released(), 1);
+    assert!(
+        here.held().unwrap(),
+        "started again after the routines went"
+    );
+    let finished = finish_into_cloud(
+        &here.record.clone(),
+        Some((cloud.base.clone(), Box::new(Bearer) as Box<dyn Credentials>)),
+        |_| Err::<Box<dyn Credentials>, String>("no sign-in asked".to_owned()),
+        &mut here,
+    );
+    assert!(
+        matches!(finished, Ok(crate::move_waiting::Finished::Removed { .. })),
+        "{finished:?}"
+    );
+    assert_eq!(here.finished, vec!["moved", "removed"]);
+    assert_eq!((rollout.released(), rollout.both()), (1, 0));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/**
+Finishing keeps the app on OpenBot Cloud before anything here is removed: closed during the removal,
+the app is already on OpenBot Cloud and the record still holds the move, so the next launch opens on
+OpenBot Cloud and finishes the removal, never on an empty OpenBot here.
+*/
+#[test]
+fn the_app_is_on_openbot_cloud_before_anything_here_is_removed() {
+    struct ClosedAtRemoval<'a>(&'a mut HeldHere);
+    impl FinishHere for ClosedAtRemoval<'_> {
+        fn stop(&mut self, waiting: &Waiting) -> Result<(), String> {
+            FinishHere::stop(self.0, waiting)
+        }
+        fn ran_since_pause(&mut self, waiting: &Waiting) -> Result<bool, String> {
+            FinishHere::ran_since_pause(self.0, waiting)
+        }
+        fn moved(&mut self, waiting: &Waiting) -> Result<(), String> {
+            FinishHere::moved(self.0, waiting)
+        }
+        fn remove(&mut self, _waiting: &Waiting) -> Result<Vec<String>, String> {
+            Err("the app closed".to_owned())
+        }
+    }
+    let (rollout, mut here, cloud, home) = cut_off_at_confirmed(false, "org_mine");
+    let live = || Some((cloud.base.clone(), Box::new(Bearer) as Box<dyn Credentials>));
+    let no_sign_in = |_: &str| Err::<Box<dyn Credentials>, String>("no sign-in asked".to_owned());
+    let record = here.record.clone();
+    let _ = finish_into_cloud(&record, live(), no_sign_in, &mut ClosedAtRemoval(&mut here));
+    assert_eq!(
+        here.finished,
+        vec!["moved"],
+        "not on OpenBot Cloud before the removal"
+    );
+    assert!(here.complete());
+    assert!(here.held().unwrap(), "the record let it start again");
+    let finished = finish_into_cloud(&record, live(), no_sign_in, &mut here);
+    assert!(
+        matches!(finished, Ok(crate::move_waiting::Finished::Removed { .. })),
+        "{finished:?}"
+    );
+    assert_eq!(here.finished.last(), Some(&"removed"));
+    assert_eq!((rollout.released(), rollout.both()), (1, 0));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/**
+Signed in to an account that isn't in the organization the move went into: nothing is sent past the
+list of organizations, nothing stopped or removed, the record is as it was, and the sentence names
+where to sign in.
+*/
+#[test]
+fn finishing_signed_in_elsewhere_sends_nothing_and_says_where_to_sign_in() {
+    let (rollout, mut here, cloud, home) = cut_off_at_confirmed(false, "org_other");
+    let before = crate::move_waiting::read(&here.record).unwrap();
+    let asked = rollout.asked();
+    let stops = here.stops;
+    let finished = finish_into_cloud(
+        &here.record.clone(),
+        None,
+        |_| Ok::<Box<dyn Credentials>, String>(Box::new(Bearer)),
+        &mut here,
+    );
+    match finished {
+        Err(FinishRefused::Elsewhere(said)) => {
+            assert_eq!(said, sign_in_where_it_went(&cloud.base, "org_other"),)
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(rollout.asked(), asked, "a check was sent");
+    assert_eq!(here.stops, stops);
+    assert!(here.finished.is_empty() && here.complete());
+    assert_eq!(crate::move_waiting::read(&here.record).unwrap(), before);
+    let _ = std::fs::remove_dir_all(home);
 }
 
 /**

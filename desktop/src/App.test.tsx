@@ -1771,6 +1771,37 @@ test("a launch after a restart opens on the move that waits for the person, and 
   expect(strays).toEqual([]);
 });
 
+test("a launch on this computer after a move cut off at its last check opens on the move, and finishing it opens OpenBot Cloud", async () => {
+  // Closed between the matching check and the answer to `confirmed`: the app is still on this
+  // computer, and the record holds the move.
+  waitingNow = { notes: [], key: "k1", checked: false, confirmNeeded: false };
+  let moved = false;
+  const strays = connectedShell({
+    connection: () =>
+      moved
+        ? { mode: "connected", address: ELSEWHERE, signedIn: true }
+        : THIS_COMPUTER,
+    scv1_found: false,
+    move_finish: () => {
+      moved = true;
+      return { notes: [], leftBehind: [], removed: true, toConfirm: null };
+    },
+    show_connected: null,
+  });
+  const view = await renderApp();
+  await userEvent.click(
+    await view.findByRole("button", { name: "Check again" }),
+  );
+  await view.findByText("Opening OpenBot…");
+  expect(invokeCalls.map((call) => call.command)).toEqual([
+    "connection",
+    "move_finish",
+    "connection",
+    "show_connected",
+  ]);
+  expect(strays).toEqual([]);
+});
+
 test("a launch after the sign-in ended says so once, with the address filled in and Sign in again", async () => {
   const said =
     "The OpenBot at openbot.example.com ended your sign-in. You may have signed out somewhere else, or an admin changed your access. Sign in again to keep going.";
