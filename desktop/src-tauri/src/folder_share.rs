@@ -4567,7 +4567,15 @@ pub(crate) mod tests {
             fs::read_to_string(folders.granted.join("notes.txt")).unwrap(),
             "changed"
         );
-        assert_eq!(names_in(&folders.granted), ["notes.txt", "sub"]);
+        // The change landed, so its backup is kept, and the backups folder with it.
+        assert_eq!(
+            names_in(&folders.granted),
+            [".openbot-backups", "notes.txt", "sub"]
+        );
+        assert_eq!(
+            names_in(&folders.granted.join(BACKUP_FOLDER)),
+            ["1-notes.txt"]
+        );
     }
 
     #[cfg(windows)]
