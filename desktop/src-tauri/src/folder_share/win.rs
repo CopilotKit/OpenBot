@@ -967,23 +967,63 @@ fn copy_access_list(from: &File, to: &File, beside: bool) -> io::Result<()> {
                 .ok(),
             )
         };
-        if !beside || control & SE_DACL_PROTECTED.0 != 0 {
-            return set(PROTECTED_DACL_SECURITY_INFORMATION);
-        }
-        // From here until the list is final, `to` may hold what its folder passes down, wider
-        // than `from`'s: `to` is open sharing nothing (`create_owner_only`), so no handle to its
-        // content can be opened meanwhile.
-        set(UNPROTECTED_DACL_SECURITY_INFORMATION)?;
-        #[cfg(test)]
-        if let Some(hook) = IN_RULES_WINDOW.with(std::cell::Cell::get) {
-            hook(to);
-        }
-        let wanted = effective_entries(list.cast_const())?;
-        let taken = with_access_list(&target, |_, list| effective_entries(list.cast_const()))?;
-        if taken == wanted {
+        let made = || {
+            if !beside || control & SE_DACL_PROTECTED.0 != 0 {
+                return set(PROTECTED_DACL_SECURITY_INFORMATION);
+            }
+            // From here until the list is final, `to` may hold what its folder passes down,
+            // wider than `from`'s: `to` is open sharing nothing (`create_owner_only`), so no
+            // handle to its content can be opened meanwhile.
+            set(UNPROTECTED_DACL_SECURITY_INFORMATION)?;
+            #[cfg(test)]
+            if let Some(hook) = IN_RULES_WINDOW.with(std::cell::Cell::get) {
+                hook(to);
+            }
+            let wanted = effective_entries(list.cast_const())?;
+            let taken = with_access_list(&target, |_, list| effective_entries(list.cast_const()))?;
+            if taken == wanted {
+                return Ok(());
+            }
+            set(PROTECTED_DACL_SECURITY_INFORMATION)
+        };
+        made()?;
+        keep_auto_inherited(&target, control)
+    })
+}
+
+/// Gives `target` the auto-inherited flag (`SE_DACL_AUTO_INHERITED`, `AI` in SDDL) of `control`,
+/// the old file's, with its access list and protection as they are. `SetSecurityInfo` sets that
+/// flag on every list it sets; a file whose list lacked it (one made over SMB, say) keeps lacking
+/// it. The list is written again whole, as it is, so no entry changes.
+fn keep_auto_inherited(target: &OwnedHandle, control: u16) -> io::Result<()> {
+    use windows::Win32::Security::{
+        GetSecurityDescriptorControl, InitializeSecurityDescriptor, SetKernelObjectSecurity,
+        SetSecurityDescriptorControl, SetSecurityDescriptorDacl, DACL_SECURITY_INFORMATION,
+        PSECURITY_DESCRIPTOR, SECURITY_DESCRIPTOR, SECURITY_DESCRIPTOR_CONTROL,
+        SE_DACL_AUTO_INHERITED, SE_DACL_PROTECTED,
+    };
+    /// `SECURITY_DESCRIPTOR_REVISION`.
+    const REVISION: u32 = 1;
+    let flag = SE_DACL_AUTO_INHERITED.0;
+    with_access_list(target, |descriptor, list| {
+        let (mut now, mut revision) = (0u16, 0u32);
+        win32(unsafe { GetSecurityDescriptorControl(descriptor, &mut now, &mut revision) })?;
+        if now & flag == control & flag {
             return Ok(());
         }
-        set(PROTECTED_DACL_SECURITY_INFORMATION)
+        let mut again = SECURITY_DESCRIPTOR::default();
+        let again = PSECURITY_DESCRIPTOR((&mut again as *mut SECURITY_DESCRIPTOR).cast());
+        win32(unsafe { InitializeSecurityDescriptor(again, REVISION) })?;
+        win32(unsafe { SetSecurityDescriptorDacl(again, true, Some(list.cast_const()), false) })?;
+        let bits = SE_DACL_PROTECTED.0 | flag;
+        win32(unsafe {
+            SetSecurityDescriptorControl(
+                again,
+                SECURITY_DESCRIPTOR_CONTROL(bits),
+                SECURITY_DESCRIPTOR_CONTROL((now & SE_DACL_PROTECTED.0) | (control & flag)),
+            )
+        })?;
+        win32(unsafe { SetKernelObjectSecurity(handle(target), DACL_SECURITY_INFORMATION, again) })
     })
 }
 
