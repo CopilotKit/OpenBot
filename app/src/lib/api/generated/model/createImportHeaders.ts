@@ -11,6 +11,6 @@ export type CreateImportHeaders = {
    * @maxLength 128
    */
   "Idempotency-Key": IdempotencyKeyParameter;
-  /** Optional. Says why the client reads the notes. Two values are known: before-remove, the client reads them to show the person before it removes the OpenBot the move came from; and confirmed, the person has confirmed the notes, and the client removes that OpenBot next. Any other value is treated as absent, never refused. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. A second try of a move from a computer matches only with this header: without it, getImportVerification answers matches: false. Moves between organizations are not affected. */
+  /** Optional. Says why the client reads the notes. Two values are known: before-remove, the client reads them to show the person before it removes the OpenBot the move came from; and confirmed, the person has confirmed the notes, and the client removes that OpenBot next. Any other value is treated as absent, never refused. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. A second try of a move from a computer matches only with this header: without it, getImportVerification answers matches: false. The same goes for a first try with a note that has actBeforeRemoval true. Moves between organizations are not affected. */
   "OpenBot-Move-Notes"?: MoveNotesParameter;
 };

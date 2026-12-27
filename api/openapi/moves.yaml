@@ -625,7 +625,8 @@ paths:
         import's own tally, beside what the bundle held. matches is true only
         when every kind is all here, apart from what the notes say OpenBot
         Cloud left out on purpose. A second try of a move from a computer
-        matches only with the OpenBot-Move-Notes header. Moves between
+        matches only with the OpenBot-Move-Notes header. The same goes for a
+        first try with a note that has actBeforeRemoval true. Moves between
         organizations are not affected. OpenBot Desktop removes nothing on the
         person's computer until it matches. Also lists the apps to connect
         again.
@@ -712,7 +713,8 @@ components:
         a move: createImport, uploadImportPart, applyImport, getImport and
         getImportVerification. A second try of a move from a computer matches
         only with this header: without it, getImportVerification answers
-        matches: false. Moves between organizations are not affected.
+        matches: false. The same goes for a first try with a note that has
+        actBeforeRemoval true. Moves between organizations are not affected.
       schema:
         type: string
       example: before-remove
