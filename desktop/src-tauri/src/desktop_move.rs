@@ -802,7 +802,7 @@ fn move_now<R: tauri::Runtime>(
         kept: None,
         people: None,
         // A move tried before and not finished makes this one a Retry.
-        retry: config_dir(app).map_or(true, |dir| moving::tried_before(&dir)),
+        retry: config_dir(app).is_none_or(|dir| moving::tried_before(&dir)),
     };
     let source = source_name();
     let asked = moving::Asked {
