@@ -202,6 +202,26 @@ fn a_keep_after_a_failed_move_is_offered_again_once_after_an_update() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A Keep chosen after a failed move leaves that move on record as tried: the next move is a Retry.
+#[test]
+fn a_move_after_a_keep_that_followed_a_failed_move_is_a_retry() {
+    let dir = crate::test_support::temp_root("move-retry-after-keep");
+    record_failed_move(&dir).unwrap();
+    record_kept(&dir, "1.2.0").unwrap();
+    assert!(on_record(&dir).kept_after_failed_move_in.is_some());
+    assert!(
+        tried_before(&dir),
+        "a Retry after Keep counts as a first try"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // A plain Keep, with no failed move before it: still a first try.
+    let dir = crate::test_support::temp_root("move-first-after-plain-keep");
+    record_kept(&dir, "1.2.0").unwrap();
+    assert!(!tried_before(&dir));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The file reads both ways: what 1.2.0-rc.3 and earlier wrote reads here as it did there, and what
 /// this release writes reads there as the same answer.
 #[test]
@@ -2485,6 +2505,10 @@ impl FinishHere for HeldHere {
     fn remove(&mut self, _waiting: &Waiting) -> Result<Vec<String>, String> {
         self.finished.push("removed");
         Ok(Here::remove(self))
+    }
+    fn failed(&mut self) -> Result<(), String> {
+        self.finished.push("failed");
+        record_failed_move(&self.real.config).map_err(|error| error.to_string())
     }
 }
 
@@ -4972,6 +4996,9 @@ fn the_app_is_on_openbot_cloud_before_anything_here_is_removed() {
         fn remove(&mut self, _waiting: &Waiting) -> Result<Vec<String>, String> {
             Err("the app closed".to_owned())
         }
+        fn failed(&mut self) -> Result<(), String> {
+            FinishHere::failed(self.0)
+        }
     }
     let (rollout, mut here, cloud, home) = cut_off_at_confirmed(false, "org_mine");
     let live = || Some((cloud.base.clone(), Box::new(Bearer) as Box<dyn Credentials>));
@@ -5133,6 +5160,65 @@ fn a_retry_into_cloud_where_the_earlier_openbot_ran_asks_again_then_sends_confir
     assert_eq!(rollout.asked().last().unwrap(), MOVE_NOTES_CONFIRMED);
     assert_eq!(here.finished, vec!["moved", "removed"]);
     assert_eq!((rollout.released(), rollout.both()), (1, 0));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/**
+A Retry whose removal waits for the person, and whose last check, asked once they confirm, doesn't
+match: nothing went, and the move failed. The app was never put on OpenBot Cloud or recorded as
+moved; a failed move is on record, the earlier OpenBot may run again, and both Settings and the next
+launch offer the move again.
+*/
+#[test]
+fn a_last_check_that_doesnt_match_after_a_wait_leaves_the_app_here_and_offers_the_move_again() {
+    let rollout = Rollout::new(
+        Some(MOVE_NOTES_BEFORE_REMOVE),
+        vec![
+            (
+                checked_with_note(true, Some(false)),
+                Some(MOVE_NOTES_BEFORE_REMOVE),
+            ),
+            (
+                checked_with_note(false, Some(false)),
+                Some(MOVE_NOTES_BEFORE_REMOVE),
+            ),
+        ],
+    );
+    let (outcome, mut here, cloud, home) = rolled_move(rollout.clone(), true);
+    assert!(
+        outcome.unwrap().to_confirm.is_some(),
+        "the removal didn't wait"
+    );
+    let config = here.real.config.clone();
+    assert_ne!(
+        answered(&config),
+        Some(Answer::Moved),
+        "recorded as moved before the person confirmed"
+    );
+    went_to(&here, &cloud);
+    let record = here.record.clone();
+    let asked = crate::move_waiting::read(&record)
+        .unwrap()
+        .unwrap()
+        .to_confirm();
+    crate::move_waiting::confirm(&record, &asked.key).unwrap();
+    let finished = finish_into_cloud(
+        &record,
+        Some((cloud.base.clone(), Box::new(Bearer) as Box<dyn Credentials>)),
+        |_| Err::<Box<dyn Credentials>, String>("no sign-in asked".to_owned()),
+        &mut here,
+    );
+    assert!(
+        matches!(finished, Ok(crate::move_waiting::Finished::NothingReleased)),
+        "{finished:?}"
+    );
+    assert!(!here.finished.contains(&"moved"), "{:?}", here.finished);
+    assert!(here.complete());
+    assert_eq!((rollout.released(), rollout.both()), (0, 0));
+    assert_ne!(answered(&config), Some(Answer::Moved));
+    assert!(tried_before(&config), "the failed move isn't on record");
+    assert!(offered_in_settings(true, false, answered(&config)));
+    assert!(due(true, false, true, &on_record(&config), "1.2.0"));
     let _ = std::fs::remove_dir_all(home);
 }
 

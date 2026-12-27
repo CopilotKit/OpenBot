@@ -1158,6 +1158,12 @@ impl<R: tauri::Runtime> moving::FinishHere for CloudFinish<R> {
         self.the_one_that_moved(waiting)?;
         Ok(uninstall_here(&self.app, &waiting.source))
     }
+
+    /// As a move that failed is kept (`note_outcome`): offered again in Settings and at launch.
+    fn failed(&mut self) -> Result<(), String> {
+        let dir = config_dir(&self.app).ok_or("the app has no configuration folder")?;
+        moving::record_failed_move(&dir).map_err(|error| error.to_string())
+    }
 }
 
 /// Cancel while the browser sign-in waits.

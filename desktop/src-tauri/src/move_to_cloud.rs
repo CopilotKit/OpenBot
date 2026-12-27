@@ -85,13 +85,14 @@ pub fn on_record(config_dir: &Path) -> Recorded {
 }
 
 /**
-Whether a move from this computer was tried before and didn't finish (`Recorded::failed_move`).
-A record that is there but can't be read counts as tried: only no record at all is a first try.
+Whether a move from this computer was tried before and didn't finish (`Recorded::failed_move`), or
+was and then Keep was chosen (`Recorded::kept_after_failed_move_in`). A record that is there but
+can't be read counts as tried: only no record at all is a first try.
 */
 pub fn tried_before(config_dir: &Path) -> bool {
     match std::fs::read(config_dir.join(FILE)) {
         Ok(bytes) => serde_json::from_slice::<Recorded>(&bytes)
-            .map(|recorded| recorded.failed_move)
+            .map(|recorded| recorded.failed_move || recorded.kept_after_failed_move_in.is_some())
             .unwrap_or(true),
         Err(error) => error.kind() != std::io::ErrorKind::NotFound,
     }
@@ -626,7 +627,8 @@ pub trait Here {
     /// move screens' estimate uses, over the same paths before and after (`Footprint`).
     fn footprint(&mut self) -> Option<u64>;
     /// The move is kept: the answer recorded and the app pointed at Cloud, before anything goes,
-    /// so a removal cut short never offers the move again.
+    /// so a removal cut short never offers the move again. Not asked when the removal waits for the
+    /// person: `FinishHere::moved` keeps it then, after a match.
     fn moved(&mut self) -> Result<(), String>;
     /// OpenBot's software and data removed from this computer. What couldn't be, in plain words.
     fn remove(&mut self) -> Vec<String>;
@@ -1395,7 +1397,11 @@ pub fn run(
             );
         }
     }
-    here.moved().map_err(failed(Stage::Verify))?;
+    // A removal that waits for the person keeps the app on this computer: it is put on Cloud only
+    // once `finish` reads a match (`FinishHere::moved`).
+    if waits.is_none() {
+        here.moved().map_err(failed(Stage::Verify))?;
+    }
     let before = here.footprint();
     let free_before = here.free_space();
     // The record as it is now decides (`move_waiting::removal_allowed`); a Here that keeps none
@@ -2831,6 +2837,23 @@ pub trait FinishHere {
     fn moved(&mut self, waiting: &Waiting) -> Result<(), String>;
     /// Removed as the move removes it.
     fn remove(&mut self, waiting: &Waiting) -> Result<Vec<String>, String>;
+    /// The last check didn't match and nothing went (`Finished::NothingReleased`): a failed move
+    /// on record, so Settings and the next launch offer it again. The app stays on this computer.
+    fn failed(&mut self) -> Result<(), String>;
+}
+
+/// What `finish` came to, with a last check that didn't match put on record as a failed move.
+fn ended(
+    finished: crate::move_waiting::Finished,
+    here: &mut dyn FinishHere,
+) -> crate::move_waiting::Finished {
+    if finished == crate::move_waiting::Finished::NothingReleased {
+        match here.failed() {
+            Ok(()) => log::info!("[move] a failed move is on record"),
+            Err(error) => log::warn!("[move] could not keep the failed move on record: {error}"),
+        }
+    }
+    finished
 }
 
 /// Why `finish_into_cloud` didn't ask OpenBot Cloud anything: the record is as it was.
@@ -2908,10 +2931,14 @@ pub fn finish_into_cloud<E>(
         }
         // Nothing of OpenBot Cloud is needed: `finish` says what is on record.
         _ => {
-            return Ok(crate::move_waiting::finish(
+            let finished = crate::move_waiting::finish(
                 dir,
-                &mut CloudParts { cloud: None, here },
-            ))
+                &mut CloudParts {
+                    cloud: None,
+                    here: &mut *here,
+                },
+            );
+            return Ok(ended(finished, here));
         }
     };
     // The person reads and confirms first, as `finish` asks it: nothing is signed in to or sent
@@ -2955,13 +2982,14 @@ pub fn finish_into_cloud<E>(
             FinishRefused::Elsewhere(FINISH_UNREACHED.to_owned())
         }
     })?;
-    Ok(crate::move_waiting::finish(
+    let finished = crate::move_waiting::finish(
         dir,
         &mut CloudParts {
             cloud: Some(cloud),
-            here,
+            here: &mut *here,
         },
-    ))
+    );
+    Ok(ended(finished, here))
 }
 
 impl Local for Api {
