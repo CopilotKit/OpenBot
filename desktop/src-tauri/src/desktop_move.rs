@@ -1187,6 +1187,12 @@ fn finish_now<R: tauri::Runtime>(
             Ok(finished) => finished,
             Err(moving::FinishRefused::SignIn(problem)) => return Err(problem),
             Err(moving::FinishRefused::Elsewhere(said)) => return Err(Problem::plain(said)),
+            // The window shows the sign-in, with Sign in again, as for a sign-in that ended.
+            Err(moving::FinishRefused::SignInFirst(said)) => {
+                let mut problem = Problem::plain(said);
+                problem.kind = Some("session-ended");
+                return Err(problem);
+            }
         };
         let app = app.clone();
         match finished {

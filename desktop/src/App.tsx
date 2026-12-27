@@ -567,6 +567,16 @@ function Setup() {
         said = [...(finished.notes ?? []), ...(finished.leftBehind ?? [])];
       } catch (error) {
         const problem = asProblem(error);
+        // Signed out, with a record the check can't read either: the sign-in is the way on.
+        if (!local && problem.kind === "session-ended") {
+          setLaunch({
+            at: "connect",
+            address: now.address,
+            problem,
+            reopen: false,
+          });
+          return;
+        }
         const over = await moveEnded(local ? { cloud: true } : {});
         if (!alive.current) return;
         setLaunch(

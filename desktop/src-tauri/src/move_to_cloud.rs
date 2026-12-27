@@ -74,6 +74,10 @@ pub struct Recorded {
     /// offered again at a launch of any other release, once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept_after_failed_move_in: Option<String>,
+    /// A move from here was tried and didn't finish, whatever was answered since: the next move is
+    /// a Retry, after any number of Keeps.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tried: bool,
 }
 
 /// What is on record in `config_dir`. A file that can't be read is nothing on record.
@@ -85,14 +89,18 @@ pub fn on_record(config_dir: &Path) -> Recorded {
 }
 
 /**
-Whether a move from this computer was tried before and didn't finish (`Recorded::failed_move`), or
-was and then Keep was chosen (`Recorded::kept_after_failed_move_in`). A record that is there but
-can't be read counts as tried: only no record at all is a first try.
+Whether a move from this computer was tried before and didn't finish (`Recorded::failed_move`,
+`Recorded::tried`), or was and then Keep was chosen (`Recorded::kept_after_failed_move_in`). A record
+that is there but can't be read counts as tried: only no record at all is a first try.
 */
 pub fn tried_before(config_dir: &Path) -> bool {
     match std::fs::read(config_dir.join(FILE)) {
         Ok(bytes) => serde_json::from_slice::<Recorded>(&bytes)
-            .map(|recorded| recorded.failed_move || recorded.kept_after_failed_move_in.is_some())
+            .map(|recorded| {
+                recorded.tried
+                    || recorded.failed_move
+                    || recorded.kept_after_failed_move_in.is_some()
+            })
             .unwrap_or(true),
         Err(error) => error.kind() != std::io::ErrorKind::NotFound,
     }
@@ -120,6 +128,7 @@ pub fn record_failed_move(config_dir: &Path) -> std::io::Result<()> {
         return Ok(());
     }
     recorded.failed_move = true;
+    recorded.tried = true;
     write(config_dir, &recorded)
 }
 
@@ -130,9 +139,11 @@ pub fn record_failed_move(config_dir: &Path) -> std::io::Result<()> {
 - Answering that offer again with Keep: final, like a Keep with no failed move before it. A move
   that failed again meanwhile doesn't bring another offer.
 - Chosen again in the same release, before any update: still offered again once.
+- Any Keep: a move tried before stays tried (`tried_before`), so the next move is a Retry.
 */
 pub fn record_kept(config_dir: &Path, release: &str) -> std::io::Result<Recorded> {
     let before = on_record(config_dir);
+    let tried = before.tried || before.failed_move || before.kept_after_failed_move_in.is_some();
     let pending = before
         .kept_after_failed_move_in
         .filter(|_| before.answer == Some(Answer::Kept));
@@ -142,6 +153,7 @@ pub fn record_kept(config_dir: &Path, release: &str) -> std::io::Result<Recorded
         failed_move: false,
         kept_after_failed_move_in: (!offered_again && (before.failed_move || pending.is_some()))
             .then(|| release.to_owned()),
+        tried,
     };
     write(config_dir, &recorded)?;
     Ok(recorded)
@@ -3077,7 +3089,14 @@ pub enum FinishRefused<E> {
     SignIn(E),
     /// Signed in elsewhere than the move went, or OpenBot Cloud couldn't be read: the sentence.
     Elsewhere(String),
+    /// Not signed in, and the record can't be read to say where to sign in: the sentence. The
+    /// person signs in to OpenBot Cloud the way a signed-out app does.
+    SignInFirst(String),
 }
+
+/// Said when the move's record can't be read and the app isn't signed in to OpenBot Cloud.
+pub const SIGN_IN_TO_FINISH: &str = "OpenBot couldn't read its record of your move, so it removed \
+     nothing. Sign in to OpenBot Cloud to go on.";
 
 /// Said when the sign-in isn't where the move went: what to sign in to.
 pub fn sign_in_where_it_went(address: &str, organization: &str) -> String {
@@ -3142,6 +3161,12 @@ pub fn finish_into_cloud<E>(
             if waiting.into == crate::move_waiting::MovedInto::Cloud && waiting.unsettled() =>
         {
             waiting
+        }
+        // Signed out, and the record can't say where to sign in: the person signs in to OpenBot
+        // Cloud the way a signed-out app does. Nothing is sent, stopped or removed.
+        Err(detail) if live.is_none() => {
+            log::warn!("[move] {detail}; asking the person to sign in");
+            return Err(FinishRefused::SignInFirst(SIGN_IN_TO_FINISH.to_owned()));
         }
         // Nothing of OpenBot Cloud is needed: `finish` says what is on record.
         _ => {

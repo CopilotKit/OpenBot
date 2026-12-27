@@ -164,6 +164,7 @@ fn a_keep_after_a_failed_move_is_offered_again_once_after_an_update() {
         on_record(&dir),
         Recorded {
             answer: Some(Answer::Kept),
+            tried: true,
             ..Recorded::default()
         },
         "the failed move is cleared once the offer is answered again"
@@ -213,6 +214,20 @@ fn a_move_after_a_keep_that_followed_a_failed_move_is_a_retry() {
         tried_before(&dir),
         "a Retry after Keep counts as a first try"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // Failed, Keep, an update, failed again, Keep again: the next move is still a Retry, and the
+    // offer still doesn't come back at launch.
+    let dir = crate::test_support::temp_root("move-retry-after-second-keep");
+    record_failed_move(&dir).unwrap();
+    record_kept(&dir, "1.2.0-rc.2").unwrap();
+    record_failed_move(&dir).unwrap();
+    record_kept(&dir, "1.2.0-rc.3").unwrap();
+    assert!(
+        tried_before(&dir),
+        "a Retry after a second Keep counts as a first try"
+    );
+    assert!(!due(true, false, true, &on_record(&dir), "1.2.0"));
     let _ = std::fs::remove_dir_all(&dir);
 
     // A plain Keep, with no failed move before it: still a first try.
@@ -5002,6 +5017,33 @@ fn a_plain_first_move_cut_off_at_confirmed_finishes_after_signing_in_again() {
     assert_eq!(here.finished, vec!["moved", "removed"]);
     assert_eq!((rollout.released(), rollout.both()), (1, 0));
     assert_eq!(here.released_at_removal, Some(1));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/**
+Signed out, with a move record that can't be read: finishing asks nothing of OpenBot Cloud and says
+to sign in, so the person has a way on. Signed in, it says the record can't be read, as before.
+*/
+#[test]
+fn finishing_signed_out_with_a_record_that_cant_be_read_asks_to_sign_in() {
+    let (rollout, mut here, cloud, home) = cut_off_at_confirmed(false, "org_mine");
+    let record = here.record.clone();
+    std::fs::write(record.join(crate::move_waiting::FILE), "{").unwrap();
+    let asked_before = rollout.asked().len();
+    let no_sign_in = |_: &str| Err::<Box<dyn Credentials>, String>("no sign-in asked".to_owned());
+    let finished = finish_into_cloud(&record, None, no_sign_in, &mut here);
+    assert!(
+        matches!(&finished, Err(FinishRefused::SignInFirst(said)) if said == SIGN_IN_TO_FINISH),
+        "{finished:?}"
+    );
+    let live = Some((cloud.base.clone(), Box::new(Bearer) as Box<dyn Credentials>));
+    let finished = finish_into_cloud(&record, live, no_sign_in, &mut here);
+    assert!(
+        matches!(&finished, Ok(crate::move_waiting::Finished::Unfinished(said)) if said == crate::move_waiting::RECORD_UNREADABLE),
+        "{finished:?}"
+    );
+    assert_eq!(rollout.asked().len(), asked_before, "OpenBot Cloud was asked");
+    assert!(here.finished.is_empty(), "{:?}", here.finished);
     let _ = std::fs::remove_dir_all(home);
 }
 

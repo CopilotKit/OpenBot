@@ -2719,6 +2719,37 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     ]);
     expect(strays).toEqual([]);
   });
+
+  test("signed out, a move record the check can't read either opens the sign-in, with Sign in again", async () => {
+    // The shell's answer when the record can't be read and the app isn't signed in
+    // (`SIGN_IN_TO_FINISH`): the sign-in screen is the way on, never Check again alone.
+    const said =
+      "OpenBot couldn't read its record of your move, so it removed nothing. Sign in to OpenBot Cloud to go on.";
+    waitingNow = () => {
+      throw { said: "OpenBot couldn't read the record of your move." };
+    };
+    const strays = connectedShell({
+      connection: { mode: "connected", address: CLOUD, signedIn: false },
+      scv1_found: false,
+      move_earlier_text: [],
+      move_finish: () => {
+        throw { said, kind: "session-ended" };
+      },
+      check_openbot_address: { address: CLOUD },
+      connect_to_openbot: () => new Promise(() => {}),
+    });
+    const view = await renderApp();
+    await userEvent.click(
+      await view.findByRole("button", { name: "Check again" }),
+    );
+    expect(
+      await view.findByRole("radio", { name: /^OpenBot Cloud/ }),
+    ).toHaveProperty("checked", true);
+    expect(view.getByRole("alert").textContent).toBe(said);
+    await userEvent.click(view.getByRole("button", { name: "Sign in again" }));
+    await view.findByText("Finish signing in in your browser.");
+    expect(strays).toEqual([]);
+  });
 });
 
 test("asked from Settings to choose where OpenBot runs, the first screen opens on the connect choice with the address and no failure", async () => {
