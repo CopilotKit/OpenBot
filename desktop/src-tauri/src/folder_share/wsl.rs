@@ -101,7 +101,7 @@ pub(super) fn birth_in_wsl(
 ) -> std::io::Result<u64> {
     let said = run(birth_command(path))?;
     let unread = || {
-        std::io::Error::other(format!(
+        super::WriteRefusal::NeedsCoreutils.error(format!(
             "the WSL folder's birth time could not be read (stat answered {said:?}); GNU \
              coreutils' stat is needed in the distribution"
         ))
@@ -111,9 +111,8 @@ pub(super) fn birth_in_wsl(
         return Err(unread());
     };
     if node.parse::<u64>().ok() != Some(inode) {
-        return Err(std::io::Error::other(
-            "the folder at its Linux path is not the one that is open",
-        ));
+        return Err(super::WriteRefusal::FolderReplaced
+            .error("the folder at its Linux path is not the one that is open"));
     }
     let (seconds, nanos) = born.split_once('.').ok_or_else(unread)?;
     let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
@@ -469,10 +468,23 @@ mod tests {
             "35 1798358043.1234",
             "35 1798358043.123456789 x",
             "35 -1798358043.123456789",
-            "36 1798358043.123456789",
-            "x 1798358043.123456789",
         ] {
-            assert!(birth_in_wsl(path, 35, answer(said)).is_err(), "{said:?}");
+            let refused = birth_in_wsl(path, 35, answer(said)).unwrap_err();
+            assert_eq!(
+                super::super::WriteRefusal::of(&refused),
+                Some(super::super::WriteRefusal::NeedsCoreutils),
+                "{said:?}"
+            );
+            assert!(super::super::wsl_package_needed(&refused)
+                .is_some_and(|said| said.contains("apk add coreutils")));
+        }
+        for said in ["36 1798358043.123456789", "x 1798358043.123456789"] {
+            let refused = birth_in_wsl(path, 35, answer(said)).unwrap_err();
+            assert_eq!(
+                super::super::WriteRefusal::of(&refused),
+                Some(super::super::WriteRefusal::FolderReplaced),
+                "{said:?}"
+            );
         }
         // The read itself failed: WSL stopping answers ERROR_OPERATION_ABORTED (995).
         let failed = birth_in_wsl(path, 35, |_| Err(std::io::Error::from_raw_os_error(995)));

@@ -536,11 +536,9 @@ pub(super) fn identity_of(
             .ok()
             .and_then(|text| super::wsl::place_of(&text));
         let born = match wsl {
-            Some((distribution, linux)) => {
-                super::wsl::birth_in_wsl(&linux, number, |command| {
-                    in_wsl_for(change, &distribution, command)
-                })?
-            }
+            Some((distribution, linux)) => super::wsl::birth_in_wsl(&linux, number, |command| {
+                in_wsl_for(change, &distribution, command)
+            })?,
             None => {
                 let created = info.ftCreationTime;
                 (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime)
@@ -1278,7 +1276,7 @@ fn keep_owner_and_mode_in_wsl(
             ))
         }
         super::wsl::LinuxAcl::Unknown => {
-            return Err(refused(
+            return Err(super::WriteRefusal::NeedsAcl.error(
                 "whether the file has a Linux access list (ACL) could not be told; install the \
                  acl package in the WSL distribution (getfacl) to change it",
             ))

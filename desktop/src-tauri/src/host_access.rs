@@ -1685,8 +1685,13 @@ impl Inner {
                 "That folder is a link to another folder. Choose the folder itself.".into(),
             ));
         }
-        let identity = folder_identity(&root).map_err(|_| {
-            HostAccessError::Denied("That folder cannot be granted to a Bot.".into())
+        let identity = folder_identity(&root).map_err(|error| {
+            HostAccessError::Denied(match crate::folder_share::wsl_package_needed(&error) {
+                // Said whole to the person: not "cannot be granted", which `public_error_message`
+                // shortens.
+                Some(install) => format!("That folder can't be shared with a Bot yet. {install}"),
+                None => "That folder cannot be granted to a Bot.".into(),
+            })
         })?;
         self.ensure_operation_fresh(operation)?;
         if self.operation_was_canceled(&operation.operation_id) {
@@ -1847,6 +1852,12 @@ impl Inner {
                     Some(WriteRefusal::FolderReplaced) => NOT_WRITTEN_FOLDER_REPLACED,
                     Some(WriteRefusal::AccessRules) => NOT_WRITTEN_ACCESS_RULES,
                     Some(WriteRefusal::NotReplaced) => NOT_WRITTEN_IN_USE,
+                    Some(WriteRefusal::NeedsAcl | WriteRefusal::NeedsCoreutils) => {
+                        return HostAccessError::Denied(format!(
+                            "Nothing was written. {}",
+                            crate::folder_share::wsl_package_needed(&error).unwrap_or_default()
+                        ));
+                    }
                     Some(WriteRefusal::NotConfirmed) => {
                         return HostAccessError::Denied(format!(
                             "The file may have been changed: the new content took its place, but \

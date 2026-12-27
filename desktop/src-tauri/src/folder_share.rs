@@ -452,6 +452,31 @@ pub enum WriteRefusal {
     /// failed (a network folder that dropped, say): the file may hold the new content, and its
     /// backup is kept.
     NotConfirmed,
+    /// In a WSL folder, whether the file has a Linux access list could not be told: the
+    /// distribution has neither `getfacl` (the acl package) nor GNU `ls`.
+    NeedsAcl,
+    /// A WSL folder's birth time could not be read: the distribution's `stat` is not GNU
+    /// coreutils' (BusyBox's, as in Alpine, has no birth time). The folder can't be told apart
+    /// from one made again at its path, so it is neither granted nor shared.
+    NeedsCoreutils,
+}
+
+/// What to tell the person when a WSL distribution lacks a package that sharing a folder needs:
+/// which, and how to install it. `None` for any other error.
+pub fn wsl_package_needed(error: &io::Error) -> Option<&'static str> {
+    match WriteRefusal::of(error)? {
+        WriteRefusal::NeedsAcl => Some(
+            "The WSL distribution can't tell OpenBot whether the file has a Linux access list. \
+             Install the acl package in it (on Alpine: apk add acl; on Debian or Ubuntu: sudo apt \
+             install acl), then try again.",
+        ),
+        WriteRefusal::NeedsCoreutils => Some(
+            "The WSL distribution can't tell OpenBot when the folder was made, so OpenBot can't \
+             tell it from a folder made again in its place. Install coreutils in it (on Alpine: \
+             apk add coreutils), then try again.",
+        ),
+        _ => None,
+    }
 }
 
 /// A `WriteRefusal`, with what the host said.
