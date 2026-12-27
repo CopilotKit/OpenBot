@@ -19,7 +19,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::{Address, Engine};
 use crate::folder_share::{
-    folder_identity, is_share_root, write_file_pinned, FolderIdentity, WriteRefusal, BACKUP_FOLDER,
+    folder_identity, is_hidden_share_root, is_share_root, write_file_pinned, FolderIdentity,
+    WriteRefusal, BACKUP_FOLDER,
 };
 use crate::quiet::said as command_said;
 
@@ -2869,11 +2870,23 @@ fn validate_grant_root(path: &Path, configured_forbidden: &[PathBuf]) -> HostAcc
     validate_grant_root_with_forbidden(path, &forbidden_paths(configured_forbidden))
 }
 
+/// Why a whole administrative or hidden network share is refused.
+const HIDDEN_SHARE: &str = "An administrative or hidden network share (its name ends in $, such as \
+                            C$ or ADMIN$) cannot be granted whole. Choose a share that is not hidden.";
+
 fn validate_grant_root_with_forbidden(
     path: &Path,
     forbidden: &ForbiddenPaths,
 ) -> HostAccessResult<PathBuf> {
+    // Checked on the path as given, so it is refused with this message even where this account
+    // cannot open the share, and again on the canonical path.
+    if is_hidden_share_root(&path.to_string_lossy()) {
+        return Err(HostAccessError::Denied(HIDDEN_SHARE.into()));
+    }
     let root = canonical(path)?;
+    if is_share_root(&root) && is_hidden_share_root(&root.to_string_lossy()) {
+        return Err(HostAccessError::Denied(HIDDEN_SHARE.into()));
+    }
     // Refused here too, so the picker answers at once rather than every operation failing later.
     mount_text(&root)?;
     // A network share's root is the top of its volume, but a folder the person may share whole.
@@ -3895,6 +3908,50 @@ mod tests {
         assert!(validate_grant_root(&root, std::slice::from_ref(&forbidden)).is_err());
         assert!(validate_grant_root(&forbidden, std::slice::from_ref(&root)).is_err());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A whole administrative or hidden share is refused, with its own message, before anything
+    /// is opened: on any system, as typed.
+    #[test]
+    fn grant_root_rejects_a_hidden_share_as_typed() {
+        for typed in [
+            r"\\localhost\C$",
+            r"\\server\ADMIN$\",
+            r"\\?\UNC\server\IPC$",
+        ] {
+            match validate_grant_root(Path::new(typed), &[]) {
+                Err(HostAccessError::Denied(message)) => {
+                    assert_eq!(message, HIDDEN_SHARE, "{typed}")
+                }
+                other => panic!("{typed}: {other:?}"),
+            }
+        }
+    }
+
+    /// This computer's own administrative shares, as a person would pick them, each refused with
+    /// its message, whether or not this account may open them.
+    #[cfg(windows)]
+    #[test]
+    fn an_administrative_or_hidden_share_is_never_granted_whole() {
+        let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+        let letter = drive.trim_end_matches(':');
+        for typed in [
+            format!(r"\\localhost\{letter}$"),
+            format!(r"\\localhost\{letter}$\"),
+            format!(r"\\127.0.0.1\{}$", letter.to_ascii_lowercase()),
+            format!(r"\\?\UNC\localhost\{letter}$\"),
+            r"\\localhost\ADMIN$".to_owned(),
+            r"\\localhost\IPC$".to_owned(),
+        ] {
+            let answer = validate_grant_root(Path::new(&typed), &[]);
+            println!("{typed}: {answer:?}");
+            match answer {
+                Err(HostAccessError::Denied(message)) => {
+                    assert_eq!(message, HIDDEN_SHARE, "{typed}")
+                }
+                other => panic!("{typed}: {other:?}"),
+            }
+        }
     }
 
     #[test]

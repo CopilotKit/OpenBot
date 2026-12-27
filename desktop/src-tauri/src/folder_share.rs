@@ -837,6 +837,31 @@ pub fn is_share_root(path: &Path) -> bool {
     !wsl && parts.all(|part| part == Component::RootDir)
 }
 
+/// Whether `path` is the root of an administrative or hidden network share (`\\server\C$`,
+/// `\\server\ADMIN$`, `\\server\IPC$`, `\\?\UNC\server\D$\`): any share whose name ends in `$`.
+/// Windows makes one for each drive's root and the system folder, and a person may hide any
+/// other the same way; none is granted whole. Read from the path's text, as typed or canonical.
+pub fn is_hidden_share_root(path: &str) -> bool {
+    let text = path.replace('/', "\\");
+    let Some(rest) = text
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| text.strip_prefix(r"\\.\UNC\"))
+        .or_else(|| text.strip_prefix(r"\\"))
+    else {
+        return false;
+    };
+    // `\\?\C:\` and `\\.\pipe\` are not shares.
+    if rest.starts_with(['?', '.']) && rest[1..].starts_with('\\') {
+        return false;
+    }
+    let mut names = rest.split('\\').filter(|name| !name.is_empty());
+    let (Some(_server), Some(share)) = (names.next(), names.next()) else {
+        return false;
+    };
+    // Windows drops a name's trailing dots and spaces, so `C$.` and `C$ ` are `C$`.
+    names.next().is_none() && share.trim_end_matches(['.', ' ']).ends_with('$')
+}
+
 /// The identity of the folder at the canonical path `root`, opened as `Share::open` opens it: a
 /// link at any component of the path is refused.
 pub fn folder_identity(root: &Path) -> io::Result<FolderIdentity> {
@@ -2352,6 +2377,45 @@ pub(crate) mod tests {
             if let Some(server) = self.server.take() {
                 let _ = server.join();
             }
+        }
+    }
+
+    /// Administrative and hidden shares, in each form a path to one is typed or made canonical,
+    /// and paths that are not one.
+    #[test]
+    fn a_hidden_or_administrative_share_root_is_known_by_its_name() {
+        for hidden in [
+            r"\\localhost\C$",
+            r"\\server\c$\",
+            r"\\server\D$",
+            r"\\?\UNC\server\Z$\",
+            r"\\.\UNC\server\C$",
+            r"\\server\ADMIN$",
+            r"\\server\IPC$",
+            r"\\server\print$",
+            r"\\server\Projects$",
+            r"\\server\C$.",
+            r"\\server\C$ ",
+            "//server/C$",
+            r"\\server\\C$\\",
+        ] {
+            assert!(is_hidden_share_root(hidden), "{hidden:?}");
+        }
+        for other in [
+            r"\\server\share",
+            r"\\server\share\",
+            r"\\?\UNC\server\share\",
+            r"\\server\C$\Users",
+            r"\\server\share$x",
+            r"\\server",
+            r"\\?\C:\",
+            r"\\.\pipe\x$",
+            r"C:\",
+            r"C:\Projects$",
+            "/srv/share$",
+            r"\\wsl.localhost\Ubuntu",
+        ] {
+            assert!(!is_hidden_share_root(other), "{other:?}");
         }
     }
 
