@@ -540,15 +540,21 @@ pub fn write_file_pinned(
     // the folder leaves that one as it was, and a failure never leaves the file half written. It
     // is made where no other account can open it, and takes the old file's access rules before
     // any content; if they can't be given, nothing is written, nothing is left, and the old file
-    // stays.
-    let written = create_private(parent, &temporary)?;
-    let replaced = copy_access(existing, &written.file, true)
-        .and_then(|()| write_contents(&written.file, content))
-        .and_then(|()| set_permissions(&written.file, mode))
-        .and_then(|()| sync_file(&written.file))
-        .and_then(|()| place_private(&written, parent, &temporary, &name));
+    // stays. The backup is removed again then, so no backup is left of a change that never
+    // happened.
+    let replaced = create_private(parent, &temporary).and_then(|written| {
+        let replaced = copy_access(existing, &written.file, true)
+            .and_then(|()| write_contents(&written.file, content))
+            .and_then(|()| set_permissions(&written.file, mode))
+            .and_then(|()| sync_file(&written.file))
+            .and_then(|()| place_private(&written, parent, &temporary, &name));
+        if replaced.is_err() {
+            discard_private(written, parent, &temporary);
+        }
+        replaced
+    });
     if let Err(error) = replaced {
-        discard_private(written, parent, &temporary);
+        let _ = unlink(&backups, &copy_name, false);
         return Err(error);
     }
     Ok(true)
@@ -3089,6 +3095,47 @@ mod tests {
         assert_eq!(
             Nested::served_notes(Share::open_pinned(&nested.app, granted, true)).unwrap(),
             "app notes"
+        );
+    }
+
+    /// The names in `folder`, sorted.
+    fn names_in(folder: &Path) -> Vec<String> {
+        let mut names = fs::read_dir(folder)
+            .map(|entries| {
+                entries
+                    .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    /// An approved change that fails after its backup was made leaves no backup of a change that
+    /// never happened, and the file as it was. Here the new file cannot be made: its name is taken.
+    #[test]
+    fn a_refused_write_leaves_no_backup_behind() {
+        let folders = Folders::new();
+        let identity = folder_identity(&folders.granted).unwrap();
+        let taken = folders.granted.join(".openbot-new-1-notes.txt");
+        fs::write(&taken, "someone else's").unwrap();
+        let written = write_file_pinned(
+            &folders.granted,
+            identity,
+            &[b"notes.txt"],
+            b"1-notes.txt",
+            b"changed",
+            &|| false,
+        );
+        assert!(written.is_err(), "{written:?}");
+        assert_eq!(
+            fs::read_to_string(folders.granted.join("notes.txt")).unwrap(),
+            "granted notes"
+        );
+        assert_eq!(fs::read_to_string(&taken).unwrap(), "someone else's");
+        assert_eq!(
+            names_in(&folders.granted.join(BACKUP_FOLDER)),
+            Vec::<String>::new()
         );
     }
 }
