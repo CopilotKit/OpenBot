@@ -4207,7 +4207,7 @@ fn native_matches_regular_on_capabilities_share_links_and_restart_to_update() {
         "provider": "openai-compatible",
         "login": "endpoint",
         "baseUrl": endpoint,
-        "model": "gpt-5",
+        "model": "gpt-6.2-sol",
         "apiKey": "synthetic-models-fixture",
     }))
     .unwrap();
