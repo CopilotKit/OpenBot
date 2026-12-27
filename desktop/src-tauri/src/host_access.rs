@@ -7697,6 +7697,60 @@ mod seam {
         assert_eq!(differ(&new), Vec::<String>::new());
     }
 
+    /// A file moved in, on the same volume, from a private folder keeps the entries it took from
+    /// that folder, and its list is not protected. The file an approved change puts in its place,
+    /// in a folder every account may read, grants what the old one granted and no more.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_moved_in_from_a_private_folder_keeps_its_access_list_when_changed() {
+        // What each entry of an SDDL list allows or denies, whether set on the file or passed
+        // down to it, in order of text.
+        fn entries(sddl: &str) -> Vec<String> {
+            let mut entries = sddl
+                .split('(')
+                .skip(1)
+                .map(|entry| {
+                    let mut fields = entry
+                        .trim_end_matches(')')
+                        .split(';')
+                        .map(str::to_string)
+                        .collect::<Vec<_>>();
+                    fields[1] = fields[1].replace("ID", "");
+                    fields.join(";")
+                })
+                .collect::<Vec<_>>();
+            entries.sort();
+            entries
+        }
+        let broker = Broker::new();
+        let user = std::env::var("USERNAME").unwrap();
+        let private = Command::new("icacls")
+            .arg(&broker.outside)
+            .args(["/inheritance:r", "/grant:r"])
+            .arg(format!("{user}:(OI)(CI)(F)"))
+            .output()
+            .unwrap();
+        assert!(private.status.success(), "{private:?}");
+        let_everyone_read(&broker.root);
+        fs::write(broker.outside.join("moved.txt"), "private\n").unwrap();
+        let file = broker.root.join("moved.txt");
+        fs::rename(broker.outside.join("moved.txt"), &file).unwrap();
+        fs::write(broker.root.join("made-here.txt"), "shared\n").unwrap();
+        let before = dacl_text(&file).unwrap();
+        let made_here = dacl_text(&broker.root.join("made-here.txt")).unwrap();
+        assert!(!before.starts_with("D:P"), "{before}");
+        assert_ne!(entries(&before), entries(&made_here));
+        let mut operation =
+            Broker::operation(HostOperationKind::WriteFile, Some("moved.txt"), None, true);
+        operation.content = Some("changed\n".into());
+        let answer = broker.answer(&operation);
+        let replaced = dacl_text(&file).unwrap();
+        println!("before {before}; made in the folder {made_here}; replaced {replaced}");
+        assert!(answer.is_ok(), "{answer:?}");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "changed\n");
+        assert_eq!(entries(&replaced), entries(&before));
+    }
+
     /// A command that may not write is handed a read-only folder; only one the Bot asked to be
     /// writable gets it writable.
     #[test]
