@@ -280,7 +280,8 @@ fn pause_on_record(folder: &Path, scv1: &Path) {
     let paused = move_waiting::read(folder).map(|kept| {
         kept.filter(|waiting| waiting.source == scv1)
             .map(|mut waiting| {
-                waiting.paused_at = Some(move_waiting::now_secs());
+                // From its first stop for a check on, where that is on record already.
+                waiting.paused_at.get_or_insert_with(move_waiting::now_secs);
                 waiting
             })
     });

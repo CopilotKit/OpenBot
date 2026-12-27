@@ -90,7 +90,16 @@ pub struct Waiting {
     /// The import was answered with the echo: the server holds the routines until `confirmed`.
     #[serde(default)]
     pub echoed: bool,
+    /// The earlier OpenBot ran after it was stopped for a check, where the routines went or may
+    /// have gone: the person confirms again before anything more is sent or removed (`RAN_SINCE`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ran_since: bool,
 }
+
+/// Shown to the person when the earlier OpenBot ran after it was stopped for the move.
+pub const RAN_SINCE: &str = "Your earlier OpenBot ran after the move stopped it. It is stopped \
+     again, and what it did since then isn't in the move. Copy anything you want to keep from it, \
+     then confirm.";
 
 impl Waiting {
     /// The key of this exact move and these notes: the confirmation counts only under it.
@@ -105,6 +114,7 @@ impl Waiting {
             self.notes,
             self.retry,
             self.echoed,
+            self.ran_since,
         ]);
         let mut digest = Sha256::new();
         digest.update(named.to_string().as_bytes());
@@ -123,9 +133,10 @@ impl Waiting {
         self.confirmed.as_deref() == Some(self.key().as_str())
     }
 
-    /// The removal waits for the person: on a Retry, and where a note asks them to act first.
+    /// The removal waits for the person: on a Retry, where a note asks them to act first, and after
+    /// the earlier OpenBot ran since it was stopped (`ran_since`).
     pub fn person_needed(&self) -> bool {
-        self.retry || self.notes.iter().any(|note| note.act_first)
+        self.retry || self.ran_since || self.notes.iter().any(|note| note.act_first)
     }
 
     /// The removal may go ahead as far as the person goes: they confirmed, or it never waited on them.
@@ -135,8 +146,13 @@ impl Waiting {
 
     /// What the person reads and confirms.
     pub fn to_confirm(&self) -> ToConfirm {
+        let ran = self.ran_since.then(|| MoveNote {
+            text: RAN_SINCE.to_owned(),
+            items: Vec::new(),
+            act_first: true,
+        });
         ToConfirm {
-            notes: self.notes.clone(),
+            notes: ran.into_iter().chain(self.notes.iter().cloned()).collect(),
             key: self.key(),
             released: self.released,
         }
@@ -282,26 +298,27 @@ pub fn finish(dir: &Path, with: &mut dyn Finish) -> Finished {
             return Finished::Unfinished(RECORD_UNREADABLE.to_owned());
         }
     };
+    // Asked of the person first, when it waits on them and its last check was settled.
+    if !waiting.confirmed_sent
+        && !waiting.checking
+        && waiting.person_needed()
+        && !waiting.is_confirmed()
+    {
+        return Finished::Ask(waiting.to_confirm());
+    }
+    // On every way to the removal, before this app stops it again: whether it ran since it was
+    // stopped for a check.
+    let ran = match with.ran_since_pause(&waiting) {
+        Ok(ran) => ran,
+        Err(detail) => {
+            log::warn!("[move] whether the earlier OpenBot ran can't be told: {detail}");
+            true
+        }
+    };
+    if ran {
+        return ran_since(dir, &mut waiting, with);
+    }
     if !waiting.confirmed_sent {
-        // Asked of the person first, when it waits on them and its last check was settled.
-        if !waiting.checking && waiting.person_needed() && !waiting.is_confirmed() {
-            return Finished::Ask(waiting.to_confirm());
-        }
-        if !waiting.released && waiting.waits && !waiting.checking {
-            match with.ran_since_pause(&waiting) {
-                Ok(false) => {}
-                Ok(true) => {
-                    log::info!(
-                        "[move] the earlier OpenBot ran while the move waited; moving again"
-                    );
-                    return Finished::MoveAgain;
-                }
-                Err(detail) => {
-                    log::warn!("[move] whether the earlier OpenBot ran can't be told: {detail}");
-                    return Finished::MoveAgain;
-                }
-            }
-        }
         let checked = match asked(dir, &mut waiting, with, false) {
             Ok(checked) => checked,
             Err(finished) => return finished,
@@ -358,6 +375,41 @@ pub fn finish(dir: &Path, with: &mut dyn Finish) -> Finished {
 }
 
 /**
+The earlier OpenBot ran since it was stopped for a check, or that can't be told. Where nothing went
+and nothing was sent (no check unanswered, no `confirmed`, nothing released) and no note asks the
+person to act first, the record is taken off and the move runs once more (`MoveAgain`). Otherwise
+the routines went or may have gone: it is stopped again and never started by this app, nothing is
+removed, and the person is told it ran and confirms again (`ran_since`), from this stop on.
+*/
+fn ran_since(dir: &Path, waiting: &mut Waiting, with: &mut dyn Finish) -> Finished {
+    let may_have_gone = waiting.released || waiting.confirmed_sent || waiting.checking;
+    if !may_have_gone && !waiting.notes.iter().any(|note| note.act_first) {
+        log::info!("[move] the earlier OpenBot ran while the move waited; moving again");
+        if let Err(error) = clear(dir) {
+            log::warn!("[move] the move's record stayed: {error}");
+            return Finished::Unfinished(RECORD_UNREADABLE.to_owned());
+        }
+        return Finished::MoveAgain;
+    }
+    log::warn!(
+        "[move] the earlier OpenBot ran since it was stopped (the routines may have gone: {may_have_gone}); asking the person again"
+    );
+    if let Err(detail) = with.stop(waiting) {
+        log::warn!("[move] the earlier OpenBot couldn't be stopped: {detail}");
+        return Finished::Unfinished(CHECK_AGAIN.to_owned());
+    }
+    waiting.paused_at = Some(now_secs());
+    waiting.ran_since = true;
+    waiting.confirmed = None;
+    waiting.waits = true;
+    if let Err(error) = keep(dir, waiting) {
+        log::warn!("[move] the move's record couldn't be written: {error}");
+        return Finished::Unfinished(RECORD_UNREADABLE.to_owned());
+    }
+    Finished::Ask(waiting.to_confirm())
+}
+
+/**
 The check (`confirmed` false) or `confirmed` asked, with the earlier OpenBot stopped and that on
 record first, and its answer settled as `finish` says. Err: what `finish` came to instead.
 */
@@ -373,6 +425,8 @@ fn asked(
     }
     let unsettled_before = waiting.checking;
     waiting.checking = true;
+    // Whether it runs after this is asked from its first stop for a check on (`ran_since_pause`).
+    waiting.paused_at.get_or_insert_with(now_secs);
     if let Err(error) = keep(dir, waiting) {
         log::warn!("[move] the check couldn't be put on record: {error}");
         return Err(Finished::Unfinished(RECORD_UNREADABLE.to_owned()));

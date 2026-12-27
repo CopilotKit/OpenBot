@@ -1269,7 +1269,9 @@ pub fn run(
         waiting.notes = notes.clone();
         waiting.waits = stays.is_none() && waiting.person_needed() && here.may_wait();
         if waiting.waits {
-            waiting.paused_at = Some(crate::move_waiting::now_secs());
+            waiting
+                .paused_at
+                .get_or_insert_with(crate::move_waiting::now_secs);
             log::info!(
                 "[move] the removal waits for the person (a Retry: {}; the earlier OpenBot's routines went: {released})",
                 waiting.retry
@@ -1395,6 +1397,16 @@ fn ask(
         stage: Stage::Verify,
         detail,
     })?;
+    // Whether it runs after this is asked from its first stop for a check on (`ran_since_pause`).
+    if let Some((dir, waiting)) = record.as_mut() {
+        if waiting.paused_at.is_none() {
+            waiting.paused_at = Some(crate::move_waiting::now_secs());
+            crate::move_waiting::keep(dir, waiting).map_err(|error| Failure::Failed {
+                stage: Stage::Verify,
+                detail: format!("the move's record couldn't be kept: {error}"),
+            })?;
+        }
+    }
     call().map_err(|detail| Failure::Failed {
         stage: Stage::Verify,
         detail,

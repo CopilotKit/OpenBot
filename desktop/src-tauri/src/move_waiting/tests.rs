@@ -202,7 +202,7 @@ fn closed_after_confirmed_was_sent_sends_it_again_and_never_moves_again() {
     assert_eq!(failing.removed, 0);
     assert!(read(&dir).unwrap().unwrap().confirmed_sent);
     let mut no_match = Earlier {
-        ran: Some(Ok(true)),
+        ran: Some(Ok(false)),
         confirmed: Some(Ok(Verification {
             matches: false,
             ..checked(the_note())
@@ -213,9 +213,9 @@ fn closed_after_confirmed_was_sent_sends_it_again_and_never_moves_again() {
         finish(&dir, &mut no_match),
         Finished::Unfinished(CHECK_AGAIN.to_owned())
     );
-    assert_eq!((no_match.asked_ran, no_match.removed), (0, 0));
+    assert_eq!((no_match.asked_ran, no_match.removed), (1, 0));
     let mut restarted = Earlier {
-        ran: Some(Ok(true)),
+        ran: Some(Ok(false)),
         confirmed: Some(Ok(checked(the_note()))),
         ..Earlier::default()
     };
@@ -230,7 +230,7 @@ fn closed_after_confirmed_was_sent_sends_it_again_and_never_moves_again() {
             restarted.sent_confirmed,
             restarted.removed
         ),
-        (0, 0, 1, 1)
+        (1, 0, 1, 1)
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -280,15 +280,16 @@ fn a_newer_note_or_a_check_that_fails_removes_nothing() {
 }
 
 /**
-A change on the earlier OpenBot while the move waited (the person started it to copy something, and
-a routine ran or a message came): the move runs once more before anything is confirmed or removed,
-so nothing is lost without being named. When that can't be told, the same.
+A change on the earlier OpenBot while a Retry waited, with nothing sent and no note asking the person
+to act first (a routine ran or a message came): the move runs once more, from a record taken off,
+before anything is confirmed or removed, so nothing is lost without being named. When that can't be
+told, the same.
 */
 #[test]
 fn a_change_on_the_earlier_openbot_while_waiting_moves_again() {
     for ran in [Ok(true), Err("its engine didn't answer".to_owned())] {
         let dir = folder("ran");
-        let on_record = waiting(&the_note());
+        let on_record = waiting(&[]);
         keep(&dir, &on_record).unwrap();
         confirm(&dir, &on_record.key()).unwrap();
         let mut earlier = Earlier {
@@ -296,6 +297,7 @@ fn a_change_on_the_earlier_openbot_while_waiting_moves_again() {
             ..Earlier::default()
         };
         assert_eq!(finish(&dir, &mut earlier), Finished::MoveAgain);
+        assert_eq!(read(&dir).unwrap(), None);
         assert_eq!(
             (earlier.asked_check, earlier.sent_confirmed, earlier.removed),
             (0, 0, 0)
@@ -539,6 +541,41 @@ fn a_match_with_short_counts_still_let_the_routines_go() {
         let kept = read(&dir).unwrap().expect("the record was taken off");
         assert!(kept.released, "at confirmed: {at_confirmed}");
         assert_eq!(earlier.removed, 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/**
+The earlier OpenBot ran since it was stopped, where the routines went or may have gone: a check
+asked with no answer yet (`checking`), `confirmed` sent (`confirmed_sent`), or a match that let them
+go (`released`). It isn't removed, nothing more is sent, and the person is asked to confirm again,
+with it stopped first.
+*/
+#[test]
+fn a_run_since_the_stop_where_the_routines_may_have_gone_asks_again() {
+    for case in ["checking", "confirmed_sent", "released"] {
+        let dir = folder("ran-held");
+        let mut on_record = waiting(&the_note());
+        match case {
+            "checking" => on_record.checking = true,
+            "confirmed_sent" => on_record.confirmed_sent = true,
+            _ => on_record.released = true,
+        }
+        keep(&dir, &on_record).unwrap();
+        confirm(&dir, &on_record.key()).unwrap();
+        let mut earlier = Earlier {
+            ran: Some(Ok(true)),
+            check: Some(Ok(checked(the_note()))),
+            confirmed: Some(Ok(checked(the_note()))),
+            ..Earlier::default()
+        };
+        let finished = finish(&dir, &mut earlier);
+        assert!(matches!(finished, Finished::Ask(_)), "{case}: {finished:?}");
+        assert_eq!(earlier.asked_ran, 1, "{case}");
+        assert_eq!((earlier.removed, earlier.sent_confirmed), (0, 0), "{case}");
+        assert!(earlier.stopped >= 1, "{case}: not stopped");
+        let kept = read(&dir).unwrap().unwrap();
+        assert!(!kept.is_confirmed(), "{case}: the old confirmation still counts");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
