@@ -144,12 +144,31 @@ pub fn output_within(command: &mut Command, limit: Duration) -> std::io::Result<
     output_watching(command, limit, None)
 }
 
+/// `output_within`, also asking `stopped` while it waits: once it says yes, the command is stopped
+/// as at its limit, and the answer is `ErrorKind::Interrupted`.
+pub fn output_until(
+    command: &mut Command,
+    limit: Duration,
+    stopped: &dyn Fn() -> bool,
+) -> std::io::Result<Output> {
+    wait_for(command, limit, None, stopped)
+}
+
 /// `output_within`, also calling `slow.1` once if the command is still running after `slow.0`, so
 /// the person waiting can be told why.
 pub fn output_watching(
     command: &mut Command,
     limit: Duration,
+    slow: Option<(Duration, &dyn Fn())>,
+) -> std::io::Result<Output> {
+    wait_for(command, limit, slow, &|| false)
+}
+
+fn wait_for(
+    command: &mut Command,
+    limit: Duration,
     mut slow: Option<(Duration, &dyn Fn())>,
+    stopped: &dyn Fn() -> bool,
 ) -> std::io::Result<Output> {
     command
         .stdin(Stdio::null())
@@ -176,6 +195,13 @@ pub fn output_watching(
             return Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
                 format!("still running after {limit:?}, so it was stopped"),
+            ));
+        }
+        if stopped() {
+            stop(&mut child);
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "stopped while it ran",
             ));
         }
         if let Some((after, said)) = slow {
@@ -330,6 +356,28 @@ mod tests {
         // Past the moment it would have finished: killed, not abandoned to run on.
         std::thread::sleep(Duration::from_secs(3));
         assert!(!marker.exists(), "the probe ran on after its limit");
+        let _ = std::fs::remove_dir_all(cli.parent().unwrap());
+    }
+
+    /// A command waited on for a change that is then stopped is stopped at once, through its own
+    /// handle, and says so (`Interrupted`), long before its limit.
+    #[test]
+    fn a_command_waited_on_until_stopped_is_stopped_at_once() {
+        let cli = crate::test_support::probe_cli("output-until-stop");
+        let marker = cli.with_file_name("outlived");
+        let started = std::time::Instant::now();
+        let stop_soon = || started.elapsed() >= Duration::from_millis(200);
+        let error = super::output_until(
+            command(&cli).arg("hang").arg(&marker),
+            Duration::from_secs(30),
+            &stop_soon,
+        )
+        .unwrap_err();
+        let took = started.elapsed();
+        assert_eq!(error.kind(), std::io::ErrorKind::Interrupted, "{error}");
+        assert!(took < Duration::from_millis(1500), "took {took:?}");
+        std::thread::sleep(Duration::from_secs(3));
+        assert!(!marker.exists(), "the command ran on after it was stopped");
         let _ = std::fs::remove_dir_all(cli.parent().unwrap());
     }
 

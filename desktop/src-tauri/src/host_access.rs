@@ -19,8 +19,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::{Address, Engine};
 use crate::folder_share::{
-    folder_identity, is_hidden_share_root, is_share_root, write_file_pinned_within, Change,
-    FolderIdentity, WriteRefusal, BACKUP_FOLDER,
+    folder_identity, folder_identity_within, is_hidden_share_root, is_share_root,
+    write_file_pinned_within, Change, FolderIdentity, WriteRefusal, BACKUP_FOLDER,
 };
 use crate::quiet::said as command_said;
 
@@ -1828,11 +1828,60 @@ impl Inner {
             })
             .collect::<Vec<_>>();
         let stopped = || self.stopped_during(operation, &grant);
-        // Before the effect lock, which Stop waits for.
+        let not_written = |error: std::io::Error| {
+            log::info!(
+                "[host access] operation {} could not write its file: {error}",
+                operation.operation_id
+            );
+            if error.kind() == std::io::ErrorKind::Interrupted {
+                return HostAccessError::Denied("Host access was stopped before execution.".into());
+            }
+            if error.kind() == std::io::ErrorKind::TimedOut {
+                return HostAccessError::Denied(NOT_WRITTEN_TIMED_OUT.into());
+            }
+            let said = match WriteRefusal::of(&error) {
+                Some(WriteRefusal::FolderReplaced) => NOT_WRITTEN_FOLDER_REPLACED,
+                Some(WriteRefusal::AccessRules) => NOT_WRITTEN_ACCESS_RULES,
+                Some(WriteRefusal::NotReplaced) => NOT_WRITTEN_IN_USE,
+                Some(WriteRefusal::NeedsAcl | WriteRefusal::NeedsCoreutils) => {
+                    return HostAccessError::Denied(format!(
+                        "Nothing was written. {}",
+                        crate::folder_share::wsl_package_needed(&error).unwrap_or_default()
+                    ));
+                }
+                Some(WriteRefusal::NotConfirmed) => {
+                    return HostAccessError::Denied(format!(
+                        "The file may have been changed, and the folder could not confirm what \
+                         is at its name now. The old content is kept \
+                         in {BACKUP_FOLDER}/{backup_name}. Check the file, and restore it from \
+                         there if needed."
+                    ));
+                }
+                Some(WriteRefusal::NewNotConfirmed) => NOT_CONFIRMED_NEW_FILE,
+                None => {
+                    "The file could not be written in the approved folder. A link, a folder \
+                     or a device at that path is never written through."
+                }
+            };
+            HostAccessError::Denied(said.into())
+        };
+        // Before the effect lock, which Stop waits for: the lookups, and the folder's identity
+        // whole (a WSL folder's birth time is a WSL call). Under it, the folder is compared by
+        // volume, file ID and path, and takes the birth time read here.
         let mut lookups = Lookups::of(&[&grant.root], &stopped)?;
+        let change = Change::new(&stopped);
+        let identity = folder_identity_within(&grant.root, &change).map_err(&not_written)?;
+        if identity != grant.identity {
+            log::info!(
+                "[host access] operation {} could not write its file: the folder is no longer the \
+                 one that was granted",
+                operation.operation_id
+            );
+            return Err(HostAccessError::Denied(NOT_WRITTEN_FOLDER_REPLACED.into()));
+        }
+        let change = change.knowing(identity);
         {
             let _effect = self.effect_lock.lock().expect("host effect lock poisoned");
-            let change = Change::new(&stopped);
             verify_mount_root_within(
                 &grant.root,
                 &self.config.forbidden_paths,
@@ -1855,45 +1904,7 @@ impl Inner {
                 content.as_bytes(),
                 &change,
             )
-            .map_err(|error| {
-                log::info!(
-                    "[host access] operation {} could not write its file: {error}",
-                    operation.operation_id
-                );
-                if error.kind() == std::io::ErrorKind::Interrupted {
-                    return HostAccessError::Denied(
-                        "Host access was stopped before execution.".into(),
-                    );
-                }
-                if error.kind() == std::io::ErrorKind::TimedOut {
-                    return HostAccessError::Denied(NOT_WRITTEN_TIMED_OUT.into());
-                }
-                let said = match WriteRefusal::of(&error) {
-                    Some(WriteRefusal::FolderReplaced) => NOT_WRITTEN_FOLDER_REPLACED,
-                    Some(WriteRefusal::AccessRules) => NOT_WRITTEN_ACCESS_RULES,
-                    Some(WriteRefusal::NotReplaced) => NOT_WRITTEN_IN_USE,
-                    Some(WriteRefusal::NeedsAcl | WriteRefusal::NeedsCoreutils) => {
-                        return HostAccessError::Denied(format!(
-                            "Nothing was written. {}",
-                            crate::folder_share::wsl_package_needed(&error).unwrap_or_default()
-                        ));
-                    }
-                    Some(WriteRefusal::NotConfirmed) => {
-                        return HostAccessError::Denied(format!(
-                            "The file may have been changed, and the folder could not confirm what \
-                             is at its name now. The old content is kept \
-                             in {BACKUP_FOLDER}/{backup_name}. Check the file, and restore it from \
-                             there if needed."
-                        ));
-                    }
-                    Some(WriteRefusal::NewNotConfirmed) => NOT_CONFIRMED_NEW_FILE,
-                    None => {
-                        "The file could not be written in the approved folder. A link, a folder \
-                         or a device at that path is never written through."
-                    }
-                };
-                HostAccessError::Denied(said.into())
-            })?;
+            .map_err(&not_written)?;
         }
         Ok(OperationSuccess::output(format!(
             "Wrote file. Backup, if the file existed, is {BACKUP_FOLDER}/{backup_name}"
@@ -7408,6 +7419,39 @@ mod tests {
             }
             assert_eq!(checked("/home/ob/other"), None, "{kind}");
         }
+    }
+
+    /// Under the effect lock nothing is read from a distribution: a WSL folder that was not read
+    /// before the lock is refused at once, as one whose mounts are unknown, and the change it
+    /// belongs to is not even asked whether it was stopped (no WSL call starts).
+    #[test]
+    fn a_wsl_folder_not_read_before_the_lock_is_refused_under_it_without_a_wsl_call() {
+        fn not_looked_up(_: &str) -> Option<Vec<std::net::IpAddr>> {
+            panic!("looked up under the lock")
+        }
+        let read = Path::new(r"\\?\UNC\wsl.localhost\Ubuntu\home\ob\project");
+        let asked = std::cell::Cell::new(0);
+        let stopped = || {
+            asked.set(asked.get() + 1);
+            false
+        };
+        let mut lookups = Lookups::of_with(&[], &stopped, not_looked_up).unwrap();
+        let before = asked.get();
+        let change = Change::new(&stopped);
+        let started = std::time::Instant::now();
+        assert_eq!(
+            lookups.wsl_refusal(read, &change).unwrap(),
+            Some(crate::wsl_grant::Refusal::MountsUnknown.said())
+        );
+        assert_eq!(asked.get(), before, "a WSL call was begun under the lock");
+        assert!(started.elapsed() < Duration::from_millis(100));
+        // A folder elsewhere is not a WSL folder, and needs no reading.
+        assert_eq!(
+            lookups
+                .wsl_refusal(Path::new("/srv/project"), &change)
+                .unwrap(),
+            None
+        );
     }
 
     /// A WSL folder is checked against its distribution's home as the distribution resolves it

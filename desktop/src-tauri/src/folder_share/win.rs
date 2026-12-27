@@ -535,16 +535,22 @@ pub(super) fn identity_of(
         let wsl = String::from_utf16(&path)
             .ok()
             .and_then(|text| super::wsl::place_of(&text));
-        let born = match wsl {
-            Some((distribution, linux)) => super::wsl::birth_in_wsl(&linux, number, |command| {
-                in_wsl_for(change, &distribution, command)
-            })?,
-            None => {
+        let place = hasher.finish();
+        // A WSL folder whose volume, file ID and path match what the change read whole before
+        // takes the birth time read then, with no WSL call.
+        let born = match (wsl, change.born_read(u64::from(volume), number, place)) {
+            (Some(_), Some(born)) => born,
+            (Some((distribution, linux)), None) => {
+                super::wsl::birth_in_wsl(&linux, number, |command| {
+                    in_wsl_for(change, &distribution, command)
+                })?
+            }
+            (None, _) => {
                 let created = info.ftCreationTime;
                 (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime)
             }
         };
-        (hasher.finish(), born)
+        (place, born)
     } else {
         (0, 0)
     };
@@ -1388,7 +1394,13 @@ pub(super) fn wsl_stage(
 
 /// `super::wsl_view` on this system: each call through `wsl.exe`.
 pub(super) fn wsl_view(root: &Path, change: &super::Change) -> io::Result<super::WslView> {
-    super::wsl_view_with(&root.to_string_lossy(), change, in_wsl_within)
+    super::wsl_view_with(
+        &root.to_string_lossy(),
+        change,
+        |distribution, command, limit| {
+            in_wsl_within(distribution, command, limit, &|| change.stopped())
+        },
+    )
 }
 
 /// The WSL distribution and Linux path of `node`, open in a folder at `\\wsl.localhost`.
@@ -1432,7 +1444,7 @@ fn in_wsl_for(
     distribution: &str,
     command: Option<(&str, Vec<String>)>,
 ) -> io::Result<String> {
-    change.call(|limit| in_wsl_within(distribution, command, limit))
+    change.call(|limit| in_wsl_within(distribution, command, limit, &|| change.stopped()))
 }
 
 /// A `program` and its `args` (from `wsl::stat_command` and the like) in `distribution`, as its
@@ -1443,14 +1455,15 @@ pub(super) fn in_wsl(
     distribution: &str,
     command: Option<(&str, Vec<String>)>,
 ) -> io::Result<String> {
-    in_wsl_within(distribution, command, super::WSL_LIMIT)
+    in_wsl_within(distribution, command, super::WSL_LIMIT, &|| false)
 }
 
-/// `in_wsl`, stopped after `limit`.
+/// `in_wsl`, stopped after `limit`, or once `stopped` says so while it runs (`Interrupted`).
 fn in_wsl_within(
     distribution: &str,
     command: Option<(&str, Vec<String>)>,
     limit: std::time::Duration,
+    stopped: &dyn Fn() -> bool,
 ) -> io::Result<String> {
     let refused = || {
         super::WriteRefusal::AccessRules
@@ -1458,8 +1471,11 @@ fn in_wsl_within(
     };
     let (program, args) = command.ok_or_else(refused)?;
     let arguments = super::wsl::wsl_arguments(distribution, program, &args).ok_or_else(refused)?;
-    let output =
-        crate::quiet::output_within(crate::quiet::command("wsl.exe").args(&arguments), limit)?;
+    let output = crate::quiet::output_until(
+        crate::quiet::command("wsl.exe").args(&arguments),
+        limit,
+        stopped,
+    )?;
     if !output.status.success() {
         return Err(io::Error::other(format!(
             "{program} in WSL failed ({}): {}{}",

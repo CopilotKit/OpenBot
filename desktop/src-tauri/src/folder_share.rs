@@ -1015,11 +1015,12 @@ fn slow_piece() {
 /// Quit, which wait for the change, wait no longer than that.
 const WSL_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// One approved change in `write_file_pinned`: whether it was stopped, and how much of
-/// `WSL_LIMIT` its WSL calls have left.
+/// One approved change in `write_file_pinned`: whether it was stopped, how much of `WSL_LIMIT` its
+/// WSL calls have left, and the folder's identity once the change has read it whole.
 pub struct Change<'a> {
     stopped: &'a dyn Fn() -> bool,
     wsl_left: std::cell::Cell<std::time::Duration>,
+    read: std::cell::Cell<Option<FolderIdentity>>,
 }
 
 impl<'a> Change<'a> {
@@ -1027,7 +1028,25 @@ impl<'a> Change<'a> {
         Change {
             stopped,
             wsl_left: std::cell::Cell::new(WSL_LIMIT),
+            read: std::cell::Cell::new(None),
         }
+    }
+
+    /// The identity of the change's folder, read whole (`folder_identity_within`), for its later
+    /// reads to take the birth time from: they then compare the volume, file ID and path, and
+    /// make no WSL call.
+    pub fn knowing(self, identity: FolderIdentity) -> Self {
+        self.read.set(Some(identity));
+        self
+    }
+
+    /// The birth time read before of the folder with this volume, file ID and path, if any.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn born_read(&self, volume: u64, node: u64, place: u64) -> Option<u64> {
+        self.read
+            .get()
+            .filter(|read| (read.volume, read.node, read.place) == (volume, node, place))
+            .map(|read| read.born)
     }
 
     /// One WSL call of the change: asked only while it was not stopped (`go_on`), given what is
@@ -1266,8 +1285,14 @@ pub(crate) fn wsl_view_with(
 /// link at any component of the path is refused. A WSL folder's birth time is read within
 /// `WSL_LIMIT`.
 pub fn folder_identity(root: &Path) -> io::Result<FolderIdentity> {
+    folder_identity_within(root, &Change::new(&|| false))
+}
+
+/// `folder_identity` as part of `change`: a WSL folder's birth time read as one of its calls.
+pub fn folder_identity_within(root: &Path, change: &Change) -> io::Result<FolderIdentity> {
+    change.go_on("before the folder was opened")?;
     let root = open_root(root)?;
-    identity_of(&root, &Change::new(&|| false))
+    identity_of(&root, change)
 }
 
 impl Share {
@@ -4064,6 +4089,29 @@ pub(crate) mod tests {
             stopped.wsl_time().unwrap_err().kind(),
             io::ErrorKind::Interrupted
         );
+    }
+
+    /// A change that read its folder's identity whole gives its birth time only to the same
+    /// folder (volume, file ID and path), so a read under the effect lock makes no WSL call for
+    /// it, and any other folder is read in full.
+    #[test]
+    fn a_change_gives_the_birth_time_it_read_only_to_the_same_folder() {
+        let read = FolderIdentity {
+            volume: 0,
+            node: 7,
+            place: 11,
+            born: 1_700_000_000_123_456_789,
+        };
+        let change = Change::new(&|| false).knowing(read);
+        assert_eq!(change.born_read(0, 7, 11), Some(read.born));
+        for (volume, node, place) in [(1, 7, 11), (0, 8, 11), (0, 7, 12)] {
+            assert_eq!(
+                change.born_read(volume, node, place),
+                None,
+                "{volume} {node} {place}"
+            );
+        }
+        assert_eq!(Change::new(&|| false).born_read(0, 7, 11), None);
     }
 
     /// The mount table and home of a WSL folder, and the home and `/home` resolved, are read as
