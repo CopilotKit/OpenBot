@@ -108,8 +108,25 @@ type Scene = {
   /** What the run's RUN_ERROR says of its refusal (`metadata.refusalKind`), if anything. */
   refusalKind: string | null;
   /** The last run, as the server keeps it. */
-  last: { id: string; outcome: "failed" | "cancelled" } | null;
+  last: { id: string; outcome: "failed" | "cancelled" | "succeeded" } | null;
+  /** The run going as the page opens, of which nothing but its start is heard before Stop. */
+  opening: Opening | null;
+  /** Whether the next run finishes, rather than ending in `ending`. */
+  finishes: boolean;
 };
+/** A conversation opened while its Bot works: what was asked, Stop, and its history, held back. */
+type Opening = {
+  runId: string;
+  going: boolean;
+  stopped: PromiseWithResolvers<void>;
+  history: PromiseWithResolvers<void>;
+};
+const opened = (): Opening => ({
+  runId: "run-going",
+  going: true,
+  stopped: Promise.withResolvers<void>(),
+  history: Promise.withResolvers<void>(),
+});
 const fresh = (over: Partial<Scene> = {}): Scene => ({
   runs: 0,
   recorded: [],
@@ -121,6 +138,8 @@ const fresh = (over: Partial<Scene> = {}): Scene => ({
   saysWhy: true,
   refusalKind: null,
   last: null,
+  opening: null,
+  finishes: false,
   ...over,
 });
 
@@ -146,6 +165,32 @@ function stream(events: unknown[], at: number, ms: number): Response {
           encoder.encode(events.slice(at).map(frame).join("")),
         );
         controller.close();
+      },
+    }),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+
+/** The join of a conversation whose run is going: its start, and nothing more until it is stopped. */
+function joinGoing(opening: Opening): Response {
+  const encoder = new TextEncoder();
+  return new Response(
+    new ReadableStream({
+      async start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            frame({
+              type: "RUN_STARTED",
+              threadId: "launch-thread",
+              runId: opening.runId,
+            }),
+          ),
+        );
+        await opening.stopped.promise;
+        // Gone already where the page let go of the join as it stopped the run.
+        try {
+          controller.close();
+        } catch {}
       },
     }),
     { headers: { "content-type": "text/event-stream" } },
@@ -212,25 +257,31 @@ function run(
       toolCallId: next,
       content: "Free 10:00-10:30 and 13:00-13:30.",
     },
-    scene.ending === null
-      ? {
-          type: "RUN_FINISHED",
-          threadId,
-          runId,
-          outcome: { type: "cancelled" },
-        }
-      : {
-          type: "RUN_ERROR",
-          message: scene.ending,
-          ...(scene.refusalKind
-            ? { metadata: { refusalKind: scene.refusalKind } }
-            : {}),
-        },
+    scene.finishes
+      ? { type: "RUN_FINISHED", threadId, runId }
+      : scene.ending === null
+        ? {
+            type: "RUN_FINISHED",
+            threadId,
+            runId,
+            outcome: { type: "cancelled" },
+          }
+        : {
+            type: "RUN_ERROR",
+            message: scene.ending,
+            ...(scene.refusalKind
+              ? { metadata: { refusalKind: scene.refusalKind } }
+              : {}),
+          },
   ];
   scene.recorded.push(...events);
   scene.last = {
     id: runId,
-    outcome: scene.ending === null ? "cancelled" : "failed",
+    outcome: scene.finishes
+      ? "succeeded"
+      : scene.ending === null
+        ? "cancelled"
+        : "failed",
   };
   const known = new Set(
     scene.stored.map((message) => (message as { id: string }).id),
@@ -303,13 +354,21 @@ async function answer(
   // Joining the thread replays every run's events, as the runtime's runners do: here as slowly
   // as the scene says, as a long thread's replay reaches a phone.
   if (path.endsWith("/connect")) {
+    if (scene.opening?.going) return joinGoing(scene.opening);
     if (scene.replayAfterMs > 0) await sleep(scene.replayAfterMs);
     return stream(scene.recorded, scene.recorded.length, 0);
   }
   if (path.endsWith("/run")) return run(scene, await request.json());
   if (path.startsWith(`${ORGANIZATION}/people/me/approval-modes/`))
     return json({ asksEveryStep: false });
-  if (/\/agent\/[^/]+\/stop\//.test(path)) return json({ stopped: true });
+  if (/\/agent\/[^/]+\/stop\//.test(path)) {
+    if (scene.opening) {
+      scene.opening.going = false;
+      scene.last = { id: scene.opening.runId, outcome: "cancelled" };
+      scene.opening.stopped.resolve();
+    }
+    return json({ stopped: true });
+  }
   if (path === `${BOT_PATH}/delegation`) return json(DELEGATION);
   if (path === BOT_PATH) return json({ bot: BOT });
   if (path === `${ORGANIZATION}/bots`)
@@ -346,14 +405,14 @@ async function answer(
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     return json({ refusedTurns: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/work$/.test(path)) return json({ work: [] });
-  // No run going in the conversation.
+  // No run going in the conversation, but for one it was opened during.
   if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
     return json(
       {
         joinToken: "jt",
         expiresAt: new Date(Date.now() + 30_000).toISOString(),
         threadId: "launch-thread",
-        runId: null,
+        runId: scene.opening?.going ? scene.opening.runId : null,
         // The thread's last run and how it ended, from a server that says it.
         ...(scene.saysLastRun
           ? {
@@ -382,8 +441,10 @@ async function answer(
           : {}),
       },
     });
-  if (/\/threads\/[^/]+\/messages$/.test(path))
+  if (/\/threads\/[^/]+\/messages$/.test(path)) {
+    await scene.opening?.history.promise;
     return json({ messages: scene.stored });
+  }
   return undefined;
 }
 
@@ -798,6 +859,73 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
         await stop();
       }
     }, 120_000);
+
+  /*
+   * STOP PRESSED BEFORE THE CONVERSATION'S MESSAGES ARE IN. Opened again while its Bot works, a
+   * conversation has Stop up before anything is drawn. Pressed then, the Stop reached the run and the
+   * turn ended part way with nothing said, because the page had no message yet to say it under.
+   */
+  const PART = "I found the Ely invite and I'm checking";
+  const midTurn = () =>
+    stage({
+      opening: opened(),
+      // Nor does the server name the last run, which would say the stop by itself.
+      saysLastRun: false,
+      stored: [
+        { id: "asked-before", role: "user", content: ASKED },
+        { id: "part", role: "assistant", content: PART },
+      ],
+    });
+  /** Opens the conversation and presses Stop with none of its messages on the page. */
+  async function stopUnread(page: Page, origin: string) {
+    await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+    const stop = page.getByRole("button", { name: "Stop the Bot" });
+    await stop.waitFor({ timeout: 15_000 });
+    expect(await page.getByText(ASKED).count()).toBe(0);
+    await stop.click();
+    await composer(page);
+    expect(await page.getByText(ASKED).count()).toBe(0);
+  }
+  for (const engine of engines) {
+    test(`a Stop pressed before the messages are in is said under the turn it ended, in ${engine}`, async () => {
+      const { origin, scene, stop } = midTurn();
+      const page = await phone(engine);
+      try {
+        await stopUnread(page, origin);
+        scene.opening?.history.resolve();
+        await page.getByText(PART).first().waitFor({ timeout: 15_000 });
+        await sleep(4_000);
+        await shoot(page, `stopped-turn-return-stopped-unread-${engine}`);
+        expect(await quietStop(page)).toEqual({
+          count: 1,
+          ending: "stopped",
+          statuses: 1,
+          alerts: 0,
+          carryOn: 0,
+        });
+      } finally {
+        await page.close();
+        await stop();
+      }
+    }, 120_000);
+
+    test(`a Stop pressed before the messages are in is never said under the next turn, in ${engine}`, async () => {
+      const { origin, scene, stop } = midTurn();
+      const page = await phone(engine);
+      try {
+        await stopUnread(page, origin);
+        scene.finishes = true;
+        await send(page, "Never mind, only check Friday.");
+        scene.opening?.history.resolve();
+        await settled(page);
+        expect(scene.runs).toBe(1);
+        expect((await quietStop(page)).count).toBe(0);
+      } finally {
+        await page.close();
+        await stop();
+      }
+    }, 120_000);
+  }
 
   /*
    * A server from before `lastRun` (an app is often newer than its server): coming back to the

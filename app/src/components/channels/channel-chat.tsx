@@ -1250,6 +1250,11 @@ export function ChannelChat({
    * is over. A later turn starts from another message, so it is said only under the turn stopped.
    */
   const [stoppedByPerson, setStoppedByPerson] = useState<string | null>(null);
+  /**
+   * Whether Stop was pressed before any message of the conversation was in, so the turn it ended has
+   * no message to name yet. It is named once the history is in, and forgotten if a turn starts first.
+   */
+  const [stoppedUnread, setStoppedUnread] = useState(false);
   /** When the turn the person stopped would have gone on at a usage limit's reset (`stopResume`). */
   const [stoppedResume, setStoppedResume] = useState<number | null>(null);
   // A hold is about now: said until the organization answers again, then gone (lib/held-ends.ts).
@@ -3978,6 +3983,8 @@ export function ChannelChat({
   ): Promise<T> => {
     const turn = {};
     turnTokens.current.add(turn);
+    // A Stop pressed before the messages were in was for the turn before this one.
+    setStoppedUnread(false);
     // Started with this chat closed (what was queued, sent as the turn before it ended): the chat
     // open for this conversation says the Bot is working on it, as for a turn that was going as it closed.
     if (!onScreen.current) turnsLeftRunning(channel.id, [turn]);
@@ -4394,10 +4401,13 @@ export function ChannelChat({
      * the agent, the stop named no turn and was never said (the page's trace showed the ask on screen
      * and none in the agent when Stop was pressed).
      */
-    if (!stop?.forNext)
-      setStoppedByPerson(
-        lastAsk(shown.messages) ?? lastAsk(agentRef.current.messages),
-      );
+    if (!stop?.forNext) {
+      const stoppedAsk =
+        lastAsk(shown.messages) ?? lastAsk(agentRef.current.messages);
+      setStoppedByPerson(stoppedAsk);
+      // Neither has a message yet: the turn is named once the history is in.
+      setStoppedUnread(stoppedAsk === null);
+    }
     // The stopped run may hold the conversation on the server for a moment yet (`askFreeFirst`).
     askFreeFirst.current = true;
     copilotkit.stopAgent({ agent });
@@ -4676,6 +4686,12 @@ export function ChannelChat({
     );
   }, [keptAtRest, agent.messages, channel.threadId, channel.id]);
   const ask = lastAsk(shown.messages);
+  // A Stop pressed before the messages were in is the last turn's, now that they are.
+  useEffect(() => {
+    if (!stoppedUnread || !atRest || ask === null) return;
+    setStoppedByPerson(ask);
+    setStoppedUnread(false);
+  }, [stoppedUnread, atRest, ask]);
   /*
    * Only about the turn on screen: the run that ended answered the person's last message, and nothing
    * came of the turn after it. FOUND IN WEBKIT CI: a turn whose server died and that another server
