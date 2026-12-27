@@ -19,7 +19,7 @@
 //! - Handles count against the same budget as Unix descriptors: half of Mac's raised limit.
 
 use super::{errno, Entry, Held, Qid, Slot, Stat, StatFs, Time, QT_DIR, QT_FILE, QT_SYMLINK};
-use super::{DT_DIR, DT_LNK, DT_REG, S_IFDIR, S_IFLNK, S_IFREG};
+use super::{DT_DIR, DT_LNK, DT_REG, S_IFDIR, S_IFLNK, S_IFMT, S_IFREG};
 use std::{
     ffi::{c_void, OsString},
     fs::{File, OpenOptions},
@@ -1075,15 +1075,38 @@ const LX_ALL: u32 = LX_FILE_METADATA_HAS_UID | LX_FILE_METADATA_HAS_GID | LX_FIL
 /// and if they still differ, or `from`'s are not known, nothing is written.
 fn keep_linux_owner_and_mode(from: &File, to: &File, beside: bool) -> io::Result<()> {
     static SAID: std::sync::Once = std::sync::Once::new();
+    match lx_stat(from) {
+        Ok(wanted) => keep_lx_metadata(&wanted, to, beside)?,
+        // WSL's 9P redirector (`\\wsl.localhost`) answers neither: its distribution is asked.
+        Err(error) if error.raw_os_error() == Some(ERROR_NOT_SUPPORTED) => {
+            keep_owner_and_mode_in_wsl(from, to, beside)?
+        }
+        Err(error) => return Err(error),
+    }
+    SAID.call_once(|| {
+        log::info!(
+            "[folder share] a granted folder keeps no Windows access lists, so an approved change there keeps its file's Linux owner and mode instead"
+        )
+    });
+    Ok(())
+}
+
+/// The permission bits `to` takes of `from`'s `mode`: all of them in `from`'s place (`beside`), only
+/// the owner's read and write for a backup.
+fn kept_mode(mode: u32, beside: bool) -> u32 {
+    mode & if beside { 0o777 } else { 0o600 }
+}
+
+/// `keep_linux_owner_and_mode` where the file system says a file's Linux metadata itself (WSL's
+/// drive mounts, NTFS with `$LX` attributes): set as `$LX` attributes, then read back.
+fn keep_lx_metadata(wanted: &FILE_STAT_LX_INFORMATION, to: &File, beside: bool) -> io::Result<()> {
     let refused = |what: &str| super::WriteRefusal::AccessRules.error(what);
-    let wanted = lx_stat(from)?;
     if wanted.LxFlags & LX_ALL != LX_ALL {
         return Err(refused(
             "the folder keeps no access list, and the file's Linux owner and mode are not known",
         ));
     }
-    let kept_bits = if beside { 0o777 } else { 0o600 };
-    let mode = wanted.LxMode & kept_bits;
+    let mode = kept_mode(wanted.LxMode, beside);
     let target = reopen(
         to,
         FILE_READ_ATTRIBUTES.0 | FILE_READ_EA.0 | FILE_WRITE_EA.0,
@@ -1103,12 +1126,107 @@ fn keep_linux_owner_and_mode(from: &File, to: &File, beside: bool) -> io::Result
             ));
         }
     }
-    SAID.call_once(|| {
-        log::info!(
-            "[folder share] a granted folder keeps no Windows access lists, so an approved change there keeps its file's Linux owner and mode instead"
-        )
-    });
     Ok(())
+}
+
+/// How long one `wsl.exe` call may take: a distribution that was stopped starts first.
+const WSL_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// `keep_linux_owner_and_mode` in a WSL folder at `\\wsl.localhost`, whose redirector says no
+/// Linux metadata: the distribution's own `stat`, `chgrp` and `chmod`, run as its default user
+/// (never as root), on the Linux paths of `from` and `to`. Each `stat` must find the very file
+/// that is open (its inode is the file ID), so a path that now names another file is refused.
+/// `to` is still empty here. A new file owned by another user than `from` is refused: its owner
+/// is never changed.
+fn keep_owner_and_mode_in_wsl(from: &File, to: &File, beside: bool) -> io::Result<()> {
+    let refused = |what: &str| super::WriteRefusal::AccessRules.error(what);
+    let (distribution, from_path) = wsl_place(from)?;
+    let (to_distribution, to_path) = wsl_place(to)?;
+    if to_distribution != distribution {
+        return Err(refused(
+            "the new file is not in the file's WSL distribution",
+        ));
+    }
+    let open_at = |node: &File, path: &str| -> io::Result<super::wsl::LinuxStat> {
+        let stat = wsl_stat(&distribution, path)?;
+        if stat.mode & S_IFMT != S_IFREG || stat.inode != file_id(node)?.1 {
+            return Err(refused(
+                "the file at its Linux path is not the one that is open",
+            ));
+        }
+        Ok(stat)
+    };
+    let wanted = open_at(from, &from_path)?;
+    let mode = kept_mode(wanted.mode, beside);
+    let mut got = open_at(to, &to_path)?;
+    if got.uid != wanted.uid {
+        return Err(refused(
+            "the new file's Linux owner is not the file's, and an owner is never changed",
+        ));
+    }
+    if got.gid != wanted.gid {
+        in_wsl(
+            &distribution,
+            "/bin/chgrp",
+            &[&wanted.gid.to_string(), &to_path],
+        )?;
+        got = open_at(to, &to_path)?;
+    }
+    if got.mode & 0o7777 != mode {
+        in_wsl(
+            &distribution,
+            "/bin/chmod",
+            &[&format!("{mode:o}"), &to_path],
+        )?;
+        got = open_at(to, &to_path)?;
+    }
+    if (got.uid, got.gid, got.mode & 0o7777) != (wanted.uid, wanted.gid, mode) {
+        return Err(refused(
+            "the new file's Linux owner and mode could not be made the file's",
+        ));
+    }
+    Ok(())
+}
+
+/// The WSL distribution and Linux path of `node`, open in a folder at `\\wsl.localhost`.
+pub(super) fn wsl_place(node: &impl AsRawHandle) -> io::Result<(String, String)> {
+    let path = String::from_utf16(&final_path(node)?).map_err(|_| os_error(ERROR_INVALID_NAME))?;
+    super::wsl::place_of(&path).ok_or_else(|| {
+        super::WriteRefusal::AccessRules.error(
+            "the folder keeps no access list, and the file's Linux owner and mode are not known",
+        )
+    })
+}
+
+/// What the distribution's `stat` says of `path` (the link itself, never followed).
+pub(super) fn wsl_stat(distribution: &str, path: &str) -> io::Result<super::wsl::LinuxStat> {
+    let said = in_wsl(
+        distribution,
+        "/bin/stat",
+        &["-c", super::wsl::STAT_FORMAT, path],
+    )?;
+    super::wsl::parse_stat(&said)
+        .ok_or_else(|| io::Error::other(format!("stat in WSL answered {said:?}")))
+}
+
+/// `program` with `args` in `distribution`, as its default user, without a shell; what it
+/// printed, or an error with what it said.
+pub(super) fn in_wsl(distribution: &str, program: &str, args: &[&str]) -> io::Result<String> {
+    let output = crate::quiet::output_within(
+        crate::quiet::command("wsl.exe")
+            .args(["-d", distribution, "--cd", "/", "--exec", program])
+            .args(args),
+        WSL_LIMIT,
+    )?;
+    if !output.status.success() {
+        return Err(io::Error::other(format!(
+            "{program} in WSL failed ({}): {}{}",
+            output.status,
+            crate::quiet::said(&output.stderr),
+            crate::quiet::said(&output.stdout).replace('\0', ""),
+        )));
+    }
+    String::from_utf8(output.stdout).map_err(|_| io::Error::other("WSL answered no text"))
 }
 
 /// What a file system that knows Linux metadata (WSL's, or NTFS with `$LX` attributes) says of

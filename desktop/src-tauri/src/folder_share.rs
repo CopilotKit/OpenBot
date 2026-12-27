@@ -44,6 +44,7 @@ mod win;
 pub use win::linux_errno;
 #[cfg(windows)]
 use win::*;
+mod wsl;
 
 use std::{
     collections::HashMap,
@@ -3437,8 +3438,18 @@ mod tests {
         Some(root.canonicalize().unwrap())
     }
 
-    /// An approved change to a file in a real WSL folder lands and keeps the file's Linux owner
-    /// and mode. Needs no administrator.
+    /// The Linux owner, group and permission bits of the file at `path` in a WSL folder, as its
+    /// distribution's `stat` says them.
+    #[cfg(windows)]
+    fn wsl_owner_and_mode(path: &Path) -> (u32, u32, u32) {
+        let (distribution, linux) = win::wsl_place(&fs::File::open(path).unwrap()).unwrap();
+        let stat = win::wsl_stat(&distribution, &linux).unwrap();
+        (stat.uid, stat.gid, stat.mode & 0o7777)
+    }
+
+    /// An approved change to a file in a real WSL folder lands and keeps the file's Linux owner,
+    /// group and mode (here 0640, narrower than a new file's); the backup keeps the owner and
+    /// group, and only its owner may read it. Needs no administrator.
     #[cfg(windows)]
     #[test]
     fn an_approved_change_lands_in_a_wsl_folder() {
@@ -3447,18 +3458,28 @@ mod tests {
         };
         let notes = root.join("notes.txt");
         fs::write(&notes, "granted notes").unwrap();
-        let before = linux_owner_and_mode(&notes);
+        let (distribution, linux) = win::wsl_place(&fs::File::open(&notes).unwrap()).unwrap();
+        win::in_wsl(&distribution, "/bin/chmod", &["640", &linux]).unwrap();
+        let before = wsl_owner_and_mode(&notes);
         let changed = change_notes(&root);
         println!("an approved change in a WSL folder answered {changed:?}");
         let after = fs::read_to_string(&notes);
-        let kept = linux_owner_and_mode(&notes);
+        let kept = wsl_owner_and_mode(&notes);
+        let backup = root.join(BACKUP_FOLDER).join("1-notes.txt");
+        let backed_up = fs::read_to_string(&backup);
+        let backup_kept = wsl_owner_and_mode(&backup);
+        let names = names_in(&root);
         let _ = fs::remove_dir_all(&root);
         assert!(
             changed.as_ref().is_ok_and(|existed| *existed),
             "{changed:?}"
         );
         assert_eq!(after.unwrap(), "changed");
+        assert_eq!(before.2, 0o640);
         assert_eq!(kept, before);
+        assert_eq!(backed_up.unwrap(), "granted notes");
+        assert_eq!(backup_kept, (before.0, before.1, 0o600));
+        assert_eq!(names, [".openbot-backups", "notes.txt"]);
     }
 
     /// Whether a WSL folder deleted and made again at the same path reads as the same folder:
