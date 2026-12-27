@@ -180,7 +180,9 @@ impl GuestReadiness {
 
 /// Accept connections until one passes `owned`, or the deadline. A connection that does not is
 /// closed and the wait goes on, as the carrier does: another local process that connects first
-/// must not end the Start.
+/// must not end the Start. Nor must one that leaves at once: it can no longer be identified (Mac
+/// answers "not connected"), or `accept` reports it aborted (Windows), and either way it is not
+/// ours.
 fn accept_owned<S, A>(
     mut accept: impl FnMut() -> io::Result<(S, A)>,
     mut owned: impl FnMut(&S, &A) -> io::Result<bool>,
@@ -189,14 +191,20 @@ fn accept_owned<S, A>(
     loop {
         let time_left = remaining(deadline)?;
         match accept() {
-            Ok((stream, peer)) => {
-                if owned(&stream, &peer)? {
-                    return Ok(stream);
-                }
-                log::warn!(
+            Ok((stream, peer)) => match owned(&stream, &peer) {
+                Ok(true) => return Ok(stream),
+                Ok(false) => log::warn!(
                     "[native guest] a guest readiness connection not from the owned QEMU child was closed"
-                );
-            }
+                ),
+                Err(error) => log::warn!(
+                    "[native guest] a guest readiness connection that could not be identified was closed: {error}"
+                ),
+            },
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::ConnectionAborted | io::ErrorKind::ConnectionReset
+                ) => {}
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                 thread::sleep(time_left.min(Duration::from_millis(20)));
@@ -729,6 +737,78 @@ mod tests {
             b"openbot-guest-challenge/1 ",
             "the challenge did not reach the owned child"
         );
+    }
+
+    /// A stranger that connects and leaves at once can no longer be identified (`LOCAL_PEERPID`
+    /// answers "not connected"); that ended the Start. It is not ours, so the wait goes on.
+    #[test]
+    fn a_stranger_that_connects_and_leaves_at_once_does_not_end_the_wait() {
+        use std::io::Read as _;
+        let base = PathBuf::from("/tmp").join(format!("grl-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir(&base).unwrap();
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let directory = base.canonicalize().unwrap();
+        let ready = GuestReadiness::listen(&directory).unwrap();
+        drop(UnixStream::connect(ready.socket_path()).unwrap());
+        let mut child = Command::new("/usr/bin/nc")
+            .arg("-U")
+            .arg(ready.socket_path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        let mut stdout = child.stdout.take().unwrap();
+        let pid = child.id();
+        // The stranger is gone before the wait looks at it.
+        thread::sleep(Duration::from_millis(100));
+        let verifier = thread::spawn(move || {
+            ready.verify(pid, Instant::now() + Duration::from_secs(10), &[], &[])
+        });
+        stdin.write_all(format!("{REQUEST}\n").as_bytes()).unwrap();
+        let (sent, heard) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let mut answer = [0u8; 26];
+            let _ = sent.send(stdout.read_exact(&mut answer).map(|()| answer));
+        });
+        let answer = heard.recv_timeout(Duration::from_secs(10));
+        drop(stdin);
+        let result = verifier.join().unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = fs::remove_dir_all(&base);
+        let error = result.err().expect("an empty report was accepted");
+        assert_eq!(
+            answer.ok().and_then(Result::ok).as_ref(),
+            Some(b"openbot-guest-challenge/1 "),
+            "the wait ended before the owned child was heard: {error}"
+        );
+    }
+
+    /// Windows: a stranger that leaves before `accept` takes it makes `accept` fail as aborted.
+    #[test]
+    fn an_aborted_accept_or_an_unidentifiable_peer_does_not_end_the_wait() {
+        let mut accepts = vec![
+            Err(io::Error::from(io::ErrorKind::ConnectionAborted)),
+            Err(io::Error::from(io::ErrorKind::ConnectionReset)),
+            Ok((1, ())),
+            Ok((2, ())),
+        ]
+        .into_iter();
+        let owned = accept_owned(
+            || accepts.next().expect("the wait went past the owned peer"),
+            |stream: &i32, _: &()| {
+                if *stream == 1 {
+                    Err(io::Error::from(io::ErrorKind::NotConnected))
+                } else {
+                    Ok(true)
+                }
+            },
+            Instant::now() + Duration::from_secs(5),
+        );
+        assert_eq!(owned.unwrap(), 2);
     }
 
     /// The same wait, as the Windows listener runs it (TCP on loopback, the peer's address checked).
