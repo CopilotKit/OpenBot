@@ -507,21 +507,29 @@ fn open_passage(dir: &Node, name: &Name) -> io::Result<Held<Node>> {
 /// What an open folder is: its volume and file ID, and, on a volume with no serial number, its
 /// path too. A WSL folder at `\\wsl.localhost` reads serial 0 in every distribution, and its file
 /// ID is the Linux inode, so two distributions' folders can share both; the path (which names
-/// the distribution) tells them apart.
+/// the distribution) tells them apart. The inode is given out again to a folder made again at the
+/// same path, so there its creation time is kept too.
 pub(super) fn identity_of(node: &Node) -> io::Result<super::FolderIdentity> {
     use std::hash::{Hash, Hasher};
-    let (volume, number) = file_id(node)?;
-    let place = if volume == 0 {
+    let info = file_info(node)?;
+    let volume = info.dwVolumeSerialNumber;
+    let number = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+    let (place, born) = if volume == 0 {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         final_path(node)?.hash(&mut hasher);
-        hasher.finish()
+        let created = info.ftCreationTime;
+        (
+            hasher.finish(),
+            (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime),
+        )
     } else {
-        0
+        (0, 0)
     };
     Ok(super::FolderIdentity {
         volume: u64::from(volume),
         node: number,
         place,
+        born,
     })
 }
 

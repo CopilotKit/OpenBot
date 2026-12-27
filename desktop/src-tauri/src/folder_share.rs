@@ -803,6 +803,19 @@ pub struct FolderIdentity {
     /// (every WSL distribution at `\\wsl.localhost` reads serial 0): its path, with the
     /// distribution's name in it, as a hash. 0 elsewhere.
     place: u64,
+    /// On such a volume, its creation time as the volume reports it: a folder deleted and made
+    /// again at the same path takes the same file ID there (a Linux inode is given out again).
+    /// Compared only where the folder is written (see `same_to_read`). 0 elsewhere.
+    born: u64,
+}
+
+impl FolderIdentity {
+    /// Whether `other` is this folder for reading it: all but `born`. Where a volume's creation
+    /// time is not the folder's own (it moves as the folder changes), a share keeps reading while
+    /// every write is refused.
+    fn same_to_read(&self, other: &FolderIdentity) -> bool {
+        (self.volume, self.node, self.place) == (other.volume, other.node, other.place)
+    }
 }
 
 /// The identity of the folder at the canonical path `root`, opened as `Share::open` opens it: a
@@ -827,7 +840,13 @@ impl Share {
     /// `folder_identity`). The share then serves that open folder, never the path again.
     pub fn open_pinned(root: &Path, identity: FolderIdentity, writable: bool) -> io::Result<Self> {
         let share = Share::open(root, writable)?;
-        if identity_of(&share.root)? != identity {
+        let now = identity_of(&share.root)?;
+        let same = if writable {
+            now == identity
+        } else {
+            now.same_to_read(&identity)
+        };
+        if !same {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "the shared folder is no longer the one that was granted",
@@ -1490,6 +1509,7 @@ fn identity_of(fd: &OwnedFd) -> io::Result<FolderIdentity> {
         volume: stat.st_dev as u64,
         node: stat.st_ino as u64,
         place: 0,
+        born: 0,
     })
 }
 
@@ -3482,24 +3502,37 @@ mod tests {
         assert_eq!(names, [".openbot-backups", "notes.txt"]);
     }
 
-    /// Whether a WSL folder deleted and made again at the same path reads as the same folder:
-    /// printed, for the record (its file ID is the Linux inode, which the Linux file system may
-    /// give out again). Run by name with `--ignored`. Needs no administrator.
+    /// A WSL folder's identity: the same while files in it change and after WSL restarts, and not
+    /// the same once it is deleted and made again at its path (where its inode comes back). Each
+    /// value is printed. WSL restarts (`wsl.exe --shutdown`, which stops every distribution) only
+    /// with `OPENBOT_TEST_WSL_RESTART=1`. Needs no administrator.
     #[cfg(windows)]
     #[test]
-    #[ignore = "a measurement: run by name with --ignored and OPENBOT_TEST_WSL_FOLDER"]
-    fn a_wsl_folder_made_again_at_its_path_reads_as_the_same_or_not() {
+    fn a_wsl_folder_is_the_same_while_written_and_not_once_made_again() {
         let Some(root) = wsl_folder("openbot-test-again") else {
             return;
         };
         let first = folder_identity(&root).unwrap();
-        fs::remove_dir(&root).unwrap();
+        fs::write(root.join("notes.txt"), "a file made in it").unwrap();
+        let written = change_notes(&root);
+        let after_writing = folder_identity(&root).unwrap();
+        println!("first {first:?}\nafter writing in it ({written:?}) {after_writing:?}");
+        let mut after_restart = None;
+        if std::env::var_os("OPENBOT_TEST_WSL_RESTART").is_some() {
+            let stopped = crate::quiet::command("wsl.exe").arg("--shutdown").status();
+            let again = folder_identity(&root).unwrap();
+            println!("after wsl --shutdown ({stopped:?}) {again:?}");
+            after_restart = Some(again);
+        }
+        fs::remove_dir_all(&root).unwrap();
         fs::create_dir(&root).unwrap();
-        let again = folder_identity(&root).unwrap();
+        let made_again = folder_identity(&root).unwrap();
         let _ = fs::remove_dir_all(&root);
-        println!(
-            "a WSL folder made again at its path: first {first:?}, again {again:?}, same: {}",
-            first == again
-        );
+        println!("made again {made_again:?}");
+        assert_eq!(after_writing, first, "changed by writing in it");
+        if let Some(again) = after_restart {
+            assert_eq!(again, first, "changed by a WSL restart");
+        }
+        assert_ne!(made_again, first, "a folder made again reads as the same");
     }
 }
