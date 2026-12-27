@@ -15,7 +15,13 @@ type dialDestination func(context.Context, netip.AddrPort) (net.Conn, error)
 
 var forbidden = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
+	// Tailscale's service address and its IPv6 DNS address, answered by the Tailscale program on
+	// the person's own computer (DNS, a web page, Taildrive).
+	netip.MustParsePrefix("100.100.100.100/32"),
+	netip.MustParsePrefix("fd7a:115c:a1e0::53/128"),
 	netip.MustParsePrefix("100.100.100.200/32"),
+	// Azure's host agent (WireServer), a metadata-type service when the desktop is an Azure VM.
+	netip.MustParsePrefix("168.63.129.16/32"),
 	netip.MustParsePrefix("::/96"),
 	netip.MustParsePrefix("64:ff9b::/96"),
 	netip.MustParsePrefix("64:ff9b:1::/48"),
