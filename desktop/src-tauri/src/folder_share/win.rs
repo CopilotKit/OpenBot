@@ -900,14 +900,19 @@ pub(super) fn set_permissions(file: &File, mode: u32) -> io::Result<()> {
 /// Otherwise (a backup, kept in another folder) it gets `from`'s list as it is now, what was
 /// passed down included, and takes nothing from its own folder. Where it can't, the error says so
 /// and the caller writes nothing in `from`'s place.
-pub(super) fn copy_access(from: &File, to: &File, beside: bool) -> io::Result<()> {
+pub(super) fn copy_access(
+    from: &File,
+    to: &File,
+    beside: bool,
+    change: &super::Change,
+) -> io::Result<()> {
     if !keeps_access_lists(from)? {
         // A file system that keeps no Windows access list at all answers the read with
         // INVALID_FUNCTION (a WSL folder at `\\wsl.localhost`): only then do its Linux owner and
         // mode stand for the file's access rules. Any other answer is handled as anywhere else.
         match with_access_list(from, |_, _| Ok(())) {
             Err(error) if error.raw_os_error() == Some(ERROR_INVALID_FUNCTION) => {
-                return keep_linux_owner_and_mode(from, to, beside);
+                return keep_linux_owner_and_mode(from, to, beside, change);
             }
             Err(error) => return Err(error),
             Ok(()) => {}
@@ -1097,13 +1102,18 @@ const LX_ALL: u32 = LX_FILE_METADATA_HAS_UID | LX_FILE_METADATA_HAS_GID | LX_FIL
 /// `from`'s permission bits when it takes `from`'s place (`beside`), or, as a backup, only the
 /// owner's read and write of them. Those already right are left as they are; the others are set,
 /// and if they still differ, or `from`'s are not known, nothing is written.
-fn keep_linux_owner_and_mode(from: &File, to: &File, beside: bool) -> io::Result<()> {
+fn keep_linux_owner_and_mode(
+    from: &File,
+    to: &File,
+    beside: bool,
+    change: &super::Change,
+) -> io::Result<()> {
     static SAID: std::sync::Once = std::sync::Once::new();
     match lx_stat(from) {
         Ok(wanted) => keep_lx_metadata(&wanted, to, beside)?,
         // WSL's 9P redirector (`\\wsl.localhost`) answers neither: its distribution is asked.
         Err(error) if error.raw_os_error() == Some(ERROR_NOT_SUPPORTED) => {
-            keep_owner_and_mode_in_wsl(from, to, beside)?
+            keep_owner_and_mode_in_wsl(from, to, beside, change)?
         }
         Err(error) => return Err(error),
     }
@@ -1153,16 +1163,18 @@ fn keep_lx_metadata(wanted: &FILE_STAT_LX_INFORMATION, to: &File, beside: bool) 
     Ok(())
 }
 
-/// How long one `wsl.exe` call may take: a distribution that was stopped starts first.
-const WSL_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
-
 /// `keep_linux_owner_and_mode` in a WSL folder at `\\wsl.localhost`, whose redirector says no
 /// Linux metadata: the distribution's own `stat`, `chgrp` and `chmod`, run as its default user
 /// (never as root), on the Linux paths of `from` and `to`. Each `stat` must find the very file
 /// that is open (its inode is the file ID), so a path that now names another file is refused.
 /// `to` is still empty here. A new file owned by another user than `from` is refused: its owner
-/// is never changed.
-fn keep_owner_and_mode_in_wsl(from: &File, to: &File, beside: bool) -> io::Result<()> {
+/// is never changed. Each call is one of `change`'s (`in_wsl_for`).
+fn keep_owner_and_mode_in_wsl(
+    from: &File,
+    to: &File,
+    beside: bool,
+    change: &super::Change,
+) -> io::Result<()> {
     let refused = |what: &str| super::WriteRefusal::AccessRules.error(what);
     let (distribution, from_path) = wsl_place(from)?;
     let (to_distribution, to_path) = wsl_place(to)?;
@@ -1172,7 +1184,7 @@ fn keep_owner_and_mode_in_wsl(from: &File, to: &File, beside: bool) -> io::Resul
         ));
     }
     let open_at = |node: &File, path: &str| -> io::Result<super::wsl::LinuxStat> {
-        let stat = wsl_stat(&distribution, path)?;
+        let stat = wsl_stat_for(change, &distribution, path)?;
         if stat.mode & S_IFMT != S_IFREG || stat.inode != file_id(node)?.1 {
             return Err(refused(
                 "the file at its Linux path is not the one that is open",
@@ -1206,14 +1218,19 @@ fn keep_owner_and_mode_in_wsl(from: &File, to: &File, beside: bool) -> io::Resul
         }
     }
     if got.gid != wanted.gid {
-        in_wsl(
+        in_wsl_for(
+            change,
             &distribution,
             super::wsl::chgrp_command(wanted.gid, &to_path),
         )?;
         got = open_at(to, &to_path)?;
     }
     if got.mode & 0o7777 != mode {
-        in_wsl(&distribution, super::wsl::chmod_command(mode, &to_path))?;
+        in_wsl_for(
+            change,
+            &distribution,
+            super::wsl::chmod_command(mode, &to_path),
+        )?;
         got = open_at(to, &to_path)?;
     }
     if (got.uid, got.gid, got.mode & 0o7777) != (wanted.uid, wanted.gid, mode) {
@@ -1251,18 +1268,59 @@ pub(super) fn wsl_place(node: &impl AsRawHandle) -> io::Result<(String, String)>
 }
 
 /// What the distribution's `stat` says of `path` (the link itself, never followed).
+#[cfg(test)]
 pub(super) fn wsl_stat(distribution: &str, path: &str) -> io::Result<super::wsl::LinuxStat> {
-    let said = in_wsl(distribution, super::wsl::stat_command(path))?;
+    parse_wsl_stat(in_wsl(distribution, super::wsl::stat_command(path))?)
+}
+
+/// `wsl_stat`, as a call of `change` (`in_wsl_for`).
+fn wsl_stat_for(
+    change: &super::Change,
+    distribution: &str,
+    path: &str,
+) -> io::Result<super::wsl::LinuxStat> {
+    parse_wsl_stat(in_wsl_for(
+        change,
+        distribution,
+        super::wsl::stat_command(path),
+    )?)
+}
+
+fn parse_wsl_stat(said: String) -> io::Result<super::wsl::LinuxStat> {
     super::wsl::parse_stat(&said)
         .ok_or_else(|| io::Error::other(format!("stat in WSL answered {said:?}")))
+}
+
+/// `in_wsl` for one approved change: asked only while the change was not stopped, and allowed
+/// only what is left of its time (`Change::wsl_time`), which the call then uses up.
+fn in_wsl_for(
+    change: &super::Change,
+    distribution: &str,
+    command: Option<(&str, Vec<String>)>,
+) -> io::Result<String> {
+    let limit = change.wsl_time()?;
+    let started = std::time::Instant::now();
+    let said = in_wsl_within(distribution, command, limit);
+    change.spent(started.elapsed());
+    said
 }
 
 /// A `program` and its `args` (from `wsl::stat_command` and the like) in `distribution`, as its
 /// default user, without a shell (`wsl::wsl_arguments`); what it printed, or an error with what
 /// it said. A command that could not be built safely is refused, and nothing runs.
+#[cfg(test)]
 pub(super) fn in_wsl(
     distribution: &str,
     command: Option<(&str, Vec<String>)>,
+) -> io::Result<String> {
+    in_wsl_within(distribution, command, super::WSL_LIMIT)
+}
+
+/// `in_wsl`, stopped after `limit`.
+fn in_wsl_within(
+    distribution: &str,
+    command: Option<(&str, Vec<String>)>,
+    limit: std::time::Duration,
 ) -> io::Result<String> {
     let refused = || {
         super::WriteRefusal::AccessRules
@@ -1271,7 +1329,7 @@ pub(super) fn in_wsl(
     let (program, args) = command.ok_or_else(refused)?;
     let arguments = super::wsl::wsl_arguments(distribution, program, &args).ok_or_else(refused)?;
     let output =
-        crate::quiet::output_within(crate::quiet::command("wsl.exe").args(&arguments), WSL_LIMIT)?;
+        crate::quiet::output_within(crate::quiet::command("wsl.exe").args(&arguments), limit)?;
     if !output.status.success() {
         return Err(io::Error::other(format!(
             "{program} in WSL failed ({}): {}{}",

@@ -480,9 +480,15 @@ impl WriteRefusal {
         )
     }
 
-    /// `error` as this refusal, unless it already is a refusal.
+    /// `error` as this refusal, unless it already is a refusal, or says the change was stopped or
+    /// ran out of time (`Change`).
     fn wrap(self, what: &str, error: io::Error) -> io::Error {
-        if WriteRefusal::of(&error).is_some() {
+        if WriteRefusal::of(&error).is_some()
+            || matches!(
+                error.kind(),
+                io::ErrorKind::Interrupted | io::ErrorKind::TimedOut
+            )
+        {
             return error;
         }
         self.error(format!("{what}: {error}"))
@@ -504,9 +510,11 @@ impl WriteRefusal {
 /// to `BACKUP_FOLDER/<backup>` in the root, a piece at a time (never read whole into memory); the
 /// answer says whether it was. The file that takes its
 /// place keeps its permission bits, group and access list, and the backup its group and access
-/// list; where they can't be kept, nothing is replaced. The copy asks `stopped` before each piece;
-/// once it says yes, the partial backup is removed, nothing is replaced, and the error is
-/// `Interrupted`. A link, a directory or a device at the name is refused, and so is a folder on
+/// list; where they can't be kept, nothing is replaced. The copy asks `stopped` before each piece,
+/// and so does each WSL call and the last rename; once it says yes, the partial backup is
+/// removed, nothing is replaced, and the error is `Interrupted`. The WSL calls of one change share
+/// one time limit (`WSL_LIMIT`); past it, the same, with `TimedOut`. A link, a directory or a
+/// device at the name is refused, and so is a folder on
 /// the way that is a link. Where the new file may be at the file's name but that can't be
 /// confirmed (the checks after the rename failed), the backup is kept and the error is
 /// `WriteRefusal::NotConfirmed`; no backup is removed once that rename may have happened.
@@ -529,6 +537,7 @@ pub fn write_file_pinned(
             )
         }
     }
+    let change = Change::new(stopped);
     let root = open_root(root)?;
     if identity_of(&root)? != identity {
         return Err(
@@ -562,7 +571,8 @@ pub fn write_file_pinned(
         let written = create_file(parent, &temporary, 1 | dotl::TRUNC | dotl::EXCL, 0o600)?;
         let made = write_contents(&written, content)
             .and_then(|()| set_permissions(&written, 0o644))
-            .and_then(|()| sync_file(&written));
+            .and_then(|()| sync_file(&written))
+            .and_then(|()| change.go_on("before the new file took its name"));
         if let Err(error) = made {
             drop(written);
             let _ = unlink(parent, &temporary, false);
@@ -596,11 +606,11 @@ pub fn write_file_pinned(
     // The backup is made where no other account can open it, stays 0600, and takes the old file's
     // group and access list before any content is copied into it.
     let copy = create_private(&backups, &temporary)?;
-    let copied = copy_access(&existing, &copy.file, false)
+    let copied = copy_access(&existing, &copy.file, false, &change)
         .map_err(|error| {
             WriteRefusal::AccessRules.wrap("the backup could not take the file's rules", error)
         })
-        .and_then(|()| copy_contents(&existing, &copy.file, stopped))
+        .and_then(|()| copy_contents(&existing, &copy.file, &change))
         .and_then(|()| sync_file(&copy.file));
     if let Err(error) = copied {
         discard_private(copy, &backups, &temporary);
@@ -635,7 +645,7 @@ pub fn write_file_pinned(
             return Err(error);
         }
     };
-    let replaced = copy_access(&existing, &written.file, true)
+    let replaced = copy_access(&existing, &written.file, true, &change)
         .map_err(|error| {
             WriteRefusal::AccessRules.wrap("the new file could not take the file's rules", error)
         })
@@ -645,6 +655,10 @@ pub fn write_file_pinned(
     // The old file is closed before the new one takes its place: a file system without POSIX
     // renames (an SMB share) refuses to replace a file that is open, here as anywhere.
     drop(existing);
+    // Asked last right before the rename: a change stopped (or its folder revoked) until then
+    // leaves nothing behind. After the rename, nothing stops it.
+    let replaced =
+        replaced.and_then(|()| change.go_on("before the new file took the old one's place"));
     if let Err(error) = replaced {
         discard_private(written, parent, &temporary);
         let _ = unlink(&backups, &copy_name, false);
@@ -831,18 +845,67 @@ fn slow_piece() {
     std::thread::sleep(SLOW_PIECES.with(|slow| slow.get()));
 }
 
+/// How long one call of `wsl.exe` may take, and all the calls of one approved change together.
+/// What takes long is the first call, which starts a distribution that was stopped; once it runs,
+/// each call answers at once. So the whole change gets what one call was allowed, and Stop or
+/// Quit, which wait for the change, wait no longer than that.
+const WSL_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// One approved change in `write_file_pinned`: whether it was stopped, and how much of
+/// `WSL_LIMIT` its WSL calls have left.
+struct Change<'a> {
+    stopped: &'a dyn Fn() -> bool,
+    wsl_left: std::cell::Cell<std::time::Duration>,
+}
+
+impl<'a> Change<'a> {
+    fn new(stopped: &'a dyn Fn() -> bool) -> Self {
+        Change {
+            stopped,
+            wsl_left: std::cell::Cell::new(WSL_LIMIT),
+        }
+    }
+
+    /// `Interrupted` once the change was stopped.
+    fn go_on(&self, when: &str) -> io::Result<()> {
+        if (self.stopped)() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                format!("stopped {when}"),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Before a WSL call: `go_on`, then how long the call may take: what the change has left,
+    /// and `TimedOut` once it has none.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn wsl_time(&self) -> io::Result<std::time::Duration> {
+        self.go_on("before a WSL call")?;
+        let left = self.wsl_left.get();
+        if left.is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!("the WSL calls of this change took {WSL_LIMIT:?} together"),
+            ));
+        }
+        Ok(left)
+    }
+
+    /// Counts a WSL call that took `took` against the change's time.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn spent(&self, took: std::time::Duration) {
+        self.wsl_left.set(self.wsl_left.get().saturating_sub(took));
+    }
+}
+
 /// Copies `from` into the new file `to` a piece at a time, whatever its size. Before each piece it
-/// asks `stopped`, and ends (`Interrupted`) once that says yes.
-fn copy_contents(from: &File, to: &File, stopped: &dyn Fn() -> bool) -> io::Result<()> {
+/// asks whether `change` was stopped, and ends (`Interrupted`) once it was.
+fn copy_contents(from: &File, to: &File, change: &Change) -> io::Result<()> {
     let mut piece = vec![0u8; PIECE];
     let mut offset = 0u64;
     loop {
-        if stopped() {
-            return Err(io::Error::new(
-                io::ErrorKind::Interrupted,
-                "stopped while the backup was copied",
-            ));
-        }
+        change.go_on("while the backup was copied")?;
         #[cfg(test)]
         slow_piece();
         let read = match read_at(from, &mut piece, offset) {
@@ -1843,7 +1906,7 @@ fn has_access_list(fd: libc::c_int) -> io::Result<bool> {
 /// list, none if it has none, whatever its new folder would give it. Where it can't, the error
 /// says so and the caller writes nothing in `from`'s place.
 #[cfg(unix)]
-fn copy_access(from: &File, to: &File, _beside: bool) -> io::Result<()> {
+fn copy_access(from: &File, to: &File, _beside: bool, _change: &Change) -> io::Result<()> {
     let group = |file: &File| -> io::Result<libc::gid_t> {
         let mut stat = MaybeUninit::<libc::stat>::uninit();
         cvt(unsafe { libc::fstat(file.as_raw_fd(), stat.as_mut_ptr()) })?;
@@ -3514,6 +3577,67 @@ pub(crate) mod tests {
             WriteRefusal::of(&error),
             Some(WriteRefusal::NotReplaced),
             "{error}"
+        );
+    }
+
+    /// A change stopped after its backup was copied (a revoke while its new file is made) is
+    /// asked once more right before the new file takes the old one's place: nothing is written,
+    /// and nothing is left, no backup and no new file.
+    #[test]
+    fn a_change_stopped_after_its_backup_was_copied_writes_nothing_and_leaves_nothing() {
+        let folders = Folders::new();
+        let identity = folder_identity(&folders.granted).unwrap();
+        // The backup's copy asks twice for this small file (one piece, then its end); every ask
+        // after that says stop.
+        let asked = std::cell::Cell::new(0);
+        let written = write_file_pinned(
+            &folders.granted,
+            identity,
+            &[b"notes.txt"],
+            b"1-notes.txt",
+            b"changed",
+            &|| {
+                asked.set(asked.get() + 1);
+                asked.get() > 2
+            },
+        );
+        println!("answered {written:?} after {} asks", asked.get());
+        assert_eq!(
+            fs::read_to_string(folders.granted.join("notes.txt")).unwrap(),
+            "granted notes"
+        );
+        assert_eq!(
+            names_in(&folders.granted.join(BACKUP_FOLDER)),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            names_in(&folders.granted),
+            [".openbot-backups", "notes.txt", "sub"]
+        );
+        assert_eq!(written.unwrap_err().kind(), io::ErrorKind::Interrupted);
+    }
+
+    /// The WSL calls of one change share one time limit: each may take only what the ones before
+    /// left, none runs once it is spent (`TimedOut`) or once the change was stopped
+    /// (`Interrupted`).
+    #[test]
+    fn the_wsl_calls_of_one_change_share_one_time_limit() {
+        let change = Change::new(&|| false);
+        assert_eq!(change.wsl_time().unwrap(), WSL_LIMIT);
+        change.spent(WSL_LIMIT - std::time::Duration::from_secs(1));
+        assert_eq!(
+            change.wsl_time().unwrap(),
+            std::time::Duration::from_secs(1)
+        );
+        change.spent(std::time::Duration::from_secs(2));
+        assert_eq!(
+            change.wsl_time().unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
+        let stopped = Change::new(&|| true);
+        assert_eq!(
+            stopped.wsl_time().unwrap_err().kind(),
+            io::ErrorKind::Interrupted
         );
     }
 

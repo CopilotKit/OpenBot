@@ -1840,6 +1840,9 @@ impl Inner {
                         "Host access was stopped before execution.".into(),
                     );
                 }
+                if error.kind() == std::io::ErrorKind::TimedOut {
+                    return HostAccessError::Denied(NOT_WRITTEN_TIMED_OUT.into());
+                }
                 let said = match WriteRefusal::of(&error) {
                     Some(WriteRefusal::FolderReplaced) => NOT_WRITTEN_FOLDER_REPLACED,
                     Some(WriteRefusal::AccessRules) => NOT_WRITTEN_ACCESS_RULES,
@@ -2792,6 +2795,12 @@ const NOT_WRITTEN_ACCESS_RULES: &str =
 const NOT_WRITTEN_IN_USE: &str =
     "Nothing was written: the folder would not let the file be replaced. Another program may have \
      it open; try again once it is closed.";
+
+/// An approved file change not made, because its folder's WSL distribution took longer than one
+/// change may take to answer.
+const NOT_WRITTEN_TIMED_OUT: &str =
+    "Nothing was written: the folder's WSL distribution took too long to answer. Try again once it \
+     is running.";
 
 /// The approved folder, checked again just before the engine is given it.
 ///
