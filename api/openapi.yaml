@@ -41501,12 +41501,9 @@ components:
       name: OpenBot-Move-Notes
       in: header
       required: false
-      description: 'Optional. Says why the client reads the notes. before-remove: the client reads them to show the person before it removes the OpenBot the move came from. confirmed: the person has confirmed the notes, and the client removes that OpenBot next. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. Leaving it out does what the call does without it. A value the server doesn''t recognise is treated as absent, never refused.'
+      description: 'Optional. Says why the client reads the notes. Two values are known: before-remove, the client reads them to show the person before it removes the OpenBot the move came from; and confirmed, the person has confirmed the notes, and the client removes that OpenBot next. Any other value is treated as absent, never refused. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. Leaving it out does what the call does without it.'
       schema:
         type: string
-        enum:
-          - before-remove
-          - confirmed
       example: before-remove
     ImportId:
       name: importId
@@ -42057,12 +42054,9 @@ components:
         type: string
         const: bytes
     MoveNotes:
-      description: 'The OpenBot-Move-Notes value the request sent, echoed unchanged when the server recognises it. Absent otherwise: when the request sent none, or a value the server doesn''t recognise.'
+      description: 'The OpenBot-Move-Notes value the request sent, echoed unchanged when the server recognises it (before-remove or confirmed). Absent otherwise: when the request sent none, or any other value.'
       schema:
         type: string
-        x-extensible-enum:
-          - before-remove
-          - confirmed
       example: before-remove
     ArtifactVersionETag:
       description: 'The artifact''s current version as an ETag: its number in double quotes. Send it back as If-Match on the next write.'
