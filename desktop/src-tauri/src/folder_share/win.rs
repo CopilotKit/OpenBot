@@ -38,14 +38,16 @@ use windows::{
         Foundation::OBJECT_ATTRIBUTES,
         Storage::FileSystem::{
             FileDispositionInformation, FileDispositionInformationEx, FileFsFullSizeInformation,
-            FileLinkInformation, FileRenameInformation, FileRenameInformationEx, NtCreateFile,
-            NtQueryVolumeInformationFile, NtSetInformationFile, FILE_CREATE, FILE_DIRECTORY_FILE,
-            FILE_DISPOSITION_DELETE, FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE,
-            FILE_DISPOSITION_POSIX_SEMANTICS, FILE_INFORMATION_CLASS, FILE_LINK_INFORMATION,
-            FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_IF, FILE_OPEN_REPARSE_POINT,
-            FILE_RENAME_IGNORE_READONLY_ATTRIBUTE, FILE_RENAME_INFORMATION,
-            FILE_RENAME_POSIX_SEMANTICS, FILE_RENAME_REPLACE_IF_EXISTS,
-            FILE_SYNCHRONOUS_IO_NONALERT, NTCREATEFILE_CREATE_DISPOSITION,
+            FileLinkInformation, FileRenameInformation, FileRenameInformationEx,
+            FileStatLxInformation, NtCreateFile, NtQueryInformationFile,
+            NtQueryVolumeInformationFile, NtSetEaFile, NtSetInformationFile, FILE_CREATE,
+            FILE_DIRECTORY_FILE, FILE_DISPOSITION_DELETE,
+            FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE, FILE_DISPOSITION_POSIX_SEMANTICS,
+            FILE_INFORMATION_CLASS, FILE_LINK_INFORMATION, FILE_NON_DIRECTORY_FILE, FILE_OPEN,
+            FILE_OPEN_IF, FILE_OPEN_REPARSE_POINT, FILE_RENAME_IGNORE_READONLY_ATTRIBUTE,
+            FILE_RENAME_INFORMATION, FILE_RENAME_POSIX_SEMANTICS, FILE_RENAME_REPLACE_IF_EXISTS,
+            FILE_STAT_LX_INFORMATION, FILE_SYNCHRONOUS_IO_NONALERT, LX_FILE_METADATA_HAS_GID,
+            LX_FILE_METADATA_HAS_MODE, LX_FILE_METADATA_HAS_UID, NTCREATEFILE_CREATE_DISPOSITION,
             NTCREATEFILE_CREATE_OPTIONS,
         },
         System::SystemServices::FILE_FS_FULL_SIZE_INFORMATION,
@@ -57,14 +59,15 @@ use windows::{
         Storage::FileSystem::{
             FileAttributeTagInfo, FileBasicInfo, FileIdBothDirectoryInfo,
             FileIdBothDirectoryRestartInfo, GetFileInformationByHandle,
-            GetFileInformationByHandleEx, GetFinalPathNameByHandleW, ReOpenFile,
-            SetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ACCESS_RIGHTS,
-            FILE_ADD_SUBDIRECTORY, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
-            FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO,
-            FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-            FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_ID_BOTH_DIR_INFO, FILE_LIST_DIRECTORY,
-            FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-            FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES, FILE_WRITE_DATA, GETFINALPATHNAMEBYHANDLE_FLAGS,
+            GetFileInformationByHandleEx, GetFinalPathNameByHandleW, GetVolumeInformationByHandleW,
+            ReOpenFile, SetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, DELETE,
+            FILE_ACCESS_RIGHTS, FILE_ADD_SUBDIRECTORY, FILE_ATTRIBUTE_DIRECTORY,
+            FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT,
+            FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS,
+            FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+            FILE_ID_BOTH_DIR_INFO, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_READ_EA,
+            FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE,
+            FILE_WRITE_ATTRIBUTES, FILE_WRITE_DATA, FILE_WRITE_EA, GETFINALPATHNAMEBYHANDLE_FLAGS,
             SYNCHRONIZE,
         },
         System::{
@@ -860,6 +863,23 @@ pub(super) fn set_permissions(file: &File, mode: u32) -> io::Result<()> {
 /// passed down included, and takes nothing from its own folder. Where it can't, the error says so
 /// and the caller writes nothing in `from`'s place.
 pub(super) fn copy_access(from: &File, to: &File, beside: bool) -> io::Result<()> {
+    if !keeps_access_lists(from)? {
+        // A file system that keeps no Windows access list at all answers the read with
+        // INVALID_FUNCTION (a WSL folder at `\\wsl.localhost`): only then do its Linux owner and
+        // mode stand for the file's access rules. Any other answer is handled as anywhere else.
+        match with_access_list(from, |_, _| Ok(())) {
+            Err(error) if error.raw_os_error() == Some(ERROR_INVALID_FUNCTION) => {
+                return keep_linux_owner_and_mode(from, to, beside);
+            }
+            Err(error) => return Err(error),
+            Ok(()) => {}
+        }
+    }
+    copy_access_list(from, to, beside)
+}
+
+/// `copy_access` on a volume that keeps access lists.
+fn copy_access_list(from: &File, to: &File, beside: bool) -> io::Result<()> {
     use windows::Win32::Security::{
         Authorization::{SetSecurityInfo, SE_FILE_OBJECT},
         GetSecurityDescriptorControl, DACL_SECURITY_INFORMATION, OBJECT_SECURITY_INFORMATION,
@@ -917,6 +937,10 @@ fn with_access_list<T>(
             ACL, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
         },
     };
+    #[cfg(test)]
+    if NO_ACCESS_LISTS.with(std::cell::Cell::get) {
+        return Err(os_error(ERROR_INVALID_FUNCTION));
+    }
     let mut list: *mut ACL = ptr::null_mut();
     let mut descriptor = PSECURITY_DESCRIPTOR::default();
     win32(
@@ -965,6 +989,138 @@ fn effective_entries(
         })
         .collect::<io::Result<Vec<_>>>()
         .map(Some)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// On this thread, every volume reads as one that keeps no Windows access list (as a WSL
+    /// folder at `\\wsl.localhost` reads), so a test drives that case on NTFS.
+    pub(super) static NO_ACCESS_LISTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the volume `node` is on keeps Windows access lists (`FILE_PERSISTENT_ACLS`).
+fn keeps_access_lists(node: &impl AsRawHandle) -> io::Result<bool> {
+    const FILE_PERSISTENT_ACLS: u32 = 0x0000_0008;
+    #[cfg(test)]
+    if NO_ACCESS_LISTS.with(std::cell::Cell::get) {
+        return Ok(false);
+    }
+    let mut flags = 0u32;
+    win32(unsafe {
+        GetVolumeInformationByHandleW(
+            handle(node),
+            None,
+            None,
+            None,
+            Some(&mut flags as *mut u32),
+            None,
+        )
+    })?;
+    Ok(flags & FILE_PERSISTENT_ACLS != 0)
+}
+
+const LX_ALL: u32 = LX_FILE_METADATA_HAS_UID | LX_FILE_METADATA_HAS_GID | LX_FILE_METADATA_HAS_MODE;
+
+/// `copy_access` on a file system with no Windows access list (a WSL folder): the file's access
+/// rules there are its Linux owner, group and mode. `to` ends with `from`'s owner and group, and
+/// `from`'s permission bits when it takes `from`'s place (`beside`), or, as a backup, only the
+/// owner's read and write of them. Those already right are left as they are; the others are set,
+/// and if they still differ, or `from`'s are not known, nothing is written.
+fn keep_linux_owner_and_mode(from: &File, to: &File, beside: bool) -> io::Result<()> {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    let refused = |what: &str| super::WriteRefusal::AccessRules.error(what);
+    let wanted = lx_stat(from)?;
+    if wanted.LxFlags & LX_ALL != LX_ALL {
+        return Err(refused(
+            "the folder keeps no access list, and the file's Linux owner and mode are not known",
+        ));
+    }
+    let kept_bits = if beside { 0o777 } else { 0o600 };
+    let mode = wanted.LxMode & kept_bits;
+    let target = reopen(
+        to,
+        FILE_READ_ATTRIBUTES.0 | FILE_READ_EA.0 | FILE_WRITE_EA.0,
+        FILE_FLAG_OPEN_REPARSE_POINT.0,
+    )?;
+    let holds = |node: &OwnedHandle| {
+        lx_stat(node).map(|got| {
+            got.LxFlags & LX_ALL == LX_ALL
+                && (got.LxUid, got.LxGid, got.LxMode & 0o777) == (wanted.LxUid, wanted.LxGid, mode)
+        })
+    };
+    if !holds(&target)? {
+        set_lx_metadata(&target, wanted.LxUid, wanted.LxGid, S_IFREG | mode)?;
+        if !holds(&target)? {
+            return Err(refused(
+                "the new file's Linux owner and mode could not be made the file's",
+            ));
+        }
+    }
+    SAID.call_once(|| {
+        log::info!(
+            "[folder share] a granted folder keeps no Windows access lists, so an approved change there keeps its file's Linux owner and mode instead"
+        )
+    });
+    Ok(())
+}
+
+/// What a file system that knows Linux metadata (WSL's, or NTFS with `$LX` attributes) says of
+/// `node`: its owner, group and mode among the rest.
+pub(super) fn lx_stat(node: &impl AsRawHandle) -> io::Result<FILE_STAT_LX_INFORMATION> {
+    let mut info = FILE_STAT_LX_INFORMATION::default();
+    let mut status = IO_STATUS_BLOCK::default();
+    nt(unsafe {
+        NtQueryInformationFile(
+            handle(node),
+            &mut status,
+            (&mut info as *mut FILE_STAT_LX_INFORMATION).cast(),
+            size_of::<FILE_STAT_LX_INFORMATION>() as u32,
+            FileStatLxInformation,
+        )
+    })?;
+    Ok(info)
+}
+
+/// Gives `node` this Linux owner, group and mode, as WSL keeps them: in the extended attributes
+/// `$LXUID`, `$LXGID` and `$LXMOD`.
+pub(super) fn set_lx_metadata(
+    node: &impl AsRawHandle,
+    uid: u32,
+    gid: u32,
+    mode: u32,
+) -> io::Result<()> {
+    // FILE_FULL_EA_INFORMATION entries, each 4-byte aligned: the offset of the next (0 for the
+    // last), flags, the name's length, the value's length, the name with its NUL, the value.
+    let entries: [(&[u8], u32); 3] = [(b"$LXUID", uid), (b"$LXGID", gid), (b"$LXMOD", mode)];
+    let mut bytes = Vec::new();
+    for (index, (name, value)) in entries.iter().enumerate() {
+        let start = bytes.len();
+        let size = (8 + name.len() + 1 + 4).next_multiple_of(4);
+        let next = if index + 1 < entries.len() { size } else { 0 };
+        bytes.extend_from_slice(&(next as u32).to_le_bytes());
+        bytes.push(0);
+        bytes.push(name.len() as u8);
+        bytes.extend_from_slice(&4u16.to_le_bytes());
+        bytes.extend_from_slice(name);
+        bytes.push(0);
+        bytes.extend_from_slice(&value.to_le_bytes());
+        bytes.resize(start + size, 0);
+    }
+    let aligned: Vec<u32> = bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|word| u32::from_ne_bytes(*word))
+        .collect();
+    let mut status = IO_STATUS_BLOCK::default();
+    nt(unsafe {
+        NtSetEaFile(
+            handle(node),
+            &mut status,
+            aligned.as_ptr().cast(),
+            bytes.len() as u32,
+        )
+    })
 }
 
 /// `attributes` without read-only, as a change of attributes: zero means "unchanged" there, so a

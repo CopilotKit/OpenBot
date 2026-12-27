@@ -524,8 +524,9 @@ pub fn write_file_pinned(
     }
     let root = open_root(root)?;
     if identity_of(&root)? != identity {
-        return Err(WriteRefusal::FolderReplaced
-            .error("the folder is no longer the one that was granted"));
+        return Err(
+            WriteRefusal::FolderReplaced.error("the folder is no longer the one that was granted")
+        );
     }
     let Some((file, folders)) = path.split_last() else {
         return Err(io::Error::new(
@@ -3202,5 +3203,122 @@ mod tests {
             names_in(&folders.granted.join(BACKUP_FOLDER)),
             Vec::<String>::new()
         );
+    }
+
+    /// An approved change to `notes.txt` in `root`, backed up as `1-notes.txt`.
+    #[cfg(windows)]
+    fn change_notes(root: &Path) -> io::Result<bool> {
+        let identity = folder_identity(root)?;
+        write_file_pinned(
+            root,
+            identity,
+            &[b"notes.txt"],
+            b"1-notes.txt",
+            b"changed",
+            &|| false,
+        )
+    }
+
+    /// The Linux owner, group and permission bits of the file at `path`.
+    #[cfg(windows)]
+    fn linux_owner_and_mode(path: &Path) -> (u32, u32, u32) {
+        let stat = win::lx_stat(&fs::File::open(path).unwrap()).unwrap();
+        (stat.LxUid, stat.LxGid, stat.LxMode & 0o777)
+    }
+
+    /// Where a file system keeps no Windows access list (a WSL folder), an approved change keeps
+    /// the file's Linux owner, group and mode on the new file, and the owner and group on the
+    /// backup, which only its owner may read. Driven on NTFS, which keeps WSL's `$LX` attributes,
+    /// with every volume read as one without access lists. Needs no administrator.
+    #[cfg(windows)]
+    #[test]
+    fn where_there_are_no_access_lists_a_change_keeps_the_linux_owner_and_mode() {
+        let folders = Folders::new();
+        let notes = folders.granted.join("notes.txt");
+        let file = fs::OpenOptions::new().write(true).open(&notes).unwrap();
+        win::set_lx_metadata(&file, 1000, 1001, S_IFREG | 0o640).unwrap();
+        drop(file);
+        win::NO_ACCESS_LISTS.with(|none| none.set(true));
+        let changed = change_notes(&folders.granted);
+        win::NO_ACCESS_LISTS.with(|none| none.set(false));
+        assert!(
+            changed.as_ref().is_ok_and(|existed| *existed),
+            "{changed:?}"
+        );
+        assert_eq!(fs::read_to_string(&notes).unwrap(), "changed");
+        assert_eq!(linux_owner_and_mode(&notes), (1000, 1001, 0o640));
+        let backup = folders.granted.join(BACKUP_FOLDER).join("1-notes.txt");
+        assert_eq!(fs::read_to_string(&backup).unwrap(), "granted notes");
+        assert_eq!(linux_owner_and_mode(&backup), (1000, 1001, 0o600));
+    }
+
+    /// Where a file system keeps no Windows access list and the file's Linux owner and mode are
+    /// not known either, nothing is written: no new file, no backup, the file as it was, and the
+    /// refusal says why. Needs no administrator.
+    #[cfg(windows)]
+    #[test]
+    fn where_there_are_no_access_lists_and_no_linux_owner_a_change_is_refused() {
+        let folders = Folders::new();
+        win::NO_ACCESS_LISTS.with(|none| none.set(true));
+        let changed = change_notes(&folders.granted);
+        win::NO_ACCESS_LISTS.with(|none| none.set(false));
+        let error = changed.unwrap_err();
+        assert_eq!(
+            WriteRefusal::of(&error),
+            Some(WriteRefusal::AccessRules),
+            "{error}"
+        );
+        assert_eq!(
+            fs::read_to_string(folders.granted.join("notes.txt")).unwrap(),
+            "granted notes"
+        );
+        assert_eq!(
+            names_in(&folders.granted.join(BACKUP_FOLDER)),
+            Vec::<String>::new()
+        );
+        assert!(!names_in(&folders.granted)
+            .iter()
+            .any(|name| name.starts_with(".openbot-new-")));
+    }
+
+    /// A new folder in the WSL folder `OPENBOT_TEST_WSL_FOLDER` (say
+    /// `\\wsl.localhost\Ubuntu\home\me`), or `None`, said on stderr, without one.
+    #[cfg(windows)]
+    fn wsl_folder(name: &str) -> Option<PathBuf> {
+        let Some(given) = std::env::var_os("OPENBOT_TEST_WSL_FOLDER") else {
+            eprintln!(
+                "SKIPPED: set OPENBOT_TEST_WSL_FOLDER to a folder in a running WSL distribution \
+                 this user may write, such as \\\\wsl.localhost\\Ubuntu\\home\\<user>"
+            );
+            return None;
+        };
+        let root = PathBuf::from(given).join(format!("{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir(&root).unwrap();
+        Some(root.canonicalize().unwrap())
+    }
+
+    /// An approved change to a file in a real WSL folder lands and keeps the file's Linux owner
+    /// and mode. Needs no administrator.
+    #[cfg(windows)]
+    #[test]
+    fn an_approved_change_lands_in_a_wsl_folder() {
+        let Some(root) = wsl_folder("openbot-test-change") else {
+            return;
+        };
+        let notes = root.join("notes.txt");
+        fs::write(&notes, "granted notes").unwrap();
+        let before = linux_owner_and_mode(&notes);
+        let changed = change_notes(&root);
+        println!("an approved change in a WSL folder answered {changed:?}");
+        let after = fs::read_to_string(&notes);
+        let kept = linux_owner_and_mode(&notes);
+        let _ = fs::remove_dir_all(&root);
+        assert!(
+            changed.as_ref().is_ok_and(|existed| *existed),
+            "{changed:?}"
+        );
+        assert_eq!(after.unwrap(), "changed");
+        assert_eq!(kept, before);
     }
 }
