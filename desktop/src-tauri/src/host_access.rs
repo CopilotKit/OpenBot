@@ -2065,7 +2065,9 @@ impl Inner {
         drop(state);
         // Checked first, so every operation on a folder that has changed answers the same way,
         // and again just before the engine is given it (`run_container_with_stdin`).
-        verify_mount_root(&grant.root, &self.config.forbidden_paths)?;
+        verify_mount_root(&grant.root, &self.config.forbidden_paths, &|| {
+            self.stopped_during(operation, &grant)
+        })?;
         Ok(grant)
     }
     /// The person's turn to be shown a dialog. A native dialog cannot be closed from outside, so one
@@ -2884,12 +2886,17 @@ const NOT_CONFIRMED_NEW_FILE: &str =
 /// A grant's folder is canonical when it is made, and must still be: no component is a link, and the
 /// real path is the grant's folder exactly and passes the forbidden paths. See also
 /// `Inner::refuse_beside_a_writer`.
-fn verify_mount_root(root: &Path, configured_forbidden: &[PathBuf]) -> HostAccessResult<()> {
+/// Each lookup and WSL call ends once `stopped` says so.
+fn verify_mount_root(
+    root: &Path,
+    configured_forbidden: &[PathBuf],
+    stopped: &dyn Fn() -> bool,
+) -> HostAccessResult<()> {
     verify_mount_root_within(
         root,
         configured_forbidden,
-        &Change::new(&|| false),
-        &mut Lookups::of(&[root], &|| false)?,
+        &Change::new(stopped),
+        &mut Lookups::of(&[root], stopped)?,
     )
 }
 
@@ -3028,6 +3035,13 @@ const OWN_ADDRESSES_UNKNOWN: &str = "OpenBot couldn't read this computer's netwo
 /// How long the lookup of a network path's server may take.
 const LOOKUP_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
+#[cfg(test)]
+thread_local! {
+    /// Set in a test: this thread's `Lookups::of` looks each server up with it.
+    static LOOKUP_WITH: std::cell::Cell<Option<fn(&str) -> Option<Vec<std::net::IpAddr>>>> =
+        const { std::cell::Cell::new(None) };
+}
+
 /// This computer's names and addresses, the servers of one operation's network paths, each
 /// looked up once within `LOOKUP_LIMIT`, and why a WSL folder among them is refused, read from
 /// the distribution as `wsl_refusal` reads it: all before the operation takes the effect lock.
@@ -3043,6 +3057,10 @@ struct Lookups {
 impl Lookups {
     /// The servers of `paths` looked up, and their WSL folders read, ended by `stopped`. Sealed.
     fn of(paths: &[&Path], stopped: &dyn Fn() -> bool) -> HostAccessResult<Self> {
+        #[cfg(test)]
+        if let Some(resolve) = LOOKUP_WITH.with(std::cell::Cell::get) {
+            return Self::of_with(paths, stopped, resolve);
+        }
         Self::of_with(paths, stopped, crate::network_path::resolve)
     }
 
@@ -4874,7 +4892,7 @@ mod tests {
             forbidden.clone(),
         );
         let says = |root: &Path| {
-            verify_mount_root(root, &forbidden)
+            verify_mount_root(root, &forbidden, &|| false)
                 .map_err(|error| public_error_message(&error, &config))
         };
         let leaf = base.join("outer").join("inner");
@@ -4932,7 +4950,7 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         let says = |mode: u32| {
             fs::set_permissions(&above, fs::Permissions::from_mode(mode)).unwrap();
-            let said = verify_mount_root(&folder, &[]).map_err(|error| error.to_string());
+            let said = verify_mount_root(&folder, &[], &|| false).map_err(|error| error.to_string());
             fs::set_permissions(&above, fs::Permissions::from_mode(0o755)).unwrap();
             said
         };
@@ -7397,6 +7415,50 @@ mod tests {
             network_refusal(r"\\psf\C$\Users", &looked_up),
             Some(ADMINISTRATIVE_SHARE)
         );
+    }
+
+    /// Stop during the lookup of a network folder's server, at the start of an operation on it,
+    /// ends the operation at once, and it answers that it was stopped.
+    #[test]
+    fn stop_during_the_first_lookup_of_a_network_folder_ends_the_operation_at_once() {
+        fn slow(_: &str) -> Option<Vec<std::net::IpAddr>> {
+            std::thread::sleep(Duration::from_secs(3));
+            None
+        }
+        let inner = shown_inner(
+            "http://127.0.0.1:1",
+            Arc::new(NotesWhenAsked {
+                asked_at: Mutex::new(None),
+            }),
+        );
+        inner
+            .state
+            .lock()
+            .unwrap()
+            .grants
+            .get_mut("grant")
+            .unwrap()
+            .root = PathBuf::from(r"\\files.example\share\project");
+        let operation = shown_command(
+            "op-looked-up",
+            u64::try_from(now_millis()).unwrap() + 60_000,
+        );
+        LOOKUP_WITH.with(|lookup| lookup.set(Some(slow)));
+        let started = Instant::now();
+        let answer = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(300));
+                inner.state.lock().unwrap().stopped = true;
+            });
+            inner.require_grant(&operation).err()
+        });
+        let took = started.elapsed();
+        LOOKUP_WITH.with(|lookup| lookup.set(None));
+        assert!(
+            matches!(&answer, Some(HostAccessError::Denied(said)) if said == STOPPED),
+            "{answer:?}"
+        );
+        assert!(took < Duration::from_secs(2), "{took:?}");
     }
 
     /// When Windows can't give this computer's own addresses, a network path to another
