@@ -1322,6 +1322,43 @@ pub fn rows_query(table: &str, person: &str) -> Result<String, String> {
     ))
 }
 
+/// The question that reads the name `person` gave themselves, with their address, as one JSON
+/// object (`person_name_record`). Read only, their own row alone, no other column of `users`.
+pub fn person_name_query(person: &str) -> Result<String, String> {
+    if !plain_person(person) {
+        return Err("the export names its person oddly".to_owned());
+    }
+    Ok(format!(
+        "select json_build_object('name', u.name, 'email', u.email)::text from users u where \
+         u.id = {}",
+        literal(person)
+    ))
+}
+
+/// The bundle record that carries the name a person gave themselves (the server's
+/// `moves/format.ts`). An import from before it skips it.
+pub const PERSON_NAME: &str = "person-name";
+
+/**
+The `person-name` record for a `person_name_query` answer, or None: only a name the person gave
+themselves, never the stand-in (their address, as the server's `people/profile.ts` `needsName` reads
+it), and only one the profile screen would keep, as the import checks it (`personNameOf`): 1 to 100
+characters once trimmed, no NUL. The name is never in a log line.
+*/
+pub fn person_name_record(answer: &str) -> Option<Value> {
+    let read: Value = serde_json::from_str(answer.trim()).ok()?;
+    let given = read["name"].as_str()?;
+    if Some(given) == read["email"].as_str() {
+        return None;
+    }
+    let name = given.trim();
+    let length = name.chars().count();
+    if length == 0 || length > 100 || name.contains('\0') {
+        return None;
+    }
+    Some(json!({ "t": PERSON_NAME, "name": name }))
+}
+
 /// One answer line of `rows_query`, as the `row` the import takes: the fixed columns only, each
 /// named as the import names it, a time as `{"$date": …}`.
 pub fn row_of(table: &str, line: &str) -> Result<Value, String> {
@@ -1436,6 +1473,35 @@ pub fn extend(manifest: &[u8], records: &[Value]) -> Result<Extended, String> {
     })
 }
 
+/// Whether a `person-name` record came out of the export's gzip stream, a line at a time.
+#[derive(Default)]
+struct NameSeen {
+    pending: Vec<u8>,
+    seen: bool,
+}
+
+impl Write for NameSeen {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.pending.extend_from_slice(bytes);
+        while let Some(end) = self.pending.iter().position(|byte| *byte == b'\n') {
+            let line: Vec<u8> = self.pending.drain(..=end).collect();
+            let named = line
+                .windows(PERSON_NAME.len())
+                .any(|window| window == PERSON_NAME.as_bytes());
+            if named
+                && serde_json::from_slice::<Value>(&line)
+                    .is_ok_and(|record| record["t"] == PERSON_NAME)
+            {
+                self.seen = true;
+            }
+        }
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /**
 scv1's export, with the rows its database holds that it doesn't write added once it is ready
 (`extend`). `read` gives those rows for the bundle's person (`rows_query`, `row_of`); it runs once,
@@ -1475,6 +1541,31 @@ impl<L: Local, R: FnMut(&str) -> Result<Vec<Value>, String>> WithRegularRows<L, 
         Ok(bytes)
     }
 
+    /// Whether the export's own data parts carry a `person-name` record, read through in order.
+    fn names_person(&mut self, export: &Export) -> Result<bool, String> {
+        let mut data: Vec<Part> = export
+            .parts
+            .iter()
+            .filter(|part| part.number != 1)
+            .cloned()
+            .collect();
+        data.sort_by_key(|part| part.number);
+        let mut decoder = flate2::write::MultiGzDecoder::new(NameSeen::default());
+        for part in &data {
+            let bytes = self.whole(&export.id, part)?;
+            decoder
+                .write_all(&bytes)
+                .map_err(|error| format!("the export's data isn't readable: {error}"))?;
+            if decoder.get_ref().seen {
+                return Ok(true);
+            }
+        }
+        decoder
+            .try_finish()
+            .map_err(|error| format!("the export's data isn't readable: {error}"))?;
+        Ok(decoder.get_ref().seen)
+    }
+
     fn add(&mut self, export: &Export) -> Result<Vec<Part>, String> {
         let first = export
             .parts
@@ -1487,9 +1578,13 @@ impl<L: Local, R: FnMut(&str) -> Result<Vec<Value>, String>> WithRegularRows<L, 
             .ok()
             .and_then(|manifest| manifest["sourcePersonId"].as_str().map(str::to_owned))
             .ok_or("the export's manifest names no person")?;
-        let records = (self.read)(&person).map_err(|error| {
+        let mut records = (self.read)(&person).map_err(|error| {
             format!("OpenBot couldn't read the earlier OpenBot's approval settings: {error}")
         })?;
+        // The name goes once: an export from a server that writes it already keeps its own.
+        if records.iter().any(|record| record["t"] == PERSON_NAME) && self.names_person(export)? {
+            records.retain(|record| record["t"] != PERSON_NAME);
+        }
         let extended = extend(&manifest, &records)?;
         let mut parts: Vec<Part> = export
             .parts

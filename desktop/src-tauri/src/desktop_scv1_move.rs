@@ -1426,6 +1426,21 @@ fn regular_rows(
     // The skills its Bots learned are in its Intelligence, not its database.
     let learned = scv1_learning::add_learned_skills(root, &mut records)?;
     log::info!("[scv1 move] learned skills read from the earlier OpenBot for the move: {learned}");
+    // The name the person gave themselves there: an export from a server older than the
+    // `person-name` record doesn't write it (`WithRegularRows` adds it only where the export
+    // doesn't). Never the name in a log line. A name that can't be read doesn't stop the move.
+    let name = scv1_tables::person_name_query(person)
+        .and_then(|query| stack::database_answer(engine, root, &query, DATABASE_WITHIN));
+    match name.as_deref().map(scv1_tables::person_name_record) {
+        Ok(Some(record)) => {
+            records.push(record);
+            log::info!("[scv1 move] the name the person gave themselves goes along");
+        }
+        Ok(None) => log::info!("[scv1 move] the person gave themselves no name there to bring"),
+        Err(detail) => {
+            log::warn!("[scv1 move] the name the person gave themselves couldn't be read: {detail}")
+        }
+    }
     sign_in_again
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -2881,6 +2896,161 @@ fn put_right_after_export(root: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use moving::Local as _;
+    use serde_json::{json, Value};
+    use sha2::{Digest, Sha256};
+    use std::io::{Read as _, Write as _};
+
+    fn sha256_hex(bytes: &[u8]) -> String {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    /// Regular's export as its server serves it: the manifest, then one data part of `records`.
+    struct RegularExport(std::collections::HashMap<u32, Vec<u8>>);
+
+    impl RegularExport {
+        fn of(records: &[Value]) -> Self {
+            let mut gzip =
+                flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            for record in records
+                .iter()
+                .chain(std::iter::once(&json!({"t": "end", "counts": []})))
+            {
+                serde_json::to_writer(&mut gzip, record).unwrap();
+                gzip.write_all(b"\n").unwrap();
+            }
+            let data = gzip.finish().unwrap();
+            let manifest = serde_json::to_vec(&json!({
+                "sourcePersonId": "ada",
+                "counts": [],
+                "dataParts": [{"number": 2, "bytes": data.len(), "sha256": sha256_hex(&data)}],
+            }))
+            .unwrap();
+            Self([(1, manifest), (2, data)].into_iter().collect())
+        }
+    }
+
+    impl moving::Local for RegularExport {
+        fn estimate(&mut self) -> Result<moving::Estimate, String> {
+            unreachable!()
+        }
+        fn create_export(&mut self, _: Option<&Value>, _: bool) -> Result<moving::Export, String> {
+            unreachable!()
+        }
+        fn export(&mut self, id: &str) -> Result<moving::Export, String> {
+            let parts: Vec<Value> = [1, 2]
+                .iter()
+                .map(|number| {
+                    let bytes = &self.0[number];
+                    json!({"number": number, "bytes": bytes.len(), "sha256": sha256_hex(bytes)})
+                })
+                .collect();
+            Ok(
+                serde_json::from_value(json!({"id": id, "status": "ready", "parts": parts}))
+                    .unwrap(),
+            )
+        }
+        fn download(&mut self, _: &str, part: u32, from: u64) -> Result<Vec<u8>, String> {
+            // A few bytes at a time, as a dropped connection gives them.
+            let bytes = &self.0[&part];
+            let from = from as usize;
+            Ok(bytes[from..(from + 4096).min(bytes.len())].to_vec())
+        }
+    }
+
+    /**
+    The names in `person-name` records of the bundle the move uploads, from Regular's export of
+    `records` and Regular's database answering `users` with `answer` (`scv1_tables::person_name_query`).
+    */
+    fn names_uploaded(records: &[Value], answer: &'static str) -> Vec<String> {
+        let mut local =
+            scv1_tables::WithRegularRows::new(RegularExport::of(records), move |_: &str| {
+                Ok(scv1_tables::person_name_record(answer)
+                    .into_iter()
+                    .collect())
+            });
+        let export = local.export("e").unwrap();
+        let mut data = Vec::new();
+        for part in export.parts.iter().filter(|part| part.number != 1) {
+            let mut bytes = Vec::new();
+            while (bytes.len() as u64) < part.bytes {
+                bytes.extend(
+                    local
+                        .download("e", part.number, bytes.len() as u64)
+                        .unwrap(),
+                );
+            }
+            assert_eq!(sha256_hex(&bytes), part.sha256);
+            data.push((part.number, bytes));
+        }
+        data.sort_by_key(|(number, _)| *number);
+        let stream: Vec<u8> = data.into_iter().flat_map(|(_, bytes)| bytes).collect();
+        let mut text = String::new();
+        flate2::read::MultiGzDecoder::new(&stream[..])
+            .read_to_string(&mut text)
+            .unwrap();
+        text.lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|record| record["t"] == "person-name")
+            .map(|record| record["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    /**
+    Found on the r4 cloud Mac (Regular 1.3.2 into native): the person had named themselves "r4" in
+    Regular, and native showed its stand-in. The move skipped upgrading Regular's server, so the export
+    came from 1.3.2's, which writes no name. The move reads the name from Regular's database and adds
+    it to the bundle.
+    */
+    #[test]
+    fn scv1_move_carries_the_name_the_person_gave_themselves() {
+        let bot = json!({"t": "bot", "id": "agent_1"});
+        assert_eq!(
+            names_uploaded(&[bot], r#"{"name":"  r4 ","email":"ada@acme.test"}"#),
+            vec!["r4"]
+        );
+    }
+
+    /// An export from a server that writes the name already: it goes once, never twice.
+    #[test]
+    fn scv1_move_adds_no_second_name_when_the_export_carries_one() {
+        let records = [
+            json!({"t": "bot", "id": "agent_1"}),
+            json!({"t": "person-name", "name": "r4"}),
+        ];
+        assert_eq!(
+            names_uploaded(&records, r#"{"name":"r4","email":"ada@acme.test"}"#),
+            vec!["r4"]
+        );
+    }
+
+    /// The stand-in (their address), no name, or a name the profile screen wouldn't keep: none goes.
+    #[test]
+    fn scv1_move_carries_no_stand_in_name() {
+        let bot = json!({"t": "bot", "id": "agent_1"});
+        for answer in [
+            r#"{"name":"ada@acme.test","email":"ada@acme.test"}"#,
+            r#"{"name":"   ","email":"ada@acme.test"}"#,
+            r#"{"name":null,"email":"ada@acme.test"}"#,
+            "",
+        ] {
+            assert!(
+                names_uploaded(std::slice::from_ref(&bot), answer).is_empty(),
+                "{answer}"
+            );
+        }
+        let long: &'static str = Box::leak(
+            format!(
+                r#"{{"name":"{}","email":"ada@acme.test"}}"#,
+                "x".repeat(101)
+            )
+            .into_boxed_str(),
+        );
+        assert!(names_uploaded(std::slice::from_ref(&bot), long).is_empty());
+    }
 
     /**
     The model key is the carry's to bring, never the export's. Native Start runs on the connection
