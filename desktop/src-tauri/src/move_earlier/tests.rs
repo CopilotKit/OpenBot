@@ -193,6 +193,41 @@ fn only_the_known_kinds_text_is_kept_and_never_an_address() {
     let _ = std::fs::remove_dir_all(&picked);
 }
 
+/**
+A memory keeps its earlier text whichever name its table goes by: `memories` or `personal_memories`,
+named in the note by the table (`memories: Coffee (content)`) or in plain words (`Memory Tea: …`).
+*/
+#[test]
+fn a_memorys_earlier_text_is_kept_whatever_its_table_is_called() {
+    let dir = folder("memories");
+    let mut keep = Keep::new(Served::of(&[
+        json!({"t": "row", "table": "memories", "row": {"name": "Coffee", "content": "Oat milk."}}),
+        json!({"t": "row", "table": "personal_memories", "row": {
+            "name": "Tea", "content": "No sugar."}}),
+        json!({"t": "row", "table": "memories", "row": {"name": "Walks", "content": "Mornings."}}),
+    ]));
+    sent(&mut keep);
+    let waiting = waiting_with(&[note(&[
+        "memories: Coffee (content)",
+        "personal_memories: Tea (content)",
+        "Memory Walks: may have changed on your earlier OpenBot; copy what you want from it",
+    ])]);
+    move_waiting::keep(&dir, &waiting).unwrap();
+    keep.save(&dir).unwrap();
+
+    let look = earlier(&dir, &waiting.to_confirm());
+    let items: Vec<Option<&str>> = look[0].iter().map(|item| item.text.as_deref()).collect();
+    assert_eq!(
+        items,
+        vec![
+            Some("content: Oat milk."),
+            Some("content: No sugar."),
+            Some("content: Mornings.")
+        ]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Taking the record off also takes a kept file a write left half done.
 #[test]
 fn clearing_the_record_takes_a_half_written_kept_file() {

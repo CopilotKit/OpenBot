@@ -396,14 +396,17 @@ const WORDS: &[(&str, &[&str])] = &[
     ("Bot", &["bot", "agent", "agent profile"]),
     ("Conversation", &["channel", "conversation"]),
     ("Routine", &["schedule", "routine"]),
-    ("Memory", &["memory", "personal memory", "personal memorie"]),
+    ("Memory", &["memory", "personal memory"]),
     ("Skill", &["skill", "learned skill"]),
 ];
 
-/// A kind's name as it is compared: lower case, words apart, one, not many.
+/// A kind's name as it is compared: lower case, words apart, one, not many (`memories` is `memory`).
 fn kind_key(kind: &str) -> String {
     let words = kind.to_ascii_lowercase().replace(['_', '-'], " ");
     let words = words.trim();
+    if let Some(stem) = words.strip_suffix("ies") {
+        return format!("{stem}y");
+    }
     words.strip_suffix('s').unwrap_or(words).to_owned()
 }
 
