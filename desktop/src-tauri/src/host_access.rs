@@ -815,7 +815,24 @@ impl HostAccess {
         config: HostAccessConfig,
         approval: Arc<dyn HostApprovalUi>,
     ) -> HostAccessResult<Self> {
+        Self::start_holding(config, approval, Vec::new())
+    }
+
+    /// `start_with_approval`, holding `held` for a server that has just started again: they are
+    /// handed back to it before anything else is asked of it, as `broker_loop` does when a server
+    /// comes back, and end if it does not take them within `server_away_grace`.
+    fn start_holding(
+        config: HostAccessConfig,
+        approval: Arc<dyn HostApprovalUi>,
+        held: Vec<LocalGrant>,
+    ) -> HostAccessResult<Self> {
         validate_config(&config)?;
+        let grants = held
+            .into_iter()
+            .filter(|grant| !grant.revoked)
+            .map(|grant| (grant.id.clone(), grant))
+            .collect::<HashMap<_, _>>();
+        let holding = !grants.is_empty();
         let inner = Arc::new(Inner {
             config,
             approval,
@@ -828,7 +845,7 @@ impl HostAccess {
             state: Mutex::new(State {
                 stopped: false,
                 thread: None,
-                grants: HashMap::new(),
+                grants,
                 running: HashMap::new(),
                 completed: HashSet::new(),
                 canceled_operations: HashSet::new(),
@@ -839,7 +856,7 @@ impl HostAccess {
         let thread_inner = inner.clone();
         let handle = thread::Builder::new()
             .name("openbot-host-access".into())
-            .spawn(move || broker_loop(thread_inner))
+            .spawn(move || broker_loop(thread_inner, holding))
             .map_err(|error| {
                 HostAccessError::Runtime(format!("Could not start host access broker: {error}"))
             })?;
@@ -848,18 +865,19 @@ impl HostAccess {
     }
 
     /// This broker, answering at `base_url` with `token` from now on: the same server, started
-    /// again with a new token, on its own port or another. This one stops first, so its folders
-    /// end, as they do whenever the server starts again, and the person chooses them again.
+    /// again with a new token, on its own port or another. This one stops first, which ends the
+    /// work in flight. The folders granted are held and handed back to the restarted server, as a
+    /// restart on the same token does (`broker_loop`); one it does not take back ends.
     pub fn moved_to(
         &self,
         base_url: impl Into<String>,
         token: impl Into<String>,
     ) -> HostAccessResult<Self> {
-        self.stop()?;
+        let held = self.stop_and_take_grants()?;
         let mut config = self.inner.config.clone();
         config.base_url = base_url.into();
         config.token = token.into();
-        Self::start_with_approval(config, self.inner.approval.clone())
+        Self::start_holding(config, self.inner.approval.clone(), held)
     }
 
     /// `stop`, with the machine the engine runs in stopped: the containers stopped with it, and an
@@ -883,24 +901,41 @@ impl HostAccess {
     pub fn stop(&self) -> HostAccessResult<()> {
         self.inner.stop()
     }
+
+    /// `stop`, answering the grants that were live until it, as they were.
+    fn stop_and_take_grants(&self) -> HostAccessResult<Vec<LocalGrant>> {
+        self.inner.stop_and_take_grants()
+    }
 }
 
 impl Inner {
-    /// Marks host access stopped and every grant ended.
-    fn mark_stopped(&self) {
+    /// Marks host access stopped and every grant ended, answering the grants that were live until
+    /// now, as they were.
+    fn mark_stopped(&self) -> Vec<LocalGrant> {
         let mut state = self.state.lock().expect("host state poisoned");
         state.stopped = true;
+        let live = state
+            .grants
+            .values()
+            .filter(|grant| !grant.revoked)
+            .cloned()
+            .collect::<Vec<_>>();
         for grant in state.grants.values_mut() {
             grant.revoked = true;
         }
+        live
     }
 
     fn stop(&self) -> HostAccessResult<()> {
+        self.stop_and_take_grants().map(|_| ())
+    }
+
+    fn stop_and_take_grants(&self) -> HostAccessResult<Vec<LocalGrant>> {
         // Marked before the effect lock is taken: an approved change copying its backup under that
         // lock sees it before the next piece and ends, so Stop waits for one piece at most.
-        self.mark_stopped();
+        let mut live = self.mark_stopped();
         let _effect = self.effect_lock.lock().expect("host effect lock poisoned");
-        self.mark_stopped();
+        live.extend(self.mark_stopped());
         let running = {
             let state = self.state.lock().expect("host state poisoned");
             state.running.values().cloned().collect::<Vec<_>>()
@@ -917,7 +952,7 @@ impl Inner {
                 .expect("host state poisoned")
                 .running
                 .clear();
-            self.verify_no_owned_containers()
+            self.verify_no_owned_containers().map(|()| live)
         } else {
             Err(HostAccessError::Runtime(format!(
                 "Could not remove host containers: {}",
@@ -998,7 +1033,9 @@ that does not come back within the grace, one that answers with anything but the
 token, a server older than the route), and Stop and Quit, which stop this broker, all still end
 them. A restart the container engine makes alone is held the same way: nothing here can tell it
 from one the Status window asked for, and the host token, which survives both, is what proves the
-server that comes back is this computer's own.
+server that comes back is this computer's own. A server that takes a new host token at each start
+moves this broker to it (`HostAccess::moved_to`), and the folders are held and handed back the same
+way, with the new token, which only the start this computer made knows.
 
 A 429 (the server over its limit, `rate_limited`) is the server answering. It ends nothing, not
 the folders and not the work in flight, and the next ask waits for the `Retry-After` it gave.
@@ -1009,7 +1046,7 @@ operation still arrives at once. A server older than that answers at once with n
 asked less and less often, up to every `slowest_poll`. So are failures. Stop ends a held ask at once
 (`next_operation`).
 */
-fn broker_loop(inner: Arc<Inner>) {
+fn broker_loop(inner: Arc<Inner>, holding: bool) {
     // Every client here talks only to this computer's server, and the host token is only for that
     // server, so none uses a proxy from `HTTP_PROXY` or `ALL_PROXY`.
     let client = match Client::builder()
@@ -1046,8 +1083,9 @@ fn broker_loop(inner: Arc<Inner>) {
     };
     let mut pace =
         crate::long_poll::Pace::new(inner.config.poll_interval, inner.config.slowest_poll);
-    // Since when the folders have been held for a server that stopped answering.
-    let mut holding_since: Option<Instant> = None;
+    // Since when the folders have been held for a server that stopped answering, or that started
+    // again with a new token (`HostAccess::moved_to`).
+    let mut holding_since = holding.then(Instant::now);
     while !inner.is_stopped() {
         if let Some(since) = holding_since {
             match inner.restore_grants(&client) {
@@ -5933,6 +5971,61 @@ mod tests {
             })
         );
         host.stop_with_machine_stopped();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /*
+     * Native's server takes a new host token at each start, so its restart moves this broker to the
+     * new token (`moved_to`), on its own port or another. That ended every folder the person had
+     * approved, where Regular's restart keeps them (the test above). The folders are now held
+     * across the move and handed back to the restarted server, with its new token, as Regular's are.
+     */
+    #[test]
+    fn a_folder_approved_before_a_native_restart_is_held_and_handed_back_to_the_new_server() {
+        let before = RestartingServer::start();
+        let (host, root) = polling_broker(&before, Duration::from_secs(60));
+        wait_until("the broker polled", || before.asked("/desktop/next") >= 1);
+
+        let after = RestartingServer::start();
+        let moved = host
+            .moved_to(&after.base_url, "token-after-restart")
+            .unwrap();
+        wait_until("the folders were handed back", || {
+            after.asked("/desktop/restore") >= 1
+        });
+        let polls_after = after.asked("/desktop/next");
+        wait_until("the broker polled again", || {
+            after.asked("/desktop/next") > polls_after
+        });
+
+        assert!(grant_is_live(&moved), "the grant ended with the restart");
+        assert!(
+            !grant_is_live(&host),
+            "the old broker still holds the grant"
+        );
+        assert_eq!(moved.inner.config.token, "token-after-restart");
+        assert_eq!(
+            after.handed_back()[0],
+            serde_json::json!({
+                "grants": [{
+                    "grantId": "grant",
+                    "botId": "bot-a",
+                    "actorId": "actor",
+                    "displayName": display_name_for(&root),
+                }]
+            })
+        );
+        assert_eq!(before.asked("/desktop/restore"), 0);
+        let identity = moved.inner.state.lock().unwrap().grants["grant"].identity;
+        assert_eq!(
+            identity,
+            test_identity(&root),
+            "the folder's identity was not kept"
+        );
+
+        // Stop after the move ends the folders, as it always does.
+        moved.stop_with_machine_stopped();
+        assert!(!grant_is_live(&moved));
         let _ = fs::remove_dir_all(root);
     }
 
