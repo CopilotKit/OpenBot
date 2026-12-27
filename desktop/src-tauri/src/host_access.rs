@@ -1816,11 +1816,18 @@ impl Inner {
                 _ => None,
             })
             .collect::<Vec<_>>();
+        let stopped = || self.stopped_during(operation, &grant);
+        // Before the effect lock, which Stop waits for.
+        let mut lookups = Lookups::of(&[&grant.root], &stopped)?;
         {
             let _effect = self.effect_lock.lock().expect("host effect lock poisoned");
-            let stopped = || self.stopped_during(operation, &grant);
             let change = Change::new(&stopped);
-            verify_mount_root_within(&grant.root, &self.config.forbidden_paths, &change)?;
+            verify_mount_root_within(
+                &grant.root,
+                &self.config.forbidden_paths,
+                &change,
+                &mut lookups,
+            )?;
             let folder = MountedFolder {
                 root: grant.root.clone(),
                 ids: folders_without_links(&grant.root).map_err(folder_refusal)?,
@@ -2194,9 +2201,14 @@ impl Inner {
     /// Whether host access, the operation or its grant was stopped: what an effect already under
     /// way checks as it goes.
     fn stopped_during(&self, operation: &DesktopOperation, grant: &LocalGrant) -> bool {
+        self.stopped_for(&operation.operation_id, grant)
+    }
+
+    /// `stopped_during` for the operation `operation_id`.
+    fn stopped_for(&self, operation_id: &str, grant: &LocalGrant) -> bool {
         let state = self.state.lock().expect("host state poisoned");
         state.stopped
-            || state.canceled_operations.contains(&operation.operation_id)
+            || state.canceled_operations.contains(operation_id)
             || state
                 .grants
                 .get(&grant.id)
@@ -2256,12 +2268,23 @@ impl Inner {
     ) -> HostAccessResult<Ran> {
         let name = fresh_container_name(operation_id);
         let sandbox = self.config.isolation.backend();
+        let stopped = || self.stopped_for(operation_id, grant);
+        // Before the effect lock, which Stop waits for.
+        let mut lookups = Lookups::of(&[&grant.root], &stopped)?;
+        let checked = |lookups: &mut Lookups| {
+            verify_mount_root_within(
+                &grant.root,
+                &self.config.forbidden_paths,
+                &Change::new(&stopped),
+                lookups,
+            )
+        };
         {
             let _effect = self.effect_lock.lock().expect("host effect lock poisoned");
             sandbox.ensure_ready()?;
             // The folder was checked when it was granted and may have changed since, so it is
             // checked again here.
-            verify_mount_root(&grant.root, &self.config.forbidden_paths)?;
+            checked(&mut lookups)?;
             let folder = MountedFolder {
                 root: grant.root.clone(),
                 ids: folders_without_links(&grant.root).map_err(folder_refusal)?,
@@ -2282,7 +2305,7 @@ impl Inner {
                 },
             )?;
             // Checked once more between `create` and the sandbox's start.
-            if let Err(error) = verify_mount_root(&grant.root, &self.config.forbidden_paths) {
+            if let Err(error) = checked(&mut lookups) {
                 let _ = self.remove_container(&name);
                 return Err(error);
             }
@@ -2821,28 +2844,39 @@ const NOT_WRITTEN_TIMED_OUT: &str =
 /// real path is the grant's folder exactly and passes the forbidden paths. See also
 /// `Inner::refuse_beside_a_writer`.
 fn verify_mount_root(root: &Path, configured_forbidden: &[PathBuf]) -> HostAccessResult<()> {
-    verify_mount_root_within(root, configured_forbidden, &Change::new(&|| false))
+    verify_mount_root_within(
+        root,
+        configured_forbidden,
+        &Change::new(&|| false),
+        &mut Lookups::of(&[root], &|| false)?,
+    )
 }
 
-/// `verify_mount_root` as the first step of `change`: asked only while it was not stopped, and
-/// each WSL call one of the change's, within its time.
+/// `verify_mount_root` as the first step of `change`: asked only while it was not stopped, each
+/// WSL call one of the change's, within its time, and the server of a network folder the one
+/// `lookups` found.
 fn verify_mount_root_within(
     root: &Path,
     configured_forbidden: &[PathBuf],
     change: &Change,
+    lookups: &mut Lookups,
 ) -> HostAccessResult<()> {
     change
         .go_on("before the folder was checked")
         .map_err(|_| HostAccessError::Denied(STOPPED.into()))?;
     folders_without_links(root).map_err(folder_refusal)?;
-    let resolved =
-        match validate_grant_root_within(root, &forbidden_paths(configured_forbidden), change) {
-            Ok(resolved) => resolved,
-            Err(HostAccessError::Denied(message)) if message.contains("unavailable") => {
-                return Err(HostAccessError::Sandbox(FOLDER_GONE.into()));
-            }
-            Err(error) => return Err(error),
-        };
+    let resolved = match validate_grant_root_within(
+        root,
+        &forbidden_paths(configured_forbidden),
+        change,
+        lookups,
+    ) {
+        Ok(resolved) => resolved,
+        Err(HostAccessError::Denied(message)) if message.contains("unavailable") => {
+            return Err(HostAccessError::Sandbox(FOLDER_GONE.into()));
+        }
+        Err(error) => return Err(error),
+    };
     if resolved != root {
         return Err(HostAccessError::Sandbox(FOLDER_CHANGED.into()));
     }
@@ -2930,18 +2964,107 @@ const THIS_COMPUTER: &str = "That network path leads back to this computer. Choo
 /// Why the network path `text` is never granted, if it is not: it is in a drive's or Windows'
 /// own share, or it leads back to this computer, whose folders are granted by their own paths so
 /// that the checks on them hold. Not a network path: `None`.
-fn network_refusal(text: &str) -> Option<&'static str> {
-    use crate::network_path::{
-        destination, in_administrative_share, resolve, this_computer, Destination,
-    };
+fn network_refusal(text: &str, lookups: &Lookups) -> Option<&'static str> {
+    use crate::network_path::{destination, in_administrative_share, Destination};
     crate::network_path::unc_parts(text)?;
     if in_administrative_share(text) {
         return Some(ADMINISTRATIVE_SHARE);
     }
-    match destination(text, &this_computer(), resolve)? {
+    match destination(text, &lookups.this, |server| lookups.found(server))? {
         Destination::Elsewhere => None,
         Destination::ThisComputer => Some(THIS_COMPUTER),
         Destination::NotFound => Some(SERVER_NOT_FOUND),
+    }
+}
+
+/// How long the lookup of a network path's server may take.
+const LOOKUP_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// This computer's names and addresses, and the servers of one operation's network paths, each
+/// looked up once, within `LOOKUP_LIMIT`, before the operation takes the effect lock. Under it,
+/// nothing more is looked up (`sealed`): a server not looked up before is not found.
+struct Lookups {
+    this: crate::network_path::ThisComputer,
+    found: HashMap<String, Option<Vec<std::net::IpAddr>>>,
+    sealed: bool,
+}
+
+impl Lookups {
+    /// The servers of `paths` looked up, ended by `stopped`. Sealed.
+    fn of(paths: &[&Path], stopped: &dyn Fn() -> bool) -> HostAccessResult<Self> {
+        Self::of_with(paths, stopped, crate::network_path::resolve)
+    }
+
+    fn of_with(
+        paths: &[&Path],
+        stopped: &dyn Fn() -> bool,
+        resolve: fn(&str) -> Option<Vec<std::net::IpAddr>>,
+    ) -> HostAccessResult<Self> {
+        let mut lookups = Lookups {
+            this: crate::network_path::this_computer(),
+            found: HashMap::new(),
+            sealed: false,
+        };
+        for path in paths {
+            lookups.add_with(path, stopped, resolve)?;
+        }
+        lookups.sealed = true;
+        Ok(lookups)
+    }
+
+    /// Unsealed: looks up each server it is asked about (when a folder is chosen, not under the
+    /// effect lock).
+    fn as_asked() -> Self {
+        Lookups {
+            this: crate::network_path::this_computer(),
+            found: HashMap::new(),
+            sealed: false,
+        }
+    }
+
+    /// The server of `path` looked up too, unless sealed.
+    fn add(&mut self, path: &Path, stopped: &dyn Fn() -> bool) -> HostAccessResult<()> {
+        self.add_with(path, stopped, crate::network_path::resolve)
+    }
+
+    fn add_with(
+        &mut self,
+        path: &Path,
+        stopped: &dyn Fn() -> bool,
+        resolve: fn(&str) -> Option<Vec<std::net::IpAddr>>,
+    ) -> HostAccessResult<()> {
+        if self.sealed {
+            return Ok(());
+        }
+        // The names `destination` would look up for this path, if any.
+        let asked = std::cell::RefCell::new(Vec::new());
+        crate::network_path::destination(&path.to_string_lossy(), &self.this, |server| {
+            asked.borrow_mut().push(server.to_owned());
+            None
+        });
+        for server in asked.into_inner() {
+            if self.found.contains_key(&server) {
+                continue;
+            }
+            let found = match crate::network_path::resolve_within(
+                &server,
+                LOOKUP_LIMIT,
+                stopped,
+                resolve,
+            ) {
+                Ok(found) => found,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {
+                    return Err(HostAccessError::Denied(STOPPED.into()))
+                }
+                Err(_) => None,
+            };
+            self.found.insert(server, found);
+        }
+        Ok(())
+    }
+
+    fn found(&self, server: &str) -> Option<Vec<std::net::IpAddr>> {
+        self.found.get(server).cloned().flatten()
     }
 }
 
@@ -2985,19 +3108,28 @@ fn validate_grant_root_with_forbidden(
     path: &Path,
     forbidden: &ForbiddenPaths,
 ) -> HostAccessResult<PathBuf> {
-    validate_grant_root_within(path, forbidden, &Change::new(&|| false))
+    validate_grant_root_within(
+        path,
+        forbidden,
+        &Change::new(&|| false),
+        &mut Lookups::as_asked(),
+    )
 }
 
-/// `validate_grant_root_with_forbidden` as part of `change`: a WSL folder's checks are its calls.
-/// Choosing a folder is no change yet: there, they have `WSL_LIMIT` alone.
+/// `validate_grant_root_with_forbidden` as part of `change`: a WSL folder's checks are its calls,
+/// and its network paths' servers are those of `lookups`. Choosing a folder is no change yet:
+/// there, they have `WSL_LIMIT` and `LOOKUP_LIMIT` alone.
 fn validate_grant_root_within(
     path: &Path,
     forbidden: &ForbiddenPaths,
     change: &Change,
+    lookups: &mut Lookups,
 ) -> HostAccessResult<PathBuf> {
+    let stopped = || change.stopped();
     // Checked on the path as given, so it is refused with this message even where this account
     // cannot open the share, and again on the canonical path.
-    if let Some(why) = network_refusal(&path.to_string_lossy()) {
+    lookups.add(path, &stopped)?;
+    if let Some(why) = network_refusal(&path.to_string_lossy(), lookups) {
         return Err(HostAccessError::Denied(why.into()));
     }
     if is_hidden_share_root(&path.to_string_lossy()) {
@@ -3005,7 +3137,8 @@ fn validate_grant_root_within(
     }
     let root = canonical(path)?;
     // The canonical path too: a drive letter mapped to a network share is the share's path here.
-    if let Some(why) = network_refusal(&root.to_string_lossy()) {
+    lookups.add(&root, &stopped)?;
+    if let Some(why) = network_refusal(&root.to_string_lossy(), lookups) {
         return Err(HostAccessError::Denied(why.into()));
     }
     if is_share_root(&root) && is_hidden_share_root(&root.to_string_lossy()) {
@@ -7115,12 +7248,18 @@ mod tests {
             asked.set(asked.get() + 1);
             true
         };
-        let answer = verify_mount_root_within(&root, &[], &Change::new(&stopped));
+        let answer =
+            verify_mount_root_within(&root, &[], &Change::new(&stopped), &mut Lookups::as_asked());
         let left = fs::read_dir(&root)
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
             .collect::<Vec<_>>();
-        let going_on = verify_mount_root_within(&root, &[], &Change::new(&|| false));
+        let going_on = verify_mount_root_within(
+            &root,
+            &[],
+            &Change::new(&|| false),
+            &mut Lookups::as_asked(),
+        );
         fs::remove_dir_all(&root).unwrap();
         assert!(
             matches!(&answer, Err(HostAccessError::Denied(said)) if said == STOPPED),
@@ -7129,6 +7268,41 @@ mod tests {
         assert_eq!(asked.get(), 1, "asked once, before anything else");
         assert_eq!(left, ["notes.txt"]);
         assert!(going_on.is_ok(), "{going_on:?}");
+    }
+
+    /// A network folder's server is looked up once, before the operation takes the effect lock
+    /// that Stop waits for: a stop then ends the lookup at once, and under the lock nothing more
+    /// is looked up, so a server not looked up before is not found.
+    #[test]
+    fn a_network_folders_server_is_looked_up_before_the_effect_lock_and_stops_with_it() {
+        fn slow(_: &str) -> Option<Vec<std::net::IpAddr>> {
+            std::thread::sleep(Duration::from_secs(5));
+            None
+        }
+        fn never(server: &str) -> Option<Vec<std::net::IpAddr>> {
+            panic!("{server} was looked up under the effect lock")
+        }
+        fn elsewhere(_: &str) -> Option<Vec<std::net::IpAddr>> {
+            Some(vec!["192.0.2.7".parse().unwrap()])
+        }
+        let folder = Path::new(r"\\files.example\share\project");
+        let started = Instant::now();
+        let stopped = Lookups::of_with(&[folder], &|| true, slow);
+        assert!(
+            matches!(&stopped, Err(HostAccessError::Denied(said)) if said == STOPPED),
+            "{:?}",
+            stopped.as_ref().err()
+        );
+        assert!(started.elapsed() < Duration::from_secs(2));
+
+        let mut looked_up = Lookups::of_with(&[folder], &|| false, elsewhere).unwrap();
+        assert_eq!(network_refusal(&folder.to_string_lossy(), &looked_up), None);
+        let other = Path::new(r"\\other.example\share");
+        looked_up.add_with(other, &|| false, never).unwrap();
+        assert_eq!(
+            network_refusal(&other.to_string_lossy(), &looked_up),
+            Some(SERVER_NOT_FOUND)
+        );
     }
 
     #[test]

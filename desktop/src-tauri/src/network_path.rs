@@ -251,6 +251,42 @@ pub fn this_computer() -> ThisComputer {
     ThisComputer::default()
 }
 
+/// `resolve(server)`, ended once `stopped` (`Interrupted`) or after `limit` (`None`, not found).
+/// A lookup still running then is left to end on its own; nothing waits for it.
+pub fn resolve_within(
+    server: &str,
+    limit: std::time::Duration,
+    stopped: &dyn Fn() -> bool,
+    resolve: fn(&str) -> Option<Vec<IpAddr>>,
+) -> std::io::Result<Option<Vec<IpAddr>>> {
+    use std::sync::mpsc::{channel, RecvTimeoutError};
+    use std::time::{Duration, Instant};
+    let (send, answer) = channel();
+    let name = server.to_owned();
+    std::thread::Builder::new()
+        .name("openbot-lookup".into())
+        .spawn(move || {
+            let _ = send.send(resolve(&name));
+        })?;
+    let started = Instant::now();
+    loop {
+        if stopped() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "stopped while the network path's server was looked up",
+            ));
+        }
+        let Some(left) = limit.checked_sub(started.elapsed()) else {
+            return Ok(None);
+        };
+        match answer.recv_timeout(left.min(Duration::from_millis(20))) {
+            Ok(found) => return Ok(found),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return Ok(None),
+        }
+    }
+}
+
 /// The addresses `server` resolves to (port 445, SMB's); `None` where it can't be looked up.
 pub fn resolve(server: &str) -> Option<Vec<IpAddr>> {
     use std::net::ToSocketAddrs;
@@ -378,5 +414,44 @@ mod tests {
         for path in [r"\\?\C:\Users", r"C:\Users", "/Users/me"] {
             assert_eq!(leads(path), None, "{path:?}");
         }
+    }
+
+    /// A lookup that doesn't answer ends at its time limit, as not found, and at once when it is
+    /// stopped; one that answers in time gives its answer.
+    #[test]
+    fn a_slow_lookup_ends_at_its_limit_or_when_stopped() {
+        use std::time::{Duration, Instant};
+        fn slow(_: &str) -> Option<Vec<IpAddr>> {
+            std::thread::sleep(Duration::from_secs(5));
+            Some(vec!["127.0.0.1".parse().unwrap()])
+        }
+        fn quick(_: &str) -> Option<Vec<IpAddr>> {
+            Some(vec!["192.168.1.30".parse().unwrap()])
+        }
+        let started = Instant::now();
+        let timed_out = resolve_within("slow.example", Duration::from_millis(200), &|| false, slow);
+        let took = started.elapsed();
+        assert_eq!(timed_out.unwrap(), None);
+        assert!(took < Duration::from_secs(2), "took {took:?}");
+
+        let started = Instant::now();
+        let asked = std::cell::Cell::new(0);
+        let stop_soon = || {
+            asked.set(asked.get() + 1);
+            asked.get() > 3
+        };
+        let stopped = resolve_within("slow.example", Duration::from_secs(60), &stop_soon, slow);
+        let took = started.elapsed();
+        assert_eq!(
+            stopped.err().map(|error| error.kind()),
+            Some(std::io::ErrorKind::Interrupted)
+        );
+        assert!(took < Duration::from_secs(2), "took {took:?}");
+
+        let answered = resolve_within("files.example", Duration::from_secs(5), &|| false, quick);
+        assert_eq!(
+            answered.unwrap(),
+            Some(vec!["192.168.1.30".parse().unwrap()])
+        );
     }
 }

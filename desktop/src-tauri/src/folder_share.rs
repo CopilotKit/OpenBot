@@ -983,6 +983,11 @@ impl<'a> Change<'a> {
         said
     }
 
+    /// Whether the change was stopped.
+    pub fn stopped(&self) -> bool {
+        (self.stopped)()
+    }
+
     /// `Interrupted` once the change was stopped.
     pub fn go_on(&self, when: &str) -> io::Result<()> {
         if (self.stopped)() {
