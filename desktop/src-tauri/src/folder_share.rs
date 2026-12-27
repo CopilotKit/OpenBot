@@ -805,16 +805,18 @@ pub struct FolderIdentity {
     place: u64,
     /// On such a volume, its creation time as the volume reports it: a folder deleted and made
     /// again at the same path takes the same file ID there (a Linux inode is given out again).
-    /// Compared only where the folder is written (see `same_to_read`). 0 elsewhere.
+    /// Compared as the rest is (see `still_granted`). 0 elsewhere.
     born: u64,
 }
 
 impl FolderIdentity {
-    /// Whether `other` is this folder for reading it: all but `born`. Where a volume's creation
-    /// time is not the folder's own (it moves as the folder changes), a share keeps reading while
-    /// every write is refused.
-    fn same_to_read(&self, other: &FolderIdentity) -> bool {
-        (self.volume, self.node, self.place) == (other.volume, other.node, other.place)
+    /// Whether this, the folder opened now, is still `granted`: all of it, `born` included, for
+    /// reading as for writing. That relies on a WSL folder's creation time staying the same while
+    /// the folder is written and across a restart of WSL (the Windows test
+    /// `a_wsl_folder_is_the_same_while_written_and_not_once_made_again`). Where it did not, a
+    /// WSL folder's share would be refused, to read and to write, until it is granted again.
+    fn still_granted(&self, granted: &FolderIdentity) -> bool {
+        self == granted
     }
 }
 
@@ -885,12 +887,7 @@ impl Share {
     pub fn open_pinned(root: &Path, identity: FolderIdentity, writable: bool) -> io::Result<Self> {
         let share = Share::open(root, writable)?;
         let now = identity_of(&share.root)?;
-        let same = if writable {
-            now == identity
-        } else {
-            now.same_to_read(&identity)
-        };
-        if !same {
+        if !now.still_granted(&identity) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "the shared folder is no longer the one that was granted",
@@ -2380,6 +2377,40 @@ pub(crate) mod tests {
         }
     }
 
+    /// A WSL folder deleted and made again at its path takes its inode again, so only its
+    /// creation time tells it apart: a share of it is refused for reading as for writing.
+    #[test]
+    fn a_folder_made_again_with_its_inode_is_not_the_one_granted_to_read() {
+        let granted = FolderIdentity {
+            volume: 0,
+            node: 538,
+            place: 7,
+            born: 133_000_000_000_000_000,
+        };
+        let made_again = FolderIdentity {
+            born: granted.born + 1,
+            ..granted
+        };
+        assert!(granted.still_granted(&granted));
+        assert!(!made_again.still_granted(&granted));
+        for other in [
+            FolderIdentity {
+                volume: 1,
+                ..granted
+            },
+            FolderIdentity {
+                node: 539,
+                ..granted
+            },
+            FolderIdentity {
+                place: 8,
+                ..granted
+            },
+        ] {
+            assert!(!other.still_granted(&granted), "{other:?}");
+        }
+    }
+
     /// Administrative and hidden shares, in each form a path to one is typed or made canonical,
     /// and paths that are not one.
     #[test]
@@ -3687,12 +3718,14 @@ pub(crate) mod tests {
         fs::remove_dir_all(&root).unwrap();
         fs::create_dir(&root).unwrap();
         let made_again = folder_identity(&root).unwrap();
+        let read_again = Share::open_pinned(&root, first, false).map(|_| ());
         let _ = fs::remove_dir_all(&root);
-        println!("made again {made_again:?}");
+        println!("made again {made_again:?}; shared to read under the first grant: {read_again:?}");
         assert_eq!(after_writing, first, "changed by writing in it");
         if let Some(again) = after_restart {
             assert_eq!(again, first, "changed by a WSL restart");
         }
         assert_ne!(made_again, first, "a folder made again reads as the same");
+        assert!(read_again.is_err(), "a folder made again is shared to read");
     }
 }
