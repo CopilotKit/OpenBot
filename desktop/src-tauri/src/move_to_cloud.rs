@@ -1483,6 +1483,22 @@ pub fn record_desktop_installation(
     }
 }
 
+/// Whether `base` names this computer: a loopback address or `localhost`.
+fn on_this_computer(base: &str) -> bool {
+    let Some(host) = reqwest::Url::parse(base)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+    else {
+        return false;
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        return ip.is_loopback();
+    }
+    let name = host.trim_end_matches('.');
+    name == "localhost" || name.ends_with(".localhost")
+}
+
 impl Api {
     /// The API at `base`, in the organization `organization` (an id or a slug).
     pub fn at(
@@ -1490,13 +1506,18 @@ impl Api {
         credentials: Box<dyn Credentials>,
         organization: &str,
     ) -> Result<Api, String> {
-        let client = reqwest::blocking::Client::builder()
+        let mut builder = reqwest::blocking::Client::builder()
             .connect_timeout(Duration::from_secs(20))
             .timeout(Duration::from_secs(10 * 60))
             .redirect(reqwest::redirect::Policy::none())
-            .default_headers(crate::client_version::headers())
-            .build()
-            .map_err(|error| error.to_string())?;
+            .default_headers(crate::client_version::headers());
+        // The server on this computer is reached directly, never through a proxy from
+        // `HTTP_PROXY` or `ALL_PROXY`: its install token is for that server alone. Cloud keeps
+        // the proxy the environment names.
+        if on_this_computer(base) {
+            builder = builder.no_proxy();
+        }
+        let client = builder.build().map_err(|error| error.to_string())?;
         Ok(Api {
             base: base.trim_end_matches('/').to_owned(),
             organization: organization.to_owned(),
