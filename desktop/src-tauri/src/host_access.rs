@@ -1880,8 +1880,8 @@ impl Inner {
                     }
                     Some(WriteRefusal::NotConfirmed) => {
                         return HostAccessError::Denied(format!(
-                            "The file may have been changed: the new content took its place, but \
-                             the folder could not confirm it afterwards. The old content is kept \
+                            "The file may have been changed, and the folder could not confirm what \
+                             is at its name now. The old content is kept \
                              in {BACKUP_FOLDER}/{backup_name}. Check the file, and restore it from \
                              there if needed."
                         ));

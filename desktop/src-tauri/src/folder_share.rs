@@ -450,7 +450,7 @@ pub enum WriteRefusal {
     NotReplaced,
     /// The new file was moved to the file's name, or may have been, but the checks after the move
     /// failed (a network folder that dropped, say): the file may hold the new content, and its
-    /// backup is kept.
+    /// backup is kept. Also where the rename failed and the old file is no longer at its name.
     NotConfirmed,
     /// In a WSL folder, whether the file has a Linux access list could not be told: the
     /// distribution has neither `getfacl` (the acl package) nor GNU `ls`.
@@ -542,7 +542,9 @@ impl WriteRefusal {
 /// device at the name is refused, and so is a folder on
 /// the way that is a link. Where the new file may be at the file's name but that can't be
 /// confirmed (the checks after the rename failed), the backup is kept and the error is
-/// `WriteRefusal::NotConfirmed`; no backup is removed once that rename may have happened.
+/// `WriteRefusal::NotConfirmed`; no backup is removed once that rename may have happened. The
+/// same where the rename failed and the old file is no longer at its name: a backup is removed
+/// only while the old file itself is still there.
 pub fn write_file_pinned(
     root: &Path,
     identity: FolderIdentity,
@@ -628,7 +630,8 @@ pub fn write_file_pinned_within(
     };
     // The permission bits only, as a change of mode from the guest: never set-user-id,
     // set-group-id or sticky.
-    let mode = fstat_file(&existing)?.mode & 0o777;
+    let old = fstat_file(&existing)?;
+    let mode = old.mode & 0o777;
     let folder = component(BACKUP_FOLDER.as_bytes()).map_err(refused(b"backups"))?;
     match make_dir(&root, &folder, 0o700) {
         Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
@@ -708,10 +711,23 @@ pub fn write_file_pinned_within(
         if is_at(&written.file, parent, &name, &error) != Some(false) {
             return Err(not_confirmed(error));
         }
-        discard_private(written, parent, &temporary);
-        remove_placed(copy, &backups, &copy_name);
-        return Err(WriteRefusal::NotReplaced
-            .wrap("the new file could not take the old one's place", error));
+        // The backup goes only while the old file itself is still at its name: then nothing was
+        // written. With no file there, another one, or a name that can't be read, the backup may
+        // be the only copy of the old content, and is kept.
+        match stat_at(parent, &name) {
+            Ok(found) if found.ino == old.ino => {
+                discard_private(written, parent, &temporary);
+                remove_placed(copy, &backups, &copy_name);
+                return Err(WriteRefusal::NotReplaced
+                    .wrap("the new file could not take the old one's place", error));
+            }
+            Ok(_) => discard_private(written, parent, &temporary),
+            // The new file is kept too, at its temporary name, where no file is at the name.
+            Err(_) => drop(written),
+        }
+        return Err(WriteRefusal::NotConfirmed.error(format!(
+            "the old file is no longer at its name, and the new file could not take it: {error}"
+        )));
     }
     Ok(true)
 }
@@ -811,6 +827,13 @@ fn create_private(dir: &Node, name: &Name, change: &Change) -> io::Result<Privat
 
 /// Moves the private file `name` in `dir` to `to` in `dir`, and removes its own folder.
 fn place_private(private: &Private, dir: &Node, name: &Name, to: &Name) -> io::Result<()> {
+    #[cfg(test)]
+    if rename_empties_its_name() {
+        let _ = unlink(dir, to, false);
+        return Err(io::Error::other(
+            "the rename failed after its name was emptied",
+        ));
+    }
     #[cfg(unix)]
     {
         rename(&private.stage, STAGED, dir, to)?;
@@ -933,6 +956,30 @@ thread_local! {
 #[cfg(test)]
 fn rename_check_fails() -> bool {
     UNCONFIRMED_RENAME.with(|which| match which.get() {
+        0 => false,
+        1 => {
+            which.set(0);
+            true
+        }
+        later => {
+            which.set(later - 1);
+            false
+        }
+    })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Which rename on this thread (as `UNCONFIRMED_RENAME` counts) fails after the name it goes
+    /// to was emptied, as a server that removes the old file first and then fails the rename
+    /// leaves it. 0: none.
+    pub static EMPTIED_RENAME: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether this rename fails after its name is emptied, on this thread (`EMPTIED_RENAME`).
+#[cfg(test)]
+fn rename_empties_its_name() -> bool {
+    EMPTIED_RENAME.with(|which| match which.get() {
         0 => false,
         1 => {
             which.set(0);
@@ -3778,6 +3825,54 @@ pub(crate) mod tests {
         assert_eq!(
             fs::read_to_string(folders.granted.join(BACKUP_FOLDER).join("1-notes.txt")).unwrap(),
             "granted notes"
+        );
+        let error = written.unwrap_err();
+        assert_eq!(
+            WriteRefusal::of(&error),
+            Some(WriteRefusal::NotConfirmed),
+            "{error}"
+        );
+    }
+
+    /// The new file's rename fails after the old file was removed from its name, as a server that
+    /// replaces by removing first can leave it: the backup is then the only copy of the old
+    /// content, so it is kept, and so is the new file; the answer says the change is not
+    /// confirmed, never that nothing was written.
+    #[test]
+    fn a_rename_that_fails_after_the_old_file_is_gone_keeps_the_backup_and_the_new_file() {
+        let folders = Folders::new();
+        let identity = folder_identity(&folders.granted).unwrap();
+        EMPTIED_RENAME.with(|rename| rename.set(2));
+        let written = write_file_pinned(
+            &folders.granted,
+            identity,
+            &[b"notes.txt"],
+            b"1-notes.txt",
+            b"changed",
+            &|| false,
+        );
+        EMPTIED_RENAME.with(|rename| rename.set(0));
+        let backups = names_in(&folders.granted.join(BACKUP_FOLDER));
+        println!(
+            "answered {written:?}; backups: {backups:?}; in the folder: {:?}",
+            names_in(&folders.granted)
+        );
+        assert!(!folders.granted.join("notes.txt").exists());
+        assert_eq!(backups, ["1-notes.txt"]);
+        assert_eq!(
+            fs::read_to_string(folders.granted.join(BACKUP_FOLDER).join("1-notes.txt")).unwrap(),
+            "granted notes"
+        );
+        #[cfg(unix)]
+        assert_eq!(
+            fs::read_to_string(
+                folders
+                    .granted
+                    .join(".openbot-new-1-notes.txt")
+                    .join("file")
+            )
+            .unwrap(),
+            "changed"
         );
         let error = written.unwrap_err();
         assert_eq!(
