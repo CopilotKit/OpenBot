@@ -62,6 +62,8 @@ pub struct ThisComputer {
     pub names: Vec<String>,
     /// Its own addresses.
     pub addresses: Vec<IpAddr>,
+    /// Windows gave an error instead of its addresses, so `addresses` is not all of them.
+    pub addresses_unknown: bool,
 }
 
 /// An address a network path's server may be written as: an IPv4 or IPv6 literal, or IPv6 in
@@ -101,6 +103,8 @@ pub enum Destination {
     ThisComputer,
     /// A name that could not be looked up, so it may be either.
     NotFound,
+    /// This computer's own addresses could not be read, so it may be either.
+    AddressesUnknown,
 }
 
 /// The servers, in lower case, of the shared folders a virtual machine's host or a remote desktop
@@ -112,7 +116,9 @@ const VIRTUAL_MACHINE_HOSTS: [&str; 5] = ["mac", "psf", "vmware-host", "vboxsvr"
 /// loopback or unspecified address, one of `this` computer's names or addresses, or a name that
 /// `resolve` finds at one of them. A name `resolve` can't look up (`None`) is `NotFound`. WSL's
 /// own servers (`wsl.localhost`, `wsl$`) and a virtual machine's host (`VIRTUAL_MACHINE_HOSTS`),
-/// each written exactly, without `@`, are `Elsewhere`. `None` for a path that is no network path.
+/// each written exactly, without `@`, are `Elsewhere`. When `this` computer's addresses are
+/// unknown, any other server that is not this computer by name or loopback address is
+/// `AddressesUnknown`. `None` for a path that is no network path.
 pub fn destination(
     path: &str,
     this: &ThisComputer,
@@ -136,7 +142,11 @@ pub fn destination(
         return Some(Destination::ThisComputer);
     }
     if let Some(address) = literal_address(&server) {
-        return Some(here(is_this_computer_address(address, this)));
+        let here_too = is_this_computer_address(address, this);
+        if !here_too && this.addresses_unknown {
+            return Some(Destination::AddressesUnknown);
+        }
+        return Some(here(here_too));
     }
     if this
         .names
@@ -144,6 +154,9 @@ pub fn destination(
         .any(|name| server == name.trim_end_matches('.').to_ascii_lowercase())
     {
         return Some(Destination::ThisComputer);
+    }
+    if this.addresses_unknown {
+        return Some(Destination::AddressesUnknown);
     }
     if VIRTUAL_MACHINE_HOSTS.contains(&written.as_str()) {
         return Some(Destination::Elsewhere);
@@ -159,8 +172,45 @@ pub fn destination(
 }
 
 /// This computer's names, as Windows gives them, and every address of its network adapters.
-#[cfg(windows)]
+/// Off Windows, none: a network path is never one this computer serves itself.
 pub fn this_computer() -> ThisComputer {
+    let addresses = own_addresses();
+    ThisComputer {
+        names: own_names(),
+        addresses_unknown: addresses.is_err(),
+        addresses: addresses.unwrap_or_default(),
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Set in a test: this thread reads this computer's addresses as Windows failing to give them.
+    pub(crate) static ADDRESSES_UNREADABLE: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
+}
+
+/// The addresses of this computer's network adapters, or the error Windows gave reading them.
+fn own_addresses() -> Result<Vec<IpAddr>, u32> {
+    #[cfg(test)]
+    if ADDRESSES_UNREADABLE.with(std::cell::Cell::get) {
+        // ERROR_NOT_ENOUGH_MEMORY, one of the errors GetAdaptersAddresses gives.
+        return Err(8);
+    }
+    adapter_addresses()
+}
+
+#[cfg(not(windows))]
+fn own_names() -> Vec<String> {
+    Vec::new()
+}
+
+#[cfg(not(windows))]
+fn adapter_addresses() -> Result<Vec<IpAddr>, u32> {
+    Ok(Vec::new())
+}
+
+#[cfg(windows)]
+fn own_names() -> Vec<String> {
     use windows::core::PWSTR;
     use windows::Win32::System::SystemInformation::{
         ComputerNameDnsFullyQualified, ComputerNameDnsHostname, ComputerNamePhysicalNetBIOS,
@@ -185,16 +235,13 @@ pub fn this_computer() -> ThisComputer {
     if let Some(name) = std::env::var_os("COMPUTERNAME") {
         names.push(name.to_string_lossy().into_owned());
     }
-    ThisComputer {
-        names,
-        addresses: adapter_addresses(),
-    }
+    names
 }
 
 /// The unicast addresses of every network adapter of this computer, whether or not a name
-/// resolves to them (a VPN's, a virtual switch's).
+/// resolves to them (a VPN's, a virtual switch's), or the error `GetAdaptersAddresses` gave.
 #[cfg(windows)]
-fn adapter_addresses() -> Vec<IpAddr> {
+fn adapter_addresses() -> Result<Vec<IpAddr>, u32> {
     use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
     use windows::Win32::NetworkManagement::IpHelper::{
         GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER,
@@ -226,10 +273,10 @@ fn adapter_addresses() -> Vec<IpAddr> {
         }
         buffer = vec![0; (size as usize).div_ceil(8)];
     }
-    let mut addresses = Vec::new();
     if said != ERROR_SUCCESS.0 {
-        return addresses;
+        return Err(said);
     }
+    let mut addresses = Vec::new();
     let mut adapter = buffer.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
     while let Some(this) = unsafe { adapter.as_ref() } {
         let mut unicast = this.FirstUnicastAddress;
@@ -249,13 +296,7 @@ fn adapter_addresses() -> Vec<IpAddr> {
         }
         adapter = this.Next;
     }
-    addresses
-}
-
-/// Off Windows, a network path is never one this computer serves itself.
-#[cfg(not(windows))]
-pub fn this_computer() -> ThisComputer {
-    ThisComputer::default()
+    Ok(addresses)
 }
 
 /// `resolve(server)`, ended once `stopped` (`Interrupted`) or after `limit` (`None`, not found).
@@ -354,6 +395,7 @@ mod tests {
                 "192.168.1.20".parse().unwrap(),
                 "fe80::1234".parse().unwrap(),
             ],
+            addresses_unknown: false,
         };
         let resolve = |server: &str| -> Option<Vec<IpAddr>> {
             match server {

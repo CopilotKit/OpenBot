@@ -3010,8 +3010,15 @@ fn network_refusal(text: &str, lookups: &Lookups) -> Option<&'static str> {
         Destination::Elsewhere => None,
         Destination::ThisComputer => Some(THIS_COMPUTER),
         Destination::NotFound => Some(SERVER_NOT_FOUND),
+        Destination::AddressesUnknown => Some(OWN_ADDRESSES_UNKNOWN),
     }
 }
+
+/// Why a network path is refused when this computer's own addresses can't be read.
+const OWN_ADDRESSES_UNKNOWN: &str = "OpenBot couldn't read this computer's network addresses, so \
+                                     it can't tell whether that network path leads back to this \
+                                     computer. Try again, or, if the folder is on this computer, \
+                                     choose it by its own path.";
 
 /// How long the lookup of a network path's server may take.
 const LOOKUP_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -7385,6 +7392,35 @@ mod tests {
             network_refusal(r"\\psf\C$\Users", &looked_up),
             Some(ADMINISTRATIVE_SHARE)
         );
+    }
+
+    /// When Windows can't give this computer's own addresses, a network path to another
+    /// computer, by address or by a name found elsewhere, is refused with its own message; one
+    /// to this computer by `localhost` is still refused as this computer.
+    #[test]
+    fn a_network_path_is_refused_when_this_computers_addresses_cannot_be_read() {
+        fn elsewhere(_: &str) -> Option<Vec<std::net::IpAddr>> {
+            Some(vec!["192.0.2.7".parse().unwrap()])
+        }
+        let folder = Path::new(r"\\files.example\share\project");
+        let address = Path::new(r"\\192.0.2.7\share\project");
+        crate::network_path::ADDRESSES_UNREADABLE.with(|unreadable| unreadable.set(true));
+        let looked_up = Lookups::of_with(&[folder, address], &|| false, elsewhere);
+        crate::network_path::ADDRESSES_UNREADABLE.with(|unreadable| unreadable.set(false));
+        let looked_up = looked_up.unwrap();
+        for path in [folder, address] {
+            assert_eq!(
+                network_refusal(&path.to_string_lossy(), &looked_up),
+                Some(OWN_ADDRESSES_UNKNOWN),
+                "{path:?}"
+            );
+        }
+        assert_eq!(
+            network_refusal(r"\\localhost\share", &looked_up),
+            Some(THIS_COMPUTER)
+        );
+        let read = Lookups::of_with(&[folder], &|| false, elsewhere).unwrap();
+        assert_eq!(network_refusal(&folder.to_string_lossy(), &read), None);
     }
 
     /// Before each operation, a WSL folder is checked against the distribution's mount table as
