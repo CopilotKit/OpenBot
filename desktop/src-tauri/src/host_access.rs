@@ -119,12 +119,13 @@ impl std::fmt::Debug for PeerCheck {
 }
 
 /// Whether the token may go to `base_url`: always for Regular, and for native only to the server
-/// Desktop started (`PeerCheck`).
-fn peer_admits(peer: Option<&PeerCheck>, base_url: &str) -> bool {
+/// Desktop started (`PeerCheck`). The app's own requests with the install token ask it too
+/// (`move_to_cloud::Api::verified_by`).
+pub(crate) fn peer_admits(peer: Option<&PeerCheck>, base_url: &str) -> bool {
     peer.is_none_or(|peer| peer.admits(base_url))
 }
 
-const NOT_OUR_SERVER: &str = "the port is not the OpenBot server Desktop started";
+pub(crate) const NOT_OUR_SERVER: &str = "the port is not the OpenBot server Desktop started";
 
 impl HostAccessConfig {
     /// The same settings, sending the token only where `peer` admits.

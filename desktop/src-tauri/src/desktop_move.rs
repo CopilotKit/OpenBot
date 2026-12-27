@@ -903,15 +903,20 @@ enum NotHere {
 }
 
 /// The OpenBot running on this computer, Regular or native (`LocalOpenBot::server_api`): its
-/// server, with the install's token.
+/// server, with the install's token. With a check (`ServerApi::peer`), each request goes only to
+/// the server Desktop started.
 fn this_computers_api(shell: &Shell) -> Result<moving::Api, NotHere> {
     let api = shell.local().server_api(shell).map_err(NotHere::Absent)?;
-    moving::Api::at(
+    let opened = moving::Api::at(
         &api.url,
         Box::new(moving::InstallToken(api.install_token)),
         moving::THIS_COMPUTERS_ORGANIZATION,
     )
-    .map_err(NotHere::Unopened)
+    .map_err(NotHere::Unopened)?;
+    Ok(match api.peer {
+        Some(peer) => opened.verified_by(peer),
+        None => opened,
+    })
 }
 
 /**

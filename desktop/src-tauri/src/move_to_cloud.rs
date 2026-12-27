@@ -1333,6 +1333,9 @@ pub struct Api {
     organization_name: Option<String>,
     credentials: Box<dyn Credentials>,
     client: reqwest::blocking::Client,
+    /// For the native server on this computer: each request goes only while its port is the
+    /// server Desktop started (`verified_by`). `None` sends to `base` as it is.
+    peer: Option<crate::host_access::PeerCheck>,
 }
 
 /// Why a request has no whole answer. Each reason is for the log.
@@ -1524,7 +1527,16 @@ impl Api {
             organization_name: None,
             credentials,
             client,
+            peer: None,
         })
+    }
+
+    /// The same API, sending each request only while `peer` admits its address: the native server
+    /// Desktop started, as folder access checks before it sends the host token
+    /// (`host_access::PeerCheck`). A request it refuses is never sent.
+    pub fn verified_by(mut self, peer: crate::host_access::PeerCheck) -> Self {
+        self.peer = Some(peer);
+        self
     }
 
     /// The API at `base`, in the organization `pick` chooses from the caller's own list.
@@ -1786,6 +1798,12 @@ impl Api {
             if !wanted() {
                 return Err(Unanswered::Unsent(format!(
                     "{method} {path}: no longer wanted, so not sent"
+                )));
+            }
+            if !crate::host_access::peer_admits(self.peer.as_ref(), &self.base) {
+                return Err(Unanswered::Unsent(format!(
+                    "{method} {path}: {}, so not sent",
+                    crate::host_access::NOT_OUR_SERVER
                 )));
             }
             let response = build(request).send().map_err(|error| {

@@ -639,6 +639,9 @@ impl LocalInstall<'_> {
 pub(crate) struct ServerApi {
     pub(crate) url: String,
     pub(crate) install_token: Option<String>,
+    /// Native: the check, before each request, that `url` is still the server Desktop started
+    /// (`host_access::PeerCheck`), so the install's token goes nowhere else. `None`: no check.
+    pub(crate) peer: Option<openbot_desktop_lib::host_access::PeerCheck>,
 }
 
 /// Why the OpenBot here can't be asked.
@@ -682,10 +685,12 @@ fn regular_server_api(shell: &Shell) -> Result<ServerApi, NoServerApi> {
     Ok(ServerApi {
         url: format!("http://127.0.0.1:{}", ports.server),
         install_token: crate::install_token_for(shell, &root, &address),
+        peer: None,
     })
 }
 
-/// Native: the OpenBot server this app owns, while it runs.
+/// Native: the OpenBot server this app owns, while it runs, with the check that its port is still
+/// that server's (`native_openbot::OpenBot::host_access_peer`, the one folder access uses).
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
     all(target_os = "windows", target_arch = "x86_64")
@@ -696,17 +701,16 @@ fn native_server_api(shell: &Shell) -> Option<ServerApi> {
         return Some(ServerApi {
             url: serving.url.clone(),
             install_token: Some(serving.install_token.clone()),
+            peer: serving.peer.clone(),
         });
     }
-    let (url, install_token) = shell
-        .native_intelligence
-        .lock()
-        .unwrap()
-        .as_ref()?
-        .openbot_api()?;
+    let owned = shell.native_intelligence.lock().unwrap();
+    let intelligence = owned.as_ref()?;
+    let (url, install_token) = intelligence.openbot_api()?;
     Some(ServerApi {
         url,
         install_token: Some(install_token),
+        peer: Some(intelligence.openbot_host_access_peer()?),
     })
 }
 
@@ -872,12 +876,14 @@ pub(crate) mod testing {
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
 
-    /// The native OpenBot server a test says runs: its installation, where it answers, and the
-    /// install's token it checks.
+    /// The native OpenBot server a test says runs: its installation, where it answers, the
+    /// install's token it checks, and the check that its port is the server Desktop started
+    /// (`native_openbot::host_access_peer_of`), when the test starts one.
     pub(crate) struct NativeServing {
         pub(crate) root: PathBuf,
         pub(crate) url: String,
         pub(crate) install_token: String,
+        pub(crate) peer: Option<openbot_desktop_lib::host_access::PeerCheck>,
     }
 
     /// The stand-in server: each request's path, and whether it carried the install's token.
@@ -908,6 +914,7 @@ pub(crate) mod testing {
             root: crate::test_support::temp_root(&format!("{label}-native-root")),
             url,
             install_token: TOKEN.to_owned(),
+            peer: None,
         });
         let app = tauri::test::mock_builder()
             .manage(shell)
@@ -1028,6 +1035,7 @@ mod window_tests {
             root: root.clone(),
             url: String::new(),
             install_token: String::new(),
+            peer: None,
         });
         let front = Arc::new(NativeOwnedFront::reserve().unwrap());
         *shell.native_front.lock().unwrap() = Some(front.clone());
@@ -1631,6 +1639,7 @@ mod installed_and_status_tests {
                 root: home.clone(),
                 url: String::new(),
                 install_token: String::new(),
+                peer: None,
             });
             *shell.native_front.lock().unwrap() = Some(front.clone());
             *shell.setup_url.lock().unwrap() = Some("tauri://localhost/".into());
@@ -1803,9 +1812,9 @@ mod installed_and_status_tests {
     const BROKER_FIXTURE_PORT: &str = "OPENBOT_TEST_BROKER_SERVER_PORT";
     const BROKER_TOKEN: &str = "synthetic-native-host-token-9c41";
 
-    /// The stand-in for the native server the folder-access broker asks: answers every request,
-    /// and writes to `asked` in its folder whether each of the broker's carried the host token.
-    /// Does nothing in an ordinary test run.
+    /// The stand-in for the native server the folder-access broker and the app's own requests ask:
+    /// answers every request, and writes to `asked` in its folder whether each carried the token,
+    /// as the broker's host token or as the install token. Does nothing in an ordinary test run.
     #[test]
     fn broker_server_fixture() {
         let Ok(port) = std::env::var(BROKER_FIXTURE_PORT) else {
@@ -1819,7 +1828,8 @@ mod installed_and_status_tests {
             let read = stream.read(&mut request).unwrap_or(0);
             let text = String::from_utf8_lossy(&request[..read]).to_lowercase();
             if read > 0 && !text.starts_with("get /health") {
-                let carried = text.contains(&format!("authorization: bearer {BROKER_TOKEN}"));
+                let carried = text.contains(&format!("authorization: bearer {BROKER_TOKEN}"))
+                    || text.contains(&format!("x-openbot-install-token: {BROKER_TOKEN}"));
                 let mut asked = fs::OpenOptions::new()
                     .create(true)
                     .append(true)
@@ -1830,6 +1840,29 @@ mod installed_and_status_tests {
             let _ = stream
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
         }
+    }
+
+    /// A real child this app starts, as it starts the native server: `broker_server_fixture` in
+    /// `directory`, on `port`.
+    fn launch_broker_server(directory: &Path, port: u16) -> OwnedChild {
+        OwnedChild::launch(Launch {
+            executable: &std::env::current_exe().unwrap().canonicalize().unwrap(),
+            directory,
+            args: &[
+                OsString::from("--exact"),
+                OsString::from("local_openbot::installed_and_status_tests::broker_server_fixture"),
+                OsString::from("--nocapture"),
+            ],
+            env: &[(
+                OsString::from(BROKER_FIXTURE_PORT),
+                OsString::from(port.to_string()),
+            )],
+            port,
+            health_path: "/health",
+            timeout: Duration::from_secs(30),
+            log: None,
+        })
+        .unwrap()
     }
 
     /**
@@ -1849,25 +1882,7 @@ mod installed_and_status_tests {
         private_dir(&directory);
         let directory = directory.canonicalize().unwrap();
         let port = crate::native_intelligence::free_port().unwrap();
-        let child = OwnedChild::launch(Launch {
-            executable: &std::env::current_exe().unwrap().canonicalize().unwrap(),
-            directory: &directory,
-            args: &[
-                OsString::from("--exact"),
-                OsString::from("local_openbot::installed_and_status_tests::broker_server_fixture"),
-                OsString::from("--nocapture"),
-            ],
-            env: &[(
-                OsString::from(BROKER_FIXTURE_PORT),
-                OsString::from(port.to_string()),
-            )],
-            port,
-            health_path: "/health",
-            timeout: Duration::from_secs(30),
-            log: None,
-        })
-        .unwrap();
-        let server = Arc::new(Mutex::new(child));
+        let server = Arc::new(Mutex::new(launch_broker_server(&directory, port)));
         let mut config = HostAccessConfig::with_isolation(
             format!("http://127.0.0.1:{port}"),
             BROKER_TOKEN,
@@ -1931,6 +1946,90 @@ mod installed_and_status_tests {
         assert!(
             other_sent.is_empty(),
             "the other listener on the port was sent {other_sent:?}"
+        );
+    }
+
+    /**
+    The install token, which agent sync and the move send (`desktop_move::local_api`), goes only to
+    the server child Desktop started.
+
+    A real child this app started serves the API, which is opened once, as the move holds it. The
+    child stops, as on a restart, and a server Desktop didn't start binds the same port at once. The
+    child must have been sent the token, and that server nothing at all.
+    */
+    #[test]
+    fn install_token_goes_only_to_the_server_desktop_started() {
+        use openbot_desktop_lib::move_to_cloud::Local as _;
+        use std::time::Instant;
+
+        let home = crate::test_support::temp_root("native-install-token-same-port");
+        let directory = home.join("server");
+        private_dir(&directory);
+        let directory = directory.canonicalize().unwrap();
+        let port = crate::native_intelligence::free_port().unwrap();
+        let server = Arc::new(Mutex::new(launch_broker_server(&directory, port)));
+        let shell = Shell::default();
+        let host = crate::native_vnext::testing::host("embedded-postgres");
+        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+        *shell.native_serving_for_test.lock().unwrap() = Some(super::testing::NativeServing {
+            root: home.clone(),
+            url: format!("http://127.0.0.1:{port}"),
+            install_token: BROKER_TOKEN.to_owned(),
+            peer: Some(crate::native_openbot::host_access_peer_of(&server)),
+        });
+        let mut api = crate::desktop_move::local_api_on(&shell)
+            .unwrap_or_else(|problem| panic!("no local API: {}", problem.said));
+
+        // The real child is asked, with the token.
+        let _ = api.estimate();
+        let asked = directory.join("asked");
+        let real_child_asked =
+            fs::read_to_string(&asked).is_ok_and(|asked| asked.contains("token"));
+
+        // The server stops, as a restart stops it, and a server Desktop didn't start takes the
+        // same port.
+        server.lock().unwrap().stop().unwrap();
+        let other = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+        other.set_nonblocking(true).unwrap();
+        let asking = std::thread::spawn(move || {
+            let _ = api.estimate();
+        });
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut other_sent = Vec::new();
+        while Instant::now() < deadline {
+            match other.accept() {
+                Ok((mut stream, _)) => {
+                    stream.set_nonblocking(false).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(1)))
+                        .unwrap();
+                    let mut request = [0; 4096];
+                    let read = stream.read(&mut request).unwrap_or(0);
+                    let text = String::from_utf8_lossy(&request[..read]).to_lowercase();
+                    other_sent.push(if text.contains(BROKER_TOKEN) {
+                        "the token"
+                    } else {
+                        "a request without it"
+                    });
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    // exact-wait: watches for the API's ask on the port.
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(error) => panic!("accept failed: {error}"),
+            }
+        }
+        drop(other);
+        asking.join().unwrap();
+        println!(
+            "the real child was sent the install token: {real_child_asked}; the server on port \
+             {port} that Desktop didn't start was sent: {other_sent:?}"
+        );
+        let _ = fs::remove_dir_all(&home);
+        assert!(real_child_asked, "the real child was never asked");
+        assert!(
+            other_sent.is_empty(),
+            "a server Desktop didn't start was sent {other_sent:?}"
         );
     }
 }
