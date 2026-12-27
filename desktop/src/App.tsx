@@ -2313,7 +2313,9 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
                   saved: choice.saved,
                 },
               },
-            ).catch((error) => console.warn("record_ai_connection_chosen", error));
+            ).catch((error) =>
+              console.warn("record_ai_connection_chosen", error),
+            );
             if (nativeAccount) {
               chosenModel.current = choice;
               setModel(choice);
