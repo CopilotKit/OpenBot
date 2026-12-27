@@ -223,6 +223,21 @@ pub(super) fn acl_from_ls(version: &str, listing: &str, files: usize) -> LinuxAc
     answer
 }
 
+/// `mkdir` of the new folder `path` with the permission bits `mode`, in octal: `mkdir(2)` is
+/// given the mode, so the folder never has more than it (the umask only takes bits away).
+pub(super) fn mkdir_command(mode: u32, path: &str) -> Option<(&'static str, Vec<String>)> {
+    let path = linux_path(path)?;
+    Some((
+        "/bin/mkdir",
+        vec![
+            "-m".into(),
+            format!("{:o}", mode & 0o7777),
+            "--".into(),
+            path,
+        ],
+    ))
+}
+
 /// A file's inode, owner, group and mode (type and permission bits), as `stat` says them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct LinuxStat {
@@ -470,6 +485,24 @@ mod tests {
         });
         assert!(refused.is_err());
         assert!(!ran);
+    }
+
+    /// A private folder for a new file is made by the distribution with mode 0700 in the call
+    /// that makes it (`mkdir -m`, which gives `mkdir(2)` the mode), never wider first, and its
+    /// path is one argument after `--`.
+    #[test]
+    fn a_private_folder_is_made_in_wsl_with_mode_0700_from_its_first_call() {
+        let path = "/srv/grant/.openbot-new-1-notes.txt";
+        assert_eq!(
+            mkdir_command(0o700, path),
+            Some((
+                "/bin/mkdir",
+                vec!["-m".into(), "700".into(), "--".into(), path.to_owned()]
+            ))
+        );
+        for path in ["-rf", "srv/x", "", "/srv/a\0b"] {
+            assert_eq!(mkdir_command(0o700, path), None, "{path:?}");
+        }
     }
 
     /// What GNU coreutils and BusyBox `stat` print for a regular file, and answers that are not

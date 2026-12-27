@@ -192,7 +192,7 @@ fn new_name(dir: &Node, name: &Name) -> io::Result<bool> {
 
 /// What `name` in `dir` is, and whether it is `node` itself, or `None` when there is nothing by
 /// that name. A node that cannot be identified counts as `node`, so it is never removed for it.
-fn kind_at(dir: &Node, name: &Name, node: &Node) -> io::Result<Option<(Kind, bool)>> {
+fn kind_at(dir: &Node, name: &Name, node: &impl AsRawHandle) -> io::Result<Option<(Kind, bool)>> {
     match open_raw(dir, name, FILE_READ_ATTRIBUTES.0, FILE_OPEN, 0, false) {
         Ok(found) => {
             let tag = tag_info(&found)?;
@@ -283,11 +283,13 @@ fn open_raw(
         options,
         follow,
         windows::Win32::Security::PSECURITY_DESCRIPTOR::default(),
+        SHARE_ALL,
     )
 }
 
-/// As `open_raw`; a file or directory it makes takes the security descriptor `security`, when
-/// there is one, as it is made.
+/// As `open_raw`, sharing only `share`; a file or directory it makes takes the security
+/// descriptor `security`, when there is one, as it is made.
+#[allow(clippy::too_many_arguments)]
 fn open_raw_secured(
     dir: &Node,
     name: &Name,
@@ -296,6 +298,7 @@ fn open_raw_secured(
     options: u32,
     follow: bool,
     security: windows::Win32::Security::PSECURITY_DESCRIPTOR,
+    share: u32,
 ) -> io::Result<OwnedHandle> {
     let bytes = u16::try_from(name.0.len() * 2).map_err(|_| os_error(206))?;
     let object = UNICODE_STRING {
@@ -325,7 +328,7 @@ fn open_raw_secured(
             &mut status,
             None,
             FILE_ATTRIBUTE_NORMAL,
-            windows::Win32::Storage::FileSystem::FILE_SHARE_MODE(SHARE_ALL),
+            windows::Win32::Storage::FileSystem::FILE_SHARE_MODE(share),
             disposition,
             NTCREATEFILE_CREATE_OPTIONS(options),
             None,
@@ -514,8 +517,13 @@ fn open_passage(dir: &Node, name: &Name) -> io::Result<Held<Node>> {
 /// the distribution) tells them apart. The inode is given out again to a folder made again at the
 /// same path, so there its birth time is kept too: in a WSL folder, as Linux keeps it
 /// (`wsl::birth_in_wsl`), since the creation time Windows shows there changes as the folder is
-/// written; on any other such volume, its creation time.
-pub(super) fn identity_of(node: &Node) -> io::Result<super::FolderIdentity> {
+/// written; on any other such volume, its creation time. The `stat` that reads a WSL birth time
+/// is one of `change`'s calls (`in_wsl_for`): asked only while it was not stopped, within its
+/// time.
+pub(super) fn identity_of(
+    node: &Node,
+    change: &super::Change,
+) -> io::Result<super::FolderIdentity> {
     use std::hash::{Hash, Hasher};
     let info = file_info(node)?;
     let volume = info.dwVolumeSerialNumber;
@@ -529,7 +537,9 @@ pub(super) fn identity_of(node: &Node) -> io::Result<super::FolderIdentity> {
             .and_then(|text| super::wsl::place_of(&text));
         let born = match wsl {
             Some((distribution, linux)) => {
-                super::wsl::birth_in_wsl(&linux, number, |command| in_wsl(&distribution, command))?
+                super::wsl::birth_in_wsl(&linux, number, |command| {
+                    in_wsl_for(change, &distribution, command)
+                })?
             }
             None => {
                 let created = info.ftCreationTime;
@@ -663,7 +673,12 @@ pub(super) fn create_file(
 /// Makes the regular file `name` in `dir`, for writing, with an access list that lets only its
 /// owner in (`D:P(A;;FA;;;OW)`, protected, so nothing its folder passes down is added). `NtCreateFile`
 /// sets it as the file is made, so no other account can open the file until `copy_access` gives
-/// it its rules. A name already there is refused.
+/// it its rules. It is also opened sharing nothing, for as long as this handle is open: no other
+/// handle to its content can be opened, by any account, even while `copy_access` tries what the
+/// folder passes down. Changes of its rules and attributes, its rename and its removal all go
+/// through this handle (or one opened again from it, for rules and attributes only, which sharing
+/// does not limit), which may delete it whatever rules it is given later. A name already there
+/// is refused.
 pub(super) fn create_owner_only(dir: &Node, name: &Name) -> io::Result<Held<File>> {
     use super::dotl;
     use windows::core::w;
@@ -692,11 +707,12 @@ pub(super) fn create_owner_only(dir: &Node, name: &Name) -> io::Result<Held<File
     let made = open_raw_secured(
         dir,
         name,
-        file_access(1 | dotl::TRUNC) | FILE_READ_ATTRIBUTES.0,
+        file_access(1 | dotl::TRUNC) | FILE_READ_ATTRIBUTES.0 | DELETE.0,
         FILE_CREATE,
         FILE_NON_DIRECTORY_FILE.0,
         false,
         descriptor,
+        0,
     );
     unsafe { LocalFree(Some(HLOCAL(descriptor.0))) };
     let node = Held {
@@ -954,7 +970,14 @@ fn copy_access_list(from: &File, to: &File, beside: bool) -> io::Result<()> {
         if !beside || control & SE_DACL_PROTECTED.0 != 0 {
             return set(PROTECTED_DACL_SECURITY_INFORMATION);
         }
+        // From here until the list is final, `to` may hold what its folder passes down, wider
+        // than `from`'s: `to` is open sharing nothing (`create_owner_only`), so no handle to its
+        // content can be opened meanwhile.
         set(UNPROTECTED_DACL_SECURITY_INFORMATION)?;
+        #[cfg(test)]
+        if let Some(hook) = IN_RULES_WINDOW.with(std::cell::Cell::get) {
+            hook(to);
+        }
         let wanted = effective_entries(list.cast_const())?;
         let taken = with_access_list(&target, |_, list| effective_entries(list.cast_const()))?;
         if taken == wanted {
@@ -1072,6 +1095,10 @@ thread_local! {
     pub(super) static NO_ACCESS_LISTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// On this thread, every volume reads as a network one (an SMB share).
     pub(super) static REMOTE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Called on this thread with a new file while it holds what its folder passes down, before
+    /// `copy_access` has made its list final.
+    pub(super) static IN_RULES_WINDOW: std::cell::Cell<Option<fn(&File)>> =
+        const { std::cell::Cell::new(None) };
 }
 
 /// Whether the volume `node` is on keeps Windows access lists (`FILE_PERSISTENT_ACLS`).
@@ -1203,7 +1230,7 @@ fn keep_owner_and_mode_in_wsl(
     // With a Linux access list, the mode's group bits are the list's mask: the mode alone would
     // give the whole group what the list gave one user. Such a file, or one whose list can't be
     // read, is never changed.
-    match linux_acl(&distribution, &[&from_path, &to_path]) {
+    match linux_acl(change, &distribution, &[&from_path, &to_path])? {
         super::wsl::LinuxAcl::None => {}
         super::wsl::LinuxAcl::Some => {
             return Err(refused(
@@ -1243,18 +1270,85 @@ fn keep_owner_and_mode_in_wsl(
 
 /// Whether any of `paths` in `distribution` has a Linux access list: `getfacl` where it is
 /// installed, else GNU `ls`, which marks such a file with `+`. Neither answering is `Unknown`.
-fn linux_acl(distribution: &str, paths: &[&str]) -> super::wsl::LinuxAcl {
+/// Each call is one of `change`'s (`in_wsl_for`); a stop or the end of its time is an error.
+fn linux_acl(
+    change: &super::Change,
+    distribution: &str,
+    paths: &[&str],
+) -> io::Result<super::wsl::LinuxAcl> {
     use super::wsl;
-    if let Ok(said) = in_wsl(distribution, wsl::getfacl_command(paths)) {
-        return wsl::acl_from_getfacl(&said);
+    let ended = |error: &io::Error| {
+        matches!(
+            error.kind(),
+            io::ErrorKind::Interrupted | io::ErrorKind::TimedOut
+        )
+    };
+    match in_wsl_for(change, distribution, wsl::getfacl_command(paths)) {
+        Ok(said) => return Ok(wsl::acl_from_getfacl(&said)),
+        Err(error) if ended(&error) => return Err(error),
+        Err(_) => {}
     }
-    match (
-        in_wsl(distribution, wsl::ls_version_command()),
-        in_wsl(distribution, wsl::ls_command(paths)),
-    ) {
-        (Ok(version), Ok(listing)) => wsl::acl_from_ls(&version, &listing, paths.len()),
+    let answer = |command| match in_wsl_for(change, distribution, command) {
+        Ok(said) => Ok(Some(said)),
+        Err(error) if ended(&error) => Err(error),
+        Err(_) => Ok(None),
+    };
+    let version = answer(wsl::ls_version_command())?;
+    let listing = answer(wsl::ls_command(paths))?;
+    Ok(match (version, listing) {
+        (Some(version), Some(listing)) => wsl::acl_from_ls(&version, &listing, paths.len()),
         _ => wsl::LinuxAcl::Unknown,
+    })
+}
+
+/// The name a new file has in its own folder (`wsl_stage`).
+pub(super) fn staged_name() -> Name {
+    Name("file".encode_utf16().collect())
+}
+
+/// In a WSL folder at `\\wsl.localhost` (a volume with no access lists, whose files' rules are
+/// their Linux owner and mode): a new folder `name` in `dir` for one new file, made by the
+/// distribution itself with mode 0700 in the call that makes it, so no other Linux user can
+/// reach the file made in it, whatever mode that file is given at first. It is opened here, and
+/// must be the folder that was made: a folder, mode 0700, whose inode is the open folder's ID.
+/// Where it isn't, nothing is left. `None` on any other volume, where `create_owner_only`'s
+/// access list keeps other accounts out.
+pub(super) fn wsl_stage(
+    dir: &Node,
+    name: &Name,
+    change: &super::Change,
+) -> io::Result<Option<Held<Node>>> {
+    if keeps_access_lists(dir)? {
+        return Ok(None);
     }
+    let Ok(folder) = String::from_utf16(&final_path(dir)?) else {
+        return Ok(None);
+    };
+    let Some((distribution, linux)) = super::wsl::place_of(&folder) else {
+        return Ok(None);
+    };
+    let name_text = String::from_utf16(&name.0).map_err(|_| os_error(ERROR_INVALID_NAME))?;
+    let path = format!("{}/{name_text}", linux.trim_end_matches('/'));
+    in_wsl_for(
+        change,
+        &distribution,
+        super::wsl::mkdir_command(0o700, &path),
+    )?;
+    let made = open_dir(dir, name).and_then(|stage| {
+        let stat = wsl_stat_for(change, &distribution, &path)?;
+        if stat.mode & S_IFMT != S_IFDIR
+            || stat.mode & 0o7777 != 0o700
+            || stat.inode != file_id(&*stage)?.1
+        {
+            return Err(super::WriteRefusal::AccessRules
+                .error("a private folder for the new file could not be made in the WSL folder"));
+        }
+        Ok(stage)
+    });
+    if made.is_err() {
+        let _ = unlink(dir, name, true);
+    }
+    made.map(Some)
 }
 
 /// The WSL distribution and Linux path of `node`, open in a folder at `\\wsl.localhost`.
@@ -1689,6 +1783,18 @@ pub(super) fn rename(from: &Node, old: &Name, to: &Node, new: &Name) -> io::Resu
         0,
         false,
     )?;
+    rename_node(&node, to, new)
+}
+
+/// As `rename`, through `file` itself, already open with DELETE (`create_owner_only`): where its
+/// own name is, and what its rules say now, do not matter.
+pub(super) fn rename_open(file: &File, to: &Node, new: &Name) -> io::Result<()> {
+    new_name(to, new)?;
+    rename_node(file, to, new)
+}
+
+/// `rename` of the open `node` to `new` in `to`.
+fn rename_node(node: &impl AsRawHandle, to: &Node, new: &Name) -> io::Result<()> {
     let held = if is_remote(to)? {
         Some(HeldFolder::take(to)?)
     } else {
@@ -1701,20 +1807,20 @@ pub(super) fn rename(from: &Node, old: &Name, to: &Node, new: &Name) -> io::Resu
             | FILE_RENAME_IGNORE_READONLY_ATTRIBUTE,
     );
     let attempt = || {
-        let renamed =
-            match set_information(&node, as_bytes(&posix, length), FileRenameInformationEx) {
-                Err(error) if unsupported(&error) => {
-                    // The older form: its first byte is ReplaceIfExists.
-                    let (classic, length) = named(1);
-                    set_information(&node, as_bytes(&classic, length), FileRenameInformation)
-                }
-                other => other,
-            };
+        let renamed = match set_information(node, as_bytes(&posix, length), FileRenameInformationEx)
+        {
+            Err(error) if unsupported(&error) => {
+                // The older form: its first byte is ReplaceIfExists.
+                let (classic, length) = named(1);
+                set_information(node, as_bytes(&classic, length), FileRenameInformation)
+            }
+            other => other,
+        };
         renamed?;
         // The checks after the rename: on a network volume, the folder is still the one held, at
         // its path, with the file at its new name.
         let checked = match &held {
-            Some(held) => held.is(to).and_then(|()| match kind_at(to, new, &node)? {
+            Some(held) => held.is(to).and_then(|()| match kind_at(to, new, node)? {
                 Some((_, true)) => Ok(()),
                 _ => Err(os_error(ERROR_ACCESS_DENIED)),
             }),
@@ -1750,7 +1856,7 @@ pub(super) fn rename(from: &Node, old: &Name, to: &Node, new: &Name) -> io::Resu
         Err(error) => error,
     };
     let is_dir =
-        tag_info(&node).is_ok_and(|tag| kind_of(tag.FileAttributes, tag.ReparseTag) == Kind::Dir);
+        tag_info(node).is_ok_and(|tag| kind_of(tag.FileAttributes, tag.ReparseTag) == Kind::Dir);
     if !is_dir {
         return Err(error);
     }
@@ -1763,7 +1869,7 @@ pub(super) fn rename(from: &Node, old: &Name, to: &Node, new: &Name) -> io::Resu
             error
         }
     };
-    match kind_at(to, new, &node) {
+    match kind_at(to, new, node) {
         // Windows never replaces a directory. Linux replaces an empty one: remove it (a
         // directory with anything in it is ENOTEMPTY, and stays), then rename again.
         Ok(Some((Kind::Dir, false))) => {

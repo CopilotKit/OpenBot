@@ -539,7 +539,7 @@ pub fn write_file_pinned(
     }
     let change = Change::new(stopped);
     let root = open_root(root)?;
-    if identity_of(&root)? != identity {
+    if identity_of(&root, &change)? != identity {
         return Err(
             WriteRefusal::FolderReplaced.error("the folder is no longer the one that was granted")
         );
@@ -605,7 +605,7 @@ pub fn write_file_pinned(
     }
     // The backup is made where no other account can open it, stays 0600, and takes the old file's
     // group and access list before any content is copied into it.
-    let copy = create_private(&backups, &temporary)?;
+    let copy = create_private(&backups, &temporary, &change)?;
     let copied = copy_access(&existing, &copy.file, false, &change)
         .map_err(|error| {
             WriteRefusal::AccessRules.wrap("the backup could not take the file's rules", error)
@@ -638,7 +638,9 @@ pub fn write_file_pinned(
     // any content; if they can't be given, nothing is written, nothing is left, and the old file
     // stays. The backup is removed again then, so no backup is left of a change that never
     // happened.
-    let written = match create_private(parent, &temporary) {
+    // Closed once in place, so it can be removed by name (it was opened sharing nothing).
+    drop(copy);
+    let written = match create_private(parent, &temporary, &change) {
         Ok(written) => written,
         Err(error) => {
             let _ = unlink(&backups, &copy_name, false);
@@ -707,11 +709,16 @@ fn not_confirmed(error: io::Error) -> io::Error {
 /// A new, empty file that no account but this one can open, so it can be given its rules before
 /// any content goes in. Mac and Linux: made in a folder of its own, made this account's alone
 /// before anything is made in it (`make_private`). Windows: made with an access list that lets
-/// only its owner in, set as the file is made (`create_owner_only`).
+/// only its owner in, set as the file is made, and open sharing nothing (`create_owner_only`);
+/// in a WSL folder, which keeps no access list, also in a folder of its own that the distribution
+/// makes 0700 (`wsl_stage`).
 struct Private {
     /// The file's own folder.
     #[cfg(unix)]
     stage: Held<Node>,
+    /// The file's own folder, in a WSL folder.
+    #[cfg(windows)]
+    stage: Option<Held<Node>>,
     file: Held<File>,
 }
 
@@ -723,7 +730,7 @@ const STAGED: &CStr = c"file";
 /// account's alone, then the file in it. Where the folder can't be made private, nothing is made
 /// and nothing is left.
 #[cfg(unix)]
-fn create_private(dir: &Node, name: &Name) -> io::Result<Private> {
+fn create_private(dir: &Node, name: &Name, _change: &Change) -> io::Result<Private> {
     make_dir(dir, name, 0o700)?;
     let made = open_dir(dir, name).and_then(|stage| {
         make_private(&stage)?;
@@ -738,13 +745,32 @@ fn create_private(dir: &Node, name: &Name) -> io::Result<Private> {
     made
 }
 
-/// Makes the private file `name` in `dir`: on Windows, the file itself, owner only.
+/// Makes the private file `name` in `dir`: on Windows, the file itself, owner only; in a WSL
+/// folder, a 0700 folder `name` first, then the file in it. Where the file can't be made, nothing
+/// is left.
 #[cfg(windows)]
-fn create_private(dir: &Node, name: &Name) -> io::Result<Private> {
-    let file = create_owner_only(dir, name)?;
-    #[cfg(test)]
-    on_create(&file, dir);
-    Ok(Private { file })
+fn create_private(dir: &Node, name: &Name, change: &Change) -> io::Result<Private> {
+    let Some(stage) = wsl_stage(dir, name, change)? else {
+        let file = create_owner_only(dir, name)?;
+        #[cfg(test)]
+        on_create(&file, dir);
+        return Ok(Private { stage: None, file });
+    };
+    match create_owner_only(&stage, &staged_name()) {
+        Ok(file) => {
+            #[cfg(test)]
+            on_create(&file, &stage);
+            Ok(Private {
+                stage: Some(stage),
+                file,
+            })
+        }
+        Err(error) => {
+            drop(stage);
+            let _ = unlink(dir, name, true);
+            Err(error)
+        }
+    }
 }
 
 /// Moves the private file `name` in `dir` to `to` in `dir`, and removes its own folder.
@@ -761,8 +787,14 @@ fn place_private(private: &Private, dir: &Node, name: &Name, to: &Name) -> io::R
     }
     #[cfg(windows)]
     {
-        let _ = private;
-        rename(dir, name, dir, to)
+        // Through the file's own handle: it is open sharing nothing, so it can't be opened again
+        // by name for the rename.
+        // Its own folder goes once empty, whatever the rename answered.
+        let moved = rename_open(&private.file, dir, to);
+        if private.stage.is_some() {
+            let _ = unlink(dir, name, true);
+        }
+        moved
     }
 }
 
@@ -776,8 +808,18 @@ fn discard_private(private: Private, dir: &Node, name: &Name) {
     }
     #[cfg(windows)]
     {
-        drop(private);
-        let _ = unlink(dir, name, false);
+        let Private { stage, file } = private;
+        drop(file);
+        match stage {
+            Some(stage) => {
+                let _ = unlink(&stage, &staged_name(), false);
+                drop(stage);
+                let _ = unlink(dir, name, true);
+            }
+            None => {
+                let _ = unlink(dir, name, false);
+            }
+        }
     }
 }
 
@@ -1016,10 +1058,11 @@ pub fn is_hidden_share_root(path: &str) -> bool {
 }
 
 /// The identity of the folder at the canonical path `root`, opened as `Share::open` opens it: a
-/// link at any component of the path is refused.
+/// link at any component of the path is refused. A WSL folder's birth time is read within
+/// `WSL_LIMIT`.
 pub fn folder_identity(root: &Path) -> io::Result<FolderIdentity> {
     let root = open_root(root)?;
-    identity_of(&root)
+    identity_of(&root, &Change::new(&|| false))
 }
 
 impl Share {
@@ -1037,7 +1080,7 @@ impl Share {
     /// `folder_identity`). The share then serves that open folder, never the path again.
     pub fn open_pinned(root: &Path, identity: FolderIdentity, writable: bool) -> io::Result<Self> {
         let share = Share::open(root, writable)?;
-        let now = identity_of(&share.root)?;
+        let now = identity_of(&share.root, &Change::new(&|| false))?;
         if !now.still_granted(&identity) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -1691,9 +1734,10 @@ fn open_root(root: &Path) -> io::Result<Held<Node>> {
     open_dir(&dir, last)
 }
 
-/// What an open folder is, whatever its path: its device and inode.
+/// What an open folder is, whatever its path: its device and inode. Asks `change` nothing (on
+/// Windows, a WSL folder's birth time is one of its calls).
 #[cfg(unix)]
-fn identity_of(fd: &OwnedFd) -> io::Result<FolderIdentity> {
+fn identity_of(fd: &OwnedFd, _change: &Change) -> io::Result<FolderIdentity> {
     let mut stat = MaybeUninit::<libc::stat>::uninit();
     cvt(unsafe { libc::fstat(fd.as_raw_fd(), stat.as_mut_ptr()) })?;
     let stat = unsafe { stat.assume_init() };
@@ -3744,6 +3788,110 @@ pub(crate) mod tests {
             names_in(&folders.granted),
             [".openbot-backups", "notes.txt", "sub"]
         );
+    }
+
+    #[cfg(windows)]
+    thread_local! {
+        /// What each try to open a second handle to a new file's content answered: the Windows
+        /// error, or `None` where it opened.
+        static SECOND_HANDLE: std::cell::RefCell<Vec<Option<i32>>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// Tries to open a second handle to `file`'s content, to read, sharing everything, as any
+    /// other program (or account the rules let in) would.
+    #[cfg(windows)]
+    fn try_a_second_handle(file: &fs::File) {
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::Storage::FileSystem::{
+            ReOpenFile, FILE_FLAGS_AND_ATTRIBUTES, FILE_GENERIC_READ, FILE_SHARE_DELETE,
+            FILE_SHARE_READ, FILE_SHARE_WRITE,
+        };
+        let opened = unsafe {
+            ReOpenFile(
+                HANDLE(file.as_raw_handle()),
+                FILE_GENERIC_READ.0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                FILE_FLAGS_AND_ATTRIBUTES(0),
+            )
+        };
+        let said = match opened {
+            Ok(handle) => {
+                drop(unsafe { OwnedHandle::from_raw_handle(handle.0 as RawHandle) });
+                None
+            }
+            Err(_) => Some(io::Error::last_os_error().raw_os_error().unwrap_or(-1)),
+        };
+        SECOND_HANDLE.with(|tried| tried.borrow_mut().push(said));
+    }
+
+    /// No second handle to a new file's content can be opened while it is empty and its rules
+    /// are not final: not as it is made (the backup and the new file), and not while the new file
+    /// holds what its folder passes down, before its list is made the old file's. Each try is
+    /// refused as a sharing violation (32). Needs no administrator.
+    #[cfg(windows)]
+    #[test]
+    fn no_second_handle_opens_a_new_file_while_its_rules_are_set() {
+        let folders = Folders::new();
+        SECOND_HANDLE.with(|tried| tried.borrow_mut().clear());
+        ON_CREATE.with(|on| on.set(Some(|file, _| try_a_second_handle(file))));
+        win::IN_RULES_WINDOW.with(|on| on.set(Some(try_a_second_handle)));
+        let changed = change_notes(&folders.granted);
+        ON_CREATE.with(|on| on.set(None));
+        win::IN_RULES_WINDOW.with(|on| on.set(None));
+        let tried = SECOND_HANDLE.with(|tried| std::mem::take(&mut *tried.borrow_mut()));
+        println!("the change answered {changed:?}; each second handle answered {tried:?}");
+        assert!(
+            changed.as_ref().is_ok_and(|existed| *existed),
+            "{changed:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(folders.granted.join("notes.txt")).unwrap(),
+            "changed"
+        );
+        // The backup and the new file as each is made, and the new file while its rules are set.
+        assert_eq!(tried, [Some(32), Some(32), Some(32)]);
+    }
+
+    #[cfg(windows)]
+    thread_local! {
+        /// The Linux mode of each folder a new file was made in, as its distribution says it.
+        static MADE_IN: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// In a real WSL folder, the backup and the new file are each made in a folder of their own
+    /// that the distribution made 0700, so no other Linux user can open them before their owner
+    /// and mode are set; the change lands, and no such folder is left. Needs no administrator.
+    #[cfg(windows)]
+    #[test]
+    fn in_a_wsl_folder_a_new_file_is_made_in_a_folder_only_its_owner_can_open() {
+        let Some(root) = wsl_folder("openbot-test-private") else {
+            return;
+        };
+        fs::write(root.join("notes.txt"), "granted notes").unwrap();
+        MADE_IN.with(|made| made.borrow_mut().clear());
+        ON_CREATE.with(|on| {
+            on.set(Some(|_, folder| {
+                let (distribution, linux) = win::wsl_place(folder).unwrap();
+                let mode = win::wsl_stat(&distribution, &linux).unwrap().mode;
+                MADE_IN.with(|made| made.borrow_mut().push(mode));
+            }))
+        });
+        let changed = change_notes(&root);
+        ON_CREATE.with(|on| on.set(None));
+        let made = MADE_IN.with(|made| std::mem::take(&mut *made.borrow_mut()));
+        let names = names_in(&root);
+        let written = fs::read_to_string(root.join("notes.txt"));
+        let _ = fs::remove_dir_all(&root);
+        println!("the change answered {changed:?}; made in folders of mode {made:?}; {names:?}");
+        assert!(
+            changed.as_ref().is_ok_and(|existed| *existed),
+            "{changed:?}"
+        );
+        assert_eq!(written.unwrap(), "changed");
+        assert_eq!(made, [S_IFDIR | 0o700, S_IFDIR | 0o700]);
+        assert_eq!(names, [".openbot-backups", "notes.txt"]);
     }
 
     /// A new folder on a real SMB share: in `OPENBOT_TEST_SMB_FOLDER` (a folder on a share this
