@@ -2899,6 +2899,11 @@ fn an_earlier_server_on_a_retry_asks_no_check_and_keeps_regular_running() {
         panic!("{outcome:?}");
     };
     assert_eq!(said, FINISH_LATER);
+    assert_eq!(
+        said,
+        "OpenBot Cloud needs an update before this move can finish. Nothing was removed from \
+         this computer. Try again later: the move starts over from the beginning."
+    );
     assert!(rollout.asked().is_empty(), "a check was asked");
     assert!(here.complete() && here.running());
     assert_eq!((here.stops, rollout.released()), (0, 0));
@@ -2924,6 +2929,12 @@ fn an_earlier_server_on_a_retry_into_this_computer_asks_for_this_openbots_update
         panic!("{outcome:?}");
     };
     assert_eq!(said, THIS_OPENBOT_FINISH_LATER);
+    assert_eq!(
+        said,
+        "This OpenBot needs an update before the move can finish. Nothing was removed, and your \
+         earlier OpenBot still has everything. Update OpenBot, then try again: the move starts \
+         over from the beginning."
+    );
     assert!(!said.contains("Cloud"), "{said}");
     assert!(rollout.asked().is_empty(), "a check was asked");
     assert!(here.complete() && here.running());

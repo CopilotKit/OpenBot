@@ -910,14 +910,16 @@ pub const FINISH_FIRST: &str = "Your earlier try of this move isn't finished. Op
      finish it; nothing new is moved until then.";
 
 /// Said when a Retry meets a server from before `OpenBot-Move-Notes` (`old_server_may_verify`):
-/// nothing changed here, and a later try finishes the move.
+/// nothing changed here, and a later try is a new export and import from the start.
 pub const FINISH_LATER: &str = "OpenBot Cloud needs an update before this move can finish. \
-     Nothing was removed; try again later and it continues where it left off.";
+     Nothing was removed from this computer. Try again later: the move starts over from the \
+     beginning.";
 
 /// `FINISH_LATER` on a move into native Self-Contained on this computer (`Target::ThisComputer`):
 /// the server is this OpenBot's own runtime, and only its update changes it.
-pub const THIS_OPENBOT_FINISH_LATER: &str = "This OpenBot needs an update before this move can \
-     finish. Nothing was removed. Update OpenBot, then try again.";
+pub const THIS_OPENBOT_FINISH_LATER: &str = "This OpenBot needs an update before the move can \
+     finish. Nothing was removed, and your earlier OpenBot still has everything. Update OpenBot, \
+     then try again: the move starts over from the beginning.";
 
 /// The note a server from before `OpenBot-Move-Notes` gets on top of its own (`move_notes`): the
 /// person confirms once before the removal.
