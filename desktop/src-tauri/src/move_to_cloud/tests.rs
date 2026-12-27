@@ -2454,11 +2454,16 @@ struct HeldHere {
     shared: bool,
     /// Who uses it, as its database answers at the start of the move (`Here::alone`).
     people: Result<bool, String>,
+    /// What the check before removal keeps it for (`Here::stays`), or None.
+    stays: Option<String>,
 }
 
 impl Here for HeldHere {
     fn may_wait(&mut self) -> bool {
         !self.shared
+    }
+    fn stays(&mut self, _verification: &Verification) -> Option<String> {
+        self.stays.clone()
     }
     /// As `compose exec` asks it: its database answers only while it runs.
     fn alone(&mut self) -> Result<bool, String> {
@@ -2524,7 +2529,7 @@ fn rolled_move(
     rollout: Arc<Rollout>,
     retry: bool,
 ) -> (Result<Moved, Failure>, HeldHere, Api, PathBuf) {
-    rolled_move_as(rollout, retry, false, Ok(true))
+    rolled_move_as(rollout, retry, false, Ok(true), None)
 }
 
 /// `rolled_move`, where someone else uses OpenBot here too.
@@ -2532,7 +2537,7 @@ fn rolled_move_shared(
     rollout: Arc<Rollout>,
     retry: bool,
 ) -> (Result<Moved, Failure>, HeldHere, Api, PathBuf) {
-    rolled_move_as(rollout, retry, true, Ok(true))
+    rolled_move_as(rollout, retry, true, Ok(true), None)
 }
 
 fn rolled_move_as(
@@ -2540,6 +2545,7 @@ fn rolled_move_as(
     retry: bool,
     shared: bool,
     people: Result<bool, String>,
+    stays: Option<String>,
 ) -> (Result<Moved, Failure>, HeldHere, Api, PathBuf) {
     let home = crate::test_support::temp_root("move-rollout");
     let root = installation(&home);
@@ -2591,6 +2597,7 @@ fn rolled_move_as(
         stops: 0,
         shared,
         people,
+        stays,
     };
     let outcome = run(
         &mut local,
@@ -4803,7 +4810,7 @@ fn a_move_of_an_openbot_someone_else_uses_ends_before_anything_is_copied() {
             )],
         );
         let (outcome, mut here, mut cloud, home) =
-            rolled_move_as(rollout.clone(), false, false, people);
+            rolled_move_as(rollout.clone(), false, false, people, None);
         assert!(
             matches!(&outcome, Err(Failure::Stopped { said: ended }) if ended == said),
             "{outcome:?}"
@@ -4819,6 +4826,48 @@ fn a_move_of_an_openbot_someone_else_uses_ends_before_anything_is_copied() {
             crate::move_waiting::Finished::Nothing
         );
         assert!(here.complete());
+        let _ = std::fs::remove_dir_all(home);
+    }
+}
+
+/**
+The check matches and the check before removal keeps the earlier OpenBot (`Here::stays`), against a
+server that lets the routines go only with `confirmed` and against one from before the echo, which
+lets them go with any match. The routines run in one place only: with the newer server none went,
+and the earlier OpenBot may start again with them; with the earlier server they went, the record
+holds it stopped, and nothing starts it beside them.
+*/
+#[test]
+fn a_move_kept_after_a_matching_check_runs_the_routines_in_one_place() {
+    for echo in [Some(MOVE_NOTES_BEFORE_REMOVE), None] {
+        let case = format!("echo: {echo:?}");
+        let rollout = Rollout::new(echo, vec![(checked_with_note(true, Some(false)), echo)]);
+        let (outcome, mut here, _, home) = rolled_move_as(
+            rollout.clone(),
+            false,
+            false,
+            Ok(true),
+            Some("a table no move carries".to_owned()),
+        );
+        assert!(outcome.is_ok(), "{case}: {outcome:?}");
+        assert!(
+            !rollout.asked().contains(&MOVE_NOTES_CONFIRMED.to_owned()),
+            "{case}: {:?}",
+            rollout.asked()
+        );
+        assert!(here.complete(), "{case}: removed");
+        // What this app does next: the earlier OpenBot starts again unless the record holds it.
+        let held = here.held().unwrap();
+        if !held {
+            here.nothing_released();
+        }
+        assert_eq!(rollout.both(), 0, "{case}: the routines ran in both places");
+        if echo.is_some() {
+            assert_eq!((rollout.released(), held), (0, false), "{case}");
+            assert!(here.running(), "{case}: the routines run nowhere");
+        } else {
+            assert_eq!((rollout.released(), held), (1, true), "{case}");
+        }
         let _ = std::fs::remove_dir_all(home);
     }
 }
@@ -4845,6 +4894,15 @@ fn who_uses_it_is_asked_before_the_move_stops_it() {
     );
     let (outcome, here, _, home) = rolled_move(rollout.clone(), false);
     assert!(outcome.is_ok(), "{outcome:?}");
+    // A plain first move: `confirmed` sent by the app itself, with nothing for the person.
+    assert!(outcome.as_ref().unwrap().to_confirm.is_none());
+    assert_eq!(
+        rollout.asked(),
+        vec![
+            MOVE_NOTES_BEFORE_REMOVE.to_owned(),
+            MOVE_NOTES_CONFIRMED.to_owned()
+        ]
+    );
     assert!(here.stops > 0);
     assert_eq!(rollout.released(), 1);
     assert!(here.released_at_removal.is_some(), "it wasn't removed");
