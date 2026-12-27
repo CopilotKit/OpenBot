@@ -2,7 +2,6 @@ use super::*;
 use std::net::SocketAddr;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 const CHILD_PORT: &str = "OPENBOT_NATIVE_TEST_CHILD_PORT";
 const CHILD_SECONDARY_PORT: &str = "OPENBOT_NATIVE_TEST_CHILD_SECONDARY_PORT";
@@ -12,10 +11,8 @@ struct PrivateRoot(PathBuf);
 
 impl PrivateRoot {
     fn new() -> Self {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        // A clock reading alone is shared by roots made in the same microsecond.
+        let unique = uuid::Uuid::new_v4().simple();
         let root = std::env::temp_dir().join(format!("openbot-native-{unique}"));
         std::fs::DirBuilder::new()
             .mode(0o700)
@@ -29,6 +26,29 @@ impl Drop for PrivateRoot {
     fn drop(&mut self) {
         std::fs::remove_dir_all(&self.0).unwrap();
     }
+}
+
+/// Tests run at once, and the Mac's clock moves in microseconds: roots made in the same moment
+/// are still each their own.
+#[test]
+fn private_roots_made_at_once_are_each_their_own() {
+    let start = std::sync::Arc::new(std::sync::Barrier::new(16));
+    let makers: Vec<_> = (0..16)
+        .map(|_| {
+            let start = start.clone();
+            thread::spawn(move || {
+                start.wait();
+                PrivateRoot::new().0.clone()
+            })
+        })
+        .collect();
+    let mut roots: Vec<PathBuf> = makers
+        .into_iter()
+        .map(|maker| maker.join().expect("a root could not be made"))
+        .collect();
+    roots.sort();
+    roots.dedup();
+    assert_eq!(roots.len(), 16);
 }
 
 #[test]
