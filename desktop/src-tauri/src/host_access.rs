@@ -97,18 +97,25 @@ check runs before every request; a port that fails it is asked nothing and count
 did not answer.
 */
 #[derive(Clone)]
-pub struct PeerCheck(Arc<dyn Fn(u16) -> bool + Send + Sync>);
+pub struct PeerCheck(Arc<dyn Fn(u16, Option<&str>) -> bool + Send + Sync>);
 
 impl PeerCheck {
     pub fn new(serves: impl Fn(u16) -> bool + Send + Sync + 'static) -> Self {
+        Self(Arc::new(move |port, _| serves(port)))
+    }
+
+    /// `new`, for a server that takes a new host token at each start: `serves` is also given the
+    /// host token about to be sent, and admits only the start that was given it. A token kept
+    /// across starts, such as the install token, is checked with none (`peer_admits`).
+    pub fn per_start(serves: impl Fn(u16, Option<&str>) -> bool + Send + Sync + 'static) -> Self {
         Self(Arc::new(serves))
     }
 
-    fn admits(&self, base_url: &str) -> bool {
+    fn admits(&self, base_url: &str, host_token: Option<&str>) -> bool {
         reqwest::Url::parse(base_url)
             .ok()
             .and_then(|url| url.port_or_known_default())
-            .is_some_and(|port| (self.0)(port))
+            .is_some_and(|port| (self.0)(port, host_token))
     }
 }
 
@@ -122,7 +129,7 @@ impl std::fmt::Debug for PeerCheck {
 /// Desktop started (`PeerCheck`). The app's own requests with the install token ask it too
 /// (`move_to_cloud::Api::verified_by`).
 pub(crate) fn peer_admits(peer: Option<&PeerCheck>, base_url: &str) -> bool {
-    peer.is_none_or(|peer| peer.admits(base_url))
+    peer.is_none_or(|peer| peer.admits(base_url, None))
 }
 
 pub(crate) const NOT_OUR_SERVER: &str = "the port is not the OpenBot server Desktop started";
@@ -5706,6 +5713,10 @@ mod tests {
         restore_status: Arc<Mutex<u16>>,
         /// While set, a poll is answered 429 with this `Retry-After`, as a server over its limit.
         polls_limited: Arc<Mutex<Option<u64>>>,
+        /// While set, only this host token is taken: a request with another is answered 401,
+        /// counted in `refused` and not in `seen`, as a server started with a new token answers.
+        accepted_token: Arc<Mutex<Option<String>>>,
+        refused: Arc<AtomicUsize>,
         seen: Arc<Mutex<Vec<(String, String)>>>,
         dropped: Arc<AtomicUsize>,
         done: Arc<std::sync::atomic::AtomicBool>,
@@ -5731,6 +5742,9 @@ mod tests {
                 done.clone(),
             );
             let worker_limited = polls_limited.clone();
+            let accepted_token = Arc::new(Mutex::new(None::<String>));
+            let refused = Arc::new(AtomicUsize::new(0));
+            let (worker_accepted, worker_refused) = (accepted_token.clone(), refused.clone());
             let thread = thread::spawn(move || loop {
                 let mut stream = match listener.accept() {
                     Ok((stream, _)) => stream,
@@ -5769,6 +5783,7 @@ mod tests {
                     .unwrap_or_default()
                     .to_string();
                 let mut content_length = 0_usize;
+                let mut bearer = None;
                 loop {
                     let mut line = String::new();
                     if reader.read_line(&mut line).is_err() {
@@ -5781,6 +5796,8 @@ mod tests {
                     if let Some((name, value)) = trimmed.split_once(':') {
                         if name.eq_ignore_ascii_case("content-length") {
                             content_length = value.trim().parse().unwrap();
+                        } else if name.eq_ignore_ascii_case("authorization") {
+                            bearer = value.trim().strip_prefix("Bearer ").map(str::to_owned);
                         }
                     }
                 }
@@ -5789,6 +5806,14 @@ mod tests {
                     continue;
                 }
                 let body = String::from_utf8(body).unwrap();
+                let accepted = worker_accepted.lock().unwrap().clone();
+                if accepted.is_some_and(|accepted| bearer.as_deref() != Some(accepted.as_str())) {
+                    worker_refused.fetch_add(1, Ordering::SeqCst);
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 401 Answer\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                    );
+                    continue;
+                }
                 let limited = *worker_limited.lock().unwrap();
                 let (status, answer) =
                     if let (true, Some(_)) = (path.ends_with("/desktop/next"), limited) {
@@ -5838,6 +5863,8 @@ mod tests {
                 up,
                 restore_status,
                 polls_limited,
+                accepted_token,
+                refused,
                 seen,
                 dropped,
                 done,
@@ -5890,6 +5917,15 @@ mod tests {
     /// A broker polling `server`, holding one live grant for `bot-a`, the folders held for
     /// `grace` when the server stops answering.
     fn polling_broker(server: &RestartingServer, grace: Duration) -> (HostAccess, PathBuf) {
+        polling_broker_verified_by(server, grace, None)
+    }
+
+    /// `polling_broker`, sending its token only where `peer` admits.
+    fn polling_broker_verified_by(
+        server: &RestartingServer,
+        grace: Duration,
+        peer: Option<PeerCheck>,
+    ) -> (HostAccess, PathBuf) {
         let mut config = HostAccessConfig::new(
             &server.base_url,
             "token",
@@ -5900,6 +5936,7 @@ mod tests {
         config.poll_interval = Duration::from_millis(20);
         config.slowest_poll = Duration::from_millis(100);
         config.server_away_grace = grace;
+        config.peer = peer;
         let host = HostAccess::start_with_approval(config, Arc::new(DenyAllApprovalUi)).unwrap();
         let root = temp_root("host-access-restart");
         host.inner.state.lock().unwrap().grants.insert(
@@ -6025,6 +6062,92 @@ mod tests {
         );
 
         // Stop after the move ends the folders, as it always does.
+        moved.stop_with_machine_stopped();
+        assert!(!grant_is_live(&moved));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /*
+     * Native's server usually starts again on its own port. The broker still running with the
+     * earlier start's token must not send it to the new start, which refuses it, and must not end
+     * the folders on that refusal: they are held until `moved_to` hands them to the broker with the
+     * new token. The check before each send (`PeerCheck::per_start`) admits only the start that was
+     * given the token, as native's does.
+     */
+    #[test]
+    fn a_folder_approved_before_a_native_restart_on_the_same_port_is_kept_with_the_new_token() {
+        let server = RestartingServer::start();
+        *server.accepted_token.lock().unwrap() = Some("token".into());
+        // The host token the running start was given; native sets it as the new start is put in.
+        let started_with = Arc::new(Mutex::new(String::from("token")));
+        let checks = Arc::new(AtomicUsize::new(0));
+        let peer = {
+            let (up, started_with, checks) =
+                (server.up.clone(), started_with.clone(), checks.clone());
+            PeerCheck::per_start(move |_, host_token| {
+                checks.fetch_add(1, Ordering::SeqCst);
+                up.load(Ordering::SeqCst)
+                    && host_token.is_none_or(|token| *started_with.lock().unwrap() == token)
+            })
+        };
+        let (host, root) =
+            polling_broker_verified_by(&server, Duration::from_secs(60), Some(peer));
+        wait_until("the broker polled", || server.asked("/desktop/next") >= 1);
+
+        // The server stops, and starts again on the same port with a new token.
+        server.set_up(false);
+        let before = checks.load(Ordering::SeqCst);
+        wait_until("the broker found the server away", || {
+            checks.load(Ordering::SeqCst) >= before + 3
+        });
+        *started_with.lock().unwrap() = "token-after-restart".into();
+        *server.accepted_token.lock().unwrap() = Some("token-after-restart".into());
+        server.set_up(true);
+        let before = checks.load(Ordering::SeqCst);
+        wait_until("the earlier broker asked again", || {
+            checks.load(Ordering::SeqCst) >= before + 3 || server.refused.load(Ordering::SeqCst) > 0
+        });
+        thread::sleep(Duration::from_millis(200));
+
+        let moved = host
+            .moved_to(&server.base_url, "token-after-restart")
+            .unwrap();
+        wait_until("the folders were handed back", || {
+            server.asked("/desktop/restore") >= 1
+        });
+        let polls_after = server.asked("/desktop/next");
+        wait_until("the broker polled again", || {
+            server.asked("/desktop/next") > polls_after
+        });
+
+        assert_eq!(
+            server.refused.load(Ordering::SeqCst),
+            0,
+            "the earlier start's token was sent to the new start"
+        );
+        assert!(grant_is_live(&moved), "the grant ended with the restart");
+        assert!(
+            !grant_is_live(&host),
+            "the old broker still holds the grant"
+        );
+        assert_eq!(moved.inner.config.token, "token-after-restart");
+        assert_eq!(
+            server.handed_back()[0],
+            serde_json::json!({
+                "grants": [{
+                    "grantId": "grant",
+                    "botId": "bot-a",
+                    "actorId": "actor",
+                    "displayName": display_name_for(&root),
+                }]
+            })
+        );
+        assert_eq!(
+            moved.inner.state.lock().unwrap().grants["grant"].identity,
+            test_identity(&root),
+            "the folder's identity was not kept"
+        );
+
         moved.stop_with_machine_stopped();
         assert!(!grant_is_live(&moved));
         let _ = fs::remove_dir_all(root);
