@@ -397,6 +397,9 @@ fn start_fixture_logged(
     if let Some(secondary) = secondary {
         env.push((CHILD_SECONDARY_PORT.into(), secondary.to_string().into()));
     }
+    // Readiness here waits on the child's own listener, which `lsof` must show. On a loaded host
+    // each `lsof` can pass its default 400 ms step every time for seconds: 30 s, steps of 2.5 s.
+    let _patience = raise_thread_test_patience(30);
     OwnedChild::launch(Launch {
         executable: &std::env::current_exe()?.canonicalize()?,
         directory: &root.0,

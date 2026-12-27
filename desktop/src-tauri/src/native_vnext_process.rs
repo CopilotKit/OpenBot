@@ -32,10 +32,35 @@ pub fn set_test_patience(secs: u64) {
 }
 
 fn test_patience_secs() -> Option<u64> {
-    match TEST_PATIENCE_SECS.load(Ordering::Relaxed) {
+    let secs = TEST_PATIENCE_SECS.load(Ordering::Relaxed);
+    #[cfg(test)]
+    let secs = secs.max(THREAD_TEST_PATIENCE_SECS.with(std::cell::Cell::get));
+    match secs {
         0 => None,
         secs => Some(secs),
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static THREAD_TEST_PATIENCE_SECS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Raises the patience on this thread alone until dropped, also on a panic: a test fixture's start
+/// gets a generous ceiling and `lsof` steps while the test's own deadlines stay the defaults.
+#[cfg(test)]
+pub(crate) struct ThreadTestPatience(u64);
+
+#[cfg(test)]
+impl Drop for ThreadTestPatience {
+    fn drop(&mut self) {
+        THREAD_TEST_PATIENCE_SECS.with(|secs| secs.set(self.0));
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn raise_thread_test_patience(secs: u64) -> ThreadTestPatience {
+    ThreadTestPatience(THREAD_TEST_PATIENCE_SECS.with(|current| current.replace(secs)))
 }
 
 /// Lib tests run at once in one process, and the patience is process-wide. A test that raises it
