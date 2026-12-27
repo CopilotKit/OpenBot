@@ -523,6 +523,76 @@ test("a check that isn't settled is never said to have got no answer", async () 
   expect(lede?.textContent).toContain("Check again");
 });
 
+/** The earlier text, held until the test answers it, as a slow read of the kept copy. */
+function heldEarlierText() {
+  let answer: (read: unknown) => void = () => {};
+  let fail: (error: unknown) => void = () => {};
+  invokeHandler = (command) =>
+    command === "move_earlier_text"
+      ? new Promise((resolve, reject) => {
+          answer = resolve;
+          fail = reject;
+        })
+      : Promise.resolve(null);
+  return {
+    answer: (read: unknown) => answer(read),
+    fail: (error: unknown) => fail(error),
+  };
+}
+
+/**
+ * Remove earlier OpenBot waits for the earlier text: it can't be pressed until the text, or why it
+ * can't be read, has arrived.
+ */
+test("Remove waits until the earlier text has arrived", async () => {
+  const held = heldEarlierText();
+  const screen = render(
+    <MoveConfirm toConfirm={twoItems} onConfirmed={() => {}} />,
+  );
+  const remove = await screen.findByRole("button", {
+    name: "Remove earlier OpenBot",
+  });
+  expect(remove.hasAttribute("disabled")).toBe(true);
+  held.answer(earlierText);
+  await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
+});
+
+test("Remove can be pressed once the earlier text fails to read", async () => {
+  const held = heldEarlierText();
+  const screen = render(
+    <MoveConfirm toConfirm={twoItems} onConfirmed={() => {}} />,
+  );
+  const remove = await screen.findByRole("button", {
+    name: "Remove earlier OpenBot",
+  });
+  expect(remove.hasAttribute("disabled")).toBe(true);
+  held.fail({ said: "From the shell.", kind: "earlier-unreadable" });
+  await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
+});
+
+test("Check again can be pressed while the earlier text is read", async () => {
+  heldEarlierText();
+  const screen = render(
+    <MoveConfirm toConfirm={unchecked} onConfirmed={() => {}} />,
+  );
+  const again = await screen.findByRole("button", { name: "Check again" });
+  expect(again.hasAttribute("disabled")).toBe(false);
+});
+
+/** An item the read text has no entry for says it can't be shown, instead of nothing. */
+test("an item with no earlier entry says it can't be shown", async () => {
+  invokeHandler = async (command) =>
+    command === "move_earlier_text" ? [[earlierText[0][0]]] : null;
+  const screen = render(
+    <MoveConfirm toConfirm={twoItems} onConfirmed={() => {}} />,
+  );
+  const items = await screen.findAllByRole("listitem");
+  await waitFor(() =>
+    expect(items[0].textContent).toContain("Keep Fridays free."),
+  );
+  expect(items[1].textContent).toContain(EARLIER_NOT_SHOWN);
+});
+
 /**
  * The sentence that says what to do is the page's main text (its lede), never a status line in
  * small type under the notes.

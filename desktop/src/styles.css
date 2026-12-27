@@ -2481,12 +2481,6 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
   user-select: text;
 }
 
-/* An item the move names, whole: a long name wraps instead of running out of the page. */
-.earlier-item {
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-
 /* The tick beside "Signed in", for the moment before the screen moves on by itself. */
 .signed-in-mark {
   color: var(--good);

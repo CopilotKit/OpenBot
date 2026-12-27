@@ -115,6 +115,8 @@ export function MoveConfirm({
   const [earlier, setEarlier] = useState<EarlierItem[][] | null>(null);
   /** Why the earlier text can't be shown, or null while it can. */
   const [unreadable, setUnreadable] = useState<string | null>(null);
+  /** The earlier text, or why it can't be read, has arrived for this key. */
+  const [arrived, setArrived] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
   const key = toConfirm.key;
@@ -122,15 +124,19 @@ export function MoveConfirm({
     let current = true;
     setEarlier(null);
     setUnreadable(null);
+    setArrived(false);
     setSaved(null);
     invoke<EarlierItem[][] | null>("move_earlier_text", { key }).then(
       (read) => {
-        if (current) setEarlier(read ?? null);
+        if (!current) return;
+        setEarlier(read ?? null);
+        setArrived(true);
       },
       (error) => {
         if (!current) return;
         setEarlier(null);
         setUnreadable(earlierFailed(asProblem(error)));
+        setArrived(true);
       },
     );
     return () => {
@@ -175,6 +181,8 @@ export function MoveConfirm({
       },
     );
   };
+  // Remove waits until the person can see what it removes, or why it can't be shown.
+  const removing = checked && confirmNeeded;
   const failure = problem ?? shown;
   const look = !named
     ? ""
@@ -211,7 +219,11 @@ export function MoveConfirm({
                 {saving ? "Saving…" : "Save a copy"}
               </button>
             )}
-            <button type="button" disabled={confirming} onClick={confirm}>
+            <button
+              type="button"
+              disabled={confirming || (removing && !arrived)}
+              onClick={confirm}
+            >
               {!checked
                 ? "Check again"
                 : confirmNeeded
@@ -237,14 +249,18 @@ export function MoveConfirm({
                   // biome-ignore lint/suspicious/noArrayIndexKey: as above.
                   <li key={at}>
                     {item}
-                    {was?.named &&
+                    {earlier && !was ? (
+                      <p className="caution">{EARLIER_NOT_SHOWN}</p>
+                    ) : (
+                      was?.named &&
                       (was.text ? (
                         <pre className="earlier-text">{was.text}</pre>
                       ) : (
                         <p className="caution">
                           {was.why ?? EARLIER_NOT_SHOWN}
                         </p>
-                      ))}
+                      ))
+                    )}
                   </li>
                 );
               })}
