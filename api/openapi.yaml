@@ -41501,7 +41501,7 @@ components:
       name: OpenBot-Move-Notes
       in: header
       required: false
-      description: 'Optional. Says why the client reads the notes. Two values are known: before-remove, the client reads them to show the person before it removes the OpenBot the move came from; and confirmed, the person has confirmed the notes, and the client removes that OpenBot next. Any other value is treated as absent, never refused. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. Leaving it out does what the call does without it.'
+      description: 'Optional. Says why the client reads the notes. Two values are known: before-remove, the client reads them to show the person before it removes the OpenBot the move came from; and confirmed, the person has confirmed the notes, and the client removes that OpenBot next. Any other value is treated as absent, never refused. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. Without it, getImportVerification can answer matches: false for a move whose notes the person still has to see.'
       schema:
         type: string
       example: before-remove
@@ -42054,7 +42054,7 @@ components:
         type: string
         const: bytes
     MoveNotes:
-      description: 'The OpenBot-Move-Notes value the request sent, echoed unchanged when the server recognises it (before-remove or confirmed). Absent otherwise: when the request sent none, or any other value.'
+      description: 'The OpenBot-Move-Notes value the request sent, echoed unchanged when the server recognises it (before-remove or confirmed). Absent otherwise: when the request sent none, or any other value. A client reads a missing response header as: this server doesn''t know it.'
       schema:
         type: string
       example: before-remove
