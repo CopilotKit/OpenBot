@@ -379,6 +379,10 @@
       "class": "history",
       "why": "The earlier OpenBot's webhook subscription at Composio, with its signing secret. This OpenBot makes its own."
     },
+    "plan_holds": {
+      "class": "history",
+      "why": "OpenBot Cloud's own count of who its plan held back. Only OpenBot Cloud writes it, and this OpenBot keeps its own."
+    },
     "computer_holds": {
       "class": "history",
       "why": "State of the Bots' computers on the earlier OpenBot (holds, restores, screens). The computers' files move in the computer step, and their state is made again here."
