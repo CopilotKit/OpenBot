@@ -7510,19 +7510,42 @@ mod seam {
     #[test]
     fn a_large_file_change_writes_its_backup_and_new_file_under_the_files_rules() {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        // The file's group and its access list as `ls -le` lists it, while it is still there.
+        // The group and the access list of the file at `path`, both read from one open handle,
+        // so they are of one file even if the name moves meanwhile. `None` if nothing is there.
         fn rules(path: &Path) -> Option<(u32, Vec<String>)> {
-            let group = fs::metadata(path).ok()?.gid();
-            let listed = Command::new("/bin/ls").arg("-le").arg(path).output().ok()?;
-            if !listed.status.success() {
-                return None;
+            use std::os::fd::AsRawFd;
+            use std::os::raw::{c_char, c_int, c_void};
+            use std::os::unix::fs::OpenOptionsExt;
+            const ACL_TYPE_EXTENDED: c_int = 0x0000_0100;
+            extern "C" {
+                fn acl_get_fd_np(fd: c_int, kind: c_int) -> *mut c_void;
+                fn acl_to_text(acl: *mut c_void, length: *mut isize) -> *mut c_char;
+                fn acl_free(object: *mut c_void) -> c_int;
             }
-            let entries = String::from_utf8(listed.stdout)
-                .ok()?
+            let file = fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW)
+                .open(path)
+                .ok()?;
+            let group = file.metadata().ok()?.gid();
+            let list = unsafe { acl_get_fd_np(file.as_raw_fd(), ACL_TYPE_EXTENDED) };
+            if list.is_null() {
+                let error = std::io::Error::last_os_error();
+                assert_eq!(error.raw_os_error(), Some(libc::ENOENT), "{error}");
+                return Some((group, vec![]));
+            }
+            let text = unsafe { acl_to_text(list, std::ptr::null_mut()) };
+            assert!(!text.is_null());
+            let entries = unsafe { std::ffi::CStr::from_ptr(text) }
+                .to_string_lossy()
                 .lines()
                 .skip(1)
-                .map(|line| line.trim().to_string())
+                .map(str::to_string)
                 .collect();
+            unsafe {
+                acl_free(text.cast());
+                acl_free(list);
+            }
             Some((group, entries))
         }
         let broker = Broker::new();
@@ -7558,9 +7581,11 @@ mod seam {
             .unwrap();
         assert!(shared.status.success(), "{shared:?}");
         let before = rules(&file).unwrap();
-        assert_eq!(
-            before,
-            (group, vec!["0: user:nobody deny read".to_string()])
+        // One entry, set on the file itself: `user:<uuid>:nobody:<id>:deny:read`.
+        assert_eq!(before.0, group);
+        assert!(
+            matches!(before.1.as_slice(), [entry] if entry.contains(":nobody:") && entry.ends_with(":deny:read")),
+            "{before:?}"
         );
         let (answer, backup, new) =
             rules_while_written(&broker, "private.bin", "x".repeat(size), rules);
