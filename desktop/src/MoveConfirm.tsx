@@ -36,12 +36,26 @@ export const ROUTINES_WAIT = "Your routines start here once you confirm.";
 
 /**
  * Each item of a note, with the earlier OpenBot's text for it, as the shell reads it from what the
- * move kept of its export (`move_earlier_text`). `named` false: a line that counts the rest.
+ * move kept of its export (`move_earlier_text`). `named` false: a line that counts the rest. `why`:
+ * why its text isn't shown, and where it still is.
  */
-export type EarlierItem = { named: boolean; text: string | null };
+export type EarlierItem = {
+  named: boolean;
+  text: string | null;
+  why?: string | null;
+};
 
-/** Said under an item whose earlier text the move didn't keep (`move_earlier::MISSING`). */
-export const EARLIER_MISSING = "Its earlier text isn't on this computer.";
+/** Said under an item whose earlier text isn't shown, when the shell doesn't say (`move_earlier::NOT_SHOWN`). */
+export const EARLIER_NOT_SHOWN =
+  "This can't be shown here. It is still in your earlier OpenBot, which stays stopped on this computer until you remove it.";
+
+/** Said when the kept text can't be read (`move_earlier::UNREADABLE`). */
+export const EARLIER_UNREADABLE =
+  "OpenBot couldn't read the copy it kept of your earlier OpenBot, so nothing can be shown under the items. Everything is still in your earlier OpenBot, which stays stopped on this computer until you remove it.";
+
+/** Said beside Save a copy: the copy holds everything, as typed. */
+export const COPY_HOLDS_ALL =
+  "A saved copy holds the full text, including anything typed into it, such as a key. It's yours, and stays where you save it.";
 
 /** Said when finishing found no move on record: nothing was removed, and nothing finished. */
 export const NO_MOVE_WAITING =
@@ -74,19 +88,23 @@ export function MoveConfirm({
   const [problem, setProblem] = useState<Problem | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [earlier, setEarlier] = useState<EarlierItem[][] | null>(null);
+  const [unreadable, setUnreadable] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
   const key = toConfirm.key;
   useEffect(() => {
     let current = true;
     setEarlier(null);
+    setUnreadable(false);
     setSaved(null);
     invoke<EarlierItem[][] | null>("move_earlier_text", { key }).then(
       (read) => {
         if (current) setEarlier(read ?? null);
       },
       () => {
-        if (current) setEarlier(null);
+        if (!current) return;
+        setEarlier(null);
+        setUnreadable(true);
       },
     );
     return () => {
@@ -132,12 +150,14 @@ export function MoveConfirm({
     );
   };
   const failure = problem ?? shown;
-  const look = named
-    ? " Below is your earlier OpenBot's text for each thing to look at: copy what you want, or choose Save a copy."
-    : "";
+  const look = !named
+    ? ""
+    : unreadable
+      ? ` ${EARLIER_UNREADABLE}`
+      : " Below is your earlier OpenBot's text for each thing to look at: copy what you want, or choose Save a copy.";
   // What to do, as the page's main text.
   const lede = !checked
-    ? "The last check of the move got no answer, so your earlier OpenBot stays stopped and isn't removed. Check again to finish the move."
+    ? "The move's last check isn't settled yet, so your earlier OpenBot stays stopped and isn't removed. Check again to finish the move."
     : toConfirm.released
       ? `Everything moved and was checked. ${confirmNeeded ? "Your earlier OpenBot isn't removed until you confirm. " : ""}${ROUTINES_HERE}${look}`
       : `Everything moved and was checked. Your earlier OpenBot stays stopped, and isn't removed until you confirm.${look}`;
@@ -153,6 +173,7 @@ export function MoveConfirm({
               Saved a copy to {saved}.
             </p>
           )}
+          {named && <p className="caution">{COPY_HOLDS_ALL}</p>}
           <div className="row">
             {named && (
               <button
@@ -194,7 +215,9 @@ export function MoveConfirm({
                       (was.text ? (
                         <pre className="earlier-text">{was.text}</pre>
                       ) : (
-                        <p className="caution">{EARLIER_MISSING}</p>
+                        <p className="caution">
+                          {was.why ?? EARLIER_NOT_SHOWN}
+                        </p>
                       ))}
                   </li>
                 );

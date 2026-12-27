@@ -315,6 +315,30 @@ pub struct Note {
     /// (`act_first`).
     #[serde(default, rename = "actBeforeRemoval")]
     pub act_before_removal: Option<serde_json::Value>,
+    /// For each of `items`, the record of the export it names (`NoteRecord`), as the server sent
+    /// it. Kept as sent: one that can't be read names nothing (`record_at`).
+    #[serde(default)]
+    pub records: Option<serde_json::Value>,
+}
+
+impl Note {
+    /// The record the item at `at` names, or None: it names none, or one that can't be read.
+    pub fn record_at(&self, at: usize) -> Option<NoteRecord> {
+        let record: NoteRecord =
+            serde_json::from_value(self.records.as_ref()?.as_array()?.get(at)?.clone()).ok()?;
+        (!record.table.is_empty() && !record.key.is_empty()).then_some(record)
+    }
+}
+
+/**
+A record of the export the move sent, as a note names it: a row by its table and the columns that
+key it, or a workspace file by its Bot and path (`table` `workspace-file`). Ids and paths only: the
+app finds what it holds in its own copy of the export (`move_earlier`), never by an item's words.
+*/
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteRecord {
+    pub table: String,
+    pub key: std::collections::BTreeMap<String, String>,
 }
 
 /// The header the move's import and check requests carry: this app shows the notes, and asks the
@@ -329,7 +353,8 @@ pub const MOVE_NOTES_CONFIRMED: &str = "confirmed";
 pub const MOST_NOTES: usize = 20;
 pub const MOST_ITEMS: usize = 20;
 pub const NOTE_CHARS: usize = 600;
-pub const ITEM_CHARS: usize = 200;
+/// Long enough for any name a person gives: the screen wraps an item, never cuts it.
+pub const ITEM_CHARS: usize = 2000;
 
 /**
 A note of the move as the person reads it: the server's sentence and what it names, each as plain
@@ -344,6 +369,10 @@ pub struct MoveNote {
     /// The person acts in the earlier OpenBot before it is removed (`act_first`).
     #[serde(default)]
     pub act_first: bool,
+    /// For each of `items`, the record of the export it names, where the server named one
+    /// (`Note::record_at`); none for a line that counts the rest. Empty when no item names one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub records: Vec<Option<NoteRecord>>,
 }
 
 impl MoveNote {
@@ -439,6 +468,43 @@ pub fn plain_item(item: &str) -> String {
 }
 
 /**
+`text` with the server's name for the earlier OpenBot, the word "Regular", said as the person knows
+it: "your earlier OpenBot" ("Your earlier OpenBot" where a sentence starts with it). Only the whole
+word: "Regularly" stays.
+*/
+pub fn earlier_words(text: &str) -> String {
+    const WORD: &str = "Regular";
+    let mut said = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(WORD) {
+        let before = &rest[..at];
+        let after = &rest[at + WORD.len()..];
+        let joined = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        let whole = !joined(
+            said.chars()
+                .last()
+                .filter(|_| before.is_empty())
+                .or(before.chars().last()),
+        ) && !joined(after.chars().next());
+        said.push_str(before);
+        if whole {
+            let starts = said.trim_end().is_empty()
+                || said.trim_end().ends_with(['.', '!', '?', ':', ';', '(']);
+            said.push_str(if starts {
+                "Your earlier OpenBot"
+            } else {
+                "your earlier OpenBot"
+            });
+        } else {
+            said.push_str(WORD);
+        }
+        rest = after;
+    }
+    said.push_str(rest);
+    said
+}
+
+/**
 The check's notes as the person reads them (`MoveNote`), but those of a kind this computer kept
 aside itself (`kept_kinds`): at most `MOST_NOTES`, with a last one that counts the rest, which asks
 the person to act when any of the rest does.
@@ -459,8 +525,16 @@ pub fn plain_notes(notes: &[Note], kept_kinds: &[String], echoed: bool) -> Vec<M
         .map(|note| {
             let act = act_first(note, echoed);
             let worded = act_first(note, true);
+            let shown = note.items.len().min(MOST_ITEMS);
+            let mut records: Vec<Option<NoteRecord>> =
+                (0..shown).map(|at| note.record_at(at)).collect();
+            if records.iter().all(Option::is_none) {
+                records.clear();
+            } else if note.items.len() > MOST_ITEMS {
+                records.push(None);
+            }
             MoveNote {
-                text: plain(&note.message, NOTE_CHARS),
+                text: plain(&earlier_words(&note.message), NOTE_CHARS),
                 items: note
                     .items
                     .iter()
@@ -471,7 +545,7 @@ pub fn plain_notes(notes: &[Note], kept_kinds: &[String], echoed: bool) -> Vec<M
                         } else {
                             item.clone()
                         };
-                        plain(&worded, ITEM_CHARS)
+                        plain(&earlier_words(&worded), ITEM_CHARS)
                     })
                     // Items past what is shown are counted, never dropped without a word.
                     .chain(
@@ -480,6 +554,7 @@ pub fn plain_notes(notes: &[Note], kept_kinds: &[String], echoed: bool) -> Vec<M
                     )
                     .collect(),
                 act_first: act,
+                records,
             }
         })
         .collect();
@@ -489,6 +564,7 @@ pub fn plain_notes(notes: &[Note], kept_kinds: &[String], echoed: bool) -> Vec<M
             text: format!("And {} more notes.", rest.len()),
             items: Vec::new(),
             act_first: rest.iter().any(|note| act_first(note, echoed)),
+            records: Vec::new(),
         });
     }
     plain_notes
@@ -834,6 +910,7 @@ pub fn move_notes(notes: &[Note], kept_kinds: &[String], echoed: bool) -> Vec<Mo
             text: OLD_SERVER_NOTE.to_owned(),
             items: Vec::new(),
             act_first: true,
+            records: Vec::new(),
         });
     }
     said

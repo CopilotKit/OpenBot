@@ -537,6 +537,7 @@ impl Cloud for MemoryCloud {
                 count: None,
                 items: Vec::new(),
                 act_before_removal: None,
+                records: None,
             }],
             reconnect: vec![gmail()],
             ..verification(true, &[("bots", 2, 2, 0), ("conversations", 5, 5, 0)])

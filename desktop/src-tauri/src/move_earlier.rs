@@ -4,18 +4,27 @@ for the person to look at while the removal waits (`move_waiting`).
 
 While the move waits, the earlier OpenBot stays stopped and nothing in this app starts it: one
 OpenBot answers, and the routines run in at most one place. So what the person is asked to copy
-from it is shown from what the move already read on this computer: each record of the export's data
-that has a name, as it went (`Keep`), kept in one file (`FILE`) beside the move's record, readable by
-this user alone, and deleted with it (`move_waiting::clear`).
+from it is shown from what the move already read on this computer: the export's rows, its
+conversations' messages and its Bots' workspace files, each whole, nested values too (`Keep`).
 
-What is kept: only records of the kinds a note names in plain words (`WORDS`: a Bot, a Conversation,
-a Routine, a Memory, a Skill), and of those a record's own text fields, by name, cut to a size a
-screen holds. Never a field that holds a key, a token, a password, a secret, an address, a header,
-an environment or a setting, never a file's bytes, and nothing of a table of connections or keys. An
-item no kept record names, or names more than once, is said to be missing: nothing is guessed.
+Each item of a note names its record by table and key (`NoteRecord`), as the server sent it; the
+record is found by those alone, never by reading the item's words. An item that names none, or one
+that isn't kept, says it can't be shown here and where it still is (`NOT_SHOWN`).
 
-Save a copy (`save_copy`) writes the notes and that text into one new file in a folder the person
-picked, never over a file already there.
+What is kept never holds a secret the export carries in a place of its own: no row of a table of
+keys, connections, sessions or sign-ins, no field whose name says it holds a key, a token, a
+password, a licence, an address or a header, and no sealed record (`without_secrets`). What a person
+typed into a message, a memory or a file is kept as they typed it.
+
+Where it is kept: one file (`KEPT`) in a folder of its own (`FOLDER`) beside the move's record, made
+readable by this user alone as it is made (0700 and 0600 on macOS and Linux, an owner-only access
+list on Windows), with no link followed. It is deleted with the move's record (`move_waiting::clear`):
+when the move finishes, and when it ends with the earlier OpenBot kept. It is never logged, never
+sent anywhere, and never in the move's record.
+
+Save a copy (`save_copy`) writes the notes and that text, every character of it, into one new file
+in a folder the person picked, never over a file already there, and never in a folder this app or an
+OpenBot on this computer deletes (`refused`). That copy is the person's, and stays.
 */
 
 use std::collections::HashMap;
@@ -23,67 +32,87 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::move_to_cloud::{Estimate, Export, Local, ToConfirm};
+use crate::move_to_cloud::{Estimate, Export, Local, NoteRecord, ToConfirm};
 
-/// The kept text's file, beside the move's record (`move_waiting::FILE`).
+/// The file an app from before `FOLDER` kept the text in, beside the move's record: deleted with it.
 pub const FILE: &str = "move-earlier.json";
+
+/// The folder the kept text is in, beside the move's record (`move_waiting::FILE`).
+pub const FOLDER: &str = "move-earlier";
+
+/// The kept text's file, in `FOLDER`.
+const KEPT: &str = "kept.json";
 
 /// The saved copy's name, in the folder the person picked; the next free one when it is taken.
 pub const COPY_NAME: &str = "Earlier OpenBot.txt";
 
-/// Said for an item whose earlier text isn't kept.
-pub const MISSING: &str = "Its earlier text isn't on this computer.";
+/// Said for an item whose earlier text isn't shown.
+pub const NOT_SHOWN: &str = "This can't be shown here. It is still in your earlier OpenBot, which \
+     stays stopped on this computer until you remove it.";
 
-/// The most records kept, and the characters of one record's text.
-const MOST_KEPT: usize = 5000;
-const TEXT_CHARS: usize = 4000;
+/// Said when what was kept of the export can't be read.
+pub const UNREADABLE: &str = "OpenBot couldn't read the copy it kept of your earlier OpenBot, so \
+     nothing can be shown under the items. Everything is still in your earlier OpenBot, which stays \
+     stopped on this computer until you remove it.";
 
-/// The fields a record is named by, in this order.
-const NAME_FIELDS: &[&str] = &["name", "label", "title", "displayName", "skillName"];
+/// Said when the folder picked for a copy is one this app or an OpenBot on this computer deletes.
+pub const REFUSED: &str = "That folder belongs to OpenBot and is deleted with it. Choose a folder \
+     of your own, such as Documents.";
 
-/// Records that hold a file's bytes, or nothing a person wrote: never kept.
-const NOT_TEXT: &[&str] = &[
-    "workspace-file",
-    "browser-profile-file",
-    "workspace-file-left",
-    "end",
-    "person-name",
-];
+/// The most bytes of the export's records kept, and of one workspace file.
+const MOST_BYTES: usize = 64 * 1024 * 1024;
+const FILE_MOST: usize = 8 * 1024 * 1024;
 
-/// A part of a field's, table's or kind's name that says it holds a secret, a key, a connection, an
-/// address, a header, an environment or a setting.
+/// A part of a field's or table's name that says it holds a secret, a key, a sign-in, an address, a
+/// header or an environment.
 const SECRET: &[&str] = &[
-    "url",
-    "uri",
-    "webhook",
-    "header",
-    "env",
-    "config",
-    "endpoint",
     "key",
     "secret",
     "token",
     "password",
+    "passwd",
     "credential",
     "sealed",
     "cipher",
-    "hash",
     "cookie",
     "auth",
-    "connection",
     "session",
+    "licen",
+    "header",
+    "webhook",
+    "url",
+    "uri",
+    "endpoint",
+    "env",
+    "signature",
+    "private",
+    "otp",
+    "bearer",
+    "hash",
 ];
 
-/// A record of the export kept for the person to read: its kind, its name, and its text.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// A part of a table's name that says its rows are keys, connections or sign-ins: never kept.
+const SECRET_TABLE: &[&str] = &["connection", "oauth", "install", "sign_in", "signin"];
+
+/// A record of the export kept for the person to read: its table (or kind), and what it holds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Kept {
-    pub kind: String,
-    pub name: String,
-    /// Each field as `name: value`, in the record's order.
-    pub fields: Vec<(String, String)>,
+    /// The row's table, or `history` (a conversation's messages), or `workspace-file`.
+    pub table: String,
+    /// The row, the messages or the file, with no secret in it (`without_secrets`).
+    pub record: Value,
+}
+
+/// What is kept: the records, and whether some were left for the size.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+struct KeptFile {
+    records: Vec<Kept>,
+    #[serde(default)]
+    short: bool,
 }
 
 /// Each item of a note shown, with the earlier OpenBot's text for it.
@@ -92,8 +121,11 @@ pub struct Kept {
 pub struct EarlierItem {
     /// The item names something (not a line that counts the rest, such as "And 5 more.").
     pub named: bool,
-    /// Its earlier text. None: it isn't kept on this computer.
+    /// Its earlier text, whole. None: it can't be shown here (`why`).
     pub text: Option<String>,
+    /// Why it isn't shown, and where it is, when it names something and isn't.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 /// Records, a line each, as they come out of the data parts' gzip stream.
@@ -103,25 +135,91 @@ struct Lines {
     pending: Vec<u8>,
     /// How much of `pending` was searched for its end already.
     searched: usize,
-    kept: Vec<Kept>,
+    kept: KeptFile,
+    /// The bytes kept so far.
+    bytes: usize,
+    /// Each workspace file read so far, by its Bot and path: its bytes, or None past `FILE_MOST`.
+    files: HashMap<(String, String), Option<Vec<u8>>>,
 }
 
 impl Lines {
     fn line(&mut self, line: &[u8]) {
-        if self.kept.len() >= MOST_KEPT
-            || NOT_TEXT
-                .iter()
-                .any(|kind| contains(line, format!(r#""t":"{kind}""#).as_bytes()))
-        {
+        let Ok(record) = serde_json::from_slice::<Value>(line) else {
+            return;
+        };
+        match record["t"].as_str() {
+            Some("row") => {
+                let Some(table) = record["table"].as_str() else {
+                    return;
+                };
+                if secret_table(table) || !record["row"].is_object() {
+                    return;
+                }
+                self.push(table, without_secrets(&record["row"]), line.len());
+            }
+            Some("history") => {
+                let mut history = without_secrets(&record);
+                if let Some(fields) = history.as_object_mut() {
+                    fields.remove("t");
+                    fields.remove("origins");
+                }
+                self.push("history", history, line.len());
+            }
+            Some("workspace-file") => self.piece(&record),
+            _ => {}
+        }
+    }
+
+    fn push(&mut self, table: &str, record: Value, size: usize) {
+        if self.kept.short || self.bytes + size > MOST_BYTES {
+            self.kept.short = true;
             return;
         }
-        if let Some(kept) = serde_json::from_slice::<Value>(line)
-            .ok()
-            .as_ref()
-            .and_then(kept_of)
-        {
-            self.kept.push(kept);
+        self.bytes += size;
+        self.kept.records.push(Kept {
+            table: table.to_owned(),
+            record,
+        });
+    }
+
+    /// A piece of a workspace file, in order from offset 0; the file is kept once its last piece
+    /// came, as text where it is text.
+    fn piece(&mut self, record: &Value) {
+        let (Some(bot), Some(path)) = (record["botId"].as_str(), record["path"].as_str()) else {
+            return;
+        };
+        let key = (bot.to_owned(), path.to_owned());
+        let offset = record["offset"].as_u64().unwrap_or(0);
+        if offset == 0 {
+            self.files.insert(key.clone(), Some(Vec::new()));
         }
+        let Some(read) = self.files.get_mut(&key) else {
+            return;
+        };
+        if let Some(bytes) = read {
+            let data = record["data"]
+                .as_str()
+                .and_then(|data| STANDARD.decode(data).ok());
+            match data {
+                Some(data)
+                    if bytes.len() as u64 == offset && bytes.len() + data.len() <= FILE_MOST =>
+                {
+                    bytes.extend_from_slice(&data)
+                }
+                _ => *read = None,
+            }
+        }
+        if record["last"].as_bool() != Some(true) {
+            return;
+        }
+        let read = self.files.remove(&key).flatten();
+        let size = read.as_ref().map_or(0, Vec::len);
+        let text = read.and_then(|bytes| String::from_utf8(bytes).ok());
+        self.push(
+            "workspace-file",
+            serde_json::json!({ "botId": bot, "path": path, "text": text }),
+            size + path.len(),
+        );
     }
 }
 
@@ -146,101 +244,182 @@ impl Write for Lines {
     }
 }
 
-fn contains(haystack: &[u8], needle: &[u8]) -> bool {
-    haystack
-        .windows(needle.len())
-        .any(|window| window == needle)
-}
-
 fn secret(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     SECRET.iter().any(|part| name.contains(part))
 }
 
-/// Whether a record of `kind` is one a note names in plain words (`WORDS`).
-fn known_kind(kind: &str) -> bool {
-    let kind = kind_key(kind);
-    WORDS
-        .iter()
-        .any(|(_, kinds)| kinds.iter().any(|known| kind_key(known) == kind))
+fn secret_table(table: &str) -> bool {
+    let table = table.to_ascii_lowercase();
+    secret(&table) || SECRET_TABLE.iter().any(|part| table.contains(part))
 }
 
-/// A record as it is kept, or None: it is of a kind no note names, has no name, holds no text, or
-/// is a secret's.
-fn kept_of(record: &Value) -> Option<Kept> {
-    let t = record["t"].as_str()?;
-    if NOT_TEXT.contains(&t) || secret(t) {
-        return None;
+/// `value` with every field whose name says it holds a secret taken out, at every depth.
+fn without_secrets(value: &Value) -> Value {
+    match value {
+        Value::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .filter(|(name, _)| !secret(name))
+                .map(|(name, value)| (name.clone(), without_secrets(value)))
+                .collect(),
+        ),
+        Value::Array(values) => Value::Array(values.iter().map(without_secrets).collect()),
+        other => other.clone(),
     }
-    let (kind, fields) = if t == "row" {
-        let table = record["table"].as_str()?;
-        if secret(table) {
-            return None;
-        }
-        (table, record["row"].as_object()?)
-    } else {
-        (t, record.as_object()?)
-    };
-    if !known_kind(kind) {
-        return None;
-    }
-    let (name_field, name) = NAME_FIELDS.iter().find_map(|field| {
-        fields
-            .get(*field)
-            .and_then(Value::as_str)
-            .map(|name| (*field, name.trim()))
-            .filter(|(_, name)| !name.is_empty())
-    })?;
-    let fields: Vec<(String, String)> = fields
-        .iter()
-        .filter(|(field, _)| {
-            let field = field.as_str();
-            field != "t"
-                && field != name_field
-                && field != "id"
-                && !field.ends_with("Id")
-                && !field.ends_with("_id")
-                && !secret(field)
-        })
-        .filter_map(|(field, value)| Some((field.clone(), text_of(value)?)))
-        .collect();
-    if fields.is_empty() {
-        return None;
-    }
-    Some(Kept {
-        kind: kind.to_owned(),
-        name: name.to_owned(),
-        fields,
-    })
-}
-
-/// A field's value as plain text: a string, a number, a yes or no, a date; never bytes or a
-/// nested object.
-fn text_of(value: &Value) -> Option<String> {
-    let text = match value {
-        Value::String(text) => text.clone(),
-        Value::Number(number) => number.to_string(),
-        Value::Bool(said) => if *said { "yes" } else { "no" }.to_owned(),
-        Value::Object(object) => object.get("$date")?.as_str()?.to_owned(),
-        _ => return None,
-    };
-    let text = shown(&text, TEXT_CHARS);
-    (!text.trim().is_empty()).then_some(text)
 }
 
 /// `text` without control or direction characters (its line breaks and tabs kept), cut to `most`.
 pub(crate) fn shown(text: &str, most: usize) -> String {
-    let unseen = |c: char| {
-        (c.is_control() && c != '\n' && c != '\t')
-            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
-    };
-    let clean: String = text.chars().filter(|c| !unseen(*c)).collect();
+    let clean = unhidden(text);
     if clean.chars().count() <= most {
         return clean;
     }
     let mut cut: String = clean.chars().take(most.saturating_sub(1)).collect();
     cut.push('…');
     cut
+}
+
+/// `text` without control or direction characters, its line breaks and tabs kept. Never cut.
+fn unhidden(text: &str) -> String {
+    let unseen = |c: char| {
+        (c.is_control() && c != '\n' && c != '\t')
+            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
+    };
+    text.chars().filter(|c| !unseen(*c)).collect()
+}
+
+/// A value as the export writes it, read: a date (`$date`) as its text, bytes (`$bytes`) as text
+/// where they are text, at every depth.
+fn read_value(value: &Value) -> Value {
+    match value {
+        Value::Object(fields) => {
+            if let Some(date) = fields.get("$date").and_then(Value::as_str) {
+                return Value::String(date.to_owned());
+            }
+            if let Some(bytes) = fields.get("$bytes").and_then(Value::as_str) {
+                return Value::String(match STANDARD.decode(bytes) {
+                    Ok(bytes) => String::from_utf8(bytes).unwrap_or_else(|bytes| {
+                        format!("({} bytes that aren't text)", bytes.as_bytes().len())
+                    }),
+                    Err(_) => "(bytes that can't be read)".to_owned(),
+                });
+            }
+            Value::Object(
+                fields
+                    .iter()
+                    .map(|(name, value)| (name.clone(), read_value(value)))
+                    .collect(),
+            )
+        }
+        Value::Array(values) => Value::Array(values.iter().map(read_value).collect()),
+        other => other.clone(),
+    }
+}
+
+/// Whether a field is the record's own id or another record's: nothing a person reads.
+fn an_id(field: &str) -> bool {
+    field == "id" || field == "t" || field.ends_with("Id") || field.ends_with("_id")
+}
+
+/// A record's fields as plain text, each as `name: value`, a value over lines below its name,
+/// indented; a nested value whole, as JSON. Nothing is cut.
+fn fields_text(record: &Value) -> String {
+    let Some(fields) = record.as_object() else {
+        return String::new();
+    };
+    let mut text = String::new();
+    for (field, value) in fields {
+        if an_id(field) {
+            continue;
+        }
+        let value = read_value(value);
+        let said = match &value {
+            Value::Null => continue,
+            Value::String(said) if said.trim().is_empty() => continue,
+            Value::Array(values) if values.is_empty() => continue,
+            Value::Object(fields) if fields.is_empty() => continue,
+            Value::String(said) => said.clone(),
+            Value::Bool(said) => if *said { "yes" } else { "no" }.to_owned(),
+            Value::Number(number) => number.to_string(),
+            nested => serde_json::to_string_pretty(nested).unwrap_or_default(),
+        };
+        let said = unhidden(&said);
+        if said.contains('\n') {
+            text.push_str(&format!("{field}:\n"));
+            for line in said.lines() {
+                text.push_str(&format!("    {line}\n"));
+            }
+        } else {
+            text.push_str(&format!("{field}: {said}\n"));
+        }
+    }
+    text
+}
+
+/// A conversation's messages, each as `role: text`.
+fn messages_text(history: &Value) -> String {
+    let mut text = String::new();
+    for run in history["runs"].as_array().into_iter().flatten() {
+        for message in run["messages"].as_array().into_iter().flatten() {
+            let role = message["role"].as_str().unwrap_or("message");
+            let said: Vec<String> = match &message["content"] {
+                Value::String(said) => vec![said.clone()],
+                Value::Array(parts) => parts
+                    .iter()
+                    .map(|part| match part["text"].as_str() {
+                        Some(said) => said.to_owned(),
+                        None => serde_json::to_string(&read_value(part)).unwrap_or_default(),
+                    })
+                    .collect(),
+                other => vec![serde_json::to_string(&read_value(other)).unwrap_or_default()],
+            };
+            text.push_str(&format!("{role}: {}\n", unhidden(&said.join("\n"))));
+        }
+    }
+    text
+}
+
+/// Whether `kept` is the record `named` names: its table, and every column of its key.
+fn is_named(kept: &Kept, named: &NoteRecord) -> bool {
+    kept.table == named.table
+        && named
+            .key
+            .iter()
+            .all(|(column, value)| match &kept.record[column.as_str()] {
+                Value::String(said) => said == value,
+                Value::Number(number) => &number.to_string() == value,
+                _ => false,
+            })
+}
+
+/// The earlier text of the one kept record `named` names, whole, or None.
+fn text_for(named: &NoteRecord, kept: &[Kept]) -> Option<String> {
+    let mut found = kept.iter().filter(|record| is_named(record, named));
+    let record = found.next()?;
+    if found.next().is_some() {
+        return None;
+    }
+    let text = match record.table.as_str() {
+        "workspace-file" => record.record["text"].as_str().map(unhidden)?,
+        "history" => messages_text(&record.record),
+        "channels" => {
+            let mut text = fields_text(&record.record);
+            let id = record.record["id"].as_str();
+            for history in kept.iter().filter(|each| {
+                each.table == "history" && id.is_some() && each.record["channelId"].as_str() == id
+            }) {
+                text.push_str("messages:\n");
+                for line in messages_text(&history.record).lines() {
+                    text.push_str(&format!("    {line}\n"));
+                }
+            }
+            text
+        }
+        _ => fields_text(&record.record),
+    };
+    let text = text.trim_end().to_owned();
+    (!text.trim().is_empty()).then_some(text)
 }
 
 /**
@@ -272,9 +451,9 @@ impl<L> Keep<L> {
     }
 
     /**
-    What it kept, saved in `dir` (`FILE`), written whole and readable by this user alone. A move
-    that sent nothing (refused before its export) saves nothing: the text of a move that waits is
-    never written over by it.
+    What it kept, saved in `dir`'s kept folder (`FOLDER`), written whole and readable by this user
+    alone. A move that sent nothing (refused before its export) saves nothing: the text of a move
+    that waits is never written over by it.
     */
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
         let mut reading = self
@@ -286,7 +465,8 @@ impl<L> Keep<L> {
         }
         let _ = reading.decoder.try_finish();
         let kept = std::mem::take(&mut reading.decoder.get_mut().kept);
-        write_private(dir, FILE, &serde_json::to_vec(&kept)?)
+        let folder = private_folder(dir)?;
+        write_private(&folder, KEPT, &serde_json::to_vec(&kept)?)
     }
 }
 
@@ -328,17 +508,52 @@ impl<L: Local> Local for Keep<L> {
     }
 }
 
-/// `bytes` as `name` in `dir`: to a file of its own only this user may read, then renamed over it.
-fn write_private(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+/**
+The kept folder in `dir` (`FOLDER`), made as only this user may open it (0700 on macOS and Linux,
+an owner-only access list on Windows), as it is made. One already there is used only when it is a
+folder and not a link.
+*/
+fn private_folder(dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
-    let partial = dir.join(format!("{name}.{}.partial", std::process::id()));
+    let folder = dir.join(FOLDER);
+    let made = {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new().mode(0o700).create(&folder)
+        }
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        {
+            crate::native_vnext_process::create_private_directory(&folder)
+        }
+        #[cfg(not(any(unix, all(windows, target_arch = "x86_64"))))]
+        {
+            std::fs::create_dir(&folder)
+        }
+    };
+    match made {
+        Ok(()) => Ok(folder),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let found = std::fs::symlink_metadata(&folder)?;
+            if found.file_type().is_symlink() || !found.is_dir() {
+                return Err(std::io::Error::other("the kept folder isn't a folder"));
+            }
+            Ok(folder)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// `bytes` as `name` in `folder`: to a file of its own only this user may read, then renamed over it.
+fn write_private(folder: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+    let partial = folder.join(format!("{name}.{}.partial", std::process::id()));
     let _ = std::fs::remove_file(&partial);
     let written = (|| {
         let mut file = private_new(&partial)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
-        std::fs::rename(&partial, dir.join(name))
+        std::fs::rename(&partial, folder.join(name))
     })();
     if written.is_err() {
         let _ = std::fs::remove_file(&partial);
@@ -346,21 +561,46 @@ fn write_private(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
     written
 }
 
-/// A new file at `path`: on macOS and Linux readable by this user alone, on Windows with its
-/// folder's rights. An error when anything is there already.
+/// A new file at `path`, never through a link: on macOS and Linux readable by this user alone as it
+/// is made; on Windows with its folder's rights (the kept folder's are this user's alone). An error
+/// when anything is there already.
 fn private_new(path: &Path) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_OPEN_REPARSE_POINT: a link is opened as itself, never followed.
+        options.custom_flags(0x0020_0000);
     }
     options.open(path)
 }
 
-/// Each kept file a write left half done in `dir` (`write_private`), taken off with the record.
-pub fn remove_partials(dir: &Path) -> std::io::Result<()> {
+/// What is kept in `dir`, the old file of an app from before `FOLDER` too, and any write left
+/// half done, taken off with the move's record. A link is removed as a link.
+pub fn remove_kept(dir: &Path) -> std::io::Result<()> {
+    let gone = |result: std::io::Result<()>| match result {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    };
+    gone(std::fs::remove_file(dir.join(FILE)))?;
+    remove_partials(dir)?;
+    let folder = dir.join(FOLDER);
+    match std::fs::symlink_metadata(&folder) {
+        Ok(found) if found.is_dir() => gone(std::fs::remove_dir_all(&folder)),
+        Ok(_) => gone(std::fs::remove_file(&folder)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Each kept file an app from before `FOLDER` left half done in `dir`.
+fn remove_partials(dir: &Path) -> std::io::Result<()> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -383,93 +623,11 @@ pub fn remove_partials(dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// What is kept in `dir`. Nothing when it can't be read.
-fn kept_in(dir: &Path) -> Vec<Kept> {
-    std::fs::read(dir.join(FILE))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
-}
-
-/// The plain words `move_to_cloud::plain_item` names a kind by, with the kinds of record each is.
-const WORDS: &[(&str, &[&str])] = &[
-    ("Bot", &["bot", "agent", "agent profile"]),
-    ("Conversation", &["channel", "conversation"]),
-    ("Routine", &["schedule", "routine"]),
-    ("Memory", &["memory", "personal memory"]),
-    ("Skill", &["skill", "learned skill"]),
-];
-
-/// A kind's name as it is compared: lower case, words apart, one, not many (`memories` is `memory`).
-fn kind_key(kind: &str) -> String {
-    let words = kind.to_ascii_lowercase().replace(['_', '-'], " ");
-    let words = words.trim();
-    if let Some(stem) = words.strip_suffix("ies") {
-        return format!("{stem}y");
-    }
-    words.strip_suffix('s').unwrap_or(words).to_owned()
-}
-
-/// What an item names: the kinds it may be, its name, and the fields it says changed.
-struct Named {
-    kinds: Option<Vec<String>>,
-    name: String,
-    fields: Vec<String>,
-}
-
-/**
-An item read back as `move_to_cloud::plain_item` wrote it (`Bot Planner: time changed on your
-earlier OpenBot and here; …`), as a server from before plain items sent it (`agents: Planner
-(time)`), or as a name alone.
-*/
-fn named(item: &str) -> Option<Named> {
-    const SAME: &str = ": may have changed on your earlier OpenBot; copy what you want from it";
-    const CHANGED: &str = " changed on your earlier OpenBot and here; copy what you want from it";
-    let fields_of = |list: &str| -> Vec<String> {
-        list.split(',')
-            .map(|field| field.trim().to_owned())
-            .filter(|field| !field.is_empty() && field != "changed" && field != "not known")
-            .collect()
-    };
-    for (word, kinds) in WORDS {
-        let Some(rest) = item.strip_prefix(&format!("{word} ")) else {
-            continue;
-        };
-        let kinds = Some(kinds.iter().map(|kind| kind_key(kind)).collect());
-        if let Some(name) = rest.strip_suffix(SAME) {
-            return Some(Named {
-                kinds,
-                name: name.to_owned(),
-                fields: Vec::new(),
-            });
-        }
-        if let Some((name, fields)) = rest.strip_suffix(CHANGED).and_then(|r| r.rsplit_once(": ")) {
-            return Some(Named {
-                kinds,
-                name: name.to_owned(),
-                fields: fields_of(fields),
-            });
-        }
-    }
-    if let Some((head, fields)) = item
-        .trim()
-        .strip_suffix(')')
-        .and_then(|rest| rest.rsplit_once(" ("))
-    {
-        if let Some((table, name)) = head.split_once(": ") {
-            return Some(Named {
-                kinds: Some(vec![kind_key(table)]),
-                name: name.trim().to_owned(),
-                fields: fields_of(fields),
-            });
-        }
-    }
-    let name = item.trim();
-    (!name.is_empty() && !name.ends_with('…')).then(|| Named {
-        kinds: None,
-        name: name.to_owned(),
-        fields: Vec::new(),
-    })
+/// What is kept in `dir`. Err: there is nothing kept, or it can't be read.
+fn kept_in(dir: &Path) -> Result<KeptFile, String> {
+    let bytes = std::fs::read(dir.join(FOLDER).join(KEPT))
+        .map_err(|error| format!("the kept text can't be read: {}", error.kind()))?;
+    serde_json::from_slice(&bytes).map_err(|_| "the kept text isn't readable".to_owned())
 }
 
 /// Whether an item is a line that counts the rest (`plain_notes`), naming nothing.
@@ -479,58 +637,25 @@ fn counts_the_rest(item: &str) -> bool {
         .is_some_and(|count| count.parse::<u64>().is_ok())
 }
 
-/// The earlier text of the one kept record `item` names, or None.
-fn text_for(item: &str, kept: &[Kept]) -> Option<String> {
-    let named = named(item)?;
-    let mut found = kept.iter().filter(|record| {
-        record.name == named.name
-            && named
-                .kinds
-                .as_ref()
-                .is_none_or(|kinds| kinds.contains(&kind_key(&record.kind)))
-    });
-    let record = found.next()?;
-    if found.next().is_some() {
-        return None;
-    }
-    let wanted: Vec<&(String, String)> = record
-        .fields
-        .iter()
-        .filter(|(field, _)| {
-            named
-                .fields
-                .iter()
-                .any(|named| kind_key(named) == kind_key(field))
-        })
-        .collect();
-    let fields: Vec<&(String, String)> = if wanted.is_empty() {
-        record.fields.iter().collect()
-    } else {
-        wanted
-    };
-    Some(
-        fields
-            .iter()
-            .map(|(field, value)| format!("{field}: {value}"))
-            .collect::<Vec<_>>()
-            .join("\n"),
-    )
-}
-
-/// Each note's items, with the earlier OpenBot's text for each, from what is kept in `dir`.
-pub fn earlier(dir: &Path, to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> {
-    let kept = kept_in(dir);
+/// Each note's items, with the earlier OpenBot's text for each, from `kept`.
+fn items_from(kept: &[Kept], to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> {
     to_confirm
         .notes
         .iter()
         .map(|note| {
             note.items
                 .iter()
-                .map(|item| {
+                .enumerate()
+                .map(|(at, item)| {
                     let named = !counts_the_rest(item);
+                    let text = named
+                        .then(|| note.records.get(at).cloned().flatten())
+                        .flatten()
+                        .and_then(|record| text_for(&record, kept));
                     EarlierItem {
                         named,
-                        text: named.then(|| text_for(item, &kept)).flatten(),
+                        why: (named && text.is_none()).then(|| NOT_SHOWN.to_owned()),
+                        text,
                     }
                 })
                 .collect()
@@ -538,11 +663,29 @@ pub fn earlier(dir: &Path, to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> {
         .collect()
 }
 
-/// The notes and the earlier text, as the saved copy holds them.
-fn copy_text(to_confirm: &ToConfirm, earlier: &[Vec<EarlierItem>]) -> String {
+/**
+Each note's items, with the earlier OpenBot's text for each, from what is kept in `dir`. Err (said
+to the person as `UNREADABLE`): nothing is kept, or it can't be read; never what it holds.
+*/
+pub fn earlier_text(dir: &Path, to_confirm: &ToConfirm) -> Result<Vec<Vec<EarlierItem>>, String> {
+    Ok(items_from(&kept_in(dir)?.records, to_confirm))
+}
+
+/// `earlier_text`, with every named item not shown where nothing can be read.
+pub fn earlier(dir: &Path, to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> {
+    earlier_text(dir, to_confirm).unwrap_or_else(|_| items_from(&[], to_confirm))
+}
+
+/// The notes and the earlier text, as the saved copy holds them: every character.
+fn copy_text(to_confirm: &ToConfirm, earlier: &[Vec<EarlierItem>], unreadable: bool) -> String {
     let mut text = String::from(
-        "What your earlier OpenBot held when it moved, for each thing the move asks you to look at.\n",
+        "What your earlier OpenBot held when it moved, for each thing the move asks you to look at. \
+         This file holds the full text of each, including anything typed into it, such as a key or \
+         a password: keep it somewhere only you can open, and delete it once you're done.\n",
     );
+    if unreadable {
+        text.push_str(&format!("\n{UNREADABLE}\n"));
+    }
     for (note, items) in to_confirm.notes.iter().zip(earlier) {
         text.push('\n');
         text.push_str(&note.text);
@@ -552,27 +695,62 @@ fn copy_text(to_confirm: &ToConfirm, earlier: &[Vec<EarlierItem>]) -> String {
             if !look.named {
                 continue;
             }
-            match &look.text {
-                Some(said) => {
-                    for line in said.lines() {
-                        text.push_str(&format!("    {line}\n"));
-                    }
-                }
-                None => text.push_str(&format!("    {MISSING}\n")),
+            let said = look
+                .text
+                .as_deref()
+                .or(look.why.as_deref())
+                .unwrap_or(NOT_SHOWN);
+            for line in said.lines() {
+                text.push_str(&format!("    {line}\n"));
             }
         }
     }
     text
 }
 
+/// `path` as it is on disk, links followed, where it is there; as given where it isn't.
+fn real(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/**
+Whether `folder` is in one of `refused`, or is one. A refused folder that holds the home folder (the
+home folder itself, or the disk) refuses nothing: nothing that removes OpenBot removes those.
+*/
+pub fn refused_folder(folder: &Path, refused: &[PathBuf]) -> bool {
+    let folder = real(folder);
+    let home = dirs::home_dir().map(|home| real(&home));
+    refused
+        .iter()
+        .filter(|refused| refused.is_absolute())
+        .filter(|refused| {
+            home.as_ref()
+                .is_none_or(|home| !home.starts_with(real(refused)) && !home.starts_with(refused))
+        })
+        .any(|refused| folder.starts_with(real(refused)) || folder.starts_with(refused))
+}
+
 /**
 The notes of the move that waits (`to_confirm`) and the earlier text of each item, kept in `dir`,
 saved as one new file in `folder`, the folder the person picked, and never over a file already there
-(the next free name instead). On macOS and Linux only they may read it; on Windows it takes the
-folder's rights. Where it went, or why it couldn't be saved.
+(the next free name instead). A folder in one of `refused` (this app's own folders, and every
+OpenBot's on this computer, which are deleted with it) is refused (`REFUSED`). On macOS and Linux
+only they may read the copy; on Windows it takes the folder's rights. Where it went, or why it
+couldn't be saved.
 */
-pub fn save_copy(dir: &Path, to_confirm: &ToConfirm, folder: &Path) -> Result<PathBuf, String> {
-    let text = copy_text(to_confirm, &earlier(dir, to_confirm));
+pub fn save_copy(
+    dir: &Path,
+    to_confirm: &ToConfirm,
+    folder: &Path,
+    refused: &[PathBuf],
+) -> Result<PathBuf, String> {
+    if refused_folder(folder, refused) {
+        return Err(REFUSED.to_owned());
+    }
+    let read = earlier_text(dir, to_confirm);
+    let unreadable = read.is_err();
+    let earlier = read.unwrap_or_else(|_| items_from(&[], to_confirm));
+    let text = copy_text(to_confirm, &earlier, unreadable);
     let (stem, extension) = COPY_NAME.rsplit_once('.').unwrap_or((COPY_NAME, "txt"));
     for at in 1..=100 {
         let name = if at == 1 {
@@ -584,7 +762,12 @@ pub fn save_copy(dir: &Path, to_confirm: &ToConfirm, folder: &Path) -> Result<Pa
         let mut file = match private_new(&path) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(format!("the copy couldn't be saved there: {error}")),
+            Err(error) => {
+                return Err(format!(
+                    "the copy couldn't be saved there: {}",
+                    error.kind()
+                ))
+            }
         };
         let written = file
             .write_all(text.as_bytes())
@@ -592,7 +775,10 @@ pub fn save_copy(dir: &Path, to_confirm: &ToConfirm, folder: &Path) -> Result<Pa
         if let Err(error) = written {
             drop(file);
             let _ = std::fs::remove_file(&path);
-            return Err(format!("the copy couldn't be saved there: {error}"));
+            return Err(format!(
+                "the copy couldn't be saved there: {}",
+                error.kind()
+            ));
         }
         return Ok(path);
     }

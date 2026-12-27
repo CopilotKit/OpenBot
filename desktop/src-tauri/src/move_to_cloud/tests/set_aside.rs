@@ -21,6 +21,7 @@ fn left_for_size(count: u64, items: &[&str], also: Option<&str>) -> Note {
         count: Some(count),
         items: items.iter().map(|item| (*item).to_owned()).collect(),
         act_before_removal: None,
+        records: None,
     }
 }
 
@@ -101,6 +102,7 @@ fn what_was_kept_aside_counts_only_when_it_is_exactly_what_was_left_for_size() {
                     count: Some(2),
                     items: Vec::new(),
                     act_before_removal: None,
+                    records: None,
                 },
             ],
             &kept(&["a.iso", "b.iso"])

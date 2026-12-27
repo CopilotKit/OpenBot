@@ -13,6 +13,7 @@ fn note(message: &str, items: &[&str], act: Option<bool>) -> Note {
         count: None,
         items: items.iter().map(|item| (*item).to_owned()).collect(),
         act_before_removal: act.map(serde_json::Value::Bool),
+        records: None,
     }
 }
 

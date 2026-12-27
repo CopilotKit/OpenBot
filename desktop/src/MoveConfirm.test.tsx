@@ -30,7 +30,7 @@ mock.module("./Mark", () => ({
 }));
 
 process.env.VITE_OPENBOT_NATIVE = "true";
-const { MoveConfirm, NO_MOVE_WAITING, ROUTINES_WAIT, EARLIER_MISSING } =
+const { MoveConfirm, NO_MOVE_WAITING, ROUTINES_WAIT, EARLIER_NOT_SHOWN } =
   await import("./MoveConfirm");
 const { Scv1MoveRun } = await import("./Scv1Move");
 const { DoneOnceConfirmed } = await import("./MoveToCloud");
@@ -391,7 +391,7 @@ test("each noted item shows the earlier OpenBot's text on the screen, without op
   await waitFor(() =>
     expect(items[0].textContent).toContain("Keep Fridays free."),
   );
-  expect(items[1].textContent).toContain(EARLIER_MISSING);
+  expect(items[1].textContent).toContain(EARLIER_NOT_SHOWN);
   expect(screen.queryByText(/open your earlier OpenBot/i)).toBeNull();
   expect(shellCalls()).toEqual([]);
   expect(invokeCalls).toEqual([
@@ -427,6 +427,56 @@ test("Save a copy writes the earlier text to a folder the person picks", async (
     { command: "move_save_earlier", args: { key: "k7" } },
   ]);
   expect(confirmed).toBe(false);
+});
+
+/**
+ * An item whose earlier text can't be shown never says it isn't on this computer (it
+ * is, in the earlier OpenBot, stopped here): it says where it is. When the kept text can't be read
+ * at all, the screen says so in its main text instead of showing nothing under the items.
+ */
+test("an item that can't be shown says where it is, and kept text that can't be read is said", async () => {
+  invokeHandler = async (command) =>
+    command === "move_earlier_text" ? earlierText : null;
+  const shown = render(
+    <MoveConfirm toConfirm={twoItems} onConfirmed={() => {}} />,
+  );
+  const items = await shown.findAllByRole("listitem");
+  await waitFor(() =>
+    expect(items[0].textContent).toContain("Keep Fridays free."),
+  );
+  expect(items[1].textContent).not.toContain("isn't on this computer");
+  expect(items[1].textContent).toContain("your earlier OpenBot");
+  cleanup();
+
+  invokeHandler = async (command) => {
+    if (command === "move_earlier_text")
+      throw { said: "The kept text couldn't be read." };
+    return null;
+  };
+  const unread = render(
+    <MoveConfirm toConfirm={twoItems} onConfirmed={() => {}} />,
+  );
+  await unread.findByRole("button", { name: "Remove earlier OpenBot" });
+  await waitFor(() =>
+    expect(
+      unread.container.querySelector(".setup-header-block .lede")?.textContent,
+    ).toContain("couldn't read"),
+  );
+});
+
+/**
+ * A check that isn't settled is never said to have got no answer: it may have had one
+ * that didn't match yet.
+ */
+test("a check that isn't settled is never said to have got no answer", async () => {
+  invokeHandler = async () => null;
+  const screen = render(
+    <MoveConfirm toConfirm={unchecked} onConfirmed={() => {}} />,
+  );
+  await screen.findByRole("button", { name: "Check again" });
+  const lede = screen.container.querySelector(".setup-header-block .lede");
+  expect(lede?.textContent).not.toContain("no answer");
+  expect(lede?.textContent).toContain("Check again");
 });
 
 /**

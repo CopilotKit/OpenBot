@@ -1013,7 +1013,8 @@ pub async fn move_confirm<R: tauri::Runtime>(
 /**
 What a move kept of its export (`move_earlier::Keep`), saved beside its record in `dir` when the
 move waits now, either move's: the text the person reads while the removal waits. A move that ended
-keeps none. Saving that fails is logged: the screen then says the text isn't on this computer.
+keeps none. Saving that fails is logged, never what it holds: the screen then says the text can't
+be read, and that it is still in the earlier OpenBot (`move_earlier::UNREADABLE`).
 */
 pub(crate) fn keep_earlier<L>(kept: &move_earlier::Keep<L>, dir: &Path) {
     if !matches!(move_waiting::read(dir), Ok(Some(waiting)) if waiting.unsettled()) {
@@ -1044,6 +1045,7 @@ fn waiting_with_key<R: tauri::Runtime>(
 /**
 The earlier OpenBot's text for each item the notes of the move that waits name (`key`), read from
 what the move kept of its export (`move_earlier`). The earlier OpenBot isn't started or opened.
+Kept text that can't be read is said (`move_earlier::UNREADABLE`); what it holds is never logged.
 */
 #[tauri::command]
 pub async fn move_earlier_text<R: tauri::Runtime>(
@@ -1052,9 +1054,39 @@ pub async fn move_earlier_text<R: tauri::Runtime>(
 ) -> Result<Vec<Vec<move_earlier::EarlierItem>>, Problem> {
     blocking(move || {
         let (dir, to_confirm) = waiting_with_key(&app, &key)?;
-        Ok(move_earlier::earlier(&dir, &to_confirm))
+        move_earlier::earlier_text(&dir, &to_confirm).map_err(|detail| {
+            log::warn!("[move] {detail}");
+            Problem::plain(move_earlier::UNREADABLE)
+        })
     })
     .await
+}
+
+/**
+The folders a saved copy may never go in, as they are deleted with OpenBot or its move: this app's
+own folders, where each move keeps its record, and every OpenBot's on this computer, with what
+native downloaded (`uninstall::remove_native_installation`, `uninstall::remove_installation`).
+*/
+fn refused_for_copies<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<PathBuf> {
+    let paths = app.path();
+    let shell = app.state::<Shell>();
+    [
+        paths.app_data_dir().ok(),
+        paths.app_config_dir().ok(),
+        paths.app_local_data_dir().ok(),
+        paths.app_cache_dir().ok(),
+        paths.app_log_dir().ok(),
+        config_dir(app),
+        Some(root(app)),
+        shell.local_install().root(),
+        Some(stack::default_root()),
+        Some(crate::cleanup_root(&shell, &stack::default_root())),
+    ]
+    .into_iter()
+    .flatten()
+    .chain(waiting_dirs(app))
+    .chain(native_parts(app).into_iter().flatten())
+    .collect()
 }
 
 /**
@@ -1083,7 +1115,11 @@ pub async fn move_save_earlier<R: tauri::Runtime>(
         let folder = picked
             .into_path()
             .map_err(|error| Problem::with(COPY_NOT_SAVED, error.to_string()))?;
-        let saved = move_earlier::save_copy(&dir, &to_confirm, &folder)
+        let refused = refused_for_copies(&app);
+        if move_earlier::refused_folder(&folder, &refused) {
+            return Err(Problem::plain(move_earlier::REFUSED));
+        }
+        let saved = move_earlier::save_copy(&dir, &to_confirm, &folder, &refused)
             .map_err(|detail| Problem::with(COPY_NOT_SAVED, detail))?;
         log::info!("[move] a copy of the earlier OpenBot's text was saved");
         Ok(Some(saved.display().to_string()))

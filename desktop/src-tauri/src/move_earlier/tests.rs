@@ -1,6 +1,6 @@
 use super::*;
-use crate::move_to_cloud::{plain_notes, Note};
-use crate::move_waiting::{self, MovedInto, Waiting};
+use crate::move_to_cloud::{plain_notes, Note, Verification};
+use crate::move_waiting::{self, Finish, Finished, MovedInto, Waiting};
 use serde_json::json;
 
 fn folder(name: &str) -> PathBuf {
@@ -51,14 +51,21 @@ fn sent(keep: &mut Keep<Served>) {
     }
 }
 
-fn note(items: &[&str]) -> Note {
+/// A note that asks to act first, naming `items`, each with its record (`records`, as the server
+/// sends them; `Value::Null` for one that names none).
+fn note(items: &[&str], records: &[Value]) -> Note {
     serde_json::from_value(json!({
         "code": "regular-changed-both",
         "message": "Copy what you want to keep from your earlier OpenBot before you remove it.",
         "items": items,
+        "records": records,
         "actBeforeRemoval": true,
     }))
     .unwrap()
+}
+
+fn row(table: &str, id: &str) -> Value {
+    json!({"table": table, "key": {"id": id}})
 }
 
 fn waiting_with(notes: &[Note]) -> Waiting {
@@ -75,173 +82,480 @@ fn waiting_with(notes: &[Note]) -> Waiting {
     }
 }
 
+/// `records` sent and kept in a new folder, with `notes` on record there.
+fn kept_with(name: &str, records: &[Value], notes: &[Note]) -> (PathBuf, Waiting) {
+    let dir = folder(name);
+    let mut keep = Keep::new(Served::of(records));
+    sent(&mut keep);
+    let waiting = waiting_with(notes);
+    move_waiting::keep(&dir, &waiting).unwrap();
+    keep.save(&dir).unwrap();
+    (dir, waiting)
+}
+
+fn texts(look: &[Vec<EarlierItem>]) -> Vec<Option<&str>> {
+    look[0].iter().map(|item| item.text.as_deref()).collect()
+}
+
 #[cfg(unix)]
 fn mode(path: &Path) -> u32 {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
 
-/**
-The screen asks the person to copy what changed on their earlier OpenBot, which stays stopped: each
-noted item's earlier text is read from the export the move sent, kept on this computer, and shown.
-Only the fields the note names, when it names them; never a key, a token or a file's bytes. An item
-the export didn't carry is said to be missing, never guessed. The kept text is the user's alone, and
-goes when the record of the move does.
-*/
-#[test]
-fn each_noted_items_earlier_text_comes_from_the_export_the_move_sent() {
-    let dir = folder("look");
-    let mut keep = Keep::new(Served::of(&[
-        json!({"t": "bot", "id": "agent_1", "name": "Planner",
-               "instructions": "Plan my week.\nKeep Fridays free.", "apiKey": "sk-hidden"}),
-        json!({"t": "row", "table": "schedules", "row": {
-            "id": "s1", "name": "Mornings", "time": "06:30", "prompt": "Brief me."}}),
-        json!({"t": "workspace-file", "botId": "agent_1", "path": "notes.md", "name": "notes.md",
-               "bytes": {"$bytes": "AQID"}}),
-        json!({"t": "row", "table": "credentials", "row": {"name": "Planner", "value": "pw"}}),
-    ]));
-    sent(&mut keep);
-    let waiting = waiting_with(&[note(&[
-        "agents: Planner (changed, not known)",
-        "schedules: Mornings (time)",
-        "agents: Ghost (changed, not known)",
-    ])]);
-    move_waiting::keep(&dir, &waiting).unwrap();
-    keep.save(&dir).unwrap();
+/// The notes a Retry's check answers, and the bundle the move sent, as the server writes them.
+const SERVER_RETRY: &str = include_str!("server-retry.json");
 
-    let look = earlier(&dir, &waiting.to_confirm());
-    let items: Vec<Option<&str>> = look[0].iter().map(|item| item.text.as_deref()).collect();
-    let planner = items[0].expect("Planner's earlier text");
-    assert!(
-        planner.contains("Plan my week.\nKeep Fridays free."),
-        "{planner}"
-    );
-    assert!(!planner.contains("sk-hidden"), "a key was shown: {planner}");
-    assert_eq!(
-        items[1],
-        Some("time: 06:30"),
-        "only the field the note names"
-    );
-    assert_eq!(items[2], None, "an item the export didn't carry is missing");
-    assert!(look[0].iter().all(|item| item.named));
-
-    #[cfg(unix)]
-    assert_eq!(mode(&dir.join(FILE)), 0o600);
-    move_waiting::clear(&dir).unwrap();
-    assert!(!dir.join(FILE).exists(), "the kept text outlived the move");
-    let _ = std::fs::remove_dir_all(&dir);
+/// The fixture's bundle, kept as the move keeps it, and its notes as this app reads them.
+fn from_the_server(name: &str) -> (PathBuf, Waiting) {
+    let fixture: Value = serde_json::from_str(SERVER_RETRY).unwrap();
+    let notes: Vec<Note> = serde_json::from_value(fixture["notes"].clone()).unwrap();
+    kept_with(name, fixture["bundle"].as_array().unwrap(), &notes)
 }
 
 /**
-Only a Bot's, a Conversation's, a Routine's, a Memory's or a Skill's text is kept, and of those never a
-field that holds an address, a header, an environment or a setting. A plugin's address with its key,
-a routine's webhook address and a named record of a kind the screen doesn't know never reach the kept
-file nor a saved copy: those items are said to be missing.
+With the server's notes as they are, every item on the confirm screen said its earlier
+text wasn't on this computer, and so did the saved copy. Each item names its record by table and key,
+and the app finds it in what it kept of the export it sent: a Bot's settings, its instructions file
+(every line of it), a memory with no name, a skill's file, a conversation, and each of two routines
+with the same name. A long name is shown whole, the word "Regular" is never shown, and the saved
+copy holds every character.
 */
 #[test]
-fn only_the_known_kinds_text_is_kept_and_never_an_address() {
-    let dir = folder("narrow");
-    let picked = folder("narrow-picked");
+fn every_item_the_server_names_shows_its_earlier_text_in_full() {
+    let (dir, waiting) = from_the_server("server-retry");
+    let picked = folder("server-retry-picked");
     std::fs::create_dir_all(&picked).unwrap();
-    let mut keep = Keep::new(Served::of(&[
-        json!({"t": "plugin", "name": "Calendar",
-               "url": "https://cal.example/mcp?apiKey=PLUGINKEY111", "about": "PLUGINTEXT222"}),
-        json!({"t": "row", "table": "plugins", "row": {
-            "name": "Mail", "url": "https://mail.example/?k=PLUGINKEY333"}}),
-        json!({"t": "row", "table": "schedules", "row": {
-            "name": "Mornings", "time": "06:30",
-            "webhook": "https://hooks.example/WEBHOOK444",
-            "notifyUri": "https://n.example/URI555",
-            "callbackEndpoint": "https://e.example/ENDPOINT666",
-            "Headers": "X-Thing: HEADER777",
-            "envVars": "ENV888",
-            "configJson": "CONFIG999"}}),
-        json!({"t": "gadget", "name": "Widget", "about": "UNKNOWNKIND000"}),
-    ]));
-    sent(&mut keep);
-    let waiting = waiting_with(&[note(&[
-        "Calendar",
-        "plugins: Mail (url)",
-        "schedules: Mornings (changed, not known)",
-        "Widget",
-    ])]);
-    move_waiting::keep(&dir, &waiting).unwrap();
-    keep.save(&dir).unwrap();
-
-    let look = earlier(&dir, &waiting.to_confirm());
-    let items: Vec<Option<&str>> = look[0].iter().map(|item| item.text.as_deref()).collect();
-    assert_eq!(items, vec![None, None, Some("time: 06:30"), None]);
-
-    let kept = std::fs::read_to_string(dir.join(FILE)).unwrap();
-    let copy =
-        std::fs::read_to_string(save_copy(&dir, &waiting.to_confirm(), &picked).unwrap()).unwrap();
-    for value in [
-        "PLUGINKEY111",
-        "PLUGINTEXT222",
-        "PLUGINKEY333",
-        "WEBHOOK444",
-        "URI555",
-        "ENDPOINT666",
-        "HEADER777",
-        "ENV888",
-        "CONFIG999",
-        "UNKNOWNKIND000",
-    ] {
-        assert!(!kept.contains(value), "{value} kept: {kept}");
-        assert!(!copy.contains(value), "{value} in the copy: {copy}");
+    let to_confirm = waiting.to_confirm();
+    let look = earlier(&dir, &to_confirm);
+    let note = &to_confirm.notes[0];
+    let shown: Vec<(&str, Option<&str>)> = note
+        .items
+        .iter()
+        .zip(&look[0])
+        .map(|(item, was)| (item.as_str(), was.text.as_deref()))
+        .collect();
+    assert!(
+        shown.iter().all(|(_, text)| text.is_some()),
+        "items with no earlier text: {:#?}",
+        shown
+            .iter()
+            .filter(|(_, text)| text.is_none())
+            .map(|(item, _)| item)
+            .collect::<Vec<_>>()
+    );
+    let text_of = |start: &str| -> Vec<&str> {
+        shown
+            .iter()
+            .filter(|(item, _)| item.starts_with(start))
+            .map(|(item, text)| text.unwrap_or_else(|| panic!("no earlier text for {item}")))
+            .collect()
+    };
+    assert!(text_of("Bot Plans my days.")[0].contains("Hand out the trips."));
+    let instructions = text_of("Bot instructions Planner")[0];
+    assert!(instructions.contains("Step 1: plan"), "{instructions}");
+    assert!(
+        instructions.contains("Step 120: plan"),
+        "cut: {instructions}"
+    );
+    assert!(text_of("A Memory")[0].contains("Prefers coffee, black, before nine."));
+    assert!(text_of("Skill files")[0].contains("Kept there."));
+    assert!(text_of("Conversation Renamed there")[0].contains("Renamed there"));
+    let digests = text_of("Routine Digest:");
+    assert_eq!(digests.len(), 2, "{shown:?}");
+    assert!(
+        digests[0].contains("Sum up my evening. (1)"),
+        "{}",
+        digests[0]
+    );
+    assert!(
+        digests[1].contains("Sum up my evening. (2)"),
+        "{}",
+        digests[1]
+    );
+    let long = note
+        .items
+        .iter()
+        .find(|item| item.starts_with("Routine Every weekday morning"))
+        .unwrap();
+    assert!(
+        long.contains("then stop: instruction changed"),
+        "cut: {long}"
+    );
+    assert!(text_of("Routine Every weekday morning")[0].contains("Sum up my evening. (3)"));
+    for said in std::iter::once(&note.text).chain(&note.items) {
+        assert!(!said.contains("Regular"), "{said}");
     }
-    assert_eq!(copy.matches(MISSING).count(), 3, "{copy}");
+
+    let copy =
+        std::fs::read_to_string(save_copy(&dir, &to_confirm, &picked, &[]).unwrap()).unwrap();
+    assert!(copy.contains("Step 120: plan the day"), "the copy was cut");
+    assert!(!copy.contains("isn't on this computer"), "{copy}");
+    assert!(!copy.contains("Regular"), "{copy}");
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&picked);
 }
 
 /**
-A memory keeps its earlier text whichever name its table goes by: `memories` or `personal_memories`,
-named in the note by the table (`memories: Coffee (content)`) or in plain words (`Memory Tea: …`).
+No secret the export carries in a place of its own is kept, nor written into a saved copy: a key in
+a Bot's settings or its headers, an address with a key in it, a row of keys, connections, sessions,
+licences or sign-ins, a sealed model, app or Bot key, an install or session token, and a browser
+profile's cookies. What the person typed into a memory is kept as they typed it, and the copy says it
+holds the full text.
 */
 #[test]
-fn a_memorys_earlier_text_is_kept_whatever_its_table_is_called() {
-    let dir = folder("memories");
-    let mut keep = Keep::new(Served::of(&[
-        json!({"t": "row", "table": "memories", "row": {"name": "Coffee", "content": "Oat milk."}}),
-        json!({"t": "row", "table": "personal_memories", "row": {
-            "name": "Tea", "content": "No sugar."}}),
-        json!({"t": "row", "table": "memories", "row": {"name": "Walks", "content": "Mornings."}}),
-    ]));
-    sent(&mut keep);
-    let waiting = waiting_with(&[note(&[
-        "memories: Coffee (content)",
-        "personal_memories: Tea (content)",
-        "Memory Walks: may have changed on your earlier OpenBot; copy what you want from it",
-    ])]);
-    move_waiting::keep(&dir, &waiting).unwrap();
-    keep.save(&dir).unwrap();
+fn no_secret_the_export_carries_in_a_place_of_its_own_is_kept() {
+    let planted = [
+        json!({"t": "row", "table": "agents", "row": {"id": "agent_1", "name": "Planner",
+            "configuration": {"systemPrompt": "Plan my week.", "apiKey": "PLANT-AGENT-APIKEY",
+                "headers": {"Authorization": "PLANT-HEADER"}, "authHeader": "PLANT-AUTHHEADER",
+                "url": "https://agent.example/?key=PLANT-URLKEY", "installToken": "PLANT-INSTALL",
+                "sessionToken": "PLANT-SESSION-FIELD", "licence": "PLANT-LICENCE-FIELD",
+                "env": {"OPENAI": "PLANT-ENV"}}}}),
+        json!({"t": "row", "table": "credentials", "row": {"id": "c1", "provider": "openai",
+            "value": "PLANT-CREDENTIAL"}}),
+        json!({"t": "row", "table": "ai_connections", "row": {"id": "a1", "value": "PLANT-AICONN"}}),
+        json!({"t": "row", "table": "additional_ai_connections", "row": {"provider": "x",
+            "value": "PLANT-ADDL"}}),
+        json!({"t": "row", "table": "plugin_connections", "row": {"id": "p1",
+            "value": "PLANT-PLUGIN"}}),
+        json!({"t": "row", "table": "sessions", "row": {"id": "s1", "value": "PLANT-SESSION-ROW"}}),
+        json!({"t": "row", "table": "licenses", "row": {"id": "l1", "value": "PLANT-LICENCE-ROW"}}),
+        json!({"t": "row", "table": "install_tokens", "row": {"id": "i1", "value": "PLANT-INSTALL-ROW"}}),
+        json!({"t": "row", "table": "bot_browser_sign_ins", "row": {"botId": "agent_1",
+            "site": "mail.example", "value": "PLANT-SIGNIN"}}),
+        json!({"t": "row", "table": "schedules", "row": {"id": "s2", "title": "Mornings",
+            "webhook": "https://hooks.example/PLANT-WEBHOOK"}}),
+        json!({"t": "model-key", "provider": "openai", "sealed": "PLANT-SEALED-MODEL"}),
+        json!({"t": "app-key", "app": "mail", "sealed": "PLANT-SEALED-APP"}),
+        json!({"t": "bot-key", "table": "agents", "id": "agent_1", "header": "Authorization",
+            "sealed": "PLANT-SEALED-BOT"}),
+        json!({"t": "browser-profile-file", "botId": "agent_1", "path": "Cookies", "offset": 0,
+            "data": STANDARD.encode("PLANT-COOKIE"), "last": true}),
+        json!({"t": "row", "table": "personal_memories", "row": {"id": "m1",
+            "content": "My key is sk-TYPED-BY-PERSON."}}),
+    ];
+    let items = [
+        "Bot Planner",
+        "A Memory",
+        "Planner's key",
+        "A connection",
+        "Routine Mornings",
+    ];
+    let records = [
+        row("agents", "agent_1"),
+        row("personal_memories", "m1"),
+        Value::Null,
+        row("credentials", "c1"),
+        row("schedules", "s2"),
+    ];
+    let (dir, waiting) = kept_with("secrets", &planted, &[note(&items, &records)]);
+    let picked = folder("secrets-picked");
+    std::fs::create_dir_all(&picked).unwrap();
+    let to_confirm = waiting.to_confirm();
+    let look = earlier(&dir, &to_confirm);
+    assert!(texts(&look)[0].unwrap().contains("Plan my week."));
+    assert!(texts(&look)[1].unwrap().contains("sk-TYPED-BY-PERSON"));
+    assert_eq!(texts(&look)[2], None, "a key is never shown");
+    assert_eq!(texts(&look)[3], None, "a connection's row isn't kept");
 
-    let look = earlier(&dir, &waiting.to_confirm());
-    let items: Vec<Option<&str>> = look[0].iter().map(|item| item.text.as_deref()).collect();
-    assert_eq!(
-        items,
-        vec![
-            Some("content: Oat milk."),
-            Some("content: No sugar."),
-            Some("content: Mornings.")
-        ]
+    let kept = std::fs::read_to_string(dir.join(FOLDER).join(KEPT)).unwrap();
+    let copy =
+        std::fs::read_to_string(save_copy(&dir, &to_confirm, &picked, &[]).unwrap()).unwrap();
+    for value in [
+        "PLANT-AGENT-APIKEY",
+        "PLANT-HEADER",
+        "PLANT-AUTHHEADER",
+        "PLANT-URLKEY",
+        "PLANT-INSTALL",
+        "PLANT-SESSION-FIELD",
+        "PLANT-LICENCE-FIELD",
+        "PLANT-ENV",
+        "PLANT-CREDENTIAL",
+        "PLANT-AICONN",
+        "PLANT-ADDL",
+        "PLANT-PLUGIN",
+        "PLANT-SESSION-ROW",
+        "PLANT-LICENCE-ROW",
+        "PLANT-INSTALL-ROW",
+        "PLANT-SIGNIN",
+        "PLANT-WEBHOOK",
+        "PLANT-SEALED-MODEL",
+        "PLANT-SEALED-APP",
+        "PLANT-SEALED-BOT",
+        "PLANT-COOKIE",
+        &STANDARD.encode("PLANT-COOKIE"),
+    ] {
+        assert!(!kept.contains(value), "{value} kept");
+        assert!(!copy.contains(value), "{value} in the copy");
+    }
+    assert!(copy.contains("sk-TYPED-BY-PERSON"));
+    assert!(copy.contains("including anything typed into it, such as a key"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&picked);
+}
+
+/**
+A conversation's messages and a Bot's workspace file are kept whole and shown under their items,
+found by their records alone: the workspace file by its Bot and path, pieced together in order. A
+file that isn't text, a record the export didn't carry, a table this app doesn't know, and a record
+two kept rows answer to are each said not to be shown, with where they still are; never an error.
+*/
+#[test]
+fn messages_and_workspace_files_show_and_anything_else_says_where_it_is() {
+    let records = [
+        json!({"t": "row", "table": "channels", "row": {"id": "ch1", "name": "Trips"}}),
+        json!({"t": "history", "channelId": "ch1", "userId": "u", "agentId": "agent_1",
+        "threadId": "t1", "messageCount": 2, "runs": [{"sourceRunId": "r", "status": "success",
+        "messages": [
+            {"sourceMessageId": "m1", "role": "user", "content": [{"type": "text", "text": "Book Lisbon."}]},
+            {"sourceMessageId": "m2", "role": "assistant", "content": [{"type": "text", "text": "Booked for May."}]}
+        ]}]}),
+        json!({"t": "workspace-file", "botId": "agent_1", "path": "notes/plan.md", "offset": 0,
+            "data": STANDARD.encode("First half, "), "last": false}),
+        json!({"t": "workspace-file", "botId": "agent_1", "path": "notes/plan.md", "offset": 12,
+            "data": STANDARD.encode("second half."), "last": true}),
+        json!({"t": "workspace-file", "botId": "agent_1", "path": "photo.png", "offset": 0,
+            "data": STANDARD.encode([0xff, 0xfe, 0x00, 0x81]), "last": true}),
+        json!({"t": "row", "table": "schedules", "row": {"id": "twice", "title": "A"}}),
+        json!({"t": "row", "table": "schedules", "row": {"id": "twice", "title": "B"}}),
+    ];
+    let file =
+        |path: &str| json!({"table": "workspace-file", "key": {"botId": "agent_1", "path": path}});
+    let items = [
+        "Conversation Trips",
+        "Planner's workspace file: notes/plan.md",
+        "Planner's workspace file: photo.png",
+        "Routine Gone",
+        "Gadget Thing",
+        "Routine Twice",
+        "Something else",
+    ];
+    let named = [
+        row("channels", "ch1"),
+        file("notes/plan.md"),
+        file("photo.png"),
+        row("schedules", "gone"),
+        row("gadgets", "g1"),
+        row("schedules", "twice"),
+        json!({"table": 7}),
+    ];
+    let (dir, waiting) = kept_with("nested", &records, &[note(&items, &named)]);
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    let conversation = texts(&look)[0].unwrap();
+    assert!(
+        conversation.contains("user: Book Lisbon."),
+        "{conversation}"
     );
+    assert!(
+        conversation.contains("assistant: Booked for May."),
+        "{conversation}"
+    );
+    assert_eq!(texts(&look)[1], Some("First half, second half."));
+    for at in 2..items.len() {
+        assert_eq!(look[0][at].text, None, "{}", items[at]);
+        assert_eq!(look[0][at].why.as_deref(), Some(NOT_SHOWN), "{}", items[at]);
+        assert!(!NOT_SHOWN.contains("isn't on this computer"));
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Taking the record off also takes a kept file a write left half done.
+/**
+Kept text that can't be read is an error the screen says (`UNREADABLE`), never an empty list under
+the items; the saved copy says it too, and still holds every note and item.
+*/
 #[test]
-fn clearing_the_record_takes_a_half_written_kept_file() {
+fn kept_text_that_cant_be_read_is_said() {
+    let (dir, waiting) = kept_with(
+        "unreadable",
+        &[json!({"t": "row", "table": "schedules", "row": {"id": "s1", "title": "Mornings"}})],
+        &[note(&["Routine Mornings"], &[row("schedules", "s1")])],
+    );
+    std::fs::write(dir.join(FOLDER).join(KEPT), b"{not json").unwrap();
+    assert!(earlier_text(&dir, &waiting.to_confirm()).is_err());
+    let look = earlier(&dir, &waiting.to_confirm());
+    assert_eq!(look[0][0].why.as_deref(), Some(NOT_SHOWN));
+    let picked = folder("unreadable-picked");
+    std::fs::create_dir_all(&picked).unwrap();
+    let copy =
+        std::fs::read_to_string(save_copy(&dir, &waiting.to_confirm(), &picked, &[]).unwrap())
+            .unwrap();
+    assert!(
+        copy.contains(UNREADABLE) && copy.contains("Routine Mornings"),
+        "{copy}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&picked);
+}
+
+/**
+The kept text is the user's alone as it is made: its folder 0700, its file 0600. A link where its
+folder goes is never followed: nothing is written where it points.
+*/
+#[cfg(unix)]
+#[test]
+fn the_kept_text_is_owner_only_as_it_is_made_and_never_through_a_link() {
+    let (dir, _) = kept_with(
+        "private",
+        &[json!({"t": "row", "table": "schedules", "row": {"id": "s1", "title": "Mornings"}})],
+        &[],
+    );
+    assert_eq!(mode(&dir.join(FOLDER)), 0o700);
+    assert_eq!(mode(&dir.join(FOLDER).join(KEPT)), 0o600);
+
+    let linked = folder("linked");
+    let elsewhere = folder("elsewhere");
+    std::fs::create_dir_all(&linked).unwrap();
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, linked.join(FOLDER)).unwrap();
+    let mut keep = Keep::new(Served::of(&[json!({"t": "row", "table": "schedules",
+        "row": {"id": "s1", "title": "Mornings"}})]));
+    sent(&mut keep);
+    assert!(keep.save(&linked).is_err());
+    assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0);
+    move_waiting::clear(&linked).unwrap();
+    assert!(elsewhere.exists(), "clearing followed the link");
+    for each in [&dir, &linked, &elsewhere] {
+        let _ = std::fs::remove_dir_all(each);
+    }
+}
+
+/// What finishing asks of this computer and the OpenBot it went into, all answered as asked.
+struct Answered {
+    notes: Vec<Note>,
+}
+
+impl Finish for Answered {
+    fn stop(&mut self, _: &Waiting) -> Result<(), String> {
+        Ok(())
+    }
+    fn ran_since_pause(&mut self, _: &Waiting) -> Result<bool, String> {
+        Ok(false)
+    }
+    fn check(&mut self, _: &Waiting) -> Result<Verification, String> {
+        Ok(self.matched())
+    }
+    fn confirmed(&mut self, _: &Waiting) -> Result<Verification, String> {
+        Ok(self.matched())
+    }
+    fn remove(&mut self, _: &Waiting) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+}
+
+impl Answered {
+    fn matched(&self) -> Verification {
+        Verification {
+            matches: true,
+            kinds: Vec::new(),
+            notes: self.notes.clone(),
+            reconnect: Vec::new(),
+            carried: Vec::new(),
+            not_matching: Vec::new(),
+            holds_routines: true,
+        }
+    }
+}
+
+/**
+The app's own kept text lives as long as the move waits: it is deleted once the person confirms and
+the move finishes, and when the move ends with the earlier OpenBot kept (someone else uses it, so
+the person stays on it). A copy the person saved on purpose is theirs, and stays.
+*/
+#[test]
+fn the_kept_text_goes_when_the_move_finishes_or_the_person_stays_and_a_saved_copy_stays() {
+    let records =
+        [json!({"t": "row", "table": "schedules", "row": {"id": "s1", "title": "Mornings"}})];
+    let notes = [note(&["Routine Mornings"], &[row("schedules", "s1")])];
+    let picked = folder("lifetime-picked");
+    std::fs::create_dir_all(&picked).unwrap();
+
+    let (finished, waiting) = kept_with("finished", &records, &notes);
+    let copy = save_copy(&finished, &waiting.to_confirm(), &picked, &[]).unwrap();
+    move_waiting::confirm(&finished, &waiting.key()).unwrap();
+    let mut answered = Answered {
+        notes: notes.to_vec(),
+    };
+    let done = move_waiting::finish(&finished, &mut answered);
+    assert!(matches!(done, Finished::Removed { .. }), "{done:?}");
+    assert!(
+        !finished.join(FOLDER).exists(),
+        "the kept text outlived the move"
+    );
+
+    let (stayed, _) = kept_with("stayed", &records, &notes);
+    let mut on_record = move_waiting::read(&stayed).unwrap().unwrap();
+    on_record.alone = false;
+    move_waiting::keep(&stayed, &on_record).unwrap();
+    assert_eq!(
+        move_waiting::finish(&stayed, &mut answered),
+        Finished::Shared
+    );
+    assert!(
+        !stayed.join(FOLDER).exists(),
+        "the kept text outlived the move"
+    );
+
+    assert!(copy.exists(), "the person's own copy was deleted");
+    for each in [&finished, &stayed, &picked] {
+        let _ = std::fs::remove_dir_all(each);
+    }
+}
+
+/**
+A copy saved inside a native OpenBot's own folder is deleted with it. A copy is never
+saved in a folder this app or an OpenBot on this computer deletes, nor in one inside it: nothing is
+written there, and the person is asked for a folder of their own. A refused folder that holds the
+home folder refuses nothing.
+*/
+#[test]
+fn a_copy_is_never_saved_where_openbot_deletes_it() {
+    let (dir, waiting) = kept_with(
+        "refused",
+        &[json!({"t": "row", "table": "schedules", "row": {"id": "s1", "title": "Mornings"}})],
+        &[note(&["Routine Mornings"], &[row("schedules", "s1")])],
+    );
+    let native_root = folder("native-root");
+    let inside = native_root.join("data").join("notes");
+    std::fs::create_dir_all(&inside).unwrap();
+    let refused = vec![native_root.clone(), dir.clone()];
+    for place in [&native_root, &inside, &dir] {
+        assert_eq!(
+            save_copy(&dir, &waiting.to_confirm(), place, &refused),
+            Err(REFUSED.to_owned())
+        );
+        assert!(!place.join(COPY_NAME).exists());
+    }
+    let own = folder("own");
+    std::fs::create_dir_all(&own).unwrap();
+    assert!(save_copy(&dir, &waiting.to_confirm(), &own, &refused).is_ok());
+    let home = dirs::home_dir().unwrap();
+    assert!(!refused_folder(
+        &own,
+        &[home.clone(), home.parent().unwrap().to_path_buf()]
+    ));
+    for each in [&dir, &native_root, &own] {
+        let _ = std::fs::remove_dir_all(each);
+    }
+}
+
+/// Taking the record off also takes a kept file an older app left, and one a write left half done.
+#[test]
+fn clearing_the_record_takes_an_older_kept_file_and_a_half_written_one() {
     let dir = folder("partial");
     std::fs::create_dir_all(&dir).unwrap();
     let partial = dir.join(format!("{FILE}.4242.partial"));
     std::fs::write(&partial, b"[]").unwrap();
+    std::fs::write(dir.join(FILE), b"[]").unwrap();
     std::fs::write(dir.join("other.txt"), b"mine").unwrap();
     move_waiting::clear(&dir).unwrap();
     assert!(
         !partial.exists(),
         "a half-written kept file outlived the move"
+    );
+    assert!(
+        !dir.join(FILE).exists(),
+        "an older kept file outlived the move"
     );
     assert!(dir.join("other.txt").exists());
     let _ = std::fs::remove_dir_all(&dir);
@@ -252,34 +566,39 @@ fn clearing_the_record_takes_a_half_written_kept_file() {
 fn lines_are_read_whole_however_the_stream_cuts_them() {
     let mut lines = Lines::default();
     let text = concat!(
-        r#"{"t":"bot","name":"A","instructions":"one"}"#,
+        r#"{"t":"row","table":"agents","row":{"id":"a","name":"A"}}"#,
         "\n",
-        r#"{"t":"bot","name":"B","instructions":"two"}"#,
+        r#"{"t":"row","table":"agents","row":{"id":"b","name":"B"}}"#,
         "\n",
     );
     for byte in text.as_bytes() {
         lines.write_all(std::slice::from_ref(byte)).unwrap();
     }
     lines.write_all(text.as_bytes()).unwrap();
-    let names: Vec<&str> = lines.kept.iter().map(|kept| kept.name.as_str()).collect();
-    assert_eq!(names, vec!["A", "B", "A", "B"]);
+    let ids: Vec<&str> = lines
+        .kept
+        .records
+        .iter()
+        .map(|kept| kept.record["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, vec!["a", "b", "a", "b"]);
     assert!(lines.pending.is_empty());
 }
 
 /// A move that sent nothing (refused before its export) keeps no text over the one that waits.
 #[test]
 fn a_move_that_sent_nothing_keeps_the_text_of_the_one_that_waits() {
-    let dir = folder("nothing-sent");
-    let mut first = Keep::new(Served::of(&[
-        json!({"t": "bot", "name": "Planner", "instructions": "A"}),
-    ]));
-    sent(&mut first);
-    let waiting = waiting_with(&[note(&["agents: Planner (changed, not known)"])]);
-    move_waiting::keep(&dir, &waiting).unwrap();
-    first.save(&dir).unwrap();
+    let (dir, waiting) = kept_with(
+        "nothing-sent",
+        &[
+            json!({"t": "row", "table": "agents", "row": {"id": "a1", "name": "Planner",
+            "configuration": {"systemPrompt": "A"}}}),
+        ],
+        &[note(&["Bot Planner"], &[row("agents", "a1")])],
+    );
     Keep::new(Served::of(&[])).save(&dir).unwrap();
     let look = earlier(&dir, &waiting.to_confirm());
-    assert_eq!(look[0][0].text.as_deref(), Some("instructions: A"));
+    assert!(texts(&look)[0].unwrap().contains("\"systemPrompt\": \"A\""));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -290,23 +609,23 @@ copy takes the next free name, and the file there keeps every byte.
 */
 #[test]
 fn a_saved_copy_goes_into_the_picked_folder_and_never_over_a_file() {
-    let dir = folder("record");
+    let (dir, waiting) = kept_with(
+        "record",
+        &[
+            json!({"t": "row", "table": "agents", "row": {"id": "a1", "name": "Planner",
+            "configuration": {"systemPrompt": "Plan my week."}}}),
+        ],
+        &[note(
+            &["Bot Planner", "Bot Ghost"],
+            &[row("agents", "a1"), row("agents", "ghost")],
+        )],
+    );
     let picked = folder("picked");
     std::fs::create_dir_all(&picked).unwrap();
-    let mut keep = Keep::new(Served::of(&[
-        json!({"t": "bot", "name": "Planner", "instructions": "Plan my week."}),
-    ]));
-    sent(&mut keep);
-    let waiting = waiting_with(&[note(&[
-        "agents: Planner (changed, not known)",
-        "agents: Ghost (changed, not known)",
-    ])]);
-    move_waiting::keep(&dir, &waiting).unwrap();
-    keep.save(&dir).unwrap();
     std::fs::write(picked.join(COPY_NAME), b"mine").unwrap();
 
-    let first = save_copy(&dir, &waiting.to_confirm(), &picked).unwrap();
-    let second = save_copy(&dir, &waiting.to_confirm(), &picked).unwrap();
+    let first = save_copy(&dir, &waiting.to_confirm(), &picked, &[]).unwrap();
+    let second = save_copy(&dir, &waiting.to_confirm(), &picked, &[]).unwrap();
     assert_eq!(std::fs::read(picked.join(COPY_NAME)).unwrap(), b"mine");
     assert_ne!(first, second);
     for saved in [&first, &second] {
@@ -315,7 +634,7 @@ fn a_saved_copy_goes_into_the_picked_folder_and_never_over_a_file() {
         assert_eq!(mode(saved), 0o600);
         let text = std::fs::read_to_string(saved).unwrap();
         assert!(text.contains("Plan my week."), "{text}");
-        assert!(text.contains(MISSING), "{text}");
+        assert!(text.contains(NOT_SHOWN), "{text}");
     }
     assert_eq!(std::fs::read_dir(&picked).unwrap().count(), 3);
     let _ = std::fs::remove_dir_all(&dir);

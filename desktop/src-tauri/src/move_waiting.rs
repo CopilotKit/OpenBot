@@ -152,6 +152,7 @@ impl Waiting {
             text: RAN_SINCE.to_owned(),
             items: Vec::new(),
             act_first: true,
+            records: Vec::new(),
         });
         ToConfirm {
             notes: ran.into_iter().chain(self.notes.iter().cloned()).collect(),
@@ -222,17 +223,15 @@ pub fn keep(dir: &Path, waiting: &Waiting) -> std::io::Result<()> {
     written
 }
 
-/// The record taken off, with the earlier text kept beside it (`move_earlier::FILE`, and any copy of
-/// it a write left half done): the removal
-/// is done, or the move ended.
+/// The record taken off, with the earlier text kept beside it (`move_earlier::remove_kept`): the
+/// removal is done, or the move ended, the earlier OpenBot kept. A copy the person saved elsewhere
+/// stays.
 pub fn clear(dir: &Path) -> std::io::Result<()> {
-    for file in [crate::move_earlier::FILE, FILE] {
-        match std::fs::remove_file(dir.join(file)) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
-            _ => {}
-        }
+    crate::move_earlier::remove_kept(dir)?;
+    match std::fs::remove_file(dir.join(FILE)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
     }
-    crate::move_earlier::remove_partials(dir)
 }
 
 /// Said when the confirmation isn't for the move that waits now.

@@ -4093,6 +4093,7 @@ mod tests {
                     count: Some(1),
                     items: vec!["big.iso".to_owned()],
                     act_before_removal: None,
+                    records: None,
                 },
                 moving::Note {
                     code: "isolated-bot-made-ordinary".to_owned(),
@@ -4101,6 +4102,7 @@ mod tests {
                     count: None,
                     items: Vec::new(),
                     act_before_removal: None,
+                    records: None,
                 },
             ],
             reconnect: Vec::new(),
