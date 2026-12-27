@@ -18,7 +18,7 @@ use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{Address, Engine};
-use crate::folder_share::{folder_identity, write_file_in, FolderIdentity, BACKUP_FOLDER};
+use crate::folder_share::{folder_identity, write_file_pinned, FolderIdentity, BACKUP_FOLDER};
 use crate::quiet::said as command_said;
 
 #[cfg(test)]
@@ -1747,8 +1747,9 @@ impl Inner {
             // As a writable sandbox would be: never beside one that can write around it.
             self.refuse_beside_a_writer(&folder)?;
             self.ensure_operation_still_allowed(operation, &grant)?;
-            write_file_in(
+            write_file_pinned(
                 &grant.root,
+                grant.identity,
                 &names,
                 backup_name.as_bytes(),
                 content.as_bytes(),
@@ -6674,6 +6675,28 @@ mod seam {
         assert_eq!(broker.asked(), vec![]);
     }
 
+    /// An approved file change is written only into the folder the person granted: another folder
+    /// put at the same path afterwards is never written.
+    #[test]
+    fn an_approved_file_change_is_never_written_into_another_folder_at_the_path() {
+        let broker = Broker::new();
+        let granted = broker.root.with_extension("granted");
+        fs::rename(&broker.root, &granted).unwrap();
+        fs::create_dir(&broker.root).unwrap();
+        fs::write(broker.root.join("notes.txt"), "another folder\n").unwrap();
+        let mut operation =
+            Broker::operation(HostOperationKind::WriteFile, Some("notes.txt"), None, true);
+        operation.content = Some("changed\n".into());
+        let answer = broker.answer(&operation);
+        let written = fs::read_to_string(broker.root.join("notes.txt")).unwrap();
+        println!("write into the replaced folder answered {answer:?}; its file holds {written:?}");
+        let _ = fs::remove_dir_all(&granted);
+        assert!(answer.is_err(), "{answer:?}");
+        assert_eq!(written, "another folder\n");
+        assert!(!broker.root.join(".openbot-backups").exists());
+        assert_eq!(broker.asked(), vec![]);
+    }
+
     /// A list and a read reach the backend once each, over the grant's folder, read-only, and each
     /// sandbox is ended once it ran.
     #[test]
@@ -7146,6 +7169,7 @@ mod live {
                     bot_id: "bot-live".into(),
                     actor_id: "actor-live".into(),
                     bot_name: Some("Live Bot".into()),
+                    identity: test_identity(&root),
                     root,
                     revoked: false,
                 },
@@ -7234,6 +7258,7 @@ mod live {
                     bot_id: bot.into(),
                     actor_id: "actor-live".into(),
                     bot_name: Some(bot.into()),
+                    identity: test_identity(&root),
                     root,
                     revoked: false,
                 },
@@ -7614,6 +7639,7 @@ mod live {
                 name: "case",
                 instance_label: "test-instance",
                 root: &approved,
+                identity: test_identity(&approved),
                 writable: false,
                 script: "true",
             };

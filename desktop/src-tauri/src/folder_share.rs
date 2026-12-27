@@ -434,17 +434,18 @@ pub struct Share {
     writable: bool,
 }
 
-/// The folder, in a grant's root, where `write_file_in` keeps a copy of each file it replaces.
+/// The folder, in a grant's root, where `write_file_pinned` keeps a copy of each file it replaces.
 pub const BACKUP_FOLDER: &str = ".openbot-backups";
 
-/// Writes `content` to the file at `path` (plain names, from the root down) in the folder `root`.
-/// Every name is opened as the share opens the guest's: one at a time from the open root, never
-/// through a symlink or junction, so nothing outside the one file (and its backup) is written. A
-/// regular file already there is first copied to `BACKUP_FOLDER/<backup>` in the root; the answer
-/// says whether it was. A link, a directory or a device at the name is refused, and so is a folder
-/// on the way that is a link.
-pub fn write_file_in(
+/// Writes `content` to the file at `path` (plain names, from the root down) in the folder `root`,
+/// which must still be the one `identity` names. Every name is opened as the share opens the
+/// guest's: one at a time from the open root, never through a symlink or junction, so nothing
+/// outside the one file (and its backup) is written. A regular file already there is first copied
+/// to `BACKUP_FOLDER/<backup>` in the root; the answer says whether it was. A link, a directory or a
+/// device at the name is refused, and so is a folder on the way that is a link.
+pub fn write_file_pinned(
     root: &Path,
+    identity: FolderIdentity,
     path: &[&[u8]],
     backup: &[u8],
     content: &[u8],
@@ -461,6 +462,12 @@ pub fn write_file_in(
         }
     }
     let root = open_root(root)?;
+    if identity_of(&root)? != identity {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "the folder is no longer the one that was granted",
+        ));
+    }
     let Some((file, folders)) = path.split_last() else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
