@@ -2987,8 +2987,8 @@ const THIS_COMPUTER: &str = "That network path leads back to this computer. Choo
                              itself, by its own path on this computer.";
 
 /// Why the network path `text` is never granted, if it is not: it is in a drive's or Windows'
-/// own share, or it leads back to this computer, whose folders are granted by their own paths so
-/// that the checks on them hold. Not a network path: `None`.
+/// own share, or it leads back to this computer, whose folders are granted by their own paths.
+/// Not a network path: `None`.
 fn network_refusal(text: &str, lookups: &Lookups) -> Option<&'static str> {
     use crate::network_path::{destination, in_administrative_share, Destination};
     crate::network_path::unc_parts(text)?;
@@ -3192,7 +3192,7 @@ fn validate_grant_root_within(
         return Err(HostAccessError::Denied(why.into()));
     }
     let root = canonical(path)?;
-    // The canonical path too: a drive letter mapped to a network share is the share's path here.
+    // Checked on the canonical path as well.
     lookups.add(&root, &stopped)?;
     if let Some(why) = network_refusal(&root.to_string_lossy(), lookups) {
         return Err(HostAccessError::Denied(why.into()));

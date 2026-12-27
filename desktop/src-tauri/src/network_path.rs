@@ -1,11 +1,10 @@
 //! What a network path (`\\server\share\...`, `\\?\UNC\server\share\...`) leads to, for the
 //! checks on a folder a person grants a Bot.
 //!
-//! A folder on this computer can be reached through the network as well as by its own path, and
-//! the checks on a grant compare paths. So a network path whose server is this computer is
-//! refused (the person picks the folder by its own path instead), and so is any path in a share
-//! Windows makes for a whole drive or its own folders (`C$`, `ADMIN$`, `IPC$`, `print$`), on any
-//! computer.
+//! Local folders are granted by their local path. A network path whose server is this computer
+//! is refused (the person picks the folder by its own path instead), and so is any path in a
+//! share Windows makes for a whole drive or its own folders (`C$`, `ADMIN$`, `IPC$`, `print$`),
+//! on any computer.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
