@@ -1031,36 +1031,77 @@ fn waiting_with_key<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     key: &str,
 ) -> Result<(PathBuf, moving::ToConfirm), Problem> {
-    for dir in waiting_dirs(app) {
+    waiting_in(
+        waiting_dirs(app),
+        key,
+        move_waiting::NOT_THIS_MOVE,
+        move_waiting::RECORD_UNREADABLE,
+    )
+}
+
+/// `move_earlier_text`'s kinds: no move waits under the key read, the move's record can't be read,
+/// or the kept copy of the earlier OpenBot can't. The screen says each its own way.
+const MOVE_NOT_WAITING: &str = "move-not-waiting";
+const MOVE_RECORD_UNREADABLE: &str = "move-record-unreadable";
+const EARLIER_UNREADABLE: &str = "earlier-unreadable";
+
+/// The move that waits whose key is `key`, in the first of `dirs` that holds it, with that folder.
+/// Err: `not_waiting` when none does, `unreadable` when a record can't be read, each with its kind.
+fn waiting_in(
+    dirs: Vec<PathBuf>,
+    key: &str,
+    not_waiting: &str,
+    unreadable: &str,
+) -> Result<(PathBuf, moving::ToConfirm), Problem> {
+    for dir in dirs {
         match move_waiting::read(&dir) {
             Ok(Some(waiting)) if waiting.unsettled() && waiting.key() == key => {
                 return Ok((dir, waiting.to_confirm()))
             }
             Ok(_) => {}
-            Err(detail) => return Err(Problem::with(move_waiting::RECORD_UNREADABLE, detail)),
+            Err(detail) => {
+                let mut problem = Problem::with(unreadable, detail);
+                problem.kind = Some(MOVE_RECORD_UNREADABLE);
+                return Err(problem);
+            }
         }
     }
-    Err(Problem::plain(move_waiting::NOT_THIS_MOVE))
+    let mut problem = Problem::plain(not_waiting);
+    problem.kind = Some(MOVE_NOT_WAITING);
+    Err(problem)
+}
+
+/// `move_earlier_text` over `dirs`: the earlier text, or which thing failed, as its kind.
+fn earlier_text_in(
+    dirs: Vec<PathBuf>,
+    key: &str,
+) -> Result<Vec<Vec<move_earlier::EarlierItem>>, Problem> {
+    let (dir, to_confirm) = waiting_in(
+        dirs,
+        key,
+        move_earlier::NOT_WAITING_NOW,
+        move_earlier::RECORD_UNREADABLE,
+    )?;
+    move_earlier::earlier_text(&dir, &to_confirm).map_err(|detail| {
+        log::warn!("[move] {detail}");
+        let mut problem = Problem::plain(move_earlier::UNREADABLE);
+        problem.kind = Some(EARLIER_UNREADABLE);
+        problem
+    })
 }
 
 /**
 The earlier OpenBot's text for each item the notes of the move that waits name (`key`), read from
 what the move kept of its export (`move_earlier`). The earlier OpenBot isn't started or opened.
-Kept text that can't be read is said (`move_earlier::UNREADABLE`); what it holds is never logged.
+What failed is said as it is: a different move waits now, the move's record can't be read, or the
+kept copy can't (`move_earlier::UNREADABLE`); what it holds is never logged.
 */
 #[tauri::command]
 pub async fn move_earlier_text<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     key: String,
 ) -> Result<Vec<Vec<move_earlier::EarlierItem>>, Problem> {
-    blocking(move || {
-        let (dir, to_confirm) = waiting_with_key(&app, &key)?;
-        move_earlier::earlier_text(&dir, &to_confirm).map_err(|detail| {
-            log::warn!("[move] {detail}");
-            Problem::plain(move_earlier::UNREADABLE)
-        })
-    })
-    .await
+    blocking(move || earlier_text_in(waiting_dirs(&app), &key)).await
 }
 
 /**
@@ -2475,6 +2516,51 @@ mod held_by_move_tests {
         assert_eq!(held_by_move_in(&dir), Some(HELD_BY_MOVE));
         move_waiting::clear(&dir).unwrap();
         assert_eq!(held_by_move_in(&dir), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod earlier_text_tests {
+    use super::*;
+
+    /**
+    The earlier text that can't be read says which thing failed, as its kind and its sentence: a
+    different move waits now, the move's record can't be read, or the kept copy can't.
+    */
+    #[test]
+    fn earlier_text_that_cant_be_read_says_which_thing_failed() {
+        let dir = std::env::temp_dir().join(format!("earlier-text-{}", uuid::Uuid::new_v4()));
+        let waiting = move_waiting::Waiting {
+            into: move_waiting::MovedInto::Cloud,
+            waits: true,
+            ..move_waiting::Waiting::default()
+        };
+        move_waiting::keep(&dir, &waiting).unwrap();
+        let failed = |key: &str| earlier_text_in(vec![dir.clone()], key).unwrap_err();
+
+        let stale = failed("another-move");
+        assert_eq!(stale.kind, Some(MOVE_NOT_WAITING));
+        assert_eq!(stale.said, move_earlier::NOT_WAITING_NOW);
+        assert_eq!(
+            stale.said,
+            "This is no longer the move that waits on this computer, so nothing can be shown under \
+             the items. Reopen the move to see the one that waits."
+        );
+
+        let kept = failed(&waiting.key());
+        assert_eq!(kept.kind, Some(EARLIER_UNREADABLE));
+        assert_eq!(kept.said, move_earlier::UNREADABLE);
+
+        std::fs::write(dir.join(move_waiting::FILE), b"{not json").unwrap();
+        let record = failed(&waiting.key());
+        assert_eq!(record.kind, Some(MOVE_RECORD_UNREADABLE));
+        assert_eq!(
+            record.said,
+            "OpenBot couldn't read its record of the move, so nothing can be shown under the items. \
+             Check there's room on the disk, then reopen the move. Everything is still in your \
+             earlier OpenBot, which stays stopped on this computer until you remove it."
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

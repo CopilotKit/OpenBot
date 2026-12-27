@@ -49,9 +49,34 @@ export type EarlierItem = {
 export const EARLIER_NOT_SHOWN =
   "This can't be shown here. It is still in your earlier OpenBot, which stays stopped on this computer until you remove it.";
 
-/** Said when the kept text can't be read (`move_earlier::UNREADABLE`). */
+/** Said when the kept copy can't be read (`move_earlier::UNREADABLE`). */
 export const EARLIER_UNREADABLE =
   "OpenBot couldn't read the copy it kept of your earlier OpenBot, so nothing can be shown under the items. Everything is still in your earlier OpenBot, which stays stopped on this computer until you remove it.";
+
+/** Said when the key read isn't the move that waits now (`move_earlier::NOT_WAITING_NOW`). */
+export const EARLIER_NOT_WAITING =
+  "This is no longer the move that waits on this computer, so nothing can be shown under the items. Reopen the move to see the one that waits.";
+
+/** Said when the move's record can't be read (`move_earlier::RECORD_UNREADABLE`). */
+export const EARLIER_RECORD_UNREADABLE =
+  "OpenBot couldn't read its record of the move, so nothing can be shown under the items. Check there's room on the disk, then reopen the move. Everything is still in your earlier OpenBot, which stays stopped on this computer until you remove it.";
+
+/**
+ * What the main text says when `move_earlier_text` fails, by its kind: a different move waits now,
+ * the move's record can't be read, or the kept copy can't. Any other failure says its own sentence.
+ */
+function earlierFailed(problem: Problem): string {
+  switch (problem.kind) {
+    case "move-not-waiting":
+      return EARLIER_NOT_WAITING;
+    case "move-record-unreadable":
+      return EARLIER_RECORD_UNREADABLE;
+    case "earlier-unreadable":
+      return EARLIER_UNREADABLE;
+    default:
+      return problem.said;
+  }
+}
 
 /** Said beside Save a copy: the copy holds everything, as typed. */
 export const COPY_HOLDS_ALL =
@@ -88,23 +113,24 @@ export function MoveConfirm({
   const [problem, setProblem] = useState<Problem | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [earlier, setEarlier] = useState<EarlierItem[][] | null>(null);
-  const [unreadable, setUnreadable] = useState(false);
+  /** Why the earlier text can't be shown, or null while it can. */
+  const [unreadable, setUnreadable] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
   const key = toConfirm.key;
   useEffect(() => {
     let current = true;
     setEarlier(null);
-    setUnreadable(false);
+    setUnreadable(null);
     setSaved(null);
     invoke<EarlierItem[][] | null>("move_earlier_text", { key }).then(
       (read) => {
         if (current) setEarlier(read ?? null);
       },
-      () => {
+      (error) => {
         if (!current) return;
         setEarlier(null);
-        setUnreadable(true);
+        setUnreadable(earlierFailed(asProblem(error)));
       },
     );
     return () => {
@@ -153,7 +179,7 @@ export function MoveConfirm({
   const look = !named
     ? ""
     : unreadable
-      ? ` ${EARLIER_UNREADABLE}`
+      ? ` ${unreadable}`
       : " Below is your earlier OpenBot's text for each thing to look at: copy what you want, or choose Save a copy.";
   // What to do, as the page's main text.
   const lede = !checked

@@ -450,7 +450,10 @@ test("an item that can't be shown says where it is, and kept text that can't be 
 
   invokeHandler = async (command) => {
     if (command === "move_earlier_text")
-      throw { said: "The kept text couldn't be read." };
+      throw {
+        said: "The kept text couldn't be read.",
+        kind: "earlier-unreadable",
+      };
     return null;
   };
   const unread = render(
@@ -462,6 +465,47 @@ test("an item that can't be shown says where it is, and kept text that can't be 
       unread.container.querySelector(".setup-header-block .lede")?.textContent,
     ).toContain("couldn't read"),
   );
+});
+
+/**
+ * The main text says what actually failed when the earlier text can't be read: a different move now
+ * waits, the move's record can't be read, or the kept copy can't. Each as `move_earlier_text` marks
+ * it (`kind`), never all three as the kept copy.
+ */
+test("the earlier text that can't be read says which thing failed", async () => {
+  for (const [kind, said] of [
+    [
+      "move-not-waiting",
+      "This is no longer the move that waits on this computer, so nothing can be shown under the items. Reopen the move to see the one that waits.",
+    ],
+    [
+      "move-record-unreadable",
+      "OpenBot couldn't read its record of the move, so nothing can be shown under the items. Check there's room on the disk, then reopen the move. Everything is still in your earlier OpenBot, which stays stopped on this computer until you remove it.",
+    ],
+    [
+      "earlier-unreadable",
+      "OpenBot couldn't read the copy it kept of your earlier OpenBot, so nothing can be shown under the items. Everything is still in your earlier OpenBot, which stays stopped on this computer until you remove it.",
+    ],
+  ]) {
+    invokeHandler = async (command) => {
+      if (command === "move_earlier_text")
+        throw { said: "From the shell.", kind };
+      return null;
+    };
+    const screen = render(
+      <MoveConfirm toConfirm={twoItems} onConfirmed={() => {}} />,
+    );
+    await screen.findByRole("button", { name: "Remove earlier OpenBot" });
+    await waitFor(() =>
+      expect(
+        screen.container.querySelector(".setup-header-block .lede")
+          ?.textContent,
+      ).toBe(
+        `Everything moved and was checked. Your earlier OpenBot stays stopped, and isn't removed until you confirm. ${said}`,
+      ),
+    );
+    cleanup();
+  }
 });
 
 /**

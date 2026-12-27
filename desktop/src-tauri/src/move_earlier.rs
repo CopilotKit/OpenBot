@@ -76,6 +76,15 @@ pub const UNREADABLE: &str = "OpenBot couldn't read the copy it kept of your ear
      nothing can be shown under the items. Everything is still in your earlier OpenBot, which stays \
      stopped on this computer until you remove it.";
 
+/// Said when the text is asked for a move that isn't the one that waits now.
+pub const NOT_WAITING_NOW: &str = "This is no longer the move that waits on this computer, so \
+     nothing can be shown under the items. Reopen the move to see the one that waits.";
+
+/// Said when the move's record can't be read, so nothing is known of what was kept.
+pub const RECORD_UNREADABLE: &str = "OpenBot couldn't read its record of the move, so nothing can \
+     be shown under the items. Check there's room on the disk, then reopen the move. Everything is \
+     still in your earlier OpenBot, which stays stopped on this computer until you remove it.";
+
 /// Said when the folder picked for a copy is one this app or an OpenBot on this computer deletes.
 pub const REFUSED: &str = "That folder belongs to OpenBot and is deleted with it. Choose a folder \
      of your own, such as Documents.";
