@@ -9859,7 +9859,7 @@ mod live {
         assert_eq!(
             (answer, sandbox.root.join("made").exists()),
             (
-                Err("Host operation was stopped before it could start.".into()),
+                Err("Host access was stopped before execution.".into()),
                 false
             )
         );
