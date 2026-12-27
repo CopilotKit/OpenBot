@@ -279,9 +279,13 @@ impl<R: tauri::Runtime> HostApprovalUi for NativeApproval<R> {
             .set_parent(&window)
             .blocking_pick_folder()
             .ok_or_else(|| refused("No folder was approved."))?;
-        let root = picked
+        let picked = picked
             .into_path()
             .map_err(|error| refused(error.to_string()))?;
+        // Resolved first, so the dialog names the folder that would be granted (the broker
+        // refuses a path that does not resolve to itself).
+        let root = std::fs::canonicalize(&picked)
+            .map_err(|_| refused("That folder cannot be granted to a Bot."))?;
         self.confirm(
             "Allow folder access?",
             folder_access_message(&bot, &folder(&root)),

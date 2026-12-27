@@ -1588,6 +1588,17 @@ impl Inner {
             picked?
         };
         let root = validate_grant_root(&approved.root, &self.config.forbidden_paths)?;
+        // The dialog showed `approved.root` (resolved before it was shown). A path that resolves to
+        // another folder, as a link or junction does, would grant what the person never saw.
+        if normalize_for_compare(&root) != normalize_for_compare(&approved.root) {
+            log::info!(
+                "[host access] operation {} picked a folder that resolves elsewhere; nothing granted",
+                operation.operation_id
+            );
+            return Err(HostAccessError::Denied(
+                "That folder is a link to another folder. Choose the folder itself.".into(),
+            ));
+        }
         self.ensure_operation_fresh(operation)?;
         if self.operation_was_canceled(&operation.operation_id) {
             return Err(HostAccessError::Denied(
@@ -4812,6 +4823,73 @@ mod tests {
                 "Declined in OpenBot Desktop.".into(),
             ))
         }
+    }
+
+    /// The dialog shows the resolved folder, so an approved path that does not resolve to itself
+    /// (a link, here) is never granted as another folder.
+    #[cfg(unix)]
+    #[test]
+    fn a_picked_link_is_never_granted_as_its_target() {
+        let target = fs::canonicalize(temp_root("host-access-link-target")).unwrap();
+        let parent = fs::canonicalize(temp_root("host-access-link-parent")).unwrap();
+        let link = parent.join("looks-like-a-project");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let inner = Inner {
+            config: HostAccessConfig::new(
+                "http://127.0.0.1:9",
+                "token",
+                Address::new(Engine::Docker, None),
+                DEFAULT_IMAGE,
+                vec![],
+            ),
+            approval: Arc::new(SameFolderApprovalUi {
+                root: link.clone(),
+                asked_to_change: AtomicUsize::new(0),
+            }),
+            instance_label: "test-instance".into(),
+            effect_lock: Mutex::new(()),
+            prompt_lock: Mutex::new(()),
+            waiting_for_turn: AtomicUsize::new(0),
+            shown_deadlines: Mutex::new(HashMap::new()),
+            state: Mutex::new(State {
+                stopped: false,
+                thread: None,
+                grants: HashMap::new(),
+                running: HashMap::new(),
+                completed: HashSet::new(),
+                canceled_operations: HashSet::new(),
+                active_by_operation: HashSet::new(),
+                active_by_bot: HashMap::new(),
+            }),
+        };
+        let chosen = inner.handle_operation(&DesktopOperation {
+            operation_id: "op-link".into(),
+            kind: HostOperationKind::ChooseFolder,
+            bot_id: "bot-a".into(),
+            actor_id: "actor".into(),
+            bot_name: Some("Research Bot".into()),
+            grant_id: None,
+            target_operation_id: None,
+            relative_path: None,
+            content: None,
+            command: None,
+            writable: Some(false),
+            command_policy: None,
+            expires_at: None,
+            received_at_ms: now_millis(),
+        });
+        let granted = inner
+            .state
+            .lock()
+            .unwrap()
+            .grants
+            .values()
+            .map(|grant| grant.root.clone())
+            .collect::<Vec<_>>();
+        assert!(chosen.is_err(), "the link was granted: {granted:?}");
+        assert_eq!(granted, Vec::<PathBuf>::new());
+        fs::remove_dir_all(parent).unwrap();
+        fs::remove_dir_all(target).unwrap();
     }
 
     /*
