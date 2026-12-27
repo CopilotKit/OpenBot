@@ -42,7 +42,7 @@ const MAX_OPERATION_AGE_MS: u128 = 120_000;
 const APPROVED_MOUNT: &str = "/approved";
 const WORKSPACE_MOUNT: &str = "/workspace";
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct HostAccessConfig {
     pub base_url: String,
     pub token: String,
@@ -66,6 +66,27 @@ pub struct HostAccessConfig {
     /// Native: proves that the port asked is still the server Desktop started, before the token is
     /// sent there. `None` for Regular.
     pub peer: Option<PeerCheck>,
+}
+
+/// Every setting but the host token, so a log line or a panic never prints it.
+impl std::fmt::Debug for HostAccessConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HostAccessConfig")
+            .field("base_url", &self.base_url)
+            .field("isolation", &self.isolation)
+            .field("forbidden_paths", &self.forbidden_paths)
+            .field("poll_interval", &self.poll_interval)
+            .field("slowest_poll", &self.slowest_poll)
+            .field("long_poll_wait", &self.long_poll_wait)
+            .field("server_away_grace", &self.server_away_grace)
+            .field("operation_timeout", &self.operation_timeout)
+            .field("output_limit", &self.output_limit)
+            .field("memory", &self.memory)
+            .field("cpus", &self.cpus)
+            .field("pids_limit", &self.pids_limit)
+            .field("peer", &self.peer)
+            .finish_non_exhaustive()
+    }
 }
 
 /**
@@ -5355,6 +5376,22 @@ mod tests {
             received_at_ms: now_millis(),
         };
         assert!(inner.require_grant(&operation).is_err());
+    }
+
+    /// The settings print for a log or a panic without the host token.
+    #[test]
+    fn the_settings_never_print_the_host_token() {
+        let config = HostAccessConfig::new(
+            "http://127.0.0.1:1",
+            "s3cr3t-host-token",
+            Address::new(Engine::Docker, None),
+            DEFAULT_IMAGE,
+            vec![],
+        );
+        let printed = format!("{config:?}");
+        println!("{printed}");
+        assert!(!printed.contains("s3cr3t-host-token"), "{printed}");
+        assert!(printed.contains("http://127.0.0.1:1"), "{printed}");
     }
 
     /// The body of the server's 429, as the real one sends it.
