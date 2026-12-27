@@ -6920,6 +6920,89 @@ mod seam {
         backups.into_iter().next().unwrap()
     }
 
+    /// The test binary's allocator: the system's, counting what each thread holds and the most it
+    /// held, so a test can see how much memory one call on its own thread took.
+    struct Counting;
+
+    thread_local! {
+        static HELD: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+        static PEAK: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    }
+
+    fn counted(by: isize) {
+        let _ = HELD.try_with(|held| {
+            let now = held.get() + by;
+            held.set(now);
+            let _ = PEAK.try_with(|peak| peak.set(peak.get().max(now)));
+        });
+    }
+
+    unsafe impl std::alloc::GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+            let at = unsafe { std::alloc::System.alloc(layout) };
+            if !at.is_null() {
+                counted(layout.size() as isize);
+            }
+            at
+        }
+        unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
+            let at = unsafe { std::alloc::System.alloc_zeroed(layout) };
+            if !at.is_null() {
+                counted(layout.size() as isize);
+            }
+            at
+        }
+        unsafe fn dealloc(&self, at: *mut u8, layout: std::alloc::Layout) {
+            unsafe { std::alloc::System.dealloc(at, layout) };
+            counted(-(layout.size() as isize));
+        }
+        unsafe fn realloc(&self, at: *mut u8, layout: std::alloc::Layout, size: usize) -> *mut u8 {
+            let moved = unsafe { std::alloc::System.realloc(at, layout, size) };
+            if !moved.is_null() {
+                counted(size as isize - layout.size() as isize);
+            }
+            moved
+        }
+    }
+
+    #[global_allocator]
+    static COUNTING: Counting = Counting;
+
+    /// The most this thread held while `run` ran, past what it held before.
+    fn peak_memory<T>(run: impl FnOnce() -> T) -> (T, isize) {
+        let before = HELD.with(|held| held.get());
+        PEAK.with(|peak| peak.set(before));
+        let answer = run();
+        (answer, PEAK.with(|peak| peak.get()) - before)
+    }
+
+    /// A large file is replaced like any other, and its backup holds all of it, byte for byte. The
+    /// old file is copied a piece at a time: the write never holds the whole of it in memory.
+    #[test]
+    fn an_approved_file_change_copies_a_large_file_to_its_backup_in_pieces() {
+        let broker = Broker::new();
+        let size = 5 * 1024 * 1024;
+        let large = (0..size).map(|at| (at * 7 % 251) as u8).collect::<Vec<_>>();
+        fs::write(broker.root.join("large.bin"), &large).unwrap();
+        let mut operation =
+            Broker::operation(HostOperationKind::WriteFile, Some("large.bin"), None, true);
+        operation.content = Some("changed\n".into());
+        let (answer, peak) = peak_memory(|| broker.answer(&operation));
+        println!(
+            "replacing a file of {size} bytes answered {answer:?}, holding at most {peak} bytes"
+        );
+        assert!(answer.is_ok(), "{answer:?}");
+        assert_eq!(
+            fs::read_to_string(broker.root.join("large.bin")).unwrap(),
+            "changed\n"
+        );
+        assert!(fs::read(only_backup(&broker.root)).unwrap() == large);
+        assert!(
+            peak < 1024 * 1024,
+            "held {peak} bytes for a {size}-byte file"
+        );
+    }
+
     /// A file with its own group and access list, both stricter than its folder's: the file an
     /// approved change puts in its place, and the backup of the old one, keep them.
     #[cfg(target_os = "macos")]
