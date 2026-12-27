@@ -18,7 +18,9 @@ use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{Address, Engine};
-use crate::folder_share::{folder_identity, write_file_pinned, FolderIdentity, BACKUP_FOLDER};
+use crate::folder_share::{
+    folder_identity, write_file_pinned, FolderIdentity, WriteRefusal, BACKUP_FOLDER,
+};
 use crate::quiet::said as command_said;
 
 #[cfg(test)]
@@ -1837,11 +1839,16 @@ impl Inner {
                         "Host access was stopped before execution.".into(),
                     );
                 }
-                HostAccessError::Denied(
-                    "The file could not be written in the approved folder. A link, a folder or \
-                     a device at that path is never written through."
-                        .into(),
-                )
+                let said = match WriteRefusal::of(&error) {
+                    Some(WriteRefusal::FolderReplaced) => NOT_WRITTEN_FOLDER_REPLACED,
+                    Some(WriteRefusal::AccessRules) => NOT_WRITTEN_ACCESS_RULES,
+                    Some(WriteRefusal::NotReplaced) => NOT_WRITTEN_IN_USE,
+                    None => {
+                        "The file could not be written in the approved folder. A link, a folder \
+                         or a device at that path is never written through."
+                    }
+                };
+                HostAccessError::Denied(said.into())
             })?;
         }
         Ok(OperationSuccess::output(format!(
@@ -2592,7 +2599,7 @@ fn public_error_message(error: &HostAccessError, config: &HostAccessConfig) -> S
         }
         HostAccessError::Sandbox(message) => message.clone(),
         HostAccessError::Io(_) => "The local file operation failed.".into(),
-        HostAccessError::Denied(message) if message.contains("approved folder") => {
+        HostAccessError::Denied(message) if message.contains("escaped the approved folder") => {
             "The requested path is outside the approved folder.".into()
         }
         HostAccessError::Denied(message) if message.contains("unavailable") => {
@@ -2758,6 +2765,24 @@ const FOLDER_CLOSED: &str =
 
 const FOLDER_BUSY: &str = "Nothing ran: another operation is using a folder above or inside this \
                            one. Try again in a moment.";
+
+/// An approved file change not made, because the folder at the grant's path is another folder
+/// than the one chosen.
+const NOT_WRITTEN_FOLDER_REPLACED: &str =
+    "Nothing was written: the folder at that path is no longer the one the person chose. Ask the \
+     person to choose it again for this Bot.";
+
+/// An approved file change not made, because the file's access rules (its access list, or its
+/// Linux owner and mode) could not be kept on its new copy or its backup.
+const NOT_WRITTEN_ACCESS_RULES: &str =
+    "Nothing was written: the file's access rules could not be kept on its new copy, so it was \
+     left as it was.";
+
+/// An approved file change not made, because the folder would not let the new file take the old
+/// one's place.
+const NOT_WRITTEN_IN_USE: &str =
+    "Nothing was written: the folder would not let the file be replaced. Another program may have \
+     it open; try again once it is closed.";
 
 /// The approved folder, checked again just before the engine is given it.
 ///
@@ -7071,7 +7096,7 @@ mod seam {
         let written = fs::read_to_string(broker.root.join("notes.txt")).unwrap();
         println!("write into the replaced folder answered {answer:?}; its file holds {written:?}");
         let _ = fs::remove_dir_all(&granted);
-        assert!(answer.is_err(), "{answer:?}");
+        assert_eq!(answer, Err(NOT_WRITTEN_FOLDER_REPLACED.to_string()));
         assert_eq!(written, "another folder\n");
         assert!(!broker.root.join(".openbot-backups").exists());
         assert_eq!(broker.asked(), vec![]);

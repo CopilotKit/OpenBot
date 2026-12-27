@@ -437,6 +437,61 @@ pub struct Share {
 /// The folder, in a grant's root, where `write_file_pinned` keeps a copy of each file it replaces.
 pub const BACKUP_FOLDER: &str = ".openbot-backups";
 
+/// Why `write_file_pinned` wrote nothing, where the person can be told more than that it failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteRefusal {
+    /// The folder at the grant's path is not the one that was granted.
+    FolderReplaced,
+    /// The file's access rules could not be given to its new copy or to its backup: its access
+    /// list, or, on a file system without access lists, its Linux owner and mode.
+    AccessRules,
+    /// The folder would not let the new file take the old one's place.
+    NotReplaced,
+}
+
+/// A `WriteRefusal`, with what the host said.
+#[derive(Debug)]
+struct Refused {
+    why: WriteRefusal,
+    detail: String,
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.detail)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+impl WriteRefusal {
+    fn error(self, detail: impl Into<String>) -> io::Error {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            Refused {
+                why: self,
+                detail: detail.into(),
+            },
+        )
+    }
+
+    /// `error` as this refusal, unless it already is a refusal.
+    fn wrap(self, what: &str, error: io::Error) -> io::Error {
+        if WriteRefusal::of(&error).is_some() {
+            return error;
+        }
+        self.error(format!("{what}: {error}"))
+    }
+
+    /// The refusal `error` carries, if it is one.
+    pub fn of(error: &io::Error) -> Option<Self> {
+        error
+            .get_ref()?
+            .downcast_ref::<Refused>()
+            .map(|refused| refused.why)
+    }
+}
+
 /// Writes `content` to the file at `path` (plain names, from the root down) in the folder `root`,
 /// which must still be the one `identity` names. Every name is opened as the share opens the
 /// guest's: one at a time from the open root, never through a symlink or junction, so nothing
@@ -469,10 +524,8 @@ pub fn write_file_pinned(
     }
     let root = open_root(root)?;
     if identity_of(&root)? != identity {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "the folder is no longer the one that was granted",
-        ));
+        return Err(WriteRefusal::FolderReplaced
+            .error("the folder is no longer the one that was granted"));
     }
     let Some((file, folders)) = path.split_last() else {
         return Err(io::Error::new(
@@ -529,6 +582,9 @@ pub fn write_file_pinned(
     // group and access list before any content is copied into it.
     let copy = create_private(&backups, &temporary)?;
     let copied = copy_access(existing, &copy.file, false)
+        .map_err(|error| {
+            WriteRefusal::AccessRules.wrap("the backup could not take the file's rules", error)
+        })
         .and_then(|()| copy_contents(existing, &copy.file, stopped))
         .and_then(|()| sync_file(&copy.file))
         .and_then(|()| place_private(&copy, &backups, &temporary, &copy_name));
@@ -544,10 +600,19 @@ pub fn write_file_pinned(
     // happened.
     let replaced = create_private(parent, &temporary).and_then(|written| {
         let replaced = copy_access(existing, &written.file, true)
+            .map_err(|error| {
+                WriteRefusal::AccessRules
+                    .wrap("the new file could not take the file's rules", error)
+            })
             .and_then(|()| write_contents(&written.file, content))
             .and_then(|()| set_permissions(&written.file, mode))
             .and_then(|()| sync_file(&written.file))
-            .and_then(|()| place_private(&written, parent, &temporary, &name));
+            .and_then(|()| {
+                place_private(&written, parent, &temporary, &name).map_err(|error| {
+                    WriteRefusal::NotReplaced
+                        .wrap("the new file could not take the old one's place", error)
+                })
+            });
         if replaced.is_err() {
             discard_private(written, parent, &temporary);
         }
