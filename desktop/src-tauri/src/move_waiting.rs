@@ -111,6 +111,13 @@ impl Waiting {
         crate::move_to_cloud::hex(&digest.finalize())
     }
 
+    /// The move isn't settled: it waits for the person, a check was asked and no answer settled it,
+    /// `confirmed` was sent, or the routines went. Only `finish` goes on from here: no new move is
+    /// made over it, and nothing in this app starts the earlier OpenBot.
+    pub fn unsettled(&self) -> bool {
+        self.waits || self.checking || self.confirmed_sent || self.released
+    }
+
     /// Whether the person confirmed this move as it is now.
     pub fn is_confirmed(&self) -> bool {
         self.confirmed.as_deref() == Some(self.key().as_str())
@@ -268,7 +275,7 @@ A move whose removal waits, or whose last check wasn't settled (`dir`'s record),
 */
 pub fn finish(dir: &Path, with: &mut dyn Finish) -> Finished {
     let mut waiting = match read(dir) {
-        Ok(Some(waiting)) if waiting.waits || waiting.checking || waiting.released => waiting,
+        Ok(Some(waiting)) if waiting.unsettled() => waiting,
         Ok(_) => return Finished::Nothing,
         Err(detail) => {
             log::warn!("[move] {detail}");

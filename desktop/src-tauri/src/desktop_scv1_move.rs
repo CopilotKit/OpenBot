@@ -352,6 +352,35 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
         log::warn!("[scv1 move] taking down the export server left didn't finish: {error}");
     }
     let journal = Journal::for_source(&folder, &scv1);
+    // A move whose record isn't settled (`Waiting::unsettled`) goes on from that record, whatever
+    // the journal says: nothing of scv1 is asked, started or removed until it is settled
+    // (`move_waiting::finish`), and a new move is never made over it.
+    match move_waiting::read(&folder) {
+        Err(detail) => return Err(Problem::with(move_waiting::RECORD_UNREADABLE, detail)),
+        Ok(Some(waiting))
+            if waiting.unsettled()
+                && waiting.into == move_waiting::MovedInto::Native
+                && waiting.source == scv1 =>
+        {
+            use_scv1_engine_folders(&scv1);
+            let finishing = NativeFinish {
+                app: app.clone(),
+                folder: folder.clone(),
+                native: native.clone(),
+                regular: ThisRegular { app: app.clone() },
+            };
+            return tauri::async_runtime::spawn_blocking(move || {
+                let mut finishing = finishing;
+                let finished = move_waiting::finish(&finishing.folder.clone(), &mut finishing);
+                finished_said(&finishing.folder, &scv1, finished)
+            })
+            .await
+            .map_err(|error| {
+                Problem::with("OpenBot couldn't do that. Try again.", error.to_string())
+            })?;
+        }
+        Ok(_) => {}
+    }
     if journal.next() == Next::Nothing {
         return Ok(Done {
             left_behind: journal.left_behind,
@@ -436,33 +465,6 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
             to_confirm: moved.to_confirm,
             move_again: false,
         });
-    }
-    // A move whose removal waits for the person: nothing of scv1 is asked, started or removed until
-    // they confirm (`move_waiting::finish`), and after a restart they are asked again.
-    match move_waiting::read(&folder) {
-        Err(detail) => return Err(Problem::with(move_waiting::RECORD_UNREADABLE, detail)),
-        Ok(Some(waiting))
-            if (waiting.waits || waiting.checking || waiting.released)
-                && waiting.into == move_waiting::MovedInto::Native
-                && waiting.source == scv1 =>
-        {
-            let finishing = NativeFinish {
-                app: app.clone(),
-                folder: folder.clone(),
-                native: native.clone(),
-                regular: ThisRegular { app: app.clone() },
-            };
-            return tauri::async_runtime::spawn_blocking(move || {
-                let mut finishing = finishing;
-                let finished = move_waiting::finish(&finishing.folder.clone(), &mut finishing);
-                finished_said(&finishing.folder, &scv1, finished)
-            })
-            .await
-            .map_err(|error| {
-                Problem::with("OpenBot couldn't do that. Try again.", error.to_string())
-            })?;
-        }
-        Ok(_) => {}
     }
     // Moved, and the removal was cut short: remove what is left, through the same check as the
     // move's own removal (`remove_scv1`), asked again now. Once the removal had begun, its database
@@ -736,9 +738,7 @@ be read keeps it stopped too. Nothing in this app starts it then (`put_back_as`,
 */
 fn held_by_move(folder: &Path, root: &Path) -> bool {
     match move_waiting::read(folder) {
-        Ok(Some(waiting)) => {
-            waiting.source == root && (waiting.checking || waiting.released || waiting.waits)
-        }
+        Ok(Some(waiting)) => waiting.source == root && waiting.unsettled(),
         Ok(None) => false,
         Err(detail) => {
             log::warn!("[scv1 move] {detail}");
@@ -2316,6 +2316,12 @@ impl moving::Here for Scv1Here {
 
     fn tried_before(&self) -> bool {
         self.retry
+    }
+
+    /// A move from this folder on record and not settled (`move_waiting`).
+    fn held(&mut self) -> Result<bool, String> {
+        Ok(move_waiting::read(&self.waiting_dir)?
+            .is_some_and(|waiting| waiting.source == self.root && waiting.unsettled()))
     }
 
     /// Kept before anything goes, so a removal cut short never moves again at the next launch:

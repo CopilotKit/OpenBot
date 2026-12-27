@@ -682,7 +682,17 @@ pub trait Here {
     fn tried_before(&self) -> bool {
         false
     }
+    /// A record of an earlier try of this move that isn't settled (`Waiting::unsettled`): the move
+    /// isn't made again over it, and `move_waiting::finish` goes on with that try instead. Err: the
+    /// record can't be read, which holds too.
+    fn held(&mut self) -> Result<bool, String> {
+        Ok(false)
+    }
 }
+
+/// Said when a move is asked while an earlier try of it isn't finished (`Here::held`).
+pub const FINISH_FIRST: &str = "Your earlier try of this move isn't finished. Open the move to \
+     finish it; nothing new is moved until then.";
 
 /// Said when a Retry meets a server from before `OpenBot-Move-Notes` (`old_server_may_verify`):
 /// nothing changed here, and a later try finishes the move.
@@ -1124,6 +1134,23 @@ pub fn run(
     progress: &mut dyn Progress,
 ) -> Result<Moved, Failure> {
     let failed = |stage: Stage| move |detail: String| Failure::Failed { stage, detail };
+
+    // An earlier try that isn't settled is finished, never written over: its record holds what
+    // was sent and what may have gone, and a new import would lose it.
+    match here.held() {
+        Ok(false) => {}
+        Ok(true) => {
+            return Err(Failure::Stopped {
+                said: FINISH_FIRST.to_owned(),
+            })
+        }
+        Err(detail) => {
+            log::warn!("[move] {detail}");
+            return Err(Failure::Stopped {
+                said: FINISH_FIRST.to_owned(),
+            });
+        }
+    }
 
     // 1. The import on Cloud first: its key seals the keys in the export. Always given, so apps
     //    connected with a key move connected; the model key only when the person brings it.

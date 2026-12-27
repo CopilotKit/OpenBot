@@ -2408,6 +2408,10 @@ impl Here for HeldHere {
     fn tried_before(&self) -> bool {
         self.retry
     }
+    fn held(&mut self) -> Result<bool, String> {
+        Ok(crate::move_waiting::read(&self.record)?
+            .is_some_and(|waiting| waiting.source == self.real.root && waiting.unsettled()))
+    }
 }
 
 impl HeldHere {
@@ -4457,4 +4461,95 @@ fn a_sign_out_while_the_credential_is_read_sends_nothing() {
         Ok(())
     );
     assert_eq!(received.lock().unwrap().len(), 1);
+}
+
+/// The move run again over HTTP, as a Retry from the same computer (`here`, its record with it),
+/// against a fresh OpenBot Cloud that answers as `rollout`: the outcome, that OpenBot Cloud, and
+/// each request it took.
+fn rolled_again(rollout: Arc<Rollout>, here: &mut HeldHere) -> (Result<Moved, Failure>, Api, Sent) {
+    let parts = bundle(&[70_000, 30_000, 5]);
+    let local_address = local_openbot(
+        parts.clone(),
+        vec![
+            count("bots", 3),
+            count("conversations", 12),
+            count("memories", 4),
+        ],
+    );
+    let (cloud_address, _, sent) = cloud_openbot_rolling(
+        CloudPerson {
+            organizations: serde_json::json!([
+                {"id": "org_mine", "slug": "sam", "name": "Sam", "role": "owner", "active": true, "personal": true}
+            ]),
+            imports_in: "org_mine",
+            refuses_import: None,
+        },
+        parts.iter().map(|(part, _)| part.clone()).collect(),
+        serde_json::Value::Null,
+        None,
+        Some(rollout.clone()),
+    );
+    let mut local = Api::at(
+        &local_address,
+        Box::new(InstallToken(Some(TOKEN.into()))),
+        THIS_COMPUTERS_ORGANIZATION,
+    )
+    .unwrap();
+    let mut cloud = Api::open(&cloud_address, Box::new(Bearer), their_own_organization).unwrap();
+    rollout.watch(here.routines_on.clone());
+    here.rollout = rollout;
+    here.retry = true;
+    let outcome = run(&mut local, &mut cloud, here, &asked(), &mut Steps::default());
+    (outcome, cloud, sent)
+}
+
+/**
+`confirmed` got no answer, and the person selected Retry: the same import is asked again, with the
+earlier OpenBot stopped, and no new import is made. Its record isn't written over: `confirmed` stays
+on record as sent, and the earlier OpenBot is never started.
+*/
+#[test]
+fn a_retry_after_an_unanswered_confirmed_asks_the_same_import_again() {
+    let rollout = Rollout::new(
+        Some(MOVE_NOTES_BEFORE_REMOVE),
+        vec![
+            (
+                checked_with_note(true, Some(false)),
+                Some(MOVE_NOTES_BEFORE_REMOVE),
+            ),
+            no_answer(),
+        ],
+    );
+    let (outcome, mut here, _, home) = rolled_move(rollout.clone(), false);
+    assert!(outcome.is_err(), "{outcome:?}");
+    let before = crate::move_waiting::read(&here.record).unwrap().unwrap();
+    assert!(before.confirmed_sent && before.checking);
+    let again = Rollout::new(
+        Some(MOVE_NOTES_BEFORE_REMOVE),
+        vec![(
+            checked_with_note(true, Some(false)),
+            Some(MOVE_NOTES_BEFORE_REMOVE),
+        )],
+    );
+    let (retried, mut cloud, sent) = rolled_again(again.clone(), &mut here);
+    let made: Vec<String> = sent
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|line| line.starts_with("POST ") && line.ends_with("/imports"))
+        .cloned()
+        .collect();
+    assert!(made.is_empty(), "a new import was made: {made:?} ({retried:?})");
+    let after = crate::move_waiting::read(&here.record).unwrap().unwrap();
+    assert_eq!(after.import_id, before.import_id);
+    assert!(after.confirmed_sent, "the record was written over");
+    assert!(!here.running(), "the earlier OpenBot was started");
+    let finished = finish_after_restart(&mut cloud, &mut here, false);
+    assert!(
+        matches!(finished, crate::move_waiting::Finished::Removed { .. }),
+        "{finished:?}"
+    );
+    assert_eq!(again.asked(), [MOVE_NOTES_CONFIRMED]);
+    assert_eq!(rollout.both() + again.both(), 0);
+    let _ = std::fs::remove_dir_all(home);
 }

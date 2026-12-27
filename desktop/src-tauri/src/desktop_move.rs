@@ -751,6 +751,18 @@ fn move_now<R: tauri::Runtime>(
     if crate::desktop_connected::is_connected(app) {
         return Err(Problem::plain(crate::desktop_connected::NOTHING_HERE));
     }
+    // An earlier try that isn't settled is finished (`move_finish`), never moved over: a new import
+    // would write over what its record holds.
+    let dir = waiting_dir(app)?;
+    match move_waiting::read(&dir) {
+        Ok(Some(waiting))
+            if waiting.into == move_waiting::MovedInto::Cloud && waiting.unsettled() =>
+        {
+            return Err(Problem::plain(moving::FINISH_FIRST));
+        }
+        Ok(_) => {}
+        Err(detail) => return Err(Problem::with(move_waiting::RECORD_UNREADABLE, detail)),
+    }
     let mut told = Told { app: app.clone() };
     let session = signed_in(app, address, opened, &mut told)?;
 
@@ -879,7 +891,7 @@ pub async fn move_waiting_now<R: tauri::Runtime>(
     blocking(move || {
         for dir in waiting_dirs(&app) {
             match move_waiting::read(&dir) {
-                Ok(Some(waiting)) if waiting.waits || waiting.checking || waiting.released => {
+                Ok(Some(waiting)) if waiting.unsettled() => {
                     return Ok(Some(waiting.to_confirm()))
                 }
                 Ok(_) => {}
@@ -925,8 +937,7 @@ pub(crate) fn held_by_move_now() -> Option<&'static str> {
 pub(crate) fn held_by_move_in(dir: &Path) -> Option<&'static str> {
     match move_waiting::read(dir) {
         Ok(Some(waiting))
-            if waiting.into == move_waiting::MovedInto::Cloud
-                && (waiting.checking || waiting.released || waiting.waits) =>
+            if waiting.into == move_waiting::MovedInto::Cloud && waiting.unsettled() =>
         {
             Some(HELD_BY_MOVE)
         }
@@ -1476,6 +1487,14 @@ impl<R: tauri::Runtime> moving::Here for ThisComputer<R> {
 
     fn tried_before(&self) -> bool {
         self.retry
+    }
+
+    /// A move to OpenBot Cloud on record and not settled (`move_waiting`).
+    fn held(&mut self) -> Result<bool, String> {
+        let dir = waiting_dir(&self.app).map_err(|problem| problem.said)?;
+        Ok(move_waiting::read(&dir)?.is_some_and(|waiting| {
+            waiting.into == move_waiting::MovedInto::Cloud && waiting.unsettled()
+        }))
     }
 
     /**
