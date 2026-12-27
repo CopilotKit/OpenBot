@@ -629,8 +629,9 @@ paths:
         first try with a note that has actBeforeRemoval true. For every move
         from a computer, a match with before-remove leaves the moved routines
         off until this call is made again with confirmed and matches. This
-        call is safe to repeat. Without it the routines stay off. Moves
-        between organizations are not affected. OpenBot Desktop removes
+        call is safe to repeat. Without that second call the routines stay
+        off. Moves between organizations are not affected. OpenBot Desktop
+        removes
         nothing on the person's computer
         until it matches. Also lists the apps to connect again.
       x-openbot-singleton: true
@@ -720,8 +721,8 @@ components:
         actBeforeRemoval true. For every move from a computer, a match with
         before-remove leaves the moved routines off until getImportVerification
         is called again with confirmed and matches. That call is safe to
-        repeat. Without it the routines stay off. Moves between organizations
-        are not affected.
+        repeat. Without that second call the routines stay off. Moves between
+        organizations are not affected.
       schema:
         type: string
       example: before-remove
