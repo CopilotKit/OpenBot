@@ -1844,6 +1844,14 @@ impl Inner {
                     Some(WriteRefusal::FolderReplaced) => NOT_WRITTEN_FOLDER_REPLACED,
                     Some(WriteRefusal::AccessRules) => NOT_WRITTEN_ACCESS_RULES,
                     Some(WriteRefusal::NotReplaced) => NOT_WRITTEN_IN_USE,
+                    Some(WriteRefusal::NotConfirmed) => {
+                        return HostAccessError::Denied(format!(
+                            "The file may have been changed: the new content took its place, but \
+                             the folder could not confirm it afterwards. The old content is kept \
+                             in {BACKUP_FOLDER}/{backup_name}. Check the file, and restore it from \
+                             there if needed."
+                        ));
+                    }
                     None => {
                         "The file could not be written in the approved folder. A link, a folder \
                          or a device at that path is never written through."
@@ -7362,6 +7370,37 @@ mod seam {
         assert_eq!(written, "another folder\n");
         assert!(!broker.root.join(".openbot-backups").exists());
         assert_eq!(broker.asked(), vec![]);
+    }
+
+    /// An approved change whose check after the rename fails (a network folder that dropped right
+    /// after it) is never answered as "nothing was written": the answer says the file may have
+    /// changed and names the backup, which is kept.
+    #[test]
+    fn a_change_not_confirmed_after_its_rename_says_so_and_names_its_backup() {
+        let broker = Broker::new();
+        fs::write(broker.root.join("notes.txt"), "old\n").unwrap();
+        let mut operation =
+            Broker::operation(HostOperationKind::WriteFile, Some("notes.txt"), None, true);
+        operation.content = Some("changed\n".into());
+        crate::folder_share::UNCONFIRMED_RENAME.with(|rename| rename.set(2));
+        let answer = broker.answer(&operation);
+        crate::folder_share::UNCONFIRMED_RENAME.with(|rename| rename.set(0));
+        let written = fs::read_to_string(broker.root.join("notes.txt")).unwrap();
+        let backups = fs::read_dir(broker.root.join(BACKUP_FOLDER))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect::<Vec<_>>();
+        println!("answered {answer:?}; the file holds {written:?}; backups {backups:?}");
+        assert_eq!(written, "changed\n");
+        assert_eq!(backups.len(), 1, "{backups:?}");
+        assert_eq!(fs::read_to_string(&backups[0]).unwrap(), "old\n");
+        let said = answer.unwrap_err();
+        let named = format!(
+            "{BACKUP_FOLDER}/{}",
+            backups[0].file_name().unwrap().to_string_lossy()
+        );
+        assert!(!said.starts_with("Nothing was written"), "{said}");
+        assert!(said.contains(&named), "{said}");
     }
 
     /// A list and a read reach the backend once each, over the grant's folder, read-only, and each

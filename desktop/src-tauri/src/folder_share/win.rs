@@ -1652,16 +1652,27 @@ pub(super) fn rename(from: &Node, old: &Name, to: &Node, new: &Name) -> io::Resu
                 }
                 other => other,
             };
-        match (&held, renamed) {
-            (Some(held), Ok(())) => {
-                held.is(to)?;
-                match kind_at(to, new, &node)? {
-                    Some((_, true)) => Ok(()),
-                    _ => Err(os_error(ERROR_ACCESS_DENIED)),
-                }
-            }
-            (_, renamed) => renamed,
-        }
+        renamed?;
+        // The checks after the rename: on a network volume, the folder is still the one held, at
+        // its path, with the file at its new name.
+        let checked = match &held {
+            Some(held) => held.is(to).and_then(|()| match kind_at(to, new, &node)? {
+                Some((_, true)) => Ok(()),
+                _ => Err(os_error(ERROR_ACCESS_DENIED)),
+            }),
+            None => Ok(()),
+        };
+        #[cfg(test)]
+        let checked = checked.and_then(|()| match super::rename_check_fails() {
+            true => Err(os_error(ERROR_ACCESS_DENIED)),
+            false => Ok(()),
+        });
+        // The rename was made: a failed check never reads as a refused rename.
+        checked.map_err(|error| {
+            super::WriteRefusal::NotConfirmed.error(format!(
+                "the rename was made, but could not be confirmed after it: {error}"
+            ))
+        })
     };
     // Ok(the result) unless Windows refused it as it refuses a directory in the way or in use:
     // ACCESS_DENIED (NTFS), or the name existing (the older form, on FAT and exFAT). That is Err.

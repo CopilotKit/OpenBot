@@ -448,6 +448,10 @@ pub enum WriteRefusal {
     AccessRules,
     /// The folder would not let the new file take the old one's place.
     NotReplaced,
+    /// The new file was moved to the file's name, or may have been, but the checks after the move
+    /// failed (a network folder that dropped, say): the file may hold the new content, and its
+    /// backup is kept.
+    NotConfirmed,
 }
 
 /// A `WriteRefusal`, with what the host said.
@@ -503,7 +507,9 @@ impl WriteRefusal {
 /// list; where they can't be kept, nothing is replaced. The copy asks `stopped` before each piece;
 /// once it says yes, the partial backup is removed, nothing is replaced, and the error is
 /// `Interrupted`. A link, a directory or a device at the name is refused, and so is a folder on
-/// the way that is a link.
+/// the way that is a link. Where the new file may be at the file's name but that can't be
+/// confirmed (the checks after the rename failed), the backup is kept and the error is
+/// `WriteRefusal::NotConfirmed`; no backup is removed once that rename may have happened.
 pub fn write_file_pinned(
     root: &Path,
     identity: FolderIdentity,
@@ -556,9 +562,16 @@ pub fn write_file_pinned(
         let written = create_file(parent, &temporary, 1 | dotl::TRUNC | dotl::EXCL, 0o600)?;
         let made = write_contents(&written, content)
             .and_then(|()| set_permissions(&written, 0o644))
-            .and_then(|()| sync_file(&written))
-            .and_then(|()| rename(parent, &temporary, parent, &name));
+            .and_then(|()| sync_file(&written));
         if let Err(error) = made {
+            drop(written);
+            let _ = unlink(parent, &temporary, false);
+            return Err(error);
+        }
+        if let Err(error) = rename(parent, &temporary, parent, &name) {
+            if is_at(&written, parent, &name, &error) != Some(false) {
+                return Err(not_confirmed(error));
+            }
             drop(written);
             let _ = unlink(parent, &temporary, false);
             return Err(error);
@@ -588,11 +601,26 @@ pub fn write_file_pinned(
             WriteRefusal::AccessRules.wrap("the backup could not take the file's rules", error)
         })
         .and_then(|()| copy_contents(&existing, &copy.file, stopped))
-        .and_then(|()| sync_file(&copy.file))
-        .and_then(|()| place_private(&copy, &backups, &temporary, &copy_name));
+        .and_then(|()| sync_file(&copy.file));
     if let Err(error) = copied {
         discard_private(copy, &backups, &temporary);
         return Err(error);
+    }
+    if let Err(error) = place_private(&copy, &backups, &temporary, &copy_name) {
+        // Nothing was written in the file's place, so no backup is kept: not at its temporary
+        // name, nor at its own if it got there.
+        let placed = is_at(&copy.file, &backups, &copy_name, &error) == Some(true);
+        discard_private(copy, &backups, &temporary);
+        if placed {
+            let _ = unlink(&backups, &copy_name, false);
+        }
+        let what = "the backup could not be put in place";
+        return Err(match WriteRefusal::of(&error) {
+            Some(WriteRefusal::NotConfirmed) => {
+                WriteRefusal::NotReplaced.error(format!("{what}: {error}"))
+            }
+            _ => WriteRefusal::NotReplaced.wrap(what, error),
+        });
     }
     // Into a new file that then takes the old one's place, so a file hard-linked to one outside
     // the folder leaves that one as it was, and a failure never leaves the file half written. It
@@ -617,17 +645,49 @@ pub fn write_file_pinned(
     // The old file is closed before the new one takes its place: a file system without POSIX
     // renames (an SMB share) refuses to replace a file that is open, here as anywhere.
     drop(existing);
-    let replaced = replaced.and_then(|()| {
-        place_private(&written, parent, &temporary, &name).map_err(|error| {
-            WriteRefusal::NotReplaced.wrap("the new file could not take the old one's place", error)
-        })
-    });
     if let Err(error) = replaced {
         discard_private(written, parent, &temporary);
         let _ = unlink(&backups, &copy_name, false);
         return Err(error);
     }
+    if let Err(error) = place_private(&written, parent, &temporary, &name) {
+        // Once the new file may be at the file's name, the backup is the only copy of the old
+        // content: it is kept, and so is anything that may be the new file.
+        if is_at(&written.file, parent, &name, &error) != Some(false) {
+            return Err(not_confirmed(error));
+        }
+        discard_private(written, parent, &temporary);
+        let _ = unlink(&backups, &copy_name, false);
+        return Err(WriteRefusal::NotReplaced
+            .wrap("the new file could not take the old one's place", error));
+    }
     Ok(true)
+}
+
+/// Whether `file`, which a rename to `to` in `dir` just failed to move (`error`), is at `to` now:
+/// `Some(false)` only when another file, or none, is known to be there. A rename whose checks
+/// after it failed (`NotConfirmed`) counts as there.
+fn is_at(file: &File, dir: &Node, to: &Name, error: &io::Error) -> Option<bool> {
+    if WriteRefusal::of(error) == Some(WriteRefusal::NotConfirmed) {
+        return Some(true);
+    }
+    let ours = fstat_file(file).ok()?.ino;
+    match stat_at(dir, to) {
+        Ok(found) => Some(found.ino == ours),
+        Err(missing) if missing.kind() == io::ErrorKind::NotFound => Some(false),
+        Err(_) => None,
+    }
+}
+
+/// `error`, from a rename that may have moved the new file to the file's name, as `NotConfirmed`.
+fn not_confirmed(error: io::Error) -> io::Error {
+    match WriteRefusal::of(&error) {
+        Some(WriteRefusal::NotConfirmed) => error,
+        _ => WriteRefusal::NotConfirmed.error(format!(
+            "the new file may have taken the old one's place, but that could not be confirmed: \
+             {error}"
+        )),
+    }
 }
 
 /// A new, empty file that no account but this one can open, so it can be given its rules before
@@ -679,6 +739,10 @@ fn place_private(private: &Private, dir: &Node, name: &Name, to: &Name) -> io::R
     {
         rename(&private.stage, STAGED, dir, to)?;
         let _ = unlink(dir, name, true);
+        #[cfg(test)]
+        if rename_check_fails() {
+            return Err(io::Error::other("the check after the rename failed"));
+        }
         Ok(())
     }
     #[cfg(windows)]
@@ -736,6 +800,29 @@ fn on_create(file: &File, folder: &Node) {
     if let Some(hook) = ON_CREATE.with(|hook| hook.get()) {
         hook(file, folder);
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Which rename on this thread (1 for the next one, 2 for the one after, ...) has the check
+    /// after it fail, as it fails when a network folder drops right after the rename. 0: none.
+    pub static UNCONFIRMED_RENAME: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether the check after this rename fails on this thread (`UNCONFIRMED_RENAME`).
+#[cfg(test)]
+fn rename_check_fails() -> bool {
+    UNCONFIRMED_RENAME.with(|which| match which.get() {
+        0 => false,
+        1 => {
+            which.set(0);
+            true
+        }
+        later => {
+            which.set(later - 1);
+            false
+        }
+    })
 }
 
 /// Waits this thread's `SLOW_PIECES` before a piece: a test's slow disk, never a retry.
@@ -3361,6 +3448,72 @@ pub(crate) mod tests {
         assert_eq!(
             names_in(&folders.granted.join(BACKUP_FOLDER)),
             Vec::<String>::new()
+        );
+    }
+
+    /// An approved change to `notes.txt` in `folders`' granted folder, backed up as `1-notes.txt`,
+    /// with the check after the `which`th rename failing (1: the backup's, 2: the new file's).
+    fn change_unconfirmed(folders: &Folders, which: u32) -> io::Result<bool> {
+        let identity = folder_identity(&folders.granted).unwrap();
+        UNCONFIRMED_RENAME.with(|rename| rename.set(which));
+        let written = write_file_pinned(
+            &folders.granted,
+            identity,
+            &[b"notes.txt"],
+            b"1-notes.txt",
+            b"changed",
+            &|| false,
+        );
+        UNCONFIRMED_RENAME.with(|rename| rename.set(0));
+        written
+    }
+
+    /// The check after the new file's rename fails, as on a network folder that drops right
+    /// after it: the file may hold the new content, so its backup is kept, and the answer says
+    /// the change is not confirmed, never that nothing was written.
+    #[test]
+    fn a_change_not_confirmed_after_its_rename_keeps_its_backup() {
+        let folders = Folders::new();
+        let written = change_unconfirmed(&folders, 2);
+        let notes = fs::read_to_string(folders.granted.join("notes.txt")).unwrap();
+        let backups = names_in(&folders.granted.join(BACKUP_FOLDER));
+        println!("answered {written:?}; the file holds {notes:?}; backups: {backups:?}");
+        assert_eq!(notes, "changed");
+        assert_eq!(backups, ["1-notes.txt"]);
+        assert_eq!(
+            fs::read_to_string(folders.granted.join(BACKUP_FOLDER).join("1-notes.txt")).unwrap(),
+            "granted notes"
+        );
+        let error = written.unwrap_err();
+        assert_eq!(
+            WriteRefusal::of(&error),
+            Some(WriteRefusal::NotConfirmed),
+            "{error}"
+        );
+    }
+
+    /// The same check failing as the backup is put in place: nothing was written in the file's
+    /// place, so no backup of it is left either, and nothing else.
+    #[test]
+    fn a_backup_not_confirmed_after_its_rename_is_not_left_behind() {
+        let folders = Folders::new();
+        let written = change_unconfirmed(&folders, 1);
+        let backups = names_in(&folders.granted.join(BACKUP_FOLDER));
+        println!("answered {written:?}; backups: {backups:?}");
+        assert_eq!(
+            fs::read_to_string(folders.granted.join("notes.txt")).unwrap(),
+            "granted notes"
+        );
+        assert_eq!(backups, Vec::<String>::new());
+        assert_eq!(
+            names_in(&folders.granted),
+            [".openbot-backups", "notes.txt", "sub"]
+        );
+        let error = written.unwrap_err();
+        assert_eq!(
+            WriteRefusal::of(&error),
+            Some(WriteRefusal::NotReplaced),
+            "{error}"
         );
     }
 
