@@ -897,6 +897,35 @@ pub(crate) mod testing {
     server does.
     */
     pub(crate) fn native_app(label: &str) -> (tauri::App<tauri::test::MockRuntime>, StandIn) {
+        let (url, stand_in) = stand_in();
+        let shell = Shell::default();
+        let _ = shell
+            .native_host
+            .set(Ok(Some(crate::native_vnext::testing::host(
+                "embedded-postgres",
+            ))));
+        *shell.native_serving_for_test.lock().unwrap() = Some(NativeServing {
+            root: crate::test_support::temp_root(&format!("{label}-native-root")),
+            url,
+            install_token: TOKEN.to_owned(),
+        });
+        let app = tauri::test::mock_builder()
+            .manage(shell)
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        crate::desktop_connected::use_for_test(
+            app.handle(),
+            crate::test_support::temp_root(&format!("{label}-config")),
+            openbot_desktop_lib::connected::credentials::Store::of(
+                keyring_core::mock::Store::new().unwrap(),
+            ),
+        );
+        (app, stand_in)
+    }
+
+    /// The stand-in server `native_app` describes, on a port of its own, and its address. Another
+    /// one stands for the server after a Restart, which answers on a new port.
+    pub(crate) fn stand_in() -> (String, StandIn) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
         let asked: Arc<Mutex<Vec<(String, bool)>>> = Arc::default();
@@ -945,30 +974,7 @@ pub(crate) mod testing {
                 );
             }
         });
-
-        let shell = Shell::default();
-        let _ = shell
-            .native_host
-            .set(Ok(Some(crate::native_vnext::testing::host(
-                "embedded-postgres",
-            ))));
-        *shell.native_serving_for_test.lock().unwrap() = Some(NativeServing {
-            root: crate::test_support::temp_root(&format!("{label}-native-root")),
-            url,
-            install_token: TOKEN.to_owned(),
-        });
-        let app = tauri::test::mock_builder()
-            .manage(shell)
-            .build(tauri::test::mock_context(tauri::test::noop_assets()))
-            .unwrap();
-        crate::desktop_connected::use_for_test(
-            app.handle(),
-            crate::test_support::temp_root(&format!("{label}-config")),
-            openbot_desktop_lib::connected::credentials::Store::of(
-                keyring_core::mock::Store::new().unwrap(),
-            ),
-        );
-        (app, StandIn { asked })
+        (url, StandIn { asked })
     }
 
     impl StandIn {
