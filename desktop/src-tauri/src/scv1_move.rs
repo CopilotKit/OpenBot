@@ -460,7 +460,11 @@ pub const AI_FILES: [&str; 7] = [
 /**
 Copy scv1's AI keys and sign-ins from `scv1` into scv2's installation at `native`: each credential
 into the credential store (`vault`), each file as it is, owner-only. Only where scv2 has none of its
-own: run again, it changes nothing. What was copied, by name, never by value.
+own, or where it still holds exactly what an earlier run copied and scv1's has changed since (its
+sign-in refreshed while it ran): then it is copied again. One that scv2 refreshed or changed
+itself is never written over, nor one this move never copied. Run again with nothing changed, it
+changes nothing. What was copied, by name, never by value; what is on record of a copy is its
+SHA-256 alone (`CARRIED_FILE`).
 */
 pub fn carry_credentials(scv1: &Path, native: &Path) -> Result<Vec<String>, Problem> {
     carry_credentials_with(
@@ -483,20 +487,23 @@ pub fn carry_credentials_with(
     remember: Remember<'_>,
 ) -> Result<Vec<String>, Problem> {
     let mut carried = Vec::new();
+    let mut copies = Copies::read(native);
     for name in AI_SECRETS {
         let Some(value) = recall(scv1, name)?.filter(|value| !value.trim().is_empty()) else {
             continue;
         };
-        if recall(native, name)?.is_some_and(|there| !there.trim().is_empty()) {
+        let there = recall(native, name)?.filter(|there| !there.trim().is_empty());
+        if !copies.copy_again(name, there.as_deref().map(str::as_bytes), value.as_bytes()) {
             continue;
         }
         remember(native, name, &value)?;
+        copies.copied(native, name, value.as_bytes())?;
         carried.push(name.to_owned());
     }
     for file in AI_FILES {
         let from = scv1.join(file);
         let to = native.join(file);
-        if !from.is_file() || to.exists() {
+        if !from.is_file() {
             continue;
         }
         let bytes = std::fs::read(&from).map_err(|error| {
@@ -505,6 +512,19 @@ pub fn carry_credentials_with(
                 format!("{}: {error}", from.display()),
             )
         })?;
+        let there = if to.exists() {
+            Some(std::fs::read(&to).map_err(|error| {
+                Problem::with(
+                    "OpenBot couldn't read your AI sign-in.",
+                    format!("{}: {error}", to.display()),
+                )
+            })?)
+        } else {
+            None
+        };
+        if !copies.copy_again(file, there.as_deref(), &bytes) {
+            continue;
+        }
         if let Some(folder) = to.parent() {
             std::fs::create_dir_all(folder).map_err(|error| {
                 Problem::with(
@@ -519,6 +539,7 @@ pub fn carry_credentials_with(
                 format!("{}: {error}", to.display()),
             )
         })?;
+        copies.copied(native, file, &bytes)?;
         carried.push(file.to_owned());
     }
     if carry_endpoint_key(scv1, native, recall, remember)? {
@@ -528,6 +549,55 @@ pub fn carry_credentials_with(
         carried.push(crate::ai_connection::PICKED_HARNESS_FILE.to_owned());
     }
     Ok(carried)
+}
+
+/// The record of the sign-ins the move copied into native: by name, the SHA-256 of what was
+/// copied. Never a value.
+pub const CARRIED_FILE: &str = ".openbot-carried-sign-ins.json";
+
+/// What `CARRIED_FILE` holds (`carry_credentials_with`).
+struct Copies(std::collections::BTreeMap<String, String>);
+
+impl Copies {
+    fn read(native: &Path) -> Copies {
+        Copies(
+            std::fs::read(native.join(CARRIED_FILE))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or_default(),
+        )
+    }
+
+    fn digest(bytes: &[u8]) -> String {
+        use sha2::{Digest, Sha256};
+        crate::move_to_cloud::hex(&Sha256::digest(bytes))
+    }
+
+    /**
+    Whether `name` is copied from scv1 (`from`) over what native has (`there`): when native has
+    none; or when native's is still exactly what this move copied, and scv1's has changed since.
+    A copy that native changed or refreshed, or one with no record of a copy, stays.
+    */
+    fn copy_again(&self, name: &str, there: Option<&[u8]>, from: &[u8]) -> bool {
+        let Some(there) = there else {
+            return true;
+        };
+        match self.0.get(name) {
+            Some(copied) => *copied == Self::digest(there) && *copied != Self::digest(from),
+            None => false,
+        }
+    }
+
+    fn copied(&mut self, native: &Path, name: &str, bytes: &[u8]) -> Result<(), Problem> {
+        self.0.insert(name.to_owned(), Self::digest(bytes));
+        let json = serde_json::to_vec(&self.0).unwrap_or_default();
+        crate::env::write_private_file(&native.join(CARRIED_FILE), &json).map_err(|error| {
+            Problem::with(
+                "OpenBot couldn't keep your AI sign-in.",
+                format!("{CARRIED_FILE}: {error}"),
+            )
+        })
+    }
 }
 
 /**
@@ -1086,6 +1156,108 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(from);
         let _ = std::fs::remove_dir_all(to);
+    }
+
+    /// A sign-in provider that takes a refresh token once: using one replaces it with a new one,
+    /// and the used one is refused after that.
+    struct OneUseProvider {
+        current: String,
+        issued: u32,
+    }
+
+    impl OneUseProvider {
+        fn refresh(&mut self, token: &str) -> Result<String, String> {
+            if token != self.current {
+                return Err(format!("refresh token {token} was used already"));
+            }
+            self.issued += 1;
+            self.current = format!("refresh-{}", self.issued);
+            Ok(self.current.clone())
+        }
+    }
+
+    /**
+    The move copied Regular's sign-in, then Regular ran again and its sign-in refreshed (a Retry
+    after the first try): the copy before the removal takes the new one, so native's Bot signs in
+    with a token the provider still takes. Once native refreshed its own, a later change on Regular
+    never goes over it.
+    */
+    #[test]
+    fn a_sign_in_regular_refreshed_since_the_copy_is_copied_again() {
+        let from = scv1("scv1-refreshed");
+        let to = temp_root("scv1-refreshed-native");
+        std::fs::create_dir_all(&to).unwrap();
+        let file = crate::provider_oauth::FILE;
+        let mut provider = OneUseProvider {
+            current: "refresh-0".to_owned(),
+            issued: 0,
+        };
+        let store: std::cell::RefCell<BTreeMap<(PathBuf, String), String>> = Default::default();
+        let run = || {
+            carry_credentials_with(
+                &from,
+                &to,
+                &mut |root, name| {
+                    Ok(store
+                        .borrow()
+                        .get(&(root.to_path_buf(), name.to_owned()))
+                        .cloned())
+                },
+                &mut |root, name, value| {
+                    store
+                        .borrow_mut()
+                        .insert((root.to_path_buf(), name.to_owned()), value.to_owned());
+                    Ok(())
+                },
+            )
+            .unwrap()
+        };
+        let regular_holds = |token: &str| {
+            std::fs::create_dir_all(from.join(file).parent().unwrap()).unwrap();
+            std::fs::write(from.join(file), token).unwrap();
+            store.borrow_mut().insert(
+                (from.clone(), "CLAUDE_CODE_OAUTH_TOKEN".into()),
+                token.to_owned(),
+            );
+        };
+        regular_holds("refresh-0");
+        run();
+        // Regular runs again and refreshes: the provider takes refresh-0 once.
+        let refreshed = provider.refresh("refresh-0").unwrap();
+        regular_holds(&refreshed);
+        run();
+        let native_file = std::fs::read_to_string(to.join(file)).unwrap();
+        let native_token = store
+            .borrow()
+            .get(&(to.clone(), "CLAUDE_CODE_OAUTH_TOKEN".into()))
+            .cloned()
+            .unwrap();
+        println!("native holds {native_file} / {native_token}");
+        assert_eq!(
+            (native_file.as_str(), native_token.as_str()),
+            ("refresh-1", "refresh-1")
+        );
+        // Native's Bot signs in without a new sign-in.
+        let native_own = provider.refresh(&native_file).unwrap();
+        std::fs::write(to.join(file), &native_own).unwrap();
+        store.borrow_mut().insert(
+            (to.clone(), "CLAUDE_CODE_OAUTH_TOKEN".into()),
+            native_own.clone(),
+        );
+        // Regular changes again: native's own refreshed sign-in stays.
+        regular_holds("refresh-from-regular-later");
+        run();
+        assert_eq!(std::fs::read_to_string(to.join(file)).unwrap(), native_own);
+        assert_eq!(
+            store
+                .borrow()
+                .get(&(to.clone(), "CLAUDE_CODE_OAUTH_TOKEN".into()))
+                .cloned(),
+            Some(native_own.clone())
+        );
+        assert!(provider.refresh(&native_own).is_ok());
+        let _ = std::fs::remove_dir_all(&from);
+        let _ = std::fs::remove_dir_all(&to);
     }
 
     /**
