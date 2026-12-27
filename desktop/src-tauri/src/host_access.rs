@@ -865,6 +865,8 @@ impl HostAccess {
     /// `stop`, with the machine the engine runs in stopped: the containers stopped with it, and an
     /// engine that cannot answer is asked nothing.
     pub fn stop_with_machine_stopped(&self) {
+        // As in `stop`: marked first, so a backup being copied ends before its next piece.
+        self.inner.mark_stopped();
         let _effect = self
             .inner
             .effect_lock
@@ -879,33 +881,43 @@ impl HostAccess {
     }
 
     pub fn stop(&self) -> HostAccessResult<()> {
-        let _effect = self
-            .inner
-            .effect_lock
-            .lock()
-            .expect("host effect lock poisoned");
+        self.inner.stop()
+    }
+}
+
+impl Inner {
+    /// Marks host access stopped and every grant ended.
+    fn mark_stopped(&self) {
+        let mut state = self.state.lock().expect("host state poisoned");
+        state.stopped = true;
+        for grant in state.grants.values_mut() {
+            grant.revoked = true;
+        }
+    }
+
+    fn stop(&self) -> HostAccessResult<()> {
+        // Marked before the effect lock is taken: an approved change copying its backup under that
+        // lock sees it before the next piece and ends, so Stop waits for one piece at most.
+        self.mark_stopped();
+        let _effect = self.effect_lock.lock().expect("host effect lock poisoned");
+        self.mark_stopped();
         let running = {
-            let mut state = self.inner.state.lock().expect("host state poisoned");
-            state.stopped = true;
-            for grant in state.grants.values_mut() {
-                grant.revoked = true;
-            }
+            let state = self.state.lock().expect("host state poisoned");
             state.running.values().cloned().collect::<Vec<_>>()
         };
         let mut failed = Vec::new();
         for container in &running {
-            if let Err(error) = self.inner.remove_container(&container.name) {
+            if let Err(error) = self.remove_container(&container.name) {
                 failed.push(format!("{}: {error}", container.name));
             }
         }
         if failed.is_empty() {
-            self.inner
-                .state
+            self.state
                 .lock()
                 .expect("host state poisoned")
                 .running
                 .clear();
-            self.inner.verify_no_owned_containers()
+            self.verify_no_owned_containers()
         } else {
             Err(HostAccessError::Runtime(format!(
                 "Could not remove host containers: {}",
@@ -1753,12 +1765,18 @@ impl Inner {
                 &names,
                 backup_name.as_bytes(),
                 content.as_bytes(),
+                &|| self.stopped_during(operation, &grant),
             )
             .map_err(|error| {
                 log::info!(
                     "[host access] operation {} could not write its file: {error}",
                     operation.operation_id
                 );
+                if error.kind() == std::io::ErrorKind::Interrupted {
+                    return HostAccessError::Denied(
+                        "Host access was stopped before execution.".into(),
+                    );
+                }
                 HostAccessError::Denied(
                     "The file could not be written in the approved folder. A link, a folder or \
                      a device at that path is never written through."
@@ -2079,6 +2097,18 @@ impl Inner {
         Err(HostAccessError::Denied(
             "Host operation approval expired.".into(),
         ))
+    }
+
+    /// Whether host access, the operation or its grant was stopped: what an effect already under
+    /// way checks as it goes.
+    fn stopped_during(&self, operation: &DesktopOperation, grant: &LocalGrant) -> bool {
+        let state = self.state.lock().expect("host state poisoned");
+        state.stopped
+            || state.canceled_operations.contains(&operation.operation_id)
+            || state
+                .grants
+                .get(&grant.id)
+                .is_none_or(|current| current.revoked)
     }
 
     fn ensure_operation_still_allowed(
@@ -7001,6 +7031,62 @@ mod seam {
             peak < 1024 * 1024,
             "held {peak} bytes for a {size}-byte file"
         );
+    }
+
+    /// Stop during an approved change to a large file waits for at most one piece of its backup:
+    /// the copy ends, its partial backup and new file are removed, the old file stays as it was,
+    /// and the change answers that host access was stopped.
+    #[test]
+    fn stop_during_a_large_file_change_ends_the_copy_and_leaves_the_file() {
+        let broker = Broker::new();
+        let piece_time = Duration::from_millis(100);
+        let large = (0..4 * 1024 * 1024)
+            .map(|at| (at * 7 % 251) as u8)
+            .collect::<Vec<_>>();
+        fs::write(broker.root.join("large.bin"), &large).unwrap();
+        let mut operation =
+            Broker::operation(HostOperationKind::WriteFile, Some("large.bin"), None, true);
+        operation.content = Some("changed\n".into());
+        let backups = broker.root.join(BACKUP_FOLDER);
+        let names = |folder: &Path| {
+            let mut names = fs::read_dir(folder)
+                .map(|entries| {
+                    entries
+                        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                        .filter(|name| name != BACKUP_FOLDER)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            names.sort();
+            names
+        };
+        let before = names(&broker.root);
+        let (answer, stopped, stop_took) = std::thread::scope(|scope| {
+            let writing = scope.spawn(|| {
+                crate::folder_share::SLOW_PIECES.with(|slow| slow.set(piece_time));
+                broker.answer(&operation)
+            });
+            let started = Instant::now();
+            while fs::read_dir(&backups).map_or(true, |mut entries| entries.next().is_none()) {
+                assert!(started.elapsed() < Duration::from_secs(10), "no copy began");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let stopping = Instant::now();
+            let stopped = broker.inner.stop();
+            let stop_took = stopping.elapsed();
+            (writing.join().unwrap(), stopped, stop_took)
+        });
+        let (after, backed_up) = (names(&broker.root), names(&backups));
+        println!(
+            "stop took {stop_took:?} and answered {stopped:?}; the change answered {answer:?}; \
+             the folder holds {after:?} and its backups {backed_up:?}"
+        );
+        assert!(stopped.is_ok(), "{stopped:?}");
+        assert!(stop_took < piece_time * 10, "stop waited {stop_took:?}");
+        assert!(answer.is_err(), "{answer:?}");
+        assert!(fs::read(broker.root.join("large.bin")).unwrap() == large);
+        assert_eq!(after, before);
+        assert!(backed_up.is_empty(), "{backed_up:?}");
     }
 
     /// A file with its own group and access list, both stricter than its folder's: the file an

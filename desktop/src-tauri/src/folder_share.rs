@@ -444,14 +444,17 @@ pub const BACKUP_FOLDER: &str = ".openbot-backups";
 /// to `BACKUP_FOLDER/<backup>` in the root, a piece at a time (never read whole into memory); the
 /// answer says whether it was. The file that takes its
 /// place keeps its permission bits, group and access list, and the backup its group and access
-/// list; where they can't be kept, nothing is replaced. A link, a directory or a
-/// device at the name is refused, and so is a folder on the way that is a link.
+/// list; where they can't be kept, nothing is replaced. The copy asks `stopped` before each piece;
+/// once it says yes, the partial backup is removed, nothing is replaced, and the error is
+/// `Interrupted`. A link, a directory or a device at the name is refused, and so is a folder on
+/// the way that is a link.
 pub fn write_file_pinned(
     root: &Path,
     identity: FolderIdentity,
     path: &[&[u8]],
     backup: &[u8],
     content: &[u8],
+    stopped: &dyn Fn() -> bool,
 ) -> io::Result<bool> {
     fn refused(name: &[u8]) -> impl FnOnce(Fail) -> io::Error + '_ {
         move |Fail(code)| {
@@ -504,10 +507,11 @@ pub fn write_file_pinned(
         let copy_name = component(backup).map_err(refused(backup))?;
         let copy = create_file(&backups, &copy_name, 1 | dotl::TRUNC | dotl::EXCL, 0o600)?;
         // The backup stays 0600, and takes the old file's group and access list too.
-        let copied = copy_contents(existing, &copy)
+        let copied = copy_contents(existing, &copy, stopped)
             .and_then(|()| copy_access(existing, &copy, false))
             .and_then(|()| sync_file(&copy));
         if let Err(error) = copied {
+            drop(copy);
             let _ = unlink(&backups, &copy_name, false);
             return Err(error);
         }
@@ -538,11 +542,27 @@ pub fn write_file_pinned(
 /// How much of the old file `write_file_pinned` holds in memory at once.
 const PIECE: usize = 64 * 1024;
 
-/// Copies `from` into the new file `to` a piece at a time, whatever its size.
-fn copy_contents(from: &File, to: &File) -> io::Result<()> {
+#[cfg(test)]
+thread_local! {
+    /// How long each piece of a backup takes on this thread, so a test can make a copy slow.
+    pub static SLOW_PIECES: std::cell::Cell<std::time::Duration> =
+        const { std::cell::Cell::new(std::time::Duration::ZERO) };
+}
+
+/// Copies `from` into the new file `to` a piece at a time, whatever its size. Before each piece it
+/// asks `stopped`, and ends (`Interrupted`) once that says yes.
+fn copy_contents(from: &File, to: &File, stopped: &dyn Fn() -> bool) -> io::Result<()> {
     let mut piece = vec![0u8; PIECE];
     let mut offset = 0u64;
     loop {
+        if stopped() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "stopped while the backup was copied",
+            ));
+        }
+        #[cfg(test)]
+        std::thread::sleep(SLOW_PIECES.with(|slow| slow.get()));
         let read = match read_at(from, &mut piece, offset) {
             Ok(0) => return Ok(()),
             Ok(read) => read,
