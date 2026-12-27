@@ -1362,13 +1362,7 @@ pub(super) fn wsl_stage(
     name: &Name,
     change: &super::Change,
 ) -> io::Result<Option<Held<Node>>> {
-    if keeps_access_lists(dir)? {
-        return Ok(None);
-    }
-    let Ok(folder) = String::from_utf16(&final_path(dir)?) else {
-        return Ok(None);
-    };
-    let Some((distribution, linux)) = super::wsl::place_of(&folder) else {
+    let Some((distribution, linux)) = wsl_folder(dir)? else {
         return Ok(None);
     };
     let name_text = String::from_utf16(&name.0).map_err(|_| os_error(ERROR_INVALID_NAME))?;
@@ -1851,35 +1845,99 @@ pub(super) fn rename(from: &Node, old: &Name, to: &Node, new: &Name) -> io::Resu
         0,
         false,
     )?;
-    rename_node(&node, to, new)
+    rename_node(&node, to, new, true)
 }
 
 /// As `rename`, through `file` itself, already open with DELETE (`create_owner_only`): where its
 /// own name is, and what its rules say now, do not matter.
 pub(super) fn rename_open(file: &File, to: &Node, new: &Name) -> io::Result<()> {
     new_name(to, new)?;
-    rename_node(file, to, new)
+    rename_node(file, to, new, true)
 }
 
-/// `rename` of the open `node` to `new` in `to`.
-fn rename_node(node: &impl AsRawHandle, to: &Node, new: &Name) -> io::Result<()> {
+/// As `rename`, but never over anything at `new`: that is `ERROR_ALREADY_EXISTS`, and nothing
+/// moves. Windows refuses a rename without ReplaceIfExists as one step where the name is taken.
+/// In a WSL folder, where how WSL's file server carries that flag is not known, the distribution
+/// makes a hard link instead (`wsl::link_command`: `link(2)` fails with `EEXIST` as one step
+/// where the name is taken), and the old name is removed after.
+pub(super) fn rename_new(
+    from: &Node,
+    old: &Name,
+    to: &Node,
+    new: &Name,
+    change: &super::Change,
+) -> io::Result<()> {
+    if new_name(to, new)? {
+        return Err(os_error(ERROR_ALREADY_EXISTS));
+    }
+    let node = open_raw(
+        from,
+        old,
+        DELETE.0 | FILE_READ_ATTRIBUTES.0,
+        FILE_OPEN,
+        0,
+        false,
+    )?;
+    let Some((distribution, folder)) = wsl_folder(to)? else {
+        return rename_node(&node, to, new, false);
+    };
+    let (_, source) = wsl_place(from)?;
+    let text = |name: &Name| String::from_utf16(&name.0).map_err(|_| os_error(ERROR_INVALID_NAME));
+    let linked = in_wsl_for(
+        change,
+        &distribution,
+        super::wsl::link_command(
+            &format!("{}/{}", source.trim_end_matches('/'), text(old)?),
+            &format!("{}/{}", folder.trim_end_matches('/'), text(new)?),
+        ),
+    );
+    // Whatever `ln` answered, what is at `new` now says whether the link was made.
+    match kind_at(to, new, &node)? {
+        Some((_, true)) => {
+            drop(node);
+            let _ = unlink(from, old, false);
+            Ok(())
+        }
+        Some((_, false)) => Err(os_error(ERROR_ALREADY_EXISTS)),
+        None => Err(linked
+            .err()
+            .unwrap_or_else(|| os_error(ERROR_ACCESS_DENIED))),
+    }
+}
+
+/// The WSL distribution and Linux path of `dir`, a folder at `\\wsl.localhost` (a volume with no
+/// access lists, whose files' rules are their Linux owner and mode); `None` on any other volume.
+fn wsl_folder(dir: &Node) -> io::Result<Option<(String, String)>> {
+    if keeps_access_lists(dir)? {
+        return Ok(None);
+    }
+    let Ok(folder) = String::from_utf16(&final_path(dir)?) else {
+        return Ok(None);
+    };
+    Ok(super::wsl::place_of(&folder))
+}
+
+/// `rename` of the open `node` to `new` in `to`, over anything there only where `replace` says.
+fn rename_node(node: &impl AsRawHandle, to: &Node, new: &Name, replace: bool) -> io::Result<()> {
     let held = if is_remote(to)? {
         Some(HeldFolder::take(to)?)
     } else {
         None
     };
     let named = |flags: u32| rename_buffer(flags, handle(to), &new.0);
-    let (posix, length) = named(
+    let replace_flag = if replace {
         FILE_RENAME_REPLACE_IF_EXISTS
-            | FILE_RENAME_POSIX_SEMANTICS
-            | FILE_RENAME_IGNORE_READONLY_ATTRIBUTE,
-    );
+    } else {
+        0
+    };
+    let (posix, length) =
+        named(replace_flag | FILE_RENAME_POSIX_SEMANTICS | FILE_RENAME_IGNORE_READONLY_ATTRIBUTE);
     let attempt = || {
         let renamed = match set_information(node, as_bytes(&posix, length), FileRenameInformationEx)
         {
             Err(error) if unsupported(&error) => {
                 // The older form: its first byte is ReplaceIfExists.
-                let (classic, length) = named(1);
+                let (classic, length) = named(u32::from(replace));
                 set_information(node, as_bytes(&classic, length), FileRenameInformation)
             }
             other => other,

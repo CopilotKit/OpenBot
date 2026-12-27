@@ -456,7 +456,8 @@ pub enum WriteRefusal {
     /// content, so no backup.
     NewNotConfirmed,
     /// The file was changed in the meantime, by another program or the person: after its backup
-    /// was copied. Nothing was written, nothing is left, and the file as changed stays.
+    /// was copied, or, for a new file, a file was put at its name. Nothing was written, nothing is
+    /// left, and the file as changed stays.
     ChangedMeanwhile,
     /// In a WSL folder, whether the file has a Linux access list could not be told: the
     /// distribution has neither `getfacl` (the acl package) nor GNU `ls`.
@@ -552,7 +553,8 @@ impl WriteRefusal {
 /// same where the rename failed and the old file is no longer at its name: a backup is removed
 /// only while the old file itself is still there. A file changed after its backup was copied
 /// (another file number, size or modification time right before the rename) is not replaced:
-/// nothing is left, and the error is `WriteRefusal::ChangedMeanwhile`.
+/// nothing is left, and the error is `WriteRefusal::ChangedMeanwhile`. The same for a new file
+/// whose name was taken after it was found free: its rename never replaces (`rename_new`).
 pub fn write_file_pinned(
     root: &Path,
     identity: FolderIdentity,
@@ -626,13 +628,20 @@ pub fn write_file_pinned_within(
             let _ = unlink(parent, &temporary, false);
             return Err(error);
         }
-        let renamed = rename(parent, &temporary, parent, &name);
+        // Never over a file put at the name since it was found free: that file stays.
+        let renamed = rename_new(parent, &temporary, parent, &name, &change);
         #[cfg(test)]
         let renamed = renamed.and_then(|()| match rename_check_fails() {
             true => Err(io::Error::other("the check after the rename failed")),
             false => Ok(()),
         });
         if let Err(error) = renamed {
+            if error.kind() == io::ErrorKind::AlreadyExists {
+                drop(written);
+                let _ = unlink(parent, &temporary, false);
+                return Err(WriteRefusal::ChangedMeanwhile
+                    .error("a file was put at the name in the meantime"));
+            }
             if is_at(&written, parent, &name, &error) != Some(false) {
                 return Err(WriteRefusal::NewNotConfirmed.error(format!(
                     "the new file may be at its name, but that could not be confirmed: {error}"
@@ -2356,6 +2365,57 @@ fn rename(from: &OwnedFd, old: &CStr, to: &OwnedFd, new: &CStr) -> io::Result<()
     Ok(())
 }
 
+/// `rename` that never replaces: where anything is at `new`, `AlreadyExists`, and nothing moves.
+/// macOS: `renameatx_np` with `RENAME_EXCL`; Linux: `renameat2` with `RENAME_NOREPLACE`. Where the
+/// file system has neither, a hard link to `new` (which `link(2)` refuses as one step where the
+/// name is taken), then `old` removed. Where it has no hard links either, the error stands and
+/// nothing moves.
+#[cfg(unix)]
+fn rename_new(
+    from: &OwnedFd,
+    old: &CStr,
+    to: &OwnedFd,
+    new: &CStr,
+    _change: &Change,
+) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    let renamed = cvt(unsafe {
+        libc::renameatx_np(
+            from.as_raw_fd(),
+            old.as_ptr(),
+            to.as_raw_fd(),
+            new.as_ptr(),
+            libc::RENAME_EXCL,
+        )
+    });
+    #[cfg(target_os = "linux")]
+    let renamed = cvt(unsafe {
+        libc::renameat2(
+            from.as_raw_fd(),
+            old.as_ptr(),
+            to.as_raw_fd(),
+            new.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    });
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let renamed: io::Result<libc::c_int> = Err(io::Error::from_raw_os_error(libc::ENOTSUP));
+    match renamed {
+        Ok(_) => Ok(()),
+        Err(error)
+            if matches!(
+                error.raw_os_error(),
+                Some(libc::EINVAL | libc::ENOTSUP | libc::ENOSYS)
+            ) =>
+        {
+            hard_link(from, old, to, new)?;
+            let _ = unlink(from, old, false);
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
 #[cfg(unix)]
 fn hard_link(dir: &OwnedFd, name: &CStr, to: &OwnedFd, new: &CStr) -> io::Result<()> {
     cvt(unsafe {
@@ -4035,6 +4095,45 @@ pub(crate) mod tests {
         assert_eq!(
             names_in(&folders.granted),
             [".openbot-backups", "notes.txt", "sub"]
+        );
+        let error = written.unwrap_err();
+        assert_eq!(
+            WriteRefusal::of(&error),
+            Some(WriteRefusal::ChangedMeanwhile),
+            "{error}"
+        );
+    }
+
+    /// A new file's name is taken by another program after it was found free, before the new
+    /// file takes it: that file stays as it is, and nothing is left.
+    #[test]
+    fn a_new_file_never_replaces_a_file_put_at_its_name_meanwhile() {
+        let folders = Folders::new();
+        let identity = folder_identity(&folders.granted).unwrap();
+        let fresh = folders.granted.join("fresh.txt");
+        let temporary = folders.granted.join(".openbot-new-1-fresh.txt");
+        let stopped = || {
+            if temporary.exists() && !fresh.exists() {
+                fs::write(&fresh, "theirs").unwrap();
+            }
+            false
+        };
+        let written = write_file_pinned(
+            &folders.granted,
+            identity,
+            &[b"fresh.txt"],
+            b"1-fresh.txt",
+            b"ours",
+            &stopped,
+        );
+        println!(
+            "answered {written:?}; in the folder: {:?}",
+            names_in(&folders.granted)
+        );
+        assert_eq!(fs::read_to_string(&fresh).unwrap(), "theirs");
+        assert_eq!(
+            names_in(&folders.granted),
+            ["fresh.txt", "notes.txt", "sub"]
         );
         let error = written.unwrap_err();
         assert_eq!(

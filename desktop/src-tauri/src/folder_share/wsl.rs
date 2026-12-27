@@ -266,6 +266,24 @@ pub(super) fn mkdir_command(mode: u32, path: &str) -> Option<(&'static str, Vec<
     ))
 }
 
+/// `ln` of the hard link `to` to the file `from`: `link(2)`, which fails with `EEXIST` as one step
+/// where anything is at `to`, and never replaces it (no `-f`). `-T`: `to` is the link's own name
+/// even where it is a folder, never a folder to put it in; `-P`: a link at `from` is linked
+/// itself, never followed. GNU coreutils' `ln`, as `stat` needs it already.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(super) fn link_command(from: &str, to: &str) -> Option<(&'static str, Vec<String>)> {
+    Some((
+        "/bin/ln",
+        vec![
+            "-P".into(),
+            "-T".into(),
+            "--".into(),
+            linux_path(from)?,
+            linux_path(to)?,
+        ],
+    ))
+}
+
 /// Whether `mode` (type and permission bits, as `stat` says them) is a private folder's: a folder
 /// that only its owner may read, write or enter.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -558,6 +576,31 @@ mod tests {
         );
         for path in ["-rf", "srv/x", "", "/srv/a\0b"] {
             assert_eq!(mkdir_command(0o700, path), None, "{path:?}");
+        }
+    }
+
+    /// A new file takes its name in WSL by a hard link that never replaces (no `-f`), naming the
+    /// link itself (`-T`, `-P`), with both paths after `--`.
+    #[test]
+    fn a_new_file_takes_its_name_in_wsl_by_a_link_that_never_replaces() {
+        let from = "/srv/grant/.openbot-new-1-notes.txt";
+        let to = "/srv/grant/notes.txt";
+        assert_eq!(
+            link_command(from, to),
+            Some((
+                "/bin/ln",
+                vec![
+                    "-P".into(),
+                    "-T".into(),
+                    "--".into(),
+                    from.to_owned(),
+                    to.to_owned()
+                ]
+            ))
+        );
+        for path in ["-f", "srv/x", "", "/srv/a\0b"] {
+            assert_eq!(link_command(from, path), None, "{path:?}");
+            assert_eq!(link_command(path, to), None, "{path:?}");
         }
     }
 
