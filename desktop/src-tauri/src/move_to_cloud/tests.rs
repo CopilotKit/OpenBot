@@ -515,7 +515,7 @@ impl Cloud for MemoryCloud {
                 kind: None,
                 count: None,
                 items: Vec::new(),
-                act_in_regular_first: None,
+                act_before_removal: None,
             }],
             reconnect: vec![gmail()],
             ..verification(true, &[("bots", 2, 2, 0), ("conversations", 5, 5, 0)])
@@ -2327,7 +2327,7 @@ fn every_export_gets_the_imports_key_and_the_ai_key_only_when_brought() {
 }
 
 /// A check's answer that matches or not, with a note that names an item (`act`: its
-/// `actInRegularFirst`, None for none).
+/// `actBeforeRemoval`, None for none).
 fn checked_with_note(matches: bool, act: Option<bool>) -> serde_json::Value {
     let mut note = serde_json::json!({
         "code": "regular-changed-both",
@@ -2335,7 +2335,7 @@ fn checked_with_note(matches: bool, act: Option<bool>) -> serde_json::Value {
         "items": ["agents: Planner (changed, not known)"]
     });
     if let Some(act) = act {
-        note["actInRegularFirst"] = act.into();
+        note["actBeforeRemoval"] = act.into();
     }
     serde_json::json!({
         "importId": "imp_1", "matches": matches,

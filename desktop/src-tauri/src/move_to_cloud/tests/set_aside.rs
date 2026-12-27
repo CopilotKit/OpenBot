@@ -20,7 +20,7 @@ fn left_for_size(count: u64, items: &[&str], also: Option<&str>) -> Note {
         kind: Some("files".into()),
         count: Some(count),
         items: items.iter().map(|item| (*item).to_owned()).collect(),
-        act_in_regular_first: None,
+        act_before_removal: None,
     }
 }
 
@@ -100,7 +100,7 @@ fn what_was_kept_aside_counts_only_when_it_is_exactly_what_was_left_for_size() {
                     kind: Some("files".into()),
                     count: Some(2),
                     items: Vec::new(),
-                    act_in_regular_first: None,
+                    act_before_removal: None,
                 },
             ],
             &kept(&["a.iso", "b.iso"])

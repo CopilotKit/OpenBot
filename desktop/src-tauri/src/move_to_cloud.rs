@@ -310,10 +310,10 @@ pub struct Note {
     #[serde(default)]
     pub items: Vec<String>,
     /// Whether the person acts in the earlier OpenBot before it is removed, as the server sent it
-    /// (`actInRegularFirst`). Kept as sent: a value that isn't true or false reads as true
+    /// (`actBeforeRemoval`). Kept as sent: a value that isn't true or false reads as true
     /// (`act_first`).
-    #[serde(default, rename = "actInRegularFirst")]
-    pub act_in_regular_first: Option<serde_json::Value>,
+    #[serde(default, rename = "actBeforeRemoval")]
+    pub act_before_removal: Option<serde_json::Value>,
 }
 
 /// The header the move's import and check requests carry: this app shows the notes, and asks the
@@ -358,11 +358,11 @@ impl MoveNote {
 
 /**
 Whether `note` asks the person to act in the earlier OpenBot before it is removed: its
-`actInRegularFirst` is true, or a value that isn't true or false. A server that doesn't send it at
+`actBeforeRemoval` is true, or a value that isn't true or false. A server that doesn't send it at
 all asks it of every note that names items.
 */
 pub fn act_first(note: &Note, echoed: bool) -> bool {
-    match &note.act_in_regular_first {
+    match &note.act_before_removal {
         Some(serde_json::Value::Bool(said)) => *said,
         Some(_) => true,
         None => echoed && !note.items.is_empty(),

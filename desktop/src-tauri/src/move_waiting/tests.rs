@@ -12,7 +12,7 @@ fn note(message: &str, items: &[&str], act: Option<bool>) -> Note {
         kind: None,
         count: None,
         items: items.iter().map(|item| (*item).to_owned()).collect(),
-        act_in_regular_first: act.map(serde_json::Value::Bool),
+        act_before_removal: act.map(serde_json::Value::Bool),
     }
 }
 
@@ -322,7 +322,7 @@ fn an_unreadable_record_removes_nothing() {
 }
 
 /**
-Which notes make the removal wait: `actInRegularFirst` true, or a value that isn't true or false;
+Which notes make the removal wait: `actBeforeRemoval` true, or a value that isn't true or false;
 with no field from the server, a note that names items. An explicit false, or a note with nothing
 named and no field, doesn't. The server's text is plain: no control or direction characters, cut.
 */
@@ -342,7 +342,7 @@ fn which_notes_ask_the_person_first() {
         );
     }
     let mut odd = note("a", &[], None);
-    odd.act_in_regular_first = Some(serde_json::json!("yes"));
+    odd.act_before_removal = Some(serde_json::json!("yes"));
     assert!(crate::move_to_cloud::act_first(&odd, true));
     // A server from before the header: a note with items but no field asks nothing first.
     assert!(!crate::move_to_cloud::act_first(
@@ -578,4 +578,25 @@ fn a_run_since_the_stop_where_the_routines_may_have_gone_asks_again() {
         assert!(!kept.is_confirmed(), "{case}: the old confirmation still counts");
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/**
+A note as the server sends it, read by its field's name (`actBeforeRemoval`): false asks nothing
+first, and a note that names items without the field asks the person first, on a server that sends
+the echo.
+*/
+#[test]
+fn a_note_read_from_the_server_by_its_field_name() {
+    let read = |body: serde_json::Value| -> Note { serde_json::from_value(body).unwrap() };
+    let said_false = read(serde_json::json!({
+        "code": "c", "message": "m", "items": ["x"], "actBeforeRemoval": false
+    }));
+    assert!(!crate::move_to_cloud::act_first(&said_false, true));
+    let said_true = read(serde_json::json!({
+        "code": "c", "message": "m", "items": [], "actBeforeRemoval": true
+    }));
+    assert!(crate::move_to_cloud::act_first(&said_true, true));
+    let unsaid = read(serde_json::json!({ "code": "c", "message": "m", "items": ["x"] }));
+    assert!(unsaid.act_before_removal.is_none());
+    assert!(crate::move_to_cloud::act_first(&unsaid, true));
 }

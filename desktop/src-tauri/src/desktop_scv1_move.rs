@@ -3902,7 +3902,7 @@ mod tests {
                     kind: Some("files".to_owned()),
                     count: Some(1),
                     items: vec!["big.iso".to_owned()],
-                    act_in_regular_first: None,
+                    act_before_removal: None,
                 },
                 moving::Note {
                     code: "isolated-bot-made-ordinary".to_owned(),
@@ -3910,7 +3910,7 @@ mod tests {
                     kind: None,
                     count: None,
                     items: Vec::new(),
-                    act_in_regular_first: None,
+                    act_before_removal: None,
                 },
             ],
             reconnect: Vec::new(),
