@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { asProblem, InlineFailure, type Problem } from "./Problem";
 import { SetupPage } from "./SetupPage";
 import { StatusLine } from "./SetupProgress";
@@ -34,15 +34,29 @@ export const ROUTINES_HERE =
 /** Said on the screen while the removal waits: the routines run nowhere until the person confirms. */
 export const ROUTINES_WAIT = "Your routines start here once you confirm.";
 
+/**
+ * Each item of a note, with the earlier OpenBot's text for it, as the shell reads it from what the
+ * move kept of its export (`move_earlier_text`). `named` false: a line that counts the rest.
+ */
+export type EarlierItem = { named: boolean; text: string | null };
+
+/** Said under an item whose earlier text the move didn't keep (`move_earlier::MISSING`). */
+export const EARLIER_MISSING = "Its earlier text isn't on this computer.";
+
 /** Said when finishing found no move on record: nothing was removed, and nothing finished. */
 export const NO_MOVE_WAITING =
   "No move is waiting to finish on this computer, so nothing was removed.";
 
 /**
  * The move is done and checked, and the earlier OpenBot is stopped but not removed: the notes, each
- * with what it names, and one way on, to confirm. There is no way to keep the earlier OpenBot: the
- * move isn't finished until the person confirms. The app opens here again after a restart until
- * they do (`move_waiting_now`).
+ * with what it names and the earlier OpenBot's text for it, and one way on, to confirm. There is no
+ * way to keep the earlier OpenBot: the move isn't finished until the person confirms. The app opens
+ * here again after a restart until they do (`move_waiting_now`).
+ *
+ * The earlier OpenBot is never started or opened from here: it stays stopped so that one OpenBot
+ * answers and the routines run in one place at most. Its text is shown from what the move kept
+ * (`move_earlier_text`), and Save a copy writes it to a folder the person picks
+ * (`move_save_earlier`). Neither confirms anything.
  *
  * `onConfirmed` runs once the confirmation is saved (`move_confirm`): the caller finishes the move
  * (`scv1_move_run`, or `move_finish`), which checks it again before anything is removed.
@@ -59,6 +73,42 @@ export function MoveConfirm({
 }) {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [earlier, setEarlier] = useState<EarlierItem[][] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+  const key = toConfirm.key;
+  useEffect(() => {
+    let current = true;
+    setEarlier(null);
+    setSaved(null);
+    invoke<EarlierItem[][] | null>("move_earlier_text", { key }).then(
+      (read) => {
+        if (current) setEarlier(read ?? null);
+      },
+      () => {
+        if (current) setEarlier(null);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [key]);
+  const named = toConfirm.notes.some((note) => note.items.length > 0);
+  const saveCopy = () => {
+    setSaving(true);
+    setSaved(null);
+    setProblem(null);
+    invoke<string | null>("move_save_earlier", { key }).then(
+      (path) => {
+        setSaving(false);
+        setSaved(path ?? null);
+      },
+      (error) => {
+        setSaving(false);
+        setProblem(asProblem(error));
+      },
+    );
+  };
   const checked = toConfirm.checked !== false;
   const confirmNeeded = toConfirm.confirmNeeded !== false;
   const confirm = () => {
@@ -82,13 +132,38 @@ export function MoveConfirm({
     );
   };
   const failure = problem ?? shown;
+  const look = named
+    ? " Below is your earlier OpenBot's text for each thing to look at: copy what you want, or choose Save a copy."
+    : "";
+  // What to do, as the page's main text.
+  const lede = !checked
+    ? "The last check of the move got no answer, so your earlier OpenBot stays stopped and isn't removed. Check again to finish the move."
+    : toConfirm.released
+      ? `Everything moved and was checked. ${confirmNeeded ? "Your earlier OpenBot isn't removed until you confirm. " : ""}${ROUTINES_HERE}${look}`
+      : `Everything moved and was checked. Your earlier OpenBot stays stopped, and isn't removed until you confirm.${look}`;
   return (
     <SetupPage
       heading="Before your earlier OpenBot is removed"
+      lede={lede}
       footer={
         <>
           {failure && <InlineFailure problem={failure} />}
+          {saved && (
+            <p className="caution" role="status">
+              Saved a copy to {saved}.
+            </p>
+          )}
           <div className="row">
+            {named && (
+              <button
+                type="button"
+                className="quiet"
+                disabled={confirming || saving}
+                onClick={saveCopy}
+              >
+                {saving ? "Saving…" : "Save a copy"}
+              </button>
+            )}
             <button type="button" disabled={confirming} onClick={confirm}>
               {!checked
                 ? "Check again"
@@ -100,28 +175,8 @@ export function MoveConfirm({
         </>
       }
     >
-      {!checked ? (
-        <StatusLine working={false}>
-          The last check of the move got no answer, so your earlier OpenBot
-          stays stopped and isn't removed. Check again to finish the move.
-        </StatusLine>
-      ) : toConfirm.released ? (
-        <StatusLine working={false}>
-          Everything moved and was checked.{" "}
-          {confirmNeeded &&
-            "Your earlier OpenBot isn't removed until you confirm. "}
-          {ROUTINES_HERE}
-        </StatusLine>
-      ) : (
-        <>
-          <StatusLine working={false}>
-            Everything moved and was checked. Your earlier OpenBot is stopped,
-            and isn't removed until you confirm. To copy something from it, open
-            your earlier OpenBot app, then come back here: you confirm once more
-            after it ran.
-          </StatusLine>
-          <StatusLine working={false}>{ROUTINES_WAIT}</StatusLine>
-        </>
+      {checked && !toConfirm.released && (
+        <StatusLine working={false}>{ROUTINES_WAIT}</StatusLine>
       )}
       {toConfirm.notes.map((note, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: notes come in the server's order and don't move.
@@ -129,10 +184,21 @@ export function MoveConfirm({
           <StatusLine working={false}>{note.text}</StatusLine>
           {note.items.length > 0 && (
             <ul>
-              {note.items.map((item, at) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: as above.
-                <li key={at}>{item}</li>
-              ))}
+              {note.items.map((item, at) => {
+                const was = earlier?.[index]?.[at];
+                return (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: as above.
+                  <li key={at}>
+                    {item}
+                    {was?.named &&
+                      (was.text ? (
+                        <pre className="earlier-text">{was.text}</pre>
+                      ) : (
+                        <p className="caution">{EARLIER_MISSING}</p>
+                      ))}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>

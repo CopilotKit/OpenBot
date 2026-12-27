@@ -30,7 +30,8 @@ mock.module("./Mark", () => ({
 }));
 
 process.env.VITE_OPENBOT_NATIVE = "true";
-const { NO_MOVE_WAITING, ROUTINES_WAIT } = await import("./MoveConfirm");
+const { MoveConfirm, NO_MOVE_WAITING, ROUTINES_WAIT, EARLIER_MISSING } =
+  await import("./MoveConfirm");
 const { Scv1MoveRun } = await import("./Scv1Move");
 const { DoneOnceConfirmed } = await import("./MoveToCloud");
 
@@ -38,6 +39,14 @@ afterEach(() => {
   cleanup();
   invokeCalls.length = 0;
 });
+
+/** What the screens asked of the shell, but the status they poll and the earlier text they read. */
+const shellCalls = () =>
+  invokeCalls.filter(
+    (call) =>
+      call.command !== "scv1_move_status" &&
+      call.command !== "move_earlier_text",
+  );
 
 const COPY_FIRST =
   "Some things changed on your earlier OpenBot since your last move. Copy what you want to keep from your earlier OpenBot before you remove it.";
@@ -80,13 +89,13 @@ test("the earlier OpenBot is removed only after the person confirms the notes", 
   expect(screen.getByRole("listitem").textContent).toBe(ITEM);
   expect(screen.getByText(ROUTINES_WAIT)).toBeTruthy();
   // No way to keep the earlier OpenBot: the move stays unfinished until they confirm.
-  expect(screen.getAllByRole("button")).toHaveLength(1);
+  expect(
+    screen.getAllByRole("button").map((button) => button.textContent),
+  ).toEqual(["Save a copy", "Remove earlier OpenBot"]);
   expect(runs).toBe(1);
   await userEvent.click(button);
   await waitFor(() => expect(done).toBe(true));
-  expect(
-    invokeCalls.filter((call) => call.command !== "scv1_move_status"),
-  ).toEqual([
+  expect(shellCalls()).toEqual([
     { command: "scv1_move_run", args: { root: "/Users/someone/OpenBot" } },
     { command: "move_confirm", args: { key: "k1" } },
     { command: "scv1_move_run", args: { root: "/Users/someone/OpenBot" } },
@@ -208,7 +217,7 @@ test("a move whose check got no answer offers to check again", async () => {
   expect(screen.queryByText(/was checked/)).toBeNull();
   await userEvent.click(again);
   await screen.findByRole("heading", { name: "You're on OpenBot Cloud" });
-  expect(invokeCalls.map((call) => call.command)).toEqual(["move_finish"]);
+  expect(shellCalls().map((call) => call.command)).toEqual(["move_finish"]);
 });
 
 /** A Retry whose check got no answer: the notes before its removal wait for the person. */
@@ -272,9 +281,7 @@ test("on the move from the earlier OpenBot, Check again never confirms the remov
   expect(runs).toBe(2);
   await userEvent.click(remove);
   await waitFor(() => expect(done).toBe(true));
-  expect(
-    invokeCalls.filter((call) => call.command !== "scv1_move_status"),
-  ).toEqual([
+  expect(shellCalls()).toEqual([
     { command: "scv1_move_run", args: { root: "/r" } },
     { command: "scv1_move_run", args: { root: "/r" } },
     { command: "move_confirm", args: { key: "k6" } },
@@ -312,10 +319,10 @@ test("on the move to OpenBot Cloud, Check again never confirms the removal", asy
   const remove = await screen.findByRole("button", {
     name: "Remove earlier OpenBot",
   });
-  expect(invokeCalls.map((call) => call.command)).toEqual(["move_finish"]);
+  expect(shellCalls().map((call) => call.command)).toEqual(["move_finish"]);
   await userEvent.click(remove);
   await screen.findByRole("heading", { name: "You're on OpenBot Cloud" });
-  expect(invokeCalls).toEqual([
+  expect(shellCalls()).toEqual([
     { command: "move_finish", args: undefined },
     { command: "move_confirm", args: { key: "k6" } },
     { command: "move_finish", args: undefined },
@@ -352,4 +359,87 @@ test("a finish that removed nothing and asks nothing never says the move finishe
   expect(
     screen.queryByRole("heading", { name: "You're on OpenBot Cloud" }),
   ).toBeNull();
+});
+
+const MISSING_ITEM =
+  "Bot Ghost: may have changed on your earlier OpenBot; copy what you want from it";
+const twoItems = {
+  key: "k7",
+  notes: [{ text: COPY_FIRST, items: [ITEM, MISSING_ITEM], actFirst: true }],
+};
+/** The earlier OpenBot's text, as `move_earlier_text` reads it from the export the move kept. */
+const earlierText = [
+  [
+    { named: true, text: "instructions: Plan my week.\nKeep Fridays free." },
+    { named: true, text: null },
+  ],
+];
+
+/**
+ * The earlier OpenBot is stopped and every Start is refused while the move waits, so the screen
+ * never sends the person to open it. Each noted item shows the earlier OpenBot's text on the screen,
+ * read from what the move kept; an item whose text isn't kept says so. Nothing starts or opens the
+ * earlier OpenBot, and nothing is confirmed by looking.
+ */
+test("each noted item shows the earlier OpenBot's text on the screen, without opening it", async () => {
+  invokeHandler = async (command) =>
+    command === "move_earlier_text" ? earlierText : null;
+  const screen = render(
+    <MoveConfirm toConfirm={twoItems} onConfirmed={() => {}} />,
+  );
+  const items = await screen.findAllByRole("listitem");
+  await waitFor(() =>
+    expect(items[0].textContent).toContain("Keep Fridays free."),
+  );
+  expect(items[1].textContent).toContain(EARLIER_MISSING);
+  expect(screen.queryByText(/open your earlier OpenBot/i)).toBeNull();
+  expect(shellCalls()).toEqual([]);
+  expect(invokeCalls).toEqual([
+    { command: "move_earlier_text", args: { key: "k7" } },
+  ]);
+});
+
+/**
+ * Save a copy asks the shell to write the notes and the earlier text into a folder the person picks
+ * (`move_save_earlier`), and says where it went. It confirms nothing.
+ */
+test("Save a copy writes the earlier text to a folder the person picks", async () => {
+  invokeHandler = async (command) => {
+    if (command === "move_earlier_text") return earlierText;
+    if (command === "move_save_earlier")
+      return "/Users/someone/Documents/Earlier OpenBot.txt";
+    return null;
+  };
+  let confirmed = false;
+  const screen = render(
+    <MoveConfirm
+      toConfirm={twoItems}
+      onConfirmed={() => {
+        confirmed = true;
+      }}
+    />,
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Save a copy" }),
+  );
+  await screen.findByText(/Documents\/Earlier OpenBot\.txt/);
+  expect(shellCalls()).toEqual([
+    { command: "move_save_earlier", args: { key: "k7" } },
+  ]);
+  expect(confirmed).toBe(false);
+});
+
+/**
+ * The sentence that says what to do is the page's main text (its lede), never a status line in
+ * small type under the notes.
+ */
+test("what to do is said as the page's main text", async () => {
+  invokeHandler = async () => null;
+  const screen = render(
+    <MoveConfirm toConfirm={twoItems} onConfirmed={() => {}} />,
+  );
+  await screen.findByRole("button", { name: "Remove earlier OpenBot" });
+  const lede = screen.container.querySelector(".setup-header-block .lede");
+  expect(lede?.textContent).toContain("isn't removed until you confirm");
+  expect(lede?.textContent).toContain("Save a copy");
 });

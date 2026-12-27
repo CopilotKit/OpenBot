@@ -1744,6 +1744,7 @@ test("a launch after a restart opens on the move that waits for the person, and 
   const strays = connectedShell({
     connection: { mode: "connected", address: ELSEWHERE, signedIn: true },
     scv1_found: false,
+    move_earlier_text: [[{ named: true, text: "instructions: Plan my week." }]],
     move_confirm: null,
     move_finish: { notes: [], leftBehind: [], removed: true, toConfirm: null },
     show_connected: null,
@@ -1757,6 +1758,8 @@ test("a launch after a restart opens on the move that waits for the person, and 
   expect(
     view.getByText("Bot Planner: may have changed on your earlier OpenBot"),
   ).toBeTruthy();
+  // What it held is on the screen, with the earlier OpenBot still stopped.
+  expect(await view.findByText("instructions: Plan my week.")).toBeTruthy();
   expect(invokeCalls.map((call) => call.command)).not.toContain(
     "show_connected",
   );
@@ -1767,6 +1770,8 @@ test("a launch after a restart opens on the move that waits for the person, and 
   expect(invokeCalls.map((call) => call.command)).toEqual([
     "connection",
     "scv1_found",
+    // The earlier OpenBot's text, read from what the move kept: never by starting it.
+    "move_earlier_text",
     "move_confirm",
     "move_finish",
     "show_connected",
@@ -1820,6 +1825,7 @@ test("a launch on this computer after a move cut off at its last check opens on 
         ? { mode: "connected", address: ELSEWHERE, signedIn: true }
         : THIS_COMPUTER,
     scv1_found: false,
+    move_earlier_text: [],
     move_finish: () => {
       moved = true;
       return { notes: [], leftBehind: [], removed: true, toConfirm: null };
@@ -1833,6 +1839,7 @@ test("a launch on this computer after a move cut off at its last check opens on 
   await view.findByText("Opening OpenBot…");
   expect(invokeCalls.map((call) => call.command)).toEqual([
     "connection",
+    "move_earlier_text",
     "move_finish",
     "connection",
     "show_connected",

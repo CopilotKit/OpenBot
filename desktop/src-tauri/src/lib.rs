@@ -37,6 +37,7 @@ pub mod logging;
 pub mod long_poll;
 pub mod loopback_redirect;
 pub mod machine_size;
+pub mod move_earlier;
 pub mod move_to_cloud;
 pub mod move_waiting;
 #[cfg(target_os = "macos")]

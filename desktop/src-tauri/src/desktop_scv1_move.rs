@@ -34,8 +34,8 @@ use openbot_desktop_lib::{
     env as openbot_env, local_eval_state, own_podman, preparation, stack, uninstall, upgrade,
 };
 use openbot_desktop_lib::{
-    move_waiting, scv1_computer_files, scv1_delivery, scv1_learning, scv1_profiles, scv1_secrets,
-    scv1_set_aside, scv1_tables,
+    move_earlier, move_waiting, scv1_computer_files, scv1_delivery, scv1_learning, scv1_profiles,
+    scv1_secrets, scv1_set_aside, scv1_tables,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -1416,25 +1416,28 @@ fn move_into_native(
     // Read as it goes, so what lasts on scv1's computers, and every table's rows, is compared with
     // what went. What scv1's export doesn't write is read from its database and added
     // (`scv1_tables::WithRegularRows`), after its browser sign-ins (`scv1_profiles`).
-    let mut local = scv1_computer_files::Tap::new(scv1_tables::WithRegularRows::new(
-        scv1_profiles::WithProfiles::new(api, move || {
-            stack::shared_computer_profiles(&engine, &profiles_of)
-        }),
-        move |person: &str| {
-            if let Ok(mut exported) = exported.lock() {
-                *exported = Some(person.to_owned());
-            }
-            regular_rows(
-                &rows_from,
-                &rows_of,
-                &native_root,
-                person,
-                &signing_in,
-                &opening,
-            )
-        },
+    // Its text kept too, for the person to read while the removal waits (`move_earlier`).
+    let mut local = move_earlier::Keep::new(scv1_computer_files::Tap::new(
+        scv1_tables::WithRegularRows::new(
+            scv1_profiles::WithProfiles::new(api, move || {
+                stack::shared_computer_profiles(&engine, &profiles_of)
+            }),
+            move |person: &str| {
+                if let Ok(mut exported) = exported.lock() {
+                    *exported = Some(person.to_owned());
+                }
+                regular_rows(
+                    &rows_from,
+                    &rows_of,
+                    &native_root,
+                    person,
+                    &signing_in,
+                    &opening,
+                )
+            },
+        ),
     ));
-    let reading = local.reading();
+    let reading = local.inner.reading();
     let mut into = crate::desktop_move::local_api(app)?;
     let mut here = Scv1Here {
         app: app.clone(),
@@ -1461,20 +1464,21 @@ fn move_into_native(
     };
     let asked = scv1_asked();
     let mut told = crate::desktop_move::Told { app: app.clone() };
-    let mut moved =
-        moving::run(&mut local, &mut into, &mut here, &asked, &mut told).map_err(|failure| {
-            log::warn!("[scv1 move] {}: {}", failure.kind(), failure.detail());
-            let mut problem = match &failure {
-                moving::Failure::Stopped { said } => Problem::plain(said.clone()),
-                moving::Failure::Mismatch { detail } => match not_here_said(detail) {
-                    Some(said) => Problem::with(said, detail.clone()),
-                    None => Problem::with(here_said(&failure), detail.clone()),
-                },
-                _ => Problem::with(here_said(&failure), failure.detail().to_owned()),
-            };
-            problem.kind = Some(failure.kind());
-            problem
-        })?;
+    let ran = moving::run(&mut local, &mut into, &mut here, &asked, &mut told);
+    crate::desktop_move::keep_earlier(&local, &folder);
+    let mut moved = ran.map_err(|failure| {
+        log::warn!("[scv1 move] {}: {}", failure.kind(), failure.detail());
+        let mut problem = match &failure {
+            moving::Failure::Stopped { said } => Problem::plain(said.clone()),
+            moving::Failure::Mismatch { detail } => match not_here_said(detail) {
+                Some(said) => Problem::with(said, detail.clone()),
+                None => Problem::with(here_said(&failure), detail.clone()),
+            },
+            _ => Problem::with(here_said(&failure), failure.detail().to_owned()),
+        };
+        problem.kind = Some(failure.kind());
+        problem
+    })?;
     // Said on the result, before Start: what came without its sign-in.
     let names = sign_in
         .lock()

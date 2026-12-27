@@ -2462,6 +2462,25 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
   font-family: var(--mono);
 }
 
+/* The earlier OpenBot's text under an item the move asks the person to look at: their own words,
+   so the body face, kept as they wrote it. */
+.earlier-text {
+  margin: 6px 0 10px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--muted) 70%, var(--card));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 12rem;
+  overflow-y: auto;
+  color: var(--text-primary);
+  user-select: text;
+}
+
 /* The tick beside "Signed in", for the moment before the screen moves on by itself. */
 .signed-in-mark {
   color: var(--good);

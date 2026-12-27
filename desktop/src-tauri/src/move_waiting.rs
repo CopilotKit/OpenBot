@@ -220,12 +220,16 @@ pub fn keep(dir: &Path, waiting: &Waiting) -> std::io::Result<()> {
     written
 }
 
-/// The record taken off: the removal is done.
+/// The record taken off, with the earlier text kept beside it (`move_earlier::FILE`): the removal
+/// is done, or the move ended.
 pub fn clear(dir: &Path) -> std::io::Result<()> {
-    match std::fs::remove_file(dir.join(FILE)) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
+    for file in [crate::move_earlier::FILE, FILE] {
+        match std::fs::remove_file(dir.join(file)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
     }
+    Ok(())
 }
 
 /// Said when the confirmation isn't for the move that waits now.
@@ -289,6 +293,16 @@ pub const RECORD_UNREADABLE: &str = "OpenBot couldn't read its record of the mov
 /// Said when the check can't be asked, or doesn't pass, before the removal.
 pub const CHECK_AGAIN: &str = "OpenBot couldn't check the move again, so your earlier OpenBot \
      stays, stopped. Try again in a moment.";
+
+/// Said when the check was answered and doesn't match: what doesn't (`short_of`), that nothing is
+/// removed, and where to get help when it keeps not matching.
+pub fn not_matching(what: &str) -> String {
+    format!(
+        "The move's check doesn't match yet ({what}), so your earlier OpenBot stays stopped and \
+         isn't removed. Choose Check again in a few minutes. If it still doesn't match, choose Get \
+         setup help below and say what this sentence says."
+    )
+}
 
 /**
 A move whose removal waits, or whose last check wasn't settled (`dir`'s record), finished:
@@ -522,7 +536,9 @@ fn asked(
             log::warn!("[move] the check's answer couldn't be put on record: {error}");
             return Err(Finished::Unfinished(RECORD_UNREADABLE.to_owned()));
         }
-        return Err(Finished::Unfinished(CHECK_AGAIN.to_owned()));
+        return Err(Finished::Unfinished(not_matching(
+            short.as_deref().unwrap_or("the check didn't match"),
+        )));
     }
     // An earlier call that got no answer may have let them go: only after `confirmed` was sent
     // does an echo not prove it didn't.
@@ -537,7 +553,9 @@ fn asked(
         return Err(Finished::NothingReleased);
     }
     log::warn!("[move] the check didn't match, and the routines may have gone: it stays stopped");
-    Err(Finished::Unfinished(CHECK_AGAIN.to_owned()))
+    Err(Finished::Unfinished(not_matching(
+        short.as_deref().unwrap_or("the check didn't match"),
+    )))
 }
 
 /// The notes `checked` gives, when they aren't the ones on record: saved, the confirmation taken

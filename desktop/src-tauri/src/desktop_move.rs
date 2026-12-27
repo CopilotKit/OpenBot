@@ -25,7 +25,7 @@ The work is in `openbot_desktop_lib::move_to_cloud`. This is the wiring:
 use crate::local_openbot::NoServerApi;
 use crate::{Problem, Shell};
 use openbot_desktop_lib::move_to_cloud::{self as moving, Answer, Stage};
-use openbot_desktop_lib::{move_waiting, own_podman, stack, uninstall};
+use openbot_desktop_lib::{move_earlier, move_waiting, own_podman, stack, uninstall};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -803,11 +803,12 @@ fn move_now<R: tauri::Runtime>(
             "the person's own"
         }
     );
-    let mut local = move_local_api(app).map_err(|problem| {
+    // The export's text is kept as it goes, for the person to read while the removal waits.
+    let mut local = move_earlier::Keep::new(move_local_api(app).map_err(|problem| {
         let mut problem = problem;
         problem.kind = Some("move-failed");
         problem
-    })?;
+    })?);
     let mut here = ThisComputer {
         app: app.clone(),
         address: session.address().to_owned(),
@@ -824,17 +825,18 @@ fn move_now<R: tauri::Runtime>(
         source_name: &source,
         limits: moving::Limits::default(),
     };
-    let mut moved =
-        moving::run(&mut local, &mut cloud, &mut here, &asked, &mut told).map_err(|failure| {
-            log::warn!("[move] {}: {}", failure.kind(), failure.detail());
-            // OpenBot Cloud's own sentence is the whole of what it said: nothing to show beside it.
-            let mut problem = match &failure {
-                moving::Failure::Stopped { said } => Problem::plain(said.clone()),
-                _ => Problem::with(failure.said(), failure.detail().to_owned()),
-            };
-            problem.kind = Some(failure.kind());
-            problem
-        })?;
+    let ran = moving::run(&mut local, &mut cloud, &mut here, &asked, &mut told);
+    keep_earlier(&local, &dir);
+    let mut moved = ran.map_err(|failure| {
+        log::warn!("[move] {}: {}", failure.kind(), failure.detail());
+        // OpenBot Cloud's own sentence is the whole of what it said: nothing to show beside it.
+        let mut problem = match &failure {
+            moving::Failure::Stopped { said } => Problem::plain(said.clone()),
+            _ => Problem::with(failure.said(), failure.detail().to_owned()),
+        };
+        problem.kind = Some(failure.kind());
+        problem
+    })?;
     // Removed, or kept by its gate: the notes kept for the removal are done with. A removal that
     // waits keeps them until the person confirms (`move_finish`).
     // Kept after the routines went: the record stays, and keeps OpenBot here stopped.
@@ -1006,6 +1008,90 @@ pub async fn move_confirm<R: tauri::Runtime>(
     })
     .await
 }
+
+/**
+What a move kept of its export (`move_earlier::Keep`), saved beside its record in `dir` when the
+move waits now, either move's: the text the person reads while the removal waits. A move that ended
+keeps none. Saving that fails is logged: the screen then says the text isn't on this computer.
+*/
+pub(crate) fn keep_earlier<L>(kept: &move_earlier::Keep<L>, dir: &Path) {
+    if !matches!(move_waiting::read(dir), Ok(Some(waiting)) if waiting.unsettled()) {
+        return;
+    }
+    if let Err(error) = kept.save(dir) {
+        log::warn!("[move] the earlier OpenBot's text couldn't be kept: {error}");
+    }
+}
+
+/// The move that waits whose key is `key`, either move's, with the folder its record is in.
+fn waiting_with_key<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    key: &str,
+) -> Result<(PathBuf, moving::ToConfirm), Problem> {
+    for dir in waiting_dirs(app) {
+        match move_waiting::read(&dir) {
+            Ok(Some(waiting)) if waiting.unsettled() && waiting.key() == key => {
+                return Ok((dir, waiting.to_confirm()))
+            }
+            Ok(_) => {}
+            Err(detail) => return Err(Problem::with(move_waiting::RECORD_UNREADABLE, detail)),
+        }
+    }
+    Err(Problem::plain(move_waiting::NOT_THIS_MOVE))
+}
+
+/**
+The earlier OpenBot's text for each item the notes of the move that waits name (`key`), read from
+what the move kept of its export (`move_earlier`). The earlier OpenBot isn't started or opened.
+*/
+#[tauri::command]
+pub async fn move_earlier_text<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    key: String,
+) -> Result<Vec<Vec<move_earlier::EarlierItem>>, Problem> {
+    blocking(move || {
+        let (dir, to_confirm) = waiting_with_key(&app, &key)?;
+        Ok(move_earlier::earlier(&dir, &to_confirm))
+    })
+    .await
+}
+
+/**
+Save a copy: the notes of the move that waits (`key`) and the earlier text of each item, written as
+one new file into a folder the person picks (`move_earlier::save_copy`). Where it went, or None
+when they picked no folder. Nothing is confirmed, started or removed.
+*/
+#[tauri::command]
+pub async fn move_save_earlier<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    key: String,
+) -> Result<Option<String>, Problem> {
+    use tauri_plugin_dialog::DialogExt;
+    blocking(move || {
+        let (dir, to_confirm) = waiting_with_key(&app, &key)?;
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_title("Choose a folder for the copy");
+        if let Some(window) = app.get_webview_window("main") {
+            dialog = dialog.set_parent(&window);
+        }
+        let Some(picked) = dialog.blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let folder = picked
+            .into_path()
+            .map_err(|error| Problem::with(COPY_NOT_SAVED, error.to_string()))?;
+        let saved = move_earlier::save_copy(&dir, &to_confirm, &folder)
+            .map_err(|detail| Problem::with(COPY_NOT_SAVED, detail))?;
+        log::info!("[move] a copy of the earlier OpenBot's text was saved");
+        Ok(Some(saved.display().to_string()))
+    })
+    .await
+}
+
+/// Said when the copy couldn't be saved.
+const COPY_NOT_SAVED: &str = "OpenBot couldn't save the copy there. Choose another folder.";
 
 /// What finishing the move to OpenBot Cloud that waited came to, for the window.
 #[derive(Debug, Default, Serialize)]

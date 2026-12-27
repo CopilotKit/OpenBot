@@ -252,6 +252,40 @@ function createStates(where: Where): States {
     modelKeysAvailable: true,
   };
   function moveAnswer(command: string): unknown {
+    // `#move-waiting`: a relaunch with the move to OpenBot Cloud waiting for the person to confirm,
+    // the earlier OpenBot's text for each noted item kept by the move (one not kept).
+    if (move === "waiting") {
+      if (command === "connection")
+        return { mode: "local", address: null, signedIn: false };
+      if (command === "move_waiting_now")
+        return {
+          key: "k1",
+          notes: [
+            {
+              text: "Some things changed on your earlier OpenBot since your last move, and stay as they are here. Copy what you want to keep before you remove it.",
+              items: [
+                "Bot Planner: may have changed on your earlier OpenBot; copy what you want from it",
+                "Routine Mornings: time changed on your earlier OpenBot and here; copy what you want from it",
+                "Bot Ghost: may have changed on your earlier OpenBot; copy what you want from it",
+              ],
+              actFirst: true,
+            },
+          ],
+        };
+      if (command === "move_earlier_text")
+        return [
+          [
+            {
+              named: true,
+              text: "instructions: Plan my week every Monday.\nKeep Fridays free for deep work.\ndescription: Plans the week ahead",
+            },
+            { named: true, text: "time: 06:30" },
+            { named: true, text: null },
+          ],
+        ];
+      if (command === "move_save_earlier")
+        return "/Users/you/Documents/Earlier OpenBot.txt";
+    }
     if (command === "move_offer")
       return {
         due: true,

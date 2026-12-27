@@ -212,7 +212,7 @@ fn closed_after_confirmed_was_sent_sends_it_again_and_never_moves_again() {
     };
     assert_eq!(
         finish(&dir, &mut no_match),
-        Finished::Unfinished(CHECK_AGAIN.to_owned())
+        Finished::Unfinished(not_matching("the check didn't match"))
     );
     assert_eq!((no_match.asked_ran, no_match.removed), (1, 0));
     let mut restarted = Earlier {
@@ -430,7 +430,7 @@ fn a_mismatch_after_no_answer_settles_only_with_the_echo() {
     };
     assert_eq!(
         finish(&dir, &mut old),
-        Finished::Unfinished(CHECK_AGAIN.to_owned())
+        Finished::Unfinished(not_matching("the check didn't match"))
     );
     let still = read(&dir).unwrap().unwrap();
     assert!(still.checking && !still.released);
@@ -444,6 +444,36 @@ fn a_mismatch_after_no_answer_settles_only_with_the_echo() {
     assert_eq!(finish(&dir, &mut new), Finished::NothingReleased);
     assert_eq!(read(&dir), Ok(None));
     assert_eq!(new.removed + old.removed, 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
+After an answer to `confirmed` was lost, a check that keeps not matching leaves only Check again on
+the screen: what it says names what doesn't match, says the earlier OpenBot stays stopped, and says
+where to get help. Nothing is removed.
+*/
+#[test]
+fn a_check_that_never_matches_again_says_what_and_where_to_get_help() {
+    let dir = folder("never-matches");
+    let on_record = Waiting {
+        expected: counted(),
+        confirmed_sent: true,
+        checking: true,
+        ..waiting(&the_note())
+    };
+    keep(&dir, &on_record).unwrap();
+    confirm(&dir, &on_record.key()).unwrap();
+    let mut earlier = Earlier {
+        confirmed: Some(Ok(counted_check(false, 11, true))),
+        ..Earlier::default()
+    };
+    let Finished::Unfinished(said) = finish(&dir, &mut earlier) else {
+        panic!("not left unfinished");
+    };
+    assert!(said.contains("conversations: 11 of 12"), "{said}");
+    assert!(said.contains("stays stopped"), "{said}");
+    assert!(said.contains("Get setup help"), "{said}");
+    assert_eq!(earlier.removed, 0);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

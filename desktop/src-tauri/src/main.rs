@@ -19605,6 +19605,8 @@ fn main() {
             // Either move, when its removal waits for the person. See `move_waiting`.
             desktop_move::move_waiting_now,
             desktop_move::move_confirm,
+            desktop_move::move_earlier_text,
+            desktop_move::move_save_earlier,
             desktop_move::move_finish,
             // The move from the OpenBot installed before (scv1) into this one. See
             // `desktop_scv1_move`.
