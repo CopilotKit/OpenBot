@@ -3611,13 +3611,20 @@ pub(crate) mod tests {
         let (distribution, anchor_linux) =
             win::wsl_place(&fs::File::open(&anchor).unwrap()).unwrap();
         let folder = anchor_linux.trim_end_matches("/anchor.txt").to_owned();
-        // A name run by a shell would make this file in the default user's home.
-        let home = win::in_wsl(
+        // A name run by a shell would make this file in the default user's home, read from the
+        // environment `wsl.exe` gives a program (`cat` is in every distribution; `printenv` is
+        // not in Alpine's).
+        let environment = win::in_wsl(
             &distribution,
-            Some(("/usr/bin/printenv", vec!["HOME".into()])),
+            Some(("/bin/cat", vec!["/proc/self/environ".into()])),
         )
         .unwrap();
-        let pwned = format!("{}/openbot-pwned", home.trim_end());
+        let home = environment
+            .split('\0')
+            .find_map(|entry| entry.strip_prefix("HOME="))
+            .filter(|home| home.starts_with('/'))
+            .expect("HOME in the distribution's environment");
+        let pwned = format!("{home}/openbot-pwned");
         let remove = |path: &str| {
             let _ = win::in_wsl(
                 &distribution,
