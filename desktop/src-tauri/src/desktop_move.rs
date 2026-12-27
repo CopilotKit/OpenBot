@@ -902,8 +902,28 @@ and not settled, that the routines went, or that the removal waits for the perso
 can't be read keeps it stopped too. None: nothing holds it.
 */
 pub(crate) fn held_by_move<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<&'static str> {
-    let dir = config_dir(app)?;
-    match move_waiting::read(&dir) {
+    held_by_move_in(&config_dir(app)?)
+}
+
+/// The app's own folder, known from launch on (`know_record_dir`), so every way OpenBot here starts
+/// can ask `held_by_move_now`, those without an app handle too.
+static RECORD_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Kept at launch: where the move to OpenBot Cloud keeps its record.
+pub(crate) fn know_record_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    if let Some(dir) = config_dir(app) {
+        let _ = RECORD_DIR.set(dir);
+    }
+}
+
+/// `held_by_move`, asked of the folder known at launch. None before it is known.
+pub(crate) fn held_by_move_now() -> Option<&'static str> {
+    held_by_move_in(RECORD_DIR.get()?)
+}
+
+/// `held_by_move`, of the record in `dir`.
+pub(crate) fn held_by_move_in(dir: &Path) -> Option<&'static str> {
+    match move_waiting::read(dir) {
         Ok(Some(waiting))
             if waiting.into == move_waiting::MovedInto::Cloud
                 && (waiting.checking || waiting.released || waiting.waits) =>
@@ -2185,5 +2205,48 @@ mod installation_report_tests {
             .unwrap();
         assert!(fresh < counted && counted < sign_in);
         assert!(!signed_in[..fresh].contains("report_installation"));
+    }
+}
+
+#[cfg(test)]
+mod held_by_move_tests {
+    use super::*;
+
+    /**
+    Start is refused while the move to OpenBot Cloud's record says a check is unsettled, that the
+    routines went, or that the removal waits, and while the record can't be read; allowed with no
+    record, and with one for the move into native.
+    */
+    #[test]
+    fn start_is_refused_while_the_cloud_move_holds_openbot_here() {
+        let dir = std::env::temp_dir().join(format!("held-by-move-{}", uuid::Uuid::new_v4()));
+        assert_eq!(held_by_move_in(&dir), None);
+        for (checking, released, waits) in [
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+        ] {
+            let waiting = move_waiting::Waiting {
+                into: move_waiting::MovedInto::Cloud,
+                checking,
+                released,
+                waits,
+                ..move_waiting::Waiting::default()
+            };
+            move_waiting::keep(&dir, &waiting).unwrap();
+            assert_eq!(held_by_move_in(&dir), Some(HELD_BY_MOVE));
+        }
+        let native = move_waiting::Waiting {
+            into: move_waiting::MovedInto::Native,
+            checking: true,
+            ..move_waiting::Waiting::default()
+        };
+        move_waiting::keep(&dir, &native).unwrap();
+        assert_eq!(held_by_move_in(&dir), None);
+        std::fs::write(dir.join(move_waiting::FILE), b"{not json").unwrap();
+        assert_eq!(held_by_move_in(&dir), Some(HELD_BY_MOVE));
+        move_waiting::clear(&dir).unwrap();
+        assert_eq!(held_by_move_in(&dir), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -2276,6 +2276,10 @@ fn start_native_on(
     root: &Path,
     model: NativeConnection,
 ) -> Result<(), Problem> {
+    // The move to OpenBot Cloud keeps OpenBot here stopped until an answer settles it.
+    if let Some(said) = desktop_move::held_by_move_now() {
+        return Err(Problem::refusal(said));
+    }
     let root = host.root(Some(root))?;
     let mut owned = shell.native_intelligence.lock().unwrap();
     if let Some(intelligence) = owned.as_mut() {
@@ -7185,6 +7189,10 @@ async fn start_stack_inner<R: tauri::Runtime>(
     model: ChosenModel,
     harness: Option<harness::HarnessChoice>,
 ) -> Result<(), Problem> {
+    // The move to OpenBot Cloud keeps OpenBot here stopped until an answer settles it.
+    if let Some(said) = desktop_move::held_by_move(&app) {
+        return Err(Problem::refusal(said));
+    }
     let shell = app.state::<Shell>();
     // Below the security floor, nothing starts here: not this app's back end, and not one older
     // than the back end's floor, which Start upgrades first (`upgrade_due`).
@@ -13339,6 +13347,10 @@ runs between them, and a Stop asked meanwhile (counted by `guest_stops`) cancels
 cancels any Start.
 */
 fn restart_openbot_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), Problem> {
+    // The move to OpenBot Cloud keeps OpenBot here stopped until an answer settles it.
+    if let Some(said) = desktop_move::held_by_move(app) {
+        return Err(Problem::refusal(said));
+    }
     let shell = app.state::<Shell>();
     #[cfg(any(
         all(target_os = "macos", target_arch = "aarch64"),
@@ -19776,6 +19788,8 @@ fn main() {
             // Built by `generate_context!`, so the permissions OpenBot's page is granted are
             // compiled in. First, before anything that could trust an app and open it.
             know_app_page_grants(app.handle());
+            // Where the move to OpenBot Cloud keeps its record: every Start asks it (`held_by_move_now`).
+            desktop_move::know_record_dir(app.handle());
             // A native part's download, check and install, for the setup page's progress bar.
             {
                 let handle = app.handle().clone();
