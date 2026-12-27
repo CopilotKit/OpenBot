@@ -14,6 +14,11 @@
 # the registry API's own TOOMANYREQUESTS, which Docker prints in lower case), and the 5xx and
 # connection errors a registry gives while it is catching up. Matched without regard to case.
 #
+# EACH TRY HAS A TIME LIMIT (REGISTRY_RETRY_TRY_SECONDS, 120), and one stopped at it is tried again, three
+# such tries in all: ghcr.io can stop answering without an error (26 Dec 2026, a push that said nothing
+# for 14 minutes). A join or a read-back takes seconds. An image's build and push goes through
+# .github/actions/push-image.
+#
 # Usage: scripts/registry-retry.sh <command> [arguments...]
 # REGISTRY_RETRY_ATTEMPTS (default 5) and REGISTRY_RETRY_FIRST_DELAY (default 2, doubling) change the
 # tries: a random 1-2, 2-4, 4-8 and 8-16 seconds between them, at most 30 seconds in all. Only the command's standard
@@ -26,6 +31,13 @@ if [ "$#" = 0 ]; then
 fi
 attempts="${REGISTRY_RETRY_ATTEMPTS:-5}"
 delay="${REGISTRY_RETRY_FIRST_DELAY:-2}"
+try_seconds="${REGISTRY_RETRY_TRY_SECONDS:-120}"
+hung=0
+# GNU timeout where there is one (every Linux runner); a Mac without coreutils runs without a limit.
+limit=()
+if command -v timeout >/dev/null 2>&1; then
+  limit=(timeout --kill-after=10s "${try_seconds}s")
+fi
 said="$(mktemp)"
 out="$(mktemp)"
 trap 'rm -f "$said" "$out"' EXIT
@@ -35,14 +47,21 @@ transient='not found|manifest unknown|MANIFEST_UNKNOWN|BLOB_UNKNOWN|NAME_UNKNOWN
 
 status=0
 for ((attempt = 1; attempt <= attempts; attempt++)); do
-  "$@" >"$out" 2>"$said"
+  ${limit[@]+"${limit[@]}"} "$@" >"$out" 2>"$said"
   status=$?
   cat "$said" >&2
   if [ "$status" = 0 ]; then
     cat "$out"
     exit 0
   fi
-  if ! grep -q -i -E "$transient" "$said"; then
+  if [ "$status" = 124 ] || [ "$status" = 137 ]; then
+    hung=$((hung + 1))
+    echo "stopped at its time limit, with no answer" >"$said"
+    if ((hung >= 3)); then
+      echo "::error::The registry stopped answering, $hung tries: $*" >&2
+      exit "$status"
+    fi
+  elif ! grep -q -i -E "$transient" "$said"; then
     cat "$out"
     exit "$status"
   fi
