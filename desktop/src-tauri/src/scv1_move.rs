@@ -126,6 +126,10 @@ pub struct Journal {
     /// out of native's store again, so the two never answer on the same channels.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub delivery_carried: Vec<String>,
+    /// A move from this folder was tried before: the next try is a Retry, and its removal waits for
+    /// the person (`move_waiting`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tried: bool,
     /// The journal on disk couldn't be read: why, in plain words. Then nothing is known of the move,
     /// so nothing moves, nothing is removed, and this journal is never written over it
     /// (`Journal::read`, `next`, `write`). Never on disk itself.
