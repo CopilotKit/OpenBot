@@ -50,12 +50,13 @@ impl Refusal {
 }
 
 /// The mount table `/proc/self/mounts` printed: `None` for no answer, or one that is not a mount
-/// table.
+/// table. Each line has at least six fields; its mount point and type are the second and third,
+/// which the kernel escapes. Options a file system prints with a space in them make more fields.
 pub fn parse_mounts(text: &str) -> Option<Vec<Mount>> {
     let mut mounts = Vec::new();
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
         let fields: Vec<&str> = line.split_ascii_whitespace().collect();
-        let [_, point, kind, _, _, _] = fields.as_slice() else {
+        let [_, point, kind, _, _, _, ..] = fields.as_slice() else {
             return None;
         };
         let point = unescape(point).filter(|point| point.starts_with('/'))?;
@@ -196,11 +197,26 @@ proc /proc proc rw,nosuid,nodev,noexec,noatime 0 0
                 kind: "drvfs".into()
             }
         );
+        // Options with a space in them (a share Docker Desktop mounts): the point and type are
+        // still the second and third fields, which the kernel escapes.
+        let docker = parse_mounts(
+            "/dev/sdc / ext4 rw 0 0\nC:\\134Program\\040Files\\134Docker \
+             /mnt/wsl/docker-desktop-bind-mounts 9p rw,aname=drvfs;path=C:\\Program Files\\Docker;uid=0 0 0\n",
+        )
+        .unwrap();
+        assert_eq!(
+            docker[1],
+            Mount {
+                point: "/mnt/wsl/docker-desktop-bind-mounts".into(),
+                kind: "9p".into()
+            }
+        );
         for none in [
             "",
             "\n",
             "not a table",
             "cat: /proc/self/mounts: No such file\n",
+            "/dev/sdc / ext4 rw 0 0\nC: /mnt/c 9p rw 0\n",
         ] {
             assert_eq!(parse_mounts(none), None, "{none:?}");
         }
@@ -282,5 +298,27 @@ proc /proc proc rw,nosuid,nodev,noexec,noatime 0 0
             refusal("/mnt/c", Some(&ubuntu), None, &protected),
             Some(Refusal::WindowsFolder)
         );
+    }
+
+    /// With WSLg, the distribution mounts 9p at `/mnt/wslg` and `/usr/lib/wsl/drivers`: an
+    /// ordinary project folder is still shared, and those folders are not.
+    #[test]
+    fn a_project_folder_is_shared_in_a_distribution_with_wslg() {
+        let wslg = parse_mounts(
+            "/dev/sdc / ext4 rw,relatime 0 0\n\
+             none /mnt/wslg tmpfs rw,relatime 0 0\n\
+             wslg /mnt/wslg/distro 9p ro,aname=wslg;fmask=022,trans=fd,rfd=9,wfd=9 0 0\n\
+             drivers /usr/lib/wsl/drivers 9p ro,nosuid,nodev,noatime,aname=drivers;fmask=222;dmask=222,mmap,access=client,msize=65536,trans=fd,rfd=7,wfd=7 0 0\n\
+             none /mnt/wslg/.X11-unix tmpfs rw 0 0\n\
+             C:\\134 /mnt/c 9p rw,noatime,aname=drvfs;path=C:\\;uid=1000;gid=1000 0 0\n",
+        )
+        .unwrap();
+        let at = |path: &str| refusal(path, Some(&wslg), Some("/home/ob"), &[".ssh"]);
+        for path in ["/home/ob/project", "/home/ob/project/src", "/srv/grant"] {
+            assert_eq!(at(path), None, "{path}");
+        }
+        for path in ["/mnt/wslg", "/usr/lib/wsl/drivers", "/usr", "/mnt/c/Users"] {
+            assert_eq!(at(path), Some(Refusal::WindowsFolder), "{path}");
+        }
     }
 }
