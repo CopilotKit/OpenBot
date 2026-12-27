@@ -434,9 +434,9 @@ pub const LEARNED_SAID: &str = "the skills your Bots learned";
 
 /**
 What was carried and the check doesn't show arrived, by the window's words: each `exported` or
-`read-here` table that left with more rows (`carried`) than the import answers came
-(`rows:<table>`). A table scv1 held rows of that the check doesn't answer for at all is named too,
-when any of its rows left.
+`read-here` table that left with more rows (`carried`) than the import answers came or left out on
+purpose (`rows:<table>`, found plus left out, as `move_to_cloud::short_of` counts them). A table
+scv1 held rows of that the check doesn't answer for at all is named too, when any of its rows left.
 */
 pub fn not_arrived(carried: &HashMap<String, u64>, verification: &Verification) -> Vec<String> {
     let mut said = Vec::new();
@@ -459,10 +459,10 @@ pub fn not_arrived(carried: &HashMap<String, u64>, verification: &Verification) 
             .kinds
             .iter()
             .find(|verified| verified.kind == kind)
-            .map(|verified| verified.found)
+            .map(|verified| verified.found + verified.left_out)
             .unwrap_or(0);
         if found < *left {
-            log::info!("[scv1 move] {table}: {left} left, {found} arrived");
+            log::info!("[scv1 move] {table}: {left} left, {found} arrived or left out");
             let what = if learned {
                 LEARNED_SAID
             } else {
@@ -1786,6 +1786,46 @@ mod tests {
             ),
             "{rows}"
         );
+    }
+
+    /// The server's real answer when the person changed their AI connection on native before the
+    /// move finished: 1 expected, 0 found, 1 left out on purpose. The check matches, so the move is
+    /// complete and the earlier OpenBot may go. A row left out with no reason still keeps it.
+    #[test]
+    fn what_the_server_left_out_on_purpose_counts_as_arrived() {
+        let carried: HashMap<String, u64> =
+            [("ai_connections".to_owned(), 1), ("agents".to_owned(), 3)]
+                .into_iter()
+                .collect();
+        let answer = |left_out: u64| Verification {
+            matches: true,
+            kinds: vec![
+                VerifiedKind {
+                    kind: "rows:ai_connections".to_owned(),
+                    expected: 1,
+                    found: 0,
+                    left_out,
+                },
+                VerifiedKind {
+                    kind: "rows:agents".to_owned(),
+                    expected: 3,
+                    found: 1,
+                    left_out: 2,
+                },
+            ],
+            notes: Vec::new(),
+            reconnect: Vec::new(),
+            carried: Vec::new(),
+        };
+        assert_eq!(not_arrived(&carried, &answer(1)), Vec::<String>::new());
+        let held: BTreeMap<String, u64> = [("ai_connections".to_owned(), 1)].into_iter().collect();
+        assert_eq!(
+            keeps(&held, Some(&carried), &answer(1)),
+            Vec::<String>::new()
+        );
+        let short = not_arrived(&carried, &answer(0));
+        assert_eq!(short.len(), 1, "{short:?}");
+        assert!(!keeps(&held, Some(&carried), &answer(0)).is_empty());
     }
 
     #[test]
