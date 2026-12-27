@@ -1,0 +1,484 @@
+use super::*;
+use crate::move_to_cloud::Note;
+
+fn folder(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("move-waiting-{name}-{}", uuid::Uuid::new_v4()))
+}
+
+fn note(message: &str, items: &[&str], act: Option<bool>) -> Note {
+    Note {
+        code: "regular-changed-both".to_owned(),
+        message: message.to_owned(),
+        kind: None,
+        count: None,
+        items: items.iter().map(|item| (*item).to_owned()).collect(),
+        act_in_regular_first: act.map(serde_json::Value::Bool),
+    }
+}
+
+const COPY_FIRST: &str = "Some things changed on your earlier OpenBot since your last move, and \
+     stay as they are here. Copy what you want to keep from your earlier OpenBot before you \
+     remove it.";
+
+fn checked(notes: Vec<Note>) -> Verification {
+    Verification {
+        matches: true,
+        kinds: Vec::new(),
+        notes,
+        reconnect: Vec::new(),
+        carried: Vec::new(),
+        holds_routines: true,
+    }
+}
+
+fn waiting(notes: &[Note]) -> Waiting {
+    Waiting {
+        into: MovedInto::Native,
+        source: PathBuf::from("/Users/someone/OpenBot"),
+        import_id: "imp_1".to_owned(),
+        address: None,
+        organization: None,
+        export_started: Some("1766880000.5".to_owned()),
+        notes: plain_notes(notes, &[], true),
+        retry: true,
+        waits: true,
+        paused_at: Some(1),
+        echoed: true,
+        ..Waiting::default()
+    }
+}
+
+/// The earlier OpenBot and the OpenBot the move went into, as `finish` asks them.
+#[derive(Default)]
+struct Earlier {
+    ran: Option<Result<bool, String>>,
+    check: Option<Result<Verification, String>>,
+    confirmed: Option<Result<Verification, String>>,
+    asked_ran: u32,
+    asked_check: u32,
+    sent_confirmed: u32,
+    removed: u32,
+    stopped: u32,
+}
+
+impl Finish for Earlier {
+    fn stop(&mut self, _waiting: &Waiting) -> Result<(), String> {
+        self.stopped += 1;
+        Ok(())
+    }
+    fn ran_since_pause(&mut self, _waiting: &Waiting) -> Result<bool, String> {
+        self.asked_ran += 1;
+        self.ran.clone().unwrap_or(Ok(false))
+    }
+    fn check(&mut self, _waiting: &Waiting) -> Result<Verification, String> {
+        self.asked_check += 1;
+        self.check.clone().unwrap()
+    }
+    fn confirmed(&mut self, _waiting: &Waiting) -> Result<Verification, String> {
+        self.sent_confirmed += 1;
+        self.confirmed.clone().unwrap()
+    }
+    fn remove(&mut self, _waiting: &Waiting) -> Result<Vec<String>, String> {
+        self.removed += 1;
+        Ok(Vec::new())
+    }
+}
+
+fn the_note() -> Vec<Note> {
+    vec![note(
+        COPY_FIRST,
+        &["agents: Planner (changed, not known)"],
+        Some(true),
+    )]
+}
+
+/**
+A note that asks the person to act in the earlier OpenBot, and the app closed before they confirmed:
+the notes are still on record after the restart, with the item named in plain words, and they are
+asked again. Nothing is removed and nothing is sent.
+*/
+#[test]
+fn closed_before_confirming_asks_again_with_the_notes() {
+    let dir = folder("closed-before");
+    keep(&dir, &waiting(&the_note())).unwrap();
+    let mut earlier = Earlier::default();
+    let Finished::Ask(asked) = finish(&dir, &mut earlier) else {
+        panic!("not asked");
+    };
+    assert_eq!(asked.notes[0].text, plain(COPY_FIRST, NOTE_CHARS));
+    assert_eq!(
+        asked.notes[0].items,
+        vec!["Bot Planner: may have changed on your earlier OpenBot; copy what you want from it"]
+    );
+    assert!(asked.notes[0].act_first);
+    assert_eq!(
+        (earlier.sent_confirmed, earlier.removed, earlier.asked_check),
+        (0, 0, 0)
+    );
+    // The record is the user's alone.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir.join(FILE)), 0o600);
+        assert_eq!(mode(&dir), 0o700);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A confirmation saved under another key (another move, or notes since changed) is refused.
+#[test]
+fn a_confirmation_counts_only_for_this_exact_move() {
+    let dir = folder("key");
+    let on_record = waiting(&the_note());
+    keep(&dir, &on_record).unwrap();
+    let mut other = on_record.clone();
+    other.export_started = Some("1766880099.0".to_owned());
+    assert_eq!(confirm(&dir, &other.key()), Err(NOT_THIS_MOVE.to_owned()));
+    assert!(confirm(&dir, &on_record.key()).is_ok());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
+Confirmed, and the app closed before `confirmed` was sent: after the restart the saved confirmation
+sends it, then the earlier OpenBot is removed and the record deleted. Without a saved confirmation
+it asks again.
+*/
+#[test]
+fn closed_after_confirming_sends_confirmed_then_removes() {
+    let dir = folder("closed-after-confirm");
+    let on_record = waiting(&the_note());
+    keep(&dir, &on_record).unwrap();
+    confirm(&dir, &on_record.key()).unwrap();
+    // The restart: only what is on disk.
+    let mut earlier = Earlier {
+        check: Some(Ok(checked(the_note()))),
+        confirmed: Some(Ok(checked(the_note()))),
+        ..Earlier::default()
+    };
+    let finished = finish(&dir, &mut earlier);
+    assert!(
+        matches!(finished, Finished::Removed { ref notes, .. } if notes[0].act_first),
+        "{finished:?}"
+    );
+    assert_eq!((earlier.sent_confirmed, earlier.removed), (1, 1));
+    assert_eq!(
+        earlier.stopped, 2,
+        "stopped before the check and before `confirmed`"
+    );
+    assert_eq!(read(&dir), Ok(None), "the record is deleted once removed");
+    // Without a confirmation on record: asked again.
+    let fresh = folder("closed-unconfirmed");
+    keep(&fresh, &on_record).unwrap();
+    assert!(matches!(
+        finish(&fresh, &mut Earlier::default()),
+        Finished::Ask(_)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&fresh);
+}
+
+/**
+The app closed after `confirmed` was sent and before the removal: the routines run in the new
+OpenBot now, so the restart never asks whether the earlier one ran (that is how a move would start
+it again), sends `confirmed` again, and removes. When that call fails, or doesn't match, the earlier
+OpenBot stays stopped and the move unfinished.
+*/
+#[test]
+fn closed_after_confirmed_was_sent_sends_it_again_and_never_moves_again() {
+    let dir = folder("closed-after-sent");
+    let on_record = waiting(&the_note());
+    keep(&dir, &on_record).unwrap();
+    confirm(&dir, &on_record.key()).unwrap();
+    let mut failing = Earlier {
+        check: Some(Ok(checked(the_note()))),
+        confirmed: Some(Err("connection reset".to_owned())),
+        ..Earlier::default()
+    };
+    assert_eq!(
+        finish(&dir, &mut failing),
+        Finished::Unfinished(CHECK_AGAIN.to_owned())
+    );
+    assert_eq!(failing.removed, 0);
+    assert!(read(&dir).unwrap().unwrap().confirmed_sent);
+    let mut no_match = Earlier {
+        ran: Some(Ok(true)),
+        confirmed: Some(Ok(Verification {
+            matches: false,
+            ..checked(the_note())
+        })),
+        ..Earlier::default()
+    };
+    assert_eq!(
+        finish(&dir, &mut no_match),
+        Finished::Unfinished(CHECK_AGAIN.to_owned())
+    );
+    assert_eq!((no_match.asked_ran, no_match.removed), (0, 0));
+    let mut restarted = Earlier {
+        ran: Some(Ok(true)),
+        confirmed: Some(Ok(checked(the_note()))),
+        ..Earlier::default()
+    };
+    assert!(matches!(
+        finish(&dir, &mut restarted),
+        Finished::Removed { .. }
+    ));
+    assert_eq!(
+        (
+            restarted.asked_ran,
+            restarted.asked_check,
+            restarted.sent_confirmed,
+            restarted.removed
+        ),
+        (0, 0, 1, 1)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
+Right before the removal the check is asked again: a newer note there (another thing changed on
+both sides) takes the confirmation off and asks again with it named, and nothing is removed or
+confirmed. A check that can't be asked keeps the earlier OpenBot: no notes is never taken for "no
+notes".
+*/
+#[test]
+fn a_newer_note_or_a_check_that_fails_removes_nothing() {
+    let dir = folder("newer");
+    let on_record = waiting(&the_note());
+    keep(&dir, &on_record).unwrap();
+    confirm(&dir, &on_record.key()).unwrap();
+    let mut newer = the_note();
+    newer.push(note(COPY_FIRST, &["schedules: Mornings (time)"], None));
+    let mut earlier = Earlier {
+        check: Some(Ok(checked(newer))),
+        ..Earlier::default()
+    };
+    let Finished::Ask(asked) = finish(&dir, &mut earlier) else {
+        panic!("not asked again");
+    };
+    assert_eq!(
+        asked.notes[1].items,
+        vec!["Routine Mornings: time changed on your earlier OpenBot and here; copy what you want from it"]
+    );
+    assert_eq!((earlier.sent_confirmed, earlier.removed), (0, 0));
+    assert!(read(&dir).unwrap().unwrap().confirmed.is_none());
+
+    let failed = folder("check-fails");
+    keep(&failed, &on_record).unwrap();
+    confirm(&failed, &on_record.key()).unwrap();
+    let mut unreachable = Earlier {
+        check: Some(Err("connection refused".to_owned())),
+        ..Earlier::default()
+    };
+    assert_eq!(
+        finish(&failed, &mut unreachable),
+        Finished::Unfinished(CHECK_AGAIN.to_owned())
+    );
+    assert_eq!((unreachable.sent_confirmed, unreachable.removed), (0, 0));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&failed);
+}
+
+/**
+A change on the earlier OpenBot while the move waited (the person started it to copy something, and
+a routine ran or a message came): the move runs once more before anything is confirmed or removed,
+so nothing is lost without being named. When that can't be told, the same.
+*/
+#[test]
+fn a_change_on_the_earlier_openbot_while_waiting_moves_again() {
+    for ran in [Ok(true), Err("its engine didn't answer".to_owned())] {
+        let dir = folder("ran");
+        let on_record = waiting(&the_note());
+        keep(&dir, &on_record).unwrap();
+        confirm(&dir, &on_record.key()).unwrap();
+        let mut earlier = Earlier {
+            ran: Some(ran),
+            ..Earlier::default()
+        };
+        assert_eq!(finish(&dir, &mut earlier), Finished::MoveAgain);
+        assert_eq!(
+            (earlier.asked_check, earlier.sent_confirmed, earlier.removed),
+            (0, 0, 0)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A record that can't be read removes nothing, and sends nothing.
+#[test]
+fn an_unreadable_record_removes_nothing() {
+    let dir = folder("unreadable");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(FILE), b"{not json").unwrap();
+    let mut earlier = Earlier::default();
+    assert_eq!(
+        finish(&dir, &mut earlier),
+        Finished::Unfinished(RECORD_UNREADABLE.to_owned())
+    );
+    assert_eq!((earlier.sent_confirmed, earlier.removed), (0, 0));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
+Which notes make the removal wait: `actInRegularFirst` true, or a value that isn't true or false;
+with no field from the server, a note that names items. An explicit false, or a note with nothing
+named and no field, doesn't. The server's text is plain: no control or direction characters, cut.
+*/
+#[test]
+fn which_notes_ask_the_person_first() {
+    let cases = [
+        (note("a", &[], Some(true)), true),
+        (note("a", &["x"], Some(false)), false),
+        (note("a", &["x"], None), true),
+        (note("a", &[], None), false),
+    ];
+    for (note, act) in cases {
+        assert_eq!(
+            crate::move_to_cloud::act_first(&note, true),
+            act,
+            "{note:?}"
+        );
+    }
+    let mut odd = note("a", &[], None);
+    odd.act_in_regular_first = Some(serde_json::json!("yes"));
+    assert!(crate::move_to_cloud::act_first(&odd, true));
+    // A server from before the header: a note with items but no field asks nothing first.
+    assert!(!crate::move_to_cloud::act_first(
+        &note("a", &["x"], None),
+        false
+    ));
+    assert_eq!(
+        plain("Copy\u{202E}this\n<a href=x>now</a>", 600),
+        "Copy this <a href=x>now</a>"
+    );
+    assert_eq!(plain(&"x".repeat(700), 600).chars().count(), 600);
+    let many: Vec<Note> = (0..25)
+        .map(|n| note(&format!("n{n}"), &[], Some(n == 24)))
+        .collect();
+    let shown = plain_notes(&many, &[], true);
+    assert_eq!(shown.len(), MOST_NOTES + 1);
+    assert!(
+        shown.last().unwrap().act_first,
+        "a note past the cut still counts"
+    );
+}
+
+use crate::move_to_cloud::{
+    move_notes, plain, plain_notes, MOST_NOTES, NOTE_CHARS, OLD_SERVER_NOTE,
+};
+
+/// A record as the move leaves it once a check was asked and no answer came: a first try.
+fn asked_unanswered(notes: &[Note]) -> Waiting {
+    Waiting {
+        notes: plain_notes(notes, &[], true),
+        retry: false,
+        waits: false,
+        checking: true,
+        paused_at: None,
+        ..waiting(&[])
+    }
+}
+
+/**
+The connection went while the check was asked, and the app closed: after the restart the earlier
+OpenBot is stopped again and the check asked again. A match with the echo and nothing for the
+person: `confirmed` is sent, with it stopped again, and it is removed.
+*/
+#[test]
+fn a_check_with_no_answer_is_asked_again_after_a_restart() {
+    let dir = folder("unanswered");
+    keep(&dir, &asked_unanswered(&[])).unwrap();
+    let mut earlier = Earlier {
+        check: Some(Ok(checked(Vec::new()))),
+        confirmed: Some(Ok(checked(Vec::new()))),
+        ..Earlier::default()
+    };
+    let finished = finish(&dir, &mut earlier);
+    assert!(matches!(finished, Finished::Removed { .. }), "{finished:?}");
+    assert_eq!(
+        (
+            earlier.stopped,
+            earlier.asked_check,
+            earlier.sent_confirmed,
+            earlier.removed
+        ),
+        (2, 1, 1, 1)
+    );
+    assert_eq!(read(&dir), Ok(None));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
+After a check with no answer, one that doesn't match without the echo doesn't settle it: that
+earlier call may have let the routines go, so the earlier OpenBot stays stopped and on record. One
+that doesn't match with the echo let nothing go: the record is off, and it may run again.
+*/
+#[test]
+fn a_mismatch_after_no_answer_settles_only_with_the_echo() {
+    let dir = folder("unanswered-mismatch");
+    keep(&dir, &asked_unanswered(&[])).unwrap();
+    let mut old = Earlier {
+        check: Some(Ok(Verification {
+            matches: false,
+            holds_routines: false,
+            ..checked(Vec::new())
+        })),
+        ..Earlier::default()
+    };
+    assert_eq!(
+        finish(&dir, &mut old),
+        Finished::Unfinished(CHECK_AGAIN.to_owned())
+    );
+    let still = read(&dir).unwrap().unwrap();
+    assert!(still.checking && !still.released);
+    let mut new = Earlier {
+        check: Some(Ok(Verification {
+            matches: false,
+            ..checked(Vec::new())
+        })),
+        ..Earlier::default()
+    };
+    assert_eq!(finish(&dir, &mut new), Finished::NothingReleased);
+    assert_eq!(read(&dir), Ok(None));
+    assert_eq!(new.removed + old.removed, 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
+A server from before the header, on a first try: its match let the routines go, so the earlier
+OpenBot stays stopped, and the person is asked once (`OLD_SERVER_NOTE`) with the notes saved, after
+a restart too. Once they confirm, the check is asked again with it stopped, and it is removed;
+nothing is sent as `confirmed`.
+*/
+#[test]
+fn an_earlier_server_asks_once_then_removes_without_confirmed() {
+    let dir = folder("earlier-server");
+    let on_record = Waiting {
+        retry: false,
+        echoed: false,
+        released: true,
+        notes: move_notes(&[], &[], false),
+        ..waiting(&[])
+    };
+    keep(&dir, &on_record).unwrap();
+    let Finished::Ask(asked) = finish(&dir, &mut Earlier::default()) else {
+        panic!("not asked");
+    };
+    assert!(asked.released);
+    assert_eq!(asked.notes.last().unwrap().text, OLD_SERVER_NOTE);
+    confirm(&dir, &asked.key).unwrap();
+    let mut earlier = Earlier {
+        check: Some(Ok(Verification {
+            holds_routines: false,
+            ..checked(Vec::new())
+        })),
+        ..Earlier::default()
+    };
+    let finished = finish(&dir, &mut earlier);
+    assert!(matches!(finished, Finished::Removed { .. }), "{finished:?}");
+    assert_eq!(
+        (earlier.stopped, earlier.sent_confirmed, earlier.removed),
+        (1, 0, 1)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

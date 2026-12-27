@@ -35,6 +35,8 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::move_waiting::Waiting;
+
 /// The file in the app's configuration folder that keeps the person's answer.
 pub const FILE: &str = "move-to-cloud.json";
 
@@ -80,6 +82,19 @@ pub fn on_record(config_dir: &Path) -> Recorded {
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Recorded>(&bytes).ok())
         .unwrap_or_default()
+}
+
+/**
+Whether a move from this computer was tried before and didn't finish (`Recorded::failed_move`).
+A record that is there but can't be read counts as tried: only no record at all is a first try.
+*/
+pub fn tried_before(config_dir: &Path) -> bool {
+    match std::fs::read(config_dir.join(FILE)) {
+        Ok(bytes) => serde_json::from_slice::<Recorded>(&bytes)
+            .map(|recorded| recorded.failed_move)
+            .unwrap_or(true),
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
 }
 
 /// The answer on record in `config_dir`, if any. A file that can't be read is no answer.
@@ -294,6 +309,195 @@ pub struct Note {
     /// What it left out, by path, up to ten.
     #[serde(default)]
     pub items: Vec<String>,
+    /// Whether the person acts in the earlier OpenBot before it is removed, as the server sent it
+    /// (`actInRegularFirst`). Kept as sent: a value that isn't true or false reads as true
+    /// (`act_first`).
+    #[serde(default, rename = "actInRegularFirst")]
+    pub act_in_regular_first: Option<serde_json::Value>,
+}
+
+/// The header the move's import and check requests carry: this app shows the notes, and asks the
+/// person, before it removes anything (`MOVE_NOTES_BEFORE_REMOVE`), or the person has confirmed
+/// (`MOVE_NOTES_CONFIRMED`).
+pub const MOVE_NOTES_HEADER: &str = "OpenBot-Move-Notes";
+pub const MOVE_NOTES_BEFORE_REMOVE: &str = "before-remove";
+pub const MOVE_NOTES_CONFIRMED: &str = "confirmed";
+
+/// The most notes, items per note, and characters of a note's sentence and of an item, that a
+/// person is shown (`plain_notes`).
+pub const MOST_NOTES: usize = 20;
+pub const MOST_ITEMS: usize = 20;
+pub const NOTE_CHARS: usize = 600;
+pub const ITEM_CHARS: usize = 200;
+
+/**
+A note of the move as the person reads it: the server's sentence and what it names, each as plain
+text and cut to a size a screen holds (`plain_notes`). Shown as text, never as markup or links.
+*/
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveNote {
+    pub text: String,
+    #[serde(default)]
+    pub items: Vec<String>,
+    /// The person acts in the earlier OpenBot before it is removed (`act_first`).
+    #[serde(default)]
+    pub act_first: bool,
+}
+
+impl MoveNote {
+    /// The note in one line, for the result: the sentence, then what it names.
+    pub fn said(&self) -> String {
+        if self.items.is_empty() {
+            self.text.clone()
+        } else {
+            format!("{} {}", self.text, self.items.join("; "))
+        }
+    }
+}
+
+/**
+Whether `note` asks the person to act in the earlier OpenBot before it is removed: its
+`actInRegularFirst` is true, or a value that isn't true or false. A server that doesn't send it at
+all asks it of every note that names items.
+*/
+pub fn act_first(note: &Note, echoed: bool) -> bool {
+    match &note.act_in_regular_first {
+        Some(serde_json::Value::Bool(said)) => *said,
+        Some(_) => true,
+        None => echoed && !note.items.is_empty(),
+    }
+}
+
+/// `text` as one plain line of at most `most` characters: control and direction characters taken
+/// out, spaces collapsed, and an ellipsis where it was cut.
+pub fn plain(text: &str, most: usize) -> String {
+    let unseen = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
+    };
+    let flat: String = text
+        .chars()
+        .map(|c| if unseen(c) { ' ' } else { c })
+        .collect();
+    let words = flat.split_whitespace().collect::<Vec<_>>().join(" ");
+    if words.chars().count() <= most {
+        return words;
+    }
+    let mut cut: String = words.chars().take(most.saturating_sub(1)).collect();
+    cut.push('…');
+    cut
+}
+
+/**
+An item of a note that asks the person to act, in plain words. A server from before plain items
+names a row by its table and what changed (`agents: Planner (changed, not known)`): that says the
+kind, the name and what to do. Anything else is shown as it came.
+*/
+pub fn plain_item(item: &str) -> String {
+    const KINDS: &[(&str, &str)] = &[
+        ("agents", "Bot"),
+        ("agent profiles", "Bot"),
+        ("channels", "Conversation"),
+        ("schedules", "Routine"),
+        ("personal memories", "Memory"),
+        ("skills", "Skill"),
+        ("credentials", "Connection"),
+        ("ai connections", "Connection"),
+    ];
+    let Some((head, fields)) = item
+        .trim()
+        .strip_suffix(')')
+        .and_then(|rest| rest.rsplit_once(" ("))
+    else {
+        return item.to_owned();
+    };
+    let (kind, label) = match head.split_once(": ") {
+        Some((kind, label)) => (kind, Some(label.trim())),
+        None => (head, None),
+    };
+    let kind = kind.trim().replace('_', " ");
+    let Some((_, word)) = KINDS
+        .iter()
+        .find(|(table, _)| table.eq_ignore_ascii_case(&kind))
+    else {
+        return item.to_owned();
+    };
+    let named = match label {
+        Some(label) if !label.is_empty() => format!("{word} {label}"),
+        _ => format!("A {word}"),
+    };
+    if fields.trim() == "changed, not known" {
+        format!("{named}: may have changed on your earlier OpenBot; copy what you want from it")
+    } else {
+        format!(
+            "{named}: {} changed on your earlier OpenBot and here; copy what you want from it",
+            fields.trim()
+        )
+    }
+}
+
+/**
+The check's notes as the person reads them (`MoveNote`), but those of a kind this computer kept
+aside itself (`kept_kinds`): at most `MOST_NOTES`, with a last one that counts the rest, which asks
+the person to act when any of the rest does.
+*/
+pub fn plain_notes(notes: &[Note], kept_kinds: &[String], echoed: bool) -> Vec<MoveNote> {
+    let shown: Vec<&Note> = notes
+        .iter()
+        .filter(|note| {
+            !note
+                .kind
+                .as_ref()
+                .is_some_and(|kind| kept_kinds.contains(kind))
+        })
+        .collect();
+    let mut plain_notes: Vec<MoveNote> = shown
+        .iter()
+        .take(MOST_NOTES)
+        .map(|note| {
+            let act = act_first(note, echoed);
+            let worded = act_first(note, true);
+            MoveNote {
+                text: plain(&note.message, NOTE_CHARS),
+                items: note
+                    .items
+                    .iter()
+                    .take(MOST_ITEMS)
+                    .map(|item| {
+                        let worded = if worded {
+                            plain_item(item)
+                        } else {
+                            item.clone()
+                        };
+                        plain(&worded, ITEM_CHARS)
+                    })
+                    .collect(),
+                act_first: act,
+            }
+        })
+        .collect();
+    let rest = &shown[shown.len().min(MOST_NOTES)..];
+    if !rest.is_empty() {
+        plain_notes.push(MoveNote {
+            text: format!("And {} more notes.", rest.len()),
+            items: Vec::new(),
+            act_first: rest.iter().any(|note| act_first(note, echoed)),
+        });
+    }
+    plain_notes
+}
+
+/// What the person confirms before the earlier OpenBot is removed: the move's notes, and the key
+/// of this exact move that the confirmation is saved under (`move_waiting::Waiting::key`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToConfirm {
+    pub notes: Vec<MoveNote>,
+    pub key: String,
+    /// The routines already run in the OpenBot the move went into: the earlier one stays stopped,
+    /// and the person isn't asked to start it.
+    pub released: bool,
 }
 
 /// A file this OpenBot left out for its size, kept on this computer and checked whole
@@ -330,6 +534,13 @@ pub struct Import {
     pub carried: Vec<CarriedApp>,
     #[serde(default)]
     pub error: Option<String>,
+    /// Once imported, the notes the server has for the move: kept before the check is asked.
+    #[serde(default)]
+    pub notes: Vec<Note>,
+    /// `createImport` was answered with `MOVE_NOTES_HEADER: before-remove`: the server holds the
+    /// routines until the app sends `confirmed`. Only on the import `create_import` gave.
+    #[serde(skip)]
+    pub holds_routines: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -354,6 +565,10 @@ pub struct Verification {
     /// The apps that came across connected.
     #[serde(default)]
     pub carried: Vec<CarriedApp>,
+    /// The answer carried `MOVE_NOTES_HEADER: before-remove`: this server holds the routines until
+    /// the app sends `confirmed`, and let none go with this answer. Each answer says it for itself.
+    #[serde(skip)]
+    pub holds_routines: bool,
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -386,6 +601,11 @@ pub trait Cloud {
     fn apply(&mut self, id: &str) -> Result<Import, String>;
     fn import(&mut self, id: &str) -> Result<Import, String>;
     fn verification(&mut self, id: &str) -> Result<Verification, String>;
+    /// The check asked again once the person confirmed (`MOVE_NOTES_CONFIRMED`): only then does
+    /// the server let go of what it holds for them.
+    fn confirmed(&mut self, _id: &str) -> Result<Verification, String> {
+        Err("this OpenBot can't be told the person confirmed".to_owned())
+    }
 }
 
 /// This computer, once the move has arrived and been checked.
@@ -417,8 +637,8 @@ pub trait Here {
     }
     /// What this OpenBot left out for its size (`LEFT_FOR_SIZE`), kept on this computer and checked
     /// whole, so it counts as accounted for (`not_all_here`). Err: why it couldn't be, in one
-    /// sentence; nothing is removed then.
-    fn set_aside(&mut self, _verification: &Verification) -> Result<KeptAside, String> {
+    /// sentence; nothing is removed then. Asked before the check, while it still runs.
+    fn set_aside(&mut self) -> Result<KeptAside, String> {
         Ok(KeptAside::default())
     }
     /// Why this OpenBot stays on this computer once everything moved, in one sentence: what it
@@ -432,8 +652,71 @@ pub trait Here {
     fn left_out(&mut self) -> Vec<String> {
         Vec::new()
     }
+    /**
+    Where this move keeps its record (`move_waiting`), and the record as it starts for `import`:
+    the earlier OpenBot's folder, the import, and where it went. None: kept nowhere, and the
+    removal can't wait for the person. Err: it can't be kept, and nothing is asked.
+    */
+    fn record(&mut self, _import: &Import) -> Result<Option<(PathBuf, Waiting)>, String> {
+        Ok(None)
+    }
+    /**
+    This OpenBot stopped, nothing of it deleted, right before every check and every `confirmed`.
+    The record says a check is asked (`Waiting::checking`), so this app doesn't start it again
+    until an answer that can be read says the server let nothing go (`nothing_released`), after a
+    restart too. Err: it couldn't be, and the check isn't asked.
+    */
+    fn stop(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    /// An answer that can be read said the server let no routine go, and the move ends before
+    /// anything goes: the record is taken off, and this OpenBot may run again as it did.
+    fn nothing_released(&mut self) {}
+    /// Whether the removal may wait for the person here. False: something else decides whether it
+    /// goes (`remove`), and it doesn't wait.
+    fn may_wait(&mut self) -> bool {
+        true
+    }
+    /// A move from this OpenBot was tried before and didn't finish, or whether it was can't be
+    /// read: this one is a Retry. Only a move with no trace of an earlier one is a first try.
+    fn tried_before(&self) -> bool {
+        false
+    }
 }
 
+/// Said when a Retry meets a server from before `OpenBot-Move-Notes` (`old_server_may_verify`):
+/// nothing changed here, and a later try finishes the move.
+pub const FINISH_LATER: &str = "OpenBot Cloud needs an update before this move can finish. Your \
+     OpenBot here keeps working; try again later and it continues where it left off.";
+
+/// The note a server from before `OpenBot-Move-Notes` gets on top of its own (`move_notes`): the
+/// person confirms once before the removal.
+pub const OLD_SERVER_NOTE: &str = "If you tried this move before, changes you made here since \
+     then may not have come along. Check before this OpenBot is removed.";
+
+/**
+Whether a server from before `OpenBot-Move-Notes` (no echo on `createImport`) is asked its check:
+such a server lets the routines go in that check when it matches. On a first try, as always; on a
+Retry (`tried_before`), never: what changed since the earlier try may need doing in the earlier
+OpenBot first.
+*/
+pub fn old_server_may_verify(tried_before: bool, _import: &Import) -> bool {
+    !tried_before
+}
+
+/// The notes as the person reads them (`plain_notes`), and on a server from before the header
+/// (`echoed` false), `OLD_SERVER_NOTE` last, which asks them to confirm once.
+pub fn move_notes(notes: &[Note], kept_kinds: &[String], echoed: bool) -> Vec<MoveNote> {
+    let mut said = plain_notes(notes, kept_kinds, echoed);
+    if !echoed {
+        said.push(MoveNote {
+            text: OLD_SERVER_NOTE.to_owned(),
+            items: Vec::new(),
+            act_first: true,
+        });
+    }
+    said
+}
 /// A kind that must have arrived, all of it, before the move removes anything (`not_all_here`).
 #[derive(Clone, Copy, Debug)]
 pub struct Arrives {
@@ -778,6 +1061,10 @@ pub struct Moved {
     /// so the result can say where everything is and as whom to sign in there. None when it
     /// couldn't be asked.
     pub account: Option<CloudAccount>,
+    /// The removal waits for the person (`Here::hold`): nothing of the earlier OpenBot was removed,
+    /// and these are the notes they read, and confirm, first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_confirm: Option<ToConfirm>,
 }
 
 /// The OpenBot Cloud account and organization a move went into, as the result says them.
@@ -878,15 +1165,49 @@ pub fn run(
 
     // 5. Checked against what Cloud now holds, and against the export's own counts.
     progress.running(Stage::Verify, None);
-    let verification = cloud
-        .verification(&import.id)
-        .map_err(failed(Stage::Verify))?;
-    // What it left out for its size, kept on this computer first, checked whole.
-    let aside = here.set_aside(&verification);
+    // A server from before `OpenBot-Move-Notes` (no echo on the import) lets the routines go in
+    // its check when it matches: on a Retry that check isn't asked (`old_server_may_verify`), and
+    // the import waits on the server for a later try. Nothing here was stopped or changed.
+    let echoed = import.holds_routines;
+    if !echoed && !old_server_may_verify(here.tried_before(), &imported) {
+        return Err(Failure::Stopped {
+            said: FINISH_LATER.to_owned(),
+        });
+    }
+    // What it left out for its size, kept on this computer first, checked whole; and what stays
+    // until it all arrived counted again: the earlier OpenBot runs while it is exported, and a
+    // routine's run or a message it took since isn't in the bundle. Both read this OpenBot, so
+    // both come before it is stopped for the check.
+    let aside = here.set_aside();
+    if !here.kept_until_arrived().is_empty() {
+        let now = local.estimate().map_err(failed(Stage::Verify))?;
+        if let Some(grew) = grew_since(&export.counts, &now.counts) {
+            return Err(Failure::Mismatch { detail: grew });
+        }
+        // A run can change what was exported without adding to it.
+        if let Some(ran) = here.ran_since().map_err(failed(Stage::Verify))? {
+            return Err(Failure::Mismatch { detail: ran });
+        }
+    }
     let (kept, aside_said) = match &aside {
         Ok(kept) => (kept.files.as_slice(), kept.said.clone()),
         Err(said) => (&[][..], Some(said.clone())),
     };
+    let kept_kinds: Vec<String> = kept.iter().map(|file| file.kind.clone()).collect();
+    // The record of this move (`move_waiting`), with the import's notes, kept before anything is
+    // asked: what the check expects, and whether it came from a server that holds the routines.
+    let mut record = here.record(&imported).map_err(failed(Stage::Verify))?;
+    if let Some((_, waiting)) = record.as_mut() {
+        waiting.expected = export.counts.clone();
+        waiting.echoed = echoed;
+        waiting.kept_kinds = kept_kinds.clone();
+        waiting.notes = move_notes(&imported.notes, &kept_kinds, echoed);
+    }
+    // No answer, or one that can't be read: it stays stopped and whole, the record says the check
+    // is asked, and the move is unfinished (`move_waiting::finish` asks again).
+    let verification = ask(here, &mut record, || cloud.verification(&import.id))?;
+    // A match without the echo let the routines go, for good: it stays stopped from here on.
+    let mut released = verification.matches && !verification.holds_routines;
     // The one place that decides whether anything here is removed: past this, it is.
     let short = short_of(&export.counts, &verification).or_else(|| {
         not_all_here(
@@ -902,21 +1223,7 @@ pub fn run(
             Some(said) => format!("{short}\n{said}"),
             None => short,
         };
-        return Err(Failure::Mismatch { detail });
-    }
-    // The notes of what was kept aside say where it is instead.
-    let kept_kinds: Vec<String> = kept.iter().map(|file| file.kind.clone()).collect();
-    // What stays until it all arrived is counted again here, last: the earlier OpenBot runs while
-    // it is exported, and a routine's run or a message it took since isn't in the bundle.
-    if !here.kept_until_arrived().is_empty() {
-        let now = local.estimate().map_err(failed(Stage::Verify))?;
-        if let Some(grew) = grew_since(&export.counts, &now.counts) {
-            return Err(Failure::Mismatch { detail: grew });
-        }
-        // A run can change what was exported without adding to it.
-        if let Some(ran) = here.ran_since().map_err(failed(Stage::Verify))? {
-            return Err(Failure::Mismatch { detail: ran });
-        }
+        return ends(here, &mut record, released, Failure::Mismatch { detail });
     }
     progress.done(Stage::Verify);
 
@@ -925,14 +1232,80 @@ pub fn run(
     progress.running(Stage::Remove, None);
     let stays = here.stays(&verification);
     let left_out = here.left_out();
+    // The notes, kept on this computer before anything goes, and whether the person reads and
+    // confirms them first: on a Retry, and where a note asks them to act first.
+    let notes = move_notes(&verification.notes, &kept_kinds, echoed);
+    let mut waits = None;
+    if let Some((dir, waiting)) = record.as_mut() {
+        waiting.checking = false;
+        waiting.released = released;
+        waiting.notes = notes.clone();
+        waiting.waits = stays.is_none() && waiting.person_needed() && here.may_wait();
+        if waiting.waits {
+            waiting.paused_at = Some(crate::move_waiting::now_secs());
+            log::info!(
+                "[move] the removal waits for the person (a Retry: {}; the earlier OpenBot's routines went: {released})",
+                waiting.retry
+            );
+        }
+        crate::move_waiting::keep(dir, waiting).map_err(|error| {
+            failed(Stage::Verify)(format!("the move's record couldn't be kept: {error}"))
+        })?;
+        waits = waiting.waits.then(|| waiting.key());
+    } else if stays.is_none() && notes.iter().any(|note| note.act_first) {
+        // Nowhere to keep it: nothing that waits on the person is removed.
+        return ends(
+            here,
+            &mut record,
+            released,
+            failed(Stage::Verify)("the move's record has nowhere to be kept".to_owned()),
+        );
+    }
+    // Removed now: where the server holds the routines, they are let go first (`confirmed`),
+    // asked with this OpenBot stopped, and only a match that can be read removes it.
+    if stays.is_none() && waits.is_none() && !released {
+        if let Some((dir, waiting)) = record.as_mut() {
+            waiting.confirmed_sent = true;
+            crate::move_waiting::keep(dir, waiting).map_err(|error| {
+                failed(Stage::Verify)(format!("the move's record couldn't be kept: {error}"))
+            })?;
+        }
+        let confirmed = ask(here, &mut record, || cloud.confirmed(&import.id))?;
+        if !confirmed.matches || short_of(&export.counts, &confirmed).is_some() {
+            return ends(
+                here,
+                &mut record,
+                false,
+                Failure::Mismatch {
+                    detail: "the check asked as confirmed didn't match".to_owned(),
+                },
+            );
+        }
+        released = true;
+        if let Some((dir, waiting)) = record.as_mut() {
+            waiting.checking = false;
+            waiting.released = true;
+            crate::move_waiting::keep(dir, waiting).map_err(|error| {
+                failed(Stage::Verify)(format!("the move's record couldn't be kept: {error}"))
+            })?;
+        }
+    }
     here.moved().map_err(failed(Stage::Verify))?;
     let before = here.footprint();
     let free_before = here.free_space();
-    let left_behind = if stays.is_some() {
+    let left_behind = if stays.is_some() || waits.is_some() {
         Vec::new()
     } else {
         here.remove()
     };
+    // Removed: the record is done with. Kept by its gate (`stays`), it stays, stopped.
+    if stays.is_none() && waits.is_none() {
+        if let Some((dir, _)) = &record {
+            if let Err(error) = crate::move_waiting::clear(dir) {
+                log::warn!("[move] the move's record stayed after the removal: {error}");
+            }
+        }
+    }
     let after = here.footprint();
     let free_after = here.free_space();
     progress.done(Stage::Remove);
@@ -944,7 +1317,7 @@ pub fn run(
         verification.carried,
         imported.carried,
     );
-    let removed_bytes = if stays.is_some() {
+    let removed_bytes = if stays.is_some() || waits.is_some() {
         None
     } else {
         removed(before, after)
@@ -956,25 +1329,76 @@ pub fn run(
         carried,
         notes: stays
             .into_iter()
-            .chain(
-                verification
-                    .notes
-                    .into_iter()
-                    .filter(|note| {
-                        !note
-                            .kind
-                            .as_ref()
-                            .is_some_and(|kind| kept_kinds.contains(kind))
-                    })
-                    .map(|note| note.message),
-            )
+            .chain(notes.iter().map(MoveNote::said))
             .chain(aside_said)
             .chain(left_out)
             .collect(),
         left_behind,
         connect_ai: None,
         account: None,
+        to_confirm: waits.map(|key| ToConfirm {
+            notes,
+            key,
+            released,
+        }),
     })
+}
+
+/**
+The check, or `confirmed`, asked (`call`) with this OpenBot stopped first and the record saying it
+is asked (`Waiting::checking`). No answer, or one that can't be read: a failure, and the record
+keeps it stopped.
+*/
+fn ask(
+    here: &mut dyn Here,
+    record: &mut Option<(PathBuf, Waiting)>,
+    call: impl FnOnce() -> Result<Verification, String>,
+) -> Result<Verification, Failure> {
+    if let Some((dir, waiting)) = record.as_mut() {
+        waiting.checking = true;
+        crate::move_waiting::keep(dir, waiting).map_err(|error| Failure::Failed {
+            stage: Stage::Verify,
+            detail: format!("the move's record couldn't be kept: {error}"),
+        })?;
+    }
+    here.stop().map_err(|detail| Failure::Failed {
+        stage: Stage::Verify,
+        detail,
+    })?;
+    call().map_err(|detail| Failure::Failed {
+        stage: Stage::Verify,
+        detail,
+    })
+}
+
+/**
+The move ends before anything goes. When the answer can be read and let nothing go (`released`
+false), the record is taken off and this OpenBot may run again (`Here::nothing_released`).
+Otherwise the record keeps it stopped.
+*/
+fn ends(
+    here: &mut dyn Here,
+    record: &mut Option<(PathBuf, Waiting)>,
+    released: bool,
+    failure: Failure,
+) -> Result<Moved, Failure> {
+    match record.as_mut() {
+        Some((dir, waiting)) if released => {
+            waiting.checking = false;
+            waiting.released = true;
+            waiting.waits = false;
+            if let Err(error) = crate::move_waiting::keep(dir, waiting) {
+                log::warn!("[move] the move's record couldn't be kept: {error}");
+            }
+        }
+        Some((dir, _)) => match crate::move_waiting::clear(dir) {
+            Ok(()) => here.nothing_released(),
+            Err(error) => log::warn!("[move] the move's record stayed: {error}"),
+        },
+        None if !released => here.nothing_released(),
+        None => {}
+    }
+    Err(failure)
 }
 
 /**
@@ -1149,7 +1573,7 @@ fn download_whole(
     Ok(bytes)
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -1386,6 +1810,8 @@ struct Answered {
     status: u16,
     body: Vec<u8>,
     retry_after: Option<u64>,
+    /// `MOVE_NOTES_HEADER` as the server sent it back, if it did.
+    move_notes: Option<String>,
 }
 
 /// The organization OpenBot (Self-Contained) answers for: it has one, and the API names it
@@ -1821,6 +2247,11 @@ impl Api {
                 .get(reqwest::header::RETRY_AFTER)
                 .and_then(|value| value.to_str().ok())
                 .and_then(|value| value.trim().parse::<u64>().ok());
+            let move_notes = response
+                .headers()
+                .get(MOVE_NOTES_HEADER)
+                .and_then(|value| value.to_str().ok())
+                .map(|value| value.trim().to_owned());
             let mut body = Vec::new();
             response
                 .take(64 * 1024 * 1024)
@@ -1852,6 +2283,7 @@ impl Api {
                 status,
                 body,
                 retry_after,
+                move_notes,
             });
         }
     }
@@ -2314,7 +2746,10 @@ impl Cloud for Api {
         let key = idempotency_key();
         let answered = self
             .send(reqwest::Method::POST, &path, &|request| {
-                request.header("Idempotency-Key", &key).json(&body)
+                request
+                    .header("Idempotency-Key", &key)
+                    .header(MOVE_NOTES_HEADER, MOVE_NOTES_BEFORE_REMOVE)
+                    .json(&body)
             })
             .map_err(|detail| Failure::Failed {
                 stage: Stage::Upload,
@@ -2328,10 +2763,14 @@ impl Cloud for Api {
                 return Err(Failure::Stopped { said });
             }
         }
-        parse(&reqwest::Method::POST, &path, answered).map_err(|detail| Failure::Failed {
-            stage: Stage::Upload,
-            detail,
-        })
+        let holds = answered.move_notes.as_deref() == Some(MOVE_NOTES_BEFORE_REMOVE);
+        let mut import: Import =
+            parse(&reqwest::Method::POST, &path, answered).map_err(|detail| Failure::Failed {
+                stage: Stage::Upload,
+                detail,
+            })?;
+        import.holds_routines = holds;
+        Ok(import)
     }
 
     fn upload(&mut self, id: &str, part: u32, bytes: &[u8]) -> Result<Import, NotSent> {
@@ -2359,10 +2798,10 @@ impl Cloud for Api {
     }
 
     fn apply(&mut self, id: &str) -> Result<Import, String> {
-        self.json(
+        self.move_notes_json(
             reqwest::Method::POST,
             &self.in_organization(&format!("/imports/{id}/apply")),
-            None,
+            MOVE_NOTES_BEFORE_REMOVE,
         )
     }
 
@@ -2375,11 +2814,52 @@ impl Cloud for Api {
     }
 
     fn verification(&mut self, id: &str) -> Result<Verification, String> {
-        self.json(
+        self.checked(id, MOVE_NOTES_BEFORE_REMOVE)
+    }
+
+    fn confirmed(&mut self, id: &str) -> Result<Verification, String> {
+        self.checked(id, MOVE_NOTES_CONFIRMED)
+    }
+}
+
+impl Api {
+    /// `json` with no body, carrying `MOVE_NOTES_HEADER` as `notes`.
+    fn move_notes_json<T: serde::de::DeserializeOwned>(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        notes: &str,
+    ) -> Result<T, String> {
+        let (answer, _) = self.move_notes_answered(method, path, notes)?;
+        Ok(answer)
+    }
+
+    /// The same, with what the server sent back as `MOVE_NOTES_HEADER`.
+    fn move_notes_answered<T: serde::de::DeserializeOwned>(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        notes: &str,
+    ) -> Result<(T, Option<String>), String> {
+        let key = idempotency_key();
+        let keyed = with_key_and_body(&method, &key, None);
+        let answered = self.send(method.clone(), path, &|request| {
+            keyed(request).header(MOVE_NOTES_HEADER, notes)
+        })?;
+        let echoed = answered.move_notes.clone();
+        Ok((parse(&method, path, answered)?, echoed))
+    }
+
+    /// The import's check, asked with `MOVE_NOTES_HEADER` as `notes`: it holds the routines only
+    /// where the server sent back `before-remove` (`Verification::holds_routines`).
+    fn checked(&self, id: &str, notes: &str) -> Result<Verification, String> {
+        let (mut verification, echoed): (Verification, _) = self.move_notes_answered(
             reqwest::Method::GET,
             &self.in_organization(&format!("/imports/{id}/verification")),
-            None,
-        )
+            notes,
+        )?;
+        verification.holds_routines = echoed.as_deref() == Some(MOVE_NOTES_BEFORE_REMOVE);
+        Ok(verification)
     }
 }
 

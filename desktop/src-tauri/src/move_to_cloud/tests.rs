@@ -245,6 +245,7 @@ fn verification(matches: bool, kinds: &[(&str, u64, u64, u64)]) -> Verification 
         notes: Vec::new(),
         reconnect: Vec::new(),
         carried: Vec::new(),
+        holds_routines: false,
     }
 }
 
@@ -465,6 +466,9 @@ impl MemoryCloud {
             },
             // What OpenBot Cloud says of a run that stopped part way (`failureOf`).
             error: (status == "failed").then(|| PASSING.into()),
+            notes: Vec::new(),
+            // A server that sends the header back on the import; its checks don't.
+            holds_routines: true,
         }
     }
 }
@@ -511,6 +515,7 @@ impl Cloud for MemoryCloud {
                 kind: None,
                 count: None,
                 items: Vec::new(),
+                act_in_regular_first: None,
             }],
             reconnect: vec![gmail()],
             ..verification(true, &[("bots", 2, 2, 0), ("conversations", 5, 5, 0)])
@@ -1844,6 +1849,115 @@ fn cloud_openbot_in(
     verify: serde_json::Value,
     stops: Option<&'static str>,
 ) -> (String, Received, Sent) {
+    cloud_openbot_rolling(cloud, expected, verify, stops, None)
+}
+
+/**
+OpenBot Cloud during a rollout: which server answers each call. `import_echo` is what `createImport`
+sends back as `OpenBot-Move-Notes`; each check is answered by the next of `checks` (the last one
+again after that): its body, and what it sends back as the header, None for a server from before
+it. Such a server lets the routines go on a matching check; one that sends it back holds them until
+a matching check asked with `confirmed`. `released` counts the times they went.
+*/
+#[derive(Default)]
+struct Rollout {
+    import_echo: Option<&'static str>,
+    checks: Mutex<std::collections::VecDeque<(serde_json::Value, Option<&'static str>)>>,
+    asked: Mutex<Vec<String>>,
+    released: Mutex<u32>,
+    /// Whether the earlier OpenBot's routines can run now (`HeldHere`), and the times the server
+    /// let them go while they could: they ran in both places.
+    routines_on: Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
+    both: Mutex<u32>,
+}
+
+impl Rollout {
+    fn new(
+        import_echo: Option<&'static str>,
+        checks: Vec<(serde_json::Value, Option<&'static str>)>,
+    ) -> Arc<Rollout> {
+        Arc::new(Rollout {
+            import_echo,
+            checks: Mutex::new(checks.into()),
+            ..Rollout::default()
+        })
+    }
+
+    fn released(&self) -> u32 {
+        *self.released.lock().unwrap()
+    }
+
+    fn both(&self) -> u32 {
+        *self.both.lock().unwrap()
+    }
+
+    fn watch(&self, routines_on: Arc<std::sync::atomic::AtomicBool>) {
+        *self.routines_on.lock().unwrap() = Some(routines_on);
+    }
+
+    /// The earlier OpenBot's routines can run again: in both places, if any went.
+    fn routines_back(&self) {
+        if self.released() > 0 {
+            *self.both.lock().unwrap() += 1;
+        }
+    }
+
+    /// The header each check was asked with, in order.
+    fn asked(&self) -> Vec<String> {
+        self.asked.lock().unwrap().clone()
+    }
+
+    fn check(&self, request: &Request) -> Response {
+        let sent = request
+            .headers
+            .get("openbot-move-notes")
+            .cloned()
+            .unwrap_or_default();
+        self.asked.lock().unwrap().push(sent.clone());
+        let mut checks = self.checks.lock().unwrap();
+        let (body, echo) = if checks.len() > 1 {
+            checks.pop_front().unwrap()
+        } else {
+            checks.front().cloned().unwrap()
+        };
+        // A body of null: the connection went before the answer came.
+        if body.is_null() {
+            return json_response(500, serde_json::json!({"code": "INTERNAL"}));
+        }
+        let matched = body["matches"] == true;
+        let lets_go = match echo {
+            None => true,
+            Some(_) => sent == MOVE_NOTES_CONFIRMED,
+        };
+        if matched && lets_go {
+            *self.released.lock().unwrap() += 1;
+            let on = self
+                .routines_on
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|on| on.load(std::sync::atomic::Ordering::SeqCst));
+            if on {
+                *self.both.lock().unwrap() += 1;
+            }
+        }
+        let mut response = json_response(200, body);
+        if let Some(echo) = echo {
+            response
+                .headers
+                .push(("OpenBot-Move-Notes".into(), echo.into()));
+        }
+        response
+    }
+}
+
+fn cloud_openbot_rolling(
+    cloud: CloudPerson,
+    expected: Vec<Part>,
+    verify: serde_json::Value,
+    stops: Option<&'static str>,
+    rollout: Option<Arc<Rollout>>,
+) -> (String, Received, Sent) {
     let received: Received = Arc::default();
     let parts = received.clone();
     let asked: Sent = Arc::default();
@@ -1891,7 +2005,20 @@ fn cloud_openbot_in(
                         headers: vec![("Content-Type".into(), "application/problem+json".into())],
                         body: problem.to_string().into_bytes(),
                     },
-                    None => json_response(201, import("waiting-for-bundle")),
+                    None => {
+                        let mut response = json_response(201, import("waiting-for-bundle"));
+                        // Without a rollout: a server that sends the header back on the import.
+                        let echo = match &rollout {
+                            Some(rollout) => rollout.import_echo,
+                            None => Some(MOVE_NOTES_BEFORE_REMOVE),
+                        };
+                        if let Some(echo) = echo {
+                            response
+                                .headers
+                                .push(("OpenBot-Move-Notes".into(), echo.into()));
+                        }
+                        response
+                    }
                 }
             }
             ("PUT", path) if path.starts_with("/imp_1/parts/") => {
@@ -1925,7 +2052,10 @@ fn cloud_openbot_in(
                 }
                 None => json_response(200, import("imported")),
             },
-            ("GET", "/imp_1/verification") => json_response(200, verify.clone()),
+            ("GET", "/imp_1/verification") => match &rollout {
+                Some(rollout) => rollout.check(request),
+                None => json_response(200, verify.clone()),
+            },
             _ => json_response(404, serde_json::json!({"code": "NOT_FOUND"})),
         }
     });
@@ -2193,6 +2323,477 @@ fn every_export_gets_the_imports_key_and_the_ai_key_only_when_brought() {
         assert_eq!(sent.len(), 1, "{sent:?}");
         assert_eq!(sent[0]["recipientKey"]["kid"], "imp_1", "{sent:?}");
         assert_eq!(sent[0]["includeModelKeys"], bring, "{sent:?}");
+    }
+}
+
+/// A check's answer that matches or not, with a note that names an item (`act`: its
+/// `actInRegularFirst`, None for none).
+fn checked_with_note(matches: bool, act: Option<bool>) -> serde_json::Value {
+    let mut note = serde_json::json!({
+        "code": "regular-changed-both",
+        "message": "Some things changed on your earlier OpenBot since your last move. Copy what you want to keep from your earlier OpenBot before you remove it.",
+        "items": ["agents: Planner (changed, not known)"]
+    });
+    if let Some(act) = act {
+        note["actInRegularFirst"] = act.into();
+    }
+    serde_json::json!({
+        "importId": "imp_1", "matches": matches,
+        "kinds": [
+            {"kind": "bots", "expected": 3, "found": 3, "leftOut": 0},
+            {"kind": "conversations", "expected": 12, "found": if matches { 12 } else { 11 }, "leftOut": 0},
+            {"kind": "memories", "expected": 4, "found": 4, "leftOut": 0}
+        ],
+        "notes": [note],
+        "reconnect": []
+    })
+}
+
+/// The connection went before the check's answer came (`Rollout::check`).
+fn no_answer() -> (serde_json::Value, Option<&'static str>) {
+    (serde_json::Value::Null, None)
+}
+
+/**
+The earlier OpenBot as the move sees it, with the real uninstall (`RealHere`) and its record kept in
+`record`: its routines run until the move stops it right before a check (`Here::stop`), and again
+only when the move ends knowing none went (`nothing_released`). The server (`Rollout`) notes a time
+it lets them go while they run.
+*/
+struct HeldHere {
+    real: RealHere,
+    record: PathBuf,
+    routines_on: Arc<std::sync::atomic::AtomicBool>,
+    /// What the server had let go when the earlier OpenBot was removed.
+    released_at_removal: Option<u32>,
+    rollout: Arc<Rollout>,
+    retry: bool,
+    stops: u32,
+}
+
+impl Here for HeldHere {
+    fn footprint(&mut self) -> Option<u64> {
+        self.real.footprint()
+    }
+    fn moved(&mut self) -> Result<(), String> {
+        self.real.moved()
+    }
+    fn remove(&mut self) -> Vec<String> {
+        self.released_at_removal = Some(self.rollout.released());
+        self.real.remove()
+    }
+    fn record(&mut self, import: &Import) -> Result<Option<(PathBuf, Waiting)>, String> {
+        Ok(Some((
+            self.record.clone(),
+            Waiting {
+                into: crate::move_waiting::MovedInto::Cloud,
+                source: self.real.root.clone(),
+                import_id: import.id.clone(),
+                retry: self.retry,
+                ..Waiting::default()
+            },
+        )))
+    }
+    fn stop(&mut self) -> Result<(), String> {
+        self.stops += 1;
+        self.routines_on
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+    fn nothing_released(&mut self) {
+        self.rollout.routines_back();
+        self.routines_on
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    fn tried_before(&self) -> bool {
+        self.retry
+    }
+}
+
+impl HeldHere {
+    fn running(&self) -> bool {
+        self.routines_on.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    /// Its files all there: nothing of it was deleted.
+    fn complete(&self) -> bool {
+        self.real.root.join(".env").exists()
+    }
+}
+
+/// A move over HTTP against `rollout`, as a Retry when `retry`.
+fn rolled_move(
+    rollout: Arc<Rollout>,
+    retry: bool,
+) -> (Result<Moved, Failure>, HeldHere, Api, PathBuf) {
+    let home = crate::test_support::temp_root("move-rollout");
+    let root = installation(&home);
+    let parts = bundle(&[70_000, 30_000, 5]);
+    let local_address = local_openbot(
+        parts.clone(),
+        vec![
+            count("bots", 3),
+            count("conversations", 12),
+            count("memories", 4),
+        ],
+    );
+    let (cloud_address, _, _) = cloud_openbot_rolling(
+        CloudPerson {
+            organizations: serde_json::json!([
+                {"id": "org_mine", "slug": "sam", "name": "Sam", "role": "owner", "active": true, "personal": true}
+            ]),
+            imports_in: "org_mine",
+            refuses_import: None,
+        },
+        parts.iter().map(|(part, _)| part.clone()).collect(),
+        serde_json::Value::Null,
+        None,
+        Some(rollout.clone()),
+    );
+    let mut local = Api::at(
+        &local_address,
+        Box::new(InstallToken(Some(TOKEN.into()))),
+        THIS_COMPUTERS_ORGANIZATION,
+    )
+    .unwrap();
+    let mut cloud = Api::open(&cloud_address, Box::new(Bearer), their_own_organization).unwrap();
+    let routines_on = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    rollout.watch(routines_on.clone());
+    let mut here = HeldHere {
+        real: RealHere {
+            root,
+            computer: EngineAnswers {
+                home: home.clone(),
+                calls: Vec::new(),
+            },
+            config: home.join("config"),
+        },
+        record: home.join("record"),
+        routines_on,
+        released_at_removal: None,
+        rollout,
+        retry,
+        stops: 0,
+    };
+    let outcome = run(
+        &mut local,
+        &mut cloud,
+        &mut here,
+        &asked(),
+        &mut Steps::default(),
+    );
+    (outcome, here, cloud, home)
+}
+
+/// The move finished as `move_waiting::finish` finishes it, after a restart: only the record on
+/// disk, and the person's confirmation when `confirms`.
+fn finish_after_restart(
+    cloud: &mut Api,
+    here: &mut HeldHere,
+    confirms: bool,
+) -> crate::move_waiting::Finished {
+    let dir = here.record.clone();
+    if confirms {
+        let waiting = crate::move_waiting::read(&dir).unwrap().unwrap();
+        crate::move_waiting::confirm(&dir, &waiting.key()).unwrap();
+    }
+    struct Finishing<'a> {
+        cloud: &'a mut Api,
+        here: &'a mut HeldHere,
+    }
+    impl crate::move_waiting::Finish for Finishing<'_> {
+        fn stop(&mut self, _: &Waiting) -> Result<(), String> {
+            self.here.stop()
+        }
+        fn ran_since_pause(&mut self, _: &Waiting) -> Result<bool, String> {
+            Ok(false)
+        }
+        fn check(&mut self, waiting: &Waiting) -> Result<Verification, String> {
+            self.cloud.verification(&waiting.import_id)
+        }
+        fn confirmed(&mut self, waiting: &Waiting) -> Result<Verification, String> {
+            self.cloud.confirmed(&waiting.import_id)
+        }
+        fn remove(&mut self, _: &Waiting) -> Result<Vec<String>, String> {
+            Ok(self.here.remove())
+        }
+    }
+    crate::move_waiting::finish(&dir, &mut Finishing { cloud, here })
+}
+
+/**
+A server from before the header (no echo), on a first try with a note that names an item: the
+check is asked with the earlier OpenBot stopped, and its match let the routines go. The notes are
+saved, with the item in plain words and the one-time question (`OLD_SERVER_NOTE`), and nothing is
+removed until the person confirms, after a restart too. Then the check is asked again, and it is
+removed after that match; no `confirmed` is sent.
+*/
+#[test]
+fn an_earlier_server_on_a_first_try_asks_once_then_removes_after_the_match() {
+    let rollout = Rollout::new(None, vec![(checked_with_note(true, None), None)]);
+    let (outcome, mut here, mut cloud, home) = rolled_move(rollout.clone(), false);
+    let moved = outcome.unwrap();
+    let asked = moved.to_confirm.expect("the removal didn't wait");
+    assert!(asked.released);
+    assert_eq!(asked.notes.last().unwrap().text, OLD_SERVER_NOTE);
+    assert!(
+        moved.notes.iter().any(|note| note.contains(
+            "Bot Planner: may have changed on your earlier OpenBot; copy what you want from it"
+        )),
+        "{:?}",
+        moved.notes
+    );
+    assert!(here.complete() && !here.running());
+    assert_eq!(rollout.released(), 1);
+    let saved = crate::move_waiting::read(&here.record).unwrap().unwrap();
+    assert_eq!(
+        saved.notes, asked.notes,
+        "the notes are saved before the removal"
+    );
+    // Closed before confirming: asked again.
+    assert!(matches!(
+        finish_after_restart(&mut cloud, &mut here, false),
+        crate::move_waiting::Finished::Ask(_)
+    ));
+    let finished = finish_after_restart(&mut cloud, &mut here, true);
+    assert!(
+        matches!(finished, crate::move_waiting::Finished::Removed { .. }),
+        "{finished:?}"
+    );
+    assert!(!here.real.root.exists());
+    assert_eq!(rollout.asked(), ["before-remove", "before-remove"]);
+    assert_eq!(rollout.both(), 0, "the routines ran in both places");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/**
+A server from before the header, on a Retry: the check isn't asked, nothing went, and the earlier
+OpenBot keeps running, whole. The person reads that OpenBot Cloud needs an update.
+*/
+#[test]
+fn an_earlier_server_on_a_retry_asks_no_check_and_keeps_regular_running() {
+    let rollout = Rollout::new(None, vec![(checked_with_note(true, None), None)]);
+    let (outcome, here, _, home) = rolled_move(rollout.clone(), true);
+    let Err(Failure::Stopped { said }) = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(said, FINISH_LATER);
+    assert!(rollout.asked().is_empty(), "a check was asked");
+    assert!(here.complete() && here.running());
+    assert_eq!((here.stops, rollout.released()), (0, 0));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/// A header sent back with a value the app doesn't know is no header: an earlier server.
+#[test]
+fn a_header_sent_back_with_another_value_is_taken_as_none() {
+    let rollout = Rollout::new(
+        Some("later-mode"),
+        vec![(checked_with_note(true, None), None)],
+    );
+    let (outcome, here, _, home) = rolled_move(rollout.clone(), true);
+    assert!(
+        matches!(outcome, Err(Failure::Stopped { .. })),
+        "{outcome:?}"
+    );
+    assert!(rollout.asked().is_empty());
+    assert!(here.complete() && here.running());
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/**
+A server that sends the header back, on a Retry: nothing goes and nothing is removed until the
+person confirms. The person starts the earlier OpenBot meanwhile; it is stopped again before
+`confirmed`, which lets the routines go once, and it is removed after.
+*/
+#[test]
+fn a_server_that_sends_the_header_back_waits_for_the_person_on_a_retry() {
+    let rollout = Rollout::new(
+        Some(MOVE_NOTES_BEFORE_REMOVE),
+        vec![(
+            checked_with_note(true, Some(false)),
+            Some(MOVE_NOTES_BEFORE_REMOVE),
+        )],
+    );
+    let (outcome, mut here, mut cloud, home) = rolled_move(rollout.clone(), true);
+    let asked = outcome
+        .unwrap()
+        .to_confirm
+        .expect("the removal didn't wait");
+    assert!(!asked.released);
+    assert!(here.complete());
+    assert_eq!(rollout.released(), 0);
+    // The person starts it to copy something.
+    here.routines_on
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let finished = finish_after_restart(&mut cloud, &mut here, true);
+    assert!(
+        matches!(finished, crate::move_waiting::Finished::Removed { .. }),
+        "{finished:?}"
+    );
+    assert_eq!(rollout.released(), 1);
+    assert_eq!(here.released_at_removal, Some(1));
+    assert_eq!(rollout.both(), 0, "it wasn't stopped before `confirmed`");
+    assert_eq!(
+        rollout.asked(),
+        [
+            MOVE_NOTES_BEFORE_REMOVE,
+            MOVE_NOTES_BEFORE_REMOVE,
+            MOVE_NOTES_CONFIRMED
+        ]
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/**
+A server that sends the header back, on a first try with nothing for the person: `confirmed` is
+asked with the earlier OpenBot stopped, and it is removed after that match, at once.
+*/
+#[test]
+fn a_server_that_sends_the_header_back_removes_at_once_on_a_plain_first_try() {
+    let rollout = Rollout::new(
+        Some(MOVE_NOTES_BEFORE_REMOVE),
+        vec![(
+            checked_with_note(true, Some(false)),
+            Some(MOVE_NOTES_BEFORE_REMOVE),
+        )],
+    );
+    let (outcome, here, _, home) = rolled_move(rollout.clone(), false);
+    assert!(outcome.unwrap().to_confirm.is_none());
+    assert!(!here.real.root.exists());
+    assert_eq!(here.released_at_removal, Some(1));
+    assert_eq!(here.stops, 2);
+    assert_eq!(rollout.both(), 0);
+    assert_eq!(crate::move_waiting::read(&here.record), Ok(None));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/**
+The header on the import but not on the check (the server changed mid-move), on a first try with
+nothing for the person: that match let the routines go, so it is removed at once, and the earlier
+OpenBot was never started again.
+*/
+#[test]
+fn a_header_on_the_import_but_not_on_the_check_removes_at_once() {
+    let rollout = Rollout::new(
+        Some(MOVE_NOTES_BEFORE_REMOVE),
+        vec![(checked_with_note(true, Some(false)), None)],
+    );
+    let (outcome, here, _, home) = rolled_move(rollout.clone(), false);
+    assert!(outcome.unwrap().to_confirm.is_none());
+    assert!(!here.real.root.exists());
+    assert_eq!(here.released_at_removal, Some(1));
+    assert!(!here.running());
+    assert_eq!(rollout.asked(), [MOVE_NOTES_BEFORE_REMOVE]);
+    assert_eq!(rollout.both(), 0);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/**
+The same, with a note that asks the person first: the routines went, so the earlier OpenBot stays
+stopped, whole, and the person reads the note and confirms before it is removed (`released`).
+*/
+#[test]
+fn a_match_with_notes_and_no_header_keeps_regular_stopped_until_confirmed() {
+    let rollout = Rollout::new(
+        Some(MOVE_NOTES_BEFORE_REMOVE),
+        vec![(checked_with_note(true, Some(true)), None)],
+    );
+    let (outcome, mut here, mut cloud, home) = rolled_move(rollout.clone(), false);
+    let asked = outcome.unwrap().to_confirm.expect("didn't wait");
+    assert!(asked.released);
+    assert!(here.complete() && !here.running());
+    let finished = finish_after_restart(&mut cloud, &mut here, true);
+    assert!(
+        matches!(finished, crate::move_waiting::Finished::Removed { .. }),
+        "{finished:?}"
+    );
+    assert!(!rollout.asked().contains(&MOVE_NOTES_CONFIRMED.to_owned()));
+    assert_eq!(
+        rollout.released(),
+        2,
+        "each match without the header lets them go"
+    );
+    assert_eq!(rollout.both(), 0);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/**
+The header on the import and the first check, then `confirmed` answered by an earlier server: a
+match without the echo is success. The routines went once, and the earlier OpenBot is removed after.
+*/
+#[test]
+fn a_confirmed_answered_without_the_header_still_finishes() {
+    let rollout = Rollout::new(
+        Some(MOVE_NOTES_BEFORE_REMOVE),
+        vec![
+            (
+                checked_with_note(true, Some(false)),
+                Some(MOVE_NOTES_BEFORE_REMOVE),
+            ),
+            (checked_with_note(true, Some(false)), None),
+        ],
+    );
+    let (outcome, here, _, home) = rolled_move(rollout.clone(), false);
+    assert!(outcome.unwrap().to_confirm.is_none());
+    assert!(!here.real.root.exists());
+    assert_eq!(rollout.released(), 1);
+    assert_eq!(here.released_at_removal, Some(1));
+    assert_eq!(rollout.both(), 0);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/**
+The connection goes while the check is asked: the earlier OpenBot stays stopped and whole, and the
+record says the check was asked. After a restart it is asked again (stopped again first), and the
+move finishes. The same when it goes while `confirmed` is asked.
+*/
+#[test]
+fn a_connection_lost_during_a_check_or_confirmed_keeps_regular_stopped_and_whole() {
+    for lost_at in [0, 1] {
+        let mut checks = vec![(
+            checked_with_note(true, Some(false)),
+            Some(MOVE_NOTES_BEFORE_REMOVE),
+        )];
+        checks.insert(lost_at, no_answer());
+        checks.push((
+            checked_with_note(true, Some(false)),
+            Some(MOVE_NOTES_BEFORE_REMOVE),
+        ));
+        let rollout = Rollout::new(Some(MOVE_NOTES_BEFORE_REMOVE), checks);
+        let (outcome, mut here, mut cloud, home) = rolled_move(rollout.clone(), false);
+        assert!(outcome.is_err(), "lost at {lost_at}: {outcome:?}");
+        assert!(here.complete() && !here.running(), "lost at {lost_at}");
+        let record = crate::move_waiting::read(&here.record).unwrap().unwrap();
+        assert!(record.checking, "lost at {lost_at}");
+        let finished = finish_after_restart(&mut cloud, &mut here, false);
+        assert!(
+            matches!(finished, crate::move_waiting::Finished::Removed { .. }),
+            "lost at {lost_at}: {finished:?}"
+        );
+        assert_eq!(rollout.released(), 1, "lost at {lost_at}");
+        assert_eq!(rollout.both(), 0, "lost at {lost_at}");
+        let _ = std::fs::remove_dir_all(home);
+    }
+}
+
+/**
+A check that clearly let nothing go (the header sent back) and doesn't match ends the move: the
+record is off and the earlier OpenBot runs again, whole. One with no header that doesn't match
+after every earlier call was answered let nothing go either.
+*/
+#[test]
+fn a_move_that_ends_with_nothing_let_go_lets_regular_run_again() {
+    for echo in [Some(MOVE_NOTES_BEFORE_REMOVE), None] {
+        let rollout = Rollout::new(
+            Some(MOVE_NOTES_BEFORE_REMOVE),
+            vec![(checked_with_note(false, None), echo)],
+        );
+        let (outcome, here, _, home) = rolled_move(rollout.clone(), false);
+        assert_eq!(outcome.unwrap_err().kind(), "move-mismatch");
+        assert!(here.running() && here.complete(), "{echo:?}");
+        assert_eq!(crate::move_waiting::read(&here.record), Ok(None));
+        assert_eq!(rollout.both(), 0);
+        let _ = std::fs::remove_dir_all(home);
     }
 }
 

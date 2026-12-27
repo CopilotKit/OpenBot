@@ -387,6 +387,7 @@ mod tests {
             notes: Vec::new(),
             reconnect: Vec::new(),
             carried: Vec::new(),
+            holds_routines: false,
         }
     }
 

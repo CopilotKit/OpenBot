@@ -1670,6 +1670,7 @@ mod tests {
             notes: Vec::new(),
             reconnect: Vec::new(),
             carried: Vec::new(),
+            holds_routines: false,
         }
     }
 
@@ -1816,6 +1817,7 @@ mod tests {
             notes: Vec::new(),
             reconnect: Vec::new(),
             carried: Vec::new(),
+            holds_routines: false,
         };
         assert_eq!(not_arrived(&carried, &answer(1)), Vec::<String>::new());
         let held: BTreeMap<String, u64> = [("ai_connections".to_owned(), 1)].into_iter().collect();
