@@ -28,3 +28,25 @@ func TestServiceAddressesOfTheHostAreRefused(t *testing.T) {
 		}
 	}
 }
+
+// 6to4 and Teredo carry an IPv4 address inside, which can be a private or metadata one where the
+// network still routes them; the rest of AWS's local range, Oracle's old metadata address and the
+// old site-local range are reachable only from inside, so none is a destination a guest needs.
+func TestTunnelsAndCloudLocalRangesAreRefused(t *testing.T) {
+	t.Parallel()
+	for _, ip := range []string{
+		"2002:a9fe:a9fe::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+		"fd00:ec2::1", "fd00:ec2:ffff::23",
+		"192.0.0.192",
+		"fec0::1", "feff:ffff::1",
+	} {
+		if permittedAddress(netip.MustParseAddr(ip), nil) {
+			t.Errorf("admitted %s", ip)
+		}
+	}
+	for _, ip := range []string{"2001:db8::1", "2003::1", "2600:1f18::1", "192.0.0.193"} {
+		if !permittedAddress(netip.MustParseAddr(ip), nil) {
+			t.Errorf("refused the ordinary destination %s", ip)
+		}
+	}
+}

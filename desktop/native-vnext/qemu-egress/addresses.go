@@ -25,8 +25,15 @@ var forbidden = []netip.Prefix{
 	netip.MustParsePrefix("::/96"),
 	netip.MustParsePrefix("64:ff9b::/96"),
 	netip.MustParsePrefix("64:ff9b:1::/48"),
-	netip.MustParsePrefix("fd00:ec2::254/128"),
+	netip.MustParsePrefix("fd00:ec2::/32"),
 	netip.MustParsePrefix("fd20:ce::254/128"),
+	// Oracle's old metadata address.
+	netip.MustParsePrefix("192.0.0.192/32"),
+	// 6to4 and Teredo, which carry an IPv4 address (a private or metadata one among them) inside.
+	netip.MustParsePrefix("2002::/16"),
+	netip.MustParsePrefix("2001::/32"),
+	// The old site-local range.
+	netip.MustParsePrefix("fec0::/10"),
 }
 
 func permittedAddress(ip netip.Addr, local []net.Addr) bool {
