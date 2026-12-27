@@ -2871,8 +2871,31 @@ fn validate_grant_root(path: &Path, configured_forbidden: &[PathBuf]) -> HostAcc
 }
 
 /// Why a whole administrative or hidden network share is refused.
-const HIDDEN_SHARE: &str = "An administrative or hidden network share (its name ends in $, such as \
-                            C$ or ADMIN$) cannot be granted whole. Choose a share that is not hidden.";
+const HIDDEN_SHARE: &str = "A hidden network share (its name ends in $) cannot be granted whole. \
+                            Choose a folder in it, or a share that is not hidden.";
+
+/// Why a folder in a share Windows makes for a whole drive or its own folders is refused.
+const ADMINISTRATIVE_SHARE: &str =
+    "Folders in a drive's or Windows' own network share (C$, ADMIN$, \
+                                    IPC$ or print$) cannot be granted.";
+
+/// Why a network path back to this computer is refused.
+const THIS_COMPUTER: &str = "That network path leads back to this computer. Choose the folder \
+                             itself, by its own path on this computer.";
+
+/// Why the network path `text` is never granted, if it is not: it is in a drive's or Windows'
+/// own share, or it leads back to this computer, whose folders are granted by their own paths so
+/// that the checks on them hold. Not a network path: `None`.
+fn network_refusal(text: &str) -> Option<&'static str> {
+    use crate::network_path::{
+        in_administrative_share, leads_to_this_computer, resolve, this_computer,
+    };
+    crate::network_path::unc_parts(text)?;
+    if in_administrative_share(text) {
+        return Some(ADMINISTRATIVE_SHARE);
+    }
+    leads_to_this_computer(text, &this_computer(), resolve).then_some(THIS_COMPUTER)
+}
 
 fn validate_grant_root_with_forbidden(
     path: &Path,
@@ -2880,10 +2903,17 @@ fn validate_grant_root_with_forbidden(
 ) -> HostAccessResult<PathBuf> {
     // Checked on the path as given, so it is refused with this message even where this account
     // cannot open the share, and again on the canonical path.
+    if let Some(why) = network_refusal(&path.to_string_lossy()) {
+        return Err(HostAccessError::Denied(why.into()));
+    }
     if is_hidden_share_root(&path.to_string_lossy()) {
         return Err(HostAccessError::Denied(HIDDEN_SHARE.into()));
     }
     let root = canonical(path)?;
+    // The canonical path too: a drive letter mapped to a network share is the share's path here.
+    if let Some(why) = network_refusal(&root.to_string_lossy()) {
+        return Err(HostAccessError::Denied(why.into()));
+    }
     if is_share_root(&root) && is_hidden_share_root(&root.to_string_lossy()) {
         return Err(HostAccessError::Denied(HIDDEN_SHARE.into()));
     }
@@ -3915,9 +3945,9 @@ mod tests {
     #[test]
     fn grant_root_rejects_a_hidden_share_as_typed() {
         for typed in [
-            r"\\localhost\C$",
-            r"\\server\ADMIN$\",
-            r"\\?\UNC\server\IPC$",
+            r"\\server.invalid\Projects$",
+            r"\\server.invalid\users$\",
+            r"\\?\UNC\server.invalid\Backups$",
         ] {
             match validate_grant_root(Path::new(typed), &[]) {
                 Err(HostAccessError::Denied(message)) => {
@@ -3926,6 +3956,38 @@ mod tests {
                 other => panic!("{typed}: {other:?}"),
             }
         }
+    }
+
+    /// A folder in a drive's or Windows' own share, at any depth, and a network path back to this
+    /// computer, are each refused with their own message, as typed, before anything is opened.
+    /// A folder inside another hidden share is not refused for that.
+    #[test]
+    fn grant_root_rejects_an_administrative_share_or_this_computer_at_any_depth() {
+        let refused = |typed: &str| match validate_grant_root(Path::new(typed), &[]) {
+            Err(HostAccessError::Denied(message)) => message,
+            other => format!("{other:?}"),
+        };
+        for typed in [
+            r"\\server\C$\Windows",
+            r"\\server\c$\Users\me\.ssh",
+            r"\\?\UNC\server\ADMIN$\System32",
+            r"\\server\IPC$\x",
+            r"\\server\print$\x64",
+        ] {
+            assert_eq!(refused(typed), ADMINISTRATIVE_SHARE, "{typed}");
+        }
+        for typed in [
+            r"\\localhost\Users\me",
+            r"\\127.0.0.1\Users",
+            r"\\?\UNC\localhost\Projects\",
+            r"\\0--1.ipv6-literal.net\Users",
+        ] {
+            assert_eq!(refused(typed), THIS_COMPUTER, "{typed}");
+        }
+        let inside_hidden = refused(r"\\server.invalid\users$\alice");
+        assert_ne!(inside_hidden, ADMINISTRATIVE_SHARE);
+        assert_ne!(inside_hidden, HIDDEN_SHARE);
+        assert_ne!(inside_hidden, THIS_COMPUTER);
     }
 
     /// This computer's own administrative shares, as a person would pick them, each refused with
@@ -3940,17 +4002,96 @@ mod tests {
             format!(r"\\localhost\{letter}$\"),
             format!(r"\\127.0.0.1\{}$", letter.to_ascii_lowercase()),
             format!(r"\\?\UNC\localhost\{letter}$\"),
+            format!(r"\\localhost\{letter}$\Windows\System32"),
+            format!(r"\\localhost\{letter}$\Users"),
             r"\\localhost\ADMIN$".to_owned(),
+            r"\\localhost\ADMIN$\System32".to_owned(),
             r"\\localhost\IPC$".to_owned(),
+            r"\\localhost\print$".to_owned(),
         ] {
             let answer = validate_grant_root(Path::new(&typed), &[]);
             println!("{typed}: {answer:?}");
             match answer {
                 Err(HostAccessError::Denied(message)) => {
-                    assert_eq!(message, HIDDEN_SHARE, "{typed}")
+                    assert_eq!(message, ADMINISTRATIVE_SHARE, "{typed}")
                 }
                 other => panic!("{typed}: {other:?}"),
             }
+        }
+    }
+
+    /// A folder on this computer picked by a network path to it, by every name and address this
+    /// computer has, or through a drive letter mapped to one, is refused, with its message. Uses
+    /// `OPENBOT_TEST_SMB_SHARE` (a share on this computer), or, as an administrator, a share it
+    /// makes; without either, `SKIPPED`. Mapping the letter needs no administrator.
+    #[cfg(windows)]
+    #[test]
+    fn a_network_path_back_to_this_computer_is_never_granted() {
+        let this = crate::network_path::this_computer();
+        println!("this computer: {this:?}");
+        let unique = fresh_id("openbot-self");
+        let Some(share) = seam::WholeShare::new(&unique) else {
+            return;
+        };
+        let (_, name) = crate::network_path::unc_parts(&share.path.to_string_lossy()).unwrap();
+        let below = canonical(&share.path)
+            .unwrap()
+            .join(format!("{unique}-below"));
+        fs::create_dir_all(&below).unwrap();
+        let mut servers = vec![
+            "localhost".to_owned(),
+            "127.0.0.1".into(),
+            "0--1.ipv6-literal.net".into(),
+        ];
+        servers.extend(this.names.iter().cloned());
+        servers.extend(this.addresses.iter().map(|address| match address {
+            std::net::IpAddr::V4(v4) => v4.to_string(),
+            std::net::IpAddr::V6(v6) => format!(
+                "{}.ipv6-literal.net",
+                v6.to_string().replace(':', "-").replace('%', "s")
+            ),
+        }));
+        let mut typed: Vec<String> = Vec::new();
+        for server in &servers {
+            typed.push(format!(r"\\{server}\{name}"));
+            typed.push(format!(r"\\{server}\{name}\{unique}-below"));
+            typed.push(format!(r"\\?\UNC\{server}\{name}\{unique}-below"));
+        }
+        // A drive letter mapped to the share, as `net use` makes one.
+        let letter = ('M'..='Y')
+            .rev()
+            .find(|letter| !Path::new(&format!("{letter}:\\")).exists());
+        let mapped = letter.and_then(|letter| {
+            let made = crate::quiet::command("net")
+                .args([
+                    "use",
+                    &format!("{letter}:"),
+                    &format!(r"\\localhost\{name}"),
+                ])
+                .status()
+                .is_ok_and(|status| status.success());
+            made.then_some(letter)
+        });
+        if let Some(letter) = mapped {
+            typed.push(format!(r"{letter}:\{unique}-below"));
+        }
+        let answers: Vec<_> = typed
+            .iter()
+            .map(|path| (path.clone(), validate_grant_root(Path::new(path), &[])))
+            .collect();
+        if let Some(letter) = mapped {
+            let _ = crate::quiet::command("net")
+                .args(["use", &format!("{letter}:"), "/delete", "/y"])
+                .status();
+        }
+        let _ = fs::remove_dir_all(&below);
+        println!("mapped drive: {mapped:?}");
+        for (path, answer) in answers {
+            println!("{path}: {answer:?}");
+            assert!(
+                matches!(&answer, Err(HostAccessError::Denied(message)) if message == THIS_COMPUTER),
+                "{path}: {answer:?}"
+            );
         }
     }
 
@@ -7613,15 +7754,15 @@ mod seam {
     /// `\\localhost\openbot-root-...`, which needs an administrator. `None`, said on stderr, when
     /// neither can be had. Only what the test made is removed after.
     #[cfg(windows)]
-    struct WholeShare {
-        path: PathBuf,
+    pub(super) struct WholeShare {
+        pub(super) path: PathBuf,
         made: Option<(String, PathBuf)>,
         file: Option<PathBuf>,
     }
 
     #[cfg(windows)]
     impl WholeShare {
-        fn new(unique: &str) -> Option<Self> {
+        pub(super) fn new(unique: &str) -> Option<Self> {
             if let Some(given) = std::env::var_os("OPENBOT_TEST_SMB_SHARE") {
                 return Some(WholeShare {
                     path: PathBuf::from(given),
@@ -7687,9 +7828,25 @@ mod seam {
         let Some(mut share) = WholeShare::new(&unique) else {
             return;
         };
-        let root = validate_grant_root(&share.path, &[]);
-        println!("the picker answered {root:?} for {:?}", share.path);
-        let root = root.unwrap();
+        let picked = validate_grant_root(&share.path, &[]);
+        println!("the picker answered {picked:?} for {:?}", share.path);
+        // A test share is on this computer, which is never granted by a network path (that is
+        // `a_network_path_back_to_this_computer_is_never_granted`); from here on, its canonical
+        // path stands for a share on another computer.
+        let local = crate::network_path::leads_to_this_computer(
+            &share.path.to_string_lossy(),
+            &crate::network_path::this_computer(),
+            crate::network_path::resolve,
+        );
+        let root = if local {
+            assert!(
+                matches!(&picked, Err(HostAccessError::Denied(message)) if message == THIS_COMPUTER),
+                "{picked:?}"
+            );
+            canonical(&share.path).unwrap()
+        } else {
+            picked.unwrap()
+        };
         let share_name = share
             .path
             .to_string_lossy()

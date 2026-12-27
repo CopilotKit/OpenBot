@@ -57,6 +57,7 @@ pub mod native_vnext_process;
 #[path = "native_vnext_process_windows.rs"]
 pub mod native_vnext_process;
 pub mod netavark_rules;
+pub mod network_path;
 pub mod onepassword;
 pub mod onepassword_helper_pin;
 pub mod own_machine;
