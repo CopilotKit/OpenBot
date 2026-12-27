@@ -8,9 +8,12 @@
  * - aimock comes from scripts/aimock-install's lockfile (version and sha512 integrity), installed
  *   with --frozen-lockfile --ignore-scripts before the license is written; the proof never runs npx.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+// Its tests run the workflow's gate step under bash: a process, so the 5-second default is too short.
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "..");
 const text = readFileSync(
