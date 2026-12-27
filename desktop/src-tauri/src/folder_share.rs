@@ -619,10 +619,10 @@ pub fn write_file_pinned(
     if let Err(error) = place_private(&copy, &backups, &temporary, &copy_name) {
         // Nothing was written in the file's place, so no backup is kept: not at its temporary
         // name, nor at its own if it got there.
-        let placed = is_at(&copy.file, &backups, &copy_name, &error) == Some(true);
-        discard_private(copy, &backups, &temporary);
-        if placed {
-            let _ = unlink(&backups, &copy_name, false);
+        if is_at(&copy.file, &backups, &copy_name, &error) == Some(true) {
+            remove_placed(copy, &backups, &copy_name);
+        } else {
+            discard_private(copy, &backups, &temporary);
         }
         let what = "the backup could not be put in place";
         return Err(match WriteRefusal::of(&error) {
@@ -637,13 +637,11 @@ pub fn write_file_pinned(
     // is made where no other account can open it, and takes the old file's access rules before
     // any content; if they can't be given, nothing is written, nothing is left, and the old file
     // stays. The backup is removed again then, so no backup is left of a change that never
-    // happened.
-    // Closed once in place, so it can be removed by name (it was opened sharing nothing).
-    drop(copy);
+    // happened, through its own handle, whatever its rules say (`remove_placed`).
     let written = match create_private(parent, &temporary, &change) {
         Ok(written) => written,
         Err(error) => {
-            let _ = unlink(&backups, &copy_name, false);
+            remove_placed(copy, &backups, &copy_name);
             return Err(error);
         }
     };
@@ -663,7 +661,7 @@ pub fn write_file_pinned(
         replaced.and_then(|()| change.go_on("before the new file took the old one's place"));
     if let Err(error) = replaced {
         discard_private(written, parent, &temporary);
-        let _ = unlink(&backups, &copy_name, false);
+        remove_placed(copy, &backups, &copy_name);
         return Err(error);
     }
     if let Err(error) = place_private(&written, parent, &temporary, &name) {
@@ -673,7 +671,7 @@ pub fn write_file_pinned(
             return Err(not_confirmed(error));
         }
         discard_private(written, parent, &temporary);
-        let _ = unlink(&backups, &copy_name, false);
+        remove_placed(copy, &backups, &copy_name);
         return Err(WriteRefusal::NotReplaced
             .wrap("the new file could not take the old one's place", error));
     }
@@ -798,10 +796,12 @@ fn place_private(private: &Private, dir: &Node, name: &Name, to: &Name) -> io::R
     }
 }
 
-/// Removes the private file `name` in `dir`, and its own folder.
+/// Removes the private file `name` in `dir`, and its own folder, whatever rules the file was
+/// given (`release`).
 fn discard_private(private: Private, dir: &Node, name: &Name) {
     #[cfg(unix)]
     {
+        release(&private.file);
         let _ = unlink(&private.stage, STAGED, false);
         drop(private);
         let _ = unlink(dir, name, true);
@@ -809,18 +809,44 @@ fn discard_private(private: Private, dir: &Node, name: &Name) {
     #[cfg(windows)]
     {
         let Private { stage, file } = private;
+        let _ = release(&file);
         drop(file);
-        match stage {
-            Some(stage) => {
-                let _ = unlink(&stage, &staged_name(), false);
-                drop(stage);
-                let _ = unlink(dir, name, true);
-            }
-            None => {
-                let _ = unlink(dir, name, false);
-            }
+        if stage.is_some() {
+            drop(stage);
+            let _ = unlink(dir, name, true);
         }
     }
+}
+
+/// Removes the private file, already moved to `name` in `dir` (a backup in place), whatever rules
+/// it was given: on Windows through its own handle, on Mac and Linux by name once `release`d.
+fn remove_placed(private: Private, dir: &Node, name: &Name) {
+    #[cfg(unix)]
+    {
+        release(&private.file);
+        drop(private);
+        let _ = unlink(dir, name, false);
+    }
+    #[cfg(windows)]
+    {
+        let _ = (dir, name);
+        let _ = release(&private.file);
+    }
+}
+
+/// Mac and Linux: gives this account's own file `file` an empty access list again, as its owner
+/// may, so a list copied from the old file that denies deleting it no longer stops its removal.
+#[cfg(unix)]
+fn release(file: &File) {
+    let _ = clear_access_list(file.as_raw_fd());
+}
+
+/// Windows: deletes the file through `file` itself, opened with DELETE before any rules were
+/// set (`create_owner_only`), so rules copied from the old file that deny deleting it don't
+/// stop it. Its name goes once the handle is closed, if not at once.
+#[cfg(windows)]
+fn release(file: &File) -> io::Result<()> {
+    delete_open(file)
 }
 
 /// How much of the old file `write_file_pinned` holds in memory at once.
@@ -3659,6 +3685,81 @@ pub(crate) mod tests {
             [".openbot-backups", "notes.txt", "sub"]
         );
         assert_eq!(written.unwrap_err().kind(), io::ErrorKind::Interrupted);
+    }
+
+    /// A file whose access list denies deleting it: its backup takes that list, so the backup
+    /// can't be moved into place and the change is refused. What was made for it is still
+    /// removed, through the change's own handle: no copy of the file is left behind.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_refused_change_to_a_file_that_denies_deleting_it_leaves_nothing_behind() {
+        let folders = Folders::new();
+        let notes = folders.granted.join("notes.txt");
+        let chmod = |args: &[&str]| {
+            let ran = std::process::Command::new("/bin/chmod")
+                .args(args)
+                .arg(&notes)
+                .output()
+                .unwrap();
+            assert!(ran.status.success(), "{ran:?}");
+        };
+        chmod(&["+a", "group:everyone deny delete"]);
+        let identity = folder_identity(&folders.granted).unwrap();
+        let written = write_file_pinned(
+            &folders.granted,
+            identity,
+            &[b"notes.txt"],
+            b"1-notes.txt",
+            b"changed",
+            &|| false,
+        );
+        let backups = names_in(&folders.granted.join(BACKUP_FOLDER));
+        let left = names_in(&folders.granted);
+        let held = fs::read_to_string(&notes).unwrap();
+        // Everything made under the backups folder, so the folders can be removed after.
+        let _ = std::process::Command::new("/bin/chmod")
+            .args(["-R", "-N"])
+            .arg(&folders.granted)
+            .output();
+        chmod(&["-N"]);
+        println!("answered {written:?}; backups: {backups:?}; in the folder: {left:?}");
+        assert!(written.is_err(), "{written:?}");
+        assert_eq!(held, "granted notes");
+        assert_eq!(backups, Vec::<String>::new());
+        assert_eq!(left, [".openbot-backups", "notes.txt", "sub"]);
+    }
+
+    /// As the Mac test of the same name: a file that no one may delete, in a folder where no one
+    /// may delete what it holds (a share where people may write but not delete). The new file
+    /// takes the file's list, the old file can't be replaced, and the change is refused; the
+    /// new file and the backup are still removed, through their own handles. Needs no
+    /// administrator.
+    #[cfg(windows)]
+    #[test]
+    fn a_refused_change_to_a_file_that_denies_deleting_it_leaves_nothing_behind() {
+        let folders = Folders::new();
+        let notes = folders.granted.join("notes.txt");
+        let icacls = |path: &Path, args: &[&str]| {
+            let ran = std::process::Command::new("icacls")
+                .arg(path)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(ran.status.success(), "{ran:?}");
+        };
+        icacls(&notes, &["/deny", "*S-1-1-0:(DE)"]);
+        icacls(&folders.granted, &["/deny", "*S-1-1-0:(DC)"]);
+        let changed = change_notes(&folders.granted);
+        let backups = names_in(&folders.granted.join(BACKUP_FOLDER));
+        let left = names_in(&folders.granted);
+        let held = fs::read_to_string(&notes).unwrap();
+        icacls(&folders.granted, &["/remove:d", "*S-1-1-0"]);
+        icacls(&notes, &["/remove:d", "*S-1-1-0"]);
+        println!("answered {changed:?}; backups: {backups:?}; in the folder: {left:?}");
+        assert!(changed.is_err(), "{changed:?}");
+        assert_eq!(held, "granted notes");
+        assert_eq!(backups, Vec::<String>::new());
+        assert_eq!(left, [".openbot-backups", "notes.txt", "sub"]);
     }
 
     /// The WSL calls of one change share one time limit: each may take only what the ones before

@@ -1663,6 +1663,22 @@ pub(super) fn unlink(dir: &Node, name: &Name, directory: bool) -> io::Result<()>
     }
 }
 
+/// Deletes the file `file` is open as, through `file` itself: it must hold DELETE, which it keeps
+/// whatever rules the file is given after it was opened.
+pub(super) fn delete_open(file: &File) -> io::Result<()> {
+    let flags = FILE_DISPOSITION_DELETE.0
+        | FILE_DISPOSITION_POSIX_SEMANTICS.0
+        | FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE.0;
+    match set_information(file, &flags.to_le_bytes(), FileDispositionInformationEx) {
+        // FILE_DISPOSITION_INFORMATION { DeleteFile: TRUE }, where POSIX deletes are not known:
+        // the name goes as the handle is closed.
+        Err(error) if unsupported(&error) => {
+            set_information(file, &[1], FileDispositionInformation)
+        }
+        other => other,
+    }
+}
+
 /// A `FILE_RENAME_INFORMATION` or `FILE_LINK_INFORMATION` (they share a layout) naming `name`
 /// relative to `root`, 8-byte aligned, and its length.
 fn rename_buffer(flags: u32, root: HANDLE, name: &[u16]) -> (Vec<u64>, usize) {
