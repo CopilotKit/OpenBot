@@ -57,7 +57,7 @@ end
 # The Tauri updater public key: base64 of minisign's public key text, "Ed", the key id and the key.
 def tauri_public_key(key, key_id)
     Base64.strict_encode64("untrusted comment: minisign public key\n" \
-        "#{Base64.strict_encode64('Ed'.b + key_id + key.raw_public_key)}\n")
+        "#{Base64.strict_encode64('Ed'.b + key_id + key.public_to_der.byteslice(-32, 32))}\n")
 end
 
 def run_publish(directory, archive, version, public_key: PUBLIC_KEY)

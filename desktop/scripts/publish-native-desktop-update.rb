@@ -104,7 +104,9 @@ def minisign_public_key(text)
     lines = Base64.strict_decode64(text).split("\n")
     raw = Base64.strict_decode64(lines.fetch(1).strip)
     return nil unless raw.bytesize == 42 && raw.byteslice(0, 2) == "Ed"
-    [raw.byteslice(2, 8), OpenSSL::PKey.new_raw_public_key("ED25519", raw.byteslice(10, 32))]
+    # The key as SubjectPublicKeyInfo DER (RFC 8410): Ruby 3.2's openssl has no new_raw_public_key.
+    der = ["302a300506032b6570032100"].pack("H*") + raw.byteslice(10, 32)
+    [raw.byteslice(2, 8), OpenSSL::PKey.read(der)]
 rescue ArgumentError, IndexError, KeyError, OpenSSL::PKey::PKeyError
     nil
 end

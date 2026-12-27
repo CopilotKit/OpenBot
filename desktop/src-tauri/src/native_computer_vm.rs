@@ -1676,6 +1676,8 @@ impl Scratch {
         Self::new_in(Path::new("/private/tmp"))
     }
 
+    // On the Mac, `Held` is ().
+    #[cfg_attr(unix, allow(clippy::unit_arg))]
     fn new_in(parent: &Path) -> Result<Self, Problem> {
         let path = parent.join(format!("ob-vm-{}", Uuid::new_v4().simple()));
         create_private(&path, false)?;

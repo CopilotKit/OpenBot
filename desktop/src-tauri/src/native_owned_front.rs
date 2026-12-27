@@ -2781,11 +2781,7 @@ mod tests {
             &mut std::net::TcpStream::connect(&address).unwrap(),
             &request,
         );
-        let dropped = slow
-            .iter_mut()
-            .map(|stream| closed(stream))
-            .filter(|gone| *gone)
-            .count();
+        let dropped = slow.iter_mut().map(closed).filter(|gone| *gone).count();
         println!(
             "native front, {SLOTS} connections with late headers after {} s ({sent} bytes each): {dropped} closed, next {next:?}",
             started.elapsed().as_secs()

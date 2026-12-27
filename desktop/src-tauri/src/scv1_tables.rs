@@ -176,8 +176,8 @@ every row.
 */
 pub fn held_query() -> String {
     let conditions: Vec<String> = tables()
-        .iter()
-        .filter_map(|(table, _)| {
+        .keys()
+        .filter_map(|table| {
             let condition = counted(table)?;
             let columns = columns_of(condition)
                 .iter()
@@ -1335,13 +1335,13 @@ pub fn person_name_query(person: &str) -> Result<String, String> {
     ))
 }
 
-/// The bundle record that carries the name a person gave themselves (the server's
-/// `moves/format.ts`). An import from before it skips it.
+/// The bundle record that carries the name a person gave themselves, as the server's bundle format
+/// names it. An import from before it skips it.
 pub const PERSON_NAME: &str = "person-name";
 
 /**
 The `person-name` record for a `person_name_query` answer, or None: only a name the person gave
-themselves, never the stand-in (their address, as the server's `people/profile.ts` `needsName` reads
+themselves, never the stand-in (their address, as the server's profile reads
 it), and only one the profile screen would keep, as the import checks it (`personNameOf`): 1 to 100
 characters once trimmed, no NUL. The name is never in a log line.
 */

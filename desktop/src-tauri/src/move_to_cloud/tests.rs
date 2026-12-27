@@ -907,13 +907,15 @@ fn regular_is_kept_for_what_the_export_doesnt_count() {
             .map(|(table, rows)| ((*table).to_owned(), *rows))
             .collect()
     };
-    let cases: Vec<(
-        &str,
-        &str,
+    /// What it is, Regular's answer, the rows carried, the check's counts, and what keeps Regular.
+    type Case = (
+        &'static str,
+        &'static str,
         HashMap<String, u64>,
-        Vec<(&str, u64, u64, u64)>,
-        Option<&str>,
-    )> = vec![
+        Vec<(&'static str, u64, u64, u64)>,
+        Option<&'static str>,
+    );
+    let cases: Vec<Case> = vec![
         (
             "rows in tables no export counts",
             "agents=2\nsomething_new=1\n",

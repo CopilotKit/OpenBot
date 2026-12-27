@@ -4985,7 +4985,7 @@ mod tests {
         println!("(iv) complete: {complete:?}");
 
         assert_eq!(kept, (Err(kept_said.clone()), false, Next::Move, true));
-        assert_eq!(interrupted.1, false, "recorded Removed with Podman left");
+        assert!(!interrupted.1, "recorded Removed with Podman left");
         assert_eq!(interrupted.2, Next::RemoveOnly);
         assert!(!uninstalled.get());
         assert_eq!(not_writable, (Err(kept_said), false, Next::Move, true));

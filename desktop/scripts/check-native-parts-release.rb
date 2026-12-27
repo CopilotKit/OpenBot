@@ -58,6 +58,8 @@ require "open3"
 require "openssl"
 require "optparse"
 require "rbconfig"
+require "set"
+require "strscan"
 require "tmpdir"
 require "uri"
 require_relative "native_parts_format"
@@ -113,18 +115,40 @@ def say(status, text)
     puts "#{status.ljust(8)}#{text}"
 end
 
-# A Hash that refuses a repeated key, as Desktop's serde reader does; JSON.parse keeps the last one.
-class UniqueKeys < Hash
-    def []=(key, value)
-        raise JSON::ParserError, "duplicate key #{key.inspect}" if key?(key)
-        super
+# The first key an object of valid JSON repeats, decoded, or nil. Desktop's serde reader refuses a
+# repeated key; JSON.parse keeps the last one, and json 2.11 and 2.12 merge them before any
+# object_class sees them, so the text itself is read: a string followed by ":" is a key of the
+# innermost open object.
+def repeated_key(text)
+    scanner = StringScanner.new(text)
+    open = []
+    until scanner.eos?
+        if scanner.scan(/"(?:[^"\\]|\\.)*"/m)
+            token = scanner.matched
+            scanner.skip(/\s*/)
+            next unless open.last && scanner.check(/:/)
+            key = JSON.parse("[#{token}]").first
+            return key unless open.last.add?(key)
+        elsif scanner.skip(/\{/)
+            open.push(Set.new)
+        elsif scanner.skip(/\[/)
+            open.push(nil)
+        elsif scanner.skip(/[\]}]/)
+            open.pop
+        else
+            scanner.skip(/[^"{}\[\]]+/)
+        end
     end
+    nil
 end
 
 def strict_json(bytes)
     text = bytes.dup.force_encoding(Encoding::UTF_8)
     raise JSON::ParserError, "it is not UTF-8 text" unless text.valid_encoding?
-    JSON.parse(text, object_class: UniqueKeys, allow_nan: false)
+    document = JSON.parse(text, allow_nan: false)
+    key = repeated_key(text)
+    raise JSON::ParserError, "duplicate key #{key.inspect}" if key
+    document
 end
 
 # An exact HTTPS origin as the url crate writes it back: lowercase host, a port only when not 443.
