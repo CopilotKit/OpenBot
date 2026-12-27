@@ -32,8 +32,10 @@ PROTOCOL = 1
 VERSION = "2"
 CONTROL = "/dev/virtio-ports/openbot-vnext.host-share"
 PORTS = "/dev/virtio-ports"
-SANDBOX_USER = "openbot-share"
 MAX_CONCURRENT = 4
+# One sandbox user per slot, so operations that run at once never share a uid. A slot is free
+# again only once its operation's cgroup is gone (host-share.sysusers makes the users).
+SANDBOX_USERS = tuple(f"openbot-share-{slot}" for slot in range(MAX_CONCURRENT))
 MAX_FRAME = 16 * 1024 * 1024
 PORT_WAIT = 10.0
 SEND_STALL = 60.0
@@ -134,7 +136,15 @@ def operation(request_fd, status_fd):
         return
 
     try:
-        user = pwd.getpwnam(SANDBOX_USER)
+        try:
+            user = pwd.getpwnam(request["user"])
+        except KeyError:
+            # Never fall back to a user another operation may be running as.
+            report({"error": "spawn_failed", "message": f"no sandbox user {request['user']}"})
+            return
+        if user.pw_uid == 0 or user.pw_gid == 0:
+            report({"error": "spawn_failed", "message": "the sandbox user is root"})
+            return
         mount("tmpfs", "/workspace", "tmpfs", MS_NOSUID | MS_NODEV,
               f"size=128m,mode=700,uid={user.pw_uid},gid={user.pw_gid}")
         mount("tmpfs", "/tmp", "tmpfs", MS_NOSUID | MS_NODEV | MS_NOEXEC,
@@ -263,6 +273,8 @@ class Agent:
         self.state_lock = threading.Lock()
         self.fd = None
         self.operations = {}
+        # Slots (indexes into SANDBOX_USERS) whose operation may still have processes.
+        self.slots = set()
         self.cgroup = self.own_cgroup()
 
     # --- control port ---
@@ -442,11 +454,13 @@ class Agent:
             if ident in self.operations:
                 self.error(ident, "bad_request", "id in use")
                 return
-            if len(self.operations) >= MAX_CONCURRENT:
+            free = [slot for slot in range(MAX_CONCURRENT) if slot not in self.slots]
+            if len(self.operations) >= MAX_CONCURRENT or not free:
                 self.error(ident, "busy", "too many operations")
                 return
+            self.slots.add(free[0])
             self.operations[ident] = {"canceled": False, "process": None, "started": False,
-                                      "cgroup": None, "answered": False}
+                                      "cgroup": None, "answered": False, "slot": free[0]}
         threading.Thread(target=self.operate, args=(ident, frame), daemon=True).start()
 
     def finish(self, ident, answer):
@@ -482,13 +496,18 @@ class Agent:
                 limit.write(str(frame["pids_limit"]))
             request = {key: frame[key] for key in ("port", "tag", "writable", "script", "timeout_ms", "msize")}
             request["cgroup"] = cgroup
+            request["user"] = SANDBOX_USERS[entry["slot"]]
             self.run_helper(ident, entry, frame, request)
         except Exception as error:  # noqa: BLE001 - every failure must still answer once
             log(f"{ident}: {error!r}")
             self.finish(ident, {"type": "error", "id": ident, "code": "internal", "message": "internal error"})
         finally:
-            if entry.get("cgroup"):
-                self.remove_cgroup(entry["cgroup"])
+            # The slot's user is free for the next operation only once nothing of this one is left.
+            if not entry.get("cgroup") or self.remove_cgroup(entry["cgroup"]):
+                with self.state_lock:
+                    self.slots.discard(entry["slot"])
+            else:
+                log(f"{ident}: keeping slot {entry['slot']} busy, its cgroup is still there")
 
     def run_helper(self, ident, entry, frame, request):
         request_read, request_write = os.pipe()
@@ -583,18 +602,20 @@ class Agent:
 
     @staticmethod
     def remove_cgroup(cgroup):
+        """Kills what is left in `cgroup` and removes it; False if it is still there."""
         for _ in range(50):
             try:
                 with open(os.path.join(cgroup, "cgroup.kill"), "w") as kill:
                     kill.write("1")
                 os.rmdir(cgroup)
-                return
+                return True
             except FileNotFoundError:
-                return
+                return True
             except OSError:
                 # exact-wait: this guest's own cgroup, emptied by the kill above
                 time.sleep(0.1)
         log(f"could not remove {cgroup}")
+        return False
 
     def cancel(self, ident):
         if not isinstance(ident, str):

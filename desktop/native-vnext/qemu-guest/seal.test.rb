@@ -61,7 +61,8 @@ def seal(dir, serial_lines)
     [status.success?, out, File.exist?(output + ".json")]
 end
 
-USERS_OK = ["USER openbot-share 990", "USER openbot-engine 991"].freeze
+USERS_OK = ["USER openbot-share-0 986", "USER openbot-share-1 987", "USER openbot-share-2 988",
+            "USER openbot-share-3 989", "USER openbot-engine 991"].freeze
 UNITS_OK = ["ENABLED engine.service enabled", "ENABLED host-share.service enabled"].freeze
 
 failures = 0
@@ -77,8 +78,10 @@ check = lambda do |name, lines, sealed|
     end
 end
 
-check.call("a guest with both users and every unit enabled is sealed", USERS_OK + UNITS_OK, true)
-check.call("a guest without the openbot-engine user is not sealed", [USERS_OK.first, "USER openbot-engine "] + UNITS_OK, false)
+check.call("a guest with every user and every unit enabled is sealed", USERS_OK + UNITS_OK, true)
+check.call("a guest without the openbot-engine user is not sealed", USERS_OK[0...-1] + ["USER openbot-engine "] + UNITS_OK, false)
+check.call("a guest with one shared folder user, not one per slot, is not sealed",
+           ["USER openbot-share 990", USERS_OK.last] + UNITS_OK, false)
 check.call("a guest whose unit is not enabled is not sealed", USERS_OK + [UNITS_OK.first, "ENABLED host-share.service disabled"], false)
 check.call("a guest that prints no unit line is not sealed", USERS_OK, false)
 abort "#{failures} seal test(s) failed" unless failures.zero?

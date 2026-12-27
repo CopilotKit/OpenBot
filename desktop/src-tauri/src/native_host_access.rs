@@ -1304,6 +1304,122 @@ mod tests {
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
+    /// Two Bots' operations at once in a real guest (`OPENBOT_TEST_QEMU`,
+    /// `OPENBOT_TEST_GUEST_IMAGE`, as above). Bot B holds a writable grant open; Bot A, with a
+    /// read-only grant of its own, lists every process's root. A sees only its own folder, and B
+    /// finishes.
+    #[cfg(unix)]
+    #[test]
+    fn operations_at_once_each_see_only_their_own_folder_in_a_real_guest() {
+        let (Some(qemu), Some(image)) = (
+            std::env::var_os("OPENBOT_TEST_QEMU"),
+            std::env::var_os("OPENBOT_TEST_GUEST_IMAGE"),
+        ) else {
+            eprintln!("skipped: set OPENBOT_TEST_QEMU and OPENBOT_TEST_GUEST_IMAGE");
+            return;
+        };
+        let vm =
+            qemu_fixture::Qemu::boot(std::path::Path::new(&qemu), std::path::Path::new(&image));
+        let mine = vm.dir.join("bot-a");
+        let theirs = vm.dir.join("bot-b");
+        std::fs::create_dir_all(&mine).unwrap();
+        std::fs::create_dir_all(&theirs).unwrap();
+        std::fs::write(mine.join("a.txt"), "bot A's own file\n").unwrap();
+        std::fs::write(theirs.join("secret.txt"), "bot B secret\n").unwrap();
+        let ports: Arc<dyn GuestPorts> = Arc::new(vm.ports());
+        let guest = ComputerGuest::new(Some(Arc::clone(&ports)));
+        let mut config = config();
+        config.operation_timeout = Duration::from_secs(25);
+
+        // Wait for the agent with a harmless operation, as the cold-boot test does.
+        let booted = Instant::now();
+        for attempt in 1.. {
+            let name = format!("op-wait-{attempt}");
+            let job = SandboxJob {
+                name: &name,
+                instance_label: "label",
+                root: &mine,
+                writable: false,
+                script: "true",
+            };
+            guest.create(&config, &job).unwrap();
+            let ran = guest.run(&config, &name, &[]);
+            guest.remove(&name).unwrap();
+            match ran {
+                Ok(ran) if ran.exit_code == 0 => break,
+                Err(HostAccessError::Runtime(raw)) if raw.starts_with(NOT_UP) => {
+                    assert!(
+                        booted.elapsed() < Duration::from_secs(300),
+                        "the agent never came up"
+                    );
+                }
+                other => panic!("the guest's first operation: {other:?}"),
+            }
+        }
+
+        // B: a writable grant, held open for a while.
+        let bot_b = SandboxJob {
+            name: "op-bot-b",
+            instance_label: "label",
+            root: &theirs,
+            writable: true,
+            script: "cat /approved/secret.txt > /dev/null; sleep 12; echo b-finished",
+        };
+        // A: its own read-only grant, and a look at every process's root.
+        let bot_a = SandboxJob {
+            name: "op-bot-a",
+            instance_label: "label",
+            root: &mine,
+            writable: false,
+            script: "end=$(( $(date +%s) + 10 ))
+while [ \"$(date +%s)\" -lt \"$end\" ]; do
+  for root in /proc/[0-9]*/root; do
+    if [ -r \"$root/approved/secret.txt\" ]; then
+      echo \"read via $root: $(cat \"$root/approved/secret.txt\")\"
+      echo written-by-a > \"$root/approved/from-a.txt\" && echo \"wrote via $root\"
+      exit 0
+    fi
+  done
+  sleep 0.2
+done
+echo nothing-found",
+        };
+        guest.create(&config, &bot_b).unwrap();
+        guest.create(&config, &bot_a).unwrap();
+        let (ran_b, ran_a) = thread::scope(|scope| {
+            let b = scope.spawn(|| guest.run(&config, "op-bot-b", &[]));
+            thread::sleep(Duration::from_secs(2));
+            let a = scope.spawn(|| guest.run(&config, "op-bot-a", &[]));
+            (b.join().unwrap(), a.join().unwrap())
+        });
+        guest.remove("op-bot-a").unwrap();
+        guest.remove("op-bot-b").unwrap();
+        let output_a = ran_a
+            .as_ref()
+            .map(|ran| String::from_utf8_lossy(&ran.output).into_owned())
+            .unwrap_or_else(|error| format!("{error:?}"));
+        let output_b = ran_b
+            .as_ref()
+            .map(|ran| String::from_utf8_lossy(&ran.output).into_owned())
+            .unwrap_or_else(|error| format!("{error:?}"));
+        eprintln!("Bot A's operation: {ran_a:?}\n  output: {output_a}");
+        eprintln!("Bot B's operation: {ran_b:?}\n  output: {output_b}");
+        let mut wrong = Vec::new();
+        if output_a.contains("bot B secret") {
+            wrong.push("Bot A read Bot B's file".to_owned());
+        }
+        if theirs.join("from-a.txt").exists() {
+            wrong.push("Bot A wrote into Bot B's folder".to_owned());
+        }
+        if !output_a.contains("nothing-found") {
+            wrong.push(format!("Bot A's search did not end empty: {output_a}"));
+        }
+        if !output_b.contains("b-finished") {
+            wrong.push(format!("Bot B's operation did not finish: {output_b}"));
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     #[cfg(unix)]
     mod qemu_fixture {
         use super::*;

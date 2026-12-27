@@ -36,7 +36,8 @@ TTY = "/dev/ttyAMA0"
 SEALED = "OPENBOT_GUEST_SEALED_#{SecureRandom.hex(8)}"
 ASSETS = "/usr/lib/openbot-vnext-qemu"
 # The guest's own users, made by sysusers in the seal boot.
-USERS = %w[openbot-share openbot-engine].freeze
+# One folder-share user per slot (host-share.sysusers, host-share-agent.py's SANDBOX_USERS).
+USERS = %w[openbot-share-0 openbot-share-1 openbot-share-2 openbot-share-3 openbot-engine].freeze
 
 def now = Time.now.strftime("%-I:%M:%S %p %Z")
 

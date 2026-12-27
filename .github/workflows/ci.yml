@@ -538,6 +538,9 @@ jobs:
       # (unit_programs.test.rb among them): Ubuntu 24.04's python3 is the 3.12 the guest runs.
       - name: The guest's engine-prepare tests
         run: python3 -I desktop/native-vnext/qemu-guest/engine-prepare-test.py
+      # The folder-share agent's slot users: it switches users, so it runs as root.
+      - name: The guest's folder-share agent tests
+        run: sudo python3 -I desktop/native-vnext/qemu-guest/host-share-agent-test.py
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
