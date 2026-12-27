@@ -1361,6 +1361,7 @@ mod tests {
                 name: &name,
                 instance_label: "label",
                 root: &mine,
+                identity: folder_identity(&mine).unwrap(),
                 writable: false,
                 script: "true",
             };
@@ -1384,6 +1385,7 @@ mod tests {
             name: "op-bot-b",
             instance_label: "label",
             root: &theirs,
+            identity: folder_identity(&theirs).unwrap(),
             writable: true,
             script: "cat /approved/secret.txt > /dev/null; sleep 12; echo b-finished",
         };
@@ -1392,6 +1394,7 @@ mod tests {
             name: "op-bot-a",
             instance_label: "label",
             root: &mine,
+            identity: folder_identity(&mine).unwrap(),
             writable: false,
             script: "end=$(( $(date +%s) + 10 ))
 while [ \"$(date +%s)\" -lt \"$end\" ]; do
