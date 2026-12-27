@@ -26,7 +26,56 @@ pub(super) fn place_of(path: &str) -> Option<(String, String)> {
     {
         return None;
     }
+    let names = names
+        .into_iter()
+        .map(linux_name)
+        .collect::<Option<Vec<_>>>()?;
     Some((distribution.to_owned(), format!("/{}", names.join("/"))))
+}
+
+/// Whether WSL shows `c` in a Windows name as U+F000 plus `c`: the characters Windows forbids in
+/// a name, `"`, `*`, `:`, `<`, `>`, `?`, `\` and `|`, and the control characters U+0001 to U+001F.
+fn mapped(c: char) -> bool {
+    matches!(
+        c,
+        '"' | '*' | ':' | '<' | '>' | '?' | '\\' | '|' | '\u{1}'..='\u{1f}'
+    )
+}
+
+/// The `mapped` character the private-use character `c` stands for in a WSL name, if any.
+fn mapped_from(c: char) -> Option<char> {
+    u32::from(c)
+        .checked_sub(0xF000)
+        .and_then(char::from_u32)
+        .filter(|ascii| mapped(*ascii))
+}
+
+/// The Linux name of `name`, a name as Windows shows it in a WSL folder: each private-use
+/// character WSL gives a `mapped` character, back to that character. `None` for a name that holds
+/// a `mapped` character as itself, which no name WSL shows does: so no two Windows names give one
+/// Linux name. The folder or file at the Linux name is still checked to be the open one (its inode).
+fn linux_name(name: &str) -> Option<String> {
+    name.chars()
+        .map(|c| match mapped_from(c) {
+            Some(ascii) => Some(ascii),
+            None if mapped(c) => None,
+            None => Some(c),
+        })
+        .collect()
+}
+
+/// The name Windows shows in a WSL folder for the Linux name `name`: `linux_name` the other way.
+/// `None` for a name with `/` or NUL, or one that holds a private-use character WSL gives a
+/// `mapped` one, whose Windows name would be another name's.
+pub(crate) fn windows_name(name: &str) -> Option<String> {
+    name.chars()
+        .map(|c| match c {
+            '/' | '\0' => None,
+            c if mapped_from(c).is_some() => None,
+            c if mapped(c) => char::from_u32(0xF000 + u32::from(c)),
+            c => Some(c),
+        })
+        .collect()
 }
 
 /// Whether `name` is a distribution name `wsl.exe -d` takes as one plain argument: letters,
@@ -349,6 +398,69 @@ mod tests {
         }
     }
 
+    /// A folder or file whose Linux name holds a character Windows forbids in a name is shown by
+    /// WSL with that character in its private-use range (U+F000 plus the character), and its
+    /// Linux path has the character itself. A Windows path that holds such a character as itself
+    /// names no file WSL shows, and is refused, so two Windows paths never give one Linux path.
+    #[test]
+    fn a_wsl_name_with_a_character_windows_forbids_has_its_linux_form() {
+        assert_eq!(
+            place_of("\\\\?\\UNC\\wsl.localhost\\Ubuntu\\home\\ob\\dir\\x \u{F022}d\u{F022}"),
+            Some(("Ubuntu".into(), "/home/ob/dir/x \"d\"".into()))
+        );
+        assert_eq!(
+            place_of("\\\\?\\UNC\\wsl.localhost\\Ubuntu\\srv\\x \u{F022}d\u{F022}\\notes \u{F022}q\u{F022}.txt"),
+            Some(("Ubuntu".into(), "/srv/x \"d\"/notes \"q\".txt".into()))
+        );
+        let every = "\u{F022}\u{F02A}\u{F03A}\u{F03C}\u{F03E}\u{F03F}\u{F05C}\u{F07C}\u{F001}\u{F00A}\u{F01F}";
+        assert_eq!(
+            place_of(&format!(r"\\?\UNC\wsl.localhost\Ubuntu\srv\{every}")),
+            Some(("Ubuntu".into(), "/srv/\"*:<>?\\|\u{1}\n\u{1f}".into()))
+        );
+        // Others in the range stand for no character WSL maps (U+F02F for a slash, U+F000 for
+        // NUL): kept as they are.
+        assert_eq!(
+            place_of("\\\\?\\UNC\\wsl.localhost\\Ubuntu\\srv\\\u{F041}\u{F02F}\u{F000}"),
+            Some(("Ubuntu".into(), "/srv/\u{F041}\u{F02F}\u{F000}".into()))
+        );
+        for taken in ["x \"d\"", "a:b", "a*b", "a|b", "a\nb"] {
+            assert_eq!(
+                place_of(&format!(r"\\?\UNC\wsl.localhost\Ubuntu\srv\{taken}")),
+                None,
+                "{taken:?}"
+            );
+        }
+        // The Linux name a Bot gives, as Windows shows it, and back.
+        assert_eq!(
+            windows_name("notes \"q\".txt").as_deref(),
+            Some("notes \u{F022}q\u{F022}.txt")
+        );
+        assert_eq!(windows_name("notes.txt").as_deref(), Some("notes.txt"));
+        assert_eq!(windows_name("notes \u{F022}q\u{F022}.txt"), None);
+        assert_eq!(windows_name("a/b"), None);
+        // The folder's identity is read at its Linux path, and must name the open folder.
+        let (_, linux) =
+            place_of("\\\\?\\UNC\\wsl.localhost\\Ubuntu\\home\\ob\\dir\\x \u{F022}d\u{F022}")
+                .unwrap();
+        let asked = std::cell::RefCell::new(None);
+        let read = |inode: u64| {
+            birth_in_wsl(&linux, inode, |command| {
+                *asked.borrow_mut() = command.map(|(_, args)| args.last().cloned());
+                Ok("46873 1798364356.016847348\n".into())
+            })
+        };
+        assert_eq!(read(46873).unwrap(), 1_798_364_356_016_847_348);
+        assert_eq!(
+            asked.borrow().clone().flatten().as_deref(),
+            Some("/home/ob/dir/x \"d\"")
+        );
+        let other = read(46874).unwrap_err();
+        assert_eq!(
+            super::super::WriteRefusal::of(&other),
+            Some(super::super::WriteRefusal::FolderReplaced)
+        );
+    }
+
     /// Names a person or a program in the distribution may give a file, folder or distribution:
     /// each reaches `stat`, `chgrp` and `chmod` as one argument after `--`, never as an option or
     /// a command, and `wsl.exe` runs the program with no shell.
@@ -366,7 +478,8 @@ mod tests {
             "; rm -rf ~",
         ];
         for name in names {
-            let windows = format!(r"\\?\UNC\wsl.localhost\Ubuntu\srv\{name}\{name}");
+            let shown = windows_name(name).expect(name);
+            let windows = format!(r"\\?\UNC\wsl.localhost\Ubuntu\srv\{shown}\{shown}");
             let (distribution, path) = place_of(&windows).expect(name);
             assert_eq!(distribution, "Ubuntu");
             assert_eq!(path, format!("/srv/{name}/{name}"));

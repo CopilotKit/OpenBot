@@ -1288,6 +1288,12 @@ pub fn wsl_view(root: &Path, change: &Change) -> io::Result<Option<WslView>> {
     }
 }
 
+/// The name Windows shows in a WSL folder for the Linux name `name`; `None` for a name no
+/// Windows name stands for alone (see `wsl::windows_name`).
+pub(crate) fn wsl_windows_name(name: &str) -> Option<String> {
+    wsl::windows_name(name)
+}
+
 /// `WslView` of the Windows path `root`, with `run` running a program in a distribution within a
 /// time limit. Each call is one of `change`'s: asked only while it was not stopped, within what is
 /// left of its time. Stopped is `Interrupted`, and nothing more runs; a call that fails or ran out

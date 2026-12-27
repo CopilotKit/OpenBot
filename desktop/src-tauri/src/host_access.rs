@@ -3418,8 +3418,28 @@ fn home_dir() -> Option<PathBuf> {
     })
 }
 
+/// `relative`, a path a Bot gives in the folder `root`, as Windows names it: in a WSL folder,
+/// split at `/` or `\` as any path on Windows is, each Linux name as WSL shows it in Windows
+/// (`wsl_windows_name`), so a name with a character Windows forbids (`"`, `:` and the like) is
+/// found. A name no Windows name stands for alone is unavailable. Any other folder's path is kept
+/// as it is.
+fn named_for(root: &Path, relative: &str) -> HostAccessResult<String> {
+    if !in_wsl(root) {
+        return Ok(relative.to_owned());
+    }
+    relative
+        .split(['/', '\\'])
+        .map(|name| {
+            crate::folder_share::wsl_windows_name(name)
+                .ok_or_else(|| HostAccessError::Denied("Host path is unavailable.".into()))
+        })
+        .collect::<HostAccessResult<Vec<_>>>()
+        .map(|names| names.join(r"\"))
+}
+
 fn resolve_relative(root: &Path, relative: &str) -> HostAccessResult<PathBuf> {
     reject_unsafe_relative(relative)?;
+    let relative = named_for(root, relative)?;
     let root = canonical(root)?;
     let target = canonical(&root.join(relative))?;
     if path_contains(&root, &target) {
@@ -3433,6 +3453,7 @@ fn resolve_relative(root: &Path, relative: &str) -> HostAccessResult<PathBuf> {
 
 fn resolve_relative_for_write(root: &Path, relative: &str) -> HostAccessResult<PathBuf> {
     reject_unsafe_relative(relative)?;
+    let relative = named_for(root, relative)?;
     let root = canonical(root)?;
     let raw = root.join(relative);
     let parent = raw
@@ -8217,6 +8238,31 @@ mod seam {
         );
         assert_eq!(fs::read_to_string(&file).unwrap(), "private\n");
         assert!(!broker.root.join(BACKUP_FOLDER).exists());
+    }
+
+    /// A file a Bot names in a WSL folder by its Linux name, with a character Windows forbids in
+    /// a name, is looked for by the name WSL shows in Windows; a name that would give the same
+    /// Windows name as another is unavailable. Other folders' paths are kept as they are.
+    #[test]
+    fn a_file_named_with_a_quote_in_a_wsl_folder_is_found_by_its_windows_name() {
+        let wsl = Path::new(r"\\?\UNC\wsl.localhost\Ubuntu\home\ob\project");
+        assert_eq!(
+            named_for(wsl, "notes \"q\".txt").unwrap(),
+            "notes \u{F022}q\u{F022}.txt"
+        );
+        assert_eq!(
+            named_for(wsl, "x \"d\"/a:b.txt").unwrap(),
+            "x \u{F022}d\u{F022}\\a\u{F03A}b.txt"
+        );
+        assert_eq!(named_for(wsl, "sub/notes.txt").unwrap(), r"sub\notes.txt");
+        assert!(matches!(
+            named_for(wsl, "notes \u{F022}q\u{F022}.txt"),
+            Err(HostAccessError::Denied(said)) if said == "Host path is unavailable."
+        ));
+        assert_eq!(
+            named_for(Path::new("/srv/project"), "notes \"q\".txt").unwrap(),
+            "notes \"q\".txt"
+        );
     }
 
     /// The one backup an approved change made.
