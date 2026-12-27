@@ -3658,6 +3658,63 @@ pub(crate) mod tests {
         }
     }
 
+    /// In a real WSL folder, a file with a Linux access list (here one more user may read it; its
+    /// group may not, though its mode reads 0640) is never changed: the change is refused, the
+    /// file keeps its text, and no backup or new file is left. Needs `setfacl` (the acl package)
+    /// in the distribution, and no administrator.
+    #[cfg(windows)]
+    #[test]
+    fn a_wsl_file_with_a_linux_access_list_is_never_changed() {
+        let Some(root) = wsl_folder("openbot-test-acl") else {
+            return;
+        };
+        let notes = root.join("notes.txt");
+        fs::write(&notes, "granted notes").unwrap();
+        let (distribution, linux) = win::wsl_place(&fs::File::open(&notes).unwrap()).unwrap();
+        let listed = win::in_wsl(
+            &distribution,
+            Some((
+                "/usr/bin/setfacl",
+                vec![
+                    "-m".into(),
+                    "u:4242:r,g::-".into(),
+                    "--".into(),
+                    linux.clone(),
+                ],
+            )),
+        );
+        if let Err(error) = listed {
+            let _ = fs::remove_dir_all(&root);
+            println!(
+                "SKIPPED: setfacl in {distribution} answered {error}; install the acl package"
+            );
+            return;
+        }
+        let before = wsl_owner_and_mode(&notes);
+        let changed = change_notes(&root);
+        println!(
+            "a change to a file with a Linux access list answered {changed:?} (mode {before:?})"
+        );
+        let after = fs::read_to_string(&notes);
+        let backups = names_in(&root.join(BACKUP_FOLDER));
+        let names = names_in(&root);
+        let _ = fs::remove_dir_all(&root);
+        let error = changed.expect_err("a file with a Linux access list was changed");
+        assert_eq!(
+            WriteRefusal::of(&error),
+            Some(WriteRefusal::AccessRules),
+            "{error}"
+        );
+        assert_eq!(after.unwrap(), "granted notes");
+        assert!(backups.is_empty(), "{backups:?}");
+        assert!(
+            names
+                .iter()
+                .all(|name| name == "notes.txt" || name == BACKUP_FOLDER),
+            "{names:?}"
+        );
+    }
+
     /// An approved change to a file in a real WSL folder lands and keeps the file's Linux owner,
     /// group and mode (here 0640, narrower than a new file's); the backup keeps the owner and
     /// group, and only its owner may read it. Needs no administrator.

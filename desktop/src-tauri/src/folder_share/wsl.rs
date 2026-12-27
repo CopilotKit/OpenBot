@@ -85,6 +85,85 @@ pub(super) fn chmod_command(mode: u32, path: &str) -> Option<(&'static str, Vec<
     ))
 }
 
+/// Whether files carry a Linux access list (POSIX ACL) beyond their owner, group and mode. With
+/// one, the mode's group bits are the list's mask, not what the group may do, so the mode alone
+/// does not keep the file's rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LinuxAcl {
+    /// Owner, group and mode only.
+    None,
+    /// At least one file has more entries.
+    Some,
+    /// No answer could be read.
+    Unknown,
+}
+
+/// `getfacl` of `paths`, printing nothing for a file with owner, group and mode only
+/// (`-s`, `--skip-base`).
+pub(super) fn getfacl_command(paths: &[&str]) -> Option<(&'static str, Vec<String>)> {
+    let mut args: Vec<String> = ["-s", "-p", "-n", "--"].map(String::from).to_vec();
+    for path in paths {
+        args.push(linux_path(path)?);
+    }
+    Some(("/usr/bin/getfacl", args))
+}
+
+/// What `getfacl_command` printed: nothing where every file has owner, group and mode only.
+pub(super) fn acl_from_getfacl(said: &str) -> LinuxAcl {
+    if said.trim().is_empty() {
+        LinuxAcl::None
+    } else {
+        LinuxAcl::Some
+    }
+}
+
+/// `ls --version`, to tell GNU coreutils' `ls`, which marks a file with an access list with `+`.
+pub(super) fn ls_version_command() -> Option<(&'static str, Vec<String>)> {
+    Some(("/bin/ls", vec!["--version".into()]))
+}
+
+/// `ls -ld` of `paths`, each name with its unprintable characters escaped (`-b`), so each file
+/// is one line.
+pub(super) fn ls_command(paths: &[&str]) -> Option<(&'static str, Vec<String>)> {
+    let mut args: Vec<String> = ["-ldb", "--"].map(String::from).to_vec();
+    for path in paths {
+        args.push(linux_path(path)?);
+    }
+    Some(("/bin/ls", args))
+}
+
+/// What GNU `ls -ld` says of `files` files: a mode field of 10 characters, or 11 with `+` for a
+/// file with an access list (`.` for one with only a security context). Anything else, and any
+/// `ls` but GNU's, is no answer.
+pub(super) fn acl_from_ls(version: &str, listing: &str, files: usize) -> LinuxAcl {
+    if !version
+        .lines()
+        .next()
+        .is_some_and(|first| first.contains("(GNU coreutils)"))
+    {
+        return LinuxAcl::Unknown;
+    }
+    let lines: Vec<&str> = listing.lines().collect();
+    if lines.len() != files {
+        return LinuxAcl::Unknown;
+    }
+    let mut answer = LinuxAcl::None;
+    for line in lines {
+        let mode = line.split(' ').next().unwrap_or("");
+        let kind = mode.chars().next().unwrap_or(' ');
+        let bits_ok = mode.is_ascii()
+            && mode.len() >= 10
+            && "-dlbcps".contains(kind)
+            && mode[1..10].chars().all(|c| "rwxsStT-".contains(c));
+        match (bits_ok, mode.len(), mode.as_bytes().get(10)) {
+            (true, 10, None) | (true, 11, Some(b'.')) => {}
+            (true, 11, Some(b'+')) => answer = LinuxAcl::Some,
+            _ => return LinuxAcl::Unknown,
+        }
+    }
+    answer
+}
+
 /// A file's inode, owner, group and mode (type and permission bits), as `stat` says them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct LinuxStat {
@@ -204,6 +283,79 @@ mod tests {
         assert_eq!(wsl_arguments("Ubuntu", "stat", &[]), None);
         assert_eq!(wsl_arguments("-d", "/bin/stat", &[]), None);
         assert_eq!(wsl_arguments("", "/bin/stat", &[]), None);
+    }
+
+    /// What `getfacl -s` and GNU `ls -ld` print for files with and without a Linux access list,
+    /// and answers that say neither.
+    #[test]
+    fn a_linux_access_list_is_seen_and_no_answer_is_not_taken_for_none() {
+        assert_eq!(acl_from_getfacl(""), LinuxAcl::None);
+        assert_eq!(acl_from_getfacl("\n"), LinuxAcl::None);
+        assert_eq!(
+            acl_from_getfacl(
+                "# file: /srv/notes.txt\n# owner: 1000\n# group: 1000\nuser::rw-\n\
+                 user:1001:r--\ngroup::---\nmask::r--\nother::---\n\n"
+            ),
+            LinuxAcl::Some
+        );
+        let gnu = "ls (GNU coreutils) 9.4\nCopyright (C) 2023 Free Software Foundation, Inc.\n";
+        let plain = "-rw-r----- 1 me me 13 Dec 27 01:00 /srv/notes.txt\n\
+                     -rw------- 1 me me 0 Dec 27 01:00 /srv/.openbot-new-1\n";
+        assert_eq!(acl_from_ls(gnu, plain, 2), LinuxAcl::None);
+        let context = "-rw-r-----. 1 me me 13 Dec 27 01:00 /srv/notes.txt\n";
+        assert_eq!(acl_from_ls(gnu, context, 1), LinuxAcl::None);
+        let listed = "-rw-r-----+ 1 me me 13 Dec 27 01:00 /srv/notes.txt\n\
+                      -rw------- 1 me me 0 Dec 27 01:00 /srv/.openbot-new-1\n";
+        assert_eq!(acl_from_ls(gnu, listed, 2), LinuxAcl::Some);
+        let busybox = "BusyBox v1.36.1 (2024-06-10 07:11:47 UTC) multi-call binary.\n";
+        for (version, listing, files) in [
+            (busybox, plain, 2),
+            ("", plain, 2),
+            (gnu, plain, 1),
+            (gnu, plain, 3),
+            (gnu, "", 1),
+            (
+                gnu,
+                "ls: cannot access '/srv/x': No such file or directory\n",
+                1,
+            ),
+            (
+                gnu,
+                "-rw-r-----x 1 me me 13 Dec 27 01:00 /srv/notes.txt\n",
+                1,
+            ),
+            (gnu, "-rw-r--- 1 me me 13 Dec 27 01:00 /srv/notes.txt\n", 1),
+        ] {
+            assert_eq!(
+                acl_from_ls(version, listing, files),
+                LinuxAcl::Unknown,
+                "{version:?} {listing:?} {files}"
+            );
+        }
+        let names = ["/srv/a b", "/srv/-rf", "/srv/line\nbreak"];
+        assert_eq!(
+            getfacl_command(&names).unwrap(),
+            (
+                "/usr/bin/getfacl",
+                [
+                    "-s",
+                    "-p",
+                    "-n",
+                    "--",
+                    "/srv/a b",
+                    "/srv/-rf",
+                    "/srv/line\nbreak"
+                ]
+                .map(String::from)
+                .to_vec()
+            )
+        );
+        assert_eq!(
+            ls_command(&names).unwrap().1,
+            ["-ldb", "--", "/srv/a b", "/srv/-rf", "/srv/line\nbreak"].map(String::from)
+        );
+        assert_eq!(getfacl_command(&["/srv/a", "-rf"]), None);
+        assert_eq!(ls_command(&["srv/a"]), None);
     }
 
     /// What GNU coreutils and BusyBox `stat` print for a regular file, and answers that are not

@@ -1177,6 +1177,23 @@ fn keep_owner_and_mode_in_wsl(from: &File, to: &File, beside: bool) -> io::Resul
             "the new file's Linux owner is not the file's, and an owner is never changed",
         ));
     }
+    // With a Linux access list, the mode's group bits are the list's mask: the mode alone would
+    // give the whole group what the list gave one user. Such a file, or one whose list can't be
+    // read, is never changed.
+    match linux_acl(&distribution, &[&from_path, &to_path]) {
+        super::wsl::LinuxAcl::None => {}
+        super::wsl::LinuxAcl::Some => {
+            return Err(refused(
+                "the file has a Linux access list (ACL), which a change here would not keep",
+            ))
+        }
+        super::wsl::LinuxAcl::Unknown => {
+            return Err(refused(
+                "whether the file has a Linux access list (ACL) could not be told; install the \
+                 acl package in the WSL distribution (getfacl) to change it",
+            ))
+        }
+    }
     if got.gid != wanted.gid {
         in_wsl(
             &distribution,
@@ -1194,6 +1211,22 @@ fn keep_owner_and_mode_in_wsl(from: &File, to: &File, beside: bool) -> io::Resul
         ));
     }
     Ok(())
+}
+
+/// Whether any of `paths` in `distribution` has a Linux access list: `getfacl` where it is
+/// installed, else GNU `ls`, which marks such a file with `+`. Neither answering is `Unknown`.
+fn linux_acl(distribution: &str, paths: &[&str]) -> super::wsl::LinuxAcl {
+    use super::wsl;
+    if let Ok(said) = in_wsl(distribution, wsl::getfacl_command(paths)) {
+        return wsl::acl_from_getfacl(&said);
+    }
+    match (
+        in_wsl(distribution, wsl::ls_version_command()),
+        in_wsl(distribution, wsl::ls_command(paths)),
+    ) {
+        (Ok(version), Ok(listing)) => wsl::acl_from_ls(&version, &listing, paths.len()),
+        _ => wsl::LinuxAcl::Unknown,
+    }
 }
 
 /// The WSL distribution and Linux path of `node`, open in a folder at `\\wsl.localhost`.
