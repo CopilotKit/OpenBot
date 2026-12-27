@@ -466,6 +466,8 @@ pub enum WriteRefusal {
     /// coreutils' (BusyBox's, as in Alpine, has no birth time). The folder can't be told apart
     /// from one made again at its path, so it is neither granted nor shared.
     NeedsCoreutils,
+    /// A regular file is at the name, but it can't be opened with the rights available.
+    NoAccess,
 }
 
 /// What to tell the person when a WSL distribution lacks a package that sharing a folder needs:
@@ -611,6 +613,15 @@ pub fn write_file_pinned_within(
     let existing = match open_file(parent, &name, dotl::RDONLY) {
         Ok(existing) => Some(existing),
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error)
+            if error.kind() == io::ErrorKind::PermissionDenied
+                && WriteRefusal::of(&error).is_none()
+                && stat_at(parent, &name).is_ok_and(|stat| is_kind(&stat, S_IFREG)) =>
+        {
+            return Err(WriteRefusal::NoAccess.error(format!(
+                "the file can't be opened with the rights available: {error}"
+            )));
+        }
         Err(error) => return Err(error),
     };
     let mut new_name = b".openbot-new-".to_vec();

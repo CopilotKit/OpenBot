@@ -1859,6 +1859,7 @@ impl Inner {
                 }
                 Some(WriteRefusal::NewNotConfirmed) => NOT_CONFIRMED_NEW_FILE,
                 Some(WriteRefusal::ChangedMeanwhile) => NOT_WRITTEN_CHANGED_MEANWHILE,
+                Some(WriteRefusal::NoAccess) => NOT_WRITTEN_NO_ACCESS,
                 None => {
                     "The file could not be written in the approved folder. A link, a folder \
                      or a device at that path is never written through."
@@ -2864,6 +2865,10 @@ const NOT_WRITTEN_ACCESS_RULES: &str =
 const NOT_WRITTEN_IN_USE: &str =
     "Nothing was written: the folder would not let the file be replaced. Another program may have \
      it open; try again once it is closed.";
+
+/// An approved file change not made, because the file can't be opened with the rights available.
+const NOT_WRITTEN_NO_ACCESS: &str =
+    "Nothing was written: this file can't be opened with the rights available.";
 
 /// An approved file change not made, because its folder's WSL distribution took longer than one
 /// change may take to answer.
@@ -8184,6 +8189,34 @@ mod seam {
         assert!(answer.is_ok(), "{answer:?}");
         let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o7777;
         assert_eq!(mode, 0o755, "landed as {mode:o}");
+    }
+
+    /// An approved change to a file that can't be opened with the rights available is refused
+    /// with that reason, and the file stays as it was.
+    #[cfg(unix)]
+    #[test]
+    fn an_approved_change_to_a_file_that_cannot_be_opened_says_why() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: no arguments, cannot fail. Permissions do not stop root.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let broker = Broker::new();
+        let file = broker.root.join("closed.txt");
+        fs::write(&file, "private\n").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+        let mut operation =
+            Broker::operation(HostOperationKind::WriteFile, Some("closed.txt"), None, true);
+        operation.content = Some("changed\n".into());
+        let answer = broker.answer(&operation);
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(
+            answer.as_ref().err().map(ToString::to_string).as_deref(),
+            Some(NOT_WRITTEN_NO_ACCESS),
+            "{answer:?}"
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), "private\n");
+        assert!(!broker.root.join(BACKUP_FOLDER).exists());
     }
 
     /// The one backup an approved change made.
