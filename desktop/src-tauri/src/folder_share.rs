@@ -2387,8 +2387,12 @@ pub(crate) mod tests {
     use std::{
         fs,
         path::PathBuf,
-        sync::atomic::{AtomicU32, Ordering},
+        sync::{
+            atomic::{AtomicU32, Ordering},
+            mpsc::{self, RecvTimeoutError},
+        },
         thread,
+        time::Duration,
     };
     #[cfg(windows)]
     use std::{
@@ -2472,7 +2476,29 @@ pub(crate) mod tests {
     struct Guest {
         stream: Stream,
         server: Option<thread::JoinHandle<io::Result<()>>>,
+        /// Disconnected when the server thread ends.
+        ended: mpsc::Receiver<()>,
         tag: u16,
+    }
+
+    /// The server's end of the connection, read again after each read timeout. On macOS a read
+    /// blocked on a Unix socket can stay blocked after the other end shuts down, although the
+    /// socket has ended; the next read sees the end.
+    struct Rereading(Stream);
+
+    impl Read for Rereading {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            loop {
+                match self.0.read(buf) {
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                        ) => {}
+                    read => return read,
+                }
+            }
+        }
     }
 
     impl Guest {
@@ -2484,13 +2510,19 @@ pub(crate) mod tests {
         /// A connection to `share`, attached as the guest's uid 1000.
         fn serving(share: Share) -> Self {
             let (guest, host) = pair();
+            host.set_read_timeout(Some(Duration::from_millis(200)))
+                .unwrap();
+            let (running, ended) = mpsc::channel::<()>();
             let server = thread::spawn(move || {
-                let input = host.try_clone()?;
+                // Dropped when the server ends, however it ends.
+                let _running = running;
+                let input = Rereading(host.try_clone()?);
                 share.serve(input, host)
             });
             let mut guest = Guest {
                 stream: guest,
                 server: Some(server),
+                ended,
                 tag: 0,
             };
             let (kind, body) = guest.call(t::TVERSION, |m| {
@@ -2592,8 +2624,17 @@ pub(crate) mod tests {
     impl Drop for Guest {
         fn drop(&mut self) {
             let _ = self.stream.shutdown(std::net::Shutdown::Both);
-            if let Some(server) = self.server.take() {
-                let _ = server.join();
+            let Some(server) = self.server.take() else {
+                return;
+            };
+            // The server ends when it reads the end of the connection. Waiting is bounded, so a
+            // server that does not end fails the test instead of holding it.
+            match self.ended.recv_timeout(Duration::from_secs(10)) {
+                Err(RecvTimeoutError::Disconnected) => {
+                    let _ = server.join();
+                }
+                _ if thread::panicking() => {}
+                _ => panic!("the share's server was still running 10 s after the guest closed"),
             }
         }
     }
