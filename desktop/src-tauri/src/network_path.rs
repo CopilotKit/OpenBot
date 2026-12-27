@@ -402,7 +402,7 @@ mod tests {
         ] {
             assert_eq!(leads(path), Some(Destination::Elsewhere), "{path:?}");
         }
-        // A name that can't be looked up, or that finds no address, may be this computer.
+        // A name that can't be looked up, or that finds no address, is not found.
         for path in [
             r"\\unknown\Users",
             r"\\nothing.example\Users",

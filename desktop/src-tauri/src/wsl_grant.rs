@@ -1,7 +1,5 @@
 //! Which folders in a WSL distribution (`\\wsl.localhost\<distribution>\...`) a person may share
-//! with a Bot, decided by the distribution's own Linux paths: never its whole file system, never a
-//! Windows folder seen through it (a drive WSL mounts from Windows), and never the folders kept from
-//! a Bot on any other system.
+//! with a Bot, decided by the distribution's own Linux paths.
 
 /// One line of the distribution's mount table (`/proc/self/mounts`): where a file system is
 /// mounted, and its type.
@@ -11,7 +9,7 @@ pub struct Mount {
     pub kind: String,
 }
 
-/// File system types through which a distribution reaches Windows' own folders.
+/// File system types of the drives WSL mounts.
 const WINDOWS_KINDS: [&str; 3] = ["9p", "drvfs", "virtiofs"];
 
 /// Why a folder in a WSL distribution is not shared.
@@ -265,7 +263,7 @@ proc /proc proc rw,nosuid,nodev,noexec,noatime 0 0
         let at = |path: &str, mounts: Option<&[Mount]>| refusal(path, mounts, home, &protected);
         for path in [
             "/mnt/c",
-            "/mnt/c/Users/me/.ssh",
+            "/mnt/c/Users/me/notes",
             "/mnt/c/Users/me/project",
             "/mnt",
         ] {

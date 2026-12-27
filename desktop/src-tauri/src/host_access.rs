@@ -4276,7 +4276,7 @@ mod tests {
         ] {
             assert_eq!(refused(typed), THIS_COMPUTER, "{typed}");
         }
-        // `.invalid` is never found, so it may be this computer.
+        // `.invalid` is never found.
         let inside_hidden = refused(r"\\server.invalid\users$\alice");
         assert_eq!(inside_hidden, SERVER_NOT_FOUND);
     }
@@ -7362,11 +7362,9 @@ mod tests {
     }
 
     /// Before each operation, a WSL folder is checked against the distribution's mount table as
-    /// it is then: a folder with a Windows drive (9p, drvfs or virtiofs) mounted anywhere below it
-    /// is refused, `\mnt` and a folder on such a drive too, and so is a folder granted while
-    /// nothing was mounted below it once something is.
+    /// it is then.
     #[test]
-    fn a_wsl_folder_with_a_windows_drive_mounted_below_it_is_refused_before_each_use() {
+    fn a_wsl_folder_is_checked_against_the_mount_table_before_each_use() {
         let table = std::cell::RefCell::new(String::new());
         let run = |_: &str, command: Option<(&str, Vec<String>)>, _: Duration| {
             let (_, args) = command.unwrap();
