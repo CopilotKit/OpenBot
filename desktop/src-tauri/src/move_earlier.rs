@@ -15,7 +15,9 @@ What is kept never holds a secret the export carries in a place of its own: no r
 keys, connections, sessions or sign-ins, no field whose name says it holds a key, a token, a
 password, a licence, an address or a header (but the few columns a row is found by that only sound
 like one, `KEY_COLUMNS`), no settings written out as one text, and no sealed record
-(`without_secrets`). A record some of whose fields
+(`without_secrets`). A setting written freely, such as a Bot's configuration, keeps only what the
+app's own screens set (`KNOWN_SETTINGS`), and a command's arguments only that they are set
+(`free_form`). A record some of whose fields
 were taken out says so first (`SOME_NOT_SHOWN`). What a person typed into a message, a memory or a
 file is kept as they typed it.
 
@@ -80,6 +82,12 @@ pub const PART_LEFT_OUT: &str = "Not all of this could be kept here: some of it 
 /// hold something on neither `SHOWN_FIELDS` nor `HIDDEN_FIELDS`.
 pub const SOME_NOT_SHOWN: &str = "Some settings aren't shown here, such as addresses and keys. \
      They are still in your earlier OpenBot.";
+
+/// Said after a setting written freely (`FREE_FORM`) some of which isn't kept (`known_settings`).
+pub const SETTING_NOT_SHOWN: &str = "some of this setting isn't shown here";
+
+/// Said for a command's arguments (`ARGS_ONLY_SET`): set, never shown one by one.
+pub const ARGS_SET: &str = "set, not shown here";
 
 /// The saved copy's first lines: what it holds, and that it is the person's to keep safe.
 pub const COPY_HEADING: &str = "What your earlier OpenBot held when it moved, for each thing the \
@@ -486,8 +494,126 @@ fn without_secrets(value: &Value, some_not_kept: &mut bool) -> Value {
     }
 }
 
+/**
+The fields whose value is written freely: settings that may nest anything, and command lines. Kept
+only as `free_form` keeps them. Fields of a shape the server fixes (approval rules, allow and deny
+lists, a routine's condition and subscriptions) aren't on it.
+*/
+const FREE_FORM: &[&str] = &[
+    "configuration",
+    "config",
+    "override",
+    "preferences",
+    "args",
+    "hostCommands",
+];
+
+/// Of `FREE_FORM`, a command's arguments and command lines: only that they are set is kept.
+const ARGS_ONLY_SET: &[&str] = &["args", "hostCommands"];
+
+/// The kind of value a known setting holds (`KNOWN_SETTINGS`).
+#[derive(Clone, Copy)]
+enum Kind {
+    Text,
+    YesNo,
+}
+
+/**
+Inside a setting written freely, the only settings kept, by their path in it and their kind: what
+the app's own screens set on a Bot (its system prompt, instructions, description and model, and each
+plugin's name and whether it is on). Anything else in it, at any depth, is never kept, nor its name.
+*/
+const KNOWN_SETTINGS: &[(&str, Kind)] = &[
+    ("systemPrompt", Kind::Text),
+    ("instructions", Kind::Text),
+    ("description", Kind::Text),
+    ("model", Kind::Text),
+    ("plugins[].name", Kind::Text),
+    ("plugins[].enabled", Kind::YesNo),
+];
+
+/// Marks a setting written freely some of which wasn't kept: its text says so (`SETTING_NOT_SHOWN`).
+/// A key no server sends that is kept, as `KNOWN_SETTINGS` keeps no other.
+const NOT_KEPT_MARK: &str = "$notShown";
+
+/// The field `name` of a row, written freely (`FREE_FORM`), as it is kept, or None for nothing.
+fn free_form(name: &str, value: &Value, some_not_kept: &mut bool) -> Option<Value> {
+    let empty = match value {
+        Value::Null => true,
+        Value::String(said) => said.trim().is_empty(),
+        Value::Array(values) => values.is_empty(),
+        Value::Object(fields) => fields.is_empty(),
+        _ => false,
+    };
+    if empty {
+        return None;
+    }
+    if ARGS_ONLY_SET.contains(&name) {
+        *some_not_kept = true;
+        return Some(Value::String(ARGS_SET.to_owned()));
+    }
+    let mut dropped = false;
+    let known = known_settings(value, "", &mut dropped);
+    if !dropped {
+        return known;
+    }
+    *some_not_kept = true;
+    let mut kept = match known {
+        Some(Value::Object(fields)) => fields,
+        _ => serde_json::Map::new(),
+    };
+    kept.insert(NOT_KEPT_MARK.to_owned(), Value::Bool(true));
+    Some(Value::Object(kept))
+}
+
+/// What of `value`, at `path` in a setting written freely, is a known setting (`KNOWN_SETTINGS`),
+/// or None. `dropped` is set when anything else held something.
+fn known_settings(value: &Value, path: &str, dropped: &mut bool) -> Option<Value> {
+    match value {
+        Value::Object(fields) => {
+            let mut kept = serde_json::Map::new();
+            for (name, value) in fields {
+                let at = if path.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{path}.{name}")
+                };
+                if secret(name) {
+                    *dropped = true;
+                } else if let Some(value) = known_settings(value, &at, dropped) {
+                    kept.insert(name.clone(), value);
+                }
+            }
+            (!kept.is_empty()).then_some(Value::Object(kept))
+        }
+        Value::Array(values) => {
+            let at = format!("{path}[]");
+            let kept: Vec<Value> = values
+                .iter()
+                .filter_map(|value| known_settings(value, &at, dropped))
+                .collect();
+            (!kept.is_empty()).then_some(Value::Array(kept))
+        }
+        Value::Null => None,
+        scalar => {
+            let known = KNOWN_SETTINGS.iter().any(|(known, kind)| {
+                *known == path
+                    && match kind {
+                        Kind::Text => scalar.is_string(),
+                        Kind::YesNo => scalar.is_boolean(),
+                    }
+            });
+            if !known {
+                *dropped = true;
+            }
+            known.then(|| scalar.clone())
+        }
+    }
+}
+
 /// A row of `table` without secrets (`without_secrets`), but the columns its rows are found by
-/// (`KEY_COLUMNS`), kept at its top level where they are text or a number.
+/// (`KEY_COLUMNS`), kept at its top level where they are text or a number. A field written freely
+/// keeps only its known settings (`free_form`).
 fn row_without_secrets(table: &str, row: &Value, some_not_kept: &mut bool) -> Value {
     let Some(fields) = row.as_object() else {
         return without_secrets(row, some_not_kept);
@@ -500,6 +626,11 @@ fn row_without_secrets(table: &str, row: &Value, some_not_kept: &mut bool) -> Va
                 kept.insert(name.clone(), value.clone());
             }
             _ if not_kept(name, value) => *some_not_kept = true,
+            _ if FREE_FORM.contains(&name.as_str()) => {
+                if let Some(value) = free_form(name, value, some_not_kept) {
+                    kept.insert(name.clone(), value);
+                }
+            }
             _ => {
                 kept.insert(name.clone(), without_secrets(value, some_not_kept));
             }
@@ -946,7 +1077,7 @@ names a row of these tables with no word of its subject, so the text says it. Ea
 own value otherwise.
 */
 const SUBJECT_COLUMNS: &[(&str, &str, &str, NamedBy)] = &[
-    ("saved_logins", "origin", "origin", None),
+    ("saved_logins", "origin", "website", None),
     ("bot_app_defaults", "serverId", "app", None),
     ("chief_of_staff_apps", "serverId", "app", None),
     ("plugin_grants", "ref", "for", None),
@@ -1005,7 +1136,22 @@ fn fields_text(table: &str, record: &Value, kept: &[Kept], some_not_shown: &mut 
                 continue;
             }
         };
-        let value = read_value(&value);
+        let mut value = read_value(&value);
+        // A setting written freely some of which wasn't kept says so after what was (`free_form`).
+        let not_all = value
+            .as_object_mut()
+            .is_some_and(|fields| fields.remove(NOT_KEPT_MARK).is_some());
+        if not_all {
+            if value.as_object().is_some_and(|fields| !fields.is_empty()) {
+                let said = unhidden(&serde_json::to_string_pretty(&value).unwrap_or_default());
+                text.push_str(&format!("{field}:\n"));
+                for line in said.lines() {
+                    text.push_str(&format!("    {line}\n"));
+                }
+            }
+            text.push_str(&format!("{field}: {SETTING_NOT_SHOWN}\n"));
+            continue;
+        }
         let said = match &value {
             Value::Null => continue,
             Value::String(said) if said.trim().is_empty() => continue,

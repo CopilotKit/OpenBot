@@ -368,7 +368,7 @@ fn a_saved_login_shows_its_website_never_its_password() {
     );
     let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
     let text = texts(&look)[0].unwrap();
-    assert!(text.contains("origin: https://mail.example"), "{text}");
+    assert!(text.contains("website: https://mail.example"), "{text}");
     assert!(text.contains("username: me@mail.example"), "{text}");
     assert!(!text.contains("PLANT-SAVED-PASSWORD"), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
@@ -1453,6 +1453,69 @@ fn the_earlier_openbots_chain_names_the_same_parts_every_read_and_its_text_shows
         vec![Some("title: Mornings"), Some("title: Ask first")]
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
+A key in an unusual place in a Bot's settings was kept, shown and copied: one in a list of extra
+settings, one among a command's arguments, and one under a harmless name. Settings written freely
+keep only what the app's own screens set (`KNOWN_SETTINGS`), so none of them is kept, shown or
+copied, nor any name from inside them; the system prompt and the model still show, and the text
+says some of the setting isn't shown. Arguments are never shown one by one, only that they are set.
+*/
+#[test]
+fn a_bots_free_form_settings_keep_only_what_the_app_sets() {
+    let records = [
+        json!({"t": "row", "table": "agents", "row": {"id": "agent_1", "name": "Planner",
+            "configuration": {"systemPrompt": "Plan my week.", "model": "gpt-5",
+                "extra": [{"name": "X-Api-Key", "value": "PLANT-EXTRA-VALUE"}],
+                "args": ["--api-key", "PLANT-ARGS-VALUE"],
+                "note": "PLANT-NOTE-VALUE"}}}),
+        json!({"t": "row", "table": "memory_sources", "row": {"id": "src_1", "title": "Notes",
+            "args": ["--api-key", "PLANT-SOURCE-ARGS"]}}),
+    ];
+    let (dir, waiting) = kept_with(
+        "free-form",
+        &records,
+        &[note(
+            &["Bot Planner", "Memory source Notes"],
+            &[row("agents", "agent_1"), row("memory_sources", "src_1")],
+        )],
+    );
+    let to_confirm = waiting.to_confirm();
+    let look = earlier_text(&dir, &to_confirm).unwrap();
+    let planner = texts(&look)[0].unwrap();
+    assert!(planner.contains("Plan my week."), "{planner}");
+    assert!(planner.contains("gpt-5"), "{planner}");
+    assert!(
+        planner.contains(&format!("configuration: {SETTING_NOT_SHOWN}")),
+        "{planner}"
+    );
+    let source = texts(&look)[1].unwrap();
+    assert!(source.contains(&format!("args: {ARGS_SET}")), "{source}");
+
+    let picked = folder("free-form-picked");
+    std::fs::create_dir_all(&picked).unwrap();
+    let kept = std::fs::read_to_string(dir.join(FOLDER).join(KEPT)).unwrap();
+    let copy =
+        std::fs::read_to_string(save_copy(&dir, &to_confirm, &picked, &[]).unwrap()).unwrap();
+    for (what, said) in [("screen", planner), ("screen", source), ("copy", &copy), ("kept", &kept)]
+    {
+        for value in [
+            "PLANT-EXTRA-VALUE",
+            "PLANT-ARGS-VALUE",
+            "PLANT-NOTE-VALUE",
+            "PLANT-SOURCE-ARGS",
+            "X-Api-Key",
+            "--api-key",
+            "\"extra\"",
+            "\"note\"",
+        ] {
+            assert!(!said.contains(value), "{value} on the {what}: {said}");
+        }
+    }
+    assert!(copy.contains("Plan my week.") && copy.contains("gpt-5"), "{copy}");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&picked);
 }
 
 /**
