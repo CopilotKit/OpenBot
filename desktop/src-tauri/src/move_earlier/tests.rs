@@ -327,7 +327,7 @@ and are still in the earlier OpenBot. A field the app keeps for itself is left o
 fn a_field_on_neither_list_is_said_not_shown() {
     let records = [
         json!({"t": "row", "table": "agent_profiles", "row": {"agentId": "a1",
-            "title": "Planner", "defaultModel": "gpt-5", "brandNewSetting": "on"}}),
+            "title": "Planner", "defaultModel": "gpt-6.2-sol", "brandNewSetting": "on"}}),
         json!({"t": "row", "table": "agent_profiles", "row": {"agentId": "a2",
             "title": "Writer", "avatarSeed": "a2-seed"}}),
     ];
@@ -346,7 +346,7 @@ fn a_field_on_neither_list_is_said_not_shown() {
         planner.starts_with(&format!("{SOME_NOT_SHOWN}\n\n")),
         "{planner}"
     );
-    assert!(planner.contains("defaultModel: gpt-5"), "{planner}");
+    assert!(planner.contains("defaultModel: gpt-6.2-sol"), "{planner}");
     assert!(!planner.contains("brandNewSetting"), "{planner}");
     let writer = texts(&look)[1].unwrap();
     assert_eq!(writer, "title: Writer");
@@ -2091,7 +2091,7 @@ fn ai_connections_voice_calls_and_learned_skills_show() {
     let at = json!({"$date": "2026-12-01T09:00:00.000Z"});
     let records = [
         json!({"t": "row", "table": "ai_connections", "row": {"organizationId": "org_1",
-            "provider": "openai", "model": "gpt-5", "login": "me@mail.example",
+            "provider": "openai", "model": "gpt-6.2-sol", "login": "me@mail.example",
             "baseUrl": "https://PLANT-BASE-URL", "credentialId": "PLANT-CREDENTIAL-ID",
             "sharedSignInPersonId": "PLANT-PERSON", "changedAt": at}}),
         json!({"t": "row", "table": "additional_ai_connections", "row": {"organizationId": "org_1",
@@ -2122,7 +2122,7 @@ fn ai_connections_voice_calls_and_learned_skills_show() {
     let said = texts(&look);
     let ai = said[0].expect("the AI connection isn't shown");
     assert!(
-        ai.contains("provider: openai") && ai.contains("model: gpt-5"),
+        ai.contains("provider: openai") && ai.contains("model: gpt-6.2-sol"),
         "{ai}"
     );
     let more = said[1].expect("the other AI connection isn't shown");
@@ -2158,7 +2158,7 @@ says some of the setting isn't shown. Arguments are never shown one by one, only
 fn a_bots_free_form_settings_keep_only_what_the_app_sets() {
     let records = [
         json!({"t": "row", "table": "agents", "row": {"id": "agent_1", "name": "Planner",
-            "configuration": {"systemPrompt": "Plan my week.", "model": "gpt-5",
+            "configuration": {"systemPrompt": "Plan my week.", "model": "gpt-6.2-sol",
                 "extra": [{"name": "X-Api-Key", "value": "PLANT-EXTRA-VALUE"}],
                 "args": ["--api-key", "PLANT-ARGS-VALUE"],
                 "note": "PLANT-NOTE-VALUE"}}}),
@@ -2177,7 +2177,7 @@ fn a_bots_free_form_settings_keep_only_what_the_app_sets() {
     let look = earlier_text(&dir, &to_confirm).unwrap();
     let planner = texts(&look)[0].unwrap();
     assert!(planner.contains("Plan my week."), "{planner}");
-    assert!(planner.contains("gpt-5"), "{planner}");
+    assert!(planner.contains("gpt-6.2-sol"), "{planner}");
     assert!(
         planner.contains(&format!("configuration: {SETTING_NOT_SHOWN}")),
         "{planner}"
@@ -2210,7 +2210,7 @@ fn a_bots_free_form_settings_keep_only_what_the_app_sets() {
         }
     }
     assert!(
-        copy.contains("Plan my week.") && copy.contains("gpt-5"),
+        copy.contains("Plan my week.") && copy.contains("gpt-6.2-sol"),
         "{copy}"
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -2228,7 +2228,7 @@ fn free_form_settings_inside_a_row_keep_only_what_the_app_sets() {
         json!({"t": "row", "table": "agents", "row": {"id": "agent_1",
         "name": "Planner",
         "tools": [{"name": "search", "args": ["--api-key", "PLANT-TOOL-ARGS"],
-            "config": {"model": "gpt-5", "header": "PLANT-TOOL-CONFIG"}}]}}),
+            "config": {"model": "gpt-6.2-sol", "header": "PLANT-TOOL-CONFIG"}}]}}),
     ];
     let (dir, waiting) = kept_with(
         "free-form-nested",
@@ -2243,7 +2243,7 @@ fn free_form_settings_inside_a_row_keep_only_what_the_app_sets() {
         "{planner}"
     );
     assert!(
-        planner.contains("search") && planner.contains("gpt-5"),
+        planner.contains("search") && planner.contains("gpt-6.2-sol"),
         "{planner}"
     );
     let picked = folder("free-form-nested-picked");
