@@ -234,6 +234,7 @@ describe("Windows jobs check the runner image for the tools they run", () => {
         (step, index) =>
           index < guard!.index && !!step.uses?.startsWith("actions/checkout@"),
       );
+      expect(checkout, `${id} has no checkout before it`).toBeGreaterThan(-1);
       expect(
         guard!.index,
         `${id}: the runner check must follow the checkout`,
@@ -245,7 +246,9 @@ describe("Windows jobs check the runner image for the tools they run", () => {
       ) {
         expect(step.if).toBe("runner.os == 'Windows'");
       }
-      const missing = [...toolsRun(job)]
+      // Not the steps before it, which clear a failed checkout: the script isn't there yet.
+      const after = { ...job, steps: steps.slice(guard!.index) };
+      const missing = [...toolsRun(after)]
         .filter(([tool]) => !guard!.tools.includes(tool))
         .map(
           ([tool, origins]) => `${tool} (${[...new Set(origins)].join(", ")})`,
