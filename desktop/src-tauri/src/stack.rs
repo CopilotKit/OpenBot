@@ -6774,6 +6774,18 @@ impl StoppedComputer {
         Ok(())
     }
 
+    /// Its two volumes as `read` mounts them, by name, read-only, and with `nocopy`: an engine
+    /// otherwise copies the image's folder into a volume that is empty, even read-only, and the
+    /// check never writes to the person's volumes.
+    fn volume_arguments(&self) -> [String; 4] {
+        [
+            "--volume".to_owned(),
+            format!("{}:/workspace:ro,nocopy", self.workspace),
+            "--volume".to_owned(),
+            format!("{}:/profiles:ro,nocopy", self.profiles),
+        ]
+    }
+
     /**
     A throwaway container with its two volumes, read-only, by name: there whether or not its own
     container still is. Its volumes are checked before and after it runs (`volumes_unchanged`): a
@@ -6807,17 +6819,9 @@ impl StoppedComputer {
                 "0:0",
                 "--label",
                 "openbot.move=set-aside",
-                "--volume",
-                &format!("{}:/workspace:ro", self.workspace),
-                "--volume",
-                &format!("{}:/profiles:ro", self.profiles),
-                "--entrypoint",
-                "sh",
-                &self.image,
-                "-c",
-                script,
-                "sh",
             ])
+            .args(self.volume_arguments())
+            .args(["--entrypoint", "sh", &self.image, "-c", script, "sh"])
             .args(args)
             .stdin(Stdio::null());
         if let Some(into) = into {
@@ -6959,6 +6963,31 @@ mod tests {
     use super::*;
 
     use crate::test_support::temp_root;
+
+    /// The move's check reads the earlier OpenBot's computer through its volumes, read-only and
+    /// with `nocopy`: an engine otherwise copies the image's folder into a volume that is empty, so
+    /// a read would write to the person's files. Docker and Podman both take `ro,nocopy` in `-v`.
+    #[test]
+    fn the_check_mounts_the_computers_volumes_read_only_with_nothing_copied_in() {
+        let computer = StoppedComputer {
+            engine: Address::new(crate::engine::Engine::Docker, None),
+            image: "computer".into(),
+            workspace: "openbot_agent-workspace".into(),
+            profiles: "openbot_agent-profiles".into(),
+            separate: true,
+            found_at: time::OffsetDateTime::UNIX_EPOCH,
+            created: [time::OffsetDateTime::UNIX_EPOCH; 2],
+        };
+        assert_eq!(
+            computer.volume_arguments(),
+            [
+                "--volume",
+                "openbot_agent-workspace:/workspace:ro,nocopy",
+                "--volume",
+                "openbot_agent-profiles:/profiles:ro,nocopy",
+            ]
+        );
+    }
 
     /// A release whose server and computer are one image: its image list names the same reference
     /// for both, and Compose answers `config --images` with a line for every service, so that
