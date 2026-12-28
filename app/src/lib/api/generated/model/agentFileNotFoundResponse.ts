@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * No file on a message of the run's conversation has that id, or the file is there but OpenBot can't find its contents. Retrying does not bring either back: for the second, the detail says to ask the person to attach the file again.
+ * The run is in no conversation, said as such; no file on a message of the run's conversation has that id; or the file is there but OpenBot's stored copy of it is gone or damaged (not the size the file is). Retrying brings none of these back: for the last two, the detail says to ask the person to attach the file again.
  */
 export type AgentFileNotFoundResponse = Problem;

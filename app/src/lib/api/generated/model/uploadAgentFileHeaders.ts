@@ -11,7 +11,7 @@ export type UploadAgentFileHeaders = {
    */
   "x-openbot-run": AgentRunParameter;
   /**
-   * The file's name with its extension, URL-encoded, such as site%20plan.png. A path is cut to its last part.
+   * The file's name with its extension, URL-encoded, such as site%20plan.png. A path is cut to its last part. A name sent as raw UTF-8 bytes is read as UTF-8; one whose bytes are neither is refused 400.
    * @minLength 1
    */
   "x-openbot-file-name": AgentFileNameParameter;

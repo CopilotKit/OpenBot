@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * Any other file is kept, read or as a download; two kinds are refused for what they are. A picture OpenBot can't show (one that isn't a PNG, JPEG, GIF or WebP, such as an SVG or a HEIC photo), and a file named as a Word, Excel or PowerPoint file (.docx, .xlsx, .pptx) that isn't one, or that has a password, macros or a template's form. The detail says what to do.
+ * Any other file is kept, read or as a download, any other image format (a Photoshop file, a JPEG XL picture) included; three kinds are refused for what they are. A picture OpenBot can't show (AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF); a file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn't one; and a file named as a Word, Excel or PowerPoint file (.docx, .xlsx, .pptx), or with no extension and that Office type as its Content-Type, that isn't one, or that has a password or macros, or is a template or a slide show. The detail says what to do.
  */
 export type AgentFileUnsupportedResponse = Problem;

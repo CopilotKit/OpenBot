@@ -539,7 +539,11 @@ paths:
         A connected Bot's harness uploads a file it made, as the raw bytes of
         the request body, and passes the answered fileId to send_file instead of
         the file's contents, so no bytes go through the model or into the run's
-        history. It proves itself as it does at POST /api/agent-tools/call: the
+        history. The upload is the harness's, never the model's: the model holds
+        neither credential, and send_file's description tells it only that an
+        uploaded file goes by its fileId. send_file offers fileId, and is sent in
+        the run's tools on every request, only to a Bot holding a callback token
+        of its own. It proves itself as it does at POST /api/agent-tools/call: the
         Bot's callback token in x-openbot-agent-token and the run's signed
         openbotRun in x-openbot-run. The file is checked as a person's upload
         is: its type is read from its bytes and its name, it is held to the
@@ -552,7 +556,8 @@ paths:
         person. The Bot, the conversation, the person's membership and that cap
         are checked before the body is stored, and a declared Content-Length
         over the largest file any kind may be is refused before the body is
-        read. That length, a file over the limit for its kind, and a Word,
+        read, before the caller is proved. That length, a request body over the
+        128 MB the server reads, a file over the limit for its kind, and a Word,
         Excel or PowerPoint file too large once unpacked are each answered 413
         with a detail that says which and that nothing was stored, such as
         "results.zip is larger than the 1MB limit for files. Nothing was
@@ -643,7 +648,8 @@ paths:
         contents OpenBot can no longer find. The file comes back as a
         download, in the type OpenBot recognised it as. A file of up to 8 MB
         comes with its Content-Length; a larger one, which only an install with
-        an object store holds, may come chunked without one.
+        an object store holds, may come chunked without one. Only GET reads a
+        file: a HEAD answers 405 with Allow: GET, reading nothing.
       security:
         - agentCallback: []
       parameters:
@@ -704,7 +710,9 @@ components:
       required: true
       description: >-
         The file's name with its extension, URL-encoded, such as
-        site%20plan.png. A path is cut to its last part.
+        site%20plan.png. A path is cut to its last part. A name sent as raw
+        UTF-8 bytes is read as UTF-8; one whose bytes are neither is refused
+        400.
       schema:
         type: string
         minLength: 1
@@ -1252,7 +1260,8 @@ components:
                 traceId: trace_example
     AgentRunConversationNotFound:
       description: >-
-        The run is in no conversation a file could be held in, or its person has left it.
+        The run is in no conversation a file could be held in, or its person
+        has left it.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -1298,12 +1307,15 @@ components:
                 traceId: trace_example
     AgentFileUnsupported:
       description: >-
-        Any other file is kept, read or as a download; two kinds are refused
-        for what they are. A picture OpenBot can't show (one that isn't a PNG,
-        JPEG, GIF or WebP, such as an SVG or a HEIC photo), and a file named as
-        a Word, Excel or PowerPoint file (.docx, .xlsx, .pptx) that isn't one,
-        or that has a password, macros or a template's form. The detail says
-        what to do.
+        Any other file is kept, read or as a download, any other image format
+        (a Photoshop file, a JPEG XL picture) included; three kinds are refused
+        for what they are. A picture OpenBot can't show (AVIF, BMP, HEIC, HEIF,
+        ICO, JPEG 2000, SVG or TIFF); a file named as a picture OpenBot shows
+        (PNG, JPEG, GIF or WebP) or as a PDF that isn't one; and a file named
+        as a Word, Excel or PowerPoint file (.docx, .xlsx, .pptx), or with no
+        extension and that Office type as its Content-Type, that isn't one, or
+        that has a password or macros, or is a template or a slide show. The
+        detail says what to do.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -1317,7 +1329,7 @@ components:
                 type: https://open.bot/errors/unsupported-media-type
                 title: Unsupported media type.
                 status: 415
-                detail: "diagram.svg can't be sent. A picture has to be a PNG, JPEG, GIF or WebP; save it as one of those and send it again. Nothing was stored."
+                detail: "'diagram.svg' can't be uploaded. A picture has to be PNG, JPEG, GIF or WebP. Nothing was stored."
                 code: UNSUPPORTED_MEDIA_TYPE
                 category: validation
                 retryable: false
@@ -1325,10 +1337,11 @@ components:
                 traceId: trace_example
     AgentFileNotFound:
       description: >-
-        No file on a message of the run's conversation has that id, or the
-        file is there but OpenBot can't find its contents. Retrying does not
-        bring either back: for the second, the detail says to ask the person
-        to attach the file again.
+        The run is in no conversation, said as such; no file on a message of
+        the run's conversation has that id; or the file is there but OpenBot's
+        stored copy of it is gone or damaged (not the size the file is).
+        Retrying brings none of these back: for the last two, the detail says
+        to ask the person to attach the file again.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -1356,6 +1369,17 @@ components:
                 detail: >-
                   That file is in the conversation, but OpenBot couldn't find
                   its contents. Ask the person to attach it again.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            noConversation:
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: Files can only be read for a run in a conversation.
                 code: NOT_FOUND
                 category: not_found
                 retryable: false
