@@ -5148,7 +5148,11 @@ fn finishing_signed_out_with_a_record_that_cant_be_read_asks_to_sign_in() {
         matches!(&finished, Ok(crate::move_waiting::Finished::Unfinished(said)) if said == crate::move_waiting::RECORD_UNREADABLE),
         "{finished:?}"
     );
-    assert_eq!(rollout.asked().len(), asked_before, "OpenBot Cloud was asked");
+    assert_eq!(
+        rollout.asked().len(),
+        asked_before,
+        "OpenBot Cloud was asked"
+    );
     assert!(here.finished.is_empty(), "{:?}", here.finished);
     let _ = std::fs::remove_dir_all(home);
 }
