@@ -277,13 +277,19 @@ function createStates(where: Where): States {
           [
             {
               text: "instructions: Plan my week every Monday.\nKeep Fridays free for deep work.\ndescription: Plans the week ahead",
+              look: "shown",
             },
-            { text: "time: 06:30" },
-            { text: null },
+            { text: "time: 06:30", look: "shown" },
+            { text: null, look: "nothing" },
           ],
         ];
       if (command === "move_save_earlier")
-        return "/Users/you/Documents/Earlier OpenBot.txt";
+        return {
+          path: "/Users/you/Documents/Earlier OpenBot.txt",
+          files: null,
+          inCopy: [[true, true, true]],
+          notSaved: [],
+        };
     }
     if (command === "move_offer")
       return {

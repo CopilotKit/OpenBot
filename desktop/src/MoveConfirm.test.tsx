@@ -36,6 +36,9 @@ const {
   ROUTINES_WAIT,
   EARLIER_NOT_SHOWN,
   COPY_HOLDS_SHOWN,
+  REMOVE_WAITS_MISSING,
+  REMOVE_WAITS_COPY,
+  NOT_SHOWN_LOOK_UP,
 } = await import("./MoveConfirm");
 const { Scv1MoveRun } = await import("./Scv1Move");
 const { DoneOnceConfirmed } = await import("./MoveToCloud");
@@ -52,6 +55,11 @@ const shellCalls = () =>
       call.command !== "scv1_move_status" &&
       call.command !== "move_earlier_text",
   );
+
+/** The earlier text with every item shown, as `move_earlier_text` reads it. */
+const allShown = Array.from({ length: 5 }, () =>
+  Array.from({ length: 5 }, () => ({ text: "Earlier text.", look: "shown" })),
+);
 
 const COPY_FIRST =
   "Some things changed on your earlier OpenBot since your last move. Copy what you want to keep from your earlier OpenBot before you remove it.";
@@ -70,6 +78,7 @@ const toConfirm = {
 test("the earlier OpenBot is removed only after the person confirms the notes", async () => {
   let runs = 0;
   invokeHandler = async (command) => {
+    if (command === "move_earlier_text") return allShown;
     if (command === "scv1_move_run") {
       runs += 1;
       return runs === 1
@@ -91,7 +100,11 @@ test("the earlier OpenBot is removed only after the person confirms the notes", 
   const button = await screen.findByRole("button", {
     name: "Remove earlier OpenBot",
   });
-  expect(screen.getByRole("listitem").textContent).toBe(ITEM);
+  await waitFor(() =>
+    expect(screen.getByRole("listitem").textContent).toBe(
+      `${ITEM}Earlier text.`,
+    ),
+  );
   expect(screen.getByText(ROUTINES_WAIT)).toBeTruthy();
   // No way to keep the earlier OpenBot: the move stays unfinished until they confirm.
   expect(
@@ -143,6 +156,7 @@ test("the move to OpenBot Cloud asks again when a newer note arrives, then finis
     "Routine Mornings: time changed on your earlier OpenBot and here; copy what you want from it";
   let finishes = 0;
   invokeHandler = async (command) => {
+    if (command === "move_earlier_text") return allShown;
     if (command === "move_finish") {
       finishes += 1;
       return finishes === 1
@@ -246,6 +260,7 @@ const checkedAgain = {
 test("on the move from the earlier OpenBot, Check again never confirms the removal", async () => {
   let runs = 0;
   invokeHandler = async (command) => {
+    if (command === "move_earlier_text") return allShown;
     if (command === "scv1_move_run") {
       runs += 1;
       if (runs === 1)
@@ -297,6 +312,7 @@ test("on the move from the earlier OpenBot, Check again never confirms the remov
 test("on the move to OpenBot Cloud, Check again never confirms the removal", async () => {
   let finishes = 0;
   invokeHandler = async (command) => {
+    if (command === "move_earlier_text") return allShown;
     if (command === "move_finish") {
       finishes += 1;
       return finishes === 1
@@ -339,10 +355,12 @@ test("on the move to OpenBot Cloud, Check again never confirms the removal", asy
  * screen never says it finished.
  */
 test("a finish that removed nothing and asks nothing never says the move finished", async () => {
-  invokeHandler = async (command) =>
-    command === "move_finish"
+  invokeHandler = async (command) => {
+    if (command === "move_earlier_text") return allShown;
+    return command === "move_finish"
       ? { notes: [], leftBehind: [], removed: false, toConfirm: null }
       : null;
+  };
   const ended: unknown[] = [];
   const screen = render(
     <DoneOnceConfirmed
@@ -459,7 +477,12 @@ test("Save a copy writes the earlier text to a folder the person picks", async (
   invokeHandler = async (command) => {
     if (command === "move_earlier_text") return earlierText;
     if (command === "move_save_earlier")
-      return "/Users/someone/Documents/Earlier OpenBot.txt";
+      return {
+        path: "/Users/someone/Documents/Earlier OpenBot.txt",
+        files: null,
+        inCopy: [[true, false]],
+        notSaved: [],
+      };
     return null;
   };
   let confirmed = false;
@@ -623,11 +646,15 @@ test("Remove waits until the earlier text has arrived", async () => {
     name: "Remove earlier OpenBot",
   });
   expect(remove.hasAttribute("disabled")).toBe(true);
-  held.answer(earlierText);
+  held.answer(allShown);
   await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
 });
 
-test("Remove can be pressed once the earlier text fails to read", async () => {
+/**
+ * Earlier text that fails to read shows nothing under the items, and no copy holds them: Remove
+ * stays off, and says why.
+ */
+test("Remove stays off once the earlier text fails to read", async () => {
   const held = heldEarlierText();
   const screen = render(
     <MoveConfirm toConfirm={twoItems} onConfirmed={() => {}} />,
@@ -637,7 +664,8 @@ test("Remove can be pressed once the earlier text fails to read", async () => {
   });
   expect(remove.hasAttribute("disabled")).toBe(true);
   held.fail({ said: "From the shell.", kind: "earlier-unreadable" });
-  await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
+  await screen.findByText(REMOVE_WAITS_MISSING);
+  expect(remove.hasAttribute("disabled")).toBe(true);
 });
 
 test("Check again can be pressed while the earlier text is read", async () => {
@@ -661,6 +689,119 @@ test("an item with no earlier entry says it can't be shown", async () => {
     expect(items[0].textContent).toContain("Keep Fridays free."),
   );
   expect(items[1].textContent).toContain(EARLIER_NOT_SHOWN);
+});
+
+/** Each item as `move_earlier_text` marks it (`move_earlier::Look`). */
+const looks = (...items: [string | null, string][]) => [
+  items.map(([text, look]) => ({ text, look })),
+];
+
+const fourItems = {
+  key: "k10",
+  notes: [
+    {
+      text: COPY_FIRST,
+      items: ["Routine Mornings", "Routine Gone", "AI key", "photo.png"],
+      actFirst: true,
+    },
+  ],
+};
+
+/**
+ * Remove stayed on while something on the list could neither be shown nor was in a saved copy. It
+ * stays off while any item is only in the earlier OpenBot, says why beside it, and the main text
+ * never says the text below covers each thing.
+ */
+test("Remove stays off while an item can neither be shown nor is in a saved copy", async () => {
+  invokeHandler = async (command) =>
+    command === "move_earlier_text"
+      ? looks(
+          ["title: Mornings", "shown"],
+          [null, "nothing"],
+          [null, "missing"],
+          [null, "inCopy"],
+        )
+      : null;
+  const screen = render(
+    <MoveConfirm toConfirm={fourItems} onConfirmed={() => {}} />,
+  );
+  const remove = await screen.findByRole("button", {
+    name: "Remove earlier OpenBot",
+  });
+  const items = await screen.findAllByRole("listitem");
+  await waitFor(() => expect(items[0].textContent).toContain("Mornings"));
+  expect(remove.hasAttribute("disabled")).toBe(true);
+  expect(screen.getByText(REMOVE_WAITS_MISSING)).toBeTruthy();
+  expect(
+    screen.container.querySelector(".setup-header-block .lede")?.textContent,
+  ).not.toContain("for each thing");
+});
+
+/**
+ * A file only a saved copy holds keeps Remove off until Save a copy saved it; a record removed on
+ * the earlier OpenBot says nothing under its name, and never holds Remove off.
+ */
+test("a file only a copy holds turns Remove on once Save a copy saved it", async () => {
+  invokeHandler = async (command) => {
+    if (command === "move_earlier_text")
+      return looks(
+        ["title: Mornings", "shown"],
+        [null, "nothing"],
+        [null, "inCopy"],
+      );
+    if (command === "move_save_earlier")
+      return {
+        path: "/Users/someone/Documents/Earlier OpenBot.txt",
+        files: "/Users/someone/Documents/Earlier OpenBot files",
+        inCopy: [[true, true, true]],
+        notSaved: [],
+      };
+    return null;
+  };
+  const threeItems = {
+    key: "k11",
+    notes: [
+      {
+        ...fourItems.notes[0],
+        items: ["Routine Mornings", "Routine Gone", "photo.png"],
+      },
+    ],
+  };
+  const screen = render(
+    <MoveConfirm toConfirm={threeItems} onConfirmed={() => {}} />,
+  );
+  const remove = await screen.findByRole("button", {
+    name: "Remove earlier OpenBot",
+  });
+  const items = await screen.findAllByRole("listitem");
+  await waitFor(() => expect(items[0].textContent).toContain("Mornings"));
+  expect(items[1].textContent).toBe("Routine Gone");
+  expect(remove.hasAttribute("disabled")).toBe(true);
+  expect(screen.getByText(REMOVE_WAITS_COPY)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Save a copy" }));
+  await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
+});
+
+/**
+ * Beside Remove, the screen says plainly that a value that isn't shown is in no saved copy either,
+ * and has to be looked up in the earlier OpenBot before it is removed.
+ */
+test("beside Remove, a value that isn't shown is said to be looked up before removing", async () => {
+  invokeHandler = async (command) =>
+    command === "move_earlier_text"
+      ? looks(["title: Mornings", "shown"])
+      : null;
+  const screen = render(
+    <MoveConfirm
+      toConfirm={{
+        key: "k12",
+        notes: [{ ...fourItems.notes[0], items: ["Routine Mornings"] }],
+      }}
+      onConfirmed={() => {}}
+    />,
+  );
+  await screen.findByRole("button", { name: "Remove earlier OpenBot" });
+  expect(screen.getByText(NOT_SHOWN_LOOK_UP)).toBeTruthy();
 });
 
 /**

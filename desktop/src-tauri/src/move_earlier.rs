@@ -320,6 +320,24 @@ pub struct EarlierItem {
     /// Why it isn't shown, and where it is, when it isn't.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
+    /// Whether it is shown, or where it is when it isn't: Remove waits for every item that is
+    /// neither shown nor in a saved copy (`Look::Missing`, and `Look::InCopy` until it is saved).
+    pub look: Look,
+}
+
+/// What the person has of an item before the earlier OpenBot is removed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Look {
+    /// Its earlier text is shown, and is in a saved copy.
+    Shown,
+    /// The server names no record for it, such as one removed on the earlier OpenBot: there is
+    /// nothing to show, and nothing is said.
+    Nothing,
+    /// A workspace file only a saved copy holds (`FILE_IN_COPY`).
+    InCopy,
+    /// It can't be shown here, and no copy holds it: it is only in the earlier OpenBot.
+    Missing,
 }
 
 /// Records, a line each, as they come out of the data parts' gzip stream.
@@ -2003,18 +2021,20 @@ fn items_from(kept: &KeptFile, to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> 
                         !kept.records.iter().any(|each| is_named(each, record))
                             && kept.dropped.iter().any(|each| is_named(each, record))
                     });
-                    let why = if left_out {
-                        LEFT_OUT
-                    } else if record
+                    let stored = record
                         .as_ref()
-                        .is_some_and(|record| stored_file(kept, record).is_some())
-                    {
-                        FILE_IN_COPY
-                    } else {
-                        NOT_SHOWN
+                        .is_some_and(|record| stored_file(kept, record).is_some());
+                    let (look, why) = match (&text, &record) {
+                        (Some(_), _) => (Look::Shown, None),
+                        // Nothing named, such as a record removed there: nothing to say.
+                        (None, None) => (Look::Nothing, None),
+                        (None, Some(_)) if left_out => (Look::Missing, Some(LEFT_OUT)),
+                        (None, Some(_)) if stored => (Look::InCopy, Some(FILE_IN_COPY)),
+                        (None, Some(_)) => (Look::Missing, Some(NOT_SHOWN)),
                     };
                     EarlierItem {
-                        why: text.is_none().then(|| why.to_owned()),
+                        why: why.map(str::to_owned),
+                        look,
                         text,
                     }
                 })
@@ -2061,6 +2081,8 @@ fn copy_text(
             let said = match file {
                 Some(Ok(path)) => format!("{SAVED_AS} {path}"),
                 Some(Err(())) => FILE_NOT_SAVED.to_owned(),
+                // Nothing named, such as a record removed there: nothing is said.
+                None if look.look == Look::Nothing => String::new(),
                 None => look
                     .text
                     .as_deref()
@@ -2104,7 +2126,8 @@ pub fn refused_folder(folder: &Path, refused: &[PathBuf]) -> bool {
 pub struct Saved {
     pub path: PathBuf,
     pub files: Option<PathBuf>,
-    /// For each note's items, whether the copy holds it: its text, or its file.
+    /// For each note's items, whether the copy holds what there is of it: its text, its file, or
+    /// nothing, where nothing is named (`Look::Nothing`). False: it is only in the earlier OpenBot.
     pub in_copy: Vec<Vec<bool>>,
     /// Each item whose file couldn't be written, by its name.
     pub not_saved: Vec<String>,
@@ -2180,7 +2203,7 @@ pub fn save_copy(
                 .zip(files)
                 .map(|(look, file)| match file {
                     Some(written) => written.is_ok(),
-                    None => look.text.is_some(),
+                    None => matches!(look.look, Look::Shown | Look::Nothing),
                 })
                 .collect()
         })

@@ -42,7 +42,40 @@ export const ROUTINES_WAIT = "Your routines start here once you confirm.";
 export type EarlierItem = {
   text: string | null;
   why?: string | null;
+  /**
+   * What the person has of it (`move_earlier::Look`): its text shown; nothing, where the server
+   * names nothing; a file only a saved copy holds; or missing, only in the earlier OpenBot.
+   */
+  look?: "shown" | "nothing" | "inCopy" | "missing";
 };
+
+/** A saved copy, as `move_save_earlier` answers (`move_earlier::Saved`). */
+export type SavedCopy = {
+  path: string;
+  files?: string | null;
+  /** For each note's items, whether the copy holds what there is of it. */
+  inCopy: boolean[][];
+  /** Each item whose file couldn't be saved, by its name. */
+  notSaved: string[];
+};
+
+/** Said beside Remove while something listed is only in the earlier OpenBot. */
+export const REMOVE_WAITS_MISSING =
+  "Some things above can't be shown here and aren't in a saved copy, so your earlier OpenBot can't be removed yet. They are still in your earlier OpenBot, which stays stopped on this computer.";
+
+/** Said beside Remove while a file only a saved copy holds isn't saved yet. */
+export const REMOVE_WAITS_COPY =
+  "Some files above can't be shown here. Choose Save a copy to keep them before you remove your earlier OpenBot.";
+
+/** Said beside Remove: what isn't shown is in no copy, and is gone once it is removed. */
+export const NOT_SHOWN_LOOK_UP =
+  "Keys, addresses and other values that aren't shown here aren't in a saved copy either. If you need one, look it up in your earlier OpenBot before you remove it: once it's removed, they're gone.";
+
+/** What the person has of `item` (`EarlierItem.look`), from a shell that doesn't say. */
+function lookOf(item: EarlierItem | undefined): EarlierItem["look"] {
+  if (!item) return "missing";
+  return item.look ?? (item.text ? "shown" : "missing");
+}
 
 /** Said under an item whose earlier text isn't shown, when the shell doesn't say (`move_earlier::NOT_SHOWN`). */
 export const EARLIER_NOT_SHOWN =
@@ -120,7 +153,9 @@ export function MoveConfirm({
   /** The earlier text, or why it can't be read, has arrived for this key. */
   const [arrived, setArrived] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState<string | null>(null);
+  const [saved, setSaved] = useState<SavedCopy | null>(null);
+  /** Each item a copy saved so far holds, by note and item: saved files stay where they went. */
+  const [inCopy, setInCopy] = useState<boolean[][]>([]);
   /** The lists the person chose Show all on: a note's items by its index, or `NOTES`. */
   const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
   const toggle = (list: number) =>
@@ -136,6 +171,7 @@ export function MoveConfirm({
     setUnreadable(null);
     setArrived(false);
     setSaved(null);
+    setInCopy([]);
     invoke<EarlierItem[][] | null>("move_earlier_text", { key }).then(
       (read) => {
         if (!current) return;
@@ -158,10 +194,16 @@ export function MoveConfirm({
     setSaving(true);
     setSaved(null);
     setProblem(null);
-    invoke<string | null>("move_save_earlier", { key }).then(
-      (path) => {
+    invoke<SavedCopy | null>("move_save_earlier", { key }).then(
+      (copy) => {
         setSaving(false);
-        setSaved(path ?? null);
+        setSaved(copy ?? null);
+        if (copy)
+          setInCopy((was) =>
+            copy.inCopy.map((items, note) =>
+              items.map((held, at) => held || was[note]?.[at] === true),
+            ),
+          );
       },
       (error) => {
         setSaving(false);
@@ -193,12 +235,23 @@ export function MoveConfirm({
   };
   // Remove waits until the person can see what it removes, or why it can't be shown.
   const removing = checked && confirmNeeded;
+  // And while anything listed is neither shown nor in a saved copy: only in the earlier OpenBot.
+  const held = toConfirm.notes.flatMap((note, index) =>
+    note.items.map((_, at) => {
+      const look = unreadable ? "missing" : lookOf(earlier?.[index]?.[at]);
+      return look === "inCopy" && inCopy[index]?.[at] ? "shown" : look;
+    }),
+  );
+  const missing = arrived && held.includes("missing");
+  const unsaved = arrived && held.includes("inCopy");
   const failure = problem ?? shown;
   const look = !named
     ? ""
     : unreadable
       ? ` ${unreadable}`
-      : " Below is your earlier OpenBot's text for each thing to look at: copy what you want, or choose Save a copy.";
+      : missing || held.some((each) => each === "inCopy")
+        ? " Below is your earlier OpenBot's text for what can be shown here: copy what you want, or choose Save a copy."
+        : " Below is your earlier OpenBot's text for each thing to look at: copy what you want, or choose Save a copy.";
   // What to do, as the page's main text.
   const lede = !checked
     ? "The move's last check isn't settled yet, so your earlier OpenBot stays stopped and isn't removed. Check again to finish the move."
@@ -214,10 +267,19 @@ export function MoveConfirm({
           {failure && <InlineFailure problem={failure} />}
           {saved && (
             <p className="caution" role="status">
-              Saved a copy to {saved}.
+              Saved a copy to {saved.path}.
+              {saved.notSaved.length > 0 &&
+                ` These files couldn't be saved with it: ${saved.notSaved.join(", ")}.`}
             </p>
           )}
           {named && <p className="caution">{COPY_HOLDS_SHOWN}</p>}
+          {named && removing && <p className="caution">{NOT_SHOWN_LOOK_UP}</p>}
+          {removing && missing && (
+            <p className="caution">{REMOVE_WAITS_MISSING}</p>
+          )}
+          {removing && unsaved && (
+            <p className="caution">{REMOVE_WAITS_COPY}</p>
+          )}
           <div className="row">
             {named && (
               <button
@@ -231,7 +293,10 @@ export function MoveConfirm({
             )}
             <button
               type="button"
-              disabled={confirming || (removing && !arrived)}
+              disabled={
+                confirming ||
+                (removing && (!arrived || (named && (missing || unsaved))))
+              }
               onClick={confirm}
             >
               {!checked
@@ -266,7 +331,7 @@ export function MoveConfirm({
                         was &&
                         (was.text ? (
                           <pre className="earlier-text">{was.text}</pre>
-                        ) : (
+                        ) : was.look === "nothing" ? null : (
                           <p className="caution">
                             {was.why ?? EARLIER_NOT_SHOWN}
                           </p>

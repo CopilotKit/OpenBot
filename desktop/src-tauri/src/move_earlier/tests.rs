@@ -731,7 +731,11 @@ fn messages_and_workspace_files_show_and_anything_else_says_where_it_is() {
     // A file that isn't text is kept as it is, for Save a copy to write.
     assert_eq!(look[0][2].text, None);
     assert_eq!(look[0][2].why.as_deref(), Some(FILE_IN_COPY));
-    for at in 3..items.len() {
+    // A record that can't be read names nothing (`Note::record_at`): nothing is said.
+    assert_eq!(look[0][6].text, None);
+    assert_eq!(look[0][6].why, None);
+    assert_eq!(look[0][6].look, Look::Nothing);
+    for at in 3..items.len() - 1 {
         assert_eq!(look[0][at].text, None, "{}", items[at]);
         assert_eq!(look[0][at].why.as_deref(), Some(NOT_SHOWN), "{}", items[at]);
         assert!(!NOT_SHOWN.contains("isn't on this computer"));
@@ -1508,6 +1512,53 @@ fn the_bots_reasoning_never_reads_as_said() {
         assert!(!line.contains("assistant: They"), "{line}");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
+Remove stayed on while an item could neither be shown nor was in a saved copy, and an item the
+server names no record for (one removed there) said it is still in the earlier OpenBot. Each item
+now says what it is (`Look`): shown; nothing to show, saying nothing; a file only a saved copy holds;
+or missing, which keeps Remove off. Shaped as the real server's notes name records
+(`server-retry.json`'s `records`).
+*/
+#[test]
+fn each_item_says_whether_it_is_shown_saved_or_missing() {
+    let records = [
+        json!({"t": "row", "table": "schedules", "row": {"id": "s1", "title": "Mornings"}}),
+        json!({"t": "row", "table": "ai_api_keys", "row": {"id": "k1", "value": "sk-secret"}}),
+        json!({"t": "workspace-file", "botId": "agent_1", "path": "photo.png", "offset": 0,
+            "data": STANDARD.encode([0xff, 0xfe, 0x00, 0x81]), "last": true}),
+    ];
+    let items = [
+        "Routine Mornings",
+        "Routine Gone",
+        "AI key",
+        "Planner's workspace file: photo.png",
+    ];
+    let named = [
+        row("schedules", "s1"),
+        Value::Null,
+        row("ai_api_keys", "k1"),
+        json!({"table": "workspace-file", "key": {"botId": "agent_1", "path": "photo.png"}}),
+    ];
+    let (dir, waiting) = kept_with("looks", &records, &[note(&items, &named)]);
+    let to_confirm = waiting.to_confirm();
+    let look = earlier_text(&dir, &to_confirm).unwrap();
+    let looks: Vec<Look> = look[0].iter().map(|item| item.look).collect();
+    assert_eq!(
+        looks,
+        vec![Look::Shown, Look::Nothing, Look::Missing, Look::InCopy]
+    );
+    assert_eq!(look[0][1].why, None, "a record removed there says nothing");
+    let picked = folder("looks-picked");
+    std::fs::create_dir_all(&picked).unwrap();
+    let saved = save_copy(&dir, &to_confirm, &picked, &[]).unwrap();
+    assert_eq!(saved.in_copy, vec![vec![true, true, false, true]]);
+    let copy = std::fs::read_to_string(&saved.path).unwrap();
+    let gone = copy.split("- Routine Gone\n").nth(1).unwrap();
+    assert!(gone.starts_with("\n- AI key"), "{copy}");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&picked);
 }
 
 /// Every file under `folder`, at any depth, with its bytes.

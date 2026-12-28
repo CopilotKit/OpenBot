@@ -1142,14 +1142,15 @@ fn copy_folder_refused(folder: &Path, refused: &[PathBuf], source: &Path) -> boo
 
 /**
 Save a copy: the notes of the move that waits (`key`) and the earlier text of each item, written as
-one new file into a folder the person picks (`move_earlier::save_copy`). Where it went, or None
-when they picked no folder. Nothing is confirmed, started or removed.
+one new file into a folder the person picks, with each file that can't be shown beside it
+(`move_earlier::save_copy`). Where it went and what it holds, for Remove to wait on, or None when
+they picked no folder. Nothing is confirmed, started or removed.
 */
 #[tauri::command]
 pub async fn move_save_earlier<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     key: String,
-) -> Result<Option<String>, Problem> {
+) -> Result<Option<move_earlier::Saved>, Problem> {
     use tauri_plugin_dialog::DialogExt;
     blocking(move || {
         let (dir, to_confirm) = waiting_with_key(&app, &key)?;
@@ -1178,7 +1179,7 @@ pub async fn move_save_earlier<R: tauri::Runtime>(
         let saved = move_earlier::save_copy(&dir, &to_confirm, &folder, &refused)
             .map_err(|detail| Problem::with(COPY_NOT_SAVED, detail))?;
         log::info!("[move] a copy of the earlier OpenBot's text was saved");
-        Ok(Some(saved.path.display().to_string()))
+        Ok(Some(saved))
     })
     .await
 }
