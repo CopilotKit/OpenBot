@@ -804,7 +804,7 @@ export const ListOrganizationInvitationsResponse = zod.object({
 });
 
 /**
- * Invite the person with this email address to join the organization with a role. They need no account yet: the invitation waits for whoever signs in with that address, and they see it in OpenBot then. Where OpenBot can send email, it also emails them; delivery says which happened, so the inviter knows whether to pass the link on themselves. The invitation lasts seven days. Inviting an address again after its invitation expired or was declined starts a new one. Only an owner or an admin of this organization can. An organization that pays for each member needs a free seat for the person: with none, the invitation is refused with SEAT_REQUIRED and addSeatUrl, and nothing is invited. A repeated request with the same Idempotency-Key and body returns the first result.
+ * Invite the person with this email address to join the organization with a role. They need no account yet: the invitation waits for whoever signs in with that address, and they see it in OpenBot then. Where OpenBot can send email, it also emails them; delivery says which happened, so the inviter knows whether to pass the link on themselves. The invitation lasts seven days. Inviting an address again after its invitation expired or was declined starts a new one. Only an owner or an admin of this organization can. An organization that pays for each member needs a free seat for the person. Where it has a card saved for this (cardOnFile on its plan), inviting adds the seat, and the part of the month that is left is on the next invoice. Otherwise the invitation is refused with SEAT_REQUIRED and addSeatUrl, and nothing is invited. A repeated request with the same Idempotency-Key and body returns the first result, and adds no second seat.
  * @summary Invite somebody to an organization
  */
 export const createOrganizationInvitationPathOrganizationIdMin = 1;
@@ -933,7 +933,7 @@ export const CancelOrganizationInvitationHeader = zod.object({
 export const CancelOrganizationInvitationResponse = zod.void();
 
 /**
- * Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent and freeRunsUsed are the caller's own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else. While runs wait for a card, a member whose own runs are held back is told who the organization's owners and admins are (admins), and an owner or an admin is told whose runs are held back (heldBack).
+ * Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent and freeRunsUsed are the caller's own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else. While runs wait for a card, a member whose own runs are held back is told who the organization's owners and admins are (admins), and an owner or an admin is told whose runs are held back (heldBack). billingUrl is where an owner or an admin adds a card at any time, before one is needed, and cardOnFile says whether there is one.
  * @summary Read an organization's plan
  */
 export const getOrganizationPlanPathOrganizationIdMin = 1;
@@ -957,6 +957,8 @@ export const getOrganizationPlanResponseFreeRunsLimitMin = 1;
 export const getOrganizationPlanResponseFreeRunsAllowanceMin = 1;
 
 export const getOrganizationPlanResponseAddCardUrlMax = 2048;
+
+export const getOrganizationPlanResponseBillingUrlMax = 2048;
 
 export const getOrganizationPlanResponseAdminsItemIdMin = 1;
 
@@ -1033,6 +1035,19 @@ export const GetOrganizationPlanResponse = zod
       .nullable()
       .describe(
         "Where an owner or an admin goes in the browser to add a card, or to update it after a failed payment. A page to open, not an API call. Null for a member, and when the organization needs no card. Set for an owner or an admin whose own free runs are left while other members' runs wait for the card (heldBackCount above 0).",
+      ),
+    billingUrl: zod
+      .string()
+      .max(getOrganizationPlanResponseBillingUrlMax)
+      .nullish()
+      .describe(
+        "Where an owner or an admin goes in the browser to add a card before one is needed, or to see and change how the organization pays. A page to open, not an API call. Unlike addCardUrl it doesn't mean anything is waiting for a card, so don't prompt because it is set. Null for a member, and where there is nothing to open. Present only while required is true; absent otherwise, and from a server that predates it.",
+      ),
+    cardOnFile: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True when the organization has a card saved that OpenBot uses without asking again. When somebody's free runs end, the organization goes onto the plan and their run goes ahead. While status is active, inviting somebody adds a seat, and the part of the month that is left is on the next invoice. False when there is none, or when the organization pays in a way that needs each seat bought first (SEAT_REQUIRED). Present only while required is true; absent otherwise, and from a server that predates it.",
       ),
     admins: zod
       .array(

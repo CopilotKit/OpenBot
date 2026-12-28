@@ -176,6 +176,9 @@ export const getGetOrganizationPlanResponseMock = (): OrganizationPlan => ({
   trialEndsAt: null,
   renewsAt: null,
   addCardUrl: null,
+  billingUrl:
+    "/api/auth/hosted/billing?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe",
+  cardOnFile: false,
 });
 
 export const getListInvitationsResponseMock = (): InvitationPage => ({

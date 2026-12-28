@@ -51,6 +51,14 @@ export interface OrganizationPlan {
    */
   addCardUrl: string | null;
   /**
+   * Where an owner or an admin goes in the browser to add a card before one is needed, or to see and change how the organization pays. A page to open, not an API call. Unlike addCardUrl it doesn't mean anything is waiting for a card, so don't prompt because it is set. Null for a member, and where there is nothing to open. Present only while required is true; absent otherwise, and from a server that predates it.
+   * @maxLength 2048
+   * @nullable
+   */
+  billingUrl?: string | null;
+  /** True when the organization has a card saved that OpenBot uses without asking again. When somebody's free runs end, the organization goes onto the plan and their run goes ahead. While status is active, inviting somebody adds a seat, and the part of the month that is left is on the next invoice. False when there is none, or when the organization pays in a way that needs each seat bought first (SEAT_REQUIRED). Present only while required is true; absent otherwise, and from a server that predates it. */
+  cardOnFile?: boolean;
+  /**
    * The organization's owners and then its admins, so a member whose runs are held back knows whom to ask and how to reach them. Present only to a reader who is neither an owner nor an admin, while required is true and the reader's own runs can't start until a card is added or updated: status is none, or past_due with every free run used (freeRunsUsedPercent 100), or past_due where this OpenBot gives no free runs. Absent otherwise, and from a server that predates it. Only ever the reader's own organization's people.
    * @maxItems 100
    */
