@@ -362,13 +362,17 @@ function markerRefs(): { ref: string }[] {
     const run = spawnSync(
       "git",
       [
-        // retried: three tries in this loop, then the API
+        // retried: three tries in this loop, each with a limit of 30 s, then the API
         "ls-remote",
         `https://github.com/${markerRepository}.git`,
         `refs/heads/${prefix}*`,
       ],
       // Never a prompt for credentials: the repository is public.
-      { encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } },
+      {
+        encoding: "utf8",
+        env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+        timeout: 30_000,
+      },
     );
     if (run.status === 0) return lsRemoteRefs(run.stdout);
     console.log(
