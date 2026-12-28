@@ -50,6 +50,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fetchWithRetry } from "./fetch-retry";
 import { fetchRefs, fileAt, gitIn } from "./git-file";
+import { atTestEnd, waitUntil } from "../tests/support/wait-until";
 
 // Each test starts processes (scripts/test-timeouts.test.ts): a loaded runner's spawns take longer than bun's 5 s.
 setDefaultTimeout(30_000);
@@ -1512,12 +1513,11 @@ first_git() {
     fi
   done
 }
-for _ in $(seq 50); do
+for _ in $(seq 200); do
   left="$(first_git)"
   if [ -z "$left" ]; then break; fi
   echo "Stopping the first try's git: $(tr '\\n' ' ' <<<"$left")"
   xargs kill -9 <<<"$left" 2>/dev/null || true
-  sleep 0.1
 done
 if [ -n "$left" ]; then echo "::error::The first try's git is still running: $left"; exit 1; fi
 rm -rf "$FIRST_TRY/.git"`;
@@ -1798,7 +1798,7 @@ jobs:
 describe("a first try stopped at its limit, its git still running", () => {
   const root = mkdtempSync(join(tmpdir(), "first-try-left-running-"));
   afterAll(() => rmSync(root, { recursive: true, force: true }));
-  // The connection: the numbered one listed in `stall` waits for `go`, then fails as a dropped one.
+  // The connection: with `stall` there, the first one hangs until it is killed, as a dropped one ends.
   const connection = join(root, "connection.sh");
   writeFileSync(
     connection,
@@ -1806,8 +1806,8 @@ describe("a first try stopped at its limit, its git still running", () => {
       "#!/usr/bin/env bash",
       `echo connection >> "$STALL_DIR/connections"`,
       `if [ -e "$STALL_DIR/stall" ] && [ "$(wc -l < "$STALL_DIR/connections" | tr -d ' ')" = 1 ]; then`,
-      `  for _ in $(seq 200); do [ -e "$STALL_DIR/go" ] && break; sleep 0.1; done`,
-      "  exit 128",
+      '  echo $$ > "$STALL_DIR/stalled"',
+      "  exec sleep 600",
       "fi",
       "shift",
       'exec sh -c "$*"',
@@ -1859,13 +1859,6 @@ describe("a first try stopped at its limit, its git still running", () => {
       throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
     return result.stdout.toString().trim();
   };
-  const until = async (what: string, done: () => boolean) => {
-    for (let i = 0; i < 100; i++) {
-      if (done()) return;
-      await Bun.sleep(100);
-    }
-    throw new Error(`Still waiting after 10 s: ${what}`);
-  };
   const alive = (pid: number) => {
     try {
       process.kill(pid, 0);
@@ -1910,59 +1903,60 @@ describe("a first try stopped at its limit, its git still running", () => {
       Bun.spawn(["git", "cat-file", "--batch"], { cwd: source, stdin: "pipe" }),
       Bun.spawn(["sleep", "60"], { cwd: workspace }),
     ];
-    let left = 0;
-    try {
-      repository();
-      writeFileSync(join(stall, "stall"), "");
-      const pidFile = join(stall, "git.pid");
-      const first = Bun.spawn([process.execPath, action, pidFile, ...update], {
-        cwd: workspace,
-        env: env(stall),
-        stdout: "ignore",
-        stderr: "ignore",
-      });
-      await until("the first try's clone to stall", () =>
-        existsSync(join(stall, "connections")),
-      );
-      left = Number(readFileSync(pidFile, "utf8"));
-      // The step's limit, as the runner applies it.
-      first.kill("SIGINT");
-      await first.exited;
-      expect(alive(left)).toBe(true);
-
-      const cleared = Bun.spawnSync(["bash", "-eo", "pipefail", "-c", clear], {
-        cwd: workspace,
-        env: { ...process.env, FIRST_TRY: workspace },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      expect(cleared.stderr.toString()).toBe("");
-      expect(cleared.exitCode).toBe(0);
-      const leftAfterClear = alive(left);
-      expect(others.map((other) => alive(other.pid))).toEqual([true, true]);
-
-      // The second try: actions/checkout empties a folder with no .git, and starts again.
-      for (const entry of readdirSync(workspace))
-        rmSync(join(workspace, entry), { recursive: true, force: true });
-      repository();
-      run(["-C", workspace, ...update], stall);
-      const checkout = join(workspace, "library");
-      run(["-C", checkout, "fetch", "--quiet", "origin", candidate], stall);
-      run(["-C", checkout, "checkout", "--quiet", "--detach", candidate]);
-
-      // The first try's connection fails at last, while the job runs.
-      writeFileSync(join(stall, "go"), "");
-      await until("what the first try left to end", () => !alive(left));
-      return {
-        leftAfterClear,
-        commit: run(["-C", checkout, "rev-parse", "HEAD"]),
-        changes: run(["-C", checkout, "status", "--porcelain"]),
-        file: readFileSync(join(checkout, "scripts", "start.sh"), "utf8"),
-      };
-    } finally {
-      writeFileSync(join(stall, "go"), "");
+    atTestEnd(() => {
       for (const other of others) other.kill("SIGKILL");
-    }
+    });
+    repository();
+    writeFileSync(join(stall, "stall"), "");
+    const pidFile = join(stall, "git.pid");
+    const first = Bun.spawn([process.execPath, action, pidFile, ...update], {
+      cwd: workspace,
+      env: env(stall),
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    const stalled = await waitUntil(
+      () =>
+        existsSync(join(stall, "stalled")) &&
+        Number(readFileSync(join(stall, "stalled"), "utf8")),
+      "the first try's clone stalled",
+    );
+    atTestEnd(() => alive(stalled) && process.kill(stalled, "SIGKILL"));
+    const left = Number(readFileSync(pidFile, "utf8"));
+    // The step's limit, as the runner applies it.
+    first.kill("SIGINT");
+    await first.exited;
+    expect(alive(left)).toBe(true);
+
+    const cleared = Bun.spawnSync(["bash", "-eo", "pipefail", "-c", clear], {
+      cwd: workspace,
+      env: { ...process.env, FIRST_TRY: workspace },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(cleared.stderr.toString()).toBe("");
+    expect(cleared.exitCode).toBe(0);
+    const leftAfterClear = alive(left);
+    expect(others.map((other) => alive(other.pid))).toEqual([true, true]);
+
+    // The second try: actions/checkout empties a folder with no .git, and starts again.
+    for (const entry of readdirSync(workspace))
+      rmSync(join(workspace, entry), { recursive: true, force: true });
+    repository();
+    run(["-C", workspace, ...update], stall);
+    const checkout = join(workspace, "library");
+    run(["-C", checkout, "fetch", "--quiet", "origin", candidate], stall);
+    run(["-C", checkout, "checkout", "--quiet", "--detach", candidate]);
+
+    // The first try's connection fails at last, while the job runs.
+    process.kill(stalled, "SIGKILL");
+    await waitUntil(() => !alive(left), "what the first try left ended");
+    return {
+      leftAfterClear,
+      commit: run(["-C", checkout, "rev-parse", "HEAD"]),
+      changes: run(["-C", checkout, "status", "--porcelain"]),
+      file: readFileSync(join(checkout, "scripts", "start.sh"), "utf8"),
+    };
   }
 
   test("clearing only its .git, the first try's git moves the submodule back under the job (28 Dec 2026)", async () => {
