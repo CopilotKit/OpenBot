@@ -8,6 +8,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.4.3
+
+**Moving to OpenBot Cloud.**
+
+- **Changed: moving Bots between two of your organizations is off for now, while we make it safer.**
+- **Changed: moving from OpenBot on your computer to OpenBot Cloud needs a newer OpenBot Desktop, which isn't out yet.** Nothing is removed from your computer.
+- **Fixed: a very large move uses less memory on the server.**
+
 ## 1.4.2
 
 **Bots.**
