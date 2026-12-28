@@ -410,10 +410,11 @@ and while a server starts, `openbot-start`.
 
 From OpenBot 1.2.14, **Report a bug** (in the web app, OpenBot Desktop and the phone app) sends the
 report to CopilotKit, never to the person's own organization, and OpenBot keeps no copy. A report
-holds what the person wrote, any files they attach, the app and server versions, and the request
-and run ids from around the problem. It carries no names or email addresses, and the form shows the
-person what will be sent before they send it. Admin → Bug reports and Your bug reports are gone, so
-reports can't be read inside OpenBot.
+holds what the person wrote, any files they attach, the page they were on, their browser, the app
+and server versions, and the ids, models, times and outcomes of their Bot runs and failed requests
+just before it. It has ids for this install, the organization and the person, and OpenBot adds no
+name, email address or message. The form says that OpenBot adds the technical details itself. Admin →
+Bug reports and Your bug reports are gone, so reports can't be read inside OpenBot.
 
 Bug reporting is on by default. `OPENBOT_BUG_REPORTS=off` turns it off for the whole install
 (on Helm, `config.bugReports.enabled: false`): no app offers Report a bug, and the server refuses
