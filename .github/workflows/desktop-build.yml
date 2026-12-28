@@ -40,6 +40,9 @@ permissions:
 # The identity this build updates from, compiled into the app (`updates.rs`). The same expressions
 # desktop.yml uses; a called workflow does not inherit its caller's `env`.
 env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
   OPENBOT_DISTRIBUTION_ID: ${{ vars.OPENBOT_DISTRIBUTION_ID || github.repository }}
   OPENBOT_RELEASE_REPOSITORY: ${{ github.repository }}
   OPENBOT_RELEASE_CHANNEL: ${{ vars.OPENBOT_RELEASE_CHANNEL || 'stable' }}
@@ -137,7 +140,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *app-checkout
       # GitHub replaces its runner images every week or so, and a tool can go with one: the build
       # learned that win25-vs2026/20261207.335 had no unzip half an hour in. This names every tool
@@ -615,7 +618,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *tests-checkout
       - name: Check the runner image's tools
         if: runner.os == 'Windows'

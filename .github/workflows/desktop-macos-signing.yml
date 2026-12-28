@@ -139,6 +139,11 @@ defaults:
   run:
     shell: bash
 
+env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
 jobs:
   # A test is not run again on code that already passed it (the rule publishing keeps,
   # scripts/release-ci-gate.ts). A release's signing run is on a tree its release PR and main's push
@@ -149,7 +154,7 @@ jobs:
     name: Updater regressions already passed on this tree
     if: github.event_name != 'pull_request'
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 5 # two API reads
+    timeout-minutes: 9 # two API reads
     permissions:
       contents: read
       # To read this workflow's runs and their jobs.
@@ -213,7 +218,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *reuse-checkout
       - uses: $/.github/actions/setup-bun
         with:
@@ -240,7 +245,7 @@ jobs:
       contents: read
       # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
       actions: write
-    timeout-minutes: 15
+    timeout-minutes: 19
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
@@ -264,7 +269,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *checks-checkout
       # The start check, which costs no API request outside CI: CI's own start stops the pull
       # request's older heads' runs, in every workflow, with one listing (.github/actions/stop-on-failure).
@@ -455,7 +460,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *sign-checkout
       - name: Check signing configuration
         env:
@@ -735,7 +740,7 @@ jobs:
       ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
        (github.event_name == 'workflow_dispatch' && inputs.release-tag != ''))
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 15
+    timeout-minutes: 19
     # `actions: write` to start Downloads sync when this run makes the release Latest
     # (scripts/release-make-latest.sh).
     permissions:
@@ -772,7 +777,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *publish-checkout
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

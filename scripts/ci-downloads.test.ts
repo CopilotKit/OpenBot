@@ -1473,6 +1473,16 @@ echo '{"ok":true}'`,
  * cut off. So every checkout has a limit, and room for its second try within its job's. A good one took
  * 29 s at the most (6,000 of them, every kind and runner) and a stalled one 70 s or more, so 2 minutes;
  * 1 in a job of 2.
+ *
+ * FOUND THE SAME DAY: a stall the second try met too (an upgrade check: its fetch silent for 2 minutes, stopped,
+ * and silent for the second try's 2), which turned a stall that ends by itself, after 1 to 6.5 minutes,
+ * into a red run. actions/checkout tries a failed fetch 3 times, but a silent one never fails. So:
+ * - git's own limit (http.lowSpeedLimit and http.lowSpeedTime, which actions/checkout hands on to git)
+ *   ends a transfer after 20 s under 1,000 bytes a second, and actions/checkout tries it again on a new
+ *   connection. A whole fetch of every branch and tag was never silent for more than 5 s.
+ *   Bazel's CI sets the same two.
+ * - That limit doesn't cover the TLS handshake, which curl gives 300 s (the "SSL connection timeout" of
+ *   18 Dec). So the second try has 6 minutes: one such wait, and the fetch after it.
  */
 type CheckoutStep = {
   id?: string;
@@ -1541,6 +1551,8 @@ const clears = (
   step?.env?.FIRST_TRY === clearing(first);
 const secondTry = (step: CheckoutStep | undefined, id: string | undefined) =>
   isCheckout(step) && afterFirst(step, id);
+/** Longer than curl's 300 s for a handshake, with the wait and the fetch that follow it. */
+const SECOND_TRY_MINUTES = 6;
 /** What a checkout with no `timeout-minutes` is told. */
 const UNLIMITED =
   "without timeout-minutes, so a stall takes the job's whole time and the second try never starts";
@@ -1587,10 +1599,10 @@ export function checkoutProblems(where: string, text: string): string[] {
       else if (
         typeof limit === "number" &&
         typeof minutes === "number" &&
-        limit + 1 > minutes
+        limit + SECOND_TRY_MINUTES > minutes
       )
         found.push(
-          `${at}: ${what} may take ${limit} of its job's ${minutes} minutes, which leaves its second try under one`,
+          `${at}: ${what} may take ${limit} of its job's ${minutes} minutes, which leaves its second try under ${SECOND_TRY_MINUTES}`,
         );
       const id = step.id ?? "<id>";
       if (!step.id) found.push(`${at}: ${what} has no id`);
@@ -1618,8 +1630,13 @@ export function checkoutProblems(where: string, text: string): string[] {
         found.push(`${at}: the second try is another version (${next?.uses})`);
       if (JSON.stringify(next?.with) !== JSON.stringify(step.with))
         found.push(`${at}: the second try's inputs differ from the first's`);
-      if (next?.["timeout-minutes"] !== step["timeout-minutes"])
-        found.push(`${at}: the second try's timeout differs from the first's`);
+      if (
+        limit !== undefined &&
+        !(Number(next?.["timeout-minutes"]) >= SECOND_TRY_MINUTES)
+      )
+        found.push(
+          `${at}: the second try has under ${SECOND_TRY_MINUTES} minutes, less than one stalled handshake`,
+        );
     });
   return found;
 }
@@ -1696,7 +1713,11 @@ describe("a checkout is stopped at its limit and tried again", () => {
   });
 
   test("the rule catches a checkout with no limit, whose stall took its job's whole time (28 Dec 2026), and one whose limit leaves the second try no room", () => {
-    const job = (minutes: number, limit: string) => `
+    const job = (
+      minutes: number,
+      limit: string,
+      second = limit && "\n        timeout-minutes: 6",
+    ) => `
 jobs:
   proof:
     timeout-minutes: ${minutes}
@@ -1711,7 +1732,7 @@ jobs:
           FIRST_TRY: \${{ github.workspace }}
         run: ${CLEAR_YAML}
       - if: steps.checkout.outcome == 'failure'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1${limit}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1${second}
         with: *c
 `;
     const minutes = (limit: number) => `\n        timeout-minutes: ${limit}`;
@@ -1720,7 +1741,13 @@ jobs:
     ]);
     expect(checkoutProblems("images.yml", job(20, minutes(2)))).toEqual([]);
     expect(checkoutProblems("images.yml", job(2, minutes(2)))).toEqual([
-      "images.yml proof step 1: a checkout may take 2 of its job's 2 minutes, which leaves its second try under one",
+      "images.yml proof step 1: a checkout may take 2 of its job's 2 minutes, which leaves its second try under 6",
+    ]);
+    // The one both tries of which stalled: 2 minutes each.
+    expect(
+      checkoutProblems("api.yml", job(20, minutes(2), minutes(2))),
+    ).toEqual([
+      "api.yml proof step 1: the second try has under 6 minutes, less than one stalled handshake",
     ]);
     // The plain checkout as it was: no limit, and nothing to try it again.
     expect(
@@ -1771,7 +1798,7 @@ jobs:
         run: ${CLEAR_YAML}
       - if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 3
+        timeout-minutes: 6
         with: *v
       - id: sub
         continue-on-error: true
@@ -1798,7 +1825,7 @@ jobs:
           submodules: true
       - if: steps.bare.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 3
+        timeout-minutes: 6
         with: *b
       - id: pipeline
         continue-on-error: true
@@ -1813,13 +1840,13 @@ jobs:
         run: ${CLEAR_YAML}
       - if: steps.pipeline.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 3
+        timeout-minutes: 6
         with: *p
 `;
     expect(checkoutProblems("ci.yml", kin)).toEqual([
       "ci.yml verify step 1: runs after a failure, but its second try's if has no status function, so a failed job skips it",
       "ci.yml verify step 4: the second try's inputs differ from the first's",
-      "ci.yml verify step 4: the second try's timeout differs from the first's",
+      "ci.yml verify step 4: the second try has under 6 minutes, less than one stalled handshake",
       "ci.yml verify step 7: not followed by a step clearing it for the second try (if: steps.bare.outcome == 'failure', FIRST_TRY: <workspace>)",
       "ci.yml verify step 8: a checkout with submodules has no id",
       "ci.yml verify step 8: a checkout with submodules without continue-on-error: true",
@@ -1848,11 +1875,179 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 3
+        timeout-minutes: 6
         with: *watched-checkout
 `;
     expect(checkoutProblems("ci.yml", fixed)).toEqual([]);
   });
+});
+
+/** A workflow whose git would wait on a silent connection: no limit at its top, or one too slow to help. */
+function silentGitProblems(where: string, text: string): string[] {
+  const doc = (Bun.YAML.parse(text) ?? {}) as {
+    env?: Record<string, unknown>;
+    jobs?: Record<string, { steps?: { uses?: string; run?: string }[] }>;
+  };
+  const steps = Object.values(doc.jobs ?? {}).flatMap(
+    (job) => job?.steps ?? [],
+  );
+  const fetches = steps.some(
+    (step) =>
+      String(step.uses ?? "").startsWith("actions/checkout@") ||
+      /\bgit (-\S+ \S+ )*(fetch|clone|ls-remote|submodule update)\b/.test(
+        String(step.run ?? ""),
+      ),
+  );
+  if (!fetches) return [];
+  const bytes = Number(doc.env?.GIT_HTTP_LOW_SPEED_LIMIT);
+  const seconds = Number(doc.env?.GIT_HTTP_LOW_SPEED_TIME);
+  return bytes > 0 && seconds > 0 && seconds <= 30
+    ? []
+    : [
+        `${where}: its env needs GIT_HTTP_LOW_SPEED_LIMIT: 1000 and GIT_HTTP_LOW_SPEED_TIME: 20, or git waits on a silent connection until the step is stopped`,
+      ];
+}
+
+describe("git on a connection that goes silent (28 Dec 2026)", () => {
+  test("every workflow that fetches gives git its limit", () => {
+    const paths = tracked().filter((path) =>
+      /^\.github\/(workflows|actions)\/.+\.ya?ml$/.test(path),
+    );
+    expect(
+      paths.flatMap((path) =>
+        silentGitProblems(path, readFileSync(join(ROOT, path), "utf8")),
+      ),
+    ).toEqual([]);
+    const flow = (env: string, step: string) =>
+      silentGitProblems(
+        "x.yml",
+        `${env}jobs:\n  a:\n    steps:\n      - ${step}\n`,
+      ).length;
+    const limit = (time: number) =>
+      `env:\n  GIT_HTTP_LOW_SPEED_LIMIT: 1000\n  GIT_HTTP_LOW_SPEED_TIME: ${time}\n`;
+    expect(flow("", "uses: actions/checkout@abc")).toBe(1);
+    expect(
+      flow("", "run: bash scripts/retry.sh git -C x fetch -q origin"),
+    ).toBe(1);
+    expect(flow(limit(600), "uses: actions/checkout@abc")).toBe(1);
+    expect(flow(limit(20), "uses: actions/checkout@abc")).toBe(0);
+    expect(flow("", "run: git status")).toBe(0);
+  });
+
+  // Real git over HTTP, from a server that accepts one request and never answers it.
+  const stages = [
+    ["before its first answer", "GET"],
+    ["when asked for the files", "POST"],
+  ] as const;
+  for (const [stage, silent] of stages)
+    test(`silent ${stage}: git fails at its limit, and the next try gets the commit; without the limit it waits`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), "silent-git-"));
+      const clean: Record<string, string | undefined> = {
+        ...process.env,
+        GIT_TERMINAL_PROMPT: "0",
+        NO_PROXY: "127.0.0.1",
+        no_proxy: "127.0.0.1",
+        GIT_HTTP_LOW_SPEED_LIMIT: undefined,
+        GIT_HTTP_LOW_SPEED_TIME: undefined,
+      };
+      const git = (cwd: string, ...args: string[]) => {
+        const ran = Bun.spawnSync(["git", ...args], {
+          cwd,
+          env: clean,
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        if (ran.exitCode !== 0) throw new Error(ran.stderr.toString());
+        return ran.stdout.toString().trim();
+      };
+      const source = join(dir, "source");
+      git(dir, "init", "--quiet", source);
+      const who = ["-c", "user.name=test", "-c", "user.email=test@example.com"];
+      git(
+        source,
+        ...who,
+        ...["-c", "commit.gpgsign=false", "commit", "--quiet", "--allow-empty"],
+        ...["-m", "main"],
+      );
+      const sha = git(source, "rev-parse", "HEAD");
+      // How many more requests of the silent kind go unanswered, by the repository's name in the address.
+      const unanswered: Record<string, number> = { limited: 1, unlimited: 1 };
+      const server = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        idleTimeout: 0,
+        async fetch(request) {
+          const name = new URL(request.url).pathname.split("/")[1] ?? "";
+          if (request.method === silent && (unanswered[name] ?? 0) > 0) {
+            unanswered[name] = (unanswered[name] ?? 0) - 1;
+            return new Promise<Response>(() => {});
+          }
+          const advertise = request.method === "GET";
+          const pack = Bun.spawn(
+            [
+              ...["git", "upload-pack", "--stateless-rpc"],
+              ...(advertise ? ["--advertise-refs"] : []),
+              source,
+            ],
+            {
+              env: {
+                ...clean,
+                GIT_PROTOCOL: request.headers.get("git-protocol") ?? "",
+              },
+              stdin: advertise ? "ignore" : await request.blob(),
+              stdout: "pipe",
+              stderr: "ignore",
+            },
+          );
+          const body = await new Response(pack.stdout).bytes();
+          const head = advertise ? "001e# service=git-upload-pack\n0000" : "";
+          return new Response(Buffer.concat([Buffer.from(head), body]), {
+            headers: {
+              "content-type": `application/x-git-upload-pack-${advertise ? "advertisement" : "result"}`,
+            },
+          });
+        },
+      });
+      const fetching = (name: string, limit: Record<string, string>) => {
+        const into = join(dir, name);
+        git(dir, "init", "--quiet", into);
+        return Bun.spawn(
+          [
+            ...["git", "-c", "protocol.version=2", "fetch", "--no-tags"],
+            ...["--depth=1", `http://127.0.0.1:${server.port}/${name}`, "HEAD"],
+          ],
+          {
+            cwd: into,
+            env: { ...clean, ...limit },
+            stdout: "ignore",
+            stderr: "pipe",
+          },
+        );
+      };
+      const unlimited = fetching("unlimited", {});
+      try {
+        // The workflows' limit, in 2 seconds instead of 20.
+        const limit = {
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000",
+          GIT_HTTP_LOW_SPEED_TIME: "2",
+        };
+        const first = fetching("limited", limit);
+        expect(await new Response(first.stderr).text()).toContain(
+          "Operation too slow",
+        );
+        expect(await first.exited).not.toBe(0);
+        const second = fetching("limited", limit);
+        expect(await second.exited).toBe(0);
+        expect(git(join(dir, "limited"), "rev-parse", "FETCH_HEAD")).toBe(sha);
+        // The same silence with no limit, begun before both: still waiting.
+        expect(unanswered.unlimited).toBe(0);
+        expect(unlimited.exitCode).toBe(null);
+      } finally {
+        unlimited.kill("SIGKILL");
+        await server.stop(true);
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
 });
 
 /**
