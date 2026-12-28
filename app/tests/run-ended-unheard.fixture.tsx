@@ -44,6 +44,8 @@ const asksFaster = Number(asked.get("asksFaster") ?? 1);
 askTimes.retryMs /= asksFaster;
 askTimes.endingRetryMs /= asksFaster;
 
+/** A turn the server lists as the conversation's work, by its key (`?listed=`): a step it still has. */
+const listed = asked.get("listed");
 const CONVERSATION: AgentChannel = {
   id: "launch-conversation",
   name: "General Assistant",
@@ -51,6 +53,19 @@ const CONVERSATION: AgentChannel = {
   threadId: "launch-thread",
   active: true,
   lastMessageAt: "2026-11-25T18:00:00.000Z",
+  ...(listed
+    ? {
+        work: [
+          {
+            kind: "turn",
+            key: listed,
+            botId: "general-assistant",
+            botName: "General Assistant",
+            since: "2026-11-25T18:00:00.000Z",
+          } as never,
+        ],
+      }
+    : {}),
 };
 
 queryClient.setQueryDefaults(channelKeys.list(), { staleTime: Infinity });

@@ -241,9 +241,9 @@ describe.skipIf(!asked)("a message refused because its AI stopped", () => {
             expect(JSON.stringify(sent[1])).toContain("plan.txt");
             expect(JSON.stringify(sent[1])).toContain(TASK);
             expect(went[1]).toEqual(went[0] as (typeof went)[number]);
-            await expectSettled(() =>
-              button(page, "Send again").count(),
-            ).toBe(0);
+            await expectSettled(() => button(page, "Send again").count()).toBe(
+              0,
+            );
             // Answered now, so nothing says it was refused.
             await expectSettled(() => page.getByText(DETAIL).count()).toBe(0);
             await expectSettled(() =>
@@ -264,12 +264,6 @@ describe.skipIf(!asked)("a message refused because its AI stopped", () => {
         await button(page, "Check again").waitFor({ state: "detached" });
         outOfCredit = false;
         await page.goBack();
-        await button(page, "Check again")
-          .or(button(page, "Send again"))
-          .first()
-          .waitFor();
-        if (await button(page, "Check again").isVisible())
-          await button(page, "Check again").click();
         await button(page, "Send again").click({ timeout: 15_000 });
         await page.getByText(ANSWER).waitFor({ timeout: 15_000 });
         expect(sent).toHaveLength(2);

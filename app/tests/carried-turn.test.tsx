@@ -35,6 +35,7 @@ import {
 import { TURN_CUT_OFF } from "@/lib/copilot/stopped-turn";
 import { queryClient } from "@/query-client";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
+import { approvalInboxResponse } from "./approvals-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
@@ -109,6 +110,8 @@ let slowAnswers: () => number = () => 0;
 let joinsRefused: () => boolean = () => false;
 /** Whether a join token for a thread nothing has run in is refused, as the server refuses it (409). */
 let notStartedWhileEmpty = false;
+/** The steps the person was asked about, as the server's inbox lists them. None, unless a test says. */
+let asked: unknown[] = [];
 let originalFetch: typeof fetch;
 
 /**
@@ -311,6 +314,11 @@ beforeAll(() => {
           telemetryDisabled: true,
         });
       if (url.pathname.endsWith("/connect")) return connect();
+      const inbox =
+        asked.length > 0
+          ? approvalInboxResponse(url, { requests: asked })
+          : undefined;
+      if (inbox) return inbox;
       if (url.pathname.endsWith("/run")) {
         const body = RunAgentInputSchema.parse(await request.json());
         runs.push(body);
@@ -492,6 +500,7 @@ beforeEach(() => {
   lastRun = null;
   live = null;
   stepsRunHere = 0;
+  asked = [];
   stops = [];
   stopRefused = false;
   sessionStorage.clear();
@@ -1420,4 +1429,55 @@ test("a Stop the server refuses says so, and the turn it didn't stop still reads
   expect(said.textContent).not.toContain("Thread access denied");
   expect(view.getByRole("log").getAttribute("aria-busy")).toBe("true");
   expect(view.getByRole("button", { name: "Stop the Bot" })).toBeTruthy();
+}, 30_000);
+
+/*
+ * A STEP THE PERSON ALLOWED WHILE THE BOT WAS BUSY. The server finishes it once the conversation is
+ * free, up to half an hour later, and lists it as a turn it carries until then. The page counted ten
+ * minutes from the answer, and then read as at rest over a step still to come.
+ */
+const allowed = (minutesAgo: number) => ({
+  id: "allowed-step",
+  status: "approved",
+  decision: "allow_once",
+  decidedAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+  action: {
+    botId: BOT,
+    toolRef: "computer/computer_run_command",
+    effect: "write",
+    scope: "computer",
+    threadId: channel.threadId,
+    toolCallId: "add",
+    args: { command: COMMAND },
+    target: {},
+  },
+});
+/** The conversation's work while the allowed step waits, as the server lists it. */
+const WAITING: AgentChannel = {
+  ...channel,
+  work: CARRYING.work?.map((entry) => ({
+    ...entry,
+    key: "approval:allowed-step",
+  })),
+};
+
+test("a step allowed long ago that the server still lists reads as working, with Stop, until the server is done with it", async () => {
+  stored = wholeTurn([{ id: "ask", role: "user", content: ASKED }]);
+  lastRun = "asked";
+  endings.set("asked", "succeeded");
+  asked = [allowed(25)];
+  const view = render(app(WAITING));
+  await view.findByText(DONE, {}, { timeout: 15_000 });
+  await waitFor(() =>
+    expect(view.getByRole("log").getAttribute("aria-busy")).toBe("true"),
+  );
+  expect(view.getByRole("button", { name: "Stop the Bot" })).toBeTruthy();
+
+  // The server is done with it: the list says so, and the conversation is free.
+  view.rerender(app());
+  await waitFor(
+    () => expect(view.getByRole("log").getAttribute("aria-busy")).toBe("false"),
+    { timeout: 15_000 },
+  );
+  expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull();
 }, 30_000);
