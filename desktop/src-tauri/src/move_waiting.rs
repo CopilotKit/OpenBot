@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::move_to_cloud::{
-    move_notes, short_of, short_shown, Count, MoveNote, ToConfirm, Verification,
+    move_notes, short_of, short_shown, Count, MoveNote, NotChecked, ToConfirm, Verification,
 };
 
 /// The record's file, in the app's own folder.
@@ -260,6 +260,16 @@ pub trait Finish {
     fn check(&mut self, waiting: &Waiting) -> Result<Verification, String>;
     /// The check asked as confirmed (`MOVE_NOTES_CONFIRMED`): the routines are let go.
     fn confirmed(&mut self, waiting: &Waiting) -> Result<Verification, String>;
+    /// `confirmed` when `confirmed`, otherwise the check; refused with a sentence for the person,
+    /// where the OpenBot it went into says one (`NotChecked::Refused`).
+    fn answered(&mut self, waiting: &Waiting, confirmed: bool) -> Result<Verification, NotChecked> {
+        let answer = if confirmed {
+            self.confirmed(waiting)
+        } else {
+            self.check(waiting)
+        };
+        answer.map_err(NotChecked::NoAnswer)
+    }
     /// The earlier OpenBot removed. What couldn't be, or Err: nothing was, and why.
     fn remove(&mut self, waiting: &Waiting) -> Result<Vec<String>, String>;
 }
@@ -497,14 +507,14 @@ fn asked(
         log::warn!("[move] the check couldn't be put on record: {error}");
         return Err(Finished::Unfinished(RECORD_UNREADABLE.to_owned()));
     }
-    let answer = if confirmed {
-        with.confirmed(waiting)
-    } else {
-        with.check(waiting)
-    };
-    let answer = match answer {
+    let answer = match with.answered(waiting, confirmed) {
         Ok(answer) => answer,
-        Err(detail) => {
+        // Its own sentence is what the person reads: nothing else changes.
+        Err(NotChecked::Refused(said)) => {
+            log::warn!("[move] the check was refused");
+            return Err(Finished::Unfinished(said));
+        }
+        Err(NotChecked::NoAnswer(detail)) => {
             log::warn!("[move] the check got no answer that can be read: {detail}");
             return Err(Finished::Unfinished(CHECK_AGAIN.to_owned()));
         }
