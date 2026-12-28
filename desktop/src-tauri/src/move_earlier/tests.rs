@@ -2620,3 +2620,56 @@ fn a_skill_file_that_isnt_text_is_saved_by_save_a_copy() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&picked);
 }
+
+/**
+Pictures sent in a chat were still kept whole where the export carries them as rows of their own
+(`attachments`), and counted toward the size kept: past it, a routine, a memory and a workspace file
+were left out. A chat file's row keeps only its kind and name, so its contents are neither kept nor
+counted; its conversation names it and is only partly shown (`Look::Partly`).
+*/
+#[test]
+fn chat_files_kept_as_rows_are_never_kept_or_counted() {
+    let data = STANDARD.encode(vec![0xd8u8; 1400]);
+    let records = [
+        json!({"t": "row", "table": "channels", "row": {"id": "ch1", "name": "Trips"}}),
+        json!({"t": "row", "table": "attachments", "row": {"id": "a1", "channelId": "ch1",
+            "name": "beach.jpg", "mimeType": "image/jpeg", "bytes": {"$bytes": data}}}),
+        json!({"t": "row", "table": "schedules", "row": {"id": "s1", "title": "Mornings"}}),
+        json!({"t": "row", "table": "personal_memories", "row": {"id": "m1",
+            "content": "Prefers window seats."}}),
+        json!({"t": "workspace-file", "botId": "agent_1", "path": "plan.md", "offset": 0,
+            "data": STANDARD.encode("Plan it."), "last": true}),
+    ];
+    let items = [
+        "Conversation Trips",
+        "Routine Mornings",
+        "A Memory",
+        "Planner's workspace file: plan.md",
+    ];
+    let named = [
+        row("channels", "ch1"),
+        row("schedules", "s1"),
+        row("personal_memories", "m1"),
+        json!({"table": "workspace-file", "key": {"botId": "agent_1", "path": "plan.md"}}),
+    ];
+    let dir = folder("chat-file-rows");
+    let mut keep = Keep::with_most(Served::of(&records), 2000);
+    sent(&mut keep);
+    let waiting = waiting_with(&[note(&items, &named)]);
+    move_waiting::keep(&dir, &waiting).unwrap();
+    keep.save(&dir).unwrap();
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    assert_eq!(texts(&look)[1], Some("title: Mornings"));
+    assert_eq!(texts(&look)[2], Some("content: Prefers window seats."));
+    assert_eq!(texts(&look)[3], Some("Plan it."));
+    assert_eq!(look[0][0].look, Look::Partly, "{:?}", look[0][0]);
+    let trips = texts(&look)[0].unwrap();
+    assert!(trips.contains("beach.jpg"), "{trips}");
+    let kept = std::fs::read_to_string(dir.join(FOLDER).join(KEPT)).unwrap();
+    assert!(!kept.contains(&data[..40]), "a picture's data is kept");
+    assert_eq!(
+        without_list(&dir, &waiting.to_confirm()),
+        Ok(vec!["Conversation Trips".to_owned()])
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

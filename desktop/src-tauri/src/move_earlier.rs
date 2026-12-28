@@ -26,12 +26,13 @@ file is kept as they typed it.
 At most `MOST_BYTES` of the export is kept. A record too large for what is left is left out alone,
 and the item that names it says so (`LEFT_OUT`); a conversation some of whose messages were left
 out says so first (`PART_LEFT_OUT`). What counts is what is kept, never what was taken out: a
-picture or a file sent in a chat keeps only its kind and name (`words_only`), so it costs next to
-nothing. A workspace file that isn't text, or is larger than `FILE_MOST`, keeps no text and costs
-nothing here: it is kept as it is, in a file of its own beside the text (`Lines::piece`, at most
-`STORED_MOST` for a move), and Save a copy writes it (`FILE_IN_COPY`). So is a skill's file that
-isn't text (`Lines::store`); Remove waits for a copy that holds each. A learned skill's files are
-text alone, as the export carries them.
+picture or a file sent in a chat keeps only its kind and name, in its messages (`words_only`) and
+as a row of its own (`ATTACHMENTS`), so it costs next to nothing, and its conversation is only
+partly shown. A workspace file that isn't text, or is larger than `FILE_MOST`, keeps no text and
+costs nothing here: it is kept as it is, in a file of its own beside the text (`Lines::piece`, at
+most `STORED_MOST` for a move), and Save a copy writes it (`FILE_IN_COPY`). So is a skill's file
+that isn't text (`Lines::store`); Remove waits for a copy that holds each. A learned skill's files
+are text alone, as the export carries them.
 
 Where it is kept: one file (`KEPT`) in a folder of its own (`FOLDER`) beside the move's record, made
 readable by this user alone as it is made (0700 and 0600 on macOS and Linux, an owner-only access
@@ -437,10 +438,17 @@ impl Lines {
                     return;
                 }
                 let mut some_not_kept = false;
-                let row = match only {
+                let mut row = match only {
                     Some(columns) => columns_only(&record["row"], columns, &mut some_not_kept),
                     None => record["row"].clone(),
                 };
+                // A file sent in a chat keeps only its kind and name, never its contents, which
+                // are never shown: they are neither kept nor counted (`words_only`).
+                if table == ATTACHMENTS {
+                    if let Some(fields) = row.as_object_mut() {
+                        fields.remove("bytes");
+                    }
+                }
                 let mut row = row_without_secrets(table, &row, &mut some_not_kept);
                 let mut stored = None;
                 if table == SKILL_FILES {
@@ -733,6 +741,10 @@ impl Write for Lines {
 fn kept_size(record: &Value) -> usize {
     serde_json::to_vec(record).map_or(0, |bytes| bytes.len())
 }
+
+/// The table of the files sent in chats, each a row with its conversation (`channelId`), its kind
+/// (`mimeType`), its name and its bytes (`bytes`).
+const ATTACHMENTS: &str = "attachments";
 
 /// The table of a skill's files, each a row with its path and its bytes (`bytes`).
 const SKILL_FILES: &str = "skill_files";
@@ -1712,7 +1724,18 @@ fn text_for(named: &NoteRecord, kept_file: &KeptFile) -> Option<(String, bool)> 
                     text.push_str(&format!("    {line}\n"));
                 }
             }
+            // Each file sent in it, by its name only (`ATTACHMENTS`): the rest is only there.
+            for sent in kept.iter().filter(|each| {
+                each.table == ATTACHMENTS && id.is_some() && each.record["channelId"].as_str() == id
+            }) {
+                partly = true;
+                text.push_str(&format!("{}\n", unhidden(&not_words(&sent.record))));
+            }
             text
+        }
+        ATTACHMENTS => {
+            partly = true;
+            unhidden(&not_words(&record.record))
         }
         _ => fields_text(&record.table, &record.record, kept, &mut some_not_kept),
     };
