@@ -1615,7 +1615,8 @@ struct Scv1Here {
     export_started: Option<String>,
     /// The person the export named, once it was read (`WithRegularRows`).
     person: Arc<Mutex<Option<String>>>,
-    /// Its shared computer, stopped, once the move reads it (`computer`).
+    /// Its shared computer, stopped, once the move reads it (`computer`), and at the latest just
+    /// before scv1 is stopped for the check (`stop_for_check`).
     computer: Option<stack::StoppedComputer>,
     /// The files left out for their size, kept on this computer (`set_aside`).
     aside: Vec<scv1_set_aside::Kept>,
@@ -1662,12 +1663,7 @@ impl Scv1Here {
 
     /// Its shared computer, stopped from now until it is removed, so nothing writes to its files.
     fn computer(&mut self) -> Result<&mut stack::StoppedComputer, String> {
-        if self.computer.is_none() {
-            self.computer = Some(stack::stopped_shared_computer(&self.engine, &self.root)?);
-        }
-        self.computer
-            .as_mut()
-            .ok_or_else(|| "the shared computer wasn't found".to_owned())
+        check_computer(&mut self.computer, &self.engine, &self.root)
     }
 
     /// A Bot's name in its database; a Bot with none is named by its id.
@@ -1715,6 +1711,47 @@ impl Scv1Here {
         if let Err(error) = moving::Here::moved(self) {
             log::warn!("[scv1 move] putting the check on record didn't finish: {error}");
         }
+    }
+}
+
+/// scv1's shared computer as the check reads it (`Scv1Here::computer`), found and stopped once.
+fn check_computer<'a>(
+    computer: &'a mut Option<stack::StoppedComputer>,
+    engine: &openbot_desktop_lib::engine::Address,
+    root: &Path,
+) -> Result<&'a mut stack::StoppedComputer, String> {
+    if computer.is_none() {
+        *computer = Some(stack::stopped_shared_computer(engine, root)?);
+    }
+    computer
+        .as_mut()
+        .ok_or_else(|| "the shared computer wasn't found".to_owned())
+}
+
+/**
+scv1 stopped for the check (`Scv1Here::stop`) by `stop`, which says what it couldn't stop. Its shared
+computer is found first (`check_computer`), while its container is still there: `stop` is
+`compose down`, which removes it and keeps its volumes, and the check reads them after. Not found
+here, the check tries again and, not found then either, keeps scv1 and offers Retry
+(`computer_kinds`): nothing is removed unread.
+*/
+fn stop_for_check(
+    computer: &mut Option<stack::StoppedComputer>,
+    engine: &openbot_desktop_lib::engine::Address,
+    root: &Path,
+    stop: impl FnOnce() -> Vec<String>,
+) -> Result<(), String> {
+    if let Err(detail) = check_computer(computer, engine, root) {
+        log::warn!("[scv1 move] its computer couldn't be found before the check: {detail}");
+    }
+    let left = stop();
+    if left.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "the earlier OpenBot didn't stop before the check: {}",
+            left.join("; ")
+        ))
     }
 }
 
@@ -2411,15 +2448,10 @@ impl moving::Here for Scv1Here {
 
     /// Stopped as a failed move stops it (`stop_scv1_left`): `compose down`, nothing deleted.
     fn stop(&mut self) -> Result<(), String> {
-        let left = stop_scv1_left(&self.root);
-        if left.is_empty() {
-            Ok(())
-        } else {
-            Err(format!(
-                "the earlier OpenBot didn't stop before the check: {}",
-                left.join("; ")
-            ))
-        }
+        let root = self.root.clone();
+        stop_for_check(&mut self.computer, &self.engine, &self.root, || {
+            stop_scv1_left(&root)
+        })
     }
 
     fn tried_before(&self) -> bool {
@@ -3574,6 +3606,105 @@ mod tests {
     use serde_json::{json, Value};
     use sha2::{Digest, Sha256};
     use std::io::{Read as _, Write as _};
+
+    /// The check before removal reads scv1's shared computer after the move stopped scv1 for the
+    /// check (`Scv1Here::stop`), as Regular's own Stop does: `compose down`, which removes its
+    /// containers and keeps their volumes. Its files are still read, every one, and its own setting
+    /// for each Bot's folder with them. Against a real engine, with its own Compose project.
+    ///
+    /// ```sh
+    /// cargo test --locked --bin openbot-desktop the_check_reads_the_shared_computer_after_the_move_took_scv1_down -- --ignored
+    /// ```
+    #[test]
+    #[ignore = "creates an isolated Compose project and volumes on the selected engine"]
+    fn the_check_reads_the_shared_computer_after_the_move_took_scv1_down() {
+        const IMAGE: &str = "pgvector/pgvector:pg17";
+        let unique = format!(
+            "{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let project = format!("openbot-check-fixture-{unique}");
+        let root = std::env::temp_dir().join(format!("openbot-check-fixture-{unique}"));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join(stack::PROJECT_FILE),
+            json!({ "project": project }).to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("docker-compose.yml"),
+            format!(
+                "services:\n  agent-computer:\n    image: {IMAGE}\n    init: true\n    command: [\"sleep\", \"infinity\"]\n    environment:\n      COMPUTER_SEPARATE_WORKSPACES: \"on\"\n    volumes:\n      - agent-workspace:/workspace\n      - agent-profiles:/profiles\n  supervisor:\n    image: {IMAGE}\n    init: true\n    command: [\"sleep\", \"infinity\"]\n    environment:\n      COMPUTER_NAMESPACE: check{}\nvolumes:\n  agent-workspace: {{}}\n  agent-profiles: {{}}\n",
+                std::process::id()
+            ),
+        )
+        .unwrap();
+        let address = openbot_desktop_lib::engine::Address::new(
+            openbot_desktop_lib::engine::Engine::Docker,
+            None,
+        )
+        .pin()
+        .expect("the test engine answers");
+
+        let workflow = std::panic::catch_unwind(|| {
+            let up = stack::compose_command_for(&address, &root, &stack::Secrets::new())
+                .args(["up", "-d", "agent-computer", "supervisor"])
+                .output()
+                .unwrap();
+            assert!(
+                up.status.success(),
+                "{}",
+                String::from_utf8_lossy(&up.stderr)
+            );
+            // A Bot's file and its browser profile, on the computer's own volumes.
+            let wrote = stack::compose_command_for(&address, &root, &stack::Secrets::new())
+                .args([
+                    "exec",
+                    "-T",
+                    "agent-computer",
+                    "sh",
+                    "-c",
+                    "mkdir -p /workspace/computers/p~bot /profiles/p~bot/Default \
+                     && echo notes > /workspace/computers/p~bot/notes.txt \
+                     && echo cookies > /profiles/p~bot/Default/Cookies",
+                ])
+                .output()
+                .unwrap();
+            assert!(
+                wrote.status.success(),
+                "{}",
+                String::from_utf8_lossy(&wrote.stderr)
+            );
+
+            // The move's order: stopped for the check (`ask`), then read (`stays`).
+            let mut computer = None;
+            stop_for_check(&mut computer, &address, &root, || {
+                stack::down(&address, &root).err().into_iter().collect()
+            })
+            .expect("scv1 stops for the check");
+            let found = check_computer(&mut computer, &address, &root)
+                .expect("the check finds the shared computer");
+            let listing = found.listing().expect("its files are listed");
+            assert!(
+                listing.contains("/workspace/computers/p~bot/notes.txt")
+                    && listing.contains("/profiles/p~bot/Default/Cookies"),
+                "{listing}"
+            );
+            assert_eq!(found.separate(), Ok(true));
+        });
+
+        let _ = stack::compose_command_for(&address, &root, &stack::Secrets::new())
+            .args(["down", "--volumes", "--remove-orphans"])
+            .output();
+        let _ = std::fs::remove_dir_all(&root);
+        if let Err(panic) = workflow {
+            std::panic::resume_unwind(panic);
+        }
+    }
 
     /// The move from scv1 goes into native on this computer: a Retry against a server from before
     /// the move's notes names this OpenBot's update, never OpenBot Cloud.

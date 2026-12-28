@@ -6365,9 +6365,14 @@ fn shared_computer_volumes(engine: &Address, root: &Path) -> Result<(String, Str
         .next()
         .map(str::to_string)
         .ok_or("the shared computer has not been created")?;
+    container_volumes(engine, &id)
+}
+
+/// The volumes the container `id` keeps `/workspace` and `/profiles` on.
+fn container_volumes(engine: &Address, id: &str) -> Result<(String, String), String> {
     let inspected = engine
         .command()
-        .args(["inspect", "--format", "{{json .Mounts}}", &id])
+        .args(["inspect", "--format", "{{json .Mounts}}", id])
         .output()
         .map_err(|error| format!("could not read the shared computer's volumes: {error}"))?;
     if !inspected.status.success() {
@@ -6566,11 +6571,20 @@ The shared computer, stopped, for the files the move keeps on this computer (`sc
 Stopped as `shared_computer_profiles` stops it, so nothing writes to its files while they are read;
 the move removes it afterwards. Each read is a throwaway container from its own image with its
 volumes read-only, as there, that only ever reads.
+
+What the reads need is taken from the container once, here: its image, its two volumes by name and
+its setting for each Bot's folder. The move stops scv1 for its check with `compose down`, which
+removes the container and keeps its volumes, and the check reads them after that.
 */
 pub struct StoppedComputer {
     engine: Address,
-    id: String,
     image: String,
+    /// The volume it keeps `/workspace` on.
+    workspace: String,
+    /// The volume it keeps `/profiles` on.
+    profiles: String,
+    /// Whether it keeps each Bot's files in a folder of its own (`COMPUTER_SEPARATE_WORKSPACES`).
+    separate: bool,
 }
 
 pub fn stopped_shared_computer(engine: &Address, root: &Path) -> Result<StoppedComputer, String> {
@@ -6606,11 +6620,38 @@ pub fn stopped_shared_computer(engine: &Address, root: &Path) -> Result<StoppedC
     if image.is_empty() {
         return Err("the shared computer names no image".into());
     }
+    let (workspace, profiles) = container_volumes(engine, &id)?;
     Ok(StoppedComputer {
         engine: engine.clone(),
-        id,
         image,
+        workspace,
+        profiles,
+        separate: separate_workspaces(engine, &id)?,
     })
+}
+
+/// Whether the container `id` keeps each Bot's files in a folder of its own
+/// (`COMPUTER_SEPARATE_WORKSPACES` on). Only that one setting is printed, never the rest of its
+/// environment, which holds its token.
+fn separate_workspaces(engine: &Address, id: &str) -> Result<bool, String> {
+    let inspected = engine
+        .command()
+        .args([
+            "inspect",
+            "--format",
+            r#"{{range .Config.Env}}{{if eq (index (split . "=") 0) "COMPUTER_SEPARATE_WORKSPACES"}}{{.}}{{"\n"}}{{end}}{{end}}"#,
+            id,
+        ])
+        .output()
+        .map_err(|error| format!("could not read the shared computer's settings: {error}"))?;
+    if !inspected.status.success() {
+        return Err(command_said(&inspected.stderr));
+    }
+    // Unset is one folder for every Bot.
+    Ok(String::from_utf8_lossy(&inspected.stdout)
+        .lines()
+        .filter_map(|line| line.strip_prefix("COMPUTER_SEPARATE_WORKSPACES="))
+        .any(|value| value.trim().eq_ignore_ascii_case("on")))
 }
 
 /// The first of its arguments that is a regular file reached by no link (`realpath` is itself):
@@ -6657,31 +6698,14 @@ impl StoppedComputer {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
 
-    /// Whether it keeps each Bot's files in a folder of its own (`COMPUTER_SEPARATE_WORKSPACES`
-    /// on). Only that one setting is printed, never the rest of its environment, which holds its
-    /// token.
+    /// Whether it keeps each Bot's files in a folder of its own (`separate_workspaces`), as read
+    /// when it was found.
     pub fn separate(&self) -> Result<bool, String> {
-        let inspected = self
-            .engine
-            .command()
-            .args([
-                "inspect",
-                "--format",
-                r#"{{range .Config.Env}}{{if eq (index (split . "=") 0) "COMPUTER_SEPARATE_WORKSPACES"}}{{.}}{{"\n"}}{{end}}{{end}}"#,
-                &self.id,
-            ])
-            .output()
-            .map_err(|error| format!("could not read the shared computer's settings: {error}"))?;
-        if !inspected.status.success() {
-            return Err(command_said(&inspected.stderr));
-        }
-        // Unset is one folder for every Bot.
-        Ok(String::from_utf8_lossy(&inspected.stdout)
-            .lines()
-            .filter_map(|line| line.strip_prefix("COMPUTER_SEPARATE_WORKSPACES="))
-            .any(|value| value.trim().eq_ignore_ascii_case("on")))
+        Ok(self.separate)
     }
 
+    /// A throwaway container with its two volumes, read-only, by name: there whether or not its
+    /// own container still is.
     fn read(&self, script: &str, args: &[String]) -> Command {
         let mut command = self.engine.command();
         command
@@ -6702,8 +6726,10 @@ impl StoppedComputer {
                 "0:0",
                 "--label",
                 "openbot.move=set-aside",
-                "--volumes-from",
-                &format!("{}:ro", self.id),
+                "--volume",
+                &format!("{}:/workspace:ro", self.workspace),
+                "--volume",
+                &format!("{}:/profiles:ro", self.profiles),
                 "--entrypoint",
                 "sh",
                 &self.image,
