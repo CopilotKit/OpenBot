@@ -12,7 +12,8 @@ record is found by those alone, never by reading the item's words. An item that 
 that isn't kept, says it can't be shown here and where it still is (`NOT_SHOWN`).
 
 What is kept never holds a secret the export carries in a place of its own: no row of a table of
-keys, connections, sessions or sign-ins, no field whose name says it holds a key, a token, a
+keys, connections, sessions or sign-ins (but the columns a person reads of an AI connection and a
+voice call, `ONLY_COLUMNS`), no field whose name says it holds a key, a token, a
 password, a licence, an address or a header (but the few columns a row is found by that only sound
 like one, `KEY_COLUMNS`), no settings written out as one text, and no sealed record
 (`without_secrets`). A setting written freely, such as a Bot's configuration, keeps only what the
@@ -164,6 +165,60 @@ row is found by them.
 */
 const KEY_COLUMNS: &[(&str, &[&str])] = &[("artifact_page_documents", &["ownerKey", "key"])];
 
+/**
+Tables whose names sound like keys or sign-ins (`SECRET_TABLE`, `SECRET`) though a note may ask the
+person to look at their rows: the AI an organization connected (its provider, model and the account
+it signed in with) and voice calls (when, how long, the summary and the transcript). Only the
+columns listed are kept, then as any row's are (`row_without_secrets`); never an address, a key or
+a sign-in of theirs.
+*/
+const ONLY_COLUMNS: &[(&str, &[&str])] = &[
+    (
+        "ai_connections",
+        &["organizationId", "provider", "model", "login", "changedAt"],
+    ),
+    (
+        "additional_ai_connections",
+        &["organizationId", "provider", "model", "login", "connectedAt"],
+    ),
+    (
+        "voice_sessions",
+        &[
+            "id",
+            "channelId",
+            "startedAt",
+            "endedAt",
+            "durationSeconds",
+            "summary",
+            "transcript",
+        ],
+    ),
+];
+
+/// The only columns of `table`'s rows kept (`ONLY_COLUMNS`), or None where it isn't listed.
+fn only_columns(table: &str) -> Option<&'static [&'static str]> {
+    ONLY_COLUMNS
+        .iter()
+        .find(|(named, _)| *named == table)
+        .map(|(_, columns)| *columns)
+}
+
+/// `row` with only `columns`; `some_not_kept` is set when another column held something.
+fn columns_only(row: &Value, columns: &[&str], some_not_kept: &mut bool) -> Value {
+    let Some(fields) = row.as_object() else {
+        return Value::Null;
+    };
+    let mut kept = serde_json::Map::new();
+    for (name, value) in fields {
+        if columns.contains(&name.as_str()) {
+            kept.insert(name.clone(), value.clone());
+        } else if !value.is_null() {
+            *some_not_kept = true;
+        }
+    }
+    Value::Object(kept)
+}
+
 /// The columns of `table`'s rows kept to find them by (`KEY_COLUMNS`).
 fn key_columns(table: &str) -> &'static [&'static str] {
     KEY_COLUMNS
@@ -268,11 +323,16 @@ impl Lines {
                 let Some(table) = record["table"].as_str() else {
                     return;
                 };
-                if secret_table(table) || !record["row"].is_object() {
+                let only = only_columns(table);
+                if (secret_table(table) && only.is_none()) || !record["row"].is_object() {
                     return;
                 }
                 let mut some_not_kept = false;
-                let row = row_without_secrets(table, &record["row"], &mut some_not_kept);
+                let row = match only {
+                    Some(columns) => columns_only(&record["row"], columns, &mut some_not_kept),
+                    None => record["row"].clone(),
+                };
+                let row = row_without_secrets(table, &row, &mut some_not_kept);
                 let size = kept_size(&row);
                 self.push(table, row, some_not_kept, size);
             }

@@ -1456,6 +1456,66 @@ fn the_earlier_openbots_chain_names_the_same_parts_every_read_and_its_text_shows
 }
 
 /**
+AI connections and voice calls never showed, though notes ask the person to copy them: their tables'
+names sound like keys and sign-ins, so none of their rows was kept. They keep the columns a person
+reads (`ONLY_COLUMNS`), never an address or a key, and show. A learned skill shows its files.
+*/
+#[test]
+fn ai_connections_voice_calls_and_learned_skills_show() {
+    let at = json!({"$date": "2026-12-01T09:00:00.000Z"});
+    let records = [
+        json!({"t": "row", "table": "ai_connections", "row": {"organizationId": "org_1",
+            "provider": "openai", "model": "gpt-5", "login": "me@mail.example",
+            "baseUrl": "https://PLANT-BASE-URL", "credentialId": "PLANT-CREDENTIAL-ID",
+            "sharedSignInPersonId": "PLANT-PERSON", "changedAt": at}}),
+        json!({"t": "row", "table": "additional_ai_connections", "row": {"organizationId": "org_1",
+            "provider": "anthropic", "model": "claude-opus", "baseUrl": "https://PLANT-ADDL-URL",
+            "credentialId": "PLANT-ADDL-CREDENTIAL", "connectedAt": at}}),
+        json!({"t": "row", "table": "voice_sessions", "row": {"id": "v1", "organizationId": "org_1",
+            "userId": "u1", "channelId": "ch1", "transcript": "We planned Lisbon.",
+            "summary": "Lisbon in May.", "durationSeconds": 120, "startedAt": at}}),
+        json!({"t": "row", "table": "bot_learned_changes", "row": {"id": "lc1", "botId": "agent_1",
+            "skillName": "trip-planning", "scope": "bot",
+            "files": [{"path": "SKILL.md", "content": "Book trains early."}]}}),
+    ];
+    let items = [
+        "AI connection",
+        "AI connection Anthropic",
+        "Voice call",
+        "Learned skill trip-planning",
+    ];
+    let named = [
+        json!({"table": "ai_connections", "key": {"organizationId": "org_1"}}),
+        json!({"table": "additional_ai_connections",
+            "key": {"organizationId": "org_1", "provider": "anthropic"}}),
+        row("voice_sessions", "v1"),
+        row("bot_learned_changes", "lc1"),
+    ];
+    let (dir, waiting) = kept_with("connections-calls", &records, &[note(&items, &named)]);
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    let said = texts(&look);
+    let ai = said[0].expect("the AI connection isn't shown");
+    assert!(ai.contains("provider: openai") && ai.contains("model: gpt-5"), "{ai}");
+    let more = said[1].expect("the other AI connection isn't shown");
+    assert!(more.contains("model: claude-opus"), "{more}");
+    let call = said[2].expect("the voice call isn't shown");
+    assert!(call.contains("We planned Lisbon.") && call.contains("Lisbon in May."), "{call}");
+    let skill = said[3].expect("the learned skill isn't shown");
+    assert!(skill.contains("Book trains early."), "{skill}");
+    let kept = std::fs::read_to_string(dir.join(FOLDER).join(KEPT)).unwrap();
+    for value in [
+        "PLANT-BASE-URL",
+        "PLANT-CREDENTIAL-ID",
+        "PLANT-PERSON",
+        "PLANT-ADDL-URL",
+        "PLANT-ADDL-CREDENTIAL",
+    ] {
+        assert!(!kept.contains(value), "{value} kept");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
 A key in an unusual place in a Bot's settings was kept, shown and copied: one in a list of extra
 settings, one among a command's arguments, and one under a harmless name. Settings written freely
 keep only what the app's own screens set (`KNOWN_SETTINGS`), so none of them is kept, shown or
