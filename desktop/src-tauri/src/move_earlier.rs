@@ -1522,9 +1522,11 @@ fn messages_text(history: &Value, partly: &mut bool) -> String {
                 .filter(|(thought, _)| !thought)
                 .map(|(_, said)| said.as_str())
                 .collect();
-            let called = ["toolCalls", "tool_calls"]
-                .iter()
-                .any(|name| message[name].as_array().is_some_and(|calls| !calls.is_empty()));
+            let called = ["toolCalls", "tool_calls"].iter().any(|name| {
+                message[name]
+                    .as_array()
+                    .is_some_and(|calls| !calls.is_empty())
+            });
             let said = said.join("\n");
             if said.trim().is_empty() && called {
                 // Only a tool called: said so, never its details, and nothing is left out.
@@ -2334,7 +2336,8 @@ fn keep_saved(dir: &Path, key: &str, in_copy: &[Vec<bool>]) -> std::io::Result<V
 }
 
 /// Said, with where the copy went, when what it holds couldn't be kept: Remove can't count it.
-pub const NOT_RECORDED: &str = "OpenBot couldn't record what the copy holds, so Remove can't count \
+pub const NOT_RECORDED: &str =
+    "OpenBot couldn't record what the copy holds, so Remove can't count \
      it yet. Check there's room on the disk, then choose Save a copy again. The copy was saved to";
 
 /// Refused: a file listed can be saved, and no copy saved for this move holds it yet.

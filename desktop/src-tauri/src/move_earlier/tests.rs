@@ -1711,8 +1711,10 @@ copies for the move hold, so the window lists what the shell does, and confirmin
 */
 #[test]
 fn a_later_copy_answers_what_every_copy_for_the_move_holds() {
-    let records = [json!({"t": "workspace-file", "botId": "agent_1", "path": "photo.png",
-        "offset": 0, "data": STANDARD.encode([0xff, 0xfe, 0x00, 0x81]), "last": true})];
+    let records = [
+        json!({"t": "workspace-file", "botId": "agent_1", "path": "photo.png",
+        "offset": 0, "data": STANDARD.encode([0xff, 0xfe, 0x00, 0x81]), "last": true}),
+    ];
     let items = ["photo.png", "AI key"];
     let named = [
         json!({"table": "workspace-file", "key": {"botId": "agent_1", "path": "photo.png"}}),
