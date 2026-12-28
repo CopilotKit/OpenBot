@@ -4,6 +4,8 @@
  * `desktop_scv1_move` answer them; the screens are the real ones.
  */
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -903,6 +905,39 @@ test("the box names each item missing or partly shown, and Remove confirms that 
       args: { key: "k13", without: ["AI key", "Trips"] },
     },
   ]);
+});
+
+/**
+ * The box's list sits in the part of the window that scrolls, never in the footer beside Remove: with
+ * many items, the notes and Remove stay in view. A long name with no spaces wraps inside the list.
+ */
+test("the box's list scrolls with the notes, and a long name wraps inside it", async () => {
+  const long = `Skill ${"x".repeat(300)}.pdf`;
+  const items = ["AI key", "Trips", "Plans", "Memory", "Notes", long];
+  invokeHandler = async (command) =>
+    command === "move_earlier_text"
+      ? looks(...items.map((): [null, string] => [null, "missing"]))
+      : null;
+  const screen = render(
+    <MoveConfirm
+      toConfirm={{ key: "k15", notes: [{ ...fourItems.notes[0], items }] }}
+      onConfirmed={() => {}}
+    />,
+  );
+  const box = await screen.findByRole("checkbox", { name: REMOVE_WITHOUT });
+  expect(withoutNamed(screen)).toEqual(items);
+  const list = screen.container.querySelector("#remove-without");
+  expect(list?.closest(".setup-body")).not.toBeNull();
+  expect(list?.closest(".setup-footer")).toBeNull();
+  // The box stays beside Remove, and names the list it is for.
+  expect(box.closest(".setup-footer")).not.toBeNull();
+  expect(box.getAttribute("aria-describedby")).toBe("remove-without");
+  expect(list?.classList.contains("remove-without-items")).toBe(true);
+  const styles = readFileSync(join(import.meta.dir, "styles.css"), "utf8");
+  const rule =
+    styles.match(/([^{}]*\.remove-without-items li[^{}]*)\{([^}]*)\}/)?.[2] ??
+    "";
+  expect(rule).toContain("overflow-wrap: anywhere");
 });
 
 /**
