@@ -32,6 +32,8 @@ export type DesktopStatus = {
   build: string;
   /** Where this app writes its log file. */
   logFolder?: string | null;
+  /** The installation id included in usage data, when usage-data sharing is on. */
+  installationId?: string | null;
   /** OpenBot is updating itself: it stops and starts again on its own meanwhile. */
   updating?: boolean;
   /** A Stop is under way, from here, a menu, Settings or the main window (`Shell::stops`). */
@@ -109,6 +111,7 @@ export function diagnostics(
     status.intelligenceStack
       ? `Backend: ${status.intelligenceStack}, ${readiness ?? "not checked"}`
       : "Backend: not on this computer",
+    ...(status.installationId ? [`Installation ID: ${status.installationId}`] : []),
     ...(status.intelligenceStack
       ? [`  containers: ${parts(status.intelligenceContainers)}`]
       : []),
