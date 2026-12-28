@@ -618,6 +618,11 @@ passkey. The Bot can also ask you to take over itself. Either way the conversati
 
 Press **Cancel request** if you don't want to. The Bot is told nobody took over.
 
+If a site's check keeps coming back, press **Hand back** anyway. Some sites don't let the Bot's
+browser in, whoever does the check. The Bot sees the check is still there and doesn't ask you to do
+it again. Open the page in your own browser and give the Bot what it needs from it, or ask the Bot
+to use another source. To try the check once more, ask the Bot to hand you its browser.
+
 While you're in control, paste as you would in your own browser: the page gets it as a paste, so a
 sign-in code pasted into the first of its boxes fills them all.
 
@@ -670,7 +675,9 @@ When a page stops a Bot until a person steps in (a security check such as Cloudf
 a passkey), or the Bot asks you to take over, OpenBot Mobile shows a card in the conversation:
 **needs you**, with what the Bot needs and **Waiting on you**. Press **Take control** to open the
 Bot's computer with you in control, do what the card asks, then go back. The Bot carries on. Press
-**Cancel request** if you don't want to, and the Bot is told nobody took over.
+**Cancel request** if you don't want to, and the Bot is told nobody took over. If a site's check keeps
+coming back, go back anyway: the site may not let the Bot's browser in, and the Bot doesn't ask you to
+do the same check again.
 
 The card stays until you answer it, also after you leave the conversation and come back. You can
 answer it on your computer instead: answering in one place clears it everywhere. Once it's
