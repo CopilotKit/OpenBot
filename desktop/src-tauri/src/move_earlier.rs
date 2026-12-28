@@ -25,7 +25,8 @@ nothing.
 
 Where it is kept: one file (`KEPT`) in a folder of its own (`FOLDER`) beside the move's record, made
 readable by this user alone as it is made (0700 and 0600 on macOS and Linux, an owner-only access
-list on Windows), with no link followed. It is deleted with the move's record (`move_waiting::clear`):
+list on Windows on x86_64), with no link followed. On Windows on other processors no such folder can
+be made, so no text is kept, and the screen says it can't be read (`UNREADABLE`). It is deleted with the move's record (`move_waiting::clear`):
 when the move finishes, and when it ends with the earlier OpenBot kept. It is never logged, never
 sent anywhere, and never in the move's record.
 
@@ -816,7 +817,11 @@ fn private_folder(dir: &Path) -> std::io::Result<PathBuf> {
     ))
 }
 
-/// A new folder at `folder`, only this user's as it is made. `AlreadyExists`: something is there.
+/**
+A new folder at `folder`, only this user's as it is made. `AlreadyExists`: something is there.
+`Unsupported` where no folder can be made this user's alone (Windows other than x86_64, which has no
+owner-only access list here): no text is kept there.
+*/
 fn make_private(folder: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
@@ -829,7 +834,11 @@ fn make_private(folder: &Path) -> std::io::Result<()> {
     }
     #[cfg(not(any(unix, all(windows, target_arch = "x86_64"))))]
     {
-        std::fs::create_dir(folder)
+        let _ = folder;
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "a folder only this user may open can't be made here, so no text is kept",
+        ))
     }
 }
 
@@ -853,7 +862,7 @@ fn private(folder: &Path, found: &std::fs::Metadata) -> std::io::Result<bool> {
     #[cfg(not(any(unix, all(windows, target_arch = "x86_64"))))]
     {
         let _ = (folder, found);
-        Ok(true)
+        Ok(false)
     }
 }
 

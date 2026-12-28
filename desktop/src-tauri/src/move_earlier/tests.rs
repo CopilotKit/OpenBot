@@ -1032,6 +1032,24 @@ fn an_export_whose_text_didnt_come_whole_keeps_nothing_readable() {
     let _ = std::fs::remove_dir_all(&picked);
 }
 
+/// Where no folder can be made this user's alone (Windows other than x86_64), no text is kept, and
+/// the screen says it can't be read.
+#[cfg(not(any(unix, all(windows, target_arch = "x86_64"))))]
+#[test]
+fn no_text_is_kept_where_no_folder_can_be_the_users_alone() {
+    let records =
+        [json!({"t": "row", "table": "schedules", "row": {"id": "s1", "title": "Mornings"}})];
+    let dir = folder("no-owner-only");
+    let waiting = waiting_with(&[note(&["Routine Mornings"], &[row("schedules", "s1")])]);
+    move_waiting::keep(&dir, &waiting).unwrap();
+    let mut keep = Keep::new(Served::of(&records));
+    sent(&mut keep);
+    assert!(keep.save(&dir).is_err());
+    assert!(!dir.join(FOLDER).join(KEPT).exists());
+    assert!(earlier_text(&dir, &waiting.to_confirm()).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The Arabic letter mark and the line and paragraph separators are never shown, in the earlier
 /// text or in a note's plain line.
 #[test]
