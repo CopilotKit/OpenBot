@@ -104,7 +104,7 @@ jobs:
     # Depot's 4 cores: it reads the API for a few seconds, and every other job waits on it. On 2 it
     # took 74 seconds where it took 28 on 4 (seven pull request runs each, 10 and 11 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
-    timeout-minutes: 9 # usually under half a minute
+    timeout-minutes: 11 # usually under half a minute
     permissions:
       contents: read
       # To read which jobs passed on the commits this one sits on, and to cancel this run at its
@@ -1648,7 +1648,7 @@ jobs:
     name: tests
     # Depot's 2 cores: it adds up the shards' counts in seconds.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 9 # usually seconds
+    timeout-minutes: 11 # usually seconds
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -2202,7 +2202,7 @@ jobs:
   component-list:
     name: component list
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 9 # usually seconds
+    timeout-minutes: 11 # usually seconds
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -2561,7 +2561,7 @@ jobs:
   budget:
     name: budget (cost of a push)
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 9 # usually under a minute
+    timeout-minutes: 11 # usually under a minute
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).

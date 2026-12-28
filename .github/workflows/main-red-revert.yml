@@ -57,7 +57,7 @@ jobs:
        github.event.workflow_run.conclusion == 'timed_out' ||
        github.event.workflow_run.conclusion == 'startup_failure')
     runs-on: depot-ubuntu-24.04
-    timeout-minutes: 9
+    timeout-minutes: 11
     permissions:
       contents: read
       # To rerun the run's failed jobs.

@@ -55,7 +55,7 @@ jobs:
     # A standard runner: it reads the API for a few seconds, and every other job waits on it,
     # so it must not queue behind the 16-core pool's backlog.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
-    timeout-minutes: 9 # usually under half a minute
+    timeout-minutes: 11 # usually under half a minute
     permissions:
       contents: read
       # To read which jobs passed on earlier commits, and to cancel this run at its first failure
@@ -402,7 +402,7 @@ jobs:
     needs: app
     if: failure() && needs.app.result == 'failure'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 9
+    timeout-minutes: 11
     permissions:
       contents: read
       actions: write

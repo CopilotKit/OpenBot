@@ -48,7 +48,7 @@ jobs:
   check:
     name: main is green
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
-    timeout-minutes: 9 # a few API reads
+    timeout-minutes: 11 # a few API reads
     permissions:
       actions: read
       contents: read

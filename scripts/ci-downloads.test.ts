@@ -1599,10 +1599,10 @@ export function checkoutProblems(where: string, text: string): string[] {
       else if (
         typeof limit === "number" &&
         typeof minutes === "number" &&
-        limit + SECOND_TRY_MINUTES > minutes
+        limit + SECOND_TRY_MINUTES + 1 > minutes
       )
         found.push(
-          `${at}: ${what} may take ${limit} of its job's ${minutes} minutes, which leaves its second try under ${SECOND_TRY_MINUTES}`,
+          `${at}: ${what} may take ${limit} of its job's ${minutes} minutes, which leaves no room for its second try's ${SECOND_TRY_MINUTES} and a minute more`,
         );
       const id = step.id ?? "<id>";
       if (!step.id) found.push(`${at}: ${what} has no id`);
@@ -1741,8 +1741,11 @@ jobs:
     ]);
     expect(checkoutProblems("images.yml", job(20, minutes(2)))).toEqual([]);
     expect(checkoutProblems("images.yml", job(2, minutes(2)))).toEqual([
-      "images.yml proof step 1: a checkout may take 2 of its job's 2 minutes, which leaves its second try under 6",
+      "images.yml proof step 1: a checkout may take 2 of its job's 2 minutes, which leaves no room for its second try's 6 and a minute more",
     ]);
+    // Cut off in its second try's last seconds, as the job's start and the clearing take time too.
+    expect(checkoutProblems("images.yml", job(8, minutes(2)))).toHaveLength(1);
+    expect(checkoutProblems("images.yml", job(9, minutes(2)))).toEqual([]);
     // The one both tries of which stalled: 2 minutes each.
     expect(
       checkoutProblems("api.yml", job(20, minutes(2), minutes(2))),

@@ -193,7 +193,7 @@ jobs:
     needs: smoke
     if: always()
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 9 # usually seconds
+    timeout-minutes: 11 # usually seconds
     permissions:
       contents: read
       issues: write

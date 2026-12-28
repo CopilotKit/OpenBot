@@ -76,7 +76,7 @@ jobs:
     # and no repository variable picks another runner. A fork's pull request takes GitHub's standard
     # runner.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
-    timeout-minutes: 9
+    timeout-minutes: 11
     permissions:
       contents: read
     outputs:

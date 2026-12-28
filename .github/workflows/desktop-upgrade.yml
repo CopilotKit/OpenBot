@@ -58,7 +58,7 @@ jobs:
     name: releases to upgrade from
     if: github.event_name != 'pull_request'
     runs-on: depot-ubuntu-24.04
-    timeout-minutes: 9
+    timeout-minutes: 11
     outputs:
       releases: ${{ steps.legs.outputs.releases }}
     steps:
@@ -131,7 +131,7 @@ jobs:
     name: still a draft
     if: github.event_name == 'pull_request'
     runs-on: ${{ github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
-    timeout-minutes: 9 # usually under half a minute
+    timeout-minutes: 11 # usually under half a minute
     permissions:
       contents: read
       # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).

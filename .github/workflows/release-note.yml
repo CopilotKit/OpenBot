@@ -48,7 +48,7 @@ jobs:
   release-note:
     name: release note
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 9 # usually seconds
+    timeout-minutes: 11 # usually seconds
     permissions:
       contents: read
       # To read the pull request's description and files.

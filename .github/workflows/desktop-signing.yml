@@ -99,7 +99,7 @@ jobs:
     name: Signing regressions already passed on this tree
     if: github.event_name != 'pull_request'
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 9 # two API reads
+    timeout-minutes: 11 # two API reads
     permissions:
       contents: read
       # To read this workflow's runs and their jobs.

@@ -42,7 +42,7 @@ jobs:
   zizmor:
     name: Online audits (zizmor)
     runs-on: depot-ubuntu-24.04
-    timeout-minutes: 9
+    timeout-minutes: 11
     permissions:
       contents: read
     steps:
