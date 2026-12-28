@@ -48,6 +48,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { withoutStandIns } from "@/lib/copilot/repair-history";
 import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
 import { optimistically } from "@/lib/optimistic";
@@ -257,6 +258,20 @@ export function leftAnswers(
     if (request.left && request.action.toolCallId)
       answers.set(request.action.toolCallId, request.left.answer);
   return answers;
+}
+
+/** The calls in this conversation the person answered and the server has not finished. */
+export function callsBeingCarriedOn(
+  inbox: Pick<ApprovalQueueData, "requests"> | undefined,
+  threadId: string,
+): string[] {
+  return (inbox?.requests ?? []).flatMap((request) =>
+    request.action.threadId === threadId &&
+    request.action.toolCallId &&
+    CARRYING_ON.has(request.status)
+      ? [request.action.toolCallId]
+      : [],
+  );
 }
 
 /** The inbox's keys. Every approval write invalidates the root: the queue, the settings and the grants. */
@@ -655,6 +670,7 @@ type TranscriptLine = {
   role: string;
   toolCalls?: readonly { id: string }[];
   toolCallId?: string;
+  content?: unknown;
 };
 
 /**
@@ -666,10 +682,14 @@ type TranscriptLine = {
  * Bot the same answer (`leftAnswers`).
  */
 export function withLeftAnswers<Line extends TranscriptLine>(
-  messages: readonly Line[],
+  given: readonly Line[],
   left: readonly LeftCall[],
 ): Line[] {
-  if (left.length === 0) return messages as Line[];
+  if (left.length === 0) return given as Line[];
+  const messages = withoutStandIns(
+    given,
+    new Set(left.map((call) => call.toolCallId)),
+  );
   const answered = new Set(
     messages.flatMap((message) =>
       message.role === "tool" && message.toolCallId ? [message.toolCallId] : [],
