@@ -6677,7 +6677,7 @@ impl StoppedComputer {
     /// Every file link in its two volumes, and where each leads (`COMPUTER_LINKS`).
     pub fn links(&self) -> Result<String, String> {
         let output = self
-            .read(COMPUTER_LINKS, &[])
+            .read(COMPUTER_LINKS, &[])?
             .output()
             .map_err(|error| format!("could not list the shared computer's file links: {error}"))?;
         if !output.status.success() {
@@ -6689,7 +6689,7 @@ impl StoppedComputer {
     /// Every regular file in its two volumes, a path a line.
     pub fn listing(&self) -> Result<String, String> {
         let output = self
-            .read("exec find /workspace /profiles -type f", &[])
+            .read("exec find /workspace /profiles -type f", &[])?
             .output()
             .map_err(|error| format!("could not list the shared computer's files: {error}"))?;
         if !output.status.success() {
@@ -6704,9 +6704,29 @@ impl StoppedComputer {
         Ok(self.separate)
     }
 
+    /// Both its volumes are still there, each by exactly its own name. A run that names a volume
+    /// that isn't makes a new empty one, whose listing says nothing is left: an error instead.
+    fn volumes_present(&self) -> Result<(), String> {
+        for name in [&self.workspace, &self.profiles] {
+            let inspected = self
+                .engine
+                .command()
+                .args(["volume", "inspect", "--format", "{{.Name}}", name])
+                .output()
+                .map_err(|error| format!("could not find the volume {name}: {error}"))?;
+            if !inspected.status.success()
+                || String::from_utf8_lossy(&inspected.stdout).trim() != name.as_str()
+            {
+                return Err(format!("the shared computer's volume {name} is gone"));
+            }
+        }
+        Ok(())
+    }
+
     /// A throwaway container with its two volumes, read-only, by name: there whether or not its
-    /// own container still is.
-    fn read(&self, script: &str, args: &[String]) -> Command {
+    /// own container still is. Only once both are found (`volumes_present`).
+    fn read(&self, script: &str, args: &[String]) -> Result<Command, String> {
+        self.volumes_present()?;
         let mut command = self.engine.command();
         command
             .args([
@@ -6739,14 +6759,14 @@ impl StoppedComputer {
             ])
             .args(args)
             .stdin(Stdio::null());
-        command
+        Ok(command)
     }
 }
 
 impl crate::scv1_set_aside::Source for StoppedComputer {
     fn digest(&mut self, candidates: &[String]) -> Result<Option<(String, u64, String)>, String> {
         let output = self
-            .read(COMPUTER_FILE_DIGEST, candidates)
+            .read(COMPUTER_FILE_DIGEST, candidates)?
             .output()
             .map_err(|error| format!("could not read a file on the shared computer: {error}"))?;
         if output.status.code() == Some(3) {
@@ -6772,7 +6792,7 @@ impl crate::scv1_set_aside::Source for StoppedComputer {
 
     fn copy(&mut self, at: &str, into: fs::File) -> Result<(), String> {
         let copied = self
-            .read(COMPUTER_FILE_COPY, &[at.to_owned()])
+            .read(COMPUTER_FILE_COPY, &[at.to_owned()])?
             .stdout(Stdio::from(into))
             .stderr(Stdio::piped())
             .output()

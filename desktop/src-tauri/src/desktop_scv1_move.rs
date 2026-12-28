@@ -3695,6 +3695,32 @@ mod tests {
                 "{listing}"
             );
             assert_eq!(found.separate(), Ok(true));
+
+            // A volume gone by the time it is read is an error, never an empty listing, and the
+            // read makes no new one in its place.
+            let workspace = format!("{project}_agent-workspace");
+            let removed = address
+                .command()
+                .args(["volume", "rm", &workspace])
+                .output()
+                .unwrap();
+            assert!(
+                removed.status.success(),
+                "{}",
+                String::from_utf8_lossy(&removed.stderr)
+            );
+            let found = check_computer(&mut computer, &address, &root)
+                .expect("the check still holds what it found");
+            let listing = found.listing();
+            assert!(listing.is_err(), "{listing:?}");
+            let links = found.links();
+            assert!(links.is_err(), "{links:?}");
+            let made = address
+                .command()
+                .args(["volume", "inspect", &workspace])
+                .output()
+                .unwrap();
+            assert!(!made.status.success(), "the read made {workspace} again");
         });
 
         let _ = stack::compose_command_for(&address, &root, &stack::Secrets::new())
