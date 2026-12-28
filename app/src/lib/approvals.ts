@@ -132,6 +132,11 @@ export type ApprovalRuleRow = ApprovalRuleInput & {
   id: string;
   /** The one account at the app a saved rule is for, where the person holds several. */
   account?: string | null;
+  /**
+   * The rule a Bot keeps after a move until the person confirms the move. Absent from servers that
+   * don't send it, where the rule reads as any other.
+   */
+  moveHold?: boolean;
 };
 export const BEHAVIOUR_LABELS: Record<RuleBehaviour, string> = {
   allow: "Take action without asking",
