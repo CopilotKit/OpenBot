@@ -6,7 +6,7 @@ import type { AgentRunParameter } from "./agentRunParameter";
 
 export type UploadAgentFileHeaders = {
   /**
-   * The run's signed openbotRun, as OpenBot sent it in the run's forwardedProps. With the Bot's own callback token, or the token of an agent on the organization's list, it is good for 12 hours, or the deployment's AGENT_RUN_ASSERTION_SECONDS. With the deployment-wide token it is good for at most 10 minutes, or less if AGENT_RUN_ASSERTION_SECONDS is shorter. Take it from the request being answered: every request of the run carries a fresh one. OpenBot keeps it to 8 KiB, so it always fits in this header: where the cards a run's client declared (openbotCards) would make it larger, their names are left out of it, and a tool called back answers as for a client that draws no card for it.
+   * The run's signed openbotRun, as OpenBot sent it in the run's forwardedProps. With the Bot's own callback token, or the token of an agent on the organization's list, it is good for 12 hours, or the deployment's AGENT_RUN_ASSERTION_SECONDS. With the deployment-wide token it is good for at most 10 minutes, or less if AGENT_RUN_ASSERTION_SECONDS is shorter. Take it from the request being answered: every request of the run carries a fresh one. OpenBot keeps it under 8 KiB, so it always fits in this header: where the cards a run's client declared (openbotCards) would make it larger, their names are left out of it, and a tool called back answers as for a client that draws no card for it. A run whose own ids are too long to fit even then (a runId or threadId of several kilobytes) fails as it starts rather than being sent an openbotRun no header can carry.
    * @minLength 1
    */
   "x-openbot-run": AgentRunParameter;

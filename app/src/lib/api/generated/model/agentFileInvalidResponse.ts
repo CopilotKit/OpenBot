@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The file has no name in x-openbot-file-name, the name is not valid URL-encoding (a bare "%" is the usual cause; encode it as %25) or was sent as raw bytes that are not UTF-8, or the file is empty. The detail says which.
+ * The file has no name in x-openbot-file-name, the name is not valid URL-encoding (a bare "%" is the usual cause; encode it as %25) or was sent as raw bytes that are not UTF-8, or the file is empty; or the upload broke off before the end of the file while the connection stayed open (chunked framing that does not parse): send the whole file again. Nothing was stored. The detail says which.
  */
 export type AgentFileInvalidResponse = Problem;

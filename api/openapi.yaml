@@ -30831,119 +30831,6 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
-  /api/agent-tools/files:
-    post:
-      tags:
-        - Bot callbacks
-      operationId: uploadAgentFile
-      summary: Upload a file for a Bot's run
-      description: 'A connected Bot''s harness uploads a file it made, as the raw bytes of the request body, and passes the answered fileId to send_file instead of the file''s contents, so no bytes go through the model or into the run''s history. The upload is the harness''s, never the model''s: the model holds neither credential, and send_file''s description tells it only that an uploaded file goes by its fileId. send_file offers fileId, and is sent in the run''s tools on every request, only to a Bot holding a callback token of its own. It proves itself with the same two credentials as POST /api/agent-tools/call: the Bot''s callback token in x-openbot-agent-token, and the run''s signed openbotRun, which /call takes in its JSON body and this address, whose body is the file, takes in x-openbot-run. The file is checked as a person''s upload is: its type is read from its bytes and its name, it is held to the limit for its kind (larger where OpenBot keeps files in an object store), and a Word, Excel or PowerPoint file must be the file its name says. It is held for the run''s conversation, on no message, until send_file sends it, and is deleted if it is not sent within the install''s staged-file window (a day by default, STAGED_ATTACHMENT_HOURS). A Bot holds at most 32 unsent uploads for one person. The Bot, the conversation, the person''s membership and that cap are checked before the body is stored, and a declared Content-Length over the largest file any kind may be is refused before the body is read, before the caller is proved. A body with no declared length (chunked) is held to the limit for its kind as it arrives, after the caller is proved. That length, a file over the limit for its kind, and a Word, Excel or PowerPoint file too large once unpacked are each answered 413 with a detail that says which and that nothing was stored, such as "results.zip is larger than the 1MB limit for files. Nothing was stored." A 413 closes the connection, so a harness still writing the body sees its write fail: read the answer before treating that as a failure. Not an organization''s address, and takes no Idempotency-Key: the signed run says which organization, and an upload sent twice is two held files. The copy never sent counts toward the Bot''s 32 unsent uploads for that person until the staged-file window deletes it, so a harness does not resend an upload that was answered.'
-      security:
-        - agentCallback: []
-      parameters:
-        - $ref: '#/components/parameters/AgentRun'
-        - $ref: '#/components/parameters/AgentFileName'
-      requestBody:
-        required: true
-        description: The file's bytes, under any Content-Type. Content-Type is a claim about them, read only where the name's extension says nothing; the bytes decide. application/octet-stream claims nothing.
-        content:
-          application/octet-stream:
-            schema:
-              type: string
-              format: binary
-          '*/*':
-            schema:
-              type: string
-              format: binary
-      responses:
-        '201':
-          description: The file is held for the run, to send with send_file.
-          headers:
-            Cache-Control:
-              $ref: '#/components/headers/PrivateNoStore'
-            X-Request-Id:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AgentFile'
-              examples:
-                picture:
-                  value:
-                    fileId: 0f9a6c1e-4b8d-4e2a-9c3f-7d1b2e5a8c40
-                    name: site plan.png
-                    mimeType: image/png
-                    sizeBytes: 48213
-        '400':
-          $ref: '#/components/responses/AgentFileInvalid'
-        '401':
-          $ref: '#/components/responses/AgentNotProved'
-        '403':
-          $ref: '#/components/responses/AgentNotThisBot'
-        '404':
-          $ref: '#/components/responses/AgentRunConversationNotFound'
-        '409':
-          $ref: '#/components/responses/AgentFilesHeld'
-        '413':
-          $ref: '#/components/responses/PayloadTooLarge'
-        '415':
-          $ref: '#/components/responses/AgentFileUnsupported'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        '503':
-          $ref: '#/components/responses/AgentFileUnavailable'
-        default:
-          $ref: '#/components/responses/UnexpectedError'
-  /api/agent-tools/files/{attachmentId}:
-    parameters:
-      - name: attachmentId
-        in: path
-        required: true
-        description: The file's attachment id, as OpenBot names it in the note about the files on a message. One that is not a UUID answers 404, as one that names nothing does.
-        schema:
-          type: string
-          format: uuid
-    get:
-      tags:
-        - Bot callbacks
-      operationId: downloadAgentFile
-      summary: Download a file of a Bot's run's conversation
-      description: 'A connected Bot''s harness reads the raw bytes of a file on a message in the conversation its run is in: one a person attached, or one a Bot sent. It proves itself as uploadAgentFile does. A file of any other conversation, one not yet sent, an id that names nothing and an id that is not a UUID at all answer 404, never 400, as does a file whose contents OpenBot can no longer find. The file comes back as a download, in the type OpenBot recognised it as. A file of up to 8 MB comes with its Content-Length; a larger one, which only an install with an object store holds, may come chunked without one. Only GET reads a file: a HEAD answers 405 with Allow: GET, reading nothing.'
-      security:
-        - agentCallback: []
-      parameters:
-        - $ref: '#/components/parameters/AgentRun'
-      responses:
-        '200':
-          description: The file.
-          headers:
-            Content-Disposition:
-              description: attachment, with the file's name.
-              schema:
-                type: string
-            Content-Length:
-              description: The file's size in bytes. Sent for a file of up to 8 MB; a larger one may come chunked without it, so read it to its end.
-              schema:
-                type: integer
-            Cache-Control:
-              $ref: '#/components/headers/PrivateNoStore'
-            X-Request-Id:
-              $ref: '#/components/headers/RequestId'
-          content:
-            '*/*':
-              schema: {}
-        '401':
-          $ref: '#/components/responses/AgentNotProved'
-        '403':
-          $ref: '#/components/responses/AgentNotThisBot'
-        '404':
-          $ref: '#/components/responses/AgentFileNotFound'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        '503':
-          $ref: '#/components/responses/AgentFileUnavailable'
-        default:
-          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/bot-agents/{botAgentId}/revoke-callback-token:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -31097,6 +30984,119 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/agent-tools/files:
+    post:
+      tags:
+        - Bot callbacks
+      operationId: uploadAgentFile
+      summary: Upload a file for a Bot's run
+      description: 'A connected Bot''s harness uploads a file it made, as the raw bytes of the request body, and passes the answered fileId to send_file instead of the file''s contents, so no bytes go through the model or into the run''s history. The upload is the harness''s, never the model''s: the model holds neither credential, and send_file''s description tells it only that an uploaded file goes by its fileId. send_file offers fileId, and is sent in the run''s tools on every request, only to a Bot holding a callback token of its own. It proves itself with the same two credentials as POST /api/agent-tools/call: the Bot''s callback token in x-openbot-agent-token, and the run''s signed openbotRun, which /call takes in its JSON body and this address, whose body is the file, takes in x-openbot-run. The file is checked as a person''s upload is: its type is read from its bytes and its name, it is held to the limit for its kind (larger where OpenBot keeps files in an object store), and a Word, Excel or PowerPoint file must be the file its name says. It is held for the run''s conversation, on no message, until send_file sends it, and is deleted if it is not sent within the install''s staged-file window (a day by default, STAGED_ATTACHMENT_HOURS). A Bot holds at most 32 unsent uploads for one person. send_file finds a fileId only among this Bot''s own unsent uploads for the run''s person, in the run''s conversation, while they are still in it. A file uploaded as text under the name of a file that is never text (a .mp4 or a .zip, say), or the base64 of a file uploaded as text under a name of no type OpenBot reads, is held here and refused when send_file sends it. The Bot, the conversation, the person''s membership and that cap are checked before the body is stored. A declared Content-Length over the largest file any kind may be, a file over the limit for its kind, and a Word, Excel or PowerPoint file too large once unpacked are each answered 413 with a detail that says which and that nothing was stored, such as "results.zip is larger than the 1MB limit for files. Nothing was stored." A caller that proved its run has the rest of its body read and thrown away before its 413 goes out, so a client that writes its whole body before it reads the answer still gets the detail. An upload declared larger than 128 MB is answered 413 without being read, and so is a declared length over the largest file from a caller that has not proved its run (no or unknown x-openbot-agent-token, or no valid x-openbot-run), in place of its 401 or 403: a client still writing may see the connection drop instead of the answer, and should treat a connection dropped mid-upload of a file that large as over OpenBot''s limit. A body with no declared length (chunked) is held to the limit for its kind as it arrives, after the caller is proved; one refused for anything but its size is answered with the rest of its body unread and its connection closed, so send a Content-Length. Every 413 closes the connection. Not an organization''s address, and takes no Idempotency-Key: the signed run says which organization, and an upload sent twice is two held files. The copy never sent counts toward the Bot''s 32 unsent uploads for that person until the staged-file window deletes it, so a harness does not resend an upload that was answered.'
+      security:
+        - agentCallback: []
+      parameters:
+        - $ref: '#/components/parameters/AgentRun'
+        - $ref: '#/components/parameters/AgentFileName'
+      requestBody:
+        required: true
+        description: The file's bytes, under any Content-Type. Content-Type is a claim about them, read only where the name's extension names no picture, text type or document OpenBot knows (no extension, or one such as .zip, .bin or .mp4), and only when it names such a type itself; the bytes decide. application/octet-stream claims nothing.
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+          '*/*':
+            schema:
+              type: string
+              format: binary
+      responses:
+        '201':
+          description: The file is held for the run, to send with send_file.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentFile'
+              examples:
+                picture:
+                  value:
+                    fileId: 0f9a6c1e-4b8d-4e2a-9c3f-7d1b2e5a8c40
+                    name: site plan.png
+                    mimeType: image/png
+                    sizeBytes: 48213
+        '400':
+          $ref: '#/components/responses/AgentFileInvalid'
+        '401':
+          $ref: '#/components/responses/AgentNotProved'
+        '403':
+          $ref: '#/components/responses/AgentNotThisBot'
+        '404':
+          $ref: '#/components/responses/AgentRunConversationNotFound'
+        '409':
+          $ref: '#/components/responses/AgentFilesHeld'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/AgentFileUnsupported'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/AgentFileUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/agent-tools/files/{attachmentId}:
+    parameters:
+      - name: attachmentId
+        in: path
+        required: true
+        description: The file's attachment id, as OpenBot names it in the note about the files on a message. One that is not a UUID answers 404, as one that names nothing does.
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags:
+        - Bot callbacks
+      operationId: downloadAgentFile
+      summary: Download a file of a Bot's run's conversation
+      description: 'A connected Bot''s harness reads the raw bytes of a file on a message in the conversation its run is in: one a person attached, or one a Bot sent. It proves itself as uploadAgentFile does. A file of any other conversation, one not yet sent, an id that names nothing and an id that is not a UUID at all answer 404, never 400, as do a run whose person has left the conversation and a file whose contents OpenBot can no longer find or whose stored copy is damaged (not the size OpenBot recorded), before any of it is sent. The file comes back as a download, in the type OpenBot recognised it as. A file of up to 8 MB comes with its Content-Length; a larger one, which only an install with an object store holds, may come chunked without one, and can still be cut off if storage fails partway: a download that ends early, resets or stops arriving has failed. Only GET reads a file: a HEAD answers 405 with Allow: GET, reading nothing.'
+      security:
+        - agentCallback: []
+      parameters:
+        - $ref: '#/components/parameters/AgentRun'
+      responses:
+        '200':
+          description: The file.
+          headers:
+            Content-Disposition:
+              description: attachment, with the file's name.
+              schema:
+                type: string
+            Content-Length:
+              description: The file's size in bytes. Sent for a file of up to 8 MB; a larger one may come chunked without it, so read it to its end.
+              schema:
+                type: integer
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            '*/*':
+              schema: {}
+        '401':
+          $ref: '#/components/responses/AgentNotProved'
+        '403':
+          $ref: '#/components/responses/AgentNotThisBot'
+        '404':
+          $ref: '#/components/responses/AgentFileNotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/AgentFileUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/management:
@@ -41614,7 +41614,7 @@ components:
       name: x-openbot-run
       in: header
       required: true
-      description: 'The run''s signed openbotRun, as OpenBot sent it in the run''s forwardedProps. With the Bot''s own callback token, or the token of an agent on the organization''s list, it is good for 12 hours, or the deployment''s AGENT_RUN_ASSERTION_SECONDS. With the deployment-wide token it is good for at most 10 minutes, or less if AGENT_RUN_ASSERTION_SECONDS is shorter. Take it from the request being answered: every request of the run carries a fresh one. OpenBot keeps it to 8 KiB, so it always fits in this header: where the cards a run''s client declared (openbotCards) would make it larger, their names are left out of it, and a tool called back answers as for a client that draws no card for it.'
+      description: 'The run''s signed openbotRun, as OpenBot sent it in the run''s forwardedProps. With the Bot''s own callback token, or the token of an agent on the organization''s list, it is good for 12 hours, or the deployment''s AGENT_RUN_ASSERTION_SECONDS. With the deployment-wide token it is good for at most 10 minutes, or less if AGENT_RUN_ASSERTION_SECONDS is shorter. Take it from the request being answered: every request of the run carries a fresh one. OpenBot keeps it under 8 KiB, so it always fits in this header: where the cards a run''s client declared (openbotCards) would make it larger, their names are left out of it, and a tool called back answers as for a client that draws no card for it. A run whose own ids are too long to fit even then (a runId or threadId of several kilobytes) fails as it starts rather than being sent an openbotRun no header can carry.'
       schema:
         type: string
         minLength: 1
@@ -42146,7 +42146,7 @@ components:
         default: json
   headers:
     PrivateNoStore:
-      description: A Bot is private to the caller.
+      description: The answer is private to the caller, and never cached.
       schema:
         type: string
         const: private, no-store
@@ -65195,31 +65195,6 @@ components:
           type: string
           minLength: 1
           description: The agent's credential for calling OpenBot's tools back. Returned this once and never again.
-    AgentFile:
-      type: object
-      description: A file a Bot's harness uploaded, held for its run until send_file sends it.
-      required:
-        - fileId
-        - name
-        - mimeType
-        - sizeBytes
-      properties:
-        fileId:
-          type: string
-          format: uuid
-          description: Pass it to send_file as fileId. It is also the file's attachment id once sent.
-        name:
-          type: string
-          minLength: 1
-          description: The name it is kept under.
-        mimeType:
-          type: string
-          minLength: 1
-          description: The type OpenBot recognised from its bytes.
-        sizeBytes:
-          type: integer
-          minimum: 1
-          description: The file's size in bytes, as it is kept.
     BotDelegationMode:
       type: string
       enum:
@@ -65334,6 +65309,31 @@ components:
             minLength: 1
             maxLength: 200
             pattern: \S
+    AgentFile:
+      type: object
+      description: A file a Bot's harness uploaded, held for its run until send_file sends it.
+      required:
+        - fileId
+        - name
+        - mimeType
+        - sizeBytes
+      properties:
+        fileId:
+          type: string
+          format: uuid
+          description: Pass it to send_file as fileId. It is also the file's attachment id once sent.
+        name:
+          type: string
+          minLength: 1
+          description: The name it is kept under.
+        mimeType:
+          type: string
+          minLength: 1
+          description: The type OpenBot recognised from its bytes and its name.
+        sizeBytes:
+          type: integer
+          minimum: 1
+          description: The file's size in bytes, as it is kept.
     ManagementWindow:
       type: object
       description: The weekly maintenance window the managed updates service upgrades this OpenBot in, as the service last reported it, once connected. It is agreed for each install; the default is Tuesdays from 14:00 UTC for four hours.
@@ -74336,7 +74336,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     PayloadTooLarge:
-      description: The body is larger than this address takes. Where an operation's description says so, the file the body carries is refused this way too when it is larger than the limit for its kind or too large once it's unpacked. Only an address that limits its body answers this; the detail says how much it takes where the limit is a person's to meet.
+      description: 'The body is larger than this address takes. Where an operation''s description says so, the file the body carries is refused this way too when it is larger than the limit for its kind or too large once it''s unpacked; the detail says how much it takes where the limit is a person''s to meet. Every address answers this, whether or not it lists it, for a body it reads past 128 MB, the most OpenBot reads of one request: "The request is larger than 128MB, the most OpenBot reads." An address that answers without reading such a body gives its own answer. Either way, and for every 413, the connection is closed, so a client still writing may see the connection drop instead of the answer. A body declared larger than 1 GB is refused before OpenBot reads it, with a bare 413 and no problem body; read that as the same refusal.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -74410,7 +74410,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     UnexpectedError:
-      description: Any other status, in the same problem details shape. The statuses listed for an operation are the ones its own rules produce; this covers the rest, such as a proxy in front of the server refusing a request too large to read (413, 414, 431) or a gateway that cannot reach it (502, 503, 504). A client reads detail and retryable from it like any other problem.
+      description: Any other status, in the same problem details shape. The statuses listed for an operation are the ones its own rules produce; this covers the rest, such as a proxy in front of the server refusing a request too large to read (413, 414, 431), the server itself refusing a body past 128 MB (413, as PayloadTooLarge says), or a gateway that cannot reach it (502, 503, 504). A client reads detail and retryable from it like any other problem.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -81942,8 +81942,40 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    InvalidBotDelegation:
+      description: A field is missing or out of bounds, mode self names other than one agent, an agent named is not one the caller can see, or the model or effort is not one the catalogue offers.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            selfTakesOne:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: A Bot that works on its own runs on one agent. Turn on handing work to agents to choose more.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            unknownAgent:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: Couldn't find one of those agents. Choose from the agents you can see.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     AgentFileInvalid:
-      description: The file has no name in x-openbot-file-name, the name is not valid URL-encoding (a bare "%" is the usual cause; encode it as %25) or was sent as raw bytes that are not UTF-8, or the file is empty. The detail says which.
+      description: 'The file has no name in x-openbot-file-name, the name is not valid URL-encoding (a bare "%" is the usual cause; encode it as %25) or was sent as raw bytes that are not UTF-8, or the file is empty; or the upload broke off before the end of the file while the connection stayed open (chunked framing that does not parse): send the whole file again. Nothing was stored. The detail says which.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -81969,6 +82001,17 @@ components:
                 title: Request validation failed.
                 status: 400
                 detail: The x-openbot-file-name header isn't valid URL-encoding; encode the name, "%" as "%25". Nothing was stored.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            bodyBroken:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: The upload broke off before the end of the file. Send the whole file again. Nothing was stored.
                 code: VALIDATION_ERROR
                 category: validation
                 retryable: false
@@ -82092,7 +82135,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     AgentFileUnsupported:
-      description: Any other file is kept, read or as a download, any other image format (a Photoshop file, a JPEG XL picture) included; three kinds are refused for what they are. A picture OpenBot can't show (AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF); a file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn't one; and a file named as a Word, Excel or PowerPoint file (.docx, .xlsx, .pptx), or with no extension and that Office type as its Content-Type, that isn't one, or that has a password or macros, or is a template or a slide show. The detail says what to do.
+      description: Any other file is kept, read or as a download, any other image format (a Photoshop file, a JPEG XL picture) included; three kinds are refused for what they are. A picture OpenBot can't show (AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF); a file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn't one; and a file named as a Word, Excel or PowerPoint file (.docx, .xlsx, .pptx), or with no extension or one such as .bin and that Office type as its Content-Type, that isn't one, or that has a password or macros, or is a template or a slide show. The detail says what to do.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -82145,7 +82188,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     AgentFileNotFound:
-      description: 'The run is in no conversation, said as such; no file on a message of the run''s conversation has that id; or the file is there but OpenBot''s stored copy of it is gone or damaged (not the size the file is). Retrying brings none of these back: for the last two, the detail says to ask the person to attach the file again.'
+      description: 'The run is in no conversation, said as such; no file on a message of the run''s conversation has that id, or the run''s person has left the conversation, both said as no such file; or the file is there but OpenBot''s stored copy of it is gone or damaged (not the size the file is). Retrying brings none of these back: for the last two, the detail says to ask the person to attach the file again.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -82184,38 +82227,6 @@ components:
                 detail: Files can only be read for a run in a conversation.
                 code: NOT_FOUND
                 category: not_found
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-    InvalidBotDelegation:
-      description: A field is missing or out of bounds, mode self names other than one agent, an agent named is not one the caller can see, or the model or effort is not one the catalogue offers.
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/RequestId'
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
-          examples:
-            selfTakesOne:
-              value:
-                type: https://open.bot/errors/validation-error
-                title: Request validation failed.
-                status: 400
-                detail: A Bot that works on its own runs on one agent. Turn on handing work to agents to choose more.
-                code: VALIDATION_ERROR
-                category: validation
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-            unknownAgent:
-              value:
-                type: https://open.bot/errors/validation-error
-                title: Request validation failed.
-                status: 400
-                detail: Couldn't find one of those agents. Choose from the agents you can see.
-                code: VALIDATION_ERROR
-                category: validation
                 retryable: false
                 requestId: req_example
                 traceId: trace_example

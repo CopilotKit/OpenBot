@@ -440,6 +440,18 @@ describe("send_file's description", () => {
     expect(description).toContain("never make the upload yourself");
   });
 
+  /*
+   * The server holds a file uploaded as text to the rule for contents written as text
+   * (send-file-tool.ts `uploadRefusedAsText`), so a Bot offered the upload is told so up front.
+   */
+  test("tells a Bot whose harness can upload that a file uploaded as text is held to the text rule", () => {
+    const description = sendFileContentsToolDescription({ uploads: true });
+    expect(description).toContain(
+      "A file uploaded as text is held to the same rule",
+    );
+    expect(description).toContain("have the file itself uploaded");
+  });
+
   test("asks the model for no credential or header it doesn't hold", () => {
     const description = sendFileContentsToolDescription({ uploads: true });
     for (const held of [

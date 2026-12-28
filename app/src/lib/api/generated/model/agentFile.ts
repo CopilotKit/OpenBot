@@ -14,7 +14,7 @@ export interface AgentFile {
    */
   name: string;
   /**
-   * The type OpenBot recognised from its bytes.
+   * The type OpenBot recognised from its bytes and its name.
    * @minLength 1
    */
   mimeType: string;

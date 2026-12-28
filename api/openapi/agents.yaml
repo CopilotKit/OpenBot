@@ -555,18 +555,32 @@ paths:
         send_file sends it, and is deleted if it is not sent within the
         install's staged-file window (a day by default,
         STAGED_ATTACHMENT_HOURS). A Bot holds at most 32 unsent uploads for one
-        person. The Bot, the conversation, the person's membership and that cap
-        are checked before the body is stored, and a declared Content-Length
-        over the largest file any kind may be is refused before the body is
-        read, before the caller is proved. A body with no declared length
+        person. send_file finds a fileId only among this Bot's own unsent
+        uploads for the run's person, in the run's conversation, while they are
+        still in it. A file uploaded as text under the name of a file that is
+        never text (a .mp4 or a .zip, say), or the base64 of a file uploaded as
+        text under a name of no type OpenBot reads, is held here and refused
+        when send_file sends it. The Bot, the conversation, the person's
+        membership and that cap are checked before the body is stored. A
+        declared Content-Length over the largest file any kind may be, a file
+        over the limit for its kind, and a Word, Excel or PowerPoint file too
+        large once unpacked are each answered 413 with a detail that says which
+        and that nothing was stored, such as "results.zip is larger than the
+        1MB limit for files. Nothing was stored." A caller that proved its run
+        has the rest of its body read and thrown away before its 413 goes out,
+        so a client that writes its whole body before it reads the answer still
+        gets the detail. An upload declared larger than 128 MB is answered 413
+        without being read, and so is a declared length over the largest file
+        from a caller that has not proved its run (no or unknown
+        x-openbot-agent-token, or no valid x-openbot-run), in place of its 401
+        or 403: a client still writing may see the connection drop instead of
+        the answer, and should treat a connection dropped mid-upload of a file
+        that large as over OpenBot's limit. A body with no declared length
         (chunked) is held to the limit for its kind as it arrives, after the
-        caller is proved. That length, a file over the limit for its kind, and
-        a Word, Excel or PowerPoint file too large once unpacked are each
-        answered 413 with a detail that says which and that nothing was stored,
-        such as "results.zip is larger than the 1MB limit for files. Nothing
-        was stored." A 413 closes the connection, so a harness still writing
-        the body sees its write fail: read the answer before treating that as a
-        failure. Not an organization's address, and takes no Idempotency-Key:
+        caller is proved; one refused for anything but its size is answered
+        with the rest of its body unread and its connection closed, so send a
+        Content-Length. Every 413 closes the connection. Not an organization's
+        address, and takes no Idempotency-Key:
         the signed run says which organization, and an upload sent twice is two
         held files. The copy never sent counts toward the Bot's 32 unsent
         uploads for that person until the staged-file window deletes it, so a
@@ -580,7 +594,9 @@ paths:
         required: true
         description: >-
           The file's bytes, under any Content-Type. Content-Type is a claim
-          about them, read only where the name's extension says nothing; the
+          about them, read only where the name's extension names no picture,
+          text type or document OpenBot knows (no extension, or one such as
+          .zip, .bin or .mp4), and only when it names such a type itself; the
           bytes decide. application/octet-stream claims nothing.
         content:
           application/octet-stream:
@@ -651,11 +667,15 @@ paths:
         the conversation its run is in: one a person attached, or one a Bot
         sent. It proves itself as uploadAgentFile does. A file of any other
         conversation, one not yet sent, an id that names nothing and an id that
-        is not a UUID at all answer 404, never 400, as does a file whose
-        contents OpenBot can no longer find. The file comes back as a
-        download, in the type OpenBot recognised it as. A file of up to 8 MB
-        comes with its Content-Length; a larger one, which only an install with
-        an object store holds, may come chunked without one. Only GET reads a
+        is not a UUID at all answer 404, never 400, as do a run whose person has
+        left the conversation and a file whose contents OpenBot can no longer
+        find or whose stored copy is damaged (not the size OpenBot recorded),
+        before any of it is sent. The file comes back as a download, in the
+        type OpenBot recognised it as. A file of up to 8 MB comes with its
+        Content-Length; a larger one, which only an install with an object
+        store holds, may come chunked without one, and can still be cut off if
+        storage fails partway: a download that ends early, resets or stops
+        arriving has failed. Only GET reads a
         file: a HEAD answers 405 with Allow: GET, reading nothing.
       security:
         - agentCallback: []
@@ -708,10 +728,12 @@ components:
         token it is good for at most 10 minutes, or less if
         AGENT_RUN_ASSERTION_SECONDS is shorter. Take it from the request being
         answered: every request of the run carries a fresh one. OpenBot keeps
-        it to 8 KiB, so it always fits in this header: where the cards a run's
-        client declared (openbotCards) would make it larger, their names are
-        left out of it, and a tool called back answers as for a client that
-        draws no card for it.
+        it under 8 KiB, so it always fits in this header: where the cards a
+        run's client declared (openbotCards) would make it larger, their names
+        are left out of it, and a tool called back answers as for a client that
+        draws no card for it. A run whose own ids are too long to fit even then
+        (a runId or threadId of several kilobytes) fails as it starts rather
+        than being sent an openbotRun no header can carry.
       schema:
         type: string
         minLength: 1
@@ -756,7 +778,7 @@ components:
         mimeType:
           type: string
           minLength: 1
-          description: The type OpenBot recognised from its bytes.
+          description: The type OpenBot recognised from its bytes and its name.
         sizeBytes:
           type: integer
           minimum: 1
@@ -1159,8 +1181,10 @@ components:
       description: >-
         The file has no name in x-openbot-file-name, the name is not valid
         URL-encoding (a bare "%" is the usual cause; encode it as %25) or was
-        sent as raw bytes that are not UTF-8, or the file is empty. The detail
-        says which.
+        sent as raw bytes that are not UTF-8, or the file is empty; or the
+        upload broke off before the end of the file while the connection
+        stayed open (chunked framing that does not parse): send the whole file
+        again. Nothing was stored. The detail says which.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -1186,6 +1210,17 @@ components:
                 title: Request validation failed.
                 status: 400
                 detail: "The x-openbot-file-name header isn't valid URL-encoding; encode the name, \"%\" as \"%25\". Nothing was stored."
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            bodyBroken:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: "The upload broke off before the end of the file. Send the whole file again. Nothing was stored."
                 code: VALIDATION_ERROR
                 category: validation
                 retryable: false
@@ -1326,7 +1361,8 @@ components:
         ICO, JPEG 2000, SVG or TIFF); a file named as a picture OpenBot shows
         (PNG, JPEG, GIF or WebP) or as a PDF that isn't one; and a file named
         as a Word, Excel or PowerPoint file (.docx, .xlsx, .pptx), or with no
-        extension and that Office type as its Content-Type, that isn't one, or
+        extension or one such as .bin and that Office type as its Content-Type,
+        that isn't one, or
         that has a password or macros, or is a template or a slide show. The
         detail says what to do.
       headers:
@@ -1351,10 +1387,11 @@ components:
     AgentFileNotFound:
       description: >-
         The run is in no conversation, said as such; no file on a message of
-        the run's conversation has that id; or the file is there but OpenBot's
-        stored copy of it is gone or damaged (not the size the file is).
-        Retrying brings none of these back: for the last two, the detail says
-        to ask the person to attach the file again.
+        the run's conversation has that id, or the run's person has left the
+        conversation, both said as no such file; or the file is there but
+        OpenBot's stored copy of it is gone or damaged (not the size the file
+        is). Retrying brings none of these back: for the last two, the detail
+        says to ask the person to attach the file again.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
