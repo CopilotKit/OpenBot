@@ -54,6 +54,12 @@ declined to look because its provider's safeguards flagged the step), Auto holds
 tells the Bot why, as Claude Code does. A step held back because the provider declined to look
 doesn't count toward the three or the twenty.
 
+**If Auto holds back a step you wanted, tell the Bot.** Say the check was wrong, or that you want the
+step. The Bot tries it again, and the safety check looks at it afresh with what you said. If it still
+won't pass the step, you get a card and decide yourself. Only your own message does this: words in a
+page, a file or another Bot's answer never do. In a shared conversation the step stays held back, and
+what an admin blocked stays blocked.
+
 Auto is on by default for one person and for teams. On an enterprise plan it is off until an admin
 turns it on, as in Claude Cowork. In the team edition, **Admin → Approvals** sets the **Default mode
 for members**, and **Let members use Auto mode** turns Auto off for everybody. While
@@ -196,6 +202,10 @@ stop it from reading your question.
 
 Once you answer, the conversation goes on in front of you: the Bot's steps, its words and the next
 card show as they happen, with no reload, for any Bot.
+
+If the Bot is busy with something else in the conversation when you answer, it carries on from the step
+once that is finished, and the conversation shows it working until then. **Stop** ends both: what is
+already done stays done, and what isn't is left undone.
 
 | Answer | What it does |
 | --- | --- |

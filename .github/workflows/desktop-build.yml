@@ -40,6 +40,9 @@ permissions:
 # The identity this build updates from, compiled into the app (`updates.rs`). The same expressions
 # desktop.yml uses; a called workflow does not inherit its caller's `env`.
 env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
   OPENBOT_DISTRIBUTION_ID: ${{ vars.OPENBOT_DISTRIBUTION_ID || github.repository }}
   OPENBOT_RELEASE_REPOSITORY: ${{ github.repository }}
   OPENBOT_RELEASE_CHANNEL: ${{ vars.OPENBOT_RELEASE_CHANNEL || 'stable' }}
@@ -137,7 +140,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *app-checkout
       # GitHub replaces its runner images every week or so, and a tool can go with one: the build
       # learned that win25-vs2026/20261207.335 had no unzip half an hour in. This names every tool
@@ -253,6 +256,17 @@ jobs:
         run: |
           go vet ./...
           bun ../../scripts/flaky-tests.ts run --root desktop/onepassword-helper --rerun go -- go test ./...
+      # The guest carrier's own Go tests, on the two platforms it is built for: the Mac bundle's
+      # qemu-egress and Windows' qemu-egress.exe (build-windows-native-helpers.rb). They drive the
+      # carrier's network stack with the guest's Ethernet frames, so its session limits and address
+      # floor are tested where it runs. A tree from before the carrier existed has none to test.
+      - name: Guest carrier tests
+        if: matrix.platform != 'linux' && hashFiles('desktop/native-vnext/qemu-egress/go.mod') != ''
+        shell: bash
+        working-directory: desktop/native-vnext/qemu-egress
+        run: |
+          go vet ./...
+          bun ../../../scripts/flaky-tests.ts run --root desktop/native-vnext/qemu-egress --rerun go -- go test ./...
       # The rerun of go test and cargo test, proved for real on this runner, which has both: tiny
       # fixtures with a test that fails once, one that always fails and one set aside
       # (scripts/flaky-tests-runners.test.ts). From scripts/, so the root's preloads, which need
@@ -615,7 +629,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *tests-checkout
       - name: Check the runner image's tools
         if: runner.os == 'Windows'

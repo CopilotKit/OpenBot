@@ -34,7 +34,7 @@ const FREE_MEMORY_MIB: f64 = 4.0 * 1024.0;
 pub const CPUS: u64 = 6;
 pub const MEMORY_MIB: u64 = 8 * 1024;
 /// Memory left to the Mac itself when the machine's is raised.
-const LEFT_FOR_THE_MAC_MIB: u64 = 4 * 1024;
+pub const LEFT_FOR_THE_MAC_MIB: u64 = 4 * 1024;
 
 /// What the CLI found short, as the window has it (`local_eval::Shortfall`).
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -341,6 +341,28 @@ fn host() -> Option<Size> {
 #[cfg(not(target_os = "macos"))]
 fn host() -> Option<Size> {
     None
+}
+
+/// This computer's CPUs and memory, on a Mac as `host` reads them and on Windows from the system,
+/// for native Self-Contained's guest, which is sized as Regular's machine is (`plan`).
+pub fn this_computer() -> Option<Size> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let cpus = std::thread::available_parallelism().ok()?.get() as u64;
+        let mut status = MEMORYSTATUSEX {
+            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `status` is a MEMORYSTATUSEX whose dwLength is its own size.
+        unsafe { GlobalMemoryStatusEx(&mut status) }.ok()?;
+        (status.ullTotalPhys > 0).then_some(Size {
+            cpus,
+            memory_mib: status.ullTotalPhys / (1024 * 1024),
+        })
+    }
+    #[cfg(not(windows))]
+    host()
 }
 
 /// The plan for the machine the CLI runs on, for what it found short. `None` off a Mac, off Podman,

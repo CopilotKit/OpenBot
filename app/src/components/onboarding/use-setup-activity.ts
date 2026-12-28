@@ -101,13 +101,12 @@ export function useSetupActivity(
     ? [{ id: "organization", label: organization, detail: "Your organization" }]
     : [];
 
-  rows.push(
-    ...aiRows(
-      "personal",
-      personalList.data?.connections ??
-        (own?.connection ? [own.connection] : []),
-    ),
-  );
+  const mine =
+    personalList.data?.connections ?? (own?.connection ? [own.connection] : []);
+  rows.push(...aiRows("personal", mine));
+  // Their Bots use their own, stopped as it is, and never the organization's in its place.
+  const ownStopped =
+    own?.uses === "personal" && !mine.some((entry) => entry.ready);
   const shared = aiRows(
     "organization",
     organizationList.data?.connections ??
@@ -116,6 +115,7 @@ export function useSetupActivity(
   rows.push(...shared);
   if (
     !shared.length &&
+    !ownStopped &&
     (own?.organization.ready || facts.ai.organizationReady)
   ) {
     rows.push({

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
+import { REGULAR } from "./nativeBuild";
 import { asProblem, Failure, type Problem } from "./Problem";
 import { SetupPage } from "./SetupPage";
 import { StatusLine } from "./SetupProgress";
@@ -10,7 +11,8 @@ export type Blocker =
   | "virtual-machine-platform-disabled"
   | "virtualization-disabled"
   | "nested-virtualization-unavailable"
-  | "not-administrator";
+  | "not-administrator"
+  | "hypervisor-platform-disabled";
 
 /**
  * What running a blocker's fix came to: Windows restarts before it counts, or it already does, or
@@ -78,6 +80,15 @@ const SCREENS: Record<
     },
     administrator: "someone-else",
   },
+  // Native Self-Contained only: its Computer runs on this feature, and it needs no WSL.
+  "hypervisor-platform-disabled": {
+    title: "Turn on Windows Hypervisor Platform",
+    why: "OpenBot needs a Windows feature called Windows Hypervisor Platform to run. It's a one-time setup.",
+    fix: {
+      asks: "Windows will ask for your permission so OpenBot can turn it on. Then Windows needs one restart.",
+    },
+    administrator: "you",
+  },
   "virtualization-disabled": {
     title: "Turn on virtualization",
     why: "WSL 2 runs a small virtual machine, and virtualization is turned off in this computer's firmware. OpenBot cannot change that setting.",
@@ -86,6 +97,14 @@ const SCREENS: Record<
     title: "Turn on nested virtualization",
     why: "This Windows runs in a virtual machine, and its host does not pass virtualization through to it. WSL 2 needs it to run, and nothing inside this virtual machine can turn it on.",
   },
+};
+
+/** Native Self-Contained runs no WSL: there, it is OpenBot's own virtual machine that needs these. */
+const NATIVE_WHY: Partial<Record<Blocker, string>> = {
+  "virtualization-disabled":
+    "OpenBot runs its own small virtual machine, and virtualization is turned off in this computer's firmware. OpenBot cannot change that setting.",
+  "nested-virtualization-unavailable":
+    "This Windows runs in a virtual machine, and its host does not pass virtualization through to it. OpenBot needs it to run its own virtual machine, and nothing inside this virtual machine can turn it on.",
 };
 
 /** Whether OpenBot clears this one itself, and so comes back to it after the restart it costs. */
@@ -120,6 +139,7 @@ export function WindowsBlocker({
   onRestartNeeded,
   onCleared = () => window.location.reload(),
   beforePromptMs = BEFORE_PROMPT_MS,
+  regular = REGULAR,
 }: {
   blocker: Blocker;
   /** The native instruction; only the commands in it are shown. */
@@ -129,8 +149,11 @@ export function WindowsBlocker({
   /** The fix ran and nothing else is needed: check the machine again. */
   onCleared?: () => void;
   beforePromptMs?: number;
+  /** Regular's build (WSL) or native Self-Contained's (its own QEMU on WHPX). */
+  regular?: boolean;
 }) {
   const screen = SCREENS[blocker];
+  const why = (!regular && NATIVE_WHY[blocker]) || screen.why;
   const commands = commandsIn(instruction);
   const [fixing, setFixing] = useState(false);
   const [declined, setDeclined] = useState(false);
@@ -229,7 +252,7 @@ export function WindowsBlocker({
   return (
     <SetupPage
       heading={screen.title}
-      lede={screen.why}
+      lede={why}
       footer={
         screen.fix &&
         (declined || failure) && (
@@ -285,7 +308,7 @@ export function WindowsBlocker({
  * not running yet never lets setup carry on into a Docker that cannot start.
  */
 export function WindowsRestart({
-  lede = "Windows Subsystem for Linux is set up. Windows needs to restart before OpenBot can use it. OpenBot opens again after you sign back in.",
+  lede = `${REGULAR ? "Windows Subsystem for Linux" : "Windows Hypervisor Platform"} is set up. Windows needs to restart before OpenBot can use it. OpenBot opens again after you sign back in.`,
 }: {
   lede?: string;
 }) {

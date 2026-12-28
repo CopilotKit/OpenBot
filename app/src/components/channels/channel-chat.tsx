@@ -79,6 +79,7 @@ import {
   approvalsWaiting,
   finishedInConversation,
   type LeftCall,
+  callsBeingCarriedOn,
   leftAnswers,
   leftEndingKind,
   leftInConversation,
@@ -107,6 +108,11 @@ import {
 import { withRefusedTurns } from "@/lib/channels/refused-turns";
 import { rosterLineMatches, runReply } from "@/lib/channels/run-reply";
 import { onBotSaidOffTheList } from "@/lib/channels/said-off-the-list";
+import { askAgain, wordsOf } from "@/lib/channels/ask-again";
+import {
+  keepRefusedMessage,
+  refusedMessageKept,
+} from "@/lib/channels/refused-messages";
 import { turnDidWork } from "@/lib/channels/turn-did-work";
 import {
   onRunStartedAway,
@@ -198,6 +204,7 @@ import {
   repairUnansweredToolCalls,
   unansweredToolCalls,
   withStoredAnswers,
+  withoutStandIns,
 } from "@/lib/copilot/repair-history";
 import { askRunFailure } from "@/lib/copilot/run-failure";
 import { holdPartOfHistory } from "@/lib/copilot/run-parts";
@@ -315,6 +322,7 @@ const CUT_OFF = new Set([
 
 /** No calls, kept as one array so an empty answer never draws the conversation again. */
 const NO_CALLS: LeftCall[] = [];
+const NO_IDS: string[] = [];
 
 /** What Continue sends, as the person. */
 const CARRY_ON = "Please carry on where you stopped.";
@@ -861,6 +869,31 @@ export function toMessageContent(
   return trimmed ? [{ type: "text" as const, text: trimmed }, ...refs] : refs;
 }
 
+/** A stored message's files, as the composer holds them: `toMessageContent` the other way. */
+export function attachmentsOf(message: Message): Attachment[] {
+  if (!Array.isArray(message.content)) return [];
+  return message.content.flatMap((part) => {
+    if (part.type === "text" || !("source" in part)) return [];
+    const metadata = part.metadata as
+      | { attachmentId?: string; filename?: string; sizeBytes?: number }
+      | undefined;
+    if (!metadata?.attachmentId) return [];
+    return [
+      {
+        id: metadata.attachmentId,
+        type: part.type,
+        source: part.source,
+        status: "ready",
+        metadata,
+        ...(metadata.filename ? { filename: metadata.filename } : {}),
+        ...(metadata.sizeBytes !== undefined
+          ? { size: metadata.sizeBytes }
+          : {}),
+      } as Attachment,
+    ];
+  });
+}
+
 /** What the roster's "last thing said" reads when a message carried no caption. */
 function describeAttachments(attachments: readonly Attachment[]): string {
   if (attachments.length === 1) {
@@ -1278,6 +1311,8 @@ export function ChannelChat({
    * each stays under its own message. Two refused in a row drew one notice, the second's, and the
    * first message was left looking as if it had never been answered.
    */
+  /** The refused messages sent again from here (`sendAgain`). */
+  const [sentAgain, setSentAgain] = useState<ReadonlySet<string>>(new Set());
   const [refusals, setRefusals] = useState<ReadonlyMap<string, string>>(
     () => new Map(),
   );
@@ -2582,9 +2617,13 @@ export function ChannelChat({
    *
    * Read from the approval itself, which the server marks `completed` only once that turn has ended,
    * so it is the same record whichever tab or device decided it. Not polled: the server announces the
-   * decision and the end (its `approvals` hint), and the queue is read again on each. The
-   * conversation's work (`carriedByServer` below) does not list this turn: the server lists only a
-   * turn it carries on its own queue, which an approval's carry-on joins only when handed on.
+   * decision and the end (its `approvals` hint), and the queue is read again on each.
+   *
+   * THE SERVER'S OWN LIST IS THE BETTER WORD, WHERE IT GIVES ONE. A step allowed while the Bot is busy
+   * waits for the conversation, up to half an hour, and this counts ten minutes: the conversation
+   * then read as at rest over a step still to come. A server that lists the step in the
+   * conversation's work until it is done with it (`carriedByServer` below) keeps the conversation
+   * working for exactly that long. This stays for a server from before that.
    */
   const carryingOn = useCarryingOnAfterApproval(channel.threadId);
   /*
@@ -2686,6 +2725,12 @@ export function ChannelChat({
       ...approvalQueueOptions(),
       select: (queue) => leftInConversation(queue, channel.threadId),
     }).data ?? NO_CALLS;
+  /** The steps the person answered that the server still has to finish: drawn as going on. */
+  const carriedCalls =
+    useQuery({
+      ...approvalQueueOptions(),
+      select: (queue) => callsBeingCarriedOn(queue, channel.threadId),
+    }).data ?? NO_IDS;
 
   /*
    * THE FOURTH: THE SERVER IS CARRYING THE PERSON'S TURN ON, between one run and the next too. It
@@ -3897,7 +3942,7 @@ export function ChannelChat({
     // A pasted screenshot with no caption is still a message to send: `canSendDraft` already
     // unlocks the button for exactly this case, so refusing it here would leave the button
     // enabled and inert.
-    if (!trimmed && attachments.length === 0) return "";
+    if (!trimmed && attachments.length === 0 && !sent) return "";
 
     /*
      * Voice and typed requests share this turn boundary, including gaps between frontend tools.
@@ -3970,6 +4015,42 @@ export function ChannelChat({
       }
       return reply;
     }, noLongerOutgoing);
+  };
+
+  /**
+   * Send a message that was refused before it ran again, as itself: the same id, words, skill and
+   * files, on the Bot and model the conversation has now. Once only: the server refuses a second
+   * copy, from another tab say, as a busy conversation. That copy is never queued to go later. The
+   * message stays as it was, and the conversation is read again, which shows the one that went.
+   */
+  const sendAgain = async (message: Message) => {
+    await runModel.beforeSend();
+    const target = agentRef.current;
+    const held = target.messages.some(({ id }) => id === message.id);
+    const sentence = refusals.get(message.id);
+    if (held)
+      target.setMessages(target.messages.filter(({ id }) => id !== message.id));
+    setSentAgain((now) => new Set(now).add(message.id));
+    setRefusals((now) => {
+      const left = new Map(now);
+      left.delete(message.id);
+      return left;
+    });
+    try {
+      await say(wordsOf(message), attachmentsOf(message), message);
+    } catch (error) {
+      if (!(error instanceof StillWorkingError)) throw error;
+      if (held && !target.messages.some(({ id }) => id === message.id))
+        target.addMessage(message);
+      setSentAgain((now) => {
+        const left = new Set(now);
+        left.delete(message.id);
+        return left;
+      });
+      if (sentence !== undefined)
+        setRefusals((now) => new Map(now).set(message.id, sentence));
+      pullHistoryRef.current?.();
+    }
   };
 
   /**
@@ -4115,6 +4196,8 @@ export function ChannelChat({
        * failure is the last turn's state (`runError`), cleared by the next turn.
        */
       const refusedMessage = refused ? turnMessageId.current : null;
+      const whole = agent.messages.find(({ id }) => id === refusedMessage);
+      if (whole) keepRefusedMessage(whole);
       // A turn cut off may be one the server still holds: asked before its Continue is shown.
       if (refusedMessage === null) askHeld(lastStarted);
       const say = (sentence: Failure) => {
@@ -4594,8 +4677,18 @@ export function ChannelChat({
     carriedByServer;
   const refused = withRefusedTurns(
     // A step the server could not carry on from is drawn with the answer it got (`withLeftAnswers`).
-    transcriptMessages(withLeftAnswers(shown.messages, leftCalls), seed),
+    transcriptMessages(
+      withLeftAnswers(
+        // Only while the conversation reads as working: a step is never left turning at rest.
+        carryingOn || carriedByServer
+          ? withoutStandIns(shown.messages, new Set(carriedCalls))
+          : shown.messages,
+        leftCalls,
+      ),
+      seed,
+    ),
     storedRefusals ?? [],
+    sentAgain,
   );
   for (const [messageId, sentence] of refusals)
     refused.refusals.set(messageId, sentence);
@@ -4826,6 +4919,26 @@ export function ChannelChat({
       ? stoppedAsSuch
       : stoppedTurn;
   const shownRefusals = lostBot ? NO_REFUSALS : refused.refusals;
+  const next = askAgain({
+    messages: transcript,
+    refusals: shownRefusals,
+    refusedTurns: storedRefusals ?? [],
+    ended: shownEnding !== null,
+    carryOn: CARRY_ON,
+    kept: refusedMessageKept,
+  });
+  const refusedWhole = next?.message;
+  /** What one press on the stopped connection's card sends, once it works again. */
+  const again =
+    next && refusedWhole
+      ? {
+          ...next,
+          resend: {
+            attachments: attachmentsOf(refusedWhole),
+            send: () => sendAgain(refusedWhole),
+          },
+        }
+      : next;
   /*
    * Said under the turn, so not under its step as well: the step's own line gives way while the
    * turn's notice is up (`LeftSaidUnderTurn`).
@@ -5137,6 +5250,7 @@ export function ChannelChat({
             // Not while what was kept from last time is up: that is a transcript, drawn as one.
             restoring={historyLoading && !shown.fromKept}
             kept={shown.fromKept}
+            carriedCalls={carriedCalls}
             /*
              * Older messages still to read, while what is drawn is the agent's own: never over the
              * stored copy or a kept picture, whose presses go nowhere.
@@ -5213,6 +5327,7 @@ export function ChannelChat({
                     <BotKeyRefusedNotice botId={runtimeAgentId} />
                   ) : null}
                   <StoppedConnectionNotice
+                    again={again}
                     channelId={channel.id}
                     onChooseModel={
                       picksModel ? () => openComposerModelPicker() : undefined

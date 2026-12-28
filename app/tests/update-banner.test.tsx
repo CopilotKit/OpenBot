@@ -41,6 +41,7 @@ let fetches: string[];
 let refuseOffer: string | null;
 let installFailure: string | null;
 let installRelease: (() => void) | null;
+let restartRelease: (() => void) | null;
 /** Set while the shell's own dialog asks to move to Applications: the person's Not now. */
 let notNow: ((said: string) => void) | null;
 const originalFetch = globalThis.fetch;
@@ -72,6 +73,15 @@ async function shellInvoke(command: string, args?: Record<string, unknown>) {
     });
     return null;
   }
+  if (command === "plugin:openbot-desktop|restart") {
+    // The shell's Restart: with an update ready it stops OpenBot and starts it on the update, so
+    // nothing is waiting any more (`restart_openbot_now`).
+    await new Promise<void>((resolve) => {
+      restartRelease = resolve;
+    });
+    offer = { ...offer, restartToUpdate: false };
+    return null;
+  }
   throw `command ${command} not found`;
 }
 
@@ -89,6 +99,7 @@ beforeEach(() => {
   refuseOffer = null;
   installFailure = null;
   installRelease = null;
+  restartRelease = null;
   notNow = null;
   offer = { version: "0.3.2", current: "0.3.1", installing: null };
   globalThis.fetch = Object.assign(
@@ -102,6 +113,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   installRelease?.();
+  restartRelease?.();
   queryClient.clear();
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
   globalThis.fetch = originalFetch;
@@ -254,6 +266,36 @@ test("open from its disk image, the banner keeps Update and restart while the ap
   expect(view.queryByRole("alert")).toBeNull();
   expect(view.queryByRole("status")).toBeNull();
   expect(view.getByRole("button", { name: "Update and restart" })).toBeTruthy();
+});
+
+/**
+ * OpenBot Self-Contained downloads its own updates in the background and switches to them on its
+ * next Restart. With one ready the bar offers that Restart, as Regular's bar offers its update:
+ * until then it waited, unsaid, for a Restart nobody was asked for.
+ */
+test("an OpenBot update downloaded and ready is offered with Restart to update, which restarts onto it", async () => {
+  inDesktop();
+  offer = {
+    version: null,
+    current: "0.3.1",
+    installing: null,
+    restartToUpdate: true,
+  };
+  const view = show();
+  const bar = await view.findByRole("complementary", banner);
+  expect(bar.textContent).toContain("An OpenBot update is ready.");
+  fireEvent.click(view.getByRole("button", { name: "Restart to update" }));
+  expect((await view.findByRole("status")).textContent).toBe("Restarting…");
+  expect(calls).toContainEqual({
+    command: "plugin:openbot-desktop|restart",
+    args: undefined,
+  });
+  // Restarted onto the update, nothing is waiting and the bar goes.
+  restartRelease?.();
+  await waitFor(() =>
+    expect(view.queryByRole("complementary", banner)).toBeNull(),
+  );
+  expect(fetches).toEqual([]);
 });
 
 test("an install that fails says why and offers it again", async () => {
