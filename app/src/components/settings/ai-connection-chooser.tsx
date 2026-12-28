@@ -3,6 +3,7 @@ import {
   CHATGPT_DEVICE_CODE_OFF,
   OUTSIDE_STEPS,
 } from "@openbot/shared/outside-steps";
+import { readUntilOver } from "@openbot/shared/sign-in-wait";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   AnimatePresence,
@@ -143,6 +144,7 @@ import type {
   AiSignIn,
   AiSignInInputMethod,
 } from "@/lib/api/generated/model";
+import { mayPass } from "@/lib/api/may-pass";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { ClientError } from "@/lib/client";
 import { desktopSignInsQueryOptions } from "@/lib/deployment/queries";
@@ -1026,17 +1028,16 @@ export function ChooseConnection({
     });
     window.open(begun.url, "_blank", "noopener");
     if (codeBack) return "code";
-    let interval = begun.interval;
-    for (;;) {
-      await wait(interval);
-      if (!current()) return false;
-      const status = await steps.read(begun.id);
-      if (!current()) return false;
-      if (status.status === "approved") return "approved";
-      if (status.status === "failed" || status.status === "expired")
-        throw new Error(status.detail ?? SIGN_IN_DIDNT_FINISH);
-      interval = status.interval;
-    }
+    const over = await readUntilOver({
+      interval: begun.interval,
+      read: () => steps.read(begun.id),
+      wait,
+      wanted: current,
+      mayPass,
+    });
+    if (!over) return false;
+    if (over.status === "approved") return "approved";
+    throw new Error(over.detail ?? SIGN_IN_DIDNT_FINISH);
   }
 
   /** `method`: ChatGPT's code sign-in (`device`) in place of its browser sign-in, the server's default. */
