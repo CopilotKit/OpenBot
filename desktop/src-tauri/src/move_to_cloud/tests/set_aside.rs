@@ -344,6 +344,10 @@ fn a_big_file_on_a_real_shared_computer_is_kept_whole_and_the_earlier_openbot_go
     let seat = "/workspace/computers/user_1~agent_1";
     let workflow = std::panic::catch_unwind(|| {
         compose(&["up", "-d", "agent-computer"]);
+        // The engine gives a volume's creation to the second, and a volume made within the second
+        // the computer is found in isn't taken for its own (`StoppedComputer`): the move finds it
+        // minutes after its volumes were made, here a second later.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
         // 150 MB, sparse, with bytes of its own at each end.
         compose(&[
             "exec",
