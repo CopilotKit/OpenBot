@@ -83,6 +83,8 @@ Each time the web app or OpenBot Desktop's window loads signed in, it sends `POS
 
 OpenBot Cloud alone sends `signed_up` once per account, under the same pseudonym, with `signed_up_at` (when the account was made) and `signup_source` (`live` as the account is made, or `backfill` for an account made earlier, swept at start and every hour). Its event ID comes from the pseudonym, so it is one event per account. On OpenBot Cloud, `app_opened` and `signed_up` also carry `copilotkit_employee` and `test_account` as booleans, so the counts can leave those accounts out; the address they are read from is never sent.
 
+`signed_up` is sent as the account is made, before the sign-in that made it is finished. OpenBot Cloud says how that sign-in ended with `sign_up_ended`, once per account, under the same pseudonym: `outcome` (`signed_in` or `failed`), `reason` (null, or a fixed code when it failed), `sign_up_app` (the app the sign-in was for: `web`, `desktop`, `mobile` or `unknown`), `terms_required` (whether the terms are asked for next: `yes`, `no` or `unknown`), and the same two booleans. The next step is `app_opened`. It never carries an address the sign-in came from or returns to. An account made before the server sent this event has none, which says nothing about how its sign-in ended.
+
 ## OpenBot Cloud sign-ups from an ad, and first working runs
 
 **OpenBot Cloud alone sends these, and only while its product telemetry is on. A company's own OpenBot, OpenBot Desktop's own server and the personal edition never do, whatever their environment sets.**
@@ -166,6 +168,19 @@ A `viewed` report names no provider; `provider_clicked` must. Only Your AI's rep
 The last step, `ai_connection_verified`, is never sent by an app. The server sends it after an AI connection is saved, and only when the server's own check with the provider passed, or the provider approved the sign-in the server keeps. This holds whichever way the AI was connected: the organization's or a person's own, from the app, the API or a Bot. A key the provider refuses is never saved, so it never counts. A key carried over unchecked (from the environment, or moved from another OpenBot) never counts either. It carries `ai_provider`, `ai_method`, `ai_connects` (`organization` or `personal`) and `verified_by` (`check` or `sign_in`). It never carries a key, an address or a model.
 
 `ai_connection_refused` is the server's too: sent when its check with the provider refuses a connection, whichever way it was asked for, with `ai_provider`, `ai_method`, `ai_connects` and `refusal`, one of `key_refused`, `unreachable`, `model_unavailable`, `sign_in_missing` and `engine_not_ready`. It never carries a key, an address, a model or what the provider said.
+
+#### A sign-in, from the choice to where it ended
+
+Between a provider chosen and a connection verified or refused, a sign-in the server runs (ChatGPT, Claude, Grok) sends two events, each once:
+
+- **`ai_sign_in_started`**, when the provider gave a sign-in to open.
+- **`ai_sign_in_ended`**, with `outcome` (`approved`, `failed` or `expired`) and `reason`, null when approved and otherwise one of `declined` (the person said no on the provider's page), `out_of_time`, `refused` (the provider refused the sign-in or its code), `lost` (the connection was lost as an approved code was handed over), `unreadable` (the provider's answer lacked what a sign-in needs) and `not_started` (the provider couldn't be reached, or wouldn't start one; there is no `ai_sign_in_started` then).
+
+Both carry `ai_provider`, `ai_connects`, `sign_in_way` (`browser`, or `device` for a code entered on the provider's page) and `ai_sign_in_id`, a random ID for that sign-in alone. Approved is not yet connected: `ai_connection_verified` or `ai_connection_refused` follows. A sign-in with a start and no end is a page that was left. It isn't counted as a cancellation, since nobody saw one.
+
+These two events, `ai_connection_verified` and `ai_connection_refused` also say which try they are part of: `ai_connect_from` (`onboarding`, `settings` or `unknown`) and `ai_connect_attempt_id`, a random UUID. From onboarding it is the same UUID as `onboarding_attempt_id`, which they carry too. Anywhere else it lasts as long as the list of providers is open, or until something connects, so going from one provider to another is one try. The app sends it on the request as the `OpenBot-Connect-Attempt` header, never inside OpenBot Desktop unless the person shares usage data, and never from an app embedded in another site. A request without one, or with one the server can't read, is `unknown` and is answered as usual.
+
+None of them carries a code, a token, an address or what the provider said.
 
 ### Finished
 

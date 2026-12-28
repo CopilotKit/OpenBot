@@ -4033,6 +4033,124 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       }
     }, 90_000);
 
+  /** Which try each request that connects an AI said it is part of, as it left the page. */
+  function attemptsOf(page: Page) {
+    const said: (string | null)[] = [];
+    const reports: unknown[] = [];
+    page.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+      if (pathname.endsWith("/onboarding-events"))
+        reports.push(
+          request.postDataJSON()?.properties?.onboardingAttemptId ?? null,
+        );
+      else if (
+        (request.method() === "POST" && /\/sign-ins$/.test(pathname)) ||
+        (["PUT", "POST"].includes(request.method()) &&
+          /\/ai-connections?$/.test(pathname))
+      )
+        said.push(request.headers()["openbot-connect-attempt"] ?? null);
+    });
+    return { said, reports };
+  }
+  const UUID = "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+
+  for (const engine of engines)
+    test(`onboarding says which try a sign-in and a connection are part of, the one its reports carry, across a switch of provider, in ${engine}`, async () => {
+      const server = new FakeServer("none", true);
+      server.outcomes = ["failed"];
+      const page = await open("/", server, engine, "light", WIDE);
+      const { said, reports } = attemptsOf(page);
+      await page.goto(`${ORIGIN}/onboarding?step=ai`);
+      try {
+        await heading(page, YOUR_AI);
+        const chooser = chooserOf(page);
+        await chooser.getByRole("button", { name: /^Grok/ }).click();
+        await chooser
+          .getByRole("button", {
+            name: "Sign in with your Grok account",
+            exact: true,
+          })
+          .click();
+        await chooser
+          .getByRole("button", { name: "Sign in with Grok", exact: true })
+          .click();
+        await chooser.getByRole("alert").waitFor();
+        // To another provider, with a key.
+        await chooser.getByRole("button", { name: "Back" }).click();
+        await chooser.getByRole("button", { name: "Back" }).click();
+        await chooser.getByRole("button", { name: "Claude" }).click();
+        await chooser.getByRole("button", { name: "Use an API key" }).click();
+        await chooser.getByLabel("Anthropic API key").fill("sk-typed-key");
+        await chooser.getByRole("button", { name: "Connect" }).click();
+        await onboardingConnection(page).waitFor();
+        expect(said).toHaveLength(2);
+        expect(said[0]).toMatch(new RegExp(`^onboarding/${UUID}$`));
+        expect(said[1]).toBe(said[0] ?? "");
+        // The same ID onboarding's own reports carry, so the two join.
+        expect(reports.length).toBeGreaterThan(0);
+        expect(new Set(reports.map((id) => `onboarding/${id}`))).toEqual(
+          new Set([said[0] ?? ""]),
+        );
+      } finally {
+        await page.close();
+      }
+    }, 90_000);
+
+  for (const engine of engines)
+    test(`Settings says its own try, a new one once something connected, and OpenBot Desktop says none unless usage data is shared, in ${engine}`, async () => {
+      const server = new FakeServer("organization", true);
+      server.list = [];
+      const page = await open(
+        "/settings/providers/new?owner=personal",
+        server,
+        engine,
+        "light",
+        WIDE,
+      );
+      const { said } = attemptsOf(page);
+      try {
+        await heading(page, "Connect another AI");
+        const chooser = chooserOf(page);
+        for (const [name, label] of [
+          [/^Google Gemini/, "Google Gemini API key"],
+          [/^OpenRouter/, "OpenRouter API key"],
+        ] as const) {
+          const row = chooser.getByRole("button", { name });
+          await row.click();
+          await chooser.getByLabel(label).fill("sk-typed-key");
+          await chooser.getByRole("button", { name: "Connect" }).click();
+          await row.getByRole("img", { name: "Connected" }).waitFor();
+        }
+        expect(said).toHaveLength(2);
+        for (const one of said)
+          expect(one).toMatch(new RegExp(`^settings/${UUID}$`));
+        expect(said[1]).not.toBe(said[0]);
+      } finally {
+        await page.close();
+      }
+
+      // Desktop answers that nothing is shared: the sign-in and the connection still work.
+      const quiet = new FakeServer("none", true);
+      const desktop = await open("/", quiet, engine, "light", WIDE, true);
+      const fromDesktop = attemptsOf(desktop);
+      await desktop.goto(`${ORIGIN}/onboarding?step=ai`);
+      try {
+        await heading(desktop, YOUR_AI);
+        const chooser = chooserOf(desktop);
+        await chooser
+          .getByRole("button", { name: "ChatGPT", exact: true })
+          .click();
+        await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
+        await chooser
+          .getByRole("button", { name: "Sign in with ChatGPT", exact: true })
+          .click();
+        await onboardingConnection(desktop).waitFor();
+        expect(fromDesktop.said).toEqual([null, null]);
+      } finally {
+        await desktop.close();
+      }
+    }, 120_000);
+
   for (const engine of engines)
     test(`a failed or expired sign-in says why and signs in again, and leaving the row stops reading it, in ${engine}`, async () => {
       const server = new FakeServer("none", true);
