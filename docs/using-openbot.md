@@ -342,9 +342,15 @@ same until a key is added.
 
 Once you've fixed it with your provider, press **Check again** on the card. OpenBot makes one small
 call with the connection's own key and model. When it answers, the card says the connection works
-again, and you send your message again. OpenBot also checks by itself about every ten minutes, so a
+again and offers one press to go on. **Send again** sends a message that never ran. **Continue** asks
+the Bot to carry on a turn that had already done something, so nothing it did is done twice. The same
+press is there when you come back from fixing the connection in Settings. OpenBot also checks by itself about every ten minutes, so a
 connection fixed while you're away starts working again without you. Adding a new model key in the
 Vault clears it at once.
+
+A connection can have one of these problems from the start: a new key works, but its account has no
+credit. **Your AI**, in setup, then says **Your AI needs attention** and why, with **Check again** for
+once you've fixed it. You can also add another provider there.
 
 Routines on that connection wait: each run that comes due is refused before it starts, said once in
 its conversation, and never counted toward switching the routine off. They start again by themselves
@@ -786,33 +792,40 @@ which other members are waiting.
 
 ## Move around
 
-- **Go back.** To go back to where you came from, use the back link at the top of a page. A page you opened
-  from inside a conversation (a card's link, an answer's menu, a notice) has a back link named for
-  that conversation, and it takes you back there. A page with a close button, such as a Bot in Bot
-  admin, has that instead of a back link. In OpenBot Desktop,
-  ⌘[ and ⌘] on a Mac, or Alt+← and Alt+→ on Windows, go back and forward, and so do your mouse's back
-  and forward buttons.
-- **Keyboard shortcuts.** Settings → General lists every shortcut under **Keyboard shortcuts**, with
-  its keys on your computer. ⌘/ on a Mac, or Ctrl+/ on Windows, opens that list from anywhere.
+### Go back
 
-  | Shortcut | Keys |
-  | --- | --- |
-  | New conversation | ⌘N or Ctrl+N, and ⌘⇧O or Ctrl+Shift+O, in OpenBot Desktop. A browser keeps ⌘N and Ctrl+N for a new browser window: there, press ⌘K or Ctrl+K and choose **New conversation**. |
-  | Write in the message box | Start typing anywhere on Home or in a conversation. No shortcut is a letter on its own, or Shift and a letter, so typing is never taken as one. |
-  | Command palette | ⌘K or Ctrl+K. Open a page, a Bot or a conversation by typing its name. |
-  | Open Settings | ⌘, or Ctrl+, in OpenBot Desktop. |
-  | Go back, go forward | ⌘[ and ⌘], or Alt+← and Alt+→, in OpenBot Desktop. |
-  | Show or hide the sidebar | ⌘B or Ctrl+B. |
-  | Keyboard shortcuts | ⌘/ or Ctrl+/. |
+The back link at the top of a page goes back to where you came from. A page you opened
+from inside a conversation (a card's link, an answer's menu, a notice) has a back link named for
+that conversation, and it takes you back there. A page with a close button, such as a Bot in Bot
+admin, has that instead of a back link. In OpenBot Desktop,
+⌘[ and ⌘] on a Mac, or Alt+← and Alt+→ on Windows, go back and forward, and so do your mouse's back
+and forward buttons.
 
-  On a Mac, OpenBot Desktop's menu bar has them too, as other Mac apps do: **File → New
-  Conversation** (⌘N) and **Close Window** (⌘W), **OpenBot → Settings…** (⌘,) and **Hide** (⌘H),
-  and **Window → Minimize** (⌘M).
+### Keyboard shortcuts
 
-- **Settings and Admin.** The menu under your name lists **Settings** once, for an admin too. An
-  admin sees a **Personal** and **Admin** switch at the top of the Settings and Admin sidebars, and
-  reaches Admin by choosing **Settings**, then **Admin**. Personal is your own settings; Admin is the
-  organization's.
+Settings → General lists every shortcut under **Keyboard shortcuts**, with
+its keys on your computer. ⌘/ on a Mac, or Ctrl+/ on Windows, opens that list from anywhere.
+
+| Shortcut | Keys |
+| --- | --- |
+| New conversation | ⌘N or Ctrl+N, and ⌘⇧O or Ctrl+Shift+O, in OpenBot Desktop. A browser keeps ⌘N and Ctrl+N for a new browser window: there, press ⌘K or Ctrl+K and choose **New conversation**. |
+| Write in the message box | Start typing anywhere on Home or in a conversation. No shortcut is a letter on its own, or Shift and a letter, so typing is never taken as one. |
+| Command palette | ⌘K or Ctrl+K. Open a page, a Bot or a conversation by typing its name. |
+| Open Settings | ⌘, or Ctrl+, in OpenBot Desktop. |
+| Go back, go forward | ⌘[ and ⌘], or Alt+← and Alt+→, in OpenBot Desktop. |
+| Show or hide the sidebar | ⌘B or Ctrl+B. |
+| Keyboard shortcuts | ⌘/ or Ctrl+/. |
+
+On a Mac, OpenBot Desktop's menu bar has them too, as other Mac apps do: **File → New
+Conversation** (⌘N) and **Close Window** (⌘W), **OpenBot → Settings…** (⌘,) and **Hide** (⌘H),
+and **Window → Minimize** (⌘M).
+
+### Switch between Settings and Admin
+
+The menu under your name lists **Settings** once, for an admin too. An
+admin sees a **Personal** and **Admin** switch at the top of the Settings and Admin sidebars, and
+reaches Admin by choosing **Settings**, then **Admin**. Personal is your own settings; Admin is the
+organization's.
 
 ### Switch organization
 
