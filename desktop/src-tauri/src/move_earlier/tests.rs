@@ -1167,3 +1167,125 @@ fn the_letter_mark_and_line_and_paragraph_separators_are_never_shown() {
     }
     assert_eq!(plain, "one two three four five");
 }
+
+/**
+The earlier OpenBot's server as it answers an export: preparing for a while, each answer naming the
+parts as they stand (its manifest, which names the person, and the records), then ready. A few bytes
+at a time.
+*/
+struct Server {
+    parts: HashMap<u32, Vec<u8>>,
+    preparing: u32,
+}
+
+impl Server {
+    fn of(records: &[Value], preparing: u32) -> Self {
+        let data = gzipped(records);
+        let manifest = json!({"sourcePersonId": "person_1", "counts": [],
+            "dataParts": [{"number": 2, "bytes": data.len(),
+                "sha256": crate::move_to_cloud::hex(&Sha256::digest(&data))}]});
+        Self {
+            parts: HashMap::from([(1, serde_json::to_vec(&manifest).unwrap()), (2, data)]),
+            preparing,
+        }
+    }
+
+    fn answer(&self, status: &str) -> Export {
+        let mut numbers: Vec<&u32> = self.parts.keys().collect();
+        numbers.sort();
+        let parts: Vec<Value> = numbers
+            .into_iter()
+            .map(|number| {
+                let bytes = &self.parts[number];
+                json!({"number": number, "bytes": bytes.len(),
+                    "sha256": crate::move_to_cloud::hex(&Sha256::digest(bytes))})
+            })
+            .collect();
+        serde_json::from_value(json!({"id": "e", "status": status, "parts": parts})).unwrap()
+    }
+}
+
+impl Local for Server {
+    fn estimate(&mut self) -> Result<Estimate, String> {
+        unreachable!()
+    }
+    fn create_export(&mut self, _: Option<&Value>, _: bool) -> Result<Export, String> {
+        Ok(self.answer("preparing"))
+    }
+    fn export(&mut self, _: &str) -> Result<Export, String> {
+        if self.preparing > 0 {
+            self.preparing -= 1;
+            return Ok(self.answer("preparing"));
+        }
+        Ok(self.answer("ready"))
+    }
+    fn download(&mut self, _: &str, part: u32, from: u64) -> Result<Vec<u8>, String> {
+        let bytes = &self.parts[&part];
+        let from = from as usize;
+        Ok(bytes[from..(from + 64).min(bytes.len())].to_vec())
+    }
+}
+
+/**
+Through the move's own chain from the earlier OpenBot (its browser sign-ins and the rows its export
+doesn't write added, read as it goes): two reads of the ready export name the same parts with the same
+sums, an answer while it prepares doesn't count, and the text of both a row of the export and a row
+added to it shows.
+*/
+#[test]
+fn the_earlier_openbots_chain_names_the_same_parts_every_read_and_its_text_shows() {
+    let no_profiles = || -> Result<std::io::Cursor<Vec<u8>>, String> {
+        Ok(std::io::Cursor::new(
+            tar::Builder::new(Vec::new()).into_inner().unwrap(),
+        ))
+    };
+    let rows = |_: &str| -> Result<Vec<Value>, String> {
+        Ok(vec![
+            json!({"t": "row", "table": "approval_rules", "row": {"id": "r1", "title": "Ask first"}}),
+        ])
+    };
+    let server = Server::of(
+        &[json!({"t": "row", "table": "schedules", "row": {"id": "s1", "title": "Mornings"}})],
+        1,
+    );
+    let mut keep = Keep::new(crate::scv1_computer_files::Tap::new(
+        crate::scv1_tables::WithRegularRows::new(
+            crate::scv1_profiles::WithProfiles::new(server, no_profiles),
+            rows,
+        ),
+    ));
+    keep.create_export(None, false).unwrap();
+    assert_eq!(keep.export("e").unwrap().status, "preparing");
+    let first = keep.export("e").unwrap();
+    let second = keep.export("e").unwrap();
+    assert_eq!(first.status, "ready");
+    assert_eq!(first.parts, second.parts, "two reads named other parts");
+    assert_eq!(
+        first
+            .parts
+            .iter()
+            .map(|part| part.number)
+            .collect::<Vec<_>>(),
+        vec![1, 2, 3],
+        "the manifest, the export's records and the rows added"
+    );
+    for part in &first.parts {
+        let mut at = 0;
+        while at < part.bytes {
+            at += keep.download("e", part.number, at).unwrap().len() as u64;
+        }
+    }
+    let dir = folder("chain");
+    let waiting = waiting_with(&[note(
+        &["Routine Mornings", "Approval Ask first"],
+        &[row("schedules", "s1"), row("approval_rules", "r1")],
+    )]);
+    move_waiting::keep(&dir, &waiting).unwrap();
+    keep.save(&dir).unwrap();
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    assert_eq!(
+        texts(&look),
+        vec![Some("title: Mornings"), Some("title: Ask first")]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

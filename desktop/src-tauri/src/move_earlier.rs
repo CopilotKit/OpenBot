@@ -680,9 +680,16 @@ impl<L> Keep<L> {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// The parts `export` names, where it names them, to check each against.
+    /**
+    The parts `export` names, to check each against, once it is ready: the move downloads by the
+    ready answer's parts. An answer while it prepares may name parts that a wrapper of the export
+    changes once it is ready (`scv1_tables::WithRegularRows`, `scv1_profiles::WithProfiles`), so it
+    names none.
+    */
     fn named(&self, export: &Export) {
-        self.reading().named(&export.parts);
+        if export.status == "ready" {
+            self.reading().named(&export.parts);
+        }
     }
 }
 
