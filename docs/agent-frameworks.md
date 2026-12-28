@@ -172,6 +172,13 @@ found and are answered only when your agent ends its run on the call. A call tha
 person's approval is refused there, saying so: end your run on that call instead, and OpenBot asks
 them.
 
+A run's `openbotRun` lasts 12 hours unless the deployment sets `AGENT_RUN_ASSERTION_SECONDS`, so a
+run that waits on a long job can still call back when it ends; take it from the request you are
+answering. That holds beside the Bot's own callback token, or the token of an agent on the
+organization's list that the Bot runs on. Beside the deployment-wide `AGENT_TOOL_TOKEN`, which is
+good for every Bot, a run's `openbotRun` lasts at most 10 minutes from when it was sent, or less if
+`AGENT_RUN_ASSERTION_SECONDS` is shorter.
+
 An endpoint that can load a tool its provider's own way (OpenAI's tool search, Anthropic's
 `defer_loading` and `tool_reference`) can declare it in the same capabilities:
 `custom["openbot.deferredTools"] = { "version": 1 }`. OpenBot then also sends every tool that waits,
@@ -221,6 +228,79 @@ limit in either of two ways:
 A tool call the limit cut off is never run. When it was a call to one of OpenBot's tools, OpenBot
 answers it with an error saying its input wasn't whole, and that your agent should call it again,
 in smaller calls if the input was long.
+
+### Send and read files of any size
+
+Every Bot holds `send_file`, which puts a file in the conversation as a card with its own Download
+button. Writing a file's contents into its `content` works for a short text file, but whatever your
+agent writes into a tool call stays in the run's history, which OpenBot sends your endpoint on every
+run, and a run over the size limit is refused. So a file your agent made on its own machine goes
+over HTTP once, and only its id goes through the model. The two calls below prove which Bot and run
+they are for as `POST /api/agent-tools/call` does: the Bot's callback token in
+`x-openbot-agent-token`, and the run's `openbotRun` (from `forwardedProps`) in `x-openbot-run`. A
+run's `openbotRun` lasts 12 hours unless the deployment sets `AGENT_RUN_ASSERTION_SECONDS`
+([configuration](configuration.md)), long enough for a run that waits an hour or more on a job of
+its own and then calls a tool back or sends what the job made. It is still one run's: take it from
+the request you are answering, never from an earlier one, and never keep it past the run. A call
+with an expired one is refused `401`. Beside the deployment-wide `AGENT_TOOL_TOKEN` it lasts at
+most 10 minutes, as above.
+
+**Upload a file.** `POST /api/agent-tools/files`, with the file's bytes as the body and its name,
+URL-encoded, in `x-openbot-file-name`. A `content-type` is optional, and read only when the name's
+extension says nothing: OpenBot reads what the file is from its bytes and its name, and holds it to
+the same rules and size limits as a file a person attaches. Any file is taken; one OpenBot doesn't
+read reaches the person as a download. The answer is `201` with the file's `fileId`, `name`, `mimeType` and `sizeBytes`.
+
+```sh
+curl -sS -X POST "$OPENBOT_URL/api/agent-tools/files" \
+  -H "x-openbot-agent-token: $OPENBOT_AGENT_TOKEN" \
+  -H "x-openbot-run: $OPENBOT_RUN" \
+  -H "x-openbot-file-name: site%20plan.pdf" \
+  -H "content-type: application/pdf" \
+  --data-binary @site-plan.pdf
+# {"fileId":"0f9a6c1e-4b8d-4e2a-9c3f-7d1b2e5a8c40","name":"site plan.pdf","mimeType":"application/pdf","sizeBytes":482113}
+```
+
+**Send it.** Call `send_file` with `{"fileId": "<fileId>"}` in place of `name` and `content`: give
+one of `content` and `fileId`, never both. The person gets the same card as for any file a Bot sends.
+An uploaded file waits in the run's conversation, on no message, until `send_file` sends it, and is
+deleted if it isn't sent within a day. A Bot holds at most 32 unsent uploads for one person.
+
+**Read a file in the conversation.** When a message carries files, OpenBot tells your agent each
+one's `attachment_id`. `GET /api/agent-tools/files/<attachment_id>`, with the same two headers,
+answers the file's bytes, with its type, its length and `content-disposition: attachment`. Only a
+file on a message of the run's own conversation is found; any other id, a malformed one included,
+answers `404`.
+
+```sh
+curl -sS "$OPENBOT_URL/api/agent-tools/files/$ATTACHMENT_ID" \
+  -H "x-openbot-agent-token: $OPENBOT_AGENT_TOKEN" \
+  -H "x-openbot-run: $OPENBOT_RUN" \
+  -o report.xlsx
+```
+
+A refusal is a problem (`application/problem+json`) whose `detail` says why, written for the
+person:
+
+- `400`: the upload has no name in `x-openbot-file-name`, the name isn't valid URL-encoding (a bare
+  `%` is the usual cause: encode it as `%25`), or the file is empty.
+- `401` (`AGENT_NOT_PROVED`): a token or a run that can't be proved. Take a fresh `openbotRun` from
+  the request you are answering.
+- `403`: the token is not the run's Bot's; or the run is a check-in, which can only read what the
+  person connected, so it may neither upload nor read a file; or, on upload, the Bot isn't one
+  OpenBot keeps (one deleted meanwhile, say), so it could never send the file.
+- `404`: on upload, the run is in no conversation, or its person has left it; on download, no file
+  on a message of the run's conversation has that id, or its contents are gone (ask the person to
+  attach it again; retrying won't bring them back).
+- `409`: the Bot already holds 32 unsent uploads for this person.
+- `413`: the file is over the limit for its kind, or too large once an Office file is unpacked.
+- `415`: a picture OpenBot can't show (one that isn't a PNG, JPEG, GIF or WebP, such as an SVG or a
+  HEIC photo), or a file named `.docx`, `.xlsx` or `.pptx` that isn't that Office file, or has a
+  password or macros. Any other type is taken.
+- `503`: where files are kept is unavailable for now. Try again.
+
+The full answers are in the API description (`api/openapi/agents.yaml`, `uploadAgentFile` and
+`downloadAgentFile`).
 
 ### Run on this OpenBot's models
 
@@ -386,7 +466,7 @@ the same, and your Bot's calls start the same way.
 | --- | --- | --- |
 | `openbotBotId` | To every connected Bot | The Bot's id. |
 | `openbotDeploymentTools` | To every connected Bot | The names in `tools` that OpenBot runs when your agent calls them back, as opposed to the ones the person's screen draws. |
-| `openbotRun` | To every connected Bot that holds tools | A signed, short-lived statement of the run. Hand it back when your agent calls a tool back. |
+| `openbotRun` | To every connected Bot that holds tools | A signed statement of the run, good for 12 hours unless the deployment sets `AGENT_RUN_ASSERTION_SECONDS`. Hand it back, from the request you are answering, when your agent calls a tool back, or uploads or reads a file. |
 | `openbotThreadId` | To every Bot but one connected as **Mastra**, when OpenBot finds the conversation | The conversation the run belongs to, the same on every run of it unless the conversation is moved to another Bot. See [Conversation and person ids](#conversation-and-person-ids). |
 | `openbotPerson` | To every Bot but one connected as **Mastra** | The person the run is for: `{"id": "...", "email": "...", "name": "..."}`. `id` is their OpenBot user id; `email` and `name` are left out when OpenBot doesn't know them. See [Conversation and person ids](#conversation-and-person-ids). |
 | `openbotAskedRun` | On every run somebody asked for | `true`. A run OpenBot starts for itself, such as naming a conversation, holds no tools and doesn't carry it. |
