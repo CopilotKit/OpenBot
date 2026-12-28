@@ -202,6 +202,8 @@ export function ProviderPicker({
   onChoose,
   onInstallRequired,
   onBack,
+  revealKey = false,
+  connectionFailed = false,
   returning = false,
   busy: starting = false,
   status,
@@ -226,6 +228,18 @@ export function ProviderPicker({
   onInstallRequired?: (problem: Problem, choice: ModelChoice) => void;
   /** Without it there is no Back, as while local Intelligence sets up behind this screen. */
   onBack?: () => void;
+  /**
+   * Back from a Start that failed on this connection, as when its saved key was refused: the key
+   * field is brought into view and focused. Below the fold of the 1000x633 Mac window, an
+   * endpoint's key field looked absent.
+   */
+  revealKey?: boolean;
+  /**
+   * That Start failed on this AI connection: refused by the provider, or its saved credential
+   * couldn't be read, which the window can't tell apart. Said in OpenBot's own neutral words, never
+   * the provider's answer, which can hold part of the key.
+   */
+  connectionFailed?: boolean;
   returning?: boolean;
   busy?: boolean;
   /** One line about work running behind this screen. */
@@ -258,6 +272,9 @@ export function ProviderPicker({
       ? endpointProvider(initialChoice.baseUrl)
       : (initialChoice?.provider ?? null);
   const [open, setOpen] = useState<string | null>(initialOpen);
+  // The carried connection that failed is the one this screen opened on; its notice says
+  // nothing about any other provider the person opens instead.
+  const [failedRow] = useState(initialOpen);
   /*
    * The rows after the first six show once Show more is pressed, and from the start where the row
    * to open is one of them, so nothing the person chose before is behind it.
@@ -346,6 +363,17 @@ export function ProviderPicker({
     if (open === null)
       input?.closest(".tile")?.scrollIntoView({ block: "nearest" });
   }, [open]);
+  // Once, when the open row's key field is first drawn (the rows load after the screen does).
+  const keyRevealed = useRef(!revealKey);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs again as the rows and the way in arrive.
+  useEffect(() => {
+    if (keyRevealed.current) return;
+    const field = document.querySelector<HTMLInputElement>("#key, #ekey");
+    if (!field) return;
+    keyRevealed.current = true;
+    field.scrollIntoView?.({ block: "center" });
+    field.focus({ preventScroll: true });
+  }, [rows, open, login]);
   const openRef = useRef(open);
   const signInRunRef = useRef(0);
   // A sign-in that just finished on this screen moves on by itself once the screen is ready.
@@ -1218,6 +1246,15 @@ export function ProviderPicker({
                     </p>
                   )}
                 </>
+              )}
+
+              {connectionFailed && open === failedRow && (
+                <div className="inline-failure" role="alert">
+                  <p className="caution">
+                    OpenBot couldn't use your saved AI connection. Check it,
+                    then try again.
+                  </p>
+                </div>
               )}
 
               {/* Said before it happens rather than diagnosed after the Bots stop answering. */}

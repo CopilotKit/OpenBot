@@ -20,6 +20,9 @@ permissions:
 # inherit another publisher's registry. The compatibility and upgrade policy is not configuration:
 # it is release-policy.json in the release commit, reviewed with the release.
 env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
   OPENBOT_DISTRIBUTION_ID: ${{ vars.OPENBOT_DISTRIBUTION_ID || github.repository }}
   OPENBOT_UPSTREAM_REPOSITORY: ${{ vars.OPENBOT_UPSTREAM_REPOSITORY || 'CopilotKit/openbot' }}
   OPENBOT_UPSTREAM_COMMIT: ${{ vars.OPENBOT_UPSTREAM_COMMIT }}
@@ -38,7 +41,7 @@ jobs:
   metadata:
     name: classify
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 15 # reads the release, in seconds
+    timeout-minutes: 19 # reads the release, in seconds
     permissions:
       contents: read
       pull-requests: read
@@ -104,7 +107,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *metadata-checkout
       - uses: $/.github/actions/setup-bun
         with:
@@ -132,7 +135,7 @@ jobs:
     needs: metadata
     if: needs.metadata.outputs.is_release == 'true'
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 10 # two API calls per ref
+    timeout-minutes: 14 # two API calls per ref
     # Holds CI_APP_PRIVATE_KEY, the CI App's key (scripts/bot-prs.test.ts). A release is published
     # from its release branch while main stays open, so main's workflows may have moved on since the
     # branch was cut, and this run's token is then refused the tag (HTTP 403). The App's token, which
@@ -171,7 +174,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *refs-checkout
       - uses: $/.github/actions/setup-bun
         with:
@@ -244,7 +247,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *verify-checkout
       # No cache. Nothing is installed here, so there is nothing to gain, and a cache that a
       # release branch can restore is one that a less careful branch could have written.
@@ -417,7 +420,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *gate-checkout
       - uses: $/.github/actions/setup-bun
         with:
@@ -513,7 +516,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *release-tests-checkout
       - uses: $/.github/actions/setup-bun
         with:
@@ -679,7 +682,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *github-release-checkout
       - uses: $/.github/actions/setup-bun
         with:
@@ -900,7 +903,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *signed-installers-checkout
       - uses: $/.github/actions/setup-bun
         with:
@@ -1023,7 +1026,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *image-list-checkout
       - uses: $/.github/actions/setup-bun
         with:
@@ -1076,7 +1079,7 @@ jobs:
       !cancelled() && needs.metadata.outputs.prerelease == 'true' &&
       needs.github-release.result == 'success' && needs.desktop.result == 'success'
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 15
+    timeout-minutes: 19
     permissions:
       contents: write
     steps:
@@ -1102,7 +1105,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *installers-checkout
       # One folder per platform under `installers/`.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1199,7 +1202,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *merge-back-checkout
       - uses: $/.github/actions/setup-bun
         with:
@@ -1346,7 +1349,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *main-images-checkout
       - uses: $/.github/actions/setup-bun
         with:

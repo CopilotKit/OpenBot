@@ -52,6 +52,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { exitWritten } from "./exit-written";
 import { fetchWithRetry, rateLimited } from "./fetch-retry";
 
 export const LABEL = "flaky-test";
@@ -1214,5 +1215,5 @@ if (import.meta.main) {
     );
   }
   process.stdout.write(report(verdict, quarantine));
-  process.exit(exitCode !== 0 && !verdict.blocking ? 0 : exitCode);
+  await exitWritten(exitCode !== 0 && !verdict.blocking ? 0 : exitCode);
 }

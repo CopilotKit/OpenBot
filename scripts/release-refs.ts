@@ -162,10 +162,11 @@ const RELEASE_TITLES = [
 function gitTitle(sha: string): string | undefined {
   if (process.env.RELEASE_REFS_GIT !== "1" || !/^[0-9a-f]{40}$/.test(sha))
     return undefined;
-  const git = (args: string[]) => spawnSync("git", args, { encoding: "utf8" });
+  const git = (args: string[]) =>
+    spawnSync("git", args, { encoding: "utf8", timeout: 60_000 });
   if (git(["cat-file", "-e", `${sha}^{commit}`]).status !== 0)
     git([
-      // not a download: optional; a commit out of reach is read from the API instead
+      // not a download: optional, with a limit of a minute; a commit out of reach is read from the API instead
       "fetch",
       "--quiet",
       "--no-tags",

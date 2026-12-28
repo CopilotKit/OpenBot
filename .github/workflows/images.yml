@@ -51,6 +51,9 @@ permissions:
 # The identity stamped into every image, the same expressions publish-release.yml and desktop.yml
 # use. A called workflow does not inherit its caller's `env`, so it is stated here as well.
 env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
   OPENBOT_DISTRIBUTION_ID: ${{ vars.OPENBOT_DISTRIBUTION_ID || github.repository }}
   OPENBOT_RELEASE_CHANNEL: ${{ vars.OPENBOT_RELEASE_CHANNEL || 'stable' }}
 
@@ -66,7 +69,7 @@ jobs:
   components:
     name: components
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 10 # a list, in seconds
+    timeout-minutes: 14 # a list, in seconds
     outputs:
       components: ${{ steps.components.outputs.components }}
       tags: ${{ steps.tags.outputs.tags }}
@@ -170,7 +173,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *components-checkout
       # The services published alongside the image below. Read from the tree rather than written
       # here, because CI checks the same file when it proves those Dockerfiles still build, so the
@@ -220,7 +223,7 @@ jobs:
     name: OpenBot images
     needs: components
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 15 # reads digests, in about a minute
+    timeout-minutes: 19 # reads digests, in about a minute
     permissions:
       contents: read
     steps:
@@ -252,7 +255,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *backend-images-checkout
       - uses: $/.github/actions/setup-bun
         with:
@@ -276,7 +279,7 @@ jobs:
     name: reuse
     needs: components
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 15 # verifies and tags, in about a minute
+    timeout-minutes: 19 # verifies and tags, in about a minute
     permissions:
       contents: read
       packages: write
@@ -312,7 +315,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *reuse-checkout-2
       - uses: $/.github/actions/setup-bun
         with:
@@ -359,7 +362,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *reuse-checkout
       # One source makes `imagetools create` a carbon copy: the same index, byte for byte, under new
       # tags. Each tag is read back and must name the digest that was verified. Both go through
@@ -488,7 +491,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *component-images-checkout
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -599,7 +602,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *component-manifests-checkout
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0

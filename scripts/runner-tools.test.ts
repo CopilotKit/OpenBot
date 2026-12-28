@@ -228,10 +228,11 @@ describe("Windows jobs check the runner image for the tools they run", () => {
       const guard = guardOf(job);
       expect(guard, `${id} has no step that runs ${GUARD}`).toBeDefined();
       const steps = job.steps ?? [];
-      // First thing after the checkout that brings the script, and its second try.
+      // First thing after the checkout that brings the script: the last one, when a job checks out
+      // again after a first try that failed (scripts/ci-downloads.test.ts).
       const checkout = steps.findLastIndex(
         (step, index) =>
-          index < guard!.index && step.uses?.startsWith("actions/checkout@"),
+          index < guard!.index && !!step.uses?.startsWith("actions/checkout@"),
       );
       expect(checkout, `${id} has no checkout before it`).toBeGreaterThan(-1);
       expect(

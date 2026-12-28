@@ -32,6 +32,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=PATH");
     build_identity();
     bundled_cli();
+    native_parts_policy();
     onepassword_helper();
     pin_deployment();
     // The one way the OpenBot app's own page reaches the shell: an inline plugin whose commands get
@@ -147,6 +148,158 @@ fn main() {
 }
 
 /**
+The native parts policy compiled into Desktop (`native_parts::PartsPolicy::compiled`).
+
+Always emits `OPENBOT_NATIVE_PARTS_POLICY_PATH`, a file in `OUT_DIR` that the app includes with
+`include_bytes!`, and `OPENBOT_NATIVE_PARTS_POLICY_SHA256`, its digest. With no policy configured
+the file is empty and the digest is empty: not a native build.
+
+A native build names its policy with `OPENBOT_NATIVE_PARTS_POLICY` (a path) and its SHA-256 with
+`OPENBOT_NATIVE_PARTS_POLICY_SHA256`. The build checks the digest and the policy's shape (kind,
+version, provider, this target, at least one key unless `ci_no_keys`); the app parses it strictly
+at run time (`PartsPolicy::from_bytes`). A policy with `proof_root_ca` builds only with
+`OPENBOT_NATIVE_PROOF_BUILD=1`, and that flag builds only with such a policy. The flag also sets
+`cfg(openbot_native_proof)` and the version's `-proof` suffix (`build_identity`). Spec §9.4.
+*/
+fn native_parts_policy() {
+    use sha2::{Digest, Sha256};
+    const POLICY: &str = "OPENBOT_NATIVE_PARTS_POLICY";
+    const POLICY_SHA256: &str = "OPENBOT_NATIVE_PARTS_POLICY_SHA256";
+    for name in [POLICY, POLICY_SHA256, PROOF_BUILD] {
+        println!("cargo:rerun-if-env-changed={name}");
+    }
+    println!("cargo:rustc-check-cfg=cfg(openbot_native_proof)");
+    println!("cargo:rustc-check-cfg=cfg(openbot_native)");
+    let proof = proof_build();
+    let out =
+        std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo supplies OUT_DIR"));
+    let path = out.join("native-parts-policy.json");
+    let (bytes, digest) = match std::env::var_os(POLICY) {
+        None => {
+            assert!(
+                std::env::var_os(POLICY_SHA256).is_none(),
+                "{POLICY_SHA256} needs {POLICY}"
+            );
+            assert!(!proof, "{PROOF_BUILD}=1 needs a proof parts policy");
+            (Vec::new(), String::new())
+        }
+        Some(source) => {
+            println!("cargo:rerun-if-changed={}", source.to_string_lossy());
+            let bytes = std::fs::read(&source).unwrap_or_else(|error| {
+                panic!(
+                    "could not read the native parts policy {}: {error}",
+                    source.to_string_lossy()
+                )
+            });
+            let digest = format!("{:x}", Sha256::digest(&bytes));
+            assert_eq!(
+                std::env::var(POLICY_SHA256).ok().as_deref(),
+                Some(digest.as_str()),
+                "{POLICY_SHA256} must be the SHA-256 of {POLICY}"
+            );
+            check_native_parts_policy(&bytes, proof);
+            native_only_build();
+            (bytes, digest)
+        }
+    };
+    // Rewrite only on a change, so an unchanged policy does not recompile the app.
+    if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
+        std::fs::write(&path, &bytes).unwrap_or_else(|error| {
+            panic!(
+                "could not write the native parts policy {}: {error}",
+                path.display()
+            )
+        });
+    }
+    println!(
+        "cargo:rustc-env=OPENBOT_NATIVE_PARTS_POLICY_PATH={}",
+        path.display()
+    );
+    println!("cargo:rustc-env=OPENBOT_NATIVE_PARTS_POLICY_SHA256={digest}");
+    if proof {
+        println!("cargo:rustc-env={PROOF_BUILD}=1");
+        println!("cargo:rustc-cfg=openbot_native_proof");
+    }
+}
+
+/**
+A native build for a target that runs OpenBot Self-Contained (Apple Silicon Mac, 64-bit Windows):
+`cfg(openbot_native)`. Self-Contained replaces Regular (scv1) there, so such a build carries none
+of Regular's own Start, setup or update: the only way into scv1's code is the move from it
+(`desktop_scv1_move`). Every other build (Linux, Intel Mac, any build without a policy) keeps
+Regular as it is. The target's, not `cfg!`: a build script is compiled for the machine building.
+*/
+fn native_only_build() {
+    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    if matches!(
+        (os.as_str(), arch.as_str()),
+        ("macos", "aarch64") | ("windows", "x86_64")
+    ) {
+        println!("cargo:rustc-cfg=openbot_native");
+    }
+}
+
+/// A proof build (spec §9.4): local proof feed only, never shipped.
+const PROOF_BUILD: &str = "OPENBOT_NATIVE_PROOF_BUILD";
+
+fn proof_build() -> bool {
+    match std::env::var(PROOF_BUILD).as_deref() {
+        Err(std::env::VarError::NotPresent) => false,
+        Ok("1") => true,
+        _ => panic!("{PROOF_BUILD} must be unset or 1"),
+    }
+}
+
+/// The shape a policy needs before it is compiled in. The app's strict parse checks the rest.
+fn check_native_parts_policy(bytes: &[u8], proof: bool) {
+    let policy: serde_json::Value =
+        serde_json::from_slice(bytes).expect("the native parts policy must be JSON");
+    let field = |name: &str| policy.get(name);
+    assert_eq!(
+        field("kind").and_then(serde_json::Value::as_str),
+        Some("openbot-native-parts-policy"),
+        "the native parts policy has the wrong kind"
+    );
+    assert_eq!(
+        field("version").and_then(serde_json::Value::as_u64),
+        Some(1),
+        "the native parts policy must be version 1"
+    );
+    assert!(
+        matches!(
+            field("provider").and_then(serde_json::Value::as_str),
+            Some("embedded-postgres" | "pglite")
+        ),
+        "the native parts policy names an unknown provider"
+    );
+    let target = std::env::var("TARGET").expect("Cargo supplies TARGET");
+    assert_eq!(
+        field("host_target").and_then(serde_json::Value::as_str),
+        Some(target.as_str()),
+        "the native parts policy is for a different target"
+    );
+    let keys = field("keys")
+        .and_then(serde_json::Value::as_array)
+        .expect("the native parts policy needs a key list");
+    let ci_no_keys = field("ci_no_keys") == Some(&serde_json::Value::Bool(true));
+    assert!(
+        !keys.is_empty() || ci_no_keys,
+        "the native parts policy needs at least one signing key"
+    );
+    assert!(
+        field("proof_root_ca").is_none() || proof,
+        "a native parts policy with proof_root_ca builds only with {PROOF_BUILD}=1"
+    );
+    // And the reverse: the proof-only code compiles in only with a proof policy, never with a
+    // release or CI one.
+    assert!(
+        !proof || field("proof_root_ca").is_some_and(serde_json::Value::is_string),
+        "{PROOF_BUILD}=1 needs a proof parts policy (one with proof_root_ca)"
+    );
+}
+
+/**
 What "About OpenBot" says about this build: the commit, whether the tree had uncommitted changes,
 the branch, and when it was built.
 
@@ -173,9 +326,11 @@ fn build_identity() {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|since| since.as_secs())
         .unwrap_or_default();
+    println!("cargo:rerun-if-env-changed={PROOF_BUILD}");
     println!(
-        "cargo:rustc-env=OPENBOT_BUILD_COMMIT={commit}{}",
-        if dirty { "-dirty" } else { "" }
+        "cargo:rustc-env=OPENBOT_BUILD_COMMIT={commit}{}{}",
+        if dirty { "-dirty" } else { "" },
+        if proof_build() { "-proof" } else { "" }
     );
     println!("cargo:rustc-env=OPENBOT_BUILD_BRANCH={branch}");
     println!("cargo:rustc-env=OPENBOT_BUILD_TIME={built}");

@@ -408,6 +408,25 @@ pub fn server_of(address: &str) -> Option<String> {
     origin.is_tuple().then(|| origin.ascii_serialization())
 }
 
+/// What a yes is kept under when it is for the OpenBot this app runs on this computer.
+pub const THIS_COMPUTER: &str = "this-computer";
+
+/// The server a yes counts for when a sync goes to the OpenBot this app runs on this computer, at
+/// `address` (its server's address on this computer). One yes for this computer's OpenBot, whatever port
+/// it starts on: native Self-Contained picks a free port at each start, so a yes kept under the
+/// port would never match the next start. Only an http address at 127.0.0.1, ::1 or localhost is
+/// this computer's.
+pub fn this_computer(address: &str) -> Option<String> {
+    let url = reqwest::Url::parse(address).ok()?;
+    let host = url.host_str()?;
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    let loopback = match bare.parse::<std::net::IpAddr>() {
+        Ok(ip) => ip.is_loopback(),
+        Err(_) => host.eq_ignore_ascii_case("localhost"),
+    };
+    (url.scheme() == "http" && loopback).then(|| THIS_COMPUTER.to_owned())
+}
+
 impl Saved {
     /// Whether `source` may be read and sent to `server` now: it is on, and the person said yes
     /// to that server.

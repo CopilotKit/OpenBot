@@ -19,6 +19,8 @@ import type {
 
 import type {
   AdminOnlyResponse,
+  Billing,
+  ForbiddenResponse,
   IdempotencyConflictResponse,
   InvalidRequestResponse,
   Licence,
@@ -27,6 +29,8 @@ import type {
   LicenceExtensionRequested,
   LicenceExtensionUnavailableResponse,
   OrganizationNotFoundResponse,
+  RecordBillingNoticeShownHeaders,
+  RefreshBillingHeaders,
   RequestLicenceExtensionHeaders,
   ServerErrorResponse,
   TooManyRequestsResponse,
@@ -459,6 +463,469 @@ export const useRequestLicenceExtension = <
 > => {
   return useMutation(
     getRequestLicenceExtensionMutationOptions(options),
+    queryClient,
+  );
+};
+export const getGetBillingUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/billing`;
+};
+
+/**
+ * Return the billing state of the licence this OpenBot runs on, and what it means for the caller. Any member can read it. A licence is for the whole OpenBot, so status is the same in every organization; canPay and billingUrl are the caller's own. status is none where the licence has no billing state, which a client reads as nothing to show. Ask only where getDeployment's licenceStatus is true. While status is locked, signing in and reading go on working, and what would start a Bot is refused with PLAN_REQUIRED.
+ * @summary Read the billing state of a self-hosted licence
+ */
+export const getBilling = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Billing> => {
+  return apiRequest<Billing>(getGetBillingUrl(organizationId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetBillingQueryKey = (organizationId: string) => {
+  const queryKey = [`/api/v2/organizations/${organizationId}/billing`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBilling>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getGetBillingQueryOptions = <
+  TData = Awaited<ReturnType<typeof getBilling>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBilling>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetBillingQueryKey(organizationId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getBilling>>> = ({
+    signal,
+  }) => getBilling(organizationId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getBilling>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBilling>>, TError>;
+  };
+};
+
+export type GetBillingQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getBilling>>
+>;
+export type GetBillingQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * Return the billing state of the licence this OpenBot runs on, and what it means for the caller. Any member can read it. A licence is for the whole OpenBot, so status is the same in every organization; canPay and billingUrl are the caller's own. status is none where the licence has no billing state, which a client reads as nothing to show. Ask only where getDeployment's licenceStatus is true. While status is locked, signing in and reading go on working, and what would start a Bot is refused with PLAN_REQUIRED.
+ * @summary Read the billing state of a self-hosted licence
+ */
+export function useGetBilling<
+  TData = Awaited<ReturnType<typeof getBilling>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBilling>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBilling>>,
+          TError,
+          Awaited<ReturnType<typeof getBilling>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBilling>>, TError>;
+};
+/**
+ * Return the billing state of the licence this OpenBot runs on, and what it means for the caller. Any member can read it. A licence is for the whole OpenBot, so status is the same in every organization; canPay and billingUrl are the caller's own. status is none where the licence has no billing state, which a client reads as nothing to show. Ask only where getDeployment's licenceStatus is true. While status is locked, signing in and reading go on working, and what would start a Bot is refused with PLAN_REQUIRED.
+ * @summary Read the billing state of a self-hosted licence
+ */
+export function useGetBilling<
+  TData = Awaited<ReturnType<typeof getBilling>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBilling>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBilling>>,
+          TError,
+          Awaited<ReturnType<typeof getBilling>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBilling>>, TError>;
+};
+/**
+ * Return the billing state of the licence this OpenBot runs on, and what it means for the caller. Any member can read it. A licence is for the whole OpenBot, so status is the same in every organization; canPay and billingUrl are the caller's own. status is none where the licence has no billing state, which a client reads as nothing to show. Ask only where getDeployment's licenceStatus is true. While status is locked, signing in and reading go on working, and what would start a Bot is refused with PLAN_REQUIRED.
+ * @summary Read the billing state of a self-hosted licence
+ */
+export function useGetBilling<
+  TData = Awaited<ReturnType<typeof getBilling>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBilling>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBilling>>, TError>;
+};
+/**
+ * Return the billing state of the licence this OpenBot runs on, and what it means for the caller. Any member can read it. A licence is for the whole OpenBot, so status is the same in every organization; canPay and billingUrl are the caller's own. status is none where the licence has no billing state, which a client reads as nothing to show. Ask only where getDeployment's licenceStatus is true. While status is locked, signing in and reading go on working, and what would start a Bot is refused with PLAN_REQUIRED.
+ * @summary Read the billing state of a self-hosted licence
+ */
+export function useGetBilling<
+  TData = Awaited<ReturnType<typeof getBilling>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBilling>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBilling>>, TError>;
+} {
+  const queryOptions = getGetBillingQueryOptions(organizationId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBilling>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getRefreshBillingUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/billing/refresh`;
+};
+
+/**
+ * Bring the billing state up to date now, such as when an administrator comes back from billingUrl, and answer it as getBilling does. When it can't be brought up to date just now, this still answers 200 with the last state known: asOf says from when. Only an administrator of the organization `default` can ask.
+ * @summary Check the billing state of a self-hosted licence again
+ */
+export const refreshBilling = async (
+  organizationId: string,
+  headers: RefreshBillingHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Billing> => {
+  return apiRequest<Billing>(getRefreshBillingUrl(organizationId), {
+    ...options,
+    method: "POST",
+    headers: getHeaders(headers, options?.headers),
+  });
+};
+
+export const getRefreshBillingMutationKey = () => ["refreshBilling"] as const;
+
+export const getRefreshBillingMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof refreshBilling>>,
+    TError,
+    RefreshBillingMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof refreshBilling>>,
+  TError,
+  RefreshBillingMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRefreshBillingMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof refreshBilling>>,
+    RefreshBillingMutationVariables
+  > = (props) => {
+    const { organizationId, headers } = props ?? {};
+
+    return refreshBilling(organizationId, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RefreshBillingMutationResult = NonNullable<
+  Awaited<ReturnType<typeof refreshBilling>>
+>;
+
+export type RefreshBillingMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RefreshBillingMutationVariables = {
+  organizationId: string;
+  headers: RefreshBillingHeaders;
+};
+
+/**
+ * Bring the billing state up to date now, such as when an administrator comes back from billingUrl, and answer it as getBilling does. When it can't be brought up to date just now, this still answers 200 with the last state known: asOf says from when. Only an administrator of the organization `default` can ask.
+ * @summary Check the billing state of a self-hosted licence again
+ */
+export const useRefreshBilling = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof refreshBilling>>,
+      TError,
+      RefreshBillingMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof refreshBilling>>,
+  TError,
+  RefreshBillingMutationVariables,
+  TContext
+> => {
+  return useMutation(getRefreshBillingMutationOptions(options), queryClient);
+};
+export const getRecordBillingNoticeShownUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/billing/notice-views`;
+};
+
+/**
+ * Record that the notice getBilling's noticeDue asks for is on the caller's screen, so it isn't due again for them for a while, on any of their devices. It is about the caller alone: everybody else's notice stays due. Recording it again, or when none is due, changes nothing and answers 204 too.
+ * @summary Record that the caller was shown the billing notice
+ */
+export const recordBillingNoticeShown = async (
+  organizationId: string,
+  headers: RecordBillingNoticeShownHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  return apiRequest<void>(getRecordBillingNoticeShownUrl(organizationId), {
+    ...options,
+    method: "POST",
+    headers: getHeaders(headers, options?.headers),
+  });
+};
+
+export const getRecordBillingNoticeShownMutationKey = () =>
+  ["recordBillingNoticeShown"] as const;
+
+export const getRecordBillingNoticeShownMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordBillingNoticeShown>>,
+    TError,
+    RecordBillingNoticeShownMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recordBillingNoticeShown>>,
+  TError,
+  RecordBillingNoticeShownMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRecordBillingNoticeShownMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recordBillingNoticeShown>>,
+    RecordBillingNoticeShownMutationVariables
+  > = (props) => {
+    const { organizationId, headers } = props ?? {};
+
+    return recordBillingNoticeShown(organizationId, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecordBillingNoticeShownMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recordBillingNoticeShown>>
+>;
+
+export type RecordBillingNoticeShownMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RecordBillingNoticeShownMutationVariables = {
+  organizationId: string;
+  headers: RecordBillingNoticeShownHeaders;
+};
+
+/**
+ * Record that the notice getBilling's noticeDue asks for is on the caller's screen, so it isn't due again for them for a while, on any of their devices. It is about the caller alone: everybody else's notice stays due. Recording it again, or when none is due, changes nothing and answers 204 too.
+ * @summary Record that the caller was shown the billing notice
+ */
+export const useRecordBillingNoticeShown = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof recordBillingNoticeShown>>,
+      TError,
+      RecordBillingNoticeShownMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof recordBillingNoticeShown>>,
+  TError,
+  RecordBillingNoticeShownMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getRecordBillingNoticeShownMutationOptions(options),
     queryClient,
   );
 };

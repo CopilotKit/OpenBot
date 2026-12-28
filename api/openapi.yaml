@@ -164,7 +164,7 @@ tags:
   - name: Bug reports
     description: A person reporting something that went wrong, with what they expected and a screenshot or file if they like. OpenBot adds what is needed to look into it by itself, and never answers that part back. Each person sees their own reports and where each stands; an admin sees everybody's.
   - name: Licence
-    description: 'The licence an OpenBot a company runs itself runs on: which kind it is and when it ends, and asking OpenBot by CopilotKit for more time. Only for its administrators. OpenBot Cloud has none.'
+    description: 'The licence an OpenBot a company runs itself runs on: which kind it is and when it ends, and asking OpenBot by CopilotKit for more time, only for its administrators; and its billing state, for every member. OpenBot Cloud has none.'
   - name: Chief of Staff
     description: 'A person''s Chief of Staff: one Bot of their own that looks across the Bots they use and brings them what matters. Which Bots it covers, whether each reports to it or reaches the person directly, its instructions and their history, and what it closed. Each person''s is theirs alone.'
   - name: Proactivity activity
@@ -35780,6 +35780,151 @@ paths:
           $ref: '#/components/responses/LicenceExtensionNotSent'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/billing:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Licence
+      operationId: getBilling
+      summary: Read the billing state of a self-hosted licence
+      description: Return the billing state of the licence this OpenBot runs on, and what it means for the caller. Any member can read it. A licence is for the whole OpenBot, so status is the same in every organization; canPay and billingUrl are the caller's own. status is none where the licence has no billing state, which a client reads as nothing to show. Ask only where getDeployment's licenceStatus is true. While status is locked, signing in and reading go on working, and what would start a Bot is refused with PLAN_REQUIRED.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - organizations:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The billing state, or status none where there is none.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Billing'
+              examples:
+                none:
+                  $ref: '#/components/examples/BillingNoneExample'
+                trial:
+                  $ref: '#/components/examples/BillingTrialExample'
+                trialCarriesOn:
+                  $ref: '#/components/examples/BillingTrialCarriesOnExample'
+                paid:
+                  $ref: '#/components/examples/BillingPaidExample'
+                paidEnds:
+                  $ref: '#/components/examples/BillingPaidEndsExample'
+                paymentFailed:
+                  $ref: '#/components/examples/BillingPaymentFailedExample'
+                locked:
+                  $ref: '#/components/examples/BillingLockedExample'
+                lockedMember:
+                  $ref: '#/components/examples/BillingLockedMemberExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/billing/refresh:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Licence
+      operationId: refreshBilling
+      summary: Check the billing state of a self-hosted licence again
+      description: 'Bring the billing state up to date now, such as when an administrator comes back from billingUrl, and answer it as getBilling does. When it can''t be brought up to date just now, this still answers 200 with the last state known: asOf says from when. Only an administrator of the organization `default` can ask.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The billing state as it is known now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Billing'
+              examples:
+                paid:
+                  $ref: '#/components/examples/BillingPaidExample'
+                locked:
+                  $ref: '#/components/examples/BillingLockedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/billing/notice-views:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Licence
+      operationId: recordBillingNoticeShown
+      summary: Record that the caller was shown the billing notice
+      description: 'Record that the notice getBilling''s noticeDue asks for is on the caller''s screen, so it isn''t due again for them for a while, on any of their devices. It is about the caller alone: everybody else''s notice stays due. Recording it again, or when none is due, changes nothing and answers 204 too.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The notice was recorded as shown.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/attachment-uploads:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -56677,6 +56822,9 @@ components:
         createdAt:
           type: string
           format: date-time
+        moveHold:
+          type: boolean
+          description: This rule holds the Bot until an admin removes it. It can't be changed, only removed.
     ApprovalRulePage:
       type: object
       required:
@@ -68213,6 +68361,93 @@ components:
           x-extensible-enum:
             - sent
           description: 'sent: the request reached OpenBot by CopilotKit. Read a value you don''t know as sent.'
+    Billing:
+      type: object
+      description: The billing state of a self-hosted licence, for the caller.
+      required:
+        - status
+        - since
+        - asOf
+        - trialEndsAt
+        - trialDaysLeft
+        - locksAt
+        - daysUntilLock
+        - lockReason
+        - canPay
+        - billingUrl
+        - connected
+        - noticeDue
+      properties:
+        status:
+          type: string
+          x-extensible-enum:
+            - none
+            - trial
+            - paid
+            - payment_failed
+            - locked
+          description: 'none: the licence has no billing state, and getLicence says all there is to show. trial: it is on a trial. paid: it is paid. payment_failed: a payment failed, and Bots still run. locked: Bots don''t run until the billing state changes. A later OpenBot may add a status; read one you don''t know as none.'
+        since:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When this status began. For payment_failed, the first payment that failed. Null when status is none.
+        asOf:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: The moment this state was true. A later one replaces an earlier one. Null when status is none.
+        trialEndsAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When the trial ends or ended. Null where there is none to tell of.
+        trialDaysLeft:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          description: Whole days until the trial ends, rounded down. Null unless status is trial.
+        locksAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When status becomes locked if nothing changes, for showing to people. During a trial, null means it carries on by itself when the trial ends. While paid, a date means the plan was cancelled and ends then. Null where nothing is set to lock it.
+        daysUntilLock:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          description: Whole days until locksAt, rounded down. Null unless status is payment_failed.
+        lockReason:
+          type:
+            - string
+            - 'null'
+          x-extensible-enum:
+            - trial_ended
+            - payment_failed
+            - cancelled
+          description: 'Why status is locked: the trial ended, a payment failed, or the plan was cancelled. Null while it isn''t locked, or where the reason isn''t known. A later OpenBot may add a reason; read one you don''t know as null.'
+        canPay:
+          type: boolean
+          description: 'Whether the caller can settle it: an administrator of the organization `default`. Anybody else asks an admin.'
+        billingUrl:
+          type:
+            - string
+            - 'null'
+          format: uri
+          maxLength: 2048
+          description: The billing page, opened in the browser. Null where canPay is false, and while its address isn't known.
+        connected:
+          type: boolean
+          description: 'Whether this OpenBot is connected for managed updates, which is how its billing state reaches it. While it is false, connect it first (startManagementEnrollment): a change on the billing page wouldn''t show here.'
+        noticeDue:
+          type: boolean
+          description: Whether to show the caller the notice about a failed payment now. Once it is on screen, say so with recordBillingNoticeShown.
     AttachmentUploadStart:
       type: object
       additionalProperties: false
@@ -91569,6 +91804,126 @@ components:
         renewsItself: false
         sharingRequired: false
         canRequestMoreTime: false
+    BillingNoneExample:
+      summary: A licence with no billing state.
+      value:
+        status: none
+        since: null
+        asOf: null
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: null
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: null
+        connected: false
+        noticeDue: false
+    BillingTrialExample:
+      summary: A trial with 12 days left, which then locks.
+      value:
+        status: trial
+        since: '2027-01-02T17:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: '2027-01-21T17:00:00.000Z'
+        trialDaysLeft: 12
+        locksAt: '2027-01-21T17:00:00.000Z'
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingTrialCarriesOnExample:
+      summary: A trial that carries on by itself when it ends.
+      value:
+        status: trial
+        since: '2027-01-02T17:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: '2027-01-21T17:00:00.000Z'
+        trialDaysLeft: 12
+        locksAt: null
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingPaidExample:
+      summary: A paid licence.
+      value:
+        status: paid
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: null
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingPaidEndsExample:
+      summary: A paid licence whose plan was cancelled, and when it ends.
+      value:
+        status: paid
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: '2027-01-28T17:00:00.000Z'
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingPaymentFailedExample:
+      summary: A payment failed, and this member hasn't seen the notice.
+      value:
+        status: payment_failed
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: '2027-01-12T17:00:00.000Z'
+        daysUntilLock: 3
+        lockReason: null
+        canPay: false
+        billingUrl: null
+        connected: true
+        noticeDue: true
+    BillingLockedExample:
+      summary: Locked, for an administrator.
+      value:
+        status: locked
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: null
+        daysUntilLock: null
+        lockReason: payment_failed
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingLockedMemberExample:
+      summary: Locked, for a member.
+      value:
+        status: locked
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: null
+        daysUntilLock: null
+        lockReason: payment_failed
+        canPay: false
+        billingUrl: null
+        connected: true
+        noticeDue: false
     AttachmentUploadStartExample:
       summary: A 10MB workbook to send in parts.
       value:

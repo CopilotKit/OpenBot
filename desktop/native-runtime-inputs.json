@@ -1,0 +1,7 @@
+{
+  "about": "The approved native runtime input for each target, read by native-part-publish.yml (Prepare approved native runtime input). Set only by a reviewed change to main: run_id and artifact_id of the input artifact, stage_spec_sha256 of its stage-spec.json, and the workflow and branch whose green run built it. null: no input is approved, and a runtime publish for that target stops.",
+  "inputs": {
+    "aarch64-apple-darwin": null,
+    "x86_64-pc-windows-msvc": null
+  }
+}

@@ -85,6 +85,11 @@ defaults:
   run:
     shell: bash
 
+env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
 jobs:
   # What this push has to run (scripts/ci-changes.ts). On a pull request, a job whose inputs are
   # unchanged since a commit where it passed is skipped, and `verify` reads the skip as a pass: test
@@ -99,7 +104,7 @@ jobs:
     # Depot's 4 cores: it reads the API for a few seconds, and every other job waits on it. On 2 it
     # took 74 seconds where it took 28 on 4 (seven pull request runs each, 10 and 11 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
-    timeout-minutes: 5 # usually under half a minute
+    timeout-minutes: 11 # usually under half a minute
     permissions:
       contents: read
       # To read which jobs passed on the commits this one sits on, and to cancel this run at its
@@ -195,7 +200,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *changes-checkout
       # A run that starts after the pull request's head already failed elsewhere stops here, and
       # the pull request's runs of older heads are cancelled, in every workflow
@@ -306,7 +311,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *settle-checkout
       - name: Wait for main's batch
         id: wait
@@ -523,7 +528,7 @@ jobs:
     if: needs.changes.outputs.static == 'true'
     # Depot's 2 cores: 0.8 minutes there, 0.5 on 4 (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 10 # usually about a minute
+    timeout-minutes: 14 # usually about a minute
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -552,7 +557,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *static-checkout
       - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
@@ -579,6 +584,20 @@ jobs:
       # everything the app of the published launcherApi gives it. See scripts/check-launcher-inputs.ts.
       - name: Every recorded Desktop launch still starts this release's server
         run: bun scripts/check-launcher-inputs.ts
+      # The release scripts' own Ruby tests (*.test.rb: the native parts gate, the part and feed
+      # publishers, the runtime builder, the PE lister), which no other job runs.
+      - name: The release scripts' Ruby tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ruby ruby-webrick zstd qemu-utils
+          ruby scripts/run-ruby-tests.rb
+      # The guest's engine-prepare.py refusals on real tars, with the Ruby guest tests above
+      # (unit_programs.test.rb among them): Ubuntu 24.04's python3 is the 3.12 the guest runs.
+      - name: The guest's engine-prepare tests
+        run: python3 -I desktop/native-vnext/qemu-guest/engine-prepare-test.py
+      # The folder-share agent's slot users: it switches users, so it runs as root.
+      - name: The guest's folder-share agent tests
+        run: sudo python3 -I desktop/native-vnext/qemu-guest/host-share-agent-test.py
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
@@ -617,7 +636,7 @@ jobs:
     if: needs.changes.outputs.api == 'true' || needs.changes.outputs.release_policy == 'true'
     # Depot's 2 cores: 2.3 minutes there, 1.9 on 4, under the run's longest job (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 10 # usually about a minute
+    timeout-minutes: 14 # usually about a minute
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -654,7 +673,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *api-checkout
       - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
@@ -869,7 +888,7 @@ jobs:
     # Depot's 2 cores: 0.1 to 0.4 minutes longer than on 4, under the run's longest job
     # (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 10 # usually under a minute
+    timeout-minutes: 14 # usually under a minute
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -896,7 +915,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *mobile-checkout
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -991,7 +1010,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *app-browser-checkout
       # Playwright's image pulls while Bun and the installs set up: the test step's own pull of it
       # (scripts/pull-image.sh) then joins this one, as Docker shares a layer's download between
@@ -1281,7 +1300,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *app-browser-webkit-checkout
       # Playwright's image pulls while Bun and the installs set up: the test step's own pull of it
       # (scripts/pull-image.sh) then joins this one, as Docker shares a layer's download between
@@ -1407,7 +1426,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *app-browser-desktop-checkout
       # Playwright's image pulls while Bun and the installs set up: the test step's own pull of it
       # (scripts/pull-image.sh) then joins this one, as Docker shares a layer's download between
@@ -1501,7 +1520,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *app-browser-soak-checkout
       # Playwright's image pulls while Bun and the installs set up, as in the jobs above.
       - run: bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE" > /dev/null 2>&1 &
@@ -1543,7 +1562,7 @@ jobs:
     needs: [changes, static]
     if: needs.changes.outputs.suite == 'true' && !cancelled() && needs.changes.result == 'success' && (needs.static.result == 'success' || needs.static.result == 'skipped')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
-    timeout-minutes: 15 # usually about 2 minutes
+    timeout-minutes: 19 # usually about 2 minutes
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -1581,7 +1600,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *test-checkout
       - uses: $/.github/actions/setup-bun
       # Go for the go test fixture (scripts/flaky-tests-runners.test.ts), pinned, never the runner
@@ -1643,7 +1662,7 @@ jobs:
     name: tests
     # Depot's 2 cores: it adds up the shards' counts in seconds.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 5 # usually seconds
+    timeout-minutes: 11 # usually seconds
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -1680,7 +1699,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *test-total-checkout
       - uses: $/.github/actions/setup-bun
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1752,7 +1771,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *changed-tests-checkout
       - uses: $/.github/actions/setup-bun
       # Go for the go test fixture, pinned, as in a shard (scripts/go-pins.test.ts).
@@ -1805,7 +1824,7 @@ jobs:
     defaults:
       run:
         shell: ${{ matrix.os == 'windows-latest' && 'pwsh' || 'bash' }}
-    timeout-minutes: 15 # usually about a minute; room for a macOS runner to arrive
+    timeout-minutes: 19 # usually about a minute; room for a macOS runner to arrive
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -1840,7 +1859,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *startup-checkout
       # Every tool this job runs that the runner image lacks, named before anything runs
       # (scripts/check-runner-tools.sh; scripts/runner-tools.test.ts keeps the list whole).
@@ -1878,7 +1897,7 @@ jobs:
     # Depot's 2 cores: 0.1 to 0.4 minutes longer than on 4, under the run's longest job
     # (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 10 # usually under a minute
+    timeout-minutes: 14 # usually under a minute
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -1905,7 +1924,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *langgraph-ts-checkout
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -1938,7 +1957,7 @@ jobs:
     if: needs.changes.outputs.python_harness == 'true'
     # Depot's 4 cores: fourteen harnesses at once, where each had 2 cores of its own.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
-    timeout-minutes: 15 # usually under 3 minutes for the slowest harness
+    timeout-minutes: 19 # usually under 3 minutes for the slowest harness
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -1965,7 +1984,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *python-harness-checkout
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -2064,7 +2083,7 @@ jobs:
     # Depot's 2 cores: 0.1 to 0.4 minutes longer than on 4, under the run's longest job
     # (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 10 # usually under a minute
+    timeout-minutes: 14 # usually under a minute
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -2091,7 +2110,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *python-harness-compose-checkout
       - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
@@ -2137,7 +2156,7 @@ jobs:
     if: needs.changes.outputs.build == 'true'
     # Depot's 4 cores: 0.5 minutes there, 0.4 on 16 (trial run 49018466007, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
-    timeout-minutes: 10 # usually under a minute
+    timeout-minutes: 14 # usually under a minute
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -2164,7 +2183,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *build-checkout
       - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
@@ -2197,7 +2216,7 @@ jobs:
   component-list:
     name: component list
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 5 # usually seconds
+    timeout-minutes: 11 # usually seconds
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -2234,7 +2253,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *component-list-checkout
       - name: Every buildable service is published
         run: |
@@ -2300,7 +2319,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *component-dockerfiles-checkout
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # The gha cache needs the runner's ACTIONS_* values (its token and the cache service's address),
@@ -2398,7 +2417,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *server-checkout
       - name: Switched on
         id: on
@@ -2533,7 +2552,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *watched-checkout
       - uses: $/.github/actions/setup-bun
       - name: Every watched workflow passed on this commit
@@ -2556,7 +2575,7 @@ jobs:
   budget:
     name: budget (cost of a push)
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 5 # usually under a minute
+    timeout-minutes: 11 # usually under a minute
     permissions:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
@@ -2583,7 +2602,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *budget-checkout
       - uses: $/.github/actions/setup-bun
       # For GitHub's expression parser (@actions/expressions), which reads the jobs' conditions.
@@ -2660,7 +2679,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *verify-checkout-2
       # Every job's result from `needs`, which costs no API request
       # (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#needs-context):
@@ -2768,7 +2787,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: always() && steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *verify-checkout
       - if: failure() && contains(join(needs.*.result, ' '), 'cancelled')
         uses: $/.github/actions/setup-bun
