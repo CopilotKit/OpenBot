@@ -336,11 +336,20 @@ pub struct Note {
 }
 
 impl Note {
-    /// The record the item at `at` names, or None: it names none, or one that can't be read.
+    /// The record the item at `at` names. None only where the server names none (null); one that
+    /// can't be read, or a note that names no records for it, is one no record matches (empty).
     pub fn record_at(&self, at: usize) -> Option<NoteRecord> {
-        let record: NoteRecord =
-            serde_json::from_value(self.records.as_ref()?.as_array()?.get(at)?.clone()).ok()?;
-        (!record.table.is_empty() && !record.key.is_empty()).then_some(record)
+        let named = self.records.as_ref().and_then(|all| all.as_array()?.get(at));
+        if named.is_some_and(serde_json::Value::is_null) {
+            return None;
+        }
+        let record = named
+            .and_then(|named| serde_json::from_value::<NoteRecord>(named.clone()).ok())
+            .filter(|record| !record.table.is_empty() && !record.key.is_empty());
+        Some(record.unwrap_or(NoteRecord {
+            table: String::new(),
+            key: Default::default(),
+        }))
     }
 }
 
@@ -547,11 +556,8 @@ pub fn plain_notes(notes: &[Note], kept_kinds: &[String], echoed: bool) -> Vec<M
         })
         .map(|note| {
             let worded = act_first(note, true);
-            let mut records: Vec<Option<NoteRecord>> =
+            let records: Vec<Option<NoteRecord>> =
                 (0..note.items.len()).map(|at| note.record_at(at)).collect();
-            if records.iter().all(Option::is_none) {
-                records.clear();
-            }
             MoveNote {
                 text: plain(&earlier_words(&note.message), NOTE_CHARS),
                 items: note

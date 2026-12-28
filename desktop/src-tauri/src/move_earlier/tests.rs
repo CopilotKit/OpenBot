@@ -731,13 +731,11 @@ fn messages_and_workspace_files_show_and_anything_else_says_where_it_is() {
     // A file that isn't text is kept as it is, for Save a copy to write.
     assert_eq!(look[0][2].text, None);
     assert_eq!(look[0][2].why.as_deref(), Some(FILE_IN_COPY));
-    // A record that can't be read names nothing (`Note::record_at`): nothing is said.
-    assert_eq!(look[0][6].text, None);
-    assert_eq!(look[0][6].why, None);
-    assert_eq!(look[0][6].look, Look::Nothing);
-    for at in 3..items.len() - 1 {
+    // A record that can't be read ("Something else") is never taken for no record: it is missing.
+    for at in 3..items.len() {
         assert_eq!(look[0][at].text, None, "{}", items[at]);
         assert_eq!(look[0][at].why.as_deref(), Some(NOT_SHOWN), "{}", items[at]);
+        assert_eq!(look[0][at].look, Look::Missing, "{}", items[at]);
         assert!(!NOT_SHOWN.contains("isn't on this computer"));
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -1610,6 +1608,47 @@ fn a_conversation_whose_pictures_are_only_named_is_only_partly_shown() {
     let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
     assert!(look[0][0].text.as_deref().unwrap().contains("beach.jpg"));
     assert_eq!(look[0][0].look, Look::Partly);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
+Only the server's own "no record" (null) for an item says nothing. A note that names its records in
+no list at all, or in a list too short for the item, names an item the app can't find: it is
+missing, never taken for one removed there.
+*/
+#[test]
+fn only_the_servers_own_no_record_says_nothing() {
+    let named_none = |items: &[&str], records: Option<Value>| -> Note {
+        let mut note = json!({
+            "code": "regular-changed-both",
+            "message": "Copy what you want to keep from your earlier OpenBot before you remove it.",
+            "items": items,
+            "actBeforeRemoval": true,
+        });
+        if let Some(records) = records {
+            note["records"] = records;
+        }
+        serde_json::from_value(note).unwrap()
+    };
+    let notes = [
+        named_none(&["Routine Gone", "Routine Lost"], Some(json!([null]))),
+        named_none(&["Routine Unnamed"], None),
+        named_none(&["Routine Odd"], Some(json!([{"table": "schedules"}]))),
+    ];
+    let (dir, waiting) = kept_with("no-record", &[], &notes);
+    let look = earlier(&dir, &waiting.to_confirm());
+    let looks: Vec<Vec<Look>> = look
+        .iter()
+        .map(|items| items.iter().map(|item| item.look).collect())
+        .collect();
+    assert_eq!(
+        looks,
+        vec![
+            vec![Look::Nothing, Look::Missing],
+            vec![Look::Missing],
+            vec![Look::Missing],
+        ]
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

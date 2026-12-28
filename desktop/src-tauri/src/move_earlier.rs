@@ -2029,7 +2029,16 @@ fn items_from(kept: &KeptFile, to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> 
         .map(|note| {
             (0..note.items.len())
                 .map(|at| {
-                    let record = note.records.get(at).cloned().flatten();
+                    // Only the server's own "no record" (null, `Note::record_at`) names nothing.
+                    // A note that doesn't say, as one an earlier build kept, names a record the
+                    // app can't find: it is missing, never taken for one removed there.
+                    let record = match note.records.get(at) {
+                        Some(named) => named.clone(),
+                        None => Some(NoteRecord {
+                            table: String::new(),
+                            key: Default::default(),
+                        }),
+                    };
                     let found = record.as_ref().and_then(|record| text_for(record, kept));
                     let partly = found.as_ref().is_some_and(|(_, partly)| *partly);
                     let text = found.map(|(text, _)| text);
@@ -2043,7 +2052,7 @@ fn items_from(kept: &KeptFile, to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> 
                     let (look, why) = match (&text, &record) {
                         (Some(_), _) if partly => (Look::Partly, None),
                         (Some(_), _) => (Look::Shown, None),
-                        // Nothing named, such as a record removed there: nothing to say.
+                        // The server named no record, such as one removed there: nothing to say.
                         (None, None) => (Look::Nothing, None),
                         (None, Some(_)) if left_out => (Look::Missing, Some(LEFT_OUT)),
                         (None, Some(_)) if stored => (Look::InCopy, Some(FILE_IN_COPY)),
