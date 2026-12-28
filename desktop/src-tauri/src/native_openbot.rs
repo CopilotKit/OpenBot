@@ -560,30 +560,17 @@ impl OpenBot {
                     ) {
                         Ok(started) => (started, (port, connection, Ok(()))),
                         Err(refused) => {
-                            let (started, port) = match launch_server(
-                                &self.program,
-                                &self.root,
-                                &self.base,
-                                &self.usage,
-                                &self.connection,
-                                host_token,
-                                port,
-                            ) {
-                                Ok(started) => (started, port),
-                                Err(_) => {
-                                    let port = free_port()?;
-                                    let started = launch_server(
-                                        &self.program,
-                                        &self.root,
-                                        &self.base,
-                                        &self.usage,
-                                        &self.connection,
-                                        host_token,
-                                        port,
-                                    )?;
-                                    (started, port)
-                                }
-                            };
+                            let (started, port) = start_on_port_or_free(port, |port| {
+                                launch_server(
+                                    &self.program,
+                                    &self.root,
+                                    &self.base,
+                                    &self.usage,
+                                    &self.connection,
+                                    host_token,
+                                    port,
+                                )
+                            })?;
                             (started, (port, self.connection.clone(), Err(refused)))
                         }
                     },
@@ -879,6 +866,21 @@ pub(super) fn host_access_peer_of_start(
             })
         })
     })
+}
+
+/// Start the server on `port` with `start`, or, when that start fails (another process holds the
+/// port), on a free port of its own. Answers the start and the port it answers on.
+pub(super) fn start_on_port_or_free(
+    port: u16,
+    start: impl Fn(u16) -> Result<OwnedChild, Problem>,
+) -> Result<(OwnedChild, u16), Problem> {
+    match start(port) {
+        Ok(started) => Ok((started, port)),
+        Err(_) => {
+            let port = free_port()?;
+            Ok((start(port)?, port))
+        }
+    }
 }
 
 /// Whether the process Desktop started for the server held in `server` no longer runs and answers

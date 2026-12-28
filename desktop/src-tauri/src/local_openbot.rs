@@ -711,13 +711,16 @@ pub(crate) fn start_native_server_again_if_ended(shell: &Shell) {
             all(target_os = "windows", target_arch = "x86_64")
         )
     ))]
-    if let Some(serving) = shell.native_serving_for_test.lock().unwrap().as_ref() {
+    if let Some(serving) = shell.native_serving_for_test.lock().unwrap().as_mut() {
         if let Some(start_again) = &serving.start_again {
-            if let Err(problem) = start_again() {
-                log::warn!(
+            match start_again() {
+                // Started again on another port: the app's requests follow it, as `api` does.
+                Ok(Some(port)) => serving.url = format!("http://127.0.0.1:{port}"),
+                Ok(None) => {}
+                Err(problem) => log::warn!(
                     "[native openbot] the server that ended could not start again: {}",
                     problem.said
-                );
+                ),
             }
             return;
         }
@@ -941,9 +944,10 @@ pub(crate) mod testing {
         pub(crate) start_again: Option<StartAgain>,
     }
 
-    /// See [`NativeServing::start_again`].
+    /// See [`NativeServing::start_again`]: the port the server answers on when it was started
+    /// again, None when it still ran.
     pub(crate) type StartAgain =
-        Box<dyn Fn() -> Result<bool, openbot_desktop_lib::problem::Problem> + Send + Sync>;
+        Box<dyn Fn() -> Result<Option<u16>, openbot_desktop_lib::problem::Problem> + Send + Sync>;
 
     /// The stand-in server: each request's path, and whether it carried the install's token.
     pub(crate) struct StandIn {
@@ -2130,6 +2134,7 @@ mod installed_and_status_tests {
         let host = crate::native_vnext::testing::host("embedded-postgres");
         assert!(shell.native_host.set(Ok(Some(host))).is_ok());
         let (again, record, from) = (server.clone(), started_with.clone(), directory.clone());
+        let on = Arc::new(std::sync::atomic::AtomicU16::new(port));
         *shell.native_serving_for_test.lock().unwrap() = Some(super::testing::NativeServing {
             root: home.clone(),
             url: format!("http://127.0.0.1:{port}"),
@@ -2139,20 +2144,22 @@ mod installed_and_status_tests {
                 &started_with,
             )),
             start_again: Some(Box::new(move || {
+                let port = on.load(std::sync::atomic::Ordering::SeqCst);
                 if !crate::native_openbot::server_ended(&again, port) {
-                    return Ok(false);
+                    return Ok(None);
                 }
-                crate::native_openbot::replace_start(&again, &record, |_| {
-                    try_launch_broker_server(&from, port)
-                        .map(|child| (child, ()))
-                        .map_err(|error| {
+                let (_, port) = crate::native_openbot::replace_start(&again, &record, |_| {
+                    crate::native_openbot::start_on_port_or_free(port, |port| {
+                        try_launch_broker_server(&from, port).map_err(|error| {
                             openbot_desktop_lib::problem::Problem::with(
                                 "The server did not start.",
                                 error.to_string(),
                             )
                         })
-                })
-                .map(|_| true)
+                    })
+                })?;
+                on.store(port, std::sync::atomic::Ordering::SeqCst);
+                Ok(Some(port))
             })),
         });
         Started {
@@ -2238,10 +2245,13 @@ mod installed_and_status_tests {
     }
 
     /**
-    A process Desktop didn't start, on the port of a server that was killed, is sent nothing.
+    A process Desktop didn't start, on the port of a server that was killed, is sent nothing, and
+    Try again still reaches the server Desktop starts again.
 
-    The server is killed and another process takes its port at once. Try again can't start the
-    server on that port, and must send that process no request at all.
+    The server is killed and another process takes its port at once, as the earlier OpenBot held
+    a port during the move on a real Mac. Try again can't start the server on that port: it must
+    send that process no request at all, start the server on a port of its own, and send the
+    request with the install token there.
     */
     #[test]
     fn a_process_desktop_did_not_start_on_a_killed_servers_port_is_sent_nothing() {
@@ -2290,18 +2300,42 @@ mod installed_and_status_tests {
             }
             asking.join().unwrap();
         });
-        let ended = crate::native_openbot::server_ended(&started.server, started.port);
+        let url = started
+            .shell
+            .native_serving_for_test
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .url
+            .clone();
+        let moved_to = url
+            .rsplit(':')
+            .next()
+            .and_then(|port| port.parse::<u16>().ok())
+            .unwrap();
+        let running = !crate::native_openbot::server_ended(&started.server, moved_to);
+        let asked = fs::read_to_string(started.directory.join("asked")).unwrap_or_default();
         println!(
-            "the process on port {} that Desktop didn't start was sent: {other_sent:?}; the \
-             server on record ended: {ended}",
-            started.port
+            "the process on port {} that Desktop didn't start was sent: {other_sent:?}; Desktop's \
+             server runs again on port {moved_to}: {running}, and was sent: {:?}",
+            started.port,
+            asked.lines().collect::<Vec<_>>()
         );
         drop(other);
+        let _ = started.server.lock().unwrap().stop();
         let _ = fs::remove_dir_all(&started.home);
         assert!(
             other_sent.is_empty(),
             "a process Desktop didn't start was sent {other_sent:?}"
         );
-        assert!(ended, "a server on record runs, but none was started");
+        assert!(
+            running && moved_to != started.port,
+            "Desktop's server was not started again on a port of its own"
+        );
+        assert!(
+            asked.lines().any(|line| line == "token"),
+            "Try again sent Desktop's restarted server nothing with the install token: {asked:?}"
+        );
     }
 }
