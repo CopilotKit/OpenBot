@@ -353,6 +353,56 @@ fn a_field_on_neither_list_is_said_not_shown() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A saved login says which website it is for and its username, never its password.
+#[test]
+fn a_saved_login_shows_its_website_never_its_password() {
+    let records = [
+        json!({"t": "row", "table": "saved_logins", "row": {"id": "l1",
+        "ownerUserId": "u1", "origin": "https://mail.example", "username": "me@mail.example",
+        "encryptedPassword": "PLANT-SAVED-PASSWORD"}}),
+    ];
+    let (dir, waiting) = kept_with(
+        "saved-login",
+        &records,
+        &[note(&["Saved logins"], &[row("saved_logins", "l1")])],
+    );
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    let text = texts(&look)[0].unwrap();
+    assert!(text.contains("origin: https://mail.example"), "{text}");
+    assert!(text.contains("username: me@mail.example"), "{text}");
+    assert!(!text.contains("PLANT-SAVED-PASSWORD"), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A Chief of Staff's coverage of a Bot says which Bot, by its name where the export has the Bot,
+/// and by its id where it doesn't.
+#[test]
+fn chief_of_staff_coverage_says_which_bot() {
+    let records = [
+        json!({"t": "row", "table": "agents", "row": {"id": "agent_1", "name": "Planner"}}),
+        json!({"t": "row", "table": "chief_of_staff_coverage", "row": {"botId": "agent_1",
+            "ownerUserId": "u1", "enabled": false}}),
+        json!({"t": "row", "table": "chief_of_staff_coverage", "row": {"botId": "agent_9",
+            "ownerUserId": "u1", "enabled": true}}),
+    ];
+    let coverage = |bot: &str| json!({"table": "chief_of_staff_coverage", "key": {"botId": bot, "ownerUserId": "u1"}});
+    let (dir, waiting) = kept_with(
+        "coverage",
+        &records,
+        &[note(
+            &["Chief of staff coverage", "Chief of staff coverage"],
+            &[coverage("agent_1"), coverage("agent_9")],
+        )],
+    );
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    let known = texts(&look)[0].unwrap();
+    assert!(known.contains("bot: Planner"), "{known}");
+    assert!(known.contains("enabled: no"), "{known}");
+    let unknown = texts(&look)[1].unwrap();
+    assert!(unknown.contains("bot: agent_9"), "{unknown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /**
 No secret the export carries in a place of its own is kept, nor written into a saved copy: a key in
 a Bot's settings or its headers, an address with a key in it, a row of keys, connections, sessions,

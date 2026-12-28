@@ -868,23 +868,77 @@ fn local_time(stored: &str) -> String {
     }
 }
 
-/// A record's shown fields (`SHOWN_FIELDS`) as plain text, each as `name: value`, a value over
-/// lines below its name, indented; a nested value whole, as JSON; a time in the local time
-/// (`local_time`). Nothing is cut. `some_not_shown` is set when a field on neither list
-/// (`HIDDEN_FIELDS`) holds something.
-fn fields_text(record: &Value, some_not_shown: &mut bool) -> String {
+/// What a subject column names (`SUBJECT_COLUMNS`): the table it names a row of, by that row's
+/// `id`, and the column that row is called by.
+type NamedBy = Option<(&'static str, &'static str)>;
+
+/**
+The columns of a table that say what its row is about, though `HIDDEN_FIELDS` has them: a note
+names a row of these tables with no word of its subject, so the text says it. Each is shown as
+`label: value`: the name of the row it names where the kept export has that row (`NamedBy`), its
+own value otherwise.
+*/
+const SUBJECT_COLUMNS: &[(&str, &str, &str, NamedBy)] = &[
+    ("saved_logins", "origin", "origin", None),
+    ("bot_app_defaults", "serverId", "app", None),
+    ("chief_of_staff_apps", "serverId", "app", None),
+    ("plugin_grants", "ref", "for", None),
+    (
+        "chief_of_staff_coverage",
+        "botId",
+        "bot",
+        Some(("agents", "name")),
+    ),
+    ("artifact_page_documents", "key", "key", None),
+    ("artifact_grants", "principalId", "for", None),
+    ("bot_access_grants", "principalId", "for", None),
+    ("bot_sharing_levels", "principalId", "for", None),
+    (
+        "bot_agent_choices",
+        "botAgentId",
+        "agent",
+        Some(("bot_agents", "name")),
+    ),
+    ("bot_agent_choices", "position", "position", None),
+];
+
+/// `field` of a row of `table` as its subject (`SUBJECT_COLUMNS`): its label and its value, the
+/// name of the row it names where `kept` has that row. None for any other field.
+fn subject(table: &str, field: &str, value: &Value, kept: &[Kept]) -> Option<(String, Value)> {
+    let (_, _, label, named_by) = SUBJECT_COLUMNS
+        .iter()
+        .find(|(of, column, _, _)| *of == table && *column == field)?;
+    let name = named_by.and_then(|(named, called)| {
+        kept.iter()
+            .find(|each| each.table == named && each.record["id"] == *value)
+            .and_then(|each| each.record[called].as_str())
+            .filter(|name| !name.trim().is_empty())
+            .map(|name| Value::String(name.to_owned()))
+    });
+    Some(((*label).to_owned(), name.unwrap_or_else(|| value.clone())))
+}
+
+/// A record's shown fields (`SHOWN_FIELDS`, and its subject, `subject`) as plain text, each as
+/// `name: value`, a value over lines below its name, indented; a nested value whole, as JSON; a
+/// time in the local time (`local_time`). Nothing is cut. `some_not_shown` is set when a field on
+/// neither list (`HIDDEN_FIELDS`) holds something.
+fn fields_text(table: &str, record: &Value, kept: &[Kept], some_not_shown: &mut bool) -> String {
     let Some(fields) = record.as_object() else {
         return String::new();
     };
     let mut text = String::new();
     for (field, value) in fields {
-        if !SHOWN_FIELDS.contains(&field.as_str()) {
-            if !HIDDEN_FIELDS.contains(&field.as_str()) && !value.is_null() {
-                *some_not_shown = true;
+        let (field, value) = match subject(table, field, value, kept) {
+            Some(subject) => subject,
+            None if SHOWN_FIELDS.contains(&field.as_str()) => (field.clone(), value.clone()),
+            None => {
+                if !HIDDEN_FIELDS.contains(&field.as_str()) && !value.is_null() {
+                    *some_not_shown = true;
+                }
+                continue;
             }
-            continue;
-        }
-        let value = read_value(value);
+        };
+        let value = read_value(&value);
         let said = match &value {
             Value::Null => continue,
             Value::String(said) if said.trim().is_empty() => continue,
@@ -963,7 +1017,7 @@ fn text_for(named: &NoteRecord, kept_file: &KeptFile) -> Option<String> {
             if id.is_some_and(|id| kept_file.left_out.iter().any(|left| left == id)) {
                 first = format!("{PART_LEFT_OUT}\n\n");
             }
-            let mut text = fields_text(&record.record, &mut some_not_kept);
+            let mut text = fields_text(&record.table, &record.record, kept, &mut some_not_kept);
             for history in kept.iter().filter(|each| {
                 each.table == "history" && id.is_some() && each.record["channelId"].as_str() == id
             }) {
@@ -975,7 +1029,7 @@ fn text_for(named: &NoteRecord, kept_file: &KeptFile) -> Option<String> {
             }
             text
         }
-        _ => fields_text(&record.record, &mut some_not_kept),
+        _ => fields_text(&record.table, &record.record, kept, &mut some_not_kept),
     };
     if text.trim().is_empty() && first.is_empty() {
         return None;
