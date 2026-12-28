@@ -2592,6 +2592,52 @@ mod installation_report_tests {
 }
 
 #[cfg(test)]
+mod not_held_tests {
+    use super::*;
+    use openbot_desktop_lib::connected::credentials;
+
+    /**
+    A move OpenBot Cloud wasn't ready for stopped before anything was packed up, so Try again in the
+    same session is a first try: `move_now` asks it as a Retry (`moving::tried_before`) only after a
+    move that ran. One that did run and stopped is still kept on record.
+    */
+    #[test]
+    fn try_again_after_cloud_wasnt_ready_is_a_first_try() {
+        let app = tauri::test::mock_builder()
+            .manage(Shell::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let dir = crate::test_support::temp_root("move-not-held-config");
+        crate::desktop_connected::use_for_test(
+            app,
+            dir.clone(),
+            credentials::Store::of(keyring_core::mock::Store::new().unwrap()),
+        );
+        let failed = |kind: &'static str, said: &str| {
+            let mut problem = Problem::plain(said);
+            problem.kind = Some(kind);
+            Err(problem)
+        };
+
+        note_outcome(app, &failed("move-not-held", moving::NOT_HELD));
+        assert!(
+            !moving::tried_before(&dir),
+            "Try again after OpenBot Cloud wasn't ready would be asked as a Retry"
+        );
+
+        note_outcome(
+            app,
+            &failed("move-stopped", "OpenBot Cloud stopped the move."),
+        );
+        assert!(
+            moving::tried_before(&dir),
+            "a move that ran isn't on record"
+        );
+    }
+}
+
+#[cfg(test)]
 mod held_by_move_tests {
     use super::*;
 
