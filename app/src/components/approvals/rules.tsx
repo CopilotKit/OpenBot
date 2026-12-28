@@ -203,11 +203,16 @@ export function isMoveHoldRule(
 export const MOVE_HOLD_RULE_TEXT =
   "This Bot asks before every change and can't reach the web or apps until its move is confirmed or you remove this rule.";
 
+/** What the move rule's row says when the rule is the organization's. */
+export const ORGANIZATION_MOVE_HOLD_RULE_TEXT =
+  "This Bot can't reach the web or apps until an admin removes the rule that asks before every change, in the organization's approval rules.";
+
 /**
  * One saved rule, as a row: what it matches, and what a Bot does about it. A locked rule — a team
  * rule seen by a member, or a personal rule the team has switched off — states its behaviour and
- * offers nothing to change. The move rule says what it does and never offers its behaviour; whoever
- * may change the Bot can remove it, locked or not.
+ * offers nothing to change. The move rule, the person's or the organization's, says what it does
+ * and never offers its behaviour. Whoever may change the Bot can remove the person's, locked or not;
+ * an admin can remove the organization's from its rules, and a member can't.
  */
 export function RuleRow({
   rule,
@@ -229,9 +234,9 @@ export function RuleRow({
   onChange: (behaviour: RuleBehaviour) => void;
 }) {
   const labels = team ? TEAM_BEHAVIOUR_LABELS : BEHAVIOUR_LABELS;
-  const held = !team && isMoveHoldRule(rule);
+  const held = isMoveHoldRule(rule);
   const fixed = held || locked;
-  const removable = held ? Boolean(mayChangeBot) : !locked;
+  const removable = held && !team ? Boolean(mayChangeBot) : !locked;
   // The action in its approval card's words is the title ("Click", "Any action on Gmail"); the rest
   // of what the rule matches is the line beneath, never clamped, since two rules for one action
   // differ only there. The title already names an app's rule's place.
@@ -276,7 +281,7 @@ export function RuleRow({
         ) : null}
         {held ? (
           <ItemDescription className="line-clamp-none">
-            {MOVE_HOLD_RULE_TEXT}
+            {team ? ORGANIZATION_MOVE_HOLD_RULE_TEXT : MOVE_HOLD_RULE_TEXT}
           </ItemDescription>
         ) : locked ? (
           <ItemDescription>Locked</ItemDescription>
