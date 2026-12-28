@@ -3680,6 +3680,9 @@ mod tests {
                 String::from_utf8_lossy(&wrote.stderr)
             );
 
+            // The engine gives a volume's creation to the second: the move stops scv1 for the
+            // check minutes after its volumes were made, here a second later.
+            std::thread::sleep(std::time::Duration::from_millis(1100));
             // The move's order: stopped for the check (`ask`), then read (`stays`).
             let mut computer = None;
             stop_for_check(&mut computer, &address, &root, || {
@@ -3721,6 +3724,31 @@ mod tests {
                 .output()
                 .unwrap();
             assert!(!made.status.success(), "the read made {workspace} again");
+
+            // A new, empty volume under the same name, made after scv1 was stopped for the check,
+            // is not the one it found: an error, and the volume is left where it is.
+            let made = address
+                .command()
+                .args(["volume", "create", &workspace])
+                .output()
+                .unwrap();
+            assert!(
+                made.status.success(),
+                "{}",
+                String::from_utf8_lossy(&made.stderr)
+            );
+            let found = check_computer(&mut computer, &address, &root)
+                .expect("the check still holds what it found");
+            let listing = found.listing();
+            assert!(listing.is_err(), "{listing:?}");
+            let links = found.links();
+            assert!(links.is_err(), "{links:?}");
+            let kept = address
+                .command()
+                .args(["volume", "inspect", &workspace])
+                .output()
+                .unwrap();
+            assert!(kept.status.success(), "the check removed {workspace}");
         });
 
         let _ = stack::compose_command_for(&address, &root, &stack::Secrets::new())

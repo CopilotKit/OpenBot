@@ -6585,9 +6585,15 @@ pub struct StoppedComputer {
     profiles: String,
     /// Whether it keeps each Bot's files in a folder of its own (`COMPUTER_SEPARATE_WORKSPACES`).
     separate: bool,
+    /// When it was found (`stopped_shared_computer`).
+    found_at: time::OffsetDateTime,
+    /// When each of its two volumes was made, as the engine said when it was found: `workspace`,
+    /// then `profiles` (`volumes_unchanged`).
+    created: [time::OffsetDateTime; 2],
 }
 
 pub fn stopped_shared_computer(engine: &Address, root: &Path) -> Result<StoppedComputer, String> {
+    let found_at = time::OffsetDateTime::now_utc();
     let listed = compose_command(engine, root, &Secrets::new())
         .args(["ps", "--all", "--quiet", "agent-computer"])
         .output()
@@ -6621,13 +6627,45 @@ pub fn stopped_shared_computer(engine: &Address, root: &Path) -> Result<StoppedC
         return Err("the shared computer names no image".into());
     }
     let (workspace, profiles) = container_volumes(engine, &id)?;
+    let created = [
+        volume_created(engine, &workspace)?,
+        volume_created(engine, &profiles)?,
+    ];
     Ok(StoppedComputer {
         engine: engine.clone(),
         image,
+        separate: separate_workspaces(engine, &id)?,
         workspace,
         profiles,
-        separate: separate_workspaces(engine, &id)?,
+        found_at,
+        created,
     })
+}
+
+/// When the volume `name`, by exactly that name, was made, as the engine says (`CreatedAt`, RFC 3339
+/// on Docker and Podman). None by that name is an error.
+fn volume_created(engine: &Address, name: &str) -> Result<time::OffsetDateTime, String> {
+    let inspected = engine
+        .command()
+        .args(["volume", "inspect", name])
+        .output()
+        .map_err(|error| format!("could not find the volume {name}: {error}"))?;
+    let gone = || format!("the shared computer's volume {name} is gone");
+    if !inspected.status.success() {
+        return Err(gone());
+    }
+    let volumes: Vec<serde_json::Value> =
+        serde_json::from_slice(&inspected.stdout).map_err(|_| gone())?;
+    // Podman accepts a unique prefix of a name: only exactly this one counts.
+    let [volume] = volumes.as_slice() else {
+        return Err(gone());
+    };
+    if volume["Name"].as_str() != Some(name) {
+        return Err(gone());
+    }
+    let created = volume["CreatedAt"].as_str().unwrap_or_default();
+    time::OffsetDateTime::parse(created, &time::format_description::well_known::Rfc3339)
+        .map_err(|_| format!("the volume {name} gives no time it was made ({created:?})"))
 }
 
 /// Whether the container `id` keeps each Bot's files in a folder of its own
@@ -6676,10 +6714,12 @@ const COMPUTER_LINKS: &str = r#"exec find /workspace /profiles -type l -exec sh 
 impl StoppedComputer {
     /// Every file link in its two volumes, and where each leads (`COMPUTER_LINKS`).
     pub fn links(&self) -> Result<String, String> {
-        let output = self
-            .read(COMPUTER_LINKS, &[])?
-            .output()
-            .map_err(|error| format!("could not list the shared computer's file links: {error}"))?;
+        let output = self.read(
+            COMPUTER_LINKS,
+            &[],
+            None,
+            "could not list the shared computer's file links",
+        )?;
         if !output.status.success() {
             return Err(command_said(&output.stderr));
         }
@@ -6688,10 +6728,12 @@ impl StoppedComputer {
 
     /// Every regular file in its two volumes, a path a line.
     pub fn listing(&self) -> Result<String, String> {
-        let output = self
-            .read("exec find /workspace /profiles -type f", &[])?
-            .output()
-            .map_err(|error| format!("could not list the shared computer's files: {error}"))?;
+        let output = self.read(
+            "exec find /workspace /profiles -type f",
+            &[],
+            None,
+            "could not list the shared computer's files",
+        )?;
         if !output.status.success() {
             return Err(command_said(&output.stderr));
         }
@@ -6704,29 +6746,48 @@ impl StoppedComputer {
         Ok(self.separate)
     }
 
-    /// Both its volumes are still there, each by exactly its own name. A run that names a volume
-    /// that isn't makes a new empty one, whose listing says nothing is left: an error instead.
-    fn volumes_present(&self) -> Result<(), String> {
-        for name in [&self.workspace, &self.profiles] {
-            let inspected = self
-                .engine
-                .command()
-                .args(["volume", "inspect", "--format", "{{.Name}}", name])
-                .output()
-                .map_err(|error| format!("could not find the volume {name}: {error}"))?;
-            if !inspected.status.success()
-                || String::from_utf8_lossy(&inspected.stdout).trim() != name.as_str()
-            {
-                return Err(format!("the shared computer's volume {name} is gone"));
+    /**
+    Both its volumes are still the ones it was found with: each there by exactly its own name, made
+    when it was then, and made before it was found. A run that names a volume that isn't there
+    makes a new, empty one, whose listing says nothing is left; one made in its place since it was
+    found is not its volume either. Either is an error, and no volume is removed.
+
+    The engine gives the time to the second, so a volume made within the second it was found in
+    counts as made after it.
+    */
+    fn volumes_unchanged(&self) -> Result<(), String> {
+        let found = self
+            .found_at
+            .replace_nanosecond(0)
+            .map_err(|error| error.to_string())?;
+        for (name, created) in [&self.workspace, &self.profiles]
+            .into_iter()
+            .zip(self.created)
+        {
+            let now = volume_created(&self.engine, name)?;
+            if now != created || created >= found {
+                return Err(format!(
+                    "the shared computer's volume {name} isn't the one it was found with"
+                ));
             }
         }
         Ok(())
     }
 
-    /// A throwaway container with its two volumes, read-only, by name: there whether or not its
-    /// own container still is. Only once both are found (`volumes_present`).
-    fn read(&self, script: &str, args: &[String]) -> Result<Command, String> {
-        self.volumes_present()?;
+    /**
+    A throwaway container with its two volumes, read-only, by name: there whether or not its own
+    container still is. Its volumes are checked before and after it runs (`volumes_unchanged`): a
+    volume made empty under the same name while it ran makes its answer an error. With `into`, its
+    output is written there. `what` names it when it can't be run.
+    */
+    fn read(
+        &self,
+        script: &str,
+        args: &[String],
+        into: Option<fs::File>,
+        what: &str,
+    ) -> Result<std::process::Output, String> {
+        self.volumes_unchanged()?;
         let mut command = self.engine.command();
         command
             .args([
@@ -6759,16 +6820,25 @@ impl StoppedComputer {
             ])
             .args(args)
             .stdin(Stdio::null());
-        Ok(command)
+        if let Some(into) = into {
+            command.stdout(Stdio::from(into)).stderr(Stdio::piped());
+        }
+        let output = command
+            .output()
+            .map_err(|error| format!("{what}: {error}"))?;
+        self.volumes_unchanged()?;
+        Ok(output)
     }
 }
 
 impl crate::scv1_set_aside::Source for StoppedComputer {
     fn digest(&mut self, candidates: &[String]) -> Result<Option<(String, u64, String)>, String> {
-        let output = self
-            .read(COMPUTER_FILE_DIGEST, candidates)?
-            .output()
-            .map_err(|error| format!("could not read a file on the shared computer: {error}"))?;
+        let output = self.read(
+            COMPUTER_FILE_DIGEST,
+            candidates,
+            None,
+            "could not read a file on the shared computer",
+        )?;
         if output.status.code() == Some(3) {
             return Ok(None);
         }
@@ -6791,12 +6861,12 @@ impl crate::scv1_set_aside::Source for StoppedComputer {
     }
 
     fn copy(&mut self, at: &str, into: fs::File) -> Result<(), String> {
-        let copied = self
-            .read(COMPUTER_FILE_COPY, &[at.to_owned()])?
-            .stdout(Stdio::from(into))
-            .stderr(Stdio::piped())
-            .output()
-            .map_err(|error| format!("could not copy a file from the shared computer: {error}"))?;
+        let copied = self.read(
+            COMPUTER_FILE_COPY,
+            &[at.to_owned()],
+            Some(into),
+            "could not copy a file from the shared computer",
+        )?;
         if !copied.status.success() {
             return Err(command_said(&copied.stderr));
         }
