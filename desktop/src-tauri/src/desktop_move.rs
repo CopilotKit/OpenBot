@@ -10,7 +10,8 @@ The work is in `openbot_desktop_lib::move_to_cloud`. This is the wiring:
   window asks for once it has the answer.
 - `keep_self_contained`: "Keep OpenBot (Self-Contained)", not asked again at launch, except once
   after the next update when it followed a move that failed (`note_outcome`).
-- `move_preview`: what moves and which apps to connect again, from the OpenBot running here.
+- `move_preview`: what moves and which apps to connect again, from the OpenBot running here, and
+  what stays on this computer because OpenBot Cloud doesn't take it (`move_left_behind`).
 - `move_destinations`: sign in to OpenBot Cloud in the browser, and the organizations the person
   belongs to there, so the window asks which one their Bots go into when there is more than one.
 - `move_to_cloud`: the move, into the organization the person chose (signing in first when
@@ -24,6 +25,7 @@ The work is in `openbot_desktop_lib::move_to_cloud`. This is the wiring:
 
 use crate::local_openbot::NoServerApi;
 use crate::{Problem, Shell};
+use openbot_desktop_lib::move_left_behind::{self, LeftBehind, WithLeftBehind};
 use openbot_desktop_lib::move_to_cloud::{self as moving, Answer, Stage};
 use openbot_desktop_lib::{move_earlier, move_waiting, own_podman, stack, uninstall};
 use serde::Serialize;
@@ -420,10 +422,13 @@ pub struct MovePreview {
     carried: Vec<moving::CarriedApp>,
     footprint_bytes: Option<u64>,
     model_keys_available: bool,
+    /// What stays on this computer because OpenBot Cloud doesn't take it, a line each with how
+    /// many (`move_left_behind::items`). None when it couldn't be counted.
+    stays_behind: Option<Vec<String>>,
 }
 
-/// What moves, which apps move connected and which to connect again, and what the move frees, from
-/// the OpenBot here.
+/// What moves, which apps move connected and which to connect again, what stays on this computer,
+/// and what the move frees, from the OpenBot here.
 #[tauri::command]
 pub async fn move_preview<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -445,6 +450,7 @@ pub async fn move_preview<R: tauri::Runtime>(
             carried: estimate.carried,
             footprint_bytes,
             model_keys_available: estimate.model_keys_available,
+            stays_behind: stays_behind_here(&app),
         })
     })
     .await
@@ -803,13 +809,19 @@ fn move_now<R: tauri::Runtime>(
             "the person's own"
         }
     );
-    // The export's text is kept as it goes, for the person to read while the removal waits, with
-    // each workspace file that can't be shown, for Save a copy to write.
-    let mut local = move_earlier::Keep::new(move_local_api(app).map_err(|problem| {
-        let mut problem = problem;
-        problem.kind = Some("move-failed");
-        problem
-    })?);
+    // The export declares what stays on this computer (`move_left_behind`), counted in the
+    // OpenBot here. Its text is kept as it goes, for the person to read while the removal waits,
+    // with each workspace file that can't be shown, for Save a copy to write.
+    let counting = app.clone();
+    let declaring = WithLeftBehind::new(
+        move_local_api(app).map_err(|problem| {
+            let mut problem = problem;
+            problem.kind = Some("move-failed");
+            problem
+        })?,
+        move |person: &str| left_behind_here(&counting, person),
+    );
+    let mut local = move_earlier::Keep::new(declaring);
     if let Ok(dir) = waiting_dir(app) {
         local = local.storing_in(&dir);
     }
@@ -1938,6 +1950,71 @@ fn native_people<R: tauri::Runtime>(
     _root: &Path,
 ) -> Result<String, String> {
     Err("OpenBot Self-Contained doesn't run on this computer".to_owned())
+}
+
+/// What native Self-Contained at `root` keeps that a move to OpenBot Cloud doesn't take, counted
+/// for `person` in its own running database, read only
+/// (`native_intelligence::Intelligence::openbot_left_behind`). Not running here, it can't be.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn native_left_behind<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    root: &Path,
+    person: &str,
+) -> Result<Vec<LeftBehind>, String> {
+    let shell = app.state::<Shell>();
+    let running = shell.native_intelligence.lock().unwrap();
+    match running.as_ref() {
+        Some(native) => match native.serving() {
+            Some(serving) if serving == root => native.openbot_left_behind(person),
+            _ => Err("the OpenBot running isn't the one moved".to_owned()),
+        },
+        None => Err("OpenBot isn't running here".to_owned()),
+    }
+}
+
+/// No native Self-Contained runs on this kind of computer, so nothing of it can be counted.
+#[cfg(not(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+)))]
+fn native_left_behind<R: tauri::Runtime>(
+    _app: &tauri::AppHandle<R>,
+    _root: &Path,
+    _person: &str,
+) -> Result<Vec<LeftBehind>, String> {
+    Err("OpenBot Self-Contained doesn't run on this computer".to_owned())
+}
+
+/// What the OpenBot here keeps that a move to OpenBot Cloud doesn't take, counted for `person`:
+/// native's own. Any other OpenBot can't be counted here, and declares nothing.
+fn left_behind_here<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    person: &str,
+) -> Result<Vec<LeftBehind>, String> {
+    if native_parts(app).is_none() {
+        return Err("only native Self-Contained is counted here".to_owned());
+    }
+    native_left_behind(app, &root(app), person)
+}
+
+/// What stays on this computer, a line each, for the move's preview: counted for the one person
+/// who uses the OpenBot here (`move_left_behind::sole_person`). None when it can't be counted.
+fn stays_behind_here<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Vec<String>> {
+    let counted = people_here(app, &root(app)).and_then(|people| {
+        let person = move_left_behind::sole_person(&people)
+            .ok_or_else(|| "this OpenBot isn't one person's".to_owned())?;
+        left_behind_here(app, &person)
+    });
+    match counted {
+        Ok(entries) => Some(move_left_behind::items(&entries)),
+        Err(detail) => {
+            log::warn!("[move] what stays on this computer couldn't be counted: {detail}");
+            None
+        }
+    }
 }
 
 /// Said first in the result when Regular stays because someone else's account is in it.

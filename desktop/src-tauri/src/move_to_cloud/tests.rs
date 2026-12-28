@@ -4,6 +4,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
+mod left_behind;
 mod set_aside;
 
 fn count(kind: &str, count: u64) -> Count {
@@ -526,6 +527,49 @@ impl Local for MemoryLocal {
         }
         Ok(rest)
     }
+    /// An OpenBot that holds none of what OpenBot Cloud doesn't take.
+    fn left_behind(&self) -> Option<Vec<crate::move_left_behind::LeftBehind>> {
+        Some(none_left_behind())
+    }
+}
+
+/// Every table of what OpenBot Cloud doesn't take, counted, with none.
+fn none_left_behind() -> Vec<crate::move_left_behind::LeftBehind> {
+    crate::move_left_behind::SPECS
+        .iter()
+        .map(|spec| crate::move_left_behind::LeftBehind {
+            table: spec.table.to_owned(),
+            rows: Some(0),
+        })
+        .collect()
+}
+
+/// An OpenBot here whose export declares it holds none of what OpenBot Cloud doesn't take.
+struct Declares<L>(L);
+
+impl<L: Local> Local for Declares<L> {
+    fn estimate(&mut self) -> Result<Estimate, String> {
+        self.0.estimate()
+    }
+    fn create_export(
+        &mut self,
+        recipient_key: Option<&serde_json::Value>,
+        include_model_keys: bool,
+    ) -> Result<Export, String> {
+        self.0.create_export(recipient_key, include_model_keys)
+    }
+    fn export(&mut self, id: &str) -> Result<Export, String> {
+        self.0.export(id)
+    }
+    fn download(&mut self, id: &str, part: u32, from: u64) -> Result<Vec<u8>, String> {
+        self.0.download(id, part, from)
+    }
+    fn before_check(&mut self, dir: &std::path::Path) {
+        self.0.before_check(dir)
+    }
+    fn left_behind(&self) -> Option<Vec<crate::move_left_behind::LeftBehind>> {
+        Some(none_left_behind())
+    }
 }
 
 /// OpenBot Cloud's sentence for an import that stopped part way and goes on when applied again.
@@ -543,6 +587,8 @@ struct MemoryCloud {
     verification: Option<Verification>,
     /// What the finished import says came across connected.
     imported_carried: Vec<CarriedApp>,
+    /// A server whose `createImport` answer has no `hold`.
+    no_hold: bool,
 }
 
 impl MemoryCloud {
@@ -560,6 +606,8 @@ impl MemoryCloud {
             // What OpenBot Cloud says of a run that stopped part way (`failureOf`).
             error: (status == "failed").then(|| PASSING.into()),
             notes: Vec::new(),
+            // A server that holds what it brings until the person confirms, unless told not to.
+            hold: (!self.no_hold).then(|| crate::move_left_behind::HELD.into()),
             // A server that sends the header back on the import; its checks don't.
             holds_routines: true,
         }
@@ -2207,6 +2255,7 @@ fn cloud_openbot_rolling(
                 "recipientKey": {"kty": "RSA", "n": "abc", "e": "AQAB", "alg": "RSA-OAEP-256", "kid": "imp_1"},
                 "maxBundleBytes": 10_737_418_240u64, "maxPartBytes": 33_554_432u64,
                 "receivedParts": parts.lock().unwrap().keys().collect::<Vec<_>>(),
+                "hold": "held",
             })
         };
         if request.path == "/api/v2/people/me/organizations" && request.method == "GET" {
@@ -2448,12 +2497,14 @@ fn real_move_stopping(
         verify,
         stops,
     );
-    let mut local = Api::at(
-        &local_address,
-        Box::new(InstallToken(Some(TOKEN.into()))),
-        THIS_COMPUTERS_ORGANIZATION,
-    )
-    .unwrap();
+    let mut local = Declares(
+        Api::at(
+            &local_address,
+            Box::new(InstallToken(Some(TOKEN.into()))),
+            THIS_COMPUTERS_ORGANIZATION,
+        )
+        .unwrap(),
+    );
     let mut cloud = Api::open(&cloud_address, Box::new(Bearer), their_own_organization).unwrap();
     assert_eq!(cloud.organization(), "org_mine");
     let mut here = RealHere {
@@ -2540,12 +2591,14 @@ fn every_export_gets_the_imports_key_and_the_ai_key_only_when_brought() {
             }),
             None,
         );
-        let mut local = Api::at(
-            &local_address,
-            Box::new(InstallToken(Some(TOKEN.into()))),
-            THIS_COMPUTERS_ORGANIZATION,
-        )
-        .unwrap();
+        let mut local = Declares(
+            Api::at(
+                &local_address,
+                Box::new(InstallToken(Some(TOKEN.into()))),
+                THIS_COMPUTERS_ORGANIZATION,
+            )
+            .unwrap(),
+        );
         let mut cloud =
             Api::open(&cloud_address, Box::new(Bearer), their_own_organization).unwrap();
         // What the preview reads: the apps that move connected, apart from those to sign in to.
@@ -2792,12 +2845,14 @@ fn rolled_move_to(
         None,
         Some(rollout.clone()),
     );
-    let mut local = Api::at(
-        &local_address,
-        Box::new(InstallToken(Some(TOKEN.into()))),
-        THIS_COMPUTERS_ORGANIZATION,
-    )
-    .unwrap();
+    let mut local = Declares(
+        Api::at(
+            &local_address,
+            Box::new(InstallToken(Some(TOKEN.into()))),
+            THIS_COMPUTERS_ORGANIZATION,
+        )
+        .unwrap(),
+    );
     let mut cloud = Api::open(&cloud_address, Box::new(Bearer), their_own_organization).unwrap();
     let routines_on = Arc::new(std::sync::atomic::AtomicBool::new(true));
     rollout.watch(routines_on.clone());
@@ -3472,12 +3527,14 @@ fn move_into(chosen: Option<&'static str>, person: CloudPerson) -> MovedInto {
         everything_arrived(),
         None,
     );
-    let mut local = Api::at(
-        &local_address,
-        Box::new(InstallToken(Some(TOKEN.into()))),
-        THIS_COMPUTERS_ORGANIZATION,
-    )
-    .unwrap();
+    let mut local = Declares(
+        Api::at(
+            &local_address,
+            Box::new(InstallToken(Some(TOKEN.into()))),
+            THIS_COMPUTERS_ORGANIZATION,
+        )
+        .unwrap(),
+    );
     let mut here = RealHere {
         root: root.clone(),
         computer: EngineAnswers {
@@ -3673,12 +3730,14 @@ fn a_move_cloud_refuses_as_not_allowed_says_its_sentence_and_removes_nothing() {
             _ => json_response(404, serde_json::json!({"code": "NOT_FOUND"})),
         }
     });
-    let mut local = Api::at(
-        &local_address,
-        Box::new(InstallToken(Some(TOKEN.into()))),
-        THIS_COMPUTERS_ORGANIZATION,
-    )
-    .unwrap();
+    let mut local = Declares(
+        Api::at(
+            &local_address,
+            Box::new(InstallToken(Some(TOKEN.into()))),
+            THIS_COMPUTERS_ORGANIZATION,
+        )
+        .unwrap(),
+    );
     let mut cloud = Api::open(&cloud_address, Box::new(Bearer), their_own_organization).unwrap();
     let mut here = RealHere {
         root: root.clone(),
@@ -3735,7 +3794,7 @@ fn part_one_answered(status: u16, code: &str, detail: &str) -> (usize, Failure) 
             ),
             ("POST", "/api/v2/organizations/org_acme/imports") => json_response(
                 201,
-                serde_json::json!({"id": "imp_1", "status": "waiting-for-bundle"}),
+                serde_json::json!({"id": "imp_1", "status": "waiting-for-bundle", "hold": "held"}),
             ),
             ("PUT", "/api/v2/organizations/org_acme/imports/imp_1/parts/1") => {
                 counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -3762,12 +3821,14 @@ fn part_one_answered(status: u16, code: &str, detail: &str) -> (usize, Failure) 
             _ => json_response(404, serde_json::json!({"code": "NOT_FOUND"})),
         }
     });
-    let mut local = Api::at(
-        &local_address,
-        Box::new(InstallToken(Some(TOKEN.into()))),
-        THIS_COMPUTERS_ORGANIZATION,
-    )
-    .unwrap();
+    let mut local = Declares(
+        Api::at(
+            &local_address,
+            Box::new(InstallToken(Some(TOKEN.into()))),
+            THIS_COMPUTERS_ORGANIZATION,
+        )
+        .unwrap(),
+    );
     let mut cloud = Api::open(&cloud_address, Box::new(Bearer), their_own_organization).unwrap();
     let mut here = RealHere {
         root: root.clone(),
@@ -4873,12 +4934,14 @@ fn rolled_again(rollout: Arc<Rollout>, here: &mut HeldHere) -> (Result<Moved, Fa
         None,
         Some(rollout.clone()),
     );
-    let mut local = Api::at(
-        &local_address,
-        Box::new(InstallToken(Some(TOKEN.into()))),
-        THIS_COMPUTERS_ORGANIZATION,
-    )
-    .unwrap();
+    let mut local = Declares(
+        Api::at(
+            &local_address,
+            Box::new(InstallToken(Some(TOKEN.into()))),
+            THIS_COMPUTERS_ORGANIZATION,
+        )
+        .unwrap(),
+    );
     let mut cloud = Api::open(&cloud_address, Box::new(Bearer), their_own_organization).unwrap();
     rollout.watch(here.routines_on.clone());
     here.rollout = rollout;

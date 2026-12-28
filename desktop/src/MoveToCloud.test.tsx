@@ -562,6 +562,48 @@ test("before the move, the apps that must be reconnected are listed by name, abo
   ).toBeTruthy();
 });
 
+test("before the move, what stays on this computer is named with how many, above the Move button, or said uncounted", async () => {
+  selfContainedRunning({ due: false, fromSettings: true });
+  answers.move_preview = {
+    ...PREVIEW,
+    staysBehind: [
+      "Your approval rules: 1",
+      "Your Chief of Staff: 1",
+      "Where your Bots' computers may connect: 1",
+      "The phone numbers and chat accounts you connected: 1",
+    ],
+  };
+  const view = await launch();
+  const stays = await view.findByRole("list", {
+    name: "What stays on this computer",
+  });
+  expect([...stays.querySelectorAll("li")].map((li) => li.textContent)).toEqual(
+    [
+      "Your approval rules: 1",
+      "Your Chief of Staff: 1",
+      "Where your Bots' computers may connect: 1",
+      "The phone numbers and chat accounts you connected: 1",
+    ],
+  );
+  const move = view.getByRole("button", { name: "Move to OpenBot Cloud" });
+  expect(
+    stays.compareDocumentPosition(move) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  view.unmount();
+
+  // Not counted: the section is still there, with what it may hold.
+  answers.move_preview = { ...PREVIEW, staysBehind: null };
+  const uncounted = await launch();
+  expect(
+    await uncounted.findByRole("heading", {
+      name: "These stay on this computer",
+    }),
+  ).toBeTruthy();
+  expect(
+    uncounted.queryByRole("list", { name: "What stays on this computer" }),
+  ).toBe(null);
+});
+
 const FIREFLIES = {
   appId: "fireflies",
   appName: "Fireflies",

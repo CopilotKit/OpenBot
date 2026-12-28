@@ -1977,6 +1977,9 @@ impl<L: Local> Local for Keep<L> {
             log::warn!("[move] the earlier OpenBot's text couldn't be kept: {error}");
         }
     }
+    fn left_behind(&self) -> Option<Vec<crate::move_left_behind::LeftBehind>> {
+        self.inner.left_behind()
+    }
 }
 
 /**

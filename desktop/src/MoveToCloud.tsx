@@ -98,6 +98,11 @@ export type MovePreview = {
   footprintBytes: number | null;
   /** This computer has an AI key the move can bring along, sealed for the person's Cloud account. */
   modelKeysAvailable: boolean;
+  /**
+   * What stays on this computer because OpenBot Cloud doesn't take it, a line each with how many.
+   * null: it couldn't be counted. Absent from an older shell: not said.
+   */
+  staysBehind?: string[] | null;
 };
 
 /** What a finished move answers (`move_to_cloud`). */
@@ -248,6 +253,14 @@ export const SIGN_INS_DIDNT_MOVE =
 /** The same, on a result that sends the person to Connect your AI first. */
 export const SIGN_INS_AFTER_AI =
   "Sign-ins can't move. Once your AI is connected, you'll reconnect each one from a list in OpenBot Cloud.";
+
+/** Over what stays on this computer because OpenBot Cloud doesn't take it, on the preview. */
+export const STAYS_BEHIND =
+  "OpenBot Cloud doesn't take these. Before anything is removed from this computer, you'll see them again and confirm.";
+
+/** The same, when what stays couldn't be counted. */
+export const STAYS_NOT_COUNTED =
+  "OpenBot couldn't count them here: your approval rules, network limits, Chief of Staff, connected accounts, saved logins and keys.";
 
 /** Over the apps connected with a key, on the preview. */
 export const CARRIED_HEADING = "These connectors stay connected";
@@ -1032,6 +1045,7 @@ function Confirm({
 }) {
   const lines = preview ? countLines(preview.counts) : [];
   const carried = preview?.carried ?? [];
+  const staysBehind = preview?.staysBehind;
   return (
     <Sheet>
       <h1>Move to OpenBot Cloud</h1>
@@ -1078,6 +1092,25 @@ function Confirm({
               <AppList apps={preview.apps} />
             </section>
           )}
+          {staysBehind !== undefined &&
+            (staysBehind === null || staysBehind.length > 0) && (
+              <section
+                className="local-alert needs move-stays-notice"
+                aria-labelledby="move-stays-heading"
+              >
+                <h2 id="move-stays-heading">These stay on this computer</h2>
+                <p>{STAYS_BEHIND}</p>
+                {staysBehind ? (
+                  <ul aria-label="What stays on this computer">
+                    {staysBehind.map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>{STAYS_NOT_COUNTED}</p>
+                )}
+              </section>
+            )}
           {preview.modelKeysAvailable ? (
             <label className="move-key">
               <input

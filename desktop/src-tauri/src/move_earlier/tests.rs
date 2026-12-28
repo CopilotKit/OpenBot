@@ -2454,7 +2454,8 @@ struct ClosesAtCheck {
 impl ClosesAtCheck {
     fn answer(status: &str) -> crate::move_to_cloud::Import {
         let mut import: crate::move_to_cloud::Import =
-            serde_json::from_value(json!({"id": "imp_1", "status": status})).unwrap();
+            serde_json::from_value(json!({"id": "imp_1", "status": status, "hold": "held"}))
+                .unwrap();
         import.holds_routines = true;
         import
     }
