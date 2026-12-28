@@ -786,7 +786,7 @@ which other members are waiting.
 
 ## Move around
 
-- **Back.** The back link at the top of a page goes back to where you came from. A page you opened
+- **Go back.** To go back to where you came from, use the back link at the top of a page. A page you opened
   from inside a conversation (a card's link, an answer's menu, a notice) has a back link named for
   that conversation, and it takes you back there. A page with a close button, such as a Bot in Bot
   admin, has that instead of a back link. In OpenBot Desktop,
