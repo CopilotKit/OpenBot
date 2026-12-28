@@ -884,7 +884,7 @@ fn copy_text(to_confirm: &ToConfirm, earlier: &[Vec<EarlierItem>], unreadable: b
 }
 
 /// `path` as it is on disk, links followed, where it is there; as given where it isn't.
-fn real(path: &Path) -> PathBuf {
+pub fn real(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 

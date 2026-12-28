@@ -1132,6 +1132,26 @@ fn refused_for_copies<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<PathB
 }
 
 /**
+Whether the copy may not go in `folder`: it is in one of `refused` (`refused_for_copies`), or it is
+the earlier OpenBot's folder (`source`, from the move's record), is in it, or holds it.
+*/
+fn copy_folder_refused(folder: &Path, refused: &[PathBuf], source: &Path) -> bool {
+    if move_earlier::refused_folder(folder, refused) {
+        return true;
+    }
+    if !source.is_absolute() {
+        return false;
+    }
+    let folders = [move_earlier::real(folder), folder.to_path_buf()];
+    let sources = [move_earlier::real(source), source.to_path_buf()];
+    folders.iter().any(|folder| {
+        sources
+            .iter()
+            .any(|source| folder.starts_with(source) || source.starts_with(folder))
+    })
+}
+
+/**
 Save a copy: the notes of the move that waits (`key`) and the earlier text of each item, written as
 one new file into a folder the person picks (`move_earlier::save_copy`). Where it went, or None
 when they picked no folder. Nothing is confirmed, started or removed.
@@ -1157,8 +1177,13 @@ pub async fn move_save_earlier<R: tauri::Runtime>(
         let folder = picked
             .into_path()
             .map_err(|error| Problem::with(COPY_NOT_SAVED, error.to_string()))?;
+        let source = match move_waiting::read(&dir) {
+            Ok(Some(waiting)) => waiting.source,
+            Ok(None) => return Err(Problem::plain(move_waiting::NOT_THIS_MOVE)),
+            Err(detail) => return Err(Problem::with(move_waiting::RECORD_UNREADABLE, detail)),
+        };
         let refused = refused_for_copies(&app);
-        if move_earlier::refused_folder(&folder, &refused) {
+        if copy_folder_refused(&folder, &refused, &source) {
             return Err(Problem::plain(move_earlier::REFUSED));
         }
         let saved = move_earlier::save_copy(&dir, &to_confirm, &folder, &refused)
@@ -2562,5 +2587,30 @@ mod earlier_text_tests {
              earlier OpenBot, which stays stopped on this computer until you remove it."
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /**
+    The copy never goes in the earlier OpenBot's folder, in a folder inside it, or in a folder that
+    holds it; a folder beside it is allowed.
+    */
+    #[test]
+    fn the_copy_is_refused_in_or_around_the_earlier_openbots_folder() {
+        let base = std::env::temp_dir().join(format!("copy-folder-{}", uuid::Uuid::new_v4()));
+        let source = base.join("earlier").join("openbot");
+        let inside = source.join("logs");
+        let beside = base.join("elsewhere");
+        for folder in [&source, &inside, &beside] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let holds = source.parent().unwrap();
+        for folder in [source.as_path(), inside.as_path(), holds] {
+            assert!(
+                copy_folder_refused(folder, &[], &source),
+                "{} was allowed",
+                folder.display()
+            );
+        }
+        assert!(!copy_folder_refused(&beside, &[], &source));
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
