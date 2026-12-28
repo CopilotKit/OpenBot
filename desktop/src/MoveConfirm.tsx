@@ -69,9 +69,13 @@ export type SavedCopy = {
 export const REMOVE_GONE =
   "Keys, addresses, pictures and files sent in chats, and other values that aren't shown here aren't in a saved copy either. Once your earlier OpenBot is removed, they're gone.";
 
-/** The box, right under `REMOVE_GONE`, above each item the removal goes without. */
+/** The box, right under `REMOVE_GONE`, for each item the removal goes without (`WITHOUT_LISTED`). */
 export const REMOVE_WITHOUT =
-  "Remove it without the things listed here. They can't be recovered.";
+  "Remove it without the things listed above. They can't be recovered.";
+
+/** Above the list of what the removal goes without, under the notes, where the page scrolls. */
+export const WITHOUT_LISTED =
+  "Removing your earlier OpenBot goes without these:";
 
 /** Said beside Remove: nothing happens to the earlier OpenBot until the person presses it. */
 export const NOTHING_UNTIL_REMOVE =
@@ -268,6 +272,7 @@ export function MoveConfirm({
         .map(({ item }) => item)
     : [];
   const missing = without.length > 0;
+  const withoutListed = named && removing && missing;
   const agreeing = JSON.stringify([key, without]);
   const agreed = !missing || ticked === agreeing;
   const failure = problem ?? shown;
@@ -300,11 +305,12 @@ export function MoveConfirm({
           )}
           {named && <p className="caution">{COPY_HOLDS_SHOWN}</p>}
           {named && removing && <p className="caution">{REMOVE_GONE}</p>}
-          {named && removing && missing && (
+          {withoutListed && (
             <div className="remove-without">
               <label>
                 <input
                   type="checkbox"
+                  aria-describedby="remove-without"
                   checked={ticked === agreeing}
                   onChange={(event) =>
                     setTicked(event.target.checked ? agreeing : null)
@@ -312,12 +318,6 @@ export function MoveConfirm({
                 />
                 {REMOVE_WITHOUT}
               </label>
-              <ul id="remove-without">
-                {without.map((item, at) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: two items may share a name.
-                  <li key={at}>{item}</li>
-                ))}
-              </ul>
             </div>
           )}
           {named && removing && (
@@ -404,6 +404,18 @@ export function MoveConfirm({
         controls="move-notes"
         onToggle={() => toggle(NOTES)}
       />
+      {withoutListed && (
+        // In the part that scrolls, so a long list never pushes the notes or Remove out of view.
+        <section aria-label={WITHOUT_LISTED}>
+          <StatusLine working={false}>{WITHOUT_LISTED}</StatusLine>
+          <ul id="remove-without" className="remove-without-items">
+            {without.map((item, at) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: two items may share a name.
+              <li key={at}>{item}</li>
+            ))}
+          </ul>
+        </section>
+      )}
     </SetupPage>
   );
 }
