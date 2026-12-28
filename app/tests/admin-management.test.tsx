@@ -34,7 +34,7 @@ import { settleReactWork } from "./settle-react-work";
 const { ManagementPage } = await import("@/routes/_authed/admin/management");
 const { useAdminSections } = await import("@/components/admin/admin-sections");
 const { managementQueryOptions } = await import("@/lib/management/queries");
-const { ALSO_SHARED, SHARED_ON_A_TRIAL } = await import(
+const { ALSO_SHARED, NEVER_SHARED, SHARED_ON_A_TRIAL } = await import(
   "@/lib/management/sharing"
 );
 
@@ -1037,6 +1037,7 @@ for (const [name, body] of Object.entries(STATES)) {
     expect(trial.getByText("Also shared")).toBeTruthy();
     expect(trial.getByText(ALSO_SHARED)).toBeTruthy();
     expect(trial.getByText("Never shared")).toBeTruthy();
+    expect(trial.getByText(NEVER_SHARED)).toBeTruthy();
     expect(trial.queryByRole("button", { name: STOPS })).toBeNull();
     expect(trial.queryByText("Turn off managed updates")).toBeNull();
 
@@ -1049,6 +1050,25 @@ for (const [name, body] of Object.entries(STATES)) {
     expect(paid.queryByText("Never shared")).toBeNull();
   });
 }
+
+// The page left out requests for more time, which carry an admin's name and email address, and nobody
+// noticed: the page and the docs are written by hand, one apart from the other.
+test("what a trial is told it shares is what the docs say, item by item", async () => {
+  const page = await Bun.file(
+    new URL("../../docs/managed-upgrades.md", import.meta.url),
+  ).text();
+  const list = page
+    .split("**What a trial shares with CopilotKit:**")[1]
+    ?.split("**Never sent:**")[0];
+  const items = [...(list ?? "").matchAll(/^- \*\*(.+?):?\*\*/gm)].map(
+    (item) => item[1],
+  );
+  // What the runtime sends by itself is said on its own on the page: it can be turned off.
+  expect(
+    items.filter((item) => item !== "Events from CopilotKit's runtime"),
+  ).toEqual(SHARED_ON_A_TRIAL.map((row) => row.title));
+  expect(items).toContain("Requests for more time");
+});
 
 test("a trial that became paid while OpenBot runs says to restart it, and still offers no way to stop", async () => {
   licensed("paid", true);
