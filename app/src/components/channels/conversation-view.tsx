@@ -67,6 +67,11 @@ import type { Failure } from "@/lib/load-failure";
 import { useNotificationPermission } from "@/lib/notifications/permission";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { newId } from "../../lib/new-id";
+import {
+  type Resend,
+  type SendAsPerson,
+  SendAsPersonContext,
+} from "./send-as-person";
 
 /** How soon a drain the Bot was still too busy for goes again. Nothing is sent while it waits. */
 export const STILL_WORKING_RETRY_MS = 500;
@@ -773,26 +778,36 @@ export function ConversationView({
    * Pressed then, it waits as queued like anything sent while a turn is in flight.
    */
   const [carryOnSending, setCarryOnSending] = useState(false);
-  const sendCarryOn = (text: string) => {
+  /** The same, known before the next draw: a second press can land before the button is gone. */
+  const carryOnGoing = useRef(false);
+  const sendCarryOn = (text: string, resend?: Resend) => {
+    if (
+      carryOnGoing.current ||
+      queuedIn(key).some((message) => message.text === text)
+    )
+      return;
     if (stopIfNeedsCard()) return;
-    const started = submit(
-      {
-        agentId: null,
-        attachments: [],
-        commandIds: [],
-        isEmpty: false,
-        text,
-      },
-      inFlight,
-    );
+    const started = resend
+      ? resend.send()
+      : submit(
+          {
+            agentId: null,
+            attachments: [],
+            commandIds: [],
+            isEmpty: false,
+            text,
+          },
+          inFlight,
+        );
     if (!started) return;
+    carryOnGoing.current = true;
     setCarryOnSending(true);
     void started
       .catch((error: unknown) => {
         restoreFailedRun(
           [
             {
-              attachments: [],
+              attachments: resend?.attachments ?? [],
               commandIds: [],
               id: newId(),
               text,
@@ -801,7 +816,10 @@ export function ConversationView({
           error,
         );
       })
-      .finally(() => setCarryOnSending(false));
+      .finally(() => {
+        carryOnGoing.current = false;
+        setCarryOnSending(false);
+      });
   };
   /** Whether these words are already waiting to be sent, or a press is sending: offered once. */
   const carryOnHeld = (text: string | undefined) =>
@@ -820,6 +838,13 @@ export function ConversationView({
     continueStopped === undefined || carryOnHeld(continueStopped)
       ? undefined
       : () => sendCarryOn(continueStopped);
+
+  /** The same press for a card in the transcript that sends for the person (`SendAsPerson`). */
+  const sendAsPerson: SendAsPerson | null =
+    disabled || readOnly
+      ? null
+      : (text, resend) =>
+          carryOnHeld(text) ? undefined : () => sendCarryOn(text, resend);
 
   /**
    * "MAKE THIS AN ARTIFACT" IS THE PERSON ASKING, SENT AS A MESSAGE TYPED HERE IS.
@@ -1028,43 +1053,47 @@ export function ConversationView({
          * array would give every message a new prop identity on each refetch and re-render the whole
          * conversation to change nothing.
          */}
-        <ChatTranscript
-          threadId={threadId}
-          {...(channelId ? { conversationId: channelId } : {})}
-          busy={busy}
-          commandLabels={skillLabels(commands ?? [])}
-          {...(orbs && intro ? { intro } : {})}
-          messages={messages}
-          onRemoveQueued={removeQueued}
-          onSendQueuedNow={disabled ? undefined : sendQueuedNow}
-          queued={queued}
-          restoring={restoring}
-          unreadOnOpen={unreadOnOpen}
-          readThroughOnOpen={readThroughOnOpen}
-          onReadThrough={onReadThrough}
-          readOnly={readOnly}
-          kept={kept}
-          {...(carriedCalls ? { carriedCalls } : {})}
-          older={older}
-          {...(newer ? { newer } : {})}
-          {...(stopped ? { stopped } : {})}
-          {...(refusals ? { refusals } : {})}
-          {...((stopped || refusals) && stoppedNotice ? { stoppedNotice } : {})}
-          {...(stopped && pressCarryOn && !disabled
-            ? { onCarryOn: pressCarryOn }
-            : {})}
-          {...(pressContinueStopped && !disabled && !readOnly
-            ? { onContinueStopped: pressContinueStopped }
-            : {})}
-          {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
-          {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
-          {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
-          {...(stopped && onStopResume && !readOnly ? { onStopResume } : {})}
-          working={working}
-          reconnecting={reconnecting}
-          {...(modelFallbacks ? { modelFallbacks } : {})}
-          {...(partsNotLoaded ? { partsNotLoaded } : {})}
-        />
+        <SendAsPersonContext.Provider value={sendAsPerson}>
+          <ChatTranscript
+            threadId={threadId}
+            {...(channelId ? { conversationId: channelId } : {})}
+            busy={busy}
+            commandLabels={skillLabels(commands ?? [])}
+            {...(orbs && intro ? { intro } : {})}
+            messages={messages}
+            onRemoveQueued={removeQueued}
+            onSendQueuedNow={disabled ? undefined : sendQueuedNow}
+            queued={queued}
+            restoring={restoring}
+            unreadOnOpen={unreadOnOpen}
+            readThroughOnOpen={readThroughOnOpen}
+            onReadThrough={onReadThrough}
+            readOnly={readOnly}
+            kept={kept}
+            {...(carriedCalls ? { carriedCalls } : {})}
+            older={older}
+            {...(newer ? { newer } : {})}
+            {...(stopped ? { stopped } : {})}
+            {...(refusals ? { refusals } : {})}
+            {...((stopped || refusals) && stoppedNotice
+              ? { stoppedNotice }
+              : {})}
+            {...(stopped && pressCarryOn && !disabled
+              ? { onCarryOn: pressCarryOn }
+              : {})}
+            {...(pressContinueStopped && !disabled && !readOnly
+              ? { onContinueStopped: pressContinueStopped }
+              : {})}
+            {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
+            {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
+            {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
+            {...(stopped && onStopResume && !readOnly ? { onStopResume } : {})}
+            working={working}
+            reconnecting={reconnecting}
+            {...(modelFallbacks ? { modelFallbacks } : {})}
+            {...(partsNotLoaded ? { partsNotLoaded } : {})}
+          />
+        </SendAsPersonContext.Provider>
       </div>
       {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}
       <ComposerColumn>
