@@ -110,6 +110,9 @@ pub(super) struct OpenBot {
     /// The host token the running start of the server was given, set while the server's lock is
     /// held, so the broker's check (`host_access_peer`) admits only that start.
     started_with: Arc<Mutex<Zeroizing<String>>>,
+    /// The last start of the server again did not finish: the server was recorded, but its engine
+    /// did not start or the pair did not prove itself (`start_server_again`).
+    unfinished: bool,
     /// What starting the server again takes: the program, its folder, every setting but the AI
     /// connection's and the port, the connection it runs on, and the port it answers on.
     program: PathBuf,
@@ -398,6 +401,7 @@ impl OpenBot {
             _database: database,
             install_token,
             started_with: Arc::new(Mutex::new(host_token.clone())),
+            unfinished: false,
             host_token,
             program,
             root: root.to_path_buf(),
@@ -524,11 +528,12 @@ impl OpenBot {
     (`replace_start`).
     */
     pub(super) fn start_again_if_ended(&mut self) -> Result<bool, Problem> {
-        if !server_ended(&self.server, self.port) {
+        if !needs_start_again(self.unfinished, &self.server, self.port) {
             return Ok(false);
         }
         log::warn!(
-            "[native openbot] the server Desktop started has ended on its own; starting it again"
+            "[native openbot] the server Desktop started has ended on its own, or its last start \
+             did not finish; starting it again"
         );
         self.start_server_again(self.connection.clone())
             .map(|()| true)
@@ -579,10 +584,14 @@ impl OpenBot {
         self.host_token = host_token;
         self.port = port;
         self.connection = connection;
+        // Until the engine runs and the pair proves itself, this start is unfinished: the next
+        // `start_again_if_ended` starts it again, with a new host token.
+        self.unfinished = true;
         // The engine reaches its model and OpenBot's tools at the server's port, which moved.
         self.engine.stop().map_err(openbot_problem)?;
         self.engine = launch_engine(&self.program, &self.root, &self.engine_secrets, port)?;
         self.prove()?;
+        self.unfinished = false;
         outcome
     }
 
@@ -881,6 +890,15 @@ pub(super) fn start_on_port_or_free(
             Ok((start(port)?, port))
         }
     }
+}
+
+/**
+Whether the server held in `server` must be started again before it is asked anything: its process
+ended, or its last start did not finish (`unfinished`: the server was recorded, but its engine did
+not start or the pair did not prove itself, `OpenBot::start_server_again`).
+*/
+pub(super) fn needs_start_again(unfinished: bool, server: &Mutex<OwnedChild>, port: u16) -> bool {
+    unfinished || server_ended(server, port)
 }
 
 /// Whether the process Desktop started for the server held in `server` no longer runs and answers

@@ -2338,4 +2338,124 @@ mod installed_and_status_tests {
             "Try again sent Desktop's restarted server nothing with the install token: {asked:?}"
         );
     }
+
+    /**
+    A restart whose engine did not start is finished by the next Try again.
+
+    `start_server_again` records the new server, then starts the engine beside it and proves the
+    pair. When the engine fails there, the server runs, so a check that asks only whether the
+    server ended never starts it again: the engine stays down until a Restart.
+
+    The killed server is started again by Try again, as Desktop does it (`replace_start`), but its
+    engine (a real child here) can't start: another process holds the engine's port. That process
+    leaves. The next Try again must start the server again, with a new host token, and the engine
+    beside it.
+    */
+    #[test]
+    fn a_restart_whose_engine_did_not_start_is_finished_by_the_next_try_again() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let started = started("native-restart-engine-failed");
+        let engine_directory = started.home.join("engine");
+        private_dir(&engine_directory);
+        let engine_directory = engine_directory.canonicalize().unwrap();
+        let engine_port = crate::native_intelligence::free_port().unwrap();
+        let engine: Arc<Mutex<Option<OwnedChild>>> = Arc::new(Mutex::new(None));
+        let unfinished = Arc::new(AtomicBool::new(false));
+        let (again, record, from, port) = (
+            started.server.clone(),
+            started.started_with.clone(),
+            started.directory.clone(),
+            started.port,
+        );
+        let (engine_on, unfinished_on) = (engine.clone(), unfinished.clone());
+        // As `OpenBot::start_again_if_ended`, then `start_server_again`: the server, recorded
+        // with its new token, then its engine.
+        let start_again: super::testing::StartAgain = Box::new(move || {
+            if !crate::native_openbot::needs_start_again(
+                unfinished_on.load(Ordering::SeqCst),
+                &again,
+                port,
+            ) {
+                return Ok(None);
+            }
+            crate::native_openbot::replace_start(&again, &record, |_| {
+                try_launch_broker_server(&from, port)
+                    .map(|child| (child, ()))
+                    .map_err(|error| {
+                        openbot_desktop_lib::problem::Problem::with(
+                            "The server did not start.",
+                            error.to_string(),
+                        )
+                    })
+            })?;
+            unfinished_on.store(true, Ordering::SeqCst);
+            if let Some(mut running) = engine_on.lock().unwrap().take() {
+                let _ = running.stop();
+            }
+            let child =
+                try_launch_broker_server(&engine_directory, engine_port).map_err(|error| {
+                    openbot_desktop_lib::problem::Problem::with(
+                        "The engine did not start.",
+                        error.to_string(),
+                    )
+                })?;
+            *engine_on.lock().unwrap() = Some(child);
+            unfinished_on.store(false, Ordering::SeqCst);
+            Ok(Some(port))
+        });
+        started
+            .shell
+            .native_serving_for_test
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .start_again = Some(start_again);
+
+        // The server is killed, and the engine's port is held when Try again starts it again.
+        kill_server(&started);
+        let holder = std::net::TcpListener::bind(("127.0.0.1", engine_port)).unwrap();
+        crate::local_openbot::start_native_server_again_if_ended(&started.shell);
+        let first = started.server.lock().unwrap().id();
+        let first_token = started.started_with.lock().unwrap().as_str().to_owned();
+        let engine_after_first = engine.lock().unwrap().is_some();
+
+        // The port is free again; Try again.
+        drop(holder);
+        crate::local_openbot::start_native_server_again_if_ended(&started.shell);
+        let second = started.server.lock().unwrap().id();
+        let second_token = started.started_with.lock().unwrap().as_str().to_owned();
+        let engine_runs = engine
+            .lock()
+            .unwrap()
+            .as_mut()
+            .is_some_and(|engine| engine.serves(engine_port));
+        let server_runs = !crate::native_openbot::server_ended(&started.server, port);
+        println!(
+            "first Try again: server {first}, engine started {engine_after_first}; second Try \
+             again: server {second}, a new host token {}, server runs {server_runs}, engine runs \
+             {engine_runs}",
+            second_token != first_token
+        );
+        if let Some(mut running) = engine.lock().unwrap().take() {
+            let _ = running.stop();
+        }
+        let _ = started.server.lock().unwrap().stop();
+        let _ = fs::remove_dir_all(&started.home);
+        assert!(
+            !engine_after_first,
+            "the engine started while its port was held"
+        );
+        assert!(engine_runs, "the next Try again didn't start the engine");
+        assert!(server_runs, "no server runs after the next Try again");
+        assert_ne!(
+            second, first,
+            "the next Try again didn't start the server again"
+        );
+        assert_ne!(
+            second_token, first_token,
+            "the next start kept the earlier host token"
+        );
+    }
 }
