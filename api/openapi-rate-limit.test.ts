@@ -63,9 +63,19 @@ test("the shared 429 is RATE_LIMITED with Retry-After in whole seconds", () => {
   }
 });
 
+/**
+ * What an operation's own 429 says: the response it names, or the one it writes out in place
+ * (which has no `$ref`), so neither reads as the text "undefined".
+ */
+function describedBy(response: Node): string {
+  if (typeof response.$ref !== "string") return String(response.description);
+  const key = response.$ref.replace("#/components/responses/", "");
+  return String(spec.components.responses[key]?.description);
+}
+
 test("every signed-in operation documents a 429", () => {
   const missing: string[] = [];
-  const own: string[] = [];
+  const silent: string[] = [];
   let checked = 0;
   for (const [path, item] of Object.entries(spec.paths)) {
     for (const method of METHODS) {
@@ -75,15 +85,15 @@ test("every signed-in operation documents a 429", () => {
       const name = `${method.toUpperCase()} ${path}`;
       const response = (operation.responses as Record<string, Node>)["429"];
       if (!response) missing.push(name);
-      else if (response.$ref !== SHARED) own.push(String(response.$ref));
+      // An operation's own 429, by reference or in place, says the general limit can answer it too.
+      else if (
+        response.$ref !== SHARED &&
+        !describedBy(response).includes("TooManyRequests")
+      )
+        silent.push(name);
     }
   }
   expect(checked).toBeGreaterThan(400);
   expect(missing).toEqual([]);
-  // An operation's own 429 says the general limit can answer it too.
-  for (const ref of new Set(own)) {
-    const key = ref.replace("#/components/responses/", "");
-    const description = String(spec.components.responses[key]?.description);
-    expect(description).toContain("TooManyRequests");
-  }
+  expect(silent).toEqual([]);
 });
