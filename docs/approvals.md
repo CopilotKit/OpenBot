@@ -195,6 +195,10 @@ stop it from reading your question.
 Once you answer, the conversation goes on in front of you: the Bot's steps, its words and the next
 card show as they happen, with no reload, for any Bot.
 
+If the Bot is busy with something else in the conversation when you answer, it carries on from the step
+once that is finished, and the conversation shows it working until then. **Stop** ends both: what is
+already done stays done, and what isn't is left undone.
+
 | Answer | What it does |
 | --- | --- |
 | **Allow once** | The Bot does it this time. The next one asks again. |

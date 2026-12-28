@@ -479,6 +479,10 @@ const CARRYING_ON = new Set(["approved", "denied", "consumed"]);
  * still not `completed` after it is one the resume loop is retrying or giving up on, not a turn this
  * conversation is in, and counting it would leave "Thinking" and Stop up, and messages parked behind
  * them, for good.
+ *
+ * A guess, for a server that doesn't say. A step allowed while the Bot is busy can wait longer than
+ * this, and a server that lists it in the conversation's work until it is done is believed over the
+ * clock (`carriedByServer` in channel-chat.tsx).
  */
 const CARRY_ON_MS = 2 * 5 * 60_000;
 
