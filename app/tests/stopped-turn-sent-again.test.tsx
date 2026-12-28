@@ -263,7 +263,7 @@ test("the key fixed on another page: back in the conversation, the same press is
   await waitFor(() => expect(sent).toEqual([CARRY_ON]));
 });
 
-test("after a reload, the server's record of the refused turn offers Send again", async () => {
+test("back in the conversation, the server's record of the refused turn offers Send again", async () => {
   stopped = false;
   const { sent, draw } = conversation("c-reloaded", {
     messages: [asked],

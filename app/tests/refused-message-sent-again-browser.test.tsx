@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect } from "bun:test";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { waitUntil } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   BOT_ID,
@@ -232,7 +232,7 @@ describe.skipIf(!asked)("a message refused because its AI stopped", () => {
             await page.getByText("Working again.").waitFor();
             await styleConversation(page);
             await shoot(page, shots, name("working"));
-            await button(page, "Send again").dblclick({ timeout: 5_000 });
+            await button(page, "Send again").dblclick();
             await page.getByText(ANSWER).waitFor({ timeout: 15_000 });
             await shoot(page, shots, name("answered"));
             // Refused once, run once: the very same message, to the same Bot, with all it had.
@@ -241,11 +241,13 @@ describe.skipIf(!asked)("a message refused because its AI stopped", () => {
             expect(JSON.stringify(sent[1])).toContain("plan.txt");
             expect(JSON.stringify(sent[1])).toContain(TASK);
             expect(went[1]).toEqual(went[0] as (typeof went)[number]);
-            expect(await button(page, "Send again").count()).toBe(0);
+            await expectSettled(() =>
+              button(page, "Send again").count(),
+            ).toBe(0);
             // Answered now, so nothing says it was refused.
-            expect(await page.getByText(DETAIL).count()).toBe(0);
-            expect(
-              await page.evaluate(
+            await expectSettled(() => page.getByText(DETAIL).count()).toBe(0);
+            await expectSettled(() =>
+              page.evaluate(
                 () => document.documentElement.scrollWidth <= innerWidth,
               ),
             ).toBe(true);
@@ -257,12 +259,40 @@ describe.skipIf(!asked)("a message refused because its AI stopped", () => {
     test(`still goes whole after the fix was made on another page, in ${engine}`, async () => {
       const page = await refused(engine);
       try {
+        // To another page of the app, where the fix is made, and back.
+        await page.evaluate(() => history.pushState({}, "", "/settings"));
+        await button(page, "Check again").waitFor({ state: "detached" });
         outOfCredit = false;
-        await page.reload();
+        await page.goBack();
+        await button(page, "Check again")
+          .or(button(page, "Send again"))
+          .first()
+          .waitFor();
+        if (await button(page, "Check again").isVisible())
+          await button(page, "Check again").click();
         await button(page, "Send again").click({ timeout: 15_000 });
         await page.getByText(ANSWER).waitFor({ timeout: 15_000 });
         expect(sent).toHaveLength(2);
         expect(sent[1]).toEqual(sent[0] as Said);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    test(`nothing of it is left in the browser's storage, and a new page doesn't offer it, in ${engine}`, async () => {
+      const page = await refused(engine);
+      try {
+        const kept = () =>
+          page.evaluate(() =>
+            JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
+          );
+        await expectSettled(kept).not.toContain(TASK);
+        await expectSettled(kept).not.toContain("plan.txt");
+        // Signing out, or another person signing in, loads a new page.
+        await page.reload();
+        await button(page, "Check again").click();
+        await page.getByText("Working again.").waitFor();
+        await expectSettled(() => button(page, "Send again").count()).toBe(0);
       } finally {
         await page.close();
       }
@@ -282,13 +312,10 @@ describe.skipIf(!asked)("a message refused because its AI stopped", () => {
         };
         await button(page, "Send again").click();
         await page.getByText(ANSWER).waitFor({ timeout: 15_000 });
-        await waitUntil(
-          async () => (await button(page, "Send again").count()) === 0,
-          "Send again is gone",
-        );
+        await expectSettled(() => button(page, "Send again").count()).toBe(0);
         expect(sent).toHaveLength(2);
-        expect(
-          await page.locator("[aria-label^='Remove queued message']").count(),
+        await expectSettled(() =>
+          page.locator("[aria-label^='Remove queued message']").count(),
         ).toBe(0);
       } finally {
         await page.close();
@@ -305,7 +332,7 @@ describe.skipIf(!asked)("a message refused because its AI stopped", () => {
           has: page.locator("[aria-label^='Remove queued message']"),
         });
         await waiting.waitFor({ timeout: 15_000 });
-        expect(await waiting.innerText()).toContain("plan.txt");
+        await expectSettled(() => waiting.innerText()).toContain("plan.txt");
         expect(server.scene().removals).toEqual([]);
       } finally {
         await page.close();
