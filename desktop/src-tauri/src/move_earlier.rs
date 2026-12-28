@@ -957,11 +957,14 @@ pub(crate) fn shown(text: &str, most: usize) -> String {
 /// `text` without control, direction or Unicode line and paragraph separator characters, its line
 /// breaks and tabs kept. Never cut.
 fn unhidden(text: &str) -> String {
-    let unseen = |c: char| {
-        (c.is_control() && c != '\n' && c != '\t')
-            || matches!(c, '\u{061C}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
-    };
+    let unseen = |c: char| (c.is_control() && c != '\n' && c != '\t') || unseen_or_turning(c);
     text.chars().filter(|c| !unseen(*c)).collect()
+}
+
+/// Whether `c` turns the text around or can't be seen: a direction mark, a zero-width character, a
+/// Unicode line or paragraph separator, or a byte order mark.
+fn unseen_or_turning(c: char) -> bool {
+    matches!(c, '\u{061C}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
 }
 
 /// A value as the export writes it, read: a date (`$date`) in the local time (`local_time`), bytes
@@ -2335,7 +2338,8 @@ const RESERVED_NAMES: &[&str] = &[
 /**
 A Bot's file path, never trusted, as the parts of a path inside the copy's folder: split at `/` and
 `\`; no empty part, `.` or `..`, so it never starts at the top of a disk or climbs out; each
-character Windows doesn't allow in a name, and each control character, as `_`; no dot or space at a
+character Windows doesn't allow in a name, each control character, and each that turns the text
+around or can't be seen (`unseen_or_turning`), as `_`, so a name never poses as another; no dot or space at a
 name's end; a name Windows keeps for itself after `_`. Never empty.
 */
 fn safe_parts(path: &str) -> Vec<String> {
@@ -2346,7 +2350,7 @@ fn safe_parts(path: &str) -> Vec<String> {
             let named: String = part
                 .chars()
                 .map(|said| {
-                    if said.is_control() || "<>:\"|?*".contains(said) {
+                    if said.is_control() || unseen_or_turning(said) || "<>:\"|?*".contains(said) {
                         '_'
                     } else {
                         said

@@ -1923,6 +1923,27 @@ fn a_saved_files_path_never_leaves_the_copys_folder() {
 }
 
 /**
+A Bot's file name with a character that turns the text around (U+202E) or can't be seen (a
+zero-width space, a byte order mark) kept it in the saved file's name, so "report\u{202E}fdp.exe"
+reads as a PDF. Each such character, the ones the screen takes out (`unhidden`), is `_` in the name.
+*/
+#[test]
+fn a_saved_files_name_never_turns_around_or_holds_an_unseen_character() {
+    assert_eq!(
+        safe_parts("files/report\u{202E}fdp.exe"),
+        vec!["files", "report_fdp.exe"]
+    );
+    for hidden in ['\u{061C}', '\u{200B}', '\u{200E}', '\u{2028}', '\u{2066}', '\u{FEFF}'] {
+        assert_eq!(
+            safe_parts(&format!("a{hidden}b.txt")),
+            vec!["a_b.txt"],
+            "{:?}",
+            hidden
+        );
+    }
+}
+
+/**
 AI connections and voice calls never showed, though notes ask the person to copy them: their tables'
 names sound like keys and sign-ins, so none of their rows was kept. They keep the columns a person
 reads (`ONLY_COLUMNS`), never an address or a key, and show. A learned skill shows its files.
