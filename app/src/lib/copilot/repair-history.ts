@@ -22,6 +22,30 @@ function isToolResult(message: Message): message is Message & ToolResult {
 }
 
 /**
+ * The messages without {@link UNANSWERED} for the calls in `calls`: calls whose fate is known from
+ * somewhere else, their approval.
+ *
+ * A STAND-IN IS NOT THE STEP'S ANSWER. A message sent while a step waits for the person closes the
+ * step with {@link UNANSWERED}, and the thread keeps that. The person can still allow the step after
+ * it. Then the conversation said "It didn't run" over a step the server was doing, or had done, and
+ * the Bot, told the same, could do it a second time.
+ *
+ * Returns `messages` itself when nothing was taken out.
+ */
+export function withoutStandIns<
+  Line extends { role: string; toolCallId?: string; content?: unknown },
+>(messages: readonly Line[], calls: { has(id: string): boolean }): Line[] {
+  const standsIn = (message: Line) =>
+    message.role === "tool" &&
+    message.toolCallId !== undefined &&
+    calls.has(message.toolCallId) &&
+    message.content === UNANSWERED;
+  return messages.some(standsIn)
+    ? messages.filter((message) => !standsIn(message))
+    : (messages as Line[]);
+}
+
+/**
  * The tool calls in these messages that nothing here answers yet. A held step's stand-in is not an
  * answer (see `withoutWaitingPlaceholders`).
  */
@@ -139,7 +163,10 @@ export function repairUnansweredToolCalls(
    * misplaced: the next message went out with no answer for the step, and the transcript drew a
    * declined file save as "Saved file". See `withoutWaitingPlaceholders`.
    */
-  const messages = withoutWaitingPlaceholders(given);
+  const messages = withoutStandIns(
+    withoutWaitingPlaceholders(given) as Message[],
+    known,
+  );
   const changed = messages.length !== given.length;
   const called = new Set<string>();
   /** Answered where a provider can see it: by a result later in the array than the call. */

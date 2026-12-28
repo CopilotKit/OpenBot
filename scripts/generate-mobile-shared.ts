@@ -51,6 +51,8 @@
  *   on ChatGPT's device code sign-in) reads on the phone as it does in the web app, held to the same docs.
  * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
  *   random time drawn as the web app draws it (full, equal or poll jitter), never on a fixed beat.
+ * - sign-in-wait.ts: shared/sign-in-wait.ts, word for word, so a sign-in to an AI provider that is waiting for
+ *   the person outlasts a dropped connection on the phone as it does in the web app.
  * - unread.ts: shared/unread.ts, word for word, so a conversation is unread on the phone exactly when it is
  *   in the web app and in the server's count: a Bot said the last thing after the person last read it. The
  *   phone kept a rule of its own that left out who spoke last.
@@ -83,6 +85,7 @@ export const COPIED = [
   "feature-gates.ts",
   "outside-steps.ts",
   "retry-wait.ts",
+  "sign-in-wait.ts",
   "unread.ts",
   "web-address.ts",
 ] as const;
