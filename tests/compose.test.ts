@@ -1764,20 +1764,28 @@ test("mounts the model sign-in folder into the server, and only there", () => {
 });
 
 /*
- * A Bot's shell runs `ping` on its computer. iputils' ping carries the `cap_net_raw` file
- * capability, and a process cannot exec a file whose capabilities are outside the container's
- * bounding set. Docker's default set has NET_RAW; Podman's (the Desktop's engine on Windows and the
- * default everywhere) does not, so on Windows `ping 8.8.8.8` answered "Operation not permitted",
- * even as root. The computer asks for NET_RAW itself, so both engines give it the same.
+ * The Compose computer runs with the same permissions as a per-Bot computer: no new privileges,
+ * every capability dropped, and back only the ownership and user/group changes APT and dpkg need.
+ * The same list on Docker and on Podman, because both are given it explicitly.
  */
-test("the computer is given NET_RAW, so ping works on Podman as on Docker", () => {
+test("the computer has the same permissions as a per-Bot computer", () => {
   const computer = (
     parse(composeFile()) as {
-      services: Record<string, { cap_add?: string[]; cap_drop?: string[] }>;
+      services: Record<
+        string,
+        { cap_add?: string[]; cap_drop?: string[]; security_opt?: string[] }
+      >;
     }
   ).services["agent-computer"];
-  expect(computer?.cap_add ?? []).toContain("NET_RAW");
-  expect(computer?.cap_drop ?? []).not.toContain("NET_RAW");
+  expect(computer?.security_opt).toEqual(["no-new-privileges:true"]);
+  expect(computer?.cap_drop).toEqual(["ALL"]);
+  expect(computer?.cap_add).toEqual([
+    "CHOWN",
+    "DAC_OVERRIDE",
+    "FOWNER",
+    "SETUID",
+    "SETGID",
+  ]);
 });
 
 /*
