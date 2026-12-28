@@ -127,7 +127,7 @@ fn waiting_with(notes: &[Note]) -> Waiting {
 /// `records` sent and kept in a new folder, with `notes` on record there.
 fn kept_with(name: &str, records: &[Value], notes: &[Note]) -> (PathBuf, Waiting) {
     let dir = folder(name);
-    let mut keep = Keep::new(Served::of(records));
+    let mut keep = Keep::new(Served::of(records)).storing_in(&dir);
     sent(&mut keep);
     let waiting = waiting_with(notes);
     move_waiting::keep(&dir, &waiting).unwrap();
@@ -230,7 +230,7 @@ fn every_item_the_server_names_shows_its_earlier_text_in_full() {
     }
 
     let copy =
-        std::fs::read_to_string(save_copy(&dir, &to_confirm, &picked, &[]).unwrap()).unwrap();
+        std::fs::read_to_string(save_copy(&dir, &to_confirm, &picked, &[]).unwrap().path).unwrap();
     assert!(copy.contains("Step 120: plan the day"), "the copy was cut");
     assert!(!copy.contains("isn't on this computer"), "{copy}");
     assert!(!copy.contains("Regular"), "{copy}");
@@ -468,7 +468,7 @@ fn no_secret_the_export_carries_in_a_place_of_its_own_is_kept() {
 
     let kept = std::fs::read_to_string(dir.join(FOLDER).join(KEPT)).unwrap();
     let copy =
-        std::fs::read_to_string(save_copy(&dir, &to_confirm, &picked, &[]).unwrap()).unwrap();
+        std::fs::read_to_string(save_copy(&dir, &to_confirm, &picked, &[]).unwrap().path).unwrap();
     for value in [
         "PLANT-AGENT-APIKEY",
         "PLANT-HEADER",
@@ -554,7 +554,7 @@ fn no_address_endpoint_setting_or_plugin_address_is_kept() {
     std::fs::create_dir_all(&picked).unwrap();
     let kept = std::fs::read_to_string(dir.join(FOLDER).join(KEPT)).unwrap();
     let copy =
-        std::fs::read_to_string(save_copy(&dir, &to_confirm, &picked, &[]).unwrap()).unwrap();
+        std::fs::read_to_string(save_copy(&dir, &to_confirm, &picked, &[]).unwrap().path).unwrap();
     for value in [
         "PLANT-PLUGIN-URL",
         "PLANT-PLUGIN-URI",
@@ -657,7 +657,7 @@ fn a_record_with_settings_not_kept_says_so() {
     let picked = folder("settings-not-kept-picked");
     std::fs::create_dir_all(&picked).unwrap();
     let copy =
-        std::fs::read_to_string(save_copy(&dir, &to_confirm, &picked, &[]).unwrap()).unwrap();
+        std::fs::read_to_string(save_copy(&dir, &to_confirm, &picked, &[]).unwrap().path).unwrap();
     assert!(copy.starts_with(&format!("{COPY_HEADING}\n")), "{copy}");
     assert_eq!(
         COPY_HEADING,
@@ -728,7 +728,10 @@ fn messages_and_workspace_files_show_and_anything_else_says_where_it_is() {
         "{conversation}"
     );
     assert_eq!(texts(&look)[1], Some("First half, second half."));
-    for at in 2..items.len() {
+    // A file that isn't text is kept as it is, for Save a copy to write.
+    assert_eq!(look[0][2].text, None);
+    assert_eq!(look[0][2].why.as_deref(), Some(FILE_IN_COPY));
+    for at in 3..items.len() {
         assert_eq!(look[0][at].text, None, "{}", items[at]);
         assert_eq!(look[0][at].why.as_deref(), Some(NOT_SHOWN), "{}", items[at]);
         assert!(!NOT_SHOWN.contains("isn't on this computer"));
@@ -782,9 +785,12 @@ fn kept_text_that_cant_be_read_is_said() {
     assert_eq!(look[0][0].why.as_deref(), Some(NOT_SHOWN));
     let picked = folder("unreadable-picked");
     std::fs::create_dir_all(&picked).unwrap();
-    let copy =
-        std::fs::read_to_string(save_copy(&dir, &waiting.to_confirm(), &picked, &[]).unwrap())
-            .unwrap();
+    let copy = std::fs::read_to_string(
+        save_copy(&dir, &waiting.to_confirm(), &picked, &[])
+            .unwrap()
+            .path,
+    )
+    .unwrap();
     assert!(
         copy.contains(UNREADABLE) && copy.contains("Routine Mornings"),
         "{copy}"
@@ -876,7 +882,9 @@ fn the_kept_text_goes_when_the_move_finishes_or_the_person_stays_and_a_saved_cop
     std::fs::create_dir_all(&picked).unwrap();
 
     let (finished, waiting) = kept_with("finished", &records, &notes);
-    let copy = save_copy(&finished, &waiting.to_confirm(), &picked, &[]).unwrap();
+    let copy = save_copy(&finished, &waiting.to_confirm(), &picked, &[])
+        .unwrap()
+        .path;
     move_waiting::confirm(&finished, &waiting.key()).unwrap();
     let mut answered = Answered {
         notes: notes.to_vec(),
@@ -1055,9 +1063,12 @@ fn what_doesnt_fit_is_said_and_never_shown_as_complete() {
 
     let picked = folder("budget-picked");
     std::fs::create_dir_all(&picked).unwrap();
-    let copy =
-        std::fs::read_to_string(save_copy(&dir, &waiting.to_confirm(), &picked, &[]).unwrap())
-            .unwrap();
+    let copy = std::fs::read_to_string(
+        save_copy(&dir, &waiting.to_confirm(), &picked, &[])
+            .unwrap()
+            .path,
+    )
+    .unwrap();
     assert!(
         copy.contains(PART_LEFT_OUT.lines().next().unwrap()),
         "{copy}"
@@ -1205,8 +1216,12 @@ fn a_saved_copy_goes_into_the_picked_folder_and_never_over_a_file() {
     std::fs::create_dir_all(&picked).unwrap();
     std::fs::write(picked.join(COPY_NAME), b"mine").unwrap();
 
-    let first = save_copy(&dir, &waiting.to_confirm(), &picked, &[]).unwrap();
-    let second = save_copy(&dir, &waiting.to_confirm(), &picked, &[]).unwrap();
+    let first = save_copy(&dir, &waiting.to_confirm(), &picked, &[])
+        .unwrap()
+        .path;
+    let second = save_copy(&dir, &waiting.to_confirm(), &picked, &[])
+        .unwrap()
+        .path;
     assert_eq!(std::fs::read(picked.join(COPY_NAME)).unwrap(), b"mine");
     assert_ne!(first, second);
     for saved in [&first, &second] {
@@ -1293,9 +1308,12 @@ fn an_export_whose_text_didnt_come_whole_keeps_nothing_readable() {
         download_part(&mut keep, 2);
         assert!(keep.save(&dir).is_err(), "{what}");
         assert!(earlier_text(&dir, &waiting.to_confirm()).is_err(), "{what}");
-        let copy =
-            std::fs::read_to_string(save_copy(&dir, &waiting.to_confirm(), &picked, &[]).unwrap())
-                .unwrap();
+        let copy = std::fs::read_to_string(
+            save_copy(&dir, &waiting.to_confirm(), &picked, &[])
+                .unwrap()
+                .path,
+        )
+        .unwrap();
         assert!(copy.contains(UNREADABLE), "{what}: {copy}");
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -1492,6 +1510,145 @@ fn the_bots_reasoning_never_reads_as_said() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Every file under `folder`, at any depth, with its bytes.
+fn files_under(folder: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(files_under(&path));
+        } else {
+            found.push((path.clone(), std::fs::read(&path).unwrap()));
+        }
+    }
+    found
+}
+
+/// A workspace file as the export writes it: in pieces of `piece` bytes, each at its offset.
+fn workspace_file(bot: &str, path: &str, bytes: &[u8], piece: usize) -> Vec<Value> {
+    let pieces: Vec<&[u8]> = bytes.chunks(piece).collect();
+    pieces
+        .iter()
+        .enumerate()
+        .map(|(at, data)| {
+            json!({"t": "workspace-file", "botId": bot, "path": path, "offset": at * piece,
+                "data": STANDARD.encode(data), "last": at + 1 == pieces.len()})
+        })
+        .collect()
+}
+
+/**
+A workspace file that isn't text, or is larger than is shown (`FILE_MOST`), showed only its name,
+on the screen and in the saved copy, and the person had no way to get at it. Each is kept on this
+computer beside the text, and Save a copy writes the file itself, every byte, into a folder of its
+own in the folder the person picked, readable by them alone. The screen and the copy say so.
+*/
+#[test]
+fn save_a_copy_writes_the_files_that_cant_be_shown() {
+    let budget: Vec<u8> = (0..5000u32).map(|n| (n % 251) as u8).collect();
+    let plan = "Day one: the coast. Day two: the hills.\n"
+        .repeat(FILE_MOST / 40 + 10)
+        .into_bytes();
+    assert!(plan.len() > FILE_MOST);
+    let mut records = workspace_file("agent_1", "reports/budget.xlsx", &budget, 4096);
+    records.extend(workspace_file("agent_1", "plan.md", &plan, 1 << 20));
+    let file =
+        |path: &str| json!({"table": "workspace-file", "key": {"botId": "agent_1", "path": path}});
+    let (dir, waiting) = kept_with(
+        "files-in-copy",
+        &records,
+        &[note(
+            &[
+                "Planner's workspace file: reports/budget.xlsx",
+                "Planner's workspace file: plan.md",
+            ],
+            &[file("reports/budget.xlsx"), file("plan.md")],
+        )],
+    );
+    let to_confirm = waiting.to_confirm();
+    let look = earlier_text(&dir, &to_confirm).unwrap();
+    for item in &look[0] {
+        assert_eq!(item.why.as_deref(), Some(FILE_IN_COPY), "{item:?}");
+    }
+    let picked = folder("files-in-copy-picked");
+    std::fs::create_dir_all(&picked).unwrap();
+    let saved = save_copy(&dir, &to_confirm, &picked, &[]).unwrap();
+    assert_eq!(saved.in_copy, vec![vec![true, true]]);
+    assert!(saved.not_saved.is_empty(), "{:?}", saved.not_saved);
+    let files = saved.files.clone().expect("no folder of files");
+    assert_eq!(files.parent(), Some(picked.as_path()));
+    #[cfg(unix)]
+    assert_eq!(mode(&files), 0o700);
+    let found = files_under(&picked);
+    for (name, bytes) in [("budget.xlsx", &budget), ("plan.md", &plan)] {
+        let (path, kept) = found
+            .iter()
+            .find(|(path, _)| path.file_name().is_some_and(|file| file == name))
+            .unwrap_or_else(|| {
+                panic!(
+                    "{name} isn't in the copy: {:?}",
+                    found.iter().map(|(path, _)| path).collect::<Vec<_>>()
+                )
+            });
+        assert!(kept == bytes, "{name} isn't whole");
+        assert!(path.starts_with(&files), "{}", path.display());
+        #[cfg(unix)]
+        assert_eq!(mode(path), 0o600, "{name}");
+    }
+    let copy = std::fs::read_to_string(&saved.path).unwrap();
+    assert!(copy.contains("budget.xlsx"), "{copy}");
+    assert!(copy.contains(SAVED_AS), "{copy}");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&picked);
+}
+
+/**
+A Bot's file path is never trusted: one that climbs out ("..") or starts at the top of the disk is
+written inside the copy's own folder, and a link already in the picked folder where that folder goes
+is never followed: the copy takes the next free name, and nothing is written where the link points.
+*/
+#[test]
+fn a_saved_files_path_never_leaves_the_copys_folder() {
+    let bytes = vec![0xffu8, 0xfe, 0x00, 0x81];
+    let mut records = workspace_file("agent_1", "../../outside.bin", &bytes, 4096);
+    records.extend(workspace_file("agent_1", "/etc/top.bin", &bytes, 4096));
+    let file =
+        |path: &str| json!({"table": "workspace-file", "key": {"botId": "agent_1", "path": path}});
+    let (dir, waiting) = kept_with(
+        "untrusted-paths",
+        &records,
+        &[note(
+            &["File outside", "File top"],
+            &[file("../../outside.bin"), file("/etc/top.bin")],
+        )],
+    );
+    let root = folder("untrusted-root");
+    let picked = root.join("picked");
+    let elsewhere = root.join("elsewhere");
+    std::fs::create_dir_all(&picked).unwrap();
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&elsewhere, picked.join(FILES_NAME)).unwrap();
+    let saved = save_copy(&dir, &waiting.to_confirm(), &picked, &[]).unwrap();
+    assert_eq!(saved.in_copy, vec![vec![true, true]]);
+    let files = saved.files.clone().unwrap();
+    assert_eq!(files.parent(), Some(picked.as_path()));
+    #[cfg(unix)]
+    assert_ne!(files, picked.join(FILES_NAME), "the link was followed");
+    assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0);
+    let written: Vec<PathBuf> = files_under(&files)
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(written.len(), 2, "{written:?}");
+    for path in &written {
+        assert!(path.starts_with(&files), "{}", path.display());
+    }
+    assert!(!root.join("outside.bin").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /**
 AI connections and voice calls never showed, though notes ask the person to copy them: their tables'
 names sound like keys and sign-ins, so none of their rows was kept. They keep the columns a person
@@ -1532,11 +1689,17 @@ fn ai_connections_voice_calls_and_learned_skills_show() {
     let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
     let said = texts(&look);
     let ai = said[0].expect("the AI connection isn't shown");
-    assert!(ai.contains("provider: openai") && ai.contains("model: gpt-5"), "{ai}");
+    assert!(
+        ai.contains("provider: openai") && ai.contains("model: gpt-5"),
+        "{ai}"
+    );
     let more = said[1].expect("the other AI connection isn't shown");
     assert!(more.contains("model: claude-opus"), "{more}");
     let call = said[2].expect("the voice call isn't shown");
-    assert!(call.contains("We planned Lisbon.") && call.contains("Lisbon in May."), "{call}");
+    assert!(
+        call.contains("We planned Lisbon.") && call.contains("Lisbon in May."),
+        "{call}"
+    );
     let skill = said[3].expect("the learned skill isn't shown");
     assert!(skill.contains("Book trains early."), "{skill}");
     let kept = std::fs::read_to_string(dir.join(FOLDER).join(KEPT)).unwrap();
@@ -1594,9 +1757,13 @@ fn a_bots_free_form_settings_keep_only_what_the_app_sets() {
     std::fs::create_dir_all(&picked).unwrap();
     let kept = std::fs::read_to_string(dir.join(FOLDER).join(KEPT)).unwrap();
     let copy =
-        std::fs::read_to_string(save_copy(&dir, &to_confirm, &picked, &[]).unwrap()).unwrap();
-    for (what, said) in [("screen", planner), ("screen", source), ("copy", &copy), ("kept", &kept)]
-    {
+        std::fs::read_to_string(save_copy(&dir, &to_confirm, &picked, &[]).unwrap().path).unwrap();
+    for (what, said) in [
+        ("screen", planner),
+        ("screen", source),
+        ("copy", &copy),
+        ("kept", &kept),
+    ] {
         for value in [
             "PLANT-EXTRA-VALUE",
             "PLANT-ARGS-VALUE",
@@ -1610,7 +1777,10 @@ fn a_bots_free_form_settings_keep_only_what_the_app_sets() {
             assert!(!said.contains(value), "{value} on the {what}: {said}");
         }
     }
-    assert!(copy.contains("Plan my week.") && copy.contains("gpt-5"), "{copy}");
+    assert!(
+        copy.contains("Plan my week.") && copy.contains("gpt-5"),
+        "{copy}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&picked);
 }
@@ -1663,8 +1833,14 @@ fn pictures_sent_in_a_chat_are_never_kept_or_counted() {
     assert!(trips.contains("Here are the photos."), "{trips}");
     assert!(trips.contains("Lovely trip."), "{trips}");
     assert!(trips.contains("beach.jpg"), "{trips}");
-    assert!(!trips.contains("2NjY"), "a picture's data is shown: {trips}");
-    assert!(!trips.contains("\"type\""), "a picture shows as code: {trips}");
+    assert!(
+        !trips.contains("2NjY"),
+        "a picture's data is shown: {trips}"
+    );
+    assert!(
+        !trips.contains("\"type\""),
+        "a picture shows as code: {trips}"
+    );
     assert_eq!(texts(&look)[1], Some("title: Mornings"));
     assert_eq!(texts(&look)[2], Some("content: Prefers window seats."));
     assert_eq!(texts(&look)[3], Some("Plan it."));

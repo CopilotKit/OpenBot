@@ -26,7 +26,9 @@ At most `MOST_BYTES` of the export is kept. A record too large for what is left 
 and the item that names it says so (`LEFT_OUT`); a conversation some of whose messages were left
 out says so first (`PART_LEFT_OUT`). What counts is what is kept, never what was taken out: a
 picture or a file sent in a chat keeps only its kind and name (`words_only`), so it costs next to
-nothing. A workspace file that isn't text keeps nothing, and costs nothing.
+nothing. A workspace file that isn't text, or is larger than `FILE_MOST`, keeps no text and costs
+nothing here: it is kept as it is, in a file of its own beside the text (`Lines::piece`, at most
+`STORED_MOST` for a move), and Save a copy writes it (`FILE_IN_COPY`).
 
 Where it is kept: one file (`KEPT`) in a folder of its own (`FOLDER`) beside the move's record, made
 readable by this user alone as it is made (0700 and 0600 on macOS and Linux, an owner-only access
@@ -37,7 +39,9 @@ sent anywhere, and never in the move's record.
 
 Save a copy (`save_copy`) writes the notes and the text shown, every character of it, into one new file
 in a folder the person picked, never over a file already there, and never in a folder this app or an
-OpenBot on this computer deletes (`refused`). That copy is the person's, and stays.
+OpenBot on this computer deletes (`refused`), with each workspace file kept as it is written beside
+it, in a new folder of its own, by a path that never leaves it (`safe_parts`). That copy is the
+person's, and stays.
 */
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -114,6 +118,29 @@ pub const RECORD_UNREADABLE: &str = "OpenBot couldn't read its record of the mov
 pub const REFUSED: &str = "That folder belongs to OpenBot and is deleted with it. Choose a folder \
      of your own, such as Documents.";
 
+/// Said for a workspace file that can't be shown here (not text, or larger than `FILE_MOST`) but is
+/// kept on this computer: Save a copy writes the file itself.
+pub const FILE_IN_COPY: &str = "This file can't be shown here. Save a copy writes the file itself \
+     into the folder you pick.";
+
+/// Said in the saved copy under a file written beside it, before where it went.
+pub const SAVED_AS: &str = "Saved beside this copy as:";
+
+/// Said in the saved copy under a file that couldn't be written beside it.
+pub const FILE_NOT_SAVED: &str = "This file couldn't be saved with this copy. It is still in your \
+     earlier OpenBot, which stays stopped on this computer until you remove it.";
+
+/// The folder the files a copy holds are written in, in the folder the person picked; the next free
+/// name when it is taken.
+pub const FILES_NAME: &str = "Earlier OpenBot files";
+
+/// The folder, beside the move's record, workspace files that can't be shown are kept in while the
+/// export downloads; moved into `FOLDER` once its text is kept whole (`Keep::save`).
+const INCOMING: &str = "move-earlier-incoming";
+
+/// The most bytes of workspace files kept on this computer for one move (`FILE_IN_COPY`).
+const STORED_MOST: u64 = 1024 * 1024 * 1024;
+
 /// The local time's offset from UTC, read at launch while the app had one thread.
 static LOCAL_OFFSET: std::sync::OnceLock<time::UtcOffset> = std::sync::OnceLock::new();
 
@@ -179,7 +206,13 @@ const ONLY_COLUMNS: &[(&str, &[&str])] = &[
     ),
     (
         "additional_ai_connections",
-        &["organizationId", "provider", "model", "login", "connectedAt"],
+        &[
+            "organizationId",
+            "provider",
+            "model",
+            "login",
+            "connectedAt",
+        ],
     ),
     (
         "voice_sessions",
@@ -251,6 +284,9 @@ struct KeptFile {
     /// Each record left out for the size, by what it is found by alone (`found_by`).
     #[serde(default)]
     dropped: Vec<Kept>,
+    /// The folder in `FOLDER` the workspace files that can't be shown are kept in (`FILE_IN_COPY`).
+    #[serde(default)]
+    files: Option<String>,
 }
 
 /// The longest field kept on a record left out for the size, to find it by.
@@ -296,8 +332,25 @@ struct Lines {
     /// The bytes kept so far, and the most kept (`MOST_BYTES`).
     bytes: usize,
     most: usize,
-    /// Each workspace file read so far, by its Bot and path: its bytes, or None past `FILE_MOST`.
-    files: HashMap<(String, String), Option<Vec<u8>>>,
+    /// Each workspace file read so far, by its Bot and path; None once a piece came out of order.
+    files: HashMap<(String, String), Option<Arriving>>,
+    /// The folder beside the move's record that workspace files that can't be shown are kept in,
+    /// in `INCOMING`, as they download; None: none are kept.
+    store: Option<PathBuf>,
+    /// `INCOMING`, once made (Some(None): it couldn't be, so no file is kept).
+    incoming: Option<Option<PathBuf>>,
+    /// The number of the last file kept there, and the bytes kept, at most `STORED_MOST`.
+    stored: u64,
+    stored_bytes: u64,
+}
+
+/// A workspace file as its pieces arrive: in memory up to `FILE_MOST`, then in a file of its own in
+/// `INCOMING`.
+#[derive(Default)]
+struct Arriving {
+    bytes: Vec<u8>,
+    size: u64,
+    spool: Option<(u64, std::fs::File)>,
 }
 
 impl Default for Lines {
@@ -309,6 +362,10 @@ impl Default for Lines {
             bytes: 0,
             most: MOST_BYTES,
             files: HashMap::new(),
+            store: None,
+            incoming: None,
+            stored: 0,
+            stored_bytes: 0,
         }
     }
 }
@@ -381,8 +438,13 @@ impl Lines {
         true
     }
 
-    /// A piece of a workspace file, in order from offset 0; the file is kept once its last piece
-    /// came, as text where it is text.
+    /**
+    A piece of a workspace file, in order from offset 0; the file is kept once its last piece came,
+    as text where it is text. One that isn't text, or is larger than `FILE_MOST`, is kept as it is,
+    in a file of its own in `INCOMING` readable by this user alone (`stored`), for Save a copy to
+    write (`FILE_IN_COPY`), while the move's files stay within `STORED_MOST`; otherwise only its
+    name is.
+    */
     fn piece(&mut self, record: &Value) {
         let (Some(bot), Some(path)) = (record["botId"].as_str(), record["path"].as_str()) else {
             return;
@@ -390,37 +452,148 @@ impl Lines {
         let key = (bot.to_owned(), path.to_owned());
         let offset = record["offset"].as_u64().unwrap_or(0);
         if offset == 0 {
-            self.files.insert(key.clone(), Some(Vec::new()));
+            if let Some(Some(old)) = self.files.remove(&key) {
+                self.drop_arriving(old);
+            }
+            self.files.insert(key.clone(), Some(Arriving::default()));
         }
-        let Some(read) = self.files.get_mut(&key) else {
+        let Some(mut slot) = self.files.remove(&key) else {
             return;
         };
-        if let Some(bytes) = read {
-            let data = record["data"]
-                .as_str()
-                .and_then(|data| STANDARD.decode(data).ok());
-            match data {
-                Some(data)
-                    if bytes.len() as u64 == offset && bytes.len() + data.len() <= FILE_MOST =>
-                {
-                    bytes.extend_from_slice(&data)
-                }
-                _ => *read = None,
+        let data = record["data"]
+            .as_str()
+            .and_then(|data| STANDARD.decode(data).ok());
+        if let Some(mut arriving) = slot.take() {
+            let added = match &data {
+                Some(data) if arriving.size == offset => self.add(&mut arriving, data),
+                _ => false,
+            };
+            if added {
+                slot = Some(arriving);
+            } else {
+                self.drop_arriving(arriving);
             }
         }
         if record["last"].as_bool() != Some(true) {
+            self.files.insert(key, slot);
             return;
         }
-        let read = self.files.remove(&key).flatten();
-        let text = read.and_then(|bytes| String::from_utf8(bytes).ok());
-        // A file that isn't text, or is past `FILE_MOST`, keeps no text, so only its name counts.
+        let mut text = None;
+        let mut stored = None;
+        if let Some(mut arriving) = slot {
+            if arriving.spool.is_none() {
+                match String::from_utf8(std::mem::take(&mut arriving.bytes)) {
+                    Ok(said) => text = Some(said),
+                    Err(not_text) => {
+                        arriving.bytes = not_text.into_bytes();
+                        self.spool(&mut arriving);
+                    }
+                }
+            }
+            if let Some((number, file)) = arriving.spool.take() {
+                if file.sync_all().is_ok() {
+                    stored = Some((number, arriving.size));
+                } else {
+                    self.unstore(number);
+                }
+            }
+        }
+        // A file that isn't text keeps no text, so only its name counts.
         let size = text.as_ref().map_or(0, String::len);
-        self.push(
-            "workspace-file",
-            serde_json::json!({ "botId": bot, "path": path, "text": text }),
-            false,
-            size + path.len(),
-        );
+        let mut kept = serde_json::json!({ "botId": bot, "path": path, "text": text });
+        if let Some((number, bytes)) = stored {
+            kept["stored"] = Value::from(number);
+            kept["bytes"] = Value::from(bytes);
+        }
+        if !self.push("workspace-file", kept, false, size + path.len()) {
+            if let Some((number, _)) = stored {
+                self.unstore(number);
+            }
+        }
+    }
+
+    /// `data` added to `arriving`: in memory up to `FILE_MOST`, then to its file in `INCOMING`, within
+    /// `STORED_MOST`. Whether it was.
+    fn add(&mut self, arriving: &mut Arriving, data: &[u8]) -> bool {
+        if arriving.spool.is_none()
+            && arriving.bytes.len() + data.len() > FILE_MOST
+            && !self.spool(arriving)
+        {
+            return false;
+        }
+        match &mut arriving.spool {
+            None => arriving.bytes.extend_from_slice(data),
+            Some((_, file)) => {
+                let more = data.len() as u64;
+                if self.stored_bytes + more > STORED_MOST || file.write_all(data).is_err() {
+                    return false;
+                }
+                self.stored_bytes += more;
+            }
+        }
+        arriving.size += data.len() as u64;
+        true
+    }
+
+    /// What `arriving` holds in memory moved to a new file of its own in `INCOMING`, within
+    /// `STORED_MOST`. Whether it was.
+    fn spool(&mut self, arriving: &mut Arriving) -> bool {
+        let held = arriving.bytes.len() as u64;
+        if self.stored_bytes + held > STORED_MOST {
+            return false;
+        }
+        let Some(folder) = self.incoming_folder() else {
+            return false;
+        };
+        self.stored += 1;
+        let path = folder.join(self.stored.to_string());
+        let Ok(mut file) = private_new(&path) else {
+            return false;
+        };
+        if file.write_all(&arriving.bytes).is_err() {
+            drop(file);
+            let _ = std::fs::remove_file(path);
+            return false;
+        }
+        self.stored_bytes += held;
+        arriving.bytes = Vec::new();
+        arriving.spool = Some((self.stored, file));
+        true
+    }
+
+    /// A file that won't be kept: what of it is in `INCOMING` taken off.
+    fn drop_arriving(&mut self, arriving: Arriving) {
+        if let Some((number, file)) = arriving.spool {
+            drop(file);
+            self.unstore(number);
+        }
+    }
+
+    /// The file kept as `number` in `INCOMING` taken off.
+    fn unstore(&mut self, number: u64) {
+        if let Some(Some(folder)) = &self.incoming {
+            let path = folder.join(number.to_string());
+            if let Ok(found) = std::fs::symlink_metadata(&path) {
+                self.stored_bytes = self.stored_bytes.saturating_sub(found.len());
+            }
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    /// `INCOMING`, made new and only this user's the first time a file is kept in it; None where no
+    /// file is kept (`store` is None), or it couldn't be made.
+    fn incoming_folder(&mut self) -> Option<PathBuf> {
+        if self.incoming.is_none() {
+            let made = self.store.as_ref().and_then(|dir| {
+                let folder = dir.join(INCOMING);
+                remove_any(&folder).ok()?;
+                std::fs::create_dir_all(dir).ok()?;
+                make_private(&folder).ok()?;
+                Some(folder)
+            });
+            self.incoming = Some(made);
+        }
+        self.incoming.clone().flatten()
     }
 }
 
@@ -521,7 +694,9 @@ fn not_words(part: &Value) -> String {
     let picture = part["mimeType"]
         .as_str()
         .is_some_and(|kind| kind.starts_with("image/"))
-        || part["type"].as_str().is_some_and(|kind| kind.contains("image"));
+        || part["type"]
+            .as_str()
+            .is_some_and(|kind| kind.contains("image"));
     let what = if picture { "a picture" } else { "a file" };
     match part["filename"].as_str().or(part["name"].as_str()) {
         Some(name) => format!("({what}: {name}, not shown here)"),
@@ -1383,6 +1558,14 @@ impl<L> Keep<L> {
         Self::with_most(inner, MOST_BYTES)
     }
 
+    /// Keeping each workspace file that can't be shown, as it downloads, beside the move's record in
+    /// `dir` (`INCOMING`), for Save a copy to write (`FILE_IN_COPY`). The text of a move that
+    /// waits there, and its files, are never written over before this move's text is kept (`save`).
+    pub fn storing_in(self, dir: &Path) -> Self {
+        self.reading().decoder.get_mut().store = Some(dir.to_path_buf());
+        self
+    }
+
     /// `new`, keeping at most `most` bytes of the export's records.
     fn with_most(inner: L, most: usize) -> Self {
         Self {
@@ -1420,9 +1603,27 @@ impl<L> Keep<L> {
                 "the export's text didn't come whole, so none of it is kept",
             ));
         }
-        let kept = std::mem::take(&mut reading.decoder.get_mut().kept);
+        let lines = reading.decoder.get_mut();
+        let mut kept = std::mem::take(&mut lines.kept);
+        let incoming = lines.incoming.take().flatten();
         let folder = private_folder(dir)?;
-        write_private(&folder, KEPT, &serde_json::to_vec(&kept)?)
+        // The files go first, into a folder of their own named only by this kept text, so a text
+        // kept before, or this one, always names files of its own.
+        if let Some(incoming) = incoming {
+            let files = format!("files-{}", uuid::Uuid::new_v4());
+            match std::fs::rename(&incoming, folder.join(&files)) {
+                Ok(()) => kept.files = Some(files),
+                Err(error) => {
+                    let _ = remove_any(&incoming);
+                    log::warn!(
+                        "[move] the earlier OpenBot's files couldn't be kept: {}",
+                        error.kind()
+                    );
+                }
+            }
+        }
+        write_private(&folder, KEPT, &serde_json::to_vec(&kept)?)?;
+        remove_other_files(&folder, kept.files.as_deref())
     }
 
     fn reading(&self) -> std::sync::MutexGuard<'_, Reading> {
@@ -1703,13 +1904,37 @@ pub fn remove_kept(dir: &Path) -> std::io::Result<()> {
     };
     gone(std::fs::remove_file(dir.join(FILE)))?;
     remove_partials(dir)?;
-    let folder = dir.join(FOLDER);
-    match std::fs::symlink_metadata(&folder) {
-        Ok(found) if found.is_dir() => gone(std::fs::remove_dir_all(&folder)),
-        Ok(_) => gone(std::fs::remove_file(&folder)),
+    remove_any(&dir.join(INCOMING))?;
+    remove_any(&dir.join(FOLDER))
+}
+
+/// What is at `path` taken off, a folder with what it holds; a link is removed as a link.
+fn remove_any(path: &Path) -> std::io::Result<()> {
+    let gone = |result: std::io::Result<()>| match result {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    };
+    match std::fs::symlink_metadata(path) {
+        Ok(found) if found.is_dir() => gone(std::fs::remove_dir_all(path)),
+        Ok(_) => gone(std::fs::remove_file(path)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
     }
+}
+
+/// Each folder of files in the kept folder (`folder`) but `keep`: what an earlier kept text named.
+fn remove_other_files(folder: &Path, keep: Option<&str>) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if name.starts_with("files-") && Some(name) != keep {
+            remove_any(&entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 /// Each kept file an app from before `FOLDER` left half done in `dir`.
@@ -1743,6 +1968,23 @@ fn kept_in(dir: &Path) -> Result<KeptFile, String> {
     serde_json::from_slice(&bytes).map_err(|_| "the kept text isn't readable".to_owned())
 }
 
+/// The workspace file `named` names, kept on this computer as it is (`FILE_IN_COPY`): its path in the
+/// Bot's workspace, and the file it is kept in, in the kept folder.
+fn stored_file(kept: &KeptFile, named: &NoteRecord) -> Option<(String, PathBuf)> {
+    let files = kept.files.as_deref()?;
+    let mut found = kept.records.iter().filter(|record| is_named(record, named));
+    let record = found.next()?;
+    if found.next().is_some() || record.table != "workspace-file" {
+        return None;
+    }
+    let number = record.record["stored"].as_u64()?;
+    let path = record.record["path"].as_str()?;
+    Some((
+        path.to_owned(),
+        PathBuf::from(files).join(number.to_string()),
+    ))
+}
+
 /**
 Each note's items, with the earlier OpenBot's text for each, from `kept`. An item whose record was
 left out for the size says so (`LEFT_OUT`); one never kept, such as a row of keys, or not in the
@@ -1761,7 +2003,16 @@ fn items_from(kept: &KeptFile, to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> 
                         !kept.records.iter().any(|each| is_named(each, record))
                             && kept.dropped.iter().any(|each| is_named(each, record))
                     });
-                    let why = if left_out { LEFT_OUT } else { NOT_SHOWN };
+                    let why = if left_out {
+                        LEFT_OUT
+                    } else if record
+                        .as_ref()
+                        .is_some_and(|record| stored_file(kept, record).is_some())
+                    {
+                        FILE_IN_COPY
+                    } else {
+                        NOT_SHOWN
+                    };
                     EarlierItem {
                         why: text.is_none().then(|| why.to_owned()),
                         text,
@@ -1785,23 +2036,38 @@ pub fn earlier(dir: &Path, to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> {
     earlier_text(dir, to_confirm).unwrap_or_else(|_| items_from(&KeptFile::default(), to_confirm))
 }
 
-/// The notes and the earlier text, as the saved copy holds them: every character shown.
-fn copy_text(to_confirm: &ToConfirm, earlier: &[Vec<EarlierItem>], unreadable: bool) -> String {
+/// Where each item's file went in a saved copy: None, it has none; Ok, where, from the folder
+/// picked; Err, it couldn't be written (`FILE_NOT_SAVED`).
+type FilesSaved = Vec<Vec<Option<Result<String, ()>>>>;
+
+/// The notes and the earlier text, as the saved copy holds them: every character shown, and where
+/// each file written beside it went.
+fn copy_text(
+    to_confirm: &ToConfirm,
+    earlier: &[Vec<EarlierItem>],
+    files: &FilesSaved,
+    unreadable: bool,
+) -> String {
     let mut text = format!("{COPY_HEADING}\n");
     if unreadable {
         text.push_str(&format!("\n{UNREADABLE}\n"));
     }
-    for (note, items) in to_confirm.notes.iter().zip(earlier) {
+    for ((note, items), files) in to_confirm.notes.iter().zip(earlier).zip(files) {
         text.push('\n');
         text.push_str(&note.text);
         text.push('\n');
-        for (item, look) in note.items.iter().zip(items) {
+        for ((item, look), file) in note.items.iter().zip(items).zip(files) {
             text.push_str(&format!("\n- {item}\n"));
-            let said = look
-                .text
-                .as_deref()
-                .or(look.why.as_deref())
-                .unwrap_or(NOT_SHOWN);
+            let said = match file {
+                Some(Ok(path)) => format!("{SAVED_AS} {path}"),
+                Some(Err(())) => FILE_NOT_SAVED.to_owned(),
+                None => look
+                    .text
+                    .as_deref()
+                    .or(look.why.as_deref())
+                    .unwrap_or(NOT_SHOWN)
+                    .to_owned(),
+            };
             for line in said.lines() {
                 text.push_str(&format!("    {line}\n"));
             }
@@ -1832,27 +2098,106 @@ pub fn refused_folder(folder: &Path, refused: &[PathBuf]) -> bool {
         .any(|refused| folder.starts_with(real(refused)) || folder.starts_with(refused))
 }
 
+/// A saved copy: where its text went, the folder its files went in, and what it holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Saved {
+    pub path: PathBuf,
+    pub files: Option<PathBuf>,
+    /// For each note's items, whether the copy holds it: its text, or its file.
+    pub in_copy: Vec<Vec<bool>>,
+    /// Each item whose file couldn't be written, by its name.
+    pub not_saved: Vec<String>,
+}
+
 /**
 The notes of the move that waits (`to_confirm`) and the earlier text of each item, kept in `dir`,
 saved as one new file in `folder`, the folder the person picked, and never over a file already there
-(the next free name instead). A folder in one of `refused` (this app's own folders, and every
-OpenBot's on this computer, which are deleted with it) is refused (`REFUSED`). On macOS and Linux
-only they may read the copy; on Windows it takes the folder's rights. Where it went, or why it
-couldn't be saved.
+(the next free name instead). Each workspace file kept as it is (`FILE_IN_COPY`) is written beside
+it, in a new folder of its own (`FILES_NAME`, `new_folder`), each under its item's number, by a path
+made safe (`safe_parts`), never over anything and never through a link. A folder in one of
+`refused` (this app's own folders, and every OpenBot's on this computer, which are deleted with it)
+is refused (`REFUSED`). On macOS and Linux only they may open the copy and its files, and no file is
+executable; on Windows they take the folder's rights. Nothing saved is ever opened. What was saved,
+or why it couldn't be.
 */
 pub fn save_copy(
     dir: &Path,
     to_confirm: &ToConfirm,
     folder: &Path,
     refused: &[PathBuf],
-) -> Result<PathBuf, String> {
+) -> Result<Saved, String> {
     if refused_folder(folder, refused) {
         return Err(REFUSED.to_owned());
     }
-    let read = earlier_text(dir, to_confirm);
+    let read = kept_in(dir);
     let unreadable = read.is_err();
-    let earlier = read.unwrap_or_else(|_| items_from(&KeptFile::default(), to_confirm));
-    let text = copy_text(to_confirm, &earlier, unreadable);
+    let kept = read.unwrap_or_default();
+    let earlier = items_from(&kept, to_confirm);
+    let mut files_folder: Option<Option<(PathBuf, String)>> = None;
+    let mut not_saved = Vec::new();
+    let mut number = 0;
+    let mut files: FilesSaved = Vec::new();
+    for note in &to_confirm.notes {
+        let mut note_files = Vec::new();
+        for (at, item) in note.items.iter().enumerate() {
+            number += 1;
+            let record = note.records.get(at).cloned().flatten();
+            let Some((path, from)) = record.and_then(|record| stored_file(&kept, &record)) else {
+                note_files.push(None);
+                continue;
+            };
+            let made = files_folder.get_or_insert_with(|| new_folder(folder, FILES_NAME).ok());
+            let written = made.as_ref().ok_or(()).and_then(|(files, name)| {
+                let from = dir.join(FOLDER).join(&from);
+                match write_file(&from, files, number, &path) {
+                    Ok(parts) => Ok(std::iter::once(name.clone())
+                        .chain(parts)
+                        .collect::<Vec<_>>()
+                        .join("/")),
+                    Err(error) => {
+                        log::warn!(
+                            "[move] a file couldn't be saved with the copy: {}",
+                            error.kind()
+                        );
+                        Err(())
+                    }
+                }
+            });
+            if written.is_err() {
+                not_saved.push(item.clone());
+            }
+            note_files.push(Some(written));
+        }
+        files.push(note_files);
+    }
+    let in_copy = earlier
+        .iter()
+        .zip(&files)
+        .map(|(items, files)| {
+            items
+                .iter()
+                .zip(files)
+                .map(|(look, file)| match file {
+                    Some(written) => written.is_ok(),
+                    None => look.text.is_some(),
+                })
+                .collect()
+        })
+        .collect();
+    let text = copy_text(to_confirm, &earlier, &files, unreadable);
+    let path = new_copy(folder, &text)?;
+    Ok(Saved {
+        path,
+        files: files_folder.flatten().map(|(files, _)| files),
+        in_copy,
+        not_saved,
+    })
+}
+
+/// `text` as a new file in `folder`, `COPY_NAME` or the next free name, never over a file already
+/// there. Where it went.
+fn new_copy(folder: &Path, text: &str) -> Result<PathBuf, String> {
     let (stem, extension) = COPY_NAME.rsplit_once('.').unwrap_or((COPY_NAME, "txt"));
     for at in 1..=100 {
         let name = if at == 1 {
@@ -1885,6 +2230,118 @@ pub fn save_copy(
         return Ok(path);
     }
     Err("that folder already holds 100 copies".to_owned())
+}
+
+/// A new folder `name` in `folder`, or the next free name: never one already there, and never a
+/// link (one there takes its name). Only this user's as it is made. Where it is, and its name.
+fn new_folder(folder: &Path, name: &str) -> std::io::Result<(PathBuf, String)> {
+    for at in 1..=100 {
+        let name = if at == 1 {
+            name.to_owned()
+        } else {
+            format!("{name} ({at})")
+        };
+        let path = folder.join(&name);
+        match make_private(&path) {
+            Ok(()) => return Ok((path, name)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "that folder already holds 100 folders of files",
+    ))
+}
+
+/// Names Windows keeps for itself, which no file may take.
+const RESERVED_NAMES: &[&str] = &[
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
+/**
+A Bot's file path, never trusted, as the parts of a path inside the copy's folder: split at `/` and
+`\`; no empty part, `.` or `..`, so it never starts at the top of a disk or climbs out; each
+character Windows doesn't allow in a name, and each control character, as `_`; no dot or space at a
+name's end; a name Windows keeps for itself after `_`. Never empty.
+*/
+fn safe_parts(path: &str) -> Vec<String> {
+    let parts: Vec<String> = path
+        .split(['/', '\\'])
+        .filter(|part| !part.is_empty() && *part != "." && *part != "..")
+        .map(|part| {
+            let named: String = part
+                .chars()
+                .map(|said| {
+                    if said.is_control() || "<>:\"|?*".contains(said) {
+                        '_'
+                    } else {
+                        said
+                    }
+                })
+                .collect();
+            let named = named.trim_end_matches(['.', ' ']).to_owned();
+            let stem = named.split('.').next().unwrap_or_default().trim_end();
+            if named.is_empty() {
+                "_".to_owned()
+            } else if RESERVED_NAMES
+                .iter()
+                .any(|reserved| reserved.eq_ignore_ascii_case(stem))
+            {
+                format!("_{named}")
+            } else {
+                named
+            }
+        })
+        .collect();
+    if parts.is_empty() {
+        vec!["file".to_owned()]
+    } else {
+        parts
+    }
+}
+
+/**
+The file kept at `from` written into `files`, the copy's folder of files, under the item's `number`,
+at its Bot's `path` made safe (`safe_parts`): each folder made new and only this user's, the file
+new, readable by them alone, never executable, never through a link. A file half written is taken
+off. The parts of where it went, inside `files`.
+*/
+fn write_file(
+    from: &Path,
+    files: &Path,
+    number: usize,
+    path: &str,
+) -> std::io::Result<Vec<String>> {
+    let parts = safe_parts(path);
+    let mut target = files.join(number.to_string());
+    make_private(&target)?;
+    let (name, folders) = parts.split_last().unwrap_or((&parts[0], &[]));
+    for part in folders {
+        target = target.join(part);
+        match make_private(&target) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                let found = std::fs::symlink_metadata(&target)?;
+                if found.file_type().is_symlink() || !found.is_dir() {
+                    return Err(error);
+                }
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    target = target.join(name);
+    let mut out = private_new(&target)?;
+    let copied = std::fs::File::open(from)
+        .and_then(|mut source| std::io::copy(&mut source, &mut out))
+        .and_then(|_| out.sync_all());
+    if let Err(error) = copied {
+        drop(out);
+        let _ = std::fs::remove_file(&target);
+        return Err(error);
+    }
+    Ok(std::iter::once(number.to_string()).chain(parts).collect())
 }
 
 #[cfg(test)]

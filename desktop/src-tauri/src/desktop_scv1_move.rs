@@ -1416,7 +1416,8 @@ fn move_into_native(
     // Read as it goes, so what lasts on scv1's computers, and every table's rows, is compared with
     // what went. What scv1's export doesn't write is read from its database and added
     // (`scv1_tables::WithRegularRows`), after its browser sign-ins (`scv1_profiles`).
-    // Its text kept too, for the person to read while the removal waits (`move_earlier`).
+    // Its text kept too, for the person to read while the removal waits, with each workspace file
+    // that can't be shown, for Save a copy to write (`move_earlier`).
     let mut local = move_earlier::Keep::new(scv1_computer_files::Tap::new(
         scv1_tables::WithRegularRows::new(
             scv1_profiles::WithProfiles::new(api, move || {
@@ -1436,7 +1437,8 @@ fn move_into_native(
                 )
             },
         ),
-    ));
+    ))
+    .storing_in(&folder);
     let reading = local.inner.reading();
     let mut into = crate::desktop_move::local_api(app)?;
     let mut here = Scv1Here {

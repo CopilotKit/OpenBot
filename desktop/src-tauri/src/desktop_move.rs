@@ -803,12 +803,16 @@ fn move_now<R: tauri::Runtime>(
             "the person's own"
         }
     );
-    // The export's text is kept as it goes, for the person to read while the removal waits.
+    // The export's text is kept as it goes, for the person to read while the removal waits, with
+    // each workspace file that can't be shown, for Save a copy to write.
     let mut local = move_earlier::Keep::new(move_local_api(app).map_err(|problem| {
         let mut problem = problem;
         problem.kind = Some("move-failed");
         problem
     })?);
+    if let Ok(dir) = waiting_dir(app) {
+        local = local.storing_in(&dir);
+    }
     let mut here = ThisComputer {
         app: app.clone(),
         address: session.address().to_owned(),
@@ -1174,7 +1178,7 @@ pub async fn move_save_earlier<R: tauri::Runtime>(
         let saved = move_earlier::save_copy(&dir, &to_confirm, &folder, &refused)
             .map_err(|detail| Problem::with(COPY_NOT_SAVED, detail))?;
         log::info!("[move] a copy of the earlier OpenBot's text was saved");
-        Ok(Some(saved.display().to_string()))
+        Ok(Some(saved.path.display().to_string()))
     })
     .await
 }
