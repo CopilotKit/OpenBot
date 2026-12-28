@@ -565,10 +565,6 @@
       "class": "history",
       "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
     },
-    "billing_usage_reports": {
-      "class": "history",
-      "why": "What this OpenBot last reported for its own monthly bill. Another OpenBot reports its own."
-    },
     "licence_billing": {
       "class": "history",
       "why": "Where this OpenBot's own license stands with CopilotKit's billing, as CopilotKit last said it. Another OpenBot has its own license."
