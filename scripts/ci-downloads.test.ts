@@ -41,6 +41,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -1458,7 +1459,8 @@ echo '{"ok":true}'`,
  * same single try, and a step limit shorter than one stall stops even the retried fetch before its
  * retry. So each such checkout is followed by the same checkout again, run only when the first
  * failed, as GitLab (GET_SOURCES_ATTEMPTS) and Buildkite (the agent's checkout retries) try a whole
- * source step again. Between the two, a step clears the first try's `.git`: a try cut off mid-fetch
+ * source step again. Between the two, a step stops the first try's git if any is still
+ * running (the last describe here), then clears its `.git`: a try cut off mid-fetch
  * can leave a half-made repository, which actions/checkout would reuse (on 19 Dec 2026 a second try
  * stopped at once on "Unable to find current revision in submodule path"); with no `.git` it empties
  * the folder and starts clean, as Buildkite's agent wipes a failed checkout before it tries again. A
@@ -1490,7 +1492,37 @@ const afterFirst = (step: CheckoutStep | undefined, id: string | undefined) =>
 // $GITHUB_WORKSPACE: tests run workflow steps' scripts with the job's environment, and in CI that
 // names this very checkout. Anywhere else the folder is empty or unset, and `:?` stops the command.
 const WORKSPACE = ["$", "{{ github.workspace }}"].join("");
-const CLEAR = ['rm -rf "$', '{FIRST_TRY:?}/.git"'].join("");
+const CLEAR = `# A step stopped at its limit leaves its git running: GitHub's runner signals the action, not the
+# git it started, and that git would check out over the second try. So the first try's git, known
+# by the folder it works in, is stopped before its .git goes.
+[ -d "\${FIRST_TRY:?}" ] || exit 0
+folder="$(cd "$FIRST_TRY" && pwd -P)"
+working_folders() {
+  if [ -d /proc/self ]; then
+    find /proc/[0-9]*/cwd -maxdepth 0 -printf '%h %l\\n' 2>/dev/null | sed 's|^/proc/||'
+  else
+    lsof -a -u "$(id -u)" -d cwd -Fpn 2>/dev/null | sed -n 's/^p//p; s/^n//p' | paste -d ' ' - -
+  fi || true
+}
+first_git() {
+  working_folders | while read -r pid at; do
+    case "$at/" in "$folder"/*) ;; *) continue ;; esac
+    if ps -o args= -p "$pid" | grep -E '^([^ ]*/)?git(-[^ ]*)?( |$)|^[^ ]*sh [^ ]*/git-[^ ]*( |$)' >/dev/null; then
+      echo "$pid"
+    fi
+  done
+}
+for _ in $(seq 50); do
+  left="$(first_git)"
+  if [ -z "$left" ]; then break; fi
+  echo "Stopping the first try's git: $(tr '\\n' ' ' <<<"$left")"
+  xargs kill -9 <<<"$left" 2>/dev/null || true
+  sleep 0.1
+done
+if [ -n "$left" ]; then echo "::error::The first try's git is still running: $left"; exit 1; fi
+rm -rf "$FIRST_TRY/.git"`;
+/** The script as one YAML string, for the workflows written out below. */
+const CLEAR_YAML = JSON.stringify(CLEAR);
 const clearing = (first: CheckoutStep) =>
   `${WORKSPACE}${first.with?.path ? `/${String(first.with.path)}` : ""}`;
 const clears = (
@@ -1670,7 +1702,7 @@ jobs:
       - if: always() && steps.checkout.outcome == 'failure'
         env:
           FIRST_TRY: \${{ github.workspace }}
-        run: rm -rf "\${FIRST_TRY:?}/.git"
+        run: ${CLEAR_YAML}
       - if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: *v
@@ -1683,7 +1715,7 @@ jobs:
       - if: steps.sub.outcome == 'failure'
         env:
           FIRST_TRY: \${{ github.workspace }}
-        run: rm -rf "\${FIRST_TRY:?}/.git"
+        run: ${CLEAR_YAML}
       - if: steps.sub.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1708,7 +1740,7 @@ jobs:
       - if: steps.pipeline.outcome == 'failure'
         env:
           FIRST_TRY: \${{ github.workspace }}
-        run: rm -rf "\${FIRST_TRY:?}/.git"
+        run: ${CLEAR_YAML}
       - if: steps.pipeline.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: *p
@@ -1740,12 +1772,216 @@ jobs:
         shell: bash
         env:
           FIRST_TRY: \${{ github.workspace }}
-        run: rm -rf "\${FIRST_TRY:?}/.git"
+        run: ${CLEAR_YAML}
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: *watched-checkout
 `;
     expect(checkoutProblems("ci.yml", fixed)).toEqual([]);
+  });
+});
+
+/**
+ * FOUND TWICE, 25 and 28 Dec 2026, on a checkout with a submodule: a first try stopped at its step
+ * limit was still at work under the second. GitHub's runner signals the action's own process and
+ * nothing it started (actions/runner, ProcessInvoker: what is left over is stopped only at the job's
+ * end), and actions/checkout gives its git no limit of its own, so the stalled git lived on. When its
+ * connection failed at last, `git clone` deleted the submodule's folder, by then the second try's,
+ * and `git submodule update` cloned it again: files missing mid-job, or a green job on another
+ * commit. GitLab's runner and Buildkite's agent stop a command's whole process group; here the clear
+ * step stops the first try's git before the second try starts.
+ *
+ * Real git, stalled inside the submodule's clone by a stand-in for the connection to github.com, and
+ * the clear step as the workflows have it.
+ */
+describe("a first try stopped at its limit, its git still running", () => {
+  const root = mkdtempSync(join(tmpdir(), "first-try-left-running-"));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  // The connection: the numbered one listed in `stall` waits for `go`, then fails as a dropped one.
+  const connection = join(root, "connection.sh");
+  writeFileSync(
+    connection,
+    [
+      "#!/usr/bin/env bash",
+      `echo connection >> "$STALL_DIR/connections"`,
+      `if [ -e "$STALL_DIR/stall" ] && [ "$(wc -l < "$STALL_DIR/connections" | tr -d ' ')" = 1 ]; then`,
+      `  for _ in $(seq 200); do [ -e "$STALL_DIR/go" ] && break; sleep 0.1; done`,
+      "  exit 128",
+      "fi",
+      "shift",
+      'exec sh -c "$*"',
+      "",
+    ].join("\n"),
+  );
+  chmodSync(connection, 0o755);
+  // The action: starts git with its output piped, as @actions/exec does, and dies of SIGINT alone.
+  const action = join(root, "action.ts");
+  writeFileSync(
+    action,
+    [
+      `import { spawn } from "node:child_process";`,
+      `import { writeFileSync } from "node:fs";`,
+      `const git = spawn("git", process.argv.slice(3), { stdio: "pipe" });`,
+      `writeFileSync(process.argv[2], String(git.pid));`,
+      `git.stdout.resume();`,
+      `git.stderr.resume();`,
+      `git.on("exit", (code) => process.exit(code ?? 1));`,
+      "",
+    ].join("\n"),
+  );
+  const env = (stall: string) => ({
+    ...process.env,
+    GIT_TERMINAL_PROMPT: "0",
+    // Only the stand-in below and folders on this disk: no test reaches a real host.
+    GIT_ALLOW_PROTOCOL: "file:ssh",
+    GIT_SSH_COMMAND: connection,
+    GIT_SSH_VARIANT: "simple",
+    STALL_DIR: stall,
+  });
+  const run = (args: string[], stall = root) => {
+    const result = Bun.spawnSync(
+      [
+        "git",
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "init.defaultBranch=main",
+        ...args,
+      ],
+      { stdout: "pipe", stderr: "pipe", env: env(stall) },
+    );
+    if (result.exitCode !== 0)
+      throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
+    return result.stdout.toString().trim();
+  };
+  const until = async (what: string, done: () => boolean) => {
+    for (let i = 0; i < 100; i++) {
+      if (done()) return;
+      await Bun.sleep(100);
+    }
+    throw new Error(`Still waiting after 10 s: ${what}`);
+  };
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const library = join(root, "library-source");
+  run(["init", "--quiet", library]);
+  run(["-C", library, "config", "uploadpack.allowAnySHA1InWant", "true"]);
+  mkdirSync(join(library, "scripts"));
+  writeFileSync(join(library, "scripts", "start.sh"), "pinned\n");
+  run(["-C", library, "add", "--all"]);
+  run(["-C", library, "commit", "--quiet", "-m", "pinned"]);
+  const pin = run(["-C", library, "rev-parse", "HEAD"]);
+  writeFileSync(join(library, "scripts", "start.sh"), "moved on\n");
+  run(["-C", library, "commit", "--quiet", "-am", "later"]);
+  const candidate = run(["-C", library, "rev-parse", "HEAD"]);
+  const source = join(root, "source");
+  run(["init", "--quiet", source]);
+  const url = `ssh://github.test${library}`;
+  run(["-C", source, "submodule", "add", "--quiet", url, "library"]);
+  run(["-C", join(source, "library"), "checkout", "--quiet", pin]);
+  run(["-C", source, "add", "--all"]);
+  run(["-C", source, "commit", "--quiet", "-m", "pin library"]);
+
+  /** The job: a first try stopped mid-clone, `clear`, the second try, then the submodule at `candidate`. */
+  async function job(name: string, clear: string) {
+    const stall = join(root, name);
+    const workspace = join(stall, "workspace");
+    mkdirSync(workspace, { recursive: true });
+    const repository = () => {
+      run(["init", "--quiet", workspace]);
+      run(["-C", workspace, "fetch", "--quiet", "--depth=1", source, "main"]);
+      run(["-C", workspace, "checkout", "--quiet", "--force", "FETCH_HEAD"]);
+    };
+    const update = "submodule update --init --force --depth=1".split(" ");
+    // Work that is not the first try's: git in another folder, and another program in this one.
+    const others = [
+      Bun.spawn(["git", "cat-file", "--batch"], { cwd: source, stdin: "pipe" }),
+      Bun.spawn(["sleep", "60"], { cwd: workspace }),
+    ];
+    let left = 0;
+    try {
+      repository();
+      writeFileSync(join(stall, "stall"), "");
+      const pidFile = join(stall, "git.pid");
+      const first = Bun.spawn([process.execPath, action, pidFile, ...update], {
+        cwd: workspace,
+        env: env(stall),
+        stdout: "ignore",
+        stderr: "ignore",
+      });
+      await until("the first try's clone to stall", () =>
+        existsSync(join(stall, "connections")),
+      );
+      left = Number(readFileSync(pidFile, "utf8"));
+      // The step's limit, as the runner applies it.
+      first.kill("SIGINT");
+      await first.exited;
+      expect(alive(left)).toBe(true);
+
+      const cleared = Bun.spawnSync(["bash", "-eo", "pipefail", "-c", clear], {
+        cwd: workspace,
+        env: { ...process.env, FIRST_TRY: workspace },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(cleared.stderr.toString()).toBe("");
+      expect(cleared.exitCode).toBe(0);
+      const leftAfterClear = alive(left);
+      expect(others.map((other) => alive(other.pid))).toEqual([true, true]);
+
+      // The second try: actions/checkout empties a folder with no .git, and starts again.
+      for (const entry of readdirSync(workspace))
+        rmSync(join(workspace, entry), { recursive: true, force: true });
+      repository();
+      run(["-C", workspace, ...update], stall);
+      const checkout = join(workspace, "library");
+      run(["-C", checkout, "fetch", "--quiet", "origin", candidate], stall);
+      run(["-C", checkout, "checkout", "--quiet", "--detach", candidate]);
+
+      // The first try's connection fails at last, while the job runs.
+      writeFileSync(join(stall, "go"), "");
+      await until("what the first try left to end", () => !alive(left));
+      return {
+        leftAfterClear,
+        commit: run(["-C", checkout, "rev-parse", "HEAD"]),
+        changes: run(["-C", checkout, "status", "--porcelain"]),
+        file: readFileSync(join(checkout, "scripts", "start.sh"), "utf8"),
+      };
+    } finally {
+      writeFileSync(join(stall, "go"), "");
+      for (const other of others) other.kill("SIGKILL");
+    }
+  }
+
+  test("clearing only its .git, the first try's git moves the submodule back under the job (28 Dec 2026)", async () => {
+    expect(
+      await job("before", ['rm -rf "$', '{FIRST_TRY:?}/.git"'].join("")),
+    ).toEqual({
+      leftAfterClear: true,
+      commit: pin,
+      changes: "",
+      file: "pinned\n",
+    });
+  });
+
+  test("the clear step stops the first try's git, and no other work: the submodule stays whole, at the job's commit", async () => {
+    expect(await job("after", CLEAR)).toEqual({
+      leftAfterClear: false,
+      commit: candidate,
+      changes: "",
+      file: "moved on\n",
+    });
   });
 });
