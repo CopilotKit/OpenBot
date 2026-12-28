@@ -1561,6 +1561,71 @@ fn each_item_says_whether_it_is_shown_saved_or_missing() {
     let _ = std::fs::remove_dir_all(&picked);
 }
 
+/// What finishing asks, answered as asked, counting each time the earlier OpenBot is removed.
+struct CountsRemoval {
+    answered: Answered,
+    removed: usize,
+}
+
+impl Finish for CountsRemoval {
+    fn stop(&mut self, waiting: &Waiting) -> Result<(), String> {
+        self.answered.stop(waiting)
+    }
+    fn ran_since_pause(&mut self, waiting: &Waiting) -> Result<bool, String> {
+        self.answered.ran_since_pause(waiting)
+    }
+    fn check(&mut self, waiting: &Waiting) -> Result<Verification, String> {
+        self.answered.check(waiting)
+    }
+    fn confirmed(&mut self, waiting: &Waiting) -> Result<Verification, String> {
+        self.answered.confirmed(waiting)
+    }
+    fn remove(&mut self, waiting: &Waiting) -> Result<Vec<String>, String> {
+        self.removed += 1;
+        self.answered.remove(waiting)
+    }
+}
+
+/**
+A waiting record an earlier build of the move wrote, with fewer fields and none saying whether
+someone else uses the earlier OpenBot (`alone`), is read, confirmed and finished, and nothing is
+removed: a record that doesn't say counts as someone else using it.
+*/
+#[test]
+fn a_waiting_record_from_an_earlier_build_never_removes_anything() {
+    let dir = folder("earlier-build");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join(move_waiting::FILE),
+        serde_json::to_vec(&json!({
+            "into": "cloud",
+            "source": "/Users/someone/OpenBot",
+            "importId": "imp_1",
+            "notes": [{"text": "Copy what you want to keep.", "items": ["Routine Mornings"],
+                "actFirst": true}],
+            "retry": true,
+            "waits": true,
+            "released": true,
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let waiting = move_waiting::read(&dir).unwrap().unwrap();
+    assert!(!waiting.alone);
+    move_waiting::confirm(&dir, &waiting.key()).unwrap();
+    assert!(!move_waiting::removal_allowed(
+        &move_waiting::read(&dir).unwrap().unwrap()
+    ));
+    let mut finish = CountsRemoval {
+        answered: Answered { notes: Vec::new() },
+        removed: 0,
+    };
+    let done = move_waiting::finish(&dir, &mut finish);
+    assert!(!matches!(done, Finished::Removed { .. }), "{done:?}");
+    assert_eq!(finish.removed, 0, "the earlier OpenBot was removed");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Every file under `folder`, at any depth, with its bytes.
 fn files_under(folder: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut found = Vec::new();
