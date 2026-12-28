@@ -795,6 +795,7 @@ impl<H: RegularHere> move_waiting::Finish for NativeFinish<H> {
         crate::desktop_move::local_api(&self.app)
             .map_err(|problem| logging_said(&problem))?
             .verification(&waiting.import_id)
+            .map_err(String::from)
     }
 
     fn confirmed(
@@ -805,6 +806,7 @@ impl<H: RegularHere> move_waiting::Finish for NativeFinish<H> {
         crate::desktop_move::local_api(&self.app)
             .map_err(|problem| logging_said(&problem))?
             .confirmed(&waiting.import_id)
+            .map_err(String::from)
     }
 
     fn remove(&mut self, waiting: &move_waiting::Waiting) -> Result<Vec<String>, String> {

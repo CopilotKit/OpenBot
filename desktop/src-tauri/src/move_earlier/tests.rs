@@ -2290,13 +2290,15 @@ impl crate::move_to_cloud::Cloud for ClosesAtCheck {
     fn import(&mut self, _: &str) -> Result<crate::move_to_cloud::Import, String> {
         Ok(Self::answer("imported"))
     }
-    fn verification(&mut self, _: &str) -> Result<Verification, String> {
+    fn verification(&mut self, _: &str) -> Result<Verification, crate::move_to_cloud::NotChecked> {
         let record = move_waiting::read(&self.dir)
             .ok()
             .flatten()
             .is_some_and(|waiting| waiting.unsettled());
         self.at_check = Some((record, self.dir.join(FOLDER).join(KEPT).exists()));
-        Err("the app closed while the check was asked".to_owned())
+        Err(crate::move_to_cloud::NotChecked::NoAnswer(
+            "the app closed while the check was asked".to_owned(),
+        ))
     }
 }
 

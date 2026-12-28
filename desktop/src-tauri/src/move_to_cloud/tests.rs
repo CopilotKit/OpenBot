@@ -600,7 +600,7 @@ impl Cloud for MemoryCloud {
         }
         Ok(self.answer("imported"))
     }
-    fn verification(&mut self, _id: &str) -> Result<Verification, String> {
+    fn verification(&mut self, _id: &str) -> Result<Verification, NotChecked> {
         Ok(self.verification.clone().unwrap_or_else(|| Verification {
             notes: vec![Note {
                 code: "isolated-bot-made-ordinary".into(),
@@ -2123,6 +2123,10 @@ impl Rollout {
         if body.is_null() {
             return json_response(500, serde_json::json!({"code": "INTERNAL"}));
         }
+        // A problem in place of the check (`check_answered`).
+        if let Some(status) = body["answered"].as_u64() {
+            return json_response(status as u16, body["problem"].clone());
+        }
         let matched = body["matches"] == true;
         let lets_go = match echo {
             None => true,
@@ -2595,6 +2599,27 @@ fn no_answer() -> (serde_json::Value, Option<&'static str>) {
     (serde_json::Value::Null, None)
 }
 
+/// The check answered `status`, with a problem in OpenBot Cloud's usual form whose own sentence is
+/// `detail` (`Rollout::check`).
+fn check_answered(status: u16, detail: &str) -> (serde_json::Value, Option<&'static str>) {
+    (
+        serde_json::json!({
+            "answered": status,
+            "problem": {
+                "type": "https://open.bot/errors/example",
+                "title": "The check wasn't answered.",
+                "status": status,
+                "detail": detail,
+                "code": "EXAMPLE",
+                "retryable": status >= 500,
+                "requestId": "req_example",
+                "traceId": "trace_example"
+            }
+        }),
+        None,
+    )
+}
+
 /**
 The earlier OpenBot as the move sees it, with the real uninstall (`RealHere`) and its record kept in
 `record`: its routines run until the move stops it right before a check (`Here::stop`), and again
@@ -2830,10 +2855,14 @@ fn finish_after_restart(
             Ok(false)
         }
         fn check(&mut self, waiting: &Waiting) -> Result<Verification, String> {
-            self.cloud.verification(&waiting.import_id)
+            self.cloud
+                .verification(&waiting.import_id)
+                .map_err(String::from)
         }
         fn confirmed(&mut self, waiting: &Waiting) -> Result<Verification, String> {
-            self.cloud.confirmed(&waiting.import_id)
+            self.cloud
+                .confirmed(&waiting.import_id)
+                .map_err(String::from)
         }
         fn remove(&mut self, _: &Waiting) -> Result<Vec<String>, String> {
             Ok(Here::remove(self.here))
@@ -5430,6 +5459,82 @@ fn a_last_check_that_doesnt_match_after_a_wait_leaves_the_app_here_and_offers_th
     assert!(offered_in_settings(true, false, answered(&config)));
     assert!(due(true, false, true, &on_record(&config), "1.2.0"));
     let _ = std::fs::remove_dir_all(home);
+}
+
+/// OpenBot Cloud's own sentence for a last check it refuses, made up for this test.
+const CHECK_REFUSED: &str = "This move can't be finished here right now.";
+
+/**
+OpenBot Cloud refuses the move's last check (403, with its own sentence in its usual problem): on
+the move, and on each Check again, the person reads that sentence, as plain text, and not a line
+telling them to try again in a moment. Nothing else changes: OpenBot on this computer is left as a
+check without an answer leaves it (stopped, whole, the check on record), and Remove stays off. Any
+other answer (here a 503) still reads this app's own line.
+*/
+#[test]
+fn a_last_check_cloud_refuses_says_clouds_own_sentence() {
+    let mut left = Vec::new();
+    for (status, detail) in [
+        (403, "This move can't be finished\u{7} here right now."),
+        (503, "OpenBot Cloud is busy."),
+    ] {
+        let rollout = Rollout::new(
+            Some(MOVE_NOTES_BEFORE_REMOVE),
+            vec![check_answered(status, detail)],
+        );
+        let (outcome, mut here, cloud, home) = rolled_move(rollout.clone(), false);
+        let (on_the_move, on_check_again) = if status == 403 {
+            (CHECK_REFUSED, CHECK_REFUSED)
+        } else {
+            (
+                "OpenBot Cloud couldn't add everything to your account. Try again in a moment.",
+                crate::move_waiting::CHECK_AGAIN,
+            )
+        };
+        // The move started, and everything was sent: only the last check was refused.
+        assert!(!rollout.import_calls.lock().unwrap().is_empty(), "{status}");
+        assert_eq!(outcome.unwrap_err().said(), on_the_move, "{status}");
+        // Check again.
+        went_to(&here, &cloud);
+        let record = here.record.clone();
+        let finished = finish_into_cloud(
+            &record,
+            Some((cloud.base.clone(), Box::new(Bearer) as Box<dyn Credentials>)),
+            |_| Err::<Box<dyn Credentials>, String>("no sign-in asked".to_owned()),
+            &mut here,
+        );
+        assert_eq!(
+            finished.ok(),
+            Some(crate::move_waiting::Finished::Unfinished(
+                on_check_again.to_owned()
+            )),
+            "{status}"
+        );
+        assert_eq!(
+            rollout.asked(),
+            [MOVE_NOTES_BEFORE_REMOVE, MOVE_NOTES_BEFORE_REMOVE],
+            "{status}"
+        );
+        // Remove stays off: the window offers Check again, and the record lets nothing be removed.
+        let waiting = crate::move_waiting::read(&record).unwrap().unwrap();
+        assert!(!waiting.to_confirm().checked, "{status}");
+        assert!(!crate::move_waiting::removal_allowed(&waiting), "{status}");
+        // OpenBot on this computer: nothing removed, uninstalled or let go.
+        assert!(here.finished.is_empty(), "{status}: {:?}", here.finished);
+        assert!(here.real.computer.calls.is_empty(), "{status}");
+        assert!(here.complete() && !here.running(), "{status}");
+        assert_eq!(rollout.released(), 0, "{status}");
+        left.push((
+            here.stops,
+            waiting.checking,
+            waiting.released,
+            waiting.confirmed_sent,
+            waiting.waits,
+        ));
+        let _ = std::fs::remove_dir_all(home);
+    }
+    // A refused check leaves everything as a check without an answer does.
+    assert_eq!(left[0], left[1]);
 }
 
 /**

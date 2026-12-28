@@ -781,11 +781,40 @@ pub trait Cloud {
     fn upload(&mut self, id: &str, part: u32, bytes: &[u8]) -> Result<Import, NotSent>;
     fn apply(&mut self, id: &str) -> Result<Import, String>;
     fn import(&mut self, id: &str) -> Result<Import, String>;
-    fn verification(&mut self, id: &str) -> Result<Verification, String>;
+    fn verification(&mut self, id: &str) -> Result<Verification, NotChecked>;
     /// The check asked again once the person confirmed (`MOVE_NOTES_CONFIRMED`): only then does
     /// the server let go of what it holds for them.
-    fn confirmed(&mut self, _id: &str) -> Result<Verification, String> {
-        Err("this OpenBot can't be told the person confirmed".to_owned())
+    fn confirmed(&mut self, _id: &str) -> Result<Verification, NotChecked> {
+        Err(NotChecked::NoAnswer(
+            "this OpenBot can't be told the person confirmed".to_owned(),
+        ))
+    }
+}
+
+/// Why the check, or `confirmed`, has no answer the move can go on with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotChecked {
+    /// Refused (403) with a sentence for the person, in the problem the start of the move reads
+    /// too (`problem_code_and_detail`): that sentence as plain text (`plain`, `NOTE_CHARS`). The
+    /// person reads it in place of this app's own line.
+    Refused(String),
+    /// No answer, or one that can't be read: what happened, for the log. The person reads this
+    /// app's own line.
+    NoAnswer(String),
+}
+
+impl From<String> for NotChecked {
+    fn from(detail: String) -> Self {
+        NotChecked::NoAnswer(detail)
+    }
+}
+
+impl From<NotChecked> for String {
+    fn from(not_checked: NotChecked) -> Self {
+        match not_checked {
+            NotChecked::Refused(said) => format!("refused: {said}"),
+            NotChecked::NoAnswer(detail) => detail,
+        }
     }
 }
 
@@ -1712,12 +1741,12 @@ pub fn run(
 /**
 The check, or `confirmed`, asked (`call`) with this OpenBot stopped first and the record saying it
 is asked (`Waiting::checking`). No answer, or one that can't be read: a failure, and the record
-keeps it stopped.
+keeps it stopped. Refused with a sentence for the person: the same, said with that sentence.
 */
 fn ask(
     here: &mut dyn Here,
     record: &mut Option<(PathBuf, Waiting)>,
-    call: impl FnOnce() -> Result<Verification, String>,
+    call: impl FnOnce() -> Result<Verification, NotChecked>,
 ) -> Result<Verification, Failure> {
     if let Some((dir, waiting)) = record.as_mut() {
         waiting.checking = true;
@@ -1740,9 +1769,12 @@ fn ask(
             })?;
         }
     }
-    call().map_err(|detail| Failure::Failed {
-        stage: Stage::Verify,
-        detail,
+    call().map_err(|not_checked| match not_checked {
+        NotChecked::Refused(said) => Failure::Stopped { said },
+        NotChecked::NoAnswer(detail) => Failure::Failed {
+            stage: Stage::Verify,
+            detail,
+        },
     })
 }
 
@@ -3154,18 +3186,21 @@ impl crate::move_waiting::Finish for CloudParts<'_> {
         self.here.ran_since_pause(waiting)
     }
     fn check(&mut self, waiting: &Waiting) -> Result<Verification, String> {
-        let cloud = self
-            .cloud
-            .as_mut()
-            .ok_or("the app isn't signed in to OpenBot Cloud")?;
-        cloud.verification(&waiting.import_id)
+        self.answered(waiting, false).map_err(String::from)
     }
     fn confirmed(&mut self, waiting: &Waiting) -> Result<Verification, String> {
+        self.answered(waiting, true).map_err(String::from)
+    }
+    fn answered(&mut self, waiting: &Waiting, confirmed: bool) -> Result<Verification, NotChecked> {
         let cloud = self
             .cloud
             .as_mut()
-            .ok_or("the app isn't signed in to OpenBot Cloud")?;
-        Cloud::confirmed(cloud, &waiting.import_id)
+            .ok_or_else(|| "the app isn't signed in to OpenBot Cloud".to_owned())?;
+        if confirmed {
+            Cloud::confirmed(cloud, &waiting.import_id)
+        } else {
+            cloud.verification(&waiting.import_id)
+        }
     }
     fn remove(&mut self, waiting: &Waiting) -> Result<Vec<String>, String> {
         self.here.moved(waiting)?;
@@ -3403,11 +3438,11 @@ impl Cloud for Api {
         )
     }
 
-    fn verification(&mut self, id: &str) -> Result<Verification, String> {
+    fn verification(&mut self, id: &str) -> Result<Verification, NotChecked> {
         self.checked(id, MOVE_NOTES_BEFORE_REMOVE)
     }
 
-    fn confirmed(&mut self, id: &str) -> Result<Verification, String> {
+    fn confirmed(&mut self, id: &str) -> Result<Verification, NotChecked> {
         self.checked(id, MOVE_NOTES_CONFIRMED)
     }
 }
@@ -3416,31 +3451,44 @@ impl Api {
     /// The import, asked with `MOVE_NOTES_HEADER: before-remove`, and whether the answer sent it
     /// back (`Import::holds_routines`).
     fn import_answered(&self, method: reqwest::Method, path: &str) -> Result<Import, String> {
-        let (mut import, echoed): (Import, _) =
-            self.move_notes_answered(method, path, MOVE_NOTES_BEFORE_REMOVE)?;
+        let (mut import, echoed): (Import, _) = self
+            .move_notes_answered(method, path, MOVE_NOTES_BEFORE_REMOVE)
+            .map_err(String::from)?;
         import.holds_routines = echoed.as_deref() == Some(MOVE_NOTES_BEFORE_REMOVE);
         Ok(import)
     }
 
     /// The same, with what the server sent back as `MOVE_NOTES_HEADER`.
+    /// Refused with a sentence for the person, as the start of the move reads one
+    /// (`create_import`): that sentence, as plain text (`NotChecked::Refused`).
     fn move_notes_answered<T: serde::de::DeserializeOwned>(
         &self,
         method: reqwest::Method,
         path: &str,
         notes: &str,
-    ) -> Result<(T, Option<String>), String> {
+    ) -> Result<(T, Option<String>), NotChecked> {
         let key = idempotency_key();
         let keyed = with_key_and_body(&method, &key, None);
         let answered = self.send(method.clone(), path, &|request| {
             keyed(request).header(MOVE_NOTES_HEADER, notes)
         })?;
+        if answered.status == 403 {
+            let said = problem_code_and_detail(&answered.body)
+                .1
+                .map(|detail| plain(&detail, NOTE_CHARS))
+                .filter(|said| !said.is_empty());
+            if let Some(said) = said {
+                log::warn!("{}", refusal(&method, path, &answered));
+                return Err(NotChecked::Refused(said));
+            }
+        }
         let echoed = answered.move_notes.clone();
         Ok((parse(&method, path, answered)?, echoed))
     }
 
     /// The import's check, asked with `MOVE_NOTES_HEADER` as `notes`: it holds the routines only
     /// where the server sent back `before-remove` (`Verification::holds_routines`).
-    fn checked(&self, id: &str, notes: &str) -> Result<Verification, String> {
+    fn checked(&self, id: &str, notes: &str) -> Result<Verification, NotChecked> {
         let (mut verification, echoed): (Verification, _) = self.move_notes_answered(
             reqwest::Method::GET,
             &self.in_organization(&format!("/imports/{id}/verification")),
