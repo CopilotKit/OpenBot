@@ -339,7 +339,10 @@ impl Note {
     /// The record the item at `at` names. None only where the server names none (null); one that
     /// can't be read, or a note that names no records for it, is one no record matches (empty).
     pub fn record_at(&self, at: usize) -> Option<NoteRecord> {
-        let named = self.records.as_ref().and_then(|all| all.as_array()?.get(at));
+        let named = self
+            .records
+            .as_ref()
+            .and_then(|all| all.as_array()?.get(at));
         if named.is_some_and(serde_json::Value::is_null) {
             return None;
         }

@@ -2346,9 +2346,10 @@ pub fn without_list(dir: &Path, to_confirm: &ToConfirm) -> Result<Vec<String>, &
             let listed = match look {
                 Look::Shown | Look::Nothing => false,
                 Look::Missing | Look::Partly => true,
-                Look::InCopy => match saved.as_ref().map(|saved| {
-                    saved.get(index).and_then(|items| items.get(at)) == Some(&true)
-                }) {
+                Look::InCopy => match saved
+                    .as_ref()
+                    .map(|saved| saved.get(index).and_then(|items| items.get(at)) == Some(&true))
+                {
                     Some(held) => !held,
                     None => return Err(SAVE_FILES_FIRST),
                 },

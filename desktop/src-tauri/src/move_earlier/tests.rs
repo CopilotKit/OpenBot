@@ -1747,7 +1747,10 @@ fn files_held_for_text_that_didnt_come_whole_go() {
         !dir.join(INCOMING).exists(),
         "the held files outlived the move"
     );
-    assert!(!dir.join(FOLDER).exists(), "the kept text outlived the move");
+    assert!(
+        !dir.join(FOLDER).exists(),
+        "the kept text outlived the move"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1757,8 +1760,11 @@ fn a_move_with_nothing_to_confirm_leaves_no_kept_text_or_files() {
     let (dir, _) = kept_with(
         "nothing-to-confirm",
         &held_file(),
-        &[note(&["photo.png"], &[json!({"table": "workspace-file",
-            "key": {"botId": "agent_1", "path": "photo.png"}})])],
+        &[note(
+            &["photo.png"],
+            &[json!({"table": "workspace-file",
+            "key": {"botId": "agent_1", "path": "photo.png"}})],
+        )],
     );
     let kept = kept_in(&dir).unwrap();
     assert!(kept.files.is_some(), "no file was kept");
@@ -1984,7 +1990,9 @@ fn a_saved_files_name_never_turns_around_or_holds_an_unseen_character() {
         safe_parts("files/report\u{202E}fdp.exe"),
         vec!["files", "report_fdp.exe"]
     );
-    for hidden in ['\u{061C}', '\u{200B}', '\u{200E}', '\u{2028}', '\u{2066}', '\u{FEFF}'] {
+    for hidden in [
+        '\u{061C}', '\u{200B}', '\u{200E}', '\u{2028}', '\u{2066}', '\u{FEFF}',
+    ] {
         assert_eq!(
             safe_parts(&format!("a{hidden}b.txt")),
             vec!["a_b.txt"],
@@ -2137,10 +2145,12 @@ level (`free_form`), at any depth: arguments only as set, settings only as the a
 */
 #[test]
 fn free_form_settings_inside_a_row_keep_only_what_the_app_sets() {
-    let records = [json!({"t": "row", "table": "agents", "row": {"id": "agent_1",
+    let records = [
+        json!({"t": "row", "table": "agents", "row": {"id": "agent_1",
         "name": "Planner",
         "tools": [{"name": "search", "args": ["--api-key", "PLANT-TOOL-ARGS"],
-            "config": {"model": "gpt-5", "header": "PLANT-TOOL-CONFIG"}}]}})];
+            "config": {"model": "gpt-5", "header": "PLANT-TOOL-CONFIG"}}]}}),
+    ];
     let (dir, waiting) = kept_with(
         "free-form-nested",
         &records,
@@ -2153,14 +2163,22 @@ fn free_form_settings_inside_a_row_keep_only_what_the_app_sets() {
         planner.contains(&format!("\"args\": \"{ARGS_SET}\"")),
         "{planner}"
     );
-    assert!(planner.contains("search") && planner.contains("gpt-5"), "{planner}");
+    assert!(
+        planner.contains("search") && planner.contains("gpt-5"),
+        "{planner}"
+    );
     let picked = folder("free-form-nested-picked");
     std::fs::create_dir_all(&picked).unwrap();
     let kept = std::fs::read_to_string(dir.join(FOLDER).join(KEPT)).unwrap();
     let copy =
         std::fs::read_to_string(save_copy(&dir, &to_confirm, &picked, &[]).unwrap().path).unwrap();
     for (what, said) in [("screen", planner), ("copy", &copy), ("kept", &kept)] {
-        for value in ["PLANT-TOOL-ARGS", "PLANT-TOOL-CONFIG", "--api-key", "header"] {
+        for value in [
+            "PLANT-TOOL-ARGS",
+            "PLANT-TOOL-CONFIG",
+            "--api-key",
+            "header",
+        ] {
             assert!(!said.contains(value), "{value} on the {what}: {said}");
         }
     }
