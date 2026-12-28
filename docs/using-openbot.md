@@ -348,6 +348,10 @@ press is there when you come back from fixing the connection in Settings. OpenBo
 connection fixed while you're away starts working again without you. Adding a new model key in the
 Vault clears it at once.
 
+A connection can have one of these problems from the start: a new key works, but its account has no
+credit. **Your AI**, in setup, then says **Your AI needs attention** and why, with **Check again** for
+once you've fixed it. You can also add another provider there.
+
 Routines on that connection wait: each run that comes due is refused before it starts, said once in
 its conversation, and never counted toward switching the routine off. They start again by themselves
 once the connection works. A passing rate limit is different: OpenBot waits it out and carries on,
