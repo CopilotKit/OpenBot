@@ -71,7 +71,7 @@ type Run = {
   event?: Record<string, unknown>;
   /** "1" for a run's first attempt; a re-run keeps its event and counts up. */
   run_attempt?: string;
-  inputs?: Record<string, string>;
+  inputs?: Record<string, string | boolean>;
 };
 
 let runs = 0;
@@ -396,6 +396,29 @@ describe("a called workflow never cancels its caller's run, nor waits on its cal
       }
     }
   });
+
+  // Release signing's native run and Publish release's fallback signing of the Regular Desktop
+  // both call the signing workflows on the release's tag. In one group, the native run waiting for
+  // its approval would hold up Regular's signing, and GitHub keeps only one waiting run per group.
+  test.each(["desktop-macos-signing.yml", "desktop-signing.yml"])(
+    "a native run of %s on the tag never shares Regular's group",
+    (file) => {
+      const tag = run(file, "workflow_dispatch", "refs/tags/v1.2.3", "tag");
+      const regular = concurrency(file, {
+        ...tag,
+        workflow: "Publish release",
+        inputs: { native: false },
+      });
+      const native = concurrency(file, {
+        ...tag,
+        workflow: "Release signing",
+        inputs: { native: true },
+      });
+      expect(native?.group).toBeDefined();
+      expect(native?.group).not.toBe(regular?.group);
+      expect(native?.cancel).toBe(false);
+    },
+  );
 
   // A workflow that can be called but is not called yet: the release that calls it one day must
   // not have its run cancelled.

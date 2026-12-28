@@ -199,8 +199,51 @@ struct CompatibleCredential {
     api_key: String,
 }
 
-fn has_endpoint_key(api_key: &str) -> bool {
+/// Whether `api_key` is a key at all: neither blank nor the keyless placeholder Regular's Start
+/// writes for an endpoint that needs none (`env::NO_KEY_NEEDED`).
+pub(crate) fn has_endpoint_key(api_key: &str) -> bool {
     !api_key.trim().is_empty() && api_key.trim() != crate::env::NO_KEY_NEEDED
+}
+
+/**
+The move from Regular, for an endpoint whose key and address Regular's `.env` held together: the
+stored credential for that key at exactly that address, and native's record naming it, so native
+Start uses the key there and nowhere else. Nothing when there is no key, when the record is not for
+an endpoint, or when it already names another address. Whether anything was written.
+*/
+pub fn carry_endpoint_key(
+    native: &Path,
+    base_url: &str,
+    api_key: &str,
+    remember: &mut dyn FnMut(&Path, &str, &str) -> Result<(), Problem>,
+) -> Result<bool, Problem> {
+    let base_url = base_url.trim();
+    let mut intent = SavedIntent::read(native);
+    if base_url.is_empty()
+        || !has_endpoint_key(api_key)
+        || intent.model != Some(ModelIntent::CompatibleEndpoint)
+        || intent
+            .compatible_endpoint
+            .as_deref()
+            .is_some_and(|named| named.trim() != base_url)
+    {
+        return Ok(false);
+    }
+    let record = serde_json::to_string(&CompatibleCredential {
+        base_url: base_url.to_string(),
+        api_key: api_key.trim().to_string(),
+    })
+    .map_err(|_| Problem::plain("OpenBot could not prepare the endpoint key for saving."))?;
+    remember(native, COMPATIBLE_CREDENTIAL, &record)?;
+    intent.categories.insert(Category::CompatibleEndpointApiKey);
+    intent.compatible_endpoint = Some(base_url.to_string());
+    intent.write(native).map_err(|error| {
+        Problem::with(
+            "OpenBot couldn't keep your AI sign-in.",
+            format!("{}: {error}", native.join(FILE).display()),
+        )
+    })?;
+    Ok(true)
 }
 
 pub fn compatible_key_from_record(base_url: &str, record: &str) -> Result<String, Problem> {
@@ -239,6 +282,31 @@ fn persist_configuration_with(
     settings: &BTreeMap<String, String>,
     secrets: &BTreeMap<String, String>,
     purge: &BTreeMap<String, String>,
+    credential: &ModelCredential,
+    remember: impl FnOnce(&Path, &BTreeMap<String, String>) -> Result<(), Problem>,
+) -> Result<(), Problem> {
+    persist_model_choice_with(root, secrets, credential, remember)?;
+    crate::env::write(&root.join(".env"), settings, purge)
+        .map_err(|error| Problem::with("OpenBot could not write its settings.", error.to_string()))
+}
+
+/**
+The part of Start's transaction every way OpenBot runs shares: the connection's credentials in the
+credential store, the ChatGPT plan's file, and the record of what was chosen (`SavedIntent`), which
+Settings' AI model row and an in-app change read. Regular then writes `.env` (`persist_configuration`);
+the native server has no `.env`, and is started with its settings instead.
+*/
+pub fn persist_model_choice(
+    root: &Path,
+    secrets: &BTreeMap<String, String>,
+    credential: &ModelCredential,
+) -> Result<(), Problem> {
+    persist_model_choice_with(root, secrets, credential, crate::vault::remember_all)
+}
+
+fn persist_model_choice_with(
+    root: &Path,
+    secrets: &BTreeMap<String, String>,
     credential: &ModelCredential,
     remember: impl FnOnce(&Path, &BTreeMap<String, String>) -> Result<(), Problem>,
 ) -> Result<(), Problem> {
@@ -282,9 +350,7 @@ fn persist_configuration_with(
     intent.write(root).map_err(|error| Problem::with(
         "OpenBot could not record the saved connections. Your previous settings are kept; try Start again.",
         error.to_string(),
-    ))?;
-    crate::env::write(&root.join(".env"), settings, purge)
-        .map_err(|error| Problem::with("OpenBot could not write its settings.", error.to_string()))
+    ))
 }
 
 #[cfg(test)]

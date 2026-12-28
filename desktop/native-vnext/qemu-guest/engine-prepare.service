@@ -1,0 +1,12 @@
+[Unit]
+Description=OpenBot engine: check, unpack and bind its image, write its environment
+# A unit of its own: systemd chroots even a "+" step into RootDirectory=, so the root step runs here.
+ConditionPathExists=/dev/disk/by-id/virtio-openbot-engcfg-v1
+Requires=openbot-engine-rules.service
+After=openbot-engine-rules.service systemd-sysusers.service systemd-tmpfiles-setup.service local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/lib/openbot-vnext-qemu/engine-prepare.py prepare
+TimeoutStartSec=600
+UMask=0077

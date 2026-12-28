@@ -118,7 +118,8 @@ pub struct HarnessChoice {
     pub agent_url: Option<String>,
 }
 
-fn byo_remote_ag_ui_url(value: &str) -> Result<String, String> {
+/// The address of a Bot somebody runs themselves, as a pick accepts it: http or https, with a host.
+pub fn byo_remote_ag_ui_url(value: &str) -> Result<String, String> {
     if value.chars().any(char::is_control) {
         return Err("Enter a valid http:// or https:// address for the agent endpoint.".into());
     }

@@ -868,6 +868,102 @@ out, the bar waits until it's done.
 In OpenBot Desktop, when the app itself has an update, its own bar shows instead. Its **Update and
 restart** brings the new version of both.
 
+## Set up OpenBot Desktop with no container engine
+
+These builds are not released yet: this section describes how they will work. Builds of OpenBot
+Desktop for Apple silicon Macs and for Windows x64 PCs will run OpenBot (Self-Contained) natively,
+with no container engine. On Windows they need Windows Hypervisor
+Platform turned on: if it is off, setup says so and shows how to turn it on. The installer holds
+only OpenBot Desktop. OpenBot downloads and checks the rest at the first Start. These builds get
+their license the same way as other builds: you sign in to CopilotKit and accept the evaluation
+agreement, and OpenBot gets the free 30-day license for you. They update like other builds:
+**Update and restart** brings the new version of the app. Setup goes like this:
+
+1. **Where OpenBot runs.** Choose **OpenBot (Self-Contained)**. Under **What this computer needs**,
+   these builds ask for **10 GB of free disk space for setup** on a first setup. Other builds,
+   Windows, and a Mac where this installation was already prepared ask for **20 GB of free disk
+   space**. Press **Install**. The installer does not include the Computer image. OpenBot
+   downloads it at the first Start (step 4).
+2. **Account.** OpenBot opens CopilotKit's sign-in in your browser. Approve it. If the evaluation
+   agreement shows, read it and press **Accept**. OpenBot then gets the free 30-day license
+   ("Getting your free license key…") and goes on to AI. If OpenBot is still getting
+   ready on this computer, the screen says "You’re signed in. Getting OpenBot ready on this
+   computer…" until it is. If CopilotKit does not issue the license, the screen says why: press
+   **Try again**, or **Sign in again** to start the step over. A license this computer already has
+   skips this step. When 15 days or fewer are left, Start renews the license in the background,
+   with no sign-in when CopilotKit allows it, and doesn't wait for it; if that renewal fails, OpenBot
+   tries again a day later. If a license has ended and can't be renewed at Start, Start says why:
+   check the internet connection, or open setup again to sign in or accept the agreement.
+
+   The window stays blank while OpenBot checks the license this computer has. If the check gets no
+   answer within 10 seconds, or fails, the screen shows the problem, such as "OpenBot did not hear
+   back from the local installation.". Press **Try again** to check again.
+3. **AI.** Choose an AI provider and give its key, as on any other setup.
+4. **Finishing setup.** OpenBot starts its local services ("Starting the local services…"). When it
+   says "OpenBot's local services are running.", press **Open OpenBot**. The usage-data choice is on
+   this screen too. If starting fails, the screen says why, with **Retry**, or **Back** to change
+   the AI provider.
+
+   On the first Start, OpenBot first downloads and checks its Computer image (about 2 GB). This
+   step can take several minutes. **Stop**, or quitting OpenBot, ends the download. The next Start
+   continues from where the download stopped only when the download server allows it. If it does
+   not, the next Start downloads the image again from the beginning. If Start fails because of the
+   image, the screen shows one of these problems:
+
+   - "OpenBot could not download its Computer. Check your connection and try again.": the download
+     did not finish. Check your connection, then press **Retry**.
+   - "Update Desktop for the newer Agent Computer.": the Computer image needs a newer version of
+     OpenBot Desktop. Update OpenBot Desktop, then start again.
+   - "OpenBot refused the downloaded Computer image.": the image did not pass OpenBot's checks, so
+     OpenBot does not use it. Tell your operator.
+
+Later, **Start** in the Status window starts the local services again, for example after they
+stopped on their own.
+
+If an OpenBot from before Self-Contained is on this computer, every screen that asks where OpenBot
+runs offers only OpenBot (Self-Contained). On the first screen, select **Install**: the first
+**Start** moves the earlier OpenBot here. If you were signed out of a saved Cloud or Business
+connection, select **Continue** to switch to this computer, then **Install** on the first screen.
+
+If you are signed in to a saved Cloud or Business connection, OpenBot doesn't open it. It shows
+"Your earlier OpenBot is on this computer" instead, each time it opens until the earlier OpenBot is
+brought over. Select **Bring it over** to switch to this computer, then **Install** on the first
+screen.
+
+The move adds your earlier Bots, conversations and files beside what you made since: nothing here
+is replaced. Before the move, OpenBot updates your earlier OpenBot and its data to this version.
+
+The earlier OpenBot is removed only after OpenBot checks that everything you made there arrived:
+every Bot, conversation, file, setting and saved sign-in, the skills your Bots learned, and your
+approval rules, the app actions you set to ask or blocked, and which Bots may ask each other. Once
+that check passes, OpenBot removes the earlier OpenBot and its data from this computer. If the
+check doesn't pass, for example because it holds something this version can't move yet or someone
+else uses it, nothing is deleted. The move's screen says why in one sentence, with **Retry**. The
+move runs again from the start: what moved the first time isn't added twice.
+
+Your approval rules move, including the ones that belong to no one. Two things can't move yet: your
+own instructions to your Bots when they're newer than your settings, and team approval rules that
+aren't among your approval rules. If your earlier OpenBot holds either, it isn't removed, and the
+move's screen names what it holds. **Allow for this conversation** answers don't move, so a moved Bot
+asks again in that conversation.
+
+File links in your Bots' files (a shortcut to another file, such as the ones a Bot's `npm install`
+or `python -m venv` makes) aren't carried. The files they point to inside a Bot's folder are moved.
+When the move is done, the screen says, for each Bot, how many links stayed behind and how many of
+them pointed outside its folder. A Bot can make them again, for example by running `npm install`
+once more. If OpenBot can't list the links, nothing is deleted, and the screen says so with
+**Retry**.
+
+Your saved passwords and sign-ins come over sealed for this OpenBot. Your text message, Slack,
+Teams and phone notification settings come too, and OpenBot starts its server again so they work at
+once. When the move is done, the screen names anything to sign in to again, any setting to set
+again, and the apps and browsers to connect again, then **Continue** goes on. If the server didn't
+start again, the screen says so with **Try again**; the move itself is done.
+
+OpenBot checks for a newer Computer image when it opens, and then every 12 to 18 minutes. It
+downloads a newer image in the background, beside the Computer that runs now. The next Start uses
+the newer image. Before the first Start has downloaded an image, these checks do nothing.
+
 ## When your company's OpenBot license ends
 
 An OpenBot your company runs itself works under a license with an end date, a trial or a paid one.
@@ -929,7 +1025,7 @@ sent, OpenBot says who to write to instead.
    The last line restarts the backend too: until it restarts it stays on the old key, and some memory
    goes missing once that key has ended.
 
-   - **Your backend is installed separately** (a self-hosted Intelligence of its own): leave out
+   - **Your backend is installed separately** (a self-hosted Platform of its own): leave out
      the `&&` and the last line, give the backend the new key and restart it.
    - **CopilotKit runs your upgrades:** put the new key in the Secret that holds your values instead of
      running the upgrade. OpenBot then restarts by itself, which can take about 10 minutes. Once it
