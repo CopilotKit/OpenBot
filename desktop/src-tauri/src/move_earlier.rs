@@ -331,6 +331,10 @@ pub struct EarlierItem {
 pub enum Look {
     /// Its earlier text is shown, and is in a saved copy.
     Shown,
+    /// Some of its text is shown, and is in a saved copy, but not all of it: a conversation some of
+    /// whose messages were left out for the size (`PART_LEFT_OUT`), or whose pictures and files sent
+    /// in it are only named (`not_words`). The rest is only in the earlier OpenBot.
+    Partly,
     /// The server names no record for it, such as one removed on the earlier OpenBot: there is
     /// nothing to show, and nothing is said.
     Nothing,
@@ -1451,8 +1455,9 @@ fn fields_text(table: &str, record: &Value, kept: &[Kept], some_not_shown: &mut 
 
 /// A conversation's messages, each as `role: text`. The Bot's own thinking (a reasoning message, or
 /// a thinking part of its message) comes first, each on a line of its own that says it was never
-/// said (`NEVER_SAID`), never as what it said.
-fn messages_text(history: &Value) -> String {
+/// said (`NEVER_SAID`), never as what it said. `partly` is set where a picture or file sent in it
+/// is only named (`not_words`).
+fn messages_text(history: &Value, partly: &mut bool) -> String {
     let mut text = String::new();
     for run in history["runs"].as_array().into_iter().flatten() {
         for message in run["messages"].as_array().into_iter().flatten() {
@@ -1465,11 +1470,17 @@ fn messages_text(history: &Value) -> String {
                     .iter()
                     .map(|part| match words(part) {
                         Some(said) => (thought || thinking(part), said.to_owned()),
-                        None => (thought, not_words(part)),
+                        None => {
+                            *partly = true;
+                            (thought, not_words(part))
+                        }
                     })
                     .collect(),
                 Value::Null => Vec::new(),
-                other => vec![(thought, not_words(other))],
+                other => {
+                    *partly = true;
+                    vec![(thought, not_words(other))]
+                }
             };
             for (_, thinking) in parts.iter().filter(|(thought, _)| *thought) {
                 text.push_str(&format!("{NEVER_SAID} {}\n", unhidden(thinking)));
@@ -1500,9 +1511,10 @@ fn is_named(kept: &Kept, named: &NoteRecord) -> bool {
             })
 }
 
-/// The earlier text of the one kept record `named` names, whole, or None. A conversation some of
-/// whose messages were left out for the size says so first (`PART_LEFT_OUT`).
-fn text_for(named: &NoteRecord, kept_file: &KeptFile) -> Option<String> {
+/// The earlier text of the one kept record `named` names, whole, or None, and whether it is only
+/// part of it (`Look::Partly`). A conversation some of whose messages were left out for the size
+/// says so first (`PART_LEFT_OUT`).
+fn text_for(named: &NoteRecord, kept_file: &KeptFile) -> Option<(String, bool)> {
     let kept = &kept_file.records;
     let mut found = kept.iter().filter(|record| is_named(record, named));
     let record = found.next()?;
@@ -1510,14 +1522,16 @@ fn text_for(named: &NoteRecord, kept_file: &KeptFile) -> Option<String> {
         return None;
     }
     let mut some_not_kept = record.some_not_kept;
+    let mut partly = false;
     let mut first = String::new();
     let text = match record.table.as_str() {
         "workspace-file" => record.record["text"].as_str().map(unhidden)?,
-        "history" => messages_text(&record.record),
+        "history" => messages_text(&record.record, &mut partly),
         "channels" => {
             let id = record.record["id"].as_str();
             if id.is_some_and(|id| kept_file.left_out.iter().any(|left| left == id)) {
                 first = format!("{PART_LEFT_OUT}\n\n");
+                partly = true;
             }
             let mut text = fields_text(&record.table, &record.record, kept, &mut some_not_kept);
             for history in kept.iter().filter(|each| {
@@ -1525,7 +1539,7 @@ fn text_for(named: &NoteRecord, kept_file: &KeptFile) -> Option<String> {
             }) {
                 some_not_kept |= history.some_not_kept;
                 text.push_str("messages:\n");
-                for line in messages_text(&history.record).lines() {
+                for line in messages_text(&history.record, &mut partly).lines() {
                     text.push_str(&format!("    {line}\n"));
                 }
             }
@@ -1539,7 +1553,7 @@ fn text_for(named: &NoteRecord, kept_file: &KeptFile) -> Option<String> {
     if some_not_kept {
         first.push_str(&format!("{SOME_NOT_SHOWN}\n\n"));
     }
-    Some(format!("{first}{text}").trim_end().to_owned())
+    Some((format!("{first}{text}").trim_end().to_owned(), partly))
 }
 
 /**
@@ -2016,7 +2030,9 @@ fn items_from(kept: &KeptFile, to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> 
             (0..note.items.len())
                 .map(|at| {
                     let record = note.records.get(at).cloned().flatten();
-                    let text = record.as_ref().and_then(|record| text_for(record, kept));
+                    let found = record.as_ref().and_then(|record| text_for(record, kept));
+                    let partly = found.as_ref().is_some_and(|(_, partly)| *partly);
+                    let text = found.map(|(text, _)| text);
                     let left_out = record.as_ref().is_some_and(|record| {
                         !kept.records.iter().any(|each| is_named(each, record))
                             && kept.dropped.iter().any(|each| is_named(each, record))
@@ -2025,6 +2041,7 @@ fn items_from(kept: &KeptFile, to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> 
                         .as_ref()
                         .is_some_and(|record| stored_file(kept, record).is_some());
                     let (look, why) = match (&text, &record) {
+                        (Some(_), _) if partly => (Look::Partly, None),
                         (Some(_), _) => (Look::Shown, None),
                         // Nothing named, such as a record removed there: nothing to say.
                         (None, None) => (Look::Nothing, None),

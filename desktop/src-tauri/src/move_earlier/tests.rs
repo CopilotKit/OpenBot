@@ -1561,6 +1561,58 @@ fn each_item_says_whether_it_is_shown_saved_or_missing() {
     let _ = std::fs::remove_dir_all(&picked);
 }
 
+/**
+A conversation some of whose messages were left out for the size showed as if all of it were
+there (`Look::Shown`): it is only partly shown (`Look::Partly`).
+*/
+#[test]
+fn a_conversation_with_messages_left_out_is_only_partly_shown() {
+    let said = |text: &str| json!({"role": "user", "content": [{"type": "text", "text": text}]});
+    let records = [
+        json!({"t": "row", "table": "channels", "row": {"id": "ch1", "name": "Trips"}}),
+        json!({"t": "history", "channelId": "ch1", "threadId": "t1",
+            "runs": [{"messages": [said("Book Lisbon.")]}]}),
+        json!({"t": "history", "channelId": "ch1", "threadId": "t2",
+            "runs": [{"messages": [said(&"Long. ".repeat(1000))]}]}),
+    ];
+    let dir = folder("partly-left-out");
+    let mut keep = Keep::with_most(Served::of(&records), 2000);
+    sent(&mut keep);
+    let waiting = waiting_with(&[note(&["Conversation Trips"], &[row("channels", "ch1")])]);
+    move_waiting::keep(&dir, &waiting).unwrap();
+    keep.save(&dir).unwrap();
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    let trips = look[0][0].text.as_deref().unwrap();
+    assert!(trips.starts_with(PART_LEFT_OUT), "{trips}");
+    assert_eq!(look[0][0].look, Look::Partly);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
+A conversation whose pictures and files are only named showed as if all of it were there
+(`Look::Shown`): it is only partly shown (`Look::Partly`).
+*/
+#[test]
+fn a_conversation_whose_pictures_are_only_named_is_only_partly_shown() {
+    let records = [
+        json!({"t": "row", "table": "channels", "row": {"id": "ch1", "name": "Trips"}}),
+        json!({"t": "history", "channelId": "ch1", "threadId": "t1", "runs": [{"messages": [
+            {"role": "user", "content": [
+                {"type": "text", "text": "Here is the beach."},
+                {"type": "image", "mimeType": "image/jpeg", "filename": "beach.jpg",
+                    "data": STANDARD.encode([0xffu8; 300])}]}]}]}),
+    ];
+    let (dir, waiting) = kept_with(
+        "partly-picture",
+        &records,
+        &[note(&["Conversation Trips"], &[row("channels", "ch1")])],
+    );
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    assert!(look[0][0].text.as_deref().unwrap().contains("beach.jpg"));
+    assert_eq!(look[0][0].look, Look::Partly);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// What finishing asks, answered as asked, counting each time the earlier OpenBot is removed.
 struct CountsRemoval {
     answered: Answered,
