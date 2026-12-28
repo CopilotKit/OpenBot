@@ -25,7 +25,7 @@ export const SHARED_ON_A_TRIAL: readonly {
   {
     title: "Usage, as counts only",
     description:
-      "People (total, new and active), organizations, Bots, runs and how they ended, and retention.",
+      "People (total, new, active, invites accepted and those routines ran for), organizations, Bots, runs (what started them, from which app and how they ended), and retention.",
   },
   {
     title: "Token counts",
@@ -40,7 +40,12 @@ export const SHARED_ON_A_TRIAL: readonly {
   {
     title: "Bug reports",
     description:
-      "Only when a person presses Report a bug: what they wrote, and any files they chose to attach.",
+      "Only when a person sends one: what they wrote, any files they chose to attach, the page they were on, their browser, the app and server versions, and the IDs, models, times and outcomes of their Bot runs and failed requests just before it. It has IDs for this install, the organization and the person, and OpenBot adds no name, email address or message.",
+  },
+  {
+    title: "Requests for more time",
+    description:
+      "Only when an admin sends one: their name, their email address and the message they added.",
   },
 ];
 
@@ -52,4 +57,4 @@ export const ALSO_SHARED =
   "The library that runs your Bots also sends CopilotKit events of its own: that OpenBot started, and that a run was asked for, started, ended or failed. They carry an ID from your license key, and nothing anyone wrote. A setting in your install turns them off.";
 
 export const NEVER_SHARED =
-  "Conversations, files, prompts and secrets are never sent. Only a bug report carries anything a person wrote, and only what they chose to send.";
+  "Conversations, files, prompts and secrets are never sent. Only a bug report and a request for more time carry anything a person wrote, and only what they chose to send.";

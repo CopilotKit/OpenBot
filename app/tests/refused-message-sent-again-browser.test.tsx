@@ -251,6 +251,11 @@ describe.skipIf(!asked)("a message refused because its AI stopped", () => {
                 () => document.documentElement.scrollWidth <= innerWidth,
               ),
             ).toBe(true);
+            // Nor once opened again, though the server still keeps that it was refused.
+            await page.reload();
+            await page.getByText(ANSWER).waitFor({ timeout: 15_000 });
+            expect(refusedTurns).toHaveLength(1);
+            await expectSettled(() => page.getByText(DETAIL).count()).toBe(0);
           } finally {
             await page.close();
           }
