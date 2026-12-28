@@ -17,6 +17,17 @@ module NativeInputSources
     # archive-native-windows-sources.rb requires the Windows input's Intelligence commit to contain
     # it; check-mac-input-carrier.rb requires the Mac input's manifest.json to record it.
     INTELLIGENCE = "5512464ecaf383188e4f05dfe6fbb0d62bf0756f".freeze
+    # The backend commits the native server (openbot/bin/openbot) needs, each with what it brings.
+    # archive-native-windows-sources.rb and rebuild-native-mac-input.rb require the backend commit
+    # to contain each one; check-mac-input-carrier.rb requires the Mac input's provenance.json to
+    # record each one.
+    BACKEND = {
+        "47b8d86552f606443f751f7ec67e8dc9ea15c8a7" => "the LangGraph engine under native, and a moved Bot keeps its engine",
+        "b7ee2250b9f11efc1113649e0b04b295430e7439" => "the server settings native's server is started with",
+        "55d4c965f7ded33bcbbb938dff37a76ffbb05617" => "the 1.3.3 server",
+        "d6be394ff76a62f2a950aead8469f246f796e4ef" => "native's server as merged: the navigation-only switch it is started with, and the move from the earlier OpenBot with its import",
+        "6d3111dcbd850650a678fbe8de5502647c419986" => "the move records each moved row's fingerprint",
+    }.freeze
     # The licence helper, intelligence/bin/operator-license.mjs: its source, and the build that
     # bundles it with the pinned Intelligence commit's licence verifier.
     HELPER = [
@@ -64,6 +75,19 @@ module NativeInputSources
         "desktop/scripts/native_input_sources.rb",
         "desktop/native-windows-pgvector-build.json",
     ]).freeze
+
+    # Refuses (abort) unless `commit` in the backend clone `repo` contains every BACKEND commit, by
+    # git ancestry. Returns its record for provenance.json: the full commit and the commits checked.
+    def self.check_backend(repo, commit)
+        full, status = Open3.capture2e("git", "-C", repo, "rev-parse", "--verify", "#{commit}^{commit}")
+        abort "git rev-parse #{commit} in #{repo} failed: #{full.strip}" unless status.success?
+        full = full.strip
+        BACKEND.each do |required, why|
+            abort "backend #{full[0, 12]} does not contain #{required[0, 12]} (#{why})" unless
+                system("git", "-C", repo, "merge-base", "--is-ancestor", required, full, out: File::NULL, err: File::NULL)
+        end
+        { "commit" => full, "contains" => BACKEND.keys }
+    end
 
     # Refuses (abort) unless every path in `paths` is the same at `source` as at `release`. A path
     # absent at both commits is the same. `label` names the input in the messages.
