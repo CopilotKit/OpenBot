@@ -432,11 +432,12 @@ pub(crate) fn shown(text: &str, most: usize) -> String {
     cut
 }
 
-/// `text` without control or direction characters, its line breaks and tabs kept. Never cut.
+/// `text` without control, direction or Unicode line and paragraph separator characters, its line
+/// breaks and tabs kept. Never cut.
 fn unhidden(text: &str) -> String {
     let unseen = |c: char| {
         (c.is_control() && c != '\n' && c != '\t')
-            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
+            || matches!(c, '\u{061C}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
     };
     text.chars().filter(|c| !unseen(*c)).collect()
 }

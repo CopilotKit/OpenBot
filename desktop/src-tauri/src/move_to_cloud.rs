@@ -416,7 +416,7 @@ pub fn act_first(note: &Note, echoed: bool) -> bool {
 pub fn plain(text: &str, most: usize) -> String {
     let unseen = |c: char| {
         c.is_control()
-            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
+            || matches!(c, '\u{061C}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
     };
     let flat: String = text
         .chars()

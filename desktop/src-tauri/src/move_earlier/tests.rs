@@ -1031,3 +1031,16 @@ fn an_export_whose_text_didnt_come_whole_keeps_nothing_readable() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&picked);
 }
+
+/// The Arabic letter mark and the line and paragraph separators are never shown, in the earlier
+/// text or in a note's plain line.
+#[test]
+fn the_letter_mark_and_line_and_paragraph_separators_are_never_shown() {
+    let said = "one\u{061C}two\u{2028}three\u{2029}four\nfive";
+    assert_eq!(unhidden(said), "onetwothreefour\nfive");
+    let plain = crate::move_to_cloud::plain(said, 100);
+    for unseen in ['\u{061C}', '\u{2028}', '\u{2029}'] {
+        assert!(!plain.contains(unseen), "{plain:?}");
+    }
+    assert_eq!(plain, "one two three four five");
+}
