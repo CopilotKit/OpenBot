@@ -1185,8 +1185,15 @@ pub async fn move_save_earlier<R: tauri::Runtime>(
         if copy_folder_refused(&folder, &refused, &source) {
             return Err(Problem::plain(move_earlier::REFUSED));
         }
-        let saved = move_earlier::save_copy(&dir, &to_confirm, &folder, &refused)
-            .map_err(|detail| Problem::with(COPY_NOT_SAVED, detail))?;
+        // A copy saved whose contents couldn't be recorded says so as it is, with where it went.
+        let saved =
+            move_earlier::save_copy(&dir, &to_confirm, &folder, &refused).map_err(|detail| {
+                if detail.starts_with(move_earlier::NOT_RECORDED) {
+                    Problem::plain(detail)
+                } else {
+                    Problem::with(COPY_NOT_SAVED, detail)
+                }
+            })?;
         log::info!("[move] a copy of the earlier OpenBot's text was saved");
         Ok(Some(saved))
     })

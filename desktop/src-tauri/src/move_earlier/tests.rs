@@ -1703,6 +1703,85 @@ fn confirming_names_what_goes_without_and_waits_for_each_file_a_copy_can_hold() 
     let _ = std::fs::remove_dir_all(&picked);
 }
 
+/**
+A copy answered only what it held itself, while the shell counts every copy saved for the move: once
+the window was reopened, a later copy that failed for a file an earlier copy held listed it on the
+screen but not in the shell, and confirming that list was refused. Each copy answers what all the
+copies for the move hold, so the window lists what the shell does, and confirming it is accepted.
+*/
+#[test]
+fn a_later_copy_answers_what_every_copy_for_the_move_holds() {
+    let records = [
+        json!({"t": "workspace-file", "botId": "agent_1", "path": "photo.png",
+        "offset": 0, "data": STANDARD.encode([0xff, 0xfe, 0x00, 0x81]), "last": true}),
+    ];
+    let items = ["photo.png", "AI key"];
+    let named = [
+        json!({"table": "workspace-file", "key": {"botId": "agent_1", "path": "photo.png"}}),
+        row("ai_api_keys", "k1"),
+    ];
+    let (dir, waiting) = kept_with("copies-agree", &records, &[note(&items, &named)]);
+    let to_confirm = waiting.to_confirm();
+    let picked = folder("copies-agree-picked");
+    std::fs::create_dir_all(&picked).unwrap();
+    assert_eq!(
+        save_copy(&dir, &to_confirm, &picked, &[]).unwrap().in_copy,
+        vec![vec![true, false]]
+    );
+    // The window is reopened (it holds nothing of the first copy), and the next copy can't write
+    // the file: what the move kept of it is gone.
+    let files = kept_in(&dir).unwrap().files.unwrap();
+    std::fs::remove_dir_all(dir.join(FOLDER).join(files)).unwrap();
+    let again = save_copy(&dir, &to_confirm, &picked, &[]).unwrap();
+    assert_eq!(again.not_saved, vec!["photo.png".to_owned()]);
+    // What the window lists: each item missing, and each file the answer says no copy holds.
+    let earlier = earlier_text(&dir, &to_confirm).unwrap();
+    let listed: Vec<String> = items
+        .iter()
+        .enumerate()
+        .filter(|(at, _)| match earlier[0][*at].look {
+            Look::Missing | Look::Partly => true,
+            Look::InCopy => !again.in_copy[0][*at],
+            Look::Shown | Look::Nothing => false,
+        })
+        .map(|(_, item)| item.to_string())
+        .collect();
+    assert_eq!(without_list(&dir, &to_confirm), Ok(listed.clone()));
+    assert_eq!(may_confirm(&dir, &to_confirm, &listed), Ok(()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&picked);
+}
+
+/**
+A message that only calls a tool showed as an empty "assistant:" line. It says the Bot used a tool,
+whose details aren't shown here (`USED_A_TOOL`); that isn't a part left out (`Look::Shown`).
+*/
+#[test]
+fn a_message_that_only_calls_a_tool_says_so() {
+    let records = [
+        json!({"t": "row", "table": "channels", "row": {"id": "ch1", "name": "Trips"}}),
+        json!({"t": "history", "channelId": "ch1", "threadId": "t1", "runs": [{"messages": [
+            {"role": "user", "content": "Find flights."},
+            {"role": "assistant", "toolCalls": [{"id": "c1", "type": "function",
+                "function": {"name": "search", "arguments": "{\"to\":\"LIS\"}"}}]}]}]}),
+    ];
+    let (dir, waiting) = kept_with(
+        "tool-call",
+        &records,
+        &[note(&["Conversation Trips"], &[row("channels", "ch1")])],
+    );
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    let trips = look[0][0].text.as_deref().unwrap();
+    assert!(
+        trips.contains(&format!("assistant: {USED_A_TOOL}")),
+        "{trips}"
+    );
+    assert!(!trips.contains("LIS"), "{trips}");
+    assert_eq!(USED_A_TOOL, "(used a tool, details not shown here)");
+    assert_eq!(look[0][0].look, Look::Shown);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A file that can't be shown, which the move holds in `INCOMING` as it downloads, then a long
 /// routine, so the file is read before the export ends.
 fn held_file() -> Vec<Value> {
