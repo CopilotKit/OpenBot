@@ -1119,6 +1119,12 @@ export const CreateImportResponse = zod.object({
     .min(createImportResponseErrorMin)
     .optional()
     .describe("What went wrong, when failed, in a sentence a person reads."),
+  hold: zod
+    .string()
+    .optional()
+    .describe(
+      "`held` when the server holds every Bot this move brings until the person confirms the move. Absent for a move between organizations.",
+    ),
 });
 
 /**
@@ -1501,6 +1507,12 @@ export const ListImportsResponse = zod.object({
         .describe(
           "What went wrong, when failed, in a sentence a person reads.",
         ),
+      hold: zod
+        .string()
+        .optional()
+        .describe(
+          "`held` when the server holds every Bot this move brings until the person confirms the move. Absent for a move between organizations.",
+        ),
     }),
   ),
   nextCursor: zod.string().nullable(),
@@ -1862,6 +1874,12 @@ export const GetImportResponse = zod.object({
     .min(getImportResponseErrorMin)
     .optional()
     .describe("What went wrong, when failed, in a sentence a person reads."),
+  hold: zod
+    .string()
+    .optional()
+    .describe(
+      "`held` when the server holds every Bot this move brings until the person confirms the move. Absent for a move between organizations.",
+    ),
 });
 
 /**
@@ -2243,6 +2261,12 @@ export const UploadImportPartResponse = zod.object({
     .min(uploadImportPartResponseErrorMin)
     .optional()
     .describe("What went wrong, when failed, in a sentence a person reads."),
+  hold: zod
+    .string()
+    .optional()
+    .describe(
+      "`held` when the server holds every Bot this move brings until the person confirms the move. Absent for a move between organizations.",
+    ),
 });
 
 /**
@@ -2615,6 +2639,12 @@ export const ApplyImportResponse = zod.object({
     .min(applyImportResponseErrorMin)
     .optional()
     .describe("What went wrong, when failed, in a sentence a person reads."),
+  hold: zod
+    .string()
+    .optional()
+    .describe(
+      "`held` when the server holds every Bot this move brings until the person confirms the move. Absent for a move between organizations.",
+    ),
 });
 
 /**
