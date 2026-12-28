@@ -173,3 +173,74 @@ test("a turn with no message says its refusal under the message it came after", 
   expect(messages).toEqual(thread);
   expect(refusals.get("answered")).toBe(REFUSED);
 });
+
+/*
+ * FOUND BY THE SERVER-KILLED TEST, 28 Dec 2026: once a refused message could be sent again as itself,
+ * a turn cut off part way was taken for one answered since, and lost its notice.
+ */
+const ASKED = { id: "m1", text: "Send the plan to the team." };
+const partAnswered: Message[] = [
+  ...thread,
+  { id: "m1", role: "user", content: ASKED.text },
+  {
+    id: "step",
+    role: "assistant",
+    content: "",
+    toolCalls: [
+      {
+        id: "call",
+        type: "function",
+        function: { name: "send_message", arguments: "{}" },
+      },
+    ],
+  },
+  { id: "step-result", role: "tool", toolCallId: "call", content: "Sent." },
+];
+/** Refused before any run took it: the server names only what came before it. */
+const neverRan = turn("before", {
+  code: "AI_CONNECTION_STOPPED",
+  afterMessageId: "answered",
+  afterMessageIds: ["answered", "asked"],
+  message: ASKED,
+  createdAt: "2026-12-28T10:00:00.000Z",
+});
+/** Refused once a run had taken it: the server names its own message among what came before. */
+const ranThenRefused = (code: string) =>
+  turn("after", {
+    code,
+    detail: "This turn stopped part way.",
+    afterMessageId: "m1",
+    afterMessageIds: ["m1", "answered", "asked"],
+    message: ASKED,
+    createdAt: "2026-12-28T10:05:00.000Z",
+  });
+
+for (const code of [
+  "RUN_CUT_OFF",
+  "AI_CONNECTION_STOPPED",
+  "ORGANIZATION_UNAVAILABLE",
+])
+  test(`a turn that ran and then stopped (${code}) keeps its notice over the part it got done`, () => {
+    const { messages, refusals } = withRefusedTurns(partAnswered, [
+      ranThenRefused(code),
+    ]);
+    expect(messages).toEqual(partAnswered);
+    expect([...refusals]).toEqual([["m1", "This turn stopped part way."]]);
+  });
+
+test("a message refused before it ran, sent again and answered, says no refusal", () => {
+  expect(withRefusedTurns(partAnswered, [neverRan]).refusals.size).toBe(0);
+});
+
+test("a message sent again from this page: its first refusal goes at once, and a cut-off of that send is said", () => {
+  const sentAgain = new Set(["m1"]);
+  const sent = partAnswered.slice(0, 3);
+  expect(withRefusedTurns(sent, [neverRan], sentAgain).refusals.size).toBe(0);
+  expect([
+    ...withRefusedTurns(
+      partAnswered,
+      [ranThenRefused("RUN_CUT_OFF"), neverRan],
+      sentAgain,
+    ).refusals,
+  ]).toEqual([["m1", "This turn stopped part way."]]);
+});
