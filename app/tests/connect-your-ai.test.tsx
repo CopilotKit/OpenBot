@@ -416,6 +416,8 @@ class FakeServer {
   signOuts = 0;
   /** How each sign-in started from now on ends, in order; approved once these run out. */
   outcomes: Outcome[] = [];
+  /** What becomes of the next reads of a sign-in, in order: the connection dropped, or a status. */
+  lostReads: ("dropped" | 502 | 503)[] = [];
   /** The sign-in under way, as the server keeps it. */
   signIn: SignIn | null = null;
   /** Every code sent to finish a sign-in, as its body was checked. */
@@ -1936,6 +1938,48 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
     }, 90_000);
 
   for (const engine of engines)
+    for (const window of [WIDE, PHONE])
+      for (const theme of THEMES)
+        test(`a connection that can't run says why and what to do, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const server = new FakeServer("organization");
+          server.personal = GetPersonalAiConnectionResponse.parse(
+            example("PersonalAiConnectionExample"),
+          );
+          server.list = [
+            {
+              ...connectedEntry("openai", "api-key", null, true),
+              ready: false,
+              problem: {
+                code: "out-of-credit",
+                detail:
+                  "OpenAI says this account is out of credit or over its spending limit. Add credit or raise the limit, then check again.",
+              },
+            },
+          ];
+          const page = await open(
+            "/onboarding?step=ai",
+            server,
+            engine,
+            theme,
+            window,
+          );
+          try {
+            await page.getByRole("button", { name: "Add more" }).waitFor();
+            await shoot(page, "cannot-run", engine, theme, window);
+            await heading(page, "Your AI needs attention");
+            await page.getByText(/out of credit/).waitFor();
+            await page.getByRole("button", { name: "Check again" }).waitFor();
+            // The organization's AI works, but this person's Bots don't use it: not offered as theirs.
+            await expectSettled(() =>
+              page.getByText("Organization AI").count(),
+            ).toBe(0);
+            expect(await measured(page)).toEqual(FINE);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+  for (const engine of engines)
     test(`a failed connections refresh preserves the key form in ${engine}`, async () => {
       const server = new FakeServer("none", true);
       server.list = [];
@@ -2237,6 +2281,55 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await primary(page).click();
         await page.locator("[data-app-home]").waitFor();
         expect(new URL(page.url()).pathname).toBe("/");
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const engine of engines)
+    test(`regression: a dropped connection and a server restarting don't end a sign-in that waits, and approving it connects, in ${engine}`, async () => {
+      const server = new FakeServer("none", true);
+      server.lostReads = ["dropped", 503];
+      const page = await open(
+        "/onboarding?step=ai",
+        server,
+        engine,
+        "light",
+        WIDE,
+      );
+      await page.route(
+        (url) => url.pathname.startsWith(`${SIGN_INS}/`),
+        (route) => {
+          const lost =
+            route.request().method() === "GET"
+              ? server.lostReads.shift()
+              : undefined;
+          if (lost === undefined) return route.fallback();
+          if (lost === "dropped") return route.abort("connectionreset");
+          return route.fulfill({ status: lost, body: "" });
+        },
+      );
+      try {
+        await heading(page, YOUR_AI);
+        const chooser = chooserOf(page);
+        await chooser
+          .getByRole("button", { name: "ChatGPT", exact: true })
+          .click();
+        await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
+        await chooser
+          .getByRole("button", { name: "Sign in with ChatGPT", exact: true })
+          .click();
+        await chooser.getByText("VU3W-87566").waitFor();
+        await onboardingConnection(page).waitFor();
+        expect(server.lostReads).toEqual([]);
+        // One sign-in, never started again, and what it was approved for is connected.
+        expect(server.signIns).toEqual([
+          { provider: "openai", method: "device" },
+        ]);
+        expect(server.replaces).toEqual([
+          { provider: "openai", login: "plan" },
+        ]);
+        await expectSettled(() => chooser.getByRole("alert").count()).toBe(0);
       } finally {
         await page.close();
       }

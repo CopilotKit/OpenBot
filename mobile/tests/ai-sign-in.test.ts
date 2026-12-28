@@ -10,6 +10,7 @@ import {
   beginSignIn,
   canSignIn,
   copyAndContinue,
+  readMayPass,
   signedInConnection,
   signInLabel,
   signInStart,
@@ -120,4 +121,19 @@ test("the phone's sign-in screen opens a provider's page only through these", ()
   expect(panel).toContain("copyAndContinue(signIn, {");
   // The started sign-in's page is never opened by hand.
   expect(panel).not.toMatch(/open\(signIn\.url\)/);
+});
+
+test("a waiting sign-in outlasts a lost connection and a server restarting, and ends on the server's refusal", () => {
+  // As the phone's ApiError (src/api/request.ts): the server's answer, by its status.
+  const refused = (status: number) =>
+    Object.assign(new Error("That request failed."), { status });
+  for (const passes of [
+    new TypeError("Network request failed"),
+    refused(429),
+    refused(502),
+    refused(503),
+  ])
+    expect(readMayPass(passes)).toBe(true);
+  for (const ends of [refused(400), refused(401), refused(404)])
+    expect(readMayPass(ends)).toBe(false);
 });
