@@ -338,6 +338,111 @@ fn no_secret_the_export_carries_in_a_place_of_its_own_is_kept() {
 }
 
 /**
+No address, endpoint, setting or plugin's address is kept, at any depth, nor written into a saved
+copy: a plugin row's address, a routine's notify address, callback endpoint and settings, and the
+endpoint, address and settings of a plugin in a Bot's settings. A plugin record that isn't a row
+keeps nothing. What the person wrote beside them is kept, and each record says some settings aren't
+shown.
+*/
+#[test]
+fn no_address_endpoint_setting_or_plugin_address_is_kept() {
+    let planted = [
+        json!({"t": "row", "table": "plugins", "row": {"id": "p1", "name": "Mail",
+            "url": "https://mail.example/?k=PLANT-PLUGIN-URL", "serverUri": "PLANT-PLUGIN-URI"}}),
+        json!({"t": "row", "table": "schedules", "row": {"id": "s1", "title": "Mornings",
+            "notifyUri": "https://n.example/PLANT-URI",
+            "callbackEndpoint": "https://e.example/PLANT-ENDPOINT",
+            "configJson": "{\"token\": \"PLANT-CONFIG-JSON\"}", "config": "PLANT-CONFIG"}}),
+        json!({"t": "row", "table": "agents", "row": {"id": "agent_1", "name": "Planner",
+            "configuration": {"systemPrompt": "Plan my week.", "plugins": [{"name": "Calendar",
+                "endpoint": "https://cal.example/PLANT-NESTED-ENDPOINT",
+                "mcpUri": "PLANT-NESTED-URI", "pluginConfig": "PLANT-PLUGIN-CONFIG"}]}}}),
+        json!({"t": "plugin", "name": "Calendar",
+            "url": "https://cal.example/PLANT-PLUGIN-RECORD", "about": "PLANT-PLUGIN-ABOUT"}),
+    ];
+    let (dir, waiting) = kept_with(
+        "addresses",
+        &planted,
+        &[note(
+            &["Plugin Mail", "Routine Mornings", "Bot Planner"],
+            &[
+                row("plugins", "p1"),
+                row("schedules", "s1"),
+                row("agents", "agent_1"),
+            ],
+        )],
+    );
+    let to_confirm = waiting.to_confirm();
+    let look = earlier(&dir, &to_confirm);
+    assert!(texts(&look)[0].unwrap().contains("name: Mail"));
+    assert!(texts(&look)[1].unwrap().contains("title: Mornings"));
+    let planner = texts(&look)[2].unwrap();
+    assert!(
+        planner.contains("Plan my week.") && planner.contains("Calendar"),
+        "{planner}"
+    );
+    for text in texts(&look) {
+        assert!(text.unwrap().starts_with(SOME_NOT_SHOWN), "{text:?}");
+    }
+
+    let picked = folder("addresses-picked");
+    std::fs::create_dir_all(&picked).unwrap();
+    let kept = std::fs::read_to_string(dir.join(FOLDER).join(KEPT)).unwrap();
+    let copy =
+        std::fs::read_to_string(save_copy(&dir, &to_confirm, &picked, &[]).unwrap()).unwrap();
+    for value in [
+        "PLANT-PLUGIN-URL",
+        "PLANT-PLUGIN-URI",
+        "PLANT-URI",
+        "PLANT-ENDPOINT",
+        "PLANT-CONFIG-JSON",
+        "PLANT-CONFIG",
+        "PLANT-NESTED-ENDPOINT",
+        "PLANT-NESTED-URI",
+        "PLANT-PLUGIN-CONFIG",
+        "PLANT-PLUGIN-RECORD",
+        "PLANT-PLUGIN-ABOUT",
+    ] {
+        assert!(!kept.contains(value), "{value} kept: {kept}");
+        assert!(!copy.contains(value), "{value} in the copy: {copy}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&picked);
+}
+
+/// A memory's earlier text is kept and shown whatever its table is called: it is found by the table
+/// and key the note names.
+#[test]
+fn a_memorys_earlier_text_is_kept_whatever_its_table_is_called() {
+    let tables = [
+        "memories",
+        "personal_memories",
+        "bot_memories",
+        "agent_memory_entries",
+        "shared_memory",
+    ];
+    let records: Vec<Value> = tables
+        .iter()
+        .map(|table| {
+            json!({"t": "row", "table": table, "row": {"id": "m1",
+                "content": format!("Remember {table}.")}})
+        })
+        .collect();
+    let items: Vec<String> = tables
+        .iter()
+        .map(|table| format!("Memory {table}"))
+        .collect();
+    let items: Vec<&str> = items.iter().map(String::as_str).collect();
+    let named: Vec<Value> = tables.iter().map(|table| row(table, "m1")).collect();
+    let (dir, waiting) = kept_with("memories", &records, &[note(&items, &named)]);
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    for (table, text) in tables.iter().zip(texts(&look)) {
+        assert_eq!(text, Some(format!("content: Remember {table}.").as_str()));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
 A record some of whose fields aren't kept, such as a Bot's address, says so first, on the screen and
 in the saved copy; a record that kept every field doesn't. The copy says it holds the text shown,
 never the full text.

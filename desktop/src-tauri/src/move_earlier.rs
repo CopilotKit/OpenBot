@@ -14,7 +14,8 @@ that isn't kept, says it can't be shown here and where it still is (`NOT_SHOWN`)
 What is kept never holds a secret the export carries in a place of its own: no row of a table of
 keys, connections, sessions or sign-ins, no field whose name says it holds a key, a token, a
 password, a licence, an address or a header (but the few columns a row is found by that only sound
-like one, `KEY_COLUMNS`), and no sealed record (`without_secrets`). A record some of whose fields
+like one, `KEY_COLUMNS`), no settings written out as one text, and no sealed record
+(`without_secrets`). A record some of whose fields
 were taken out says so first (`SOME_NOT_SHOWN`). What a person typed into a message, a memory or a
 file is kept as they typed it.
 
@@ -368,21 +369,30 @@ fn secret(name: &str) -> bool {
     SECRET.iter().any(|part| name.contains(part))
 }
 
+/**
+Whether the field `name` holding `value` isn't kept: its name says it holds a secret (`SECRET`), or
+it holds settings (its name has "config" in it) other than as fields of their own, each kept or not
+by its name, such as settings written out as one text.
+*/
+fn not_kept(name: &str, value: &Value) -> bool {
+    secret(name) || (name.to_ascii_lowercase().contains("config") && !value.is_object())
+}
+
 fn secret_table(table: &str) -> bool {
     let table = table.to_ascii_lowercase();
     secret(&table) || SECRET_TABLE.iter().any(|part| table.contains(part))
 }
 
 /**
-`value` with every field whose name says it holds a secret taken out, at every depth. `some_not_kept`
-is set when any field was taken out.
+`value` with every field that isn't kept (`not_kept`) taken out, at every depth. `some_not_kept` is
+set when any field was taken out.
 */
 fn without_secrets(value: &Value, some_not_kept: &mut bool) -> Value {
     match value {
         Value::Object(fields) => {
             let mut kept = serde_json::Map::new();
             for (name, value) in fields {
-                if secret(name) {
+                if not_kept(name, value) {
                     *some_not_kept = true;
                 } else {
                     kept.insert(name.clone(), without_secrets(value, some_not_kept));
@@ -413,7 +423,7 @@ fn row_without_secrets(table: &str, row: &Value, some_not_kept: &mut bool) -> Va
             Value::String(_) | Value::Number(_) if columns.contains(&name.as_str()) => {
                 kept.insert(name.clone(), value.clone());
             }
-            _ if secret(name) => *some_not_kept = true,
+            _ if not_kept(name, value) => *some_not_kept = true,
             _ => {
                 kept.insert(name.clone(), without_secrets(value, some_not_kept));
             }
