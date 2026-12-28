@@ -388,6 +388,11 @@ type ChatTranscriptProps = {
    */
   kept?: boolean;
   /**
+   * Steps from before the last message that the server is still doing: ones the person allowed after
+   * the conversation had gone on. They read as under way while the Bot works, wherever they sit.
+   */
+  carriedCalls?: readonly string[];
+  /**
    * The conversation's older messages are still to be read: a long conversation opens at its newest
    * and reads each older page as the person scrolls back to the top of what is drawn. Absent, the
    * messages go back to the first one, and the intro is drawn above them.
@@ -3800,6 +3805,8 @@ function stepsShape(item: TranscriptItem): "list" | "line" {
   return item.kind === "tools" ? "list" : "line";
 }
 
+const NO_CALLS_CARRIED: readonly string[] = [];
+
 export function ChatTranscript({
   threadId,
   conversationId,
@@ -3816,6 +3823,7 @@ export function ChatTranscript({
   onReadThrough,
   readOnly = false,
   kept = false,
+  carriedCalls = NO_CALLS_CARRIED,
   older,
   newer,
   stopped,
@@ -4675,7 +4683,13 @@ export function ChatTranscript({
           expanded={expanded}
           folds={item.kind === "tools"}
           id={item.id}
-          inFlight={busy && index >= turnStart}
+          inFlight={
+            busy &&
+            (index >= turnStart ||
+              (item.kind === "tools" ? item.steps : [item]).some((step) =>
+                carriedCalls.includes(step.toolCall.id),
+              ))
+          }
           latest={index >= latestIndex}
           spokeAfter={lastBotWords > index}
           steps={item.kind === "tools" ? item.steps : [item]}
