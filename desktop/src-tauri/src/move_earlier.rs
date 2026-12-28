@@ -746,8 +746,8 @@ fn secret_table(table: &str) -> bool {
 }
 
 /**
-`value` with every field that isn't kept (`not_kept`) taken out, at every depth. `some_not_kept` is
-set when any field was taken out.
+`value` with every field that isn't kept (`not_kept`) taken out, and each field written freely kept
+only as `free_form` keeps it, at every depth. `some_not_kept` is set when any field was taken out.
 */
 fn without_secrets(value: &Value, some_not_kept: &mut bool) -> Value {
     match value {
@@ -756,6 +756,10 @@ fn without_secrets(value: &Value, some_not_kept: &mut bool) -> Value {
             for (name, value) in fields {
                 if not_kept(name, value) {
                     *some_not_kept = true;
+                } else if FREE_FORM.contains(&name.as_str()) {
+                    if let Some(value) = free_form(name, value, some_not_kept) {
+                        kept.insert(name.clone(), value);
+                    }
                 } else {
                     kept.insert(name.clone(), without_secrets(value, some_not_kept));
                 }

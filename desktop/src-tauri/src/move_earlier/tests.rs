@@ -1993,6 +1993,44 @@ fn a_bots_free_form_settings_keep_only_what_the_app_sets() {
 }
 
 /**
+A command's arguments and settings written freely below a row's top level, such as a tool's, were
+kept as any other field, so a key among them was kept, shown and copied. They are kept as at the top
+level (`free_form`), at any depth: arguments only as set, settings only as the app sets them.
+*/
+#[test]
+fn free_form_settings_inside_a_row_keep_only_what_the_app_sets() {
+    let records = [json!({"t": "row", "table": "agents", "row": {"id": "agent_1",
+        "name": "Planner",
+        "tools": [{"name": "search", "args": ["--api-key", "PLANT-TOOL-ARGS"],
+            "config": {"model": "gpt-5", "header": "PLANT-TOOL-CONFIG"}}]}})];
+    let (dir, waiting) = kept_with(
+        "free-form-nested",
+        &records,
+        &[note(&["Bot Planner"], &[row("agents", "agent_1")])],
+    );
+    let to_confirm = waiting.to_confirm();
+    let look = earlier_text(&dir, &to_confirm).unwrap();
+    let planner = texts(&look)[0].unwrap();
+    assert!(
+        planner.contains(&format!("\"args\": \"{ARGS_SET}\"")),
+        "{planner}"
+    );
+    assert!(planner.contains("search") && planner.contains("gpt-5"), "{planner}");
+    let picked = folder("free-form-nested-picked");
+    std::fs::create_dir_all(&picked).unwrap();
+    let kept = std::fs::read_to_string(dir.join(FOLDER).join(KEPT)).unwrap();
+    let copy =
+        std::fs::read_to_string(save_copy(&dir, &to_confirm, &picked, &[]).unwrap().path).unwrap();
+    for (what, said) in [("screen", planner), ("copy", &copy), ("kept", &kept)] {
+        for value in ["PLANT-TOOL-ARGS", "PLANT-TOOL-CONFIG", "--api-key", "header"] {
+            assert!(!said.contains(value), "{value} on the {what}: {said}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&picked);
+}
+
+/**
 Pictures sent in a chat were kept whole inside the conversation's messages and counted toward the
 size kept, though they are never shown: past it, a routine, a memory, the conversation's messages and
 a workspace file were left out. A picture's contents are neither kept nor counted, so everything
