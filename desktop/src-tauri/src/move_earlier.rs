@@ -34,7 +34,7 @@ in a folder the person picked, never over a file already there, and never in a f
 OpenBot on this computer deletes (`refused`). That copy is the person's, and stays.
 */
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -42,8 +42,9 @@ use std::sync::{Arc, Mutex};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
-use crate::move_to_cloud::{Estimate, Export, Local, NoteRecord, ToConfirm};
+use crate::move_to_cloud::{Estimate, Export, Local, NoteRecord, Part, ToConfirm};
 
 /// The file an app from before `FOLDER` kept the text in, beside the move's record: deleted with it.
 pub const FILE: &str = "move-earlier.json";
@@ -587,9 +588,11 @@ fn text_for(named: &NoteRecord, kept_file: &KeptFile) -> Option<String> {
 }
 
 /**
-The export, read as it goes, as `scv1_computer_files::Tap` reads it: every byte of each data part, in
-order and once, through one gzip decoder; part 1, the manifest, is passed by. What it kept is saved
-beside the move's record once the move has run (`save`).
+The export, read as it goes: each data part is held as it downloads and read only once it is whole
+and its SHA-256 is the one the export's answer names (`Export.parts`), then through one gzip decoder,
+in order, each part once. A part that arrives damaged is never read, and the move's next download of
+it is. Part 1, the manifest, is passed by. What it kept is saved beside the move's record once the
+move has run (`save`), and only when every data part was read and the stream ended cleanly.
 */
 pub struct Keep<L> {
     pub inner: L,
@@ -598,7 +601,17 @@ pub struct Keep<L> {
 
 struct Reading {
     decoder: flate2::write::MultiGzDecoder<Lines>,
-    read: HashMap<u32, u64>,
+    /// Each part, by number, as the export's answer names it.
+    parts: BTreeMap<u32, Part>,
+    /// Each data part's bytes as they arrive, from its start, until it is whole.
+    arriving: HashMap<u32, Vec<u8>>,
+    /// Each data part whole and checked, until the parts before it are read.
+    checked: HashMap<u32, Vec<u8>>,
+    /// The data parts read, through the decoder.
+    read: BTreeSet<u32>,
+    /// Some data part was downloaded.
+    sent: bool,
+    /// The stream can't be read on: what it holds isn't gzip, or the export named other parts.
     broken: bool,
 }
 
@@ -616,7 +629,11 @@ impl<L> Keep<L> {
                     most,
                     ..Lines::default()
                 }),
-                read: HashMap::new(),
+                parts: BTreeMap::new(),
+                arriving: HashMap::new(),
+                checked: HashMap::new(),
+                read: BTreeSet::new(),
+                sent: false,
                 broken: false,
             })),
         }
@@ -625,35 +642,112 @@ impl<L> Keep<L> {
     /**
     What it kept, saved in `dir`'s kept folder (`FOLDER`), written whole and readable by this user
     alone. A move that sent nothing (refused before its export) saves nothing: the text of a move
-    that waits is never written over by it.
+    that waits is never written over by it. One whose text didn't come whole (a part never read, a
+    stream that isn't gzip or didn't end cleanly) keeps nothing readable: what is kept is taken off,
+    and the screen says it can't be read (`UNREADABLE`).
     */
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
-        let mut reading = self
-            .reading
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if reading.read.keys().all(|part| *part == 1) {
+        let mut reading = self.reading();
+        if !reading.sent {
             return Ok(());
         }
-        let _ = reading.decoder.try_finish();
+        if !reading.whole() {
+            remove_kept(dir)?;
+            return Err(std::io::Error::other(
+                "the export's text didn't come whole, so none of it is kept",
+            ));
+        }
         let kept = std::mem::take(&mut reading.decoder.get_mut().kept);
         let folder = private_folder(dir)?;
         write_private(&folder, KEPT, &serde_json::to_vec(&kept)?)
     }
+
+    fn reading(&self) -> std::sync::MutexGuard<'_, Reading> {
+        self.reading
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The parts `export` names, where it names them, to check each against.
+    fn named(&self, export: &Export) {
+        self.reading().named(&export.parts);
+    }
 }
 
 impl Reading {
-    fn take(&mut self, part: u32, from: u64, bytes: &[u8]) {
-        let done = self.read.entry(part).or_insert(0);
-        let end = from + bytes.len() as u64;
-        if end <= *done || from > *done {
+    /// The parts the export's answer names. Other parts than those named before: nothing is read on.
+    fn named(&mut self, parts: &[Part]) {
+        if parts.is_empty() {
             return;
         }
-        let new = &bytes[(*done - from) as usize..];
-        *done = end;
-        if part != 1 && !self.broken && self.decoder.write_all(new).is_err() {
+        let parts: BTreeMap<u32, Part> = parts
+            .iter()
+            .map(|part| (part.number, part.clone()))
+            .collect();
+        if self.parts.is_empty() {
+            self.parts = parts;
+        } else if self.parts != parts {
             self.broken = true;
         }
+    }
+
+    /// `bytes` of `part` from `from`, as the move downloaded them.
+    fn take(&mut self, part: u32, from: u64, bytes: &[u8]) {
+        if part == 1 {
+            return;
+        }
+        self.sent = true;
+        if self.read.contains(&part) || self.checked.contains_key(&part) {
+            return;
+        }
+        let arriving = self.arriving.entry(part).or_default();
+        if from == 0 {
+            arriving.clear();
+        }
+        if from != arriving.len() as u64 {
+            // Not where the part left off: it is read when it is downloaded again from its start.
+            arriving.clear();
+            return;
+        }
+        arriving.extend_from_slice(bytes);
+        let Some(named) = self.parts.get(&part) else {
+            return;
+        };
+        if (arriving.len() as u64) < named.bytes {
+            return;
+        }
+        let whole = self.arriving.remove(&part).unwrap_or_default();
+        let sha256 = crate::move_to_cloud::hex(&Sha256::digest(&whole));
+        if whole.len() as u64 == named.bytes && sha256.eq_ignore_ascii_case(&named.sha256) {
+            self.checked.insert(part, whole);
+            self.read_on();
+        }
+    }
+
+    /// Each data part checked, in order, through the decoder, up to the first not yet checked.
+    fn read_on(&mut self) {
+        let data: Vec<u32> = self.parts.keys().copied().filter(|n| *n != 1).collect();
+        for number in data {
+            if self.read.contains(&number) {
+                continue;
+            }
+            let Some(bytes) = self.checked.remove(&number) else {
+                return;
+            };
+            if !self.broken && self.decoder.write_all(&bytes).is_err() {
+                self.broken = true;
+            }
+            self.read.insert(number);
+        }
+    }
+
+    /// Whether every data part the export names was read, and the stream ended cleanly.
+    fn whole(&mut self) -> bool {
+        let mut data = self.parts.keys().filter(|n| **n != 1).peekable();
+        data.peek().is_some()
+            && data.all(|number| self.read.contains(number))
+            && !self.broken
+            && self.decoder.try_finish().is_ok()
     }
 }
 
@@ -666,16 +760,20 @@ impl<L: Local> Local for Keep<L> {
         recipient_key: Option<&Value>,
         include_model_keys: bool,
     ) -> Result<Export, String> {
-        self.inner.create_export(recipient_key, include_model_keys)
+        let export = self
+            .inner
+            .create_export(recipient_key, include_model_keys)?;
+        self.named(&export);
+        Ok(export)
     }
     fn export(&mut self, id: &str) -> Result<Export, String> {
-        self.inner.export(id)
+        let export = self.inner.export(id)?;
+        self.named(&export);
+        Ok(export)
     }
     fn download(&mut self, id: &str, part: u32, from: u64) -> Result<Vec<u8>, String> {
         let bytes = self.inner.download(id, part, from)?;
-        if let Ok(mut reading) = self.reading.lock() {
-            reading.take(part, from, &bytes);
-        }
+        self.reading().take(part, from, &bytes);
         Ok(bytes)
     }
 }

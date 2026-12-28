@@ -7,18 +7,35 @@ fn folder(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("move-earlier-{name}-{}", uuid::Uuid::new_v4()))
 }
 
-/// The earlier OpenBot's export as its server serves it: part 1 the manifest, part 2 the records.
-struct Served(HashMap<u32, Vec<u8>>);
+/// The records as the export's data writes them: a line each, gzipped.
+fn gzipped(records: &[Value]) -> Vec<u8> {
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    for record in records {
+        serde_json::to_writer(&mut gzip, record).unwrap();
+        gzip.write_all(b"\n").unwrap();
+    }
+    gzip.finish().unwrap()
+}
+
+/**
+The earlier OpenBot's export as its server serves it: part 1 the manifest, then the data parts, each
+named in the export's answer by its size and SHA-256. A part in `damaged` is served once, whole, as
+those bytes instead, as a download that arrives damaged is.
+*/
+struct Served(HashMap<u32, Vec<u8>>, HashMap<u32, Vec<u8>>);
 
 impl Served {
     fn of(records: &[serde_json::Value]) -> Self {
-        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-        for record in records {
-            serde_json::to_writer(&mut gzip, record).unwrap();
-            gzip.write_all(b"\n").unwrap();
+        Self::parts(vec![gzipped(records)])
+    }
+
+    /// Each of `data` as a data part of its own, from part 2.
+    fn parts(data: Vec<Vec<u8>>) -> Self {
+        let mut parts = HashMap::from([(1, b"{}".to_vec())]);
+        for (at, data) in data.into_iter().enumerate() {
+            parts.insert(at as u32 + 2, data);
         }
-        let data = gzip.finish().unwrap();
-        Self(HashMap::from([(1, b"{}".to_vec()), (2, data)]))
+        Self(parts, HashMap::new())
     }
 }
 
@@ -30,24 +47,49 @@ impl Local for Served {
         unreachable!()
     }
     fn export(&mut self, _: &str) -> Result<Export, String> {
-        unreachable!()
+        let mut numbers: Vec<&u32> = self.0.keys().collect();
+        numbers.sort();
+        let parts: Vec<Value> = numbers
+            .into_iter()
+            .map(|number| {
+                let bytes = &self.0[number];
+                json!({"number": number, "bytes": bytes.len(),
+                    "sha256": crate::move_to_cloud::hex(&sha2::Sha256::digest(bytes))})
+            })
+            .collect();
+        Ok(serde_json::from_value(json!({"id": "e", "status": "ready", "parts": parts})).unwrap())
     }
     fn download(&mut self, _: &str, part: u32, from: u64) -> Result<Vec<u8>, String> {
         // A few bytes at a time, as a dropped connection gives them.
-        let bytes = &self.0[&part];
+        let bytes = self.1.get(&part).unwrap_or(&self.0[&part]);
         let from = from as usize;
-        Ok(bytes[from..(from + 64).min(bytes.len())].to_vec())
+        let more = bytes[from..(from + 64).min(bytes.len())].to_vec();
+        if from + more.len() >= bytes.len() {
+            self.1.remove(&part);
+        }
+        Ok(more)
+    }
+}
+
+/// Each part downloaded whole once from its start, as the move downloads it.
+fn download_part(keep: &mut Keep<Served>, part: u32) {
+    let total = keep
+        .inner
+        .1
+        .get(&part)
+        .unwrap_or(&keep.inner.0[&part])
+        .len() as u64;
+    let mut at = 0;
+    while at < total {
+        at += keep.download("e", part, at).unwrap().len() as u64;
     }
 }
 
 /// Every part sent, as the move sends it, with part 2 started over once from its beginning.
 fn sent(keep: &mut Keep<Served>) {
+    keep.export("e").unwrap();
     for part in [1u32, 2, 2] {
-        let total = keep.inner.0[&part].len() as u64;
-        let mut at = 0;
-        while at < total {
-            at += keep.download("e", part, at).unwrap().len() as u64;
-        }
+        download_part(keep, part);
     }
 }
 
@@ -906,6 +948,86 @@ fn a_saved_copy_goes_into_the_picked_folder_and_never_over_a_file() {
         assert!(text.contains(NOT_SHOWN), "{text}");
     }
     assert_eq!(std::fs::read_dir(&picked).unwrap().count(), 3);
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&picked);
+}
+
+/**
+A part whose download arrives damaged is never read: the move downloads it again, and the good bytes
+are the ones kept, as when it arrived whole the first time.
+*/
+#[test]
+fn a_damaged_download_is_never_read_and_its_good_retry_is() {
+    let mut served = Served::of(&[
+        json!({"t": "row", "table": "schedules", "row": {"id": "s1", "title": "Mornings"}}),
+    ]);
+    let mut damaged = served.0[&2].clone();
+    let middle = damaged.len() / 2;
+    damaged[middle] ^= 0xff;
+    served.1.insert(2, damaged);
+    let mut keep = Keep::new(served);
+    keep.export("e").unwrap();
+    download_part(&mut keep, 1);
+    download_part(&mut keep, 2);
+    download_part(&mut keep, 2);
+    let dir = folder("damaged-then-good");
+    let waiting = waiting_with(&[note(&["Routine Mornings"], &[row("schedules", "s1")])]);
+    move_waiting::keep(&dir, &waiting).unwrap();
+    keep.save(&dir).unwrap();
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    assert_eq!(texts(&look)[0], Some("title: Mornings"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
+An export whose text didn't come whole keeps nothing readable, and the text an earlier save kept
+there goes too: a stream cut short, one that isn't gzip, and one a part of which never came. The
+screen and the saved copy say it can't be read (`UNREADABLE`).
+*/
+#[test]
+fn an_export_whose_text_didnt_come_whole_keeps_nothing_readable() {
+    let records =
+        [json!({"t": "row", "table": "schedules", "row": {"id": "s1", "title": "Mornings"}})];
+    let whole = gzipped(&records);
+    let dir = folder("not-whole");
+    let picked = folder("not-whole-picked");
+    std::fs::create_dir_all(&picked).unwrap();
+    let waiting = waiting_with(&[note(&["Routine Mornings"], &[row("schedules", "s1")])]);
+    move_waiting::keep(&dir, &waiting).unwrap();
+    let cases = [
+        (
+            "cut short",
+            Served::parts(vec![whole[..whole.len() - 6].to_vec()]),
+        ),
+        (
+            "not gzip",
+            Served::parts(vec![b"not gzip at all\n".to_vec()]),
+        ),
+        (
+            "a part never came",
+            Served::parts(vec![
+                whole[..whole.len() - 6].to_vec(),
+                whole[whole.len() - 6..].to_vec(),
+            ]),
+        ),
+    ];
+    for (what, served) in cases {
+        let mut good = Keep::new(Served::of(&records));
+        sent(&mut good);
+        good.save(&dir).unwrap();
+        assert!(earlier_text(&dir, &waiting.to_confirm()).is_ok(), "{what}");
+
+        let mut keep = Keep::new(served);
+        keep.export("e").unwrap();
+        download_part(&mut keep, 1);
+        download_part(&mut keep, 2);
+        assert!(keep.save(&dir).is_err(), "{what}");
+        assert!(earlier_text(&dir, &waiting.to_confirm()).is_err(), "{what}");
+        let copy =
+            std::fs::read_to_string(save_copy(&dir, &waiting.to_confirm(), &picked, &[]).unwrap())
+                .unwrap();
+        assert!(copy.contains(UNREADABLE), "{what}: {copy}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&picked);
 }
