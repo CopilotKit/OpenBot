@@ -1021,6 +1021,12 @@ export const ListPersonApprovalRulesResponse = zod.object({
               "The kind of action the rule was saved from, by always allowing that kind's approval, or null.",
             ),
           createdAt: zod.iso.datetime({ offset: true }),
+          moveHold: zod
+            .boolean()
+            .optional()
+            .describe(
+              "This rule holds the Bot until the move is confirmed. It can be removed when custom rules are off.",
+            ),
         })
         .describe("A rule a person saved for their own Bots' actions."),
     )
@@ -1192,6 +1198,12 @@ export const CreatePersonApprovalRuleResponse = zod
         "The kind of action the rule was saved from, by always allowing that kind's approval, or null.",
       ),
     createdAt: zod.iso.datetime({ offset: true }),
+    moveHold: zod
+      .boolean()
+      .optional()
+      .describe(
+        "This rule holds the Bot until the move is confirmed. It can be removed when custom rules are off.",
+      ),
   })
   .describe("A rule a person saved for their own Bots' actions.");
 
@@ -1359,6 +1371,12 @@ export const UpdatePersonApprovalRuleResponse = zod
         "The kind of action the rule was saved from, by always allowing that kind's approval, or null.",
       ),
     createdAt: zod.iso.datetime({ offset: true }),
+    moveHold: zod
+      .boolean()
+      .optional()
+      .describe(
+        "This rule holds the Bot until the move is confirmed. It can be removed when custom rules are off.",
+      ),
   })
   .describe("A rule a person saved for their own Bots' actions.");
 
