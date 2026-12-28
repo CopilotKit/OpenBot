@@ -275,6 +275,84 @@ fn a_records_text_shows_person_fields_and_local_times_only() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Every column of each table a move carries as rows, as the export names it (`note-columns.json`).
+const NOTE_COLUMNS: &str = include_str!("note-columns.json");
+
+/**
+Every column of every table a note can name (each table the move carries as rows) is on exactly one
+list: shown, or the app's own and hidden. A column on neither would leave a person's setting off the
+last screen before the earlier OpenBot is removed, with nothing said.
+*/
+#[test]
+fn every_column_a_note_can_name_is_shown_or_hidden_on_purpose() {
+    use crate::scv1_tables::{tables, Class};
+    let fixture: Value = serde_json::from_str(NOTE_COLUMNS).unwrap();
+    let columns = fixture["tables"].as_object().unwrap();
+    let carried: Vec<&String> = tables()
+        .iter()
+        .filter(|(_, entry)| matches!(entry.class, Class::Exported | Class::ReadHere))
+        .map(|(table, _)| table)
+        .collect();
+    let unlisted: Vec<&&String> = carried
+        .iter()
+        .filter(|table| !columns.contains_key(table.as_str()))
+        .collect();
+    assert!(
+        unlisted.is_empty(),
+        "tables with no columns listed: {unlisted:?}"
+    );
+    let mut neither = Vec::new();
+    let mut both = Vec::new();
+    for table in &carried {
+        for column in columns[table.as_str()].as_array().unwrap() {
+            let column = column.as_str().unwrap();
+            let shown = SHOWN_FIELDS.contains(&column);
+            let hidden = HIDDEN_FIELDS.contains(&column);
+            if shown && hidden {
+                both.push(format!("{table}.{column}"));
+            } else if !shown && !hidden {
+                neither.push(format!("{table}.{column}"));
+            }
+        }
+    }
+    assert!(neither.is_empty(), "on neither list: {neither:?}");
+    assert!(both.is_empty(), "on both lists: {both:?}");
+}
+
+/**
+A field on neither list isn't shown, and the text says first that some settings aren't shown here
+and are still in the earlier OpenBot. A field the app keeps for itself is left out with nothing said.
+*/
+#[test]
+fn a_field_on_neither_list_is_said_not_shown() {
+    let records = [
+        json!({"t": "row", "table": "agent_profiles", "row": {"agentId": "a1",
+            "title": "Planner", "defaultModel": "gpt-5", "brandNewSetting": "on"}}),
+        json!({"t": "row", "table": "agent_profiles", "row": {"agentId": "a2",
+            "title": "Writer", "avatarSeed": "a2-seed"}}),
+    ];
+    let named = [
+        json!({"table": "agent_profiles", "key": {"agentId": "a1"}}),
+        json!({"table": "agent_profiles", "key": {"agentId": "a2"}}),
+    ];
+    let (dir, waiting) = kept_with(
+        "neither-list",
+        &records,
+        &[note(&["Bot Planner", "Bot Writer"], &named)],
+    );
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    let planner = texts(&look)[0].unwrap();
+    assert!(
+        planner.starts_with(&format!("{SOME_NOT_SHOWN}\n\n")),
+        "{planner}"
+    );
+    assert!(planner.contains("defaultModel: gpt-5"), "{planner}");
+    assert!(!planner.contains("brandNewSetting"), "{planner}");
+    let writer = texts(&look)[1].unwrap();
+    assert_eq!(writer, "title: Writer");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /**
 No secret the export carries in a place of its own is kept, nor written into a saved copy: a key in
 a Bot's settings or its headers, an address with a key in it, a row of keys, connections, sessions,
