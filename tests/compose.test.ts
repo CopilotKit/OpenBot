@@ -1789,6 +1789,19 @@ test("the computer has the same permissions as a per-Bot computer", () => {
 });
 
 /*
+ * A Bot's shell runs `ping` on its computer, which has no NET_RAW. Every group may open ICMP echo
+ * sockets instead, so `ping` works without raw sockets, on Docker and on Podman.
+ */
+test("the computer lets every group ping without raw sockets", () => {
+  const computer = (
+    parse(composeFile()) as {
+      services: Record<string, { sysctls?: Record<string, string> }>;
+    }
+  ).services["agent-computer"];
+  expect(computer?.sysctls?.["net.ipv4.ping_group_range"]).toBe("0 65535");
+});
+
+/*
  * The AI connection changes inside the app, with no restart. Engines stop holding provider keys:
  * with the deployment's model gateway token set (OpenBot Desktop mints one), every engine reaches
  * models through the server's gateway, which adds the organisation's live key per request. A
