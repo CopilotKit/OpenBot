@@ -36,9 +36,10 @@ const {
   ROUTINES_WAIT,
   EARLIER_NOT_SHOWN,
   COPY_HOLDS_SHOWN,
-  REMOVE_WAITS_MISSING,
   REMOVE_WAITS_COPY,
-  NOT_SHOWN_LOOK_UP,
+  REMOVE_GONE,
+  REMOVE_WITHOUT,
+  NOTHING_UNTIL_REMOVE,
 } = await import("./MoveConfirm");
 const { Scv1MoveRun } = await import("./Scv1Move");
 const { DoneOnceConfirmed } = await import("./MoveToCloud");
@@ -115,7 +116,7 @@ test("the earlier OpenBot is removed only after the person confirms the notes", 
   await waitFor(() => expect(done).toBe(true));
   expect(shellCalls()).toEqual([
     { command: "scv1_move_run", args: { root: "/Users/someone/OpenBot" } },
-    { command: "move_confirm", args: { key: "k1" } },
+    { command: "move_confirm", args: { key: "k1", without: [] } },
     { command: "scv1_move_run", args: { root: "/Users/someone/OpenBot" } },
   ]);
 });
@@ -199,8 +200,8 @@ test("the move to OpenBot Cloud asks again when a newer note arrives, then finis
   await screen.findByRole("heading", { name: "You're on OpenBot Cloud" });
   expect(invokeCalls.filter((call) => call.command === "move_confirm")).toEqual(
     [
-      { command: "move_confirm", args: { key: "k1" } },
-      { command: "move_confirm", args: { key: "k3" } },
+      { command: "move_confirm", args: { key: "k1", without: [] } },
+      { command: "move_confirm", args: { key: "k3", without: [] } },
     ],
   );
 });
@@ -304,7 +305,7 @@ test("on the move from the earlier OpenBot, Check again never confirms the remov
   expect(shellCalls()).toEqual([
     { command: "scv1_move_run", args: { root: "/r" } },
     { command: "scv1_move_run", args: { root: "/r" } },
-    { command: "move_confirm", args: { key: "k6" } },
+    { command: "move_confirm", args: { key: "k6", without: [] } },
     { command: "scv1_move_run", args: { root: "/r" } },
   ]);
 });
@@ -345,7 +346,7 @@ test("on the move to OpenBot Cloud, Check again never confirms the removal", asy
   await screen.findByRole("heading", { name: "You're on OpenBot Cloud" });
   expect(shellCalls()).toEqual([
     { command: "move_finish", args: undefined },
-    { command: "move_confirm", args: { key: "k6" } },
+    { command: "move_confirm", args: { key: "k6", without: [] } },
     { command: "move_finish", args: undefined },
   ]);
 });
@@ -652,9 +653,9 @@ test("Remove waits until the earlier text has arrived", async () => {
 
 /**
  * Earlier text that fails to read shows nothing under the items, and no copy holds them: Remove
- * stays off, and says why.
+ * waits for the person to remove it without every item, each named, and then confirms that list.
  */
-test("Remove stays off once the earlier text fails to read", async () => {
+test("once the earlier text fails to read, Remove waits for the box naming every item", async () => {
   const held = heldEarlierText();
   const screen = render(
     <MoveConfirm toConfirm={twoItems} onConfirmed={() => {}} />,
@@ -664,8 +665,20 @@ test("Remove stays off once the earlier text fails to read", async () => {
   });
   expect(remove.hasAttribute("disabled")).toBe(true);
   held.fail({ said: "From the shell.", kind: "earlier-unreadable" });
-  await screen.findByText(REMOVE_WAITS_MISSING);
+  const box = await screen.findByRole("checkbox", { name: REMOVE_WITHOUT });
+  expect(withoutNamed(screen)).toEqual([ITEM, MISSING_ITEM]);
   expect(remove.hasAttribute("disabled")).toBe(true);
+  await userEvent.click(box);
+  await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
+  await userEvent.click(remove);
+  await waitFor(() =>
+    expect(shellCalls()).toEqual([
+      {
+        command: "move_confirm",
+        args: { key: "k7", without: [ITEM, MISSING_ITEM] },
+      },
+    ]),
+  );
 });
 
 test("Check again can be pressed while the earlier text is read", async () => {
@@ -709,10 +722,10 @@ const fourItems = {
 
 /**
  * Remove stayed on while something on the list could neither be shown nor was in a saved copy. It
- * stays off while any item is only in the earlier OpenBot, says why beside it, and the main text
- * never says the text below covers each thing.
+ * stays off until the person ticks the box that removes it without each such item, each named
+ * beside it, never ticked for them; and the main text never says the text below covers each thing.
  */
-test("Remove stays off while an item can neither be shown nor is in a saved copy", async () => {
+test("Remove stays off until the box names and accepts each item only in the earlier OpenBot", async () => {
   invokeHandler = async (command) =>
     command === "move_earlier_text"
       ? looks(
@@ -731,10 +744,16 @@ test("Remove stays off while an item can neither be shown nor is in a saved copy
   const items = await screen.findAllByRole("listitem");
   await waitFor(() => expect(items[0].textContent).toContain("Mornings"));
   expect(remove.hasAttribute("disabled")).toBe(true);
-  expect(screen.getByText(REMOVE_WAITS_MISSING)).toBeTruthy();
+  const box = screen.getByRole("checkbox", { name: REMOVE_WITHOUT });
+  expect((box as HTMLInputElement).checked).toBe(false);
+  expect(withoutNamed(screen)).toEqual(["AI key"]);
   expect(
     screen.container.querySelector(".setup-header-block .lede")?.textContent,
   ).not.toContain("for each thing");
+  await userEvent.click(box);
+  // The file only a saved copy holds still waits for Save a copy.
+  expect(remove.hasAttribute("disabled")).toBe(true);
+  expect(screen.getByText(REMOVE_WAITS_COPY)).toBeTruthy();
 });
 
 /**
@@ -784,9 +803,9 @@ test("a file only a copy holds turns Remove on once Save a copy saved it", async
 
 /**
  * Beside Remove, the screen says plainly that a value that isn't shown is in no saved copy either,
- * and has to be looked up in the earlier OpenBot before it is removed.
+ * and is gone once the earlier OpenBot is removed; and that nothing changes until Remove is pressed.
  */
-test("beside Remove, a value that isn't shown is said to be looked up before removing", async () => {
+test("beside Remove, a value that isn't shown is said to be gone once it is removed", async () => {
   invokeHandler = async (command) =>
     command === "move_earlier_text"
       ? looks(["title: Mornings", "shown"])
@@ -801,7 +820,11 @@ test("beside Remove, a value that isn't shown is said to be looked up before rem
     />,
   );
   await screen.findByRole("button", { name: "Remove earlier OpenBot" });
-  expect(screen.getByText(NOT_SHOWN_LOOK_UP)).toBeTruthy();
+  expect(REMOVE_GONE).toBe(
+    "Keys, addresses, pictures and files sent in chats, and other values that aren't shown here aren't in a saved copy either. Once your earlier OpenBot is removed, they're gone.",
+  );
+  expect(screen.getByText(REMOVE_GONE)).toBeTruthy();
+  expect(screen.getByText(NOTHING_UNTIL_REMOVE)).toBeTruthy();
 });
 
 /**
@@ -817,4 +840,108 @@ test("what to do is said as the page's main text", async () => {
   const lede = screen.container.querySelector(".setup-header-block .lede");
   expect(lede?.textContent).toContain("isn't removed until you confirm");
   expect(lede?.textContent).toContain("Save a copy");
+});
+
+/** The items the box names, that the removal goes without. */
+function withoutNamed(screen: ReturnType<typeof render>): string[] {
+  return Array.from(
+    screen.container.querySelectorAll("#remove-without li"),
+    (item) => item.textContent ?? "",
+  );
+}
+
+/**
+ * The box that removes the earlier OpenBot without what is listed sits right under the sentence that
+ * says what a removal takes, names each item missing or only partly shown, and is never ticked for
+ * the person. With it ticked, Remove confirms that exact list for this move's key.
+ */
+test("the box names each item missing or partly shown, and Remove confirms that list", async () => {
+  invokeHandler = async (command) =>
+    command === "move_earlier_text"
+      ? looks(
+          ["title: Mornings", "shown"],
+          [null, "nothing"],
+          [null, "missing"],
+          ["Some of this was left out.\n\nuser: hello", "partly"],
+        )
+      : null;
+  let confirmed = false;
+  const screen = render(
+    <MoveConfirm
+      toConfirm={{
+        key: "k13",
+        notes: [
+          {
+            ...fourItems.notes[0],
+            items: ["Routine Mornings", "Routine Gone", "AI key", "Trips"],
+          },
+        ],
+      }}
+      onConfirmed={() => {
+        confirmed = true;
+      }}
+    />,
+  );
+  const remove = await screen.findByRole("button", {
+    name: "Remove earlier OpenBot",
+  });
+  const box = await screen.findByRole("checkbox", { name: REMOVE_WITHOUT });
+  expect((box as HTMLInputElement).checked).toBe(false);
+  expect(withoutNamed(screen)).toEqual(["AI key", "Trips"]);
+  expect(remove.hasAttribute("disabled")).toBe(true);
+  // Right under the sentence that says what a removal takes.
+  expect(screen.getByText(REMOVE_GONE).nextElementSibling?.contains(box)).toBe(
+    true,
+  );
+  await userEvent.click(box);
+  await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
+  await userEvent.click(remove);
+  await waitFor(() => expect(confirmed).toBe(true));
+  expect(shellCalls()).toEqual([
+    {
+      command: "move_confirm",
+      args: { key: "k13", without: ["AI key", "Trips"] },
+    },
+  ]);
+});
+
+/**
+ * A file a saved copy couldn't hold moves to the box's list: Remove no longer waits for Save a copy,
+ * and the box names it.
+ */
+test("a file a copy failed to save moves to the box's list", async () => {
+  invokeHandler = async (command) => {
+    if (command === "move_earlier_text")
+      return looks(["title: Mornings", "shown"], [null, "inCopy"]);
+    if (command === "move_save_earlier")
+      return {
+        path: "/Users/someone/Documents/Earlier OpenBot.txt",
+        files: null,
+        inCopy: [[true, false]],
+        notSaved: ["photo.png"],
+      };
+    return null;
+  };
+  const screen = render(
+    <MoveConfirm
+      toConfirm={{
+        key: "k14",
+        notes: [
+          { ...fourItems.notes[0], items: ["Routine Mornings", "photo.png"] },
+        ],
+      }}
+      onConfirmed={() => {}}
+    />,
+  );
+  const remove = await screen.findByRole("button", {
+    name: "Remove earlier OpenBot",
+  });
+  await screen.findByText(REMOVE_WAITS_COPY);
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Save a copy" }));
+  const box = await screen.findByRole("checkbox", { name: REMOVE_WITHOUT });
+  expect(withoutNamed(screen)).toEqual(["photo.png"]);
+  expect(remove.hasAttribute("disabled")).toBe(true);
+  await userEvent.click(box);
+  await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
 });

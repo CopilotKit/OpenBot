@@ -990,29 +990,38 @@ fn waiting_dirs<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<PathBuf> {
 }
 
 /**
-The person confirmed the move that waits, read as `key` (`move_waiting::confirm`): saved, for that
-exact move only. Nothing is removed here: `move_finish` (or, for the move from the earlier OpenBot,
-`scv1_move_run`) does that, checking it again first.
+The person confirmed the move that waits, read as `key`, removing the earlier OpenBot without
+`without` (`confirm_in`). Nothing is removed here: `move_finish` (or, for the move from the earlier
+OpenBot, `scv1_move_run`) does that, checking it again first.
 */
 #[tauri::command]
 pub async fn move_confirm<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     key: String,
+    without: Vec<String>,
 ) -> Result<(), Problem> {
-    blocking(move || {
-        let mut refused = move_waiting::NOT_THIS_MOVE.to_owned();
-        for dir in waiting_dirs(&app) {
-            match move_waiting::confirm(&dir, &key) {
-                Ok(_) => {
-                    log::info!("[move] the person confirmed the removal");
-                    return Ok(());
-                }
-                Err(said) => refused = said,
-            }
-        }
-        Err(Problem::plain(refused))
-    })
-    .await
+    blocking(move || confirm_in(waiting_dirs(&app), &key, &without)).await
+}
+
+/**
+The confirmation of the move that waits in the first of `dirs` whose key is `key`, saved for that
+exact move only (`move_waiting::confirm`), and only when `without` is exactly what its removal goes
+without, with every file a copy can hold saved (`move_earlier::may_confirm`), as the screen shows.
+*/
+fn confirm_in(dirs: Vec<PathBuf>, key: &str, without: &[String]) -> Result<(), Problem> {
+    let (dir, to_confirm) = waiting_in(
+        dirs,
+        key,
+        move_waiting::NOT_THIS_MOVE,
+        move_waiting::RECORD_UNREADABLE,
+    )?;
+    move_earlier::may_confirm(&dir, &to_confirm, without).map_err(Problem::plain)?;
+    move_waiting::confirm(&dir, key).map_err(Problem::plain)?;
+    log::info!(
+        "[move] the person confirmed the removal, without {} listed",
+        without.len()
+    );
+    Ok(())
 }
 
 /// The move that waits whose key is `key`, either move's, with the folder its record is in.
@@ -2579,6 +2588,45 @@ mod earlier_text_tests {
              Check there's room on the disk, then reopen the move. Everything is still in your \
              earlier OpenBot, which stays stopped on this computer until you remove it."
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /**
+    Confirming saved the confirmation whatever the screen showed. It is refused, and nothing is
+    saved, without the exact list the removal goes without (here every item, as no earlier text was
+    kept), or for another move's key; with that list, for this move, it is saved.
+    */
+    #[test]
+    fn confirming_without_the_exact_list_or_for_another_move_is_refused() {
+        let dir = std::env::temp_dir().join(format!("confirm-without-{}", uuid::Uuid::new_v4()));
+        let items = vec!["Routine Mornings".to_owned(), "AI key".to_owned()];
+        let waiting = move_waiting::Waiting {
+            into: move_waiting::MovedInto::Cloud,
+            waits: true,
+            notes: vec![moving::MoveNote {
+                text: "Copy what you want to keep.".to_owned(),
+                items: items.clone(),
+                act_first: true,
+                records: Vec::new(),
+            }],
+            ..move_waiting::Waiting::default()
+        };
+        move_waiting::keep(&dir, &waiting).unwrap();
+        let key = waiting.key();
+        let confirmed = || move_waiting::read(&dir).unwrap().unwrap().confirmed;
+        for (key, without) in [
+            (key.as_str(), Vec::new()),
+            (key.as_str(), items[..1].to_vec()),
+            ("another-move", items.clone()),
+        ] {
+            assert!(
+                confirm_in(vec![dir.clone()], key, &without).is_err(),
+                "{key} {without:?}"
+            );
+            assert_eq!(confirmed(), None, "{key} {without:?}");
+        }
+        confirm_in(vec![dir.clone()], &key, &items).unwrap();
+        assert_eq!(confirmed(), Some(key));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

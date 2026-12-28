@@ -43,10 +43,11 @@ export type EarlierItem = {
   text: string | null;
   why?: string | null;
   /**
-   * What the person has of it (`move_earlier::Look`): its text shown; nothing, where the server
-   * names nothing; a file only a saved copy holds; or missing, only in the earlier OpenBot.
+   * What the person has of it (`move_earlier::Look`): its text shown; only part of it shown;
+   * nothing, where the server names nothing; a file only a saved copy holds; or missing, only in
+   * the earlier OpenBot.
    */
-  look?: "shown" | "nothing" | "inCopy" | "missing";
+  look?: "shown" | "partly" | "nothing" | "inCopy" | "missing";
 };
 
 /** A saved copy, as `move_save_earlier` answers (`move_earlier::Saved`). */
@@ -59,17 +60,26 @@ export type SavedCopy = {
   notSaved: string[];
 };
 
-/** Said beside Remove while something listed is only in the earlier OpenBot. */
-export const REMOVE_WAITS_MISSING =
-  "Some things above can't be shown here and aren't in a saved copy, so your earlier OpenBot can't be removed yet. They are still in your earlier OpenBot, which stays stopped on this computer.";
+/*
+ * What the screen says beside Remove, together so it is changed in one place: what a removal takes,
+ * the box that removes it without what is listed, and that nothing changes until Remove is pressed.
+ */
+
+/** Said beside Remove: what isn't shown is in no copy, and is gone once it is removed. */
+export const REMOVE_GONE =
+  "Keys, addresses, pictures and files sent in chats, and other values that aren't shown here aren't in a saved copy either. Once your earlier OpenBot is removed, they're gone.";
+
+/** The box, right under `REMOVE_GONE`, above each item the removal goes without. */
+export const REMOVE_WITHOUT =
+  "Remove it without the things listed here. They can't be recovered.";
+
+/** Said beside Remove: nothing happens to the earlier OpenBot until the person presses it. */
+export const NOTHING_UNTIL_REMOVE =
+  "Nothing changes until you choose Remove earlier OpenBot. Until then, your earlier OpenBot stays stopped on this computer, with everything in it.";
 
 /** Said beside Remove while a file only a saved copy holds isn't saved yet. */
 export const REMOVE_WAITS_COPY =
   "Some files above can't be shown here. Choose Save a copy to keep them before you remove your earlier OpenBot.";
-
-/** Said beside Remove: what isn't shown is in no copy, and is gone once it is removed. */
-export const NOT_SHOWN_LOOK_UP =
-  "Keys, addresses and other values that aren't shown here aren't in a saved copy either. If you need one, look it up in your earlier OpenBot before you remove it: once it's removed, they're gone.";
 
 /** What the person has of `item` (`EarlierItem.look`), from a shell that doesn't say. */
 function lookOf(item: EarlierItem | undefined): EarlierItem["look"] {
@@ -154,8 +164,16 @@ export function MoveConfirm({
   const [arrived, setArrived] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<SavedCopy | null>(null);
-  /** Each item a copy saved so far holds, by note and item: saved files stay where they went. */
-  const [inCopy, setInCopy] = useState<boolean[][]>([]);
+  /**
+   * Each item a copy saved so far holds, by note and item: saved files stay where they went. Null
+   * until a copy is saved.
+   */
+  const [inCopy, setInCopy] = useState<boolean[][] | null>(null);
+  /**
+   * The key and list the person ticked the box for, as one text: the box counts only for this move
+   * and this exact list, and is never ticked for them.
+   */
+  const [ticked, setTicked] = useState<string | null>(null);
   /** The lists the person chose Show all on: a note's items by its index, or `NOTES`. */
   const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
   const toggle = (list: number) =>
@@ -171,7 +189,8 @@ export function MoveConfirm({
     setUnreadable(null);
     setArrived(false);
     setSaved(null);
-    setInCopy([]);
+    setInCopy(null);
+    setTicked(null);
     invoke<EarlierItem[][] | null>("move_earlier_text", { key }).then(
       (read) => {
         if (!current) return;
@@ -201,7 +220,7 @@ export function MoveConfirm({
         if (copy)
           setInCopy((was) =>
             copy.inCopy.map((items, note) =>
-              items.map((held, at) => held || was[note]?.[at] === true),
+              items.map((held, at) => held || was?.[note]?.[at] === true),
             ),
           );
       },
@@ -222,7 +241,7 @@ export function MoveConfirm({
     }
     setConfirming(true);
     setProblem(null);
-    invoke("move_confirm", { key: toConfirm.key }).then(
+    invoke("move_confirm", { key: toConfirm.key, without }).then(
       () => {
         setConfirming(false);
         onConfirmed();
@@ -235,21 +254,32 @@ export function MoveConfirm({
   };
   // Remove waits until the person can see what it removes, or why it can't be shown.
   const removing = checked && confirmNeeded;
-  // And while anything listed is neither shown nor in a saved copy: only in the earlier OpenBot.
+  // What the person has of each item. A file only a copy holds counts as shown once a copy holds
+  // it, and as missing once a copy failed to.
   const held = toConfirm.notes.flatMap((note, index) =>
-    note.items.map((_, at) => {
+    note.items.map((item, at) => {
       const look = unreadable ? "missing" : lookOf(earlier?.[index]?.[at]);
-      return look === "inCopy" && inCopy[index]?.[at] ? "shown" : look;
+      if (look !== "inCopy" || !inCopy) return { item, look };
+      return { item, look: inCopy[index]?.[at] ? "shown" : "missing" };
     }),
   );
-  const missing = arrived && held.includes("missing");
-  const unsaved = arrived && held.includes("inCopy");
+  // And while a file a copy can hold isn't saved.
+  const unsaved = arrived && held.some(({ look }) => look === "inCopy");
+  // What the removal goes without: each item missing or only partly shown, in the notes' order.
+  const without = arrived
+    ? held
+        .filter(({ look }) => look === "missing" || look === "partly")
+        .map(({ item }) => item)
+    : [];
+  const missing = without.length > 0;
+  const agreeing = JSON.stringify([key, without]);
+  const agreed = !missing || ticked === agreeing;
   const failure = problem ?? shown;
   const look = !named
     ? ""
     : unreadable
       ? ` ${unreadable}`
-      : missing || held.some((each) => each === "inCopy")
+      : missing || held.some(({ look }) => look === "inCopy")
         ? " Below is your earlier OpenBot's text for what can be shown here: copy what you want, or choose Save a copy."
         : " Below is your earlier OpenBot's text for each thing to look at: copy what you want, or choose Save a copy.";
   // What to do, as the page's main text.
@@ -273,9 +303,29 @@ export function MoveConfirm({
             </p>
           )}
           {named && <p className="caution">{COPY_HOLDS_SHOWN}</p>}
-          {named && removing && <p className="caution">{NOT_SHOWN_LOOK_UP}</p>}
-          {removing && missing && (
-            <p className="caution">{REMOVE_WAITS_MISSING}</p>
+          {named && removing && <p className="caution">{REMOVE_GONE}</p>}
+          {named && removing && missing && (
+            <div className="remove-without">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={ticked === agreeing}
+                  onChange={(event) =>
+                    setTicked(event.target.checked ? agreeing : null)
+                  }
+                />
+                {REMOVE_WITHOUT}
+              </label>
+              <ul id="remove-without">
+                {without.map((item, at) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: two items may share a name.
+                  <li key={at}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {named && removing && (
+            <p className="caution">{NOTHING_UNTIL_REMOVE}</p>
           )}
           {removing && unsaved && (
             <p className="caution">{REMOVE_WAITS_COPY}</p>
@@ -295,7 +345,7 @@ export function MoveConfirm({
               type="button"
               disabled={
                 confirming ||
-                (removing && (!arrived || (named && (missing || unsaved))))
+                (removing && (!arrived || (named && (unsaved || !agreed))))
               }
               onClick={confirm}
             >

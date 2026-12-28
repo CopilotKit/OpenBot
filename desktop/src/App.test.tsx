@@ -2665,13 +2665,19 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     // Signed in by that finish, the move asks again: nothing confirmed, nothing removed or opened.
     await view.findByRole("button", { name: "Remove earlier OpenBot" });
     expect(
-      view.getByText("Bot Planner: may have changed on your earlier OpenBot"),
-    ).toBeTruthy();
+      view.getByRole("region", { name: notes[0].text }).textContent,
+    ).toContain("Bot Planner: may have changed on your earlier OpenBot");
     expect(asked().map((call) => call.command)).toEqual([
       "connection",
       "move_earlier_text",
       "move_finish",
     ]);
+    // No earlier text was kept for the item: Remove goes without it once the person says so.
+    await userEvent.click(
+      view.getByRole("checkbox", {
+        name: "Remove it without the things listed here. They can't be recovered.",
+      }),
+    );
     await userEvent.click(
       view.getByRole("button", { name: "Remove earlier OpenBot" }),
     );

@@ -1652,6 +1652,57 @@ fn only_the_servers_own_no_record_says_nothing() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/**
+The confirmation was saved for any list, or none: a removal could go ahead though something listed
+was only in the earlier OpenBot, and the screen's gate was all that held it. Confirming now names
+what goes without (`without_list`): each item missing or only partly shown, and each file a copy
+failed to save. It is refused without that exact list, and while a file a copy can hold isn't saved
+by this move's copy.
+*/
+#[test]
+fn confirming_names_what_goes_without_and_waits_for_each_file_a_copy_can_hold() {
+    let records = [
+        json!({"t": "row", "table": "schedules", "row": {"id": "s1", "title": "Mornings"}}),
+        json!({"t": "workspace-file", "botId": "agent_1", "path": "photo.png", "offset": 0,
+            "data": STANDARD.encode([0xff, 0xfe, 0x00, 0x81]), "last": true}),
+    ];
+    let items = ["Routine Mornings", "AI key", "photo.png"];
+    let named = [
+        row("schedules", "s1"),
+        row("ai_api_keys", "k1"),
+        json!({"table": "workspace-file", "key": {"botId": "agent_1", "path": "photo.png"}}),
+    ];
+    let (dir, waiting) = kept_with("without", &records, &[note(&items, &named)]);
+    let to_confirm = waiting.to_confirm();
+    let key = ["AI key".to_owned()];
+    assert_eq!(may_confirm(&dir, &to_confirm, &key), Err(SAVE_FILES_FIRST));
+    let picked = folder("without-picked");
+    std::fs::create_dir_all(&picked).unwrap();
+    assert_eq!(
+        save_copy(&dir, &to_confirm, &picked, &[]).unwrap().in_copy,
+        vec![vec![true, false, true]]
+    );
+    assert_eq!(without_list(&dir, &to_confirm), Ok(key.to_vec()));
+    assert_eq!(may_confirm(&dir, &to_confirm, &[]), Err(CONFIRM_WITHOUT));
+    let more = ["AI key".to_owned(), "photo.png".to_owned()];
+    assert_eq!(may_confirm(&dir, &to_confirm, &more), Err(CONFIRM_WITHOUT));
+    assert_eq!(may_confirm(&dir, &to_confirm, &key), Ok(()));
+    // Another move's copy saved nothing of this one.
+    let other = ToConfirm {
+        key: "another-move".to_owned(),
+        ..to_confirm.clone()
+    };
+    assert_eq!(may_confirm(&dir, &other, &key), Err(SAVE_FILES_FIRST));
+    // Kept text that can't be read: every item goes without.
+    std::fs::write(dir.join(FOLDER).join(KEPT), b"{not json").unwrap();
+    assert_eq!(
+        without_list(&dir, &to_confirm),
+        Ok(items.iter().map(|item| item.to_string()).collect())
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&picked);
+}
+
 /// A file that can't be shown, which the move holds in `INCOMING` as it downloads, then a long
 /// routine, so the file is read before the export ends.
 fn held_file() -> Vec<Value> {

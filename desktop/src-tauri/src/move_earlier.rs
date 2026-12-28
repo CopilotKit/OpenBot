@@ -2246,7 +2246,7 @@ pub fn save_copy(
         }
         files.push(note_files);
     }
-    let in_copy = earlier
+    let in_copy: Vec<Vec<bool>> = earlier
         .iter()
         .zip(&files)
         .map(|(items, files)| {
@@ -2262,12 +2262,121 @@ pub fn save_copy(
         .collect();
     let text = copy_text(to_confirm, &earlier, &files, unreadable);
     let path = new_copy(folder, &text)?;
+    if let Err(error) = keep_saved(dir, &to_confirm.key, &in_copy) {
+        log::warn!(
+            "[move] what the copy holds couldn't be kept: {}",
+            error.kind()
+        );
+    }
     Ok(Saved {
         path,
         files: files_folder.flatten().map(|(files, _)| files),
         in_copy,
         not_saved,
     })
+}
+
+/// What the copies saved for a move hold (`SAVED`): its key, and for each note's items whether any
+/// copy saved for it holds it (`Saved::in_copy`).
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CopiesSaved {
+    key: String,
+    in_copy: Vec<Vec<bool>>,
+}
+
+/// Where in the kept folder what the copies hold is kept (`CopiesSaved`).
+const SAVED: &str = "saved.json";
+
+/// What the copies saved for the move `key` hold, or None where none was saved, or it can't be read.
+fn saved_for(dir: &Path, key: &str) -> Option<Vec<Vec<bool>>> {
+    let bytes = std::fs::read(dir.join(FOLDER).join(SAVED)).ok()?;
+    let saved: CopiesSaved = serde_json::from_slice(&bytes).ok()?;
+    (saved.key == key).then_some(saved.in_copy)
+}
+
+/// `in_copy`, what a copy saved for the move `key` holds, kept with what its earlier copies held.
+fn keep_saved(dir: &Path, key: &str, in_copy: &[Vec<bool>]) -> std::io::Result<()> {
+    let before = saved_for(dir, key).unwrap_or_default();
+    let in_copy = in_copy
+        .iter()
+        .enumerate()
+        .map(|(note, items)| {
+            items
+                .iter()
+                .enumerate()
+                .map(|(at, held)| {
+                    *held || before.get(note).and_then(|items| items.get(at)) == Some(&true)
+                })
+                .collect()
+        })
+        .collect();
+    let saved = CopiesSaved {
+        key: key.to_owned(),
+        in_copy,
+    };
+    write_private(&private_folder(dir)?, SAVED, &serde_json::to_vec(&saved)?)
+}
+
+/// Refused: a file listed can be saved, and no copy saved for this move holds it yet.
+pub const SAVE_FILES_FIRST: &str = "Some files listed can't be shown here. Choose Save a copy to \
+     keep them before you remove your earlier OpenBot.";
+
+/// Refused: the confirmation doesn't name exactly what this removal goes without (`without_list`).
+pub const CONFIRM_WITHOUT: &str = "What your earlier OpenBot would be removed without changed \
+     since you read it. Read the list again, then confirm.";
+
+/**
+What removing the earlier OpenBot of the move that waits (`to_confirm`) goes without, by each item's
+name, in the notes' order: each item missing (`Look::Missing`) or only partly shown (`Look::Partly`),
+and each file a copy saved for this move failed to hold. Every item, when the kept text can't be
+read. Err (`SAVE_FILES_FIRST`): a file a copy can hold (`Look::InCopy`) is held by no copy saved for
+this move yet.
+*/
+pub fn without_list(dir: &Path, to_confirm: &ToConfirm) -> Result<Vec<String>, &'static str> {
+    let earlier = earlier_text(dir, to_confirm).ok();
+    let saved = saved_for(dir, &to_confirm.key);
+    let mut without = Vec::new();
+    for (index, note) in to_confirm.notes.iter().enumerate() {
+        for (at, item) in note.items.iter().enumerate() {
+            let look = earlier
+                .as_ref()
+                .and_then(|earlier| earlier.get(index)?.get(at))
+                .map_or(Look::Missing, |item| item.look);
+            let listed = match look {
+                Look::Shown | Look::Nothing => false,
+                Look::Missing | Look::Partly => true,
+                Look::InCopy => match saved.as_ref().map(|saved| {
+                    saved.get(index).and_then(|items| items.get(at)) == Some(&true)
+                }) {
+                    Some(held) => !held,
+                    None => return Err(SAVE_FILES_FIRST),
+                },
+            };
+            if listed {
+                without.push(item.clone());
+            }
+        }
+    }
+    Ok(without)
+}
+
+/**
+Whether the person may confirm removing the earlier OpenBot of the move that waits (`to_confirm`)
+without `without`: only when that is exactly what it goes without (`without_list`), named in the
+same order, and every file a copy can hold was saved for this move. Checked where the confirmation
+is saved, as the screen checks it.
+*/
+pub fn may_confirm(
+    dir: &Path,
+    to_confirm: &ToConfirm,
+    without: &[String],
+) -> Result<(), &'static str> {
+    if without_list(dir, to_confirm)? == without {
+        Ok(())
+    } else {
+        Err(CONFIRM_WITHOUT)
+    }
 }
 
 /// `text` as a new file in `folder`, `COPY_NAME` or the next free name, never over a file already
