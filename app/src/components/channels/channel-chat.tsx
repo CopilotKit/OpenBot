@@ -79,6 +79,7 @@ import {
   approvalsWaiting,
   finishedInConversation,
   type LeftCall,
+  callsBeingCarriedOn,
   leftAnswers,
   leftEndingKind,
   leftInConversation,
@@ -198,6 +199,7 @@ import {
   repairUnansweredToolCalls,
   unansweredToolCalls,
   withStoredAnswers,
+  withoutStandIns,
 } from "@/lib/copilot/repair-history";
 import { askRunFailure } from "@/lib/copilot/run-failure";
 import { holdPartOfHistory } from "@/lib/copilot/run-parts";
@@ -315,6 +317,7 @@ const CUT_OFF = new Set([
 
 /** No calls, kept as one array so an empty answer never draws the conversation again. */
 const NO_CALLS: LeftCall[] = [];
+const NO_IDS: string[] = [];
 
 /** What Continue sends, as the person. */
 const CARRY_ON = "Please carry on where you stopped.";
@@ -2582,9 +2585,13 @@ export function ChannelChat({
    *
    * Read from the approval itself, which the server marks `completed` only once that turn has ended,
    * so it is the same record whichever tab or device decided it. Not polled: the server announces the
-   * decision and the end (its `approvals` hint), and the queue is read again on each. The
-   * conversation's work (`carriedByServer` below) does not list this turn: the server lists only a
-   * turn it carries on its own queue, which an approval's carry-on joins only when handed on.
+   * decision and the end (its `approvals` hint), and the queue is read again on each.
+   *
+   * THE SERVER'S OWN LIST IS THE BETTER WORD, WHERE IT GIVES ONE. A step allowed while the Bot is busy
+   * waits for the conversation, up to half an hour, and this counts ten minutes: the conversation
+   * then read as at rest over a step still to come. A server that lists the step in the
+   * conversation's work until it is done with it (`carriedByServer` below) keeps the conversation
+   * working for exactly that long. This stays for a server from before that.
    */
   const carryingOn = useCarryingOnAfterApproval(channel.threadId);
   /*
@@ -2686,6 +2693,12 @@ export function ChannelChat({
       ...approvalQueueOptions(),
       select: (queue) => leftInConversation(queue, channel.threadId),
     }).data ?? NO_CALLS;
+  /** The steps the person answered that the server still has to finish: drawn as going on. */
+  const carriedCalls =
+    useQuery({
+      ...approvalQueueOptions(),
+      select: (queue) => callsBeingCarriedOn(queue, channel.threadId),
+    }).data ?? NO_IDS;
 
   /*
    * THE FOURTH: THE SERVER IS CARRYING THE PERSON'S TURN ON, between one run and the next too. It
@@ -4594,7 +4607,16 @@ export function ChannelChat({
     carriedByServer;
   const refused = withRefusedTurns(
     // A step the server could not carry on from is drawn with the answer it got (`withLeftAnswers`).
-    transcriptMessages(withLeftAnswers(shown.messages, leftCalls), seed),
+    transcriptMessages(
+      withLeftAnswers(
+        // Only while the conversation reads as working: a step is never left turning at rest.
+        carryingOn || carriedByServer
+          ? withoutStandIns(shown.messages, new Set(carriedCalls))
+          : shown.messages,
+        leftCalls,
+      ),
+      seed,
+    ),
     storedRefusals ?? [],
   );
   for (const [messageId, sentence] of refusals)
@@ -5137,6 +5159,7 @@ export function ChannelChat({
             // Not while what was kept from last time is up: that is a transcript, drawn as one.
             restoring={historyLoading && !shown.fromKept}
             kept={shown.fromKept}
+            carriedCalls={carriedCalls}
             /*
              * Older messages still to read, while what is drawn is the agent's own: never over the
              * stored copy or a kept picture, whose presses go nowhere.
