@@ -103,6 +103,14 @@ pub const RECORD_UNREADABLE: &str = "OpenBot couldn't read its record of the mov
 pub const REFUSED: &str = "That folder belongs to OpenBot and is deleted with it. Choose a folder \
      of your own, such as Documents.";
 
+/// The local time's offset from UTC, read at launch while the app had one thread.
+static LOCAL_OFFSET: std::sync::OnceLock<time::UtcOffset> = std::sync::OnceLock::new();
+
+/// Sets the local time's offset the earlier text shows times in. Call it once, at launch.
+pub fn set_local_offset(offset: time::UtcOffset) {
+    let _ = LOCAL_OFFSET.set(offset);
+}
+
 /// The most bytes of the export's records kept, and of one workspace file.
 const MOST_BYTES: usize = 64 * 1024 * 1024;
 const FILE_MOST: usize = 8 * 1024 * 1024;
@@ -453,13 +461,13 @@ fn unhidden(text: &str) -> String {
     text.chars().filter(|c| !unseen(*c)).collect()
 }
 
-/// A value as the export writes it, read: a date (`$date`) as its text, bytes (`$bytes`) as text
-/// where they are text, at every depth.
+/// A value as the export writes it, read: a date (`$date`) in the local time (`local_time`), bytes
+/// (`$bytes`) as text where they are text, at every depth.
 fn read_value(value: &Value) -> Value {
     match value {
         Value::Object(fields) => {
             if let Some(date) = fields.get("$date").and_then(Value::as_str) {
-                return Value::String(date.to_owned());
+                return Value::String(local_time(date));
             }
             if let Some(bytes) = fields.get("$bytes").and_then(Value::as_str) {
                 return Value::String(match STANDARD.decode(bytes) {
@@ -481,20 +489,71 @@ fn read_value(value: &Value) -> Value {
     }
 }
 
-/// Whether a field is the record's own id or another record's: nothing a person reads.
-fn an_id(field: &str) -> bool {
-    field == "id" || field == "t" || field.ends_with("Id") || field.ends_with("_id")
+/**
+The fields of a record shown in its text: what a person named it, wrote in it or set on it, and when
+it was made or changed. Any other field, such as an id, an owner, an avatar seed or a next run, is
+the app's own, and isn't shown.
+*/
+const SHOWN_FIELDS: &[&str] = &[
+    "name",
+    "title",
+    "description",
+    "summary",
+    "roleDescription",
+    "content",
+    "text",
+    "bytes",
+    "path",
+    "value",
+    "instruction",
+    "instructions",
+    "systemPrompt",
+    "configuration",
+    "delegationMode",
+    "delegationInstructions",
+    "successCriteria",
+    "suggestedPrompts",
+    "opening",
+    "visibility",
+    "enabled",
+    "cron",
+    "timezone",
+    "intervalMinutes",
+    "createdAt",
+    "updatedAt",
+];
+
+/// A stored time (RFC 3339, in UTC) in the local time (`set_local_offset`), such as
+/// "Dec 1, 2026, 1:00 AM"; with "UTC" after it where the local offset isn't known. Text that isn't
+/// such a time is given back as it is.
+fn local_time(stored: &str) -> String {
+    use time::format_description::well_known::Rfc3339;
+    let Ok(at) = time::OffsetDateTime::parse(stored, &Rfc3339) else {
+        return stored.to_owned();
+    };
+    let offset = LOCAL_OFFSET.get().copied();
+    let shown = at
+        .to_offset(offset.unwrap_or(time::UtcOffset::UTC))
+        .format(time::macros::format_description!(
+            "[month repr:short] [day padding:none], [year], [hour repr:12 padding:none]:[minute] [period]"
+        ));
+    match (shown, offset) {
+        (Ok(shown), Some(_)) => shown,
+        (Ok(shown), None) => format!("{shown} UTC"),
+        (Err(_), _) => stored.to_owned(),
+    }
 }
 
-/// A record's fields as plain text, each as `name: value`, a value over lines below its name,
-/// indented; a nested value whole, as JSON. Nothing is cut.
+/// A record's shown fields (`SHOWN_FIELDS`) as plain text, each as `name: value`, a value over
+/// lines below its name, indented; a nested value whole, as JSON; a time in the local time
+/// (`local_time`). Nothing is cut.
 fn fields_text(record: &Value) -> String {
     let Some(fields) = record.as_object() else {
         return String::new();
     };
     let mut text = String::new();
     for (field, value) in fields {
-        if an_id(field) {
+        if !SHOWN_FIELDS.contains(&field.as_str()) {
             continue;
         }
         let value = read_value(value);

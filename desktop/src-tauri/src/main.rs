@@ -19431,6 +19431,10 @@ fn main() {
     // The local time's offset from UTC, for the log's first line. Read now, while this is the only
     // thread: on macOS and Linux the time crate refuses to read it once there are others.
     let local_offset = time::UtcOffset::current_local_offset().ok();
+    // The times the earlier text of a move shows, in the local time (`move_earlier`).
+    if let Some(offset) = local_offset {
+        openbot_desktop_lib::move_earlier::set_local_offset(offset);
+    }
     // After an in-app update, or from the installer's last page: in front as the window first shows.
     let from_installer = started_by_installer(&args);
     // OpenBot opening again for a launch made while it quit (`open_again_after_quit`).

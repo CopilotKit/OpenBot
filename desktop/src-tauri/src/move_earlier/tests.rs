@@ -239,6 +239,43 @@ fn every_item_the_server_names_shows_its_earlier_text_in_full() {
 }
 
 /**
+A record's text shows the fields a person set and reads, and each time in local time: never a field
+only the app uses, such as an avatar seed, an owner or a next run, and never a UTC time as stored.
+*/
+#[test]
+fn a_records_text_shows_person_fields_and_local_times_only() {
+    set_local_offset(time::UtcOffset::from_hms(-8, 0, 0).unwrap());
+    let records = [json!({"t": "row", "table": "agent_profiles", "row": {
+        "agentId": "agent_1", "ownerUserId": "person_1", "title": "Plans my days.",
+        "avatarSeed": "agent_1-seed", "goalByTitle": false, "delegationMode": "orchestrate",
+        "delegationInstructions": "Hand out the trips.",
+        "nextRunAt": {"$date": "2026-12-02T09:00:00.000Z"},
+        "createdAt": {"$date": "2026-12-01T09:00:00.000Z"}}})];
+    let named = [json!({"table": "agent_profiles",
+        "key": {"agentId": "agent_1", "ownerUserId": "person_1"}})];
+    let (dir, waiting) = kept_with("person-fields", &records, &[note(&["Bot Plans"], &named)]);
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    let text = texts(&look)[0].unwrap();
+    assert!(text.contains("title: Plans my days."), "{text}");
+    assert!(
+        text.contains("delegationInstructions: Hand out the trips."),
+        "{text}"
+    );
+    assert!(text.contains("createdAt: Dec 1, 2026, 1:00 AM"), "{text}");
+    for internal in [
+        "avatarSeed",
+        "agent_1-seed",
+        "ownerUserId",
+        "goalByTitle",
+        "nextRunAt",
+        "T09:00",
+    ] {
+        assert!(!text.contains(internal), "{internal} shown: {text}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
 No secret the export carries in a place of its own is kept, nor written into a saved copy: a key in
 a Bot's settings or its headers, an address with a key in it, a row of keys, connections, sessions,
 licences or sign-ins, a sealed model, app or Bot key, an install or session token, and a browser
