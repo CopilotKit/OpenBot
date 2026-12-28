@@ -2217,6 +2217,40 @@ fn learned_skills_named_by_the_server_show_their_files() {
 }
 
 /**
+The server's notes name a learned skill by its name alone, never by its scope. Two skills of the same
+name, one learned for everyone and one in the person's own space, can't be told apart: the item stays
+missing, and neither one's files are shown under it.
+*/
+#[test]
+fn two_learned_skills_of_the_same_name_stay_missing() {
+    let records = [
+        json!({"t": "learned-skill", "containerId": "openbot", "revision": "3",
+            "name": "trip-planning", "description": "For everyone.",
+            "files": [{"path": "SKILL.md", "content": "SHARED-FILE-CONTENT"}]}),
+        json!({"t": "learned-skill", "containerId": "user-0a1b2c", "revision": "4",
+            "name": "trip-planning", "description": "Only mine.",
+            "files": [{"path": "SKILL.md", "content": "OWN-FILE-CONTENT"}]}),
+    ];
+    let notes: Vec<Note> = serde_json::from_value(json!([
+        {"code": "regular-changed-both", "count": 1,
+            "message": "1 learned skill was changed on your earlier OpenBot since your last move.",
+            "items": ["Learned skill: trip-planning"], "actBeforeRemoval": true},
+        {"code": "learned-skills-refused",
+            "message": "Some skills your Bots learned couldn't be brought here.",
+            "items": ["trip-planning"]},
+    ]))
+    .unwrap();
+    let (dir, waiting) = kept_with("learned-skills-same-name", &records, &notes);
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    for item in look.iter().flatten() {
+        assert_eq!(item.look, Look::Missing, "{look:?}");
+        assert_eq!(item.text, None, "{look:?}");
+        assert_eq!(item.why.as_deref(), Some(NOT_SHOWN), "{look:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
 A key in an unusual place in a Bot's settings was kept, shown and copied: one in a list of extra
 settings, one among a command's arguments, and one under a harmless name. Settings written freely
 keep only what the app's own screens set (`KNOWN_SETTINGS`), so none of them is kept, shown or
