@@ -6,7 +6,7 @@ OpenBot's software and data on this computer removed.
 THE ORDER, as the API's "Moving to OpenBot Cloud" area lays it out (`api/openapi/moves.yaml`):
 1. Cloud: `createImport`, whose answer carries the public key a model key is sealed to. It must say
    Cloud holds what the move brings until the person confirms (`hold: held`), or the move stops
-   there (`NOT_HELD`), before anything is packed up.
+   there (`Failure::NotHeld`), before anything is packed up.
 2. Here: `createExport` (sealing the model key to that key when the person brings it), then
    `getExport` until it is ready. Its counts by kind are what the move is checked against.
 3. Each part: `downloadExportPart` here, its SHA-256 checked, then `uploadImportPart` on Cloud,
@@ -958,10 +958,10 @@ pub const THIS_OPENBOT_FINISH_LATER: &str = "This OpenBot needs an update before
      then try again: the move starts over from the beginning.";
 
 /// Said when OpenBot Cloud doesn't hold what the move brings until the person confirms
-/// (`Import::hold`): the move stopped before anything was packed up.
-pub const NOT_HELD: &str = "OpenBot Cloud can't hold your Bots until you confirm the move, so \
-     nothing was packed up or sent, and OpenBot on this computer wasn't changed. Try again once \
-     OpenBot Cloud is updated.";
+/// (`Import::hold`): the move stopped before anything was packed up. Nothing on this computer is
+/// out of date, so it never asks the person to update OpenBot.
+pub const NOT_HELD: &str = "OpenBot Cloud isn't ready for this move yet. Nothing was moved, and \
+     nothing was removed from this computer. Try again later.";
 
 /// `notes` with what stays on this computer last (`move_left_behind::stays`), where something does.
 pub fn with_staying(mut notes: Vec<MoveNote>, staying: &Option<MoveNote>) -> Vec<MoveNote> {
@@ -1273,6 +1273,12 @@ pub enum Failure {
     false), so the move was refused before anything was packed up or sent. `said` names it.
     */
     NotAllowed { said: String },
+    /**
+    OpenBot Cloud's import doesn't hold what the move brings until the person confirms
+    (`Import::hold`), so the move stopped before anything was packed up or sent. Cloud isn't
+    ready for it yet: Try again goes on once it is, with nothing of this try in its way.
+    */
+    NotHeld,
 }
 
 /**
@@ -1291,6 +1297,7 @@ impl Failure {
     pub fn said(&self) -> &str {
         match self {
             Failure::Stopped { said } | Failure::NotAllowed { said } => said,
+            Failure::NotHeld => NOT_HELD,
             Failure::Failed {
                 stage: Stage::Export,
                 ..
@@ -1311,6 +1318,7 @@ impl Failure {
             Failure::Stopped { .. } => "move-stopped",
             Failure::Mismatch { .. } => "move-mismatch",
             Failure::NotAllowed { .. } => "move-not-allowed",
+            Failure::NotHeld => "move-not-held",
         }
     }
 
@@ -1319,6 +1327,7 @@ impl Failure {
         match self {
             Failure::Failed { detail, .. } | Failure::Mismatch { detail, .. } => detail,
             Failure::Stopped { said } | Failure::NotAllowed { said } => said,
+            Failure::NotHeld => "OpenBot Cloud's import doesn't hold the move",
         }
     }
 
@@ -1476,9 +1485,7 @@ pub fn run(
         && import.hold.as_deref() != Some(crate::move_left_behind::HELD)
     {
         log::warn!("[move] OpenBot Cloud's import doesn't hold the move: nothing is packed up");
-        return Err(Failure::Stopped {
-            said: NOT_HELD.to_owned(),
-        });
+        return Err(Failure::NotHeld);
     }
     let recipient_key = import.recipient_key.as_ref();
 

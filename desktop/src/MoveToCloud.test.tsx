@@ -781,6 +781,34 @@ test("a move that fails removes nothing, and Try again moves again", async () =>
   }
 });
 
+test("a move OpenBot Cloud isn't ready for says so, never to update, and Try again moves once it is", async () => {
+  const view = await atConfirm();
+  // As `move_to_cloud` answers when OpenBot Cloud doesn't hold the move (`Failure::NotHeld`).
+  const said =
+    "OpenBot Cloud isn't ready for this move yet. Nothing was moved, and nothing was removed from this computer. Try again later.";
+  let attempts = 0;
+  answers.move_to_cloud = () => {
+    attempts += 1;
+    if (attempts === 1) throw { said, detail: null, kind: "move-not-held" };
+    return { ...MOVED, connectAi: false };
+  };
+  await userEvent.click(
+    view.getByRole("button", { name: "Move to OpenBot Cloud" }),
+  );
+  expect(
+    await view.findByRole("heading", {
+      name: "OpenBot Cloud isn't ready for your move yet",
+    }),
+  ).toBeTruthy();
+  expect(view.getByText(said)).toBeTruthy();
+  expect(view.container.textContent ?? "").not.toMatch(/update/i);
+  expect(view.queryByText("Technical details")).toBe(null);
+  // The same window, with no restart: Try again moves once OpenBot Cloud holds it.
+  await userEvent.click(view.getByRole("button", { name: "Try again" }));
+  await view.findByRole("heading", { name: "You're on OpenBot Cloud" });
+  expect(called("move_to_cloud")).toHaveLength(2);
+});
+
 test("a move cut off at its last check says it waits to finish, and Finish finishes it", async () => {
   const view = await atConfirm();
   // The connection went between the matching check and the answer to `confirmed`: the record

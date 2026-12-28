@@ -393,7 +393,16 @@ the move stops there. Nothing is packed up or sent, and nothing here is stopped 
 */
 #[test]
 fn a_cloud_that_doesnt_hold_the_move_stops_it_before_anything_is_packed() {
-    let mut local = native_export();
+    // One approval rule stays on this computer.
+    let mut local = WithLeftBehind::new(native_export(), |_: &str| {
+        Ok(move_left_behind::SPECS
+            .iter()
+            .map(|spec| LeftBehind {
+                table: spec.table.to_owned(),
+                rows: Some(u64::from(spec.table == "approval_rules")),
+            })
+            .collect())
+    });
     let mut cloud = MemoryCloud {
         no_hold: true,
         ..MemoryCloud::default()
@@ -413,16 +422,56 @@ fn a_cloud_that_doesnt_hold_the_move_stops_it_before_anything_is_packed() {
     println!(
         "no hold: {:?}; packed {}, sent {:?}",
         ran.as_ref().map(|_| "moved").map_err(Failure::kind),
-        local.asked_model_keys.is_some(),
+        local.inner.asked_model_keys.is_some(),
         cloud.received.keys().collect::<Vec<_>>()
     );
-    assert!(
-        matches!(&ran, Err(Failure::Stopped { said }) if said == NOT_HELD),
-        "{:?}",
-        ran.map(|_| ())
+    // The window says, in plain words, that OpenBot Cloud isn't ready, that nothing moved or was
+    // removed, and to try again later: never to update OpenBot, which is already the newest.
+    let failure = ran.as_ref().map(|_| ()).unwrap_err();
+    assert_eq!(failure.kind(), "move-not-held");
+    assert_eq!(
+        failure.said(),
+        "OpenBot Cloud isn't ready for this move yet. Nothing was moved, and nothing was removed \
+         from this computer. Try again later."
     );
-    assert_eq!(local.asked_model_keys, None, "the export was asked for");
+    assert!(
+        !failure.said().to_lowercase().contains("update"),
+        "{}",
+        failure.said()
+    );
+    assert_eq!(
+        local.inner.asked_model_keys, None,
+        "the export was asked for"
+    );
     assert!(cloud.received.is_empty());
     assert!(!here.removed);
     assert!(!dir.exists(), "a record was kept");
+
+    // Once OpenBot Cloud holds the move, Try again in the same session packs up and goes on:
+    // nothing from the try that stopped is in its way.
+    cloud.no_hold = false;
+    let again = run(
+        &mut local,
+        &mut cloud,
+        &mut here,
+        &asked(),
+        &mut Steps::default(),
+    );
+    println!(
+        "held on Try again: {:?}; packed {}, sent {:?}",
+        again.as_ref().map(|_| "moved").map_err(Failure::kind),
+        local.inner.asked_model_keys.is_some(),
+        cloud.received.keys().collect::<Vec<_>>()
+    );
+    let moved = again.unwrap();
+    assert!(
+        local.inner.asked_model_keys.is_some(),
+        "nothing was packed up"
+    );
+    assert!(!cloud.received.is_empty(), "nothing was sent");
+    // What stays is named, and the removal waits for the person, as on a first try.
+    let to_confirm = moved.to_confirm.expect("the removal didn't wait");
+    assert!(to_confirm.confirm_needed);
+    assert!(!here.removed);
+    let _ = std::fs::remove_dir_all(&dir);
 }

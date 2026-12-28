@@ -392,7 +392,8 @@ pub async fn keep_self_contained<R: tauri::Runtime>(
 A move that ran and didn't finish is kept on record (`moving::record_failed_move`), so a Keep chosen
 after it brings the offer back after the next update. Only the move's own failures: a sign-in that
 didn't finish (Cancel among them), a second move refused while one runs, or an app connected
-elsewhere never started it.
+elsewhere never started it. Nor did a move OpenBot Cloud wasn't ready for (`move-not-held`): it
+stopped before anything was packed up, so Try again is a first try, not a Retry (`tried_before`).
 */
 pub(crate) fn note_outcome<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
@@ -849,6 +850,8 @@ fn move_now<R: tauri::Runtime>(
         // OpenBot Cloud's own sentence is the whole of what it said: nothing to show beside it.
         let mut problem = match &failure {
             moving::Failure::Stopped { said } => Problem::plain(said.clone()),
+            // Not ready yet: its sentence says all of it, and Try again goes on once Cloud is.
+            moving::Failure::NotHeld => Problem::plain(failure.said().to_owned()),
             // The window's detail may name items the log line above never does.
             _ => Problem::with(failure.said(), failure.shown().to_owned()),
         };

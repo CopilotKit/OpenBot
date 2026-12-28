@@ -748,7 +748,9 @@ export function MoveToCloud({
               ? "Not everything arrived"
               : problem.kind === "move-not-allowed"
                 ? "Your Bots can't move there"
-                : "The move didn't finish"}
+                : problem.kind === "move-not-held"
+                  ? "OpenBot Cloud isn't ready for your move yet"
+                  : "The move didn't finish"}
         </h1>
         <p className="lede">{problem.said}</p>
         <div className="local-alert needs move-safe" role="status">

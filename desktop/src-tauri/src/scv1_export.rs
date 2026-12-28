@@ -30,6 +30,8 @@ pub fn here_said(failure: &crate::move_to_cloud::Failure) -> &str {
         }
         crate::move_to_cloud::Failure::Stopped { .. }
         | crate::move_to_cloud::Failure::NotAllowed { .. } => failure.said(),
+        // Only a move to OpenBot Cloud asks it to hold the move (`move_to_cloud::run`).
+        crate::move_to_cloud::Failure::NotHeld => failure.said(),
     }
 }
 
