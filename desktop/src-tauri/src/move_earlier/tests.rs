@@ -1529,7 +1529,7 @@ fn each_item_says_whether_it_is_shown_saved_or_missing() {
     ];
     let items = [
         "Routine Mornings",
-        "Routine Gone",
+        "Routine Gone: removed on Regular, kept here",
         "AI key",
         "Planner's workspace file: photo.png",
     ];
@@ -1553,7 +1553,10 @@ fn each_item_says_whether_it_is_shown_saved_or_missing() {
     let saved = save_copy(&dir, &to_confirm, &picked, &[]).unwrap();
     assert_eq!(saved.in_copy, vec![vec![true, true, false, true]]);
     let copy = std::fs::read_to_string(&saved.path).unwrap();
-    let gone = copy.split("- Routine Gone\n").nth(1).unwrap();
+    let gone = copy
+        .split("- Routine Gone: removed on your earlier OpenBot, kept here\n")
+        .nth(1)
+        .unwrap();
     assert!(gone.starts_with("\n- AI key"), "{copy}");
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&picked);
@@ -1631,7 +1634,13 @@ fn only_the_servers_own_no_record_says_nothing() {
         serde_json::from_value(note).unwrap()
     };
     let notes = [
-        named_none(&["Routine Gone", "Routine Lost"], Some(json!([null]))),
+        named_none(
+            &[
+                "Routine Gone: removed on Regular, kept here",
+                "Routine Lost",
+            ],
+            Some(json!([null])),
+        ),
         named_none(&["Routine Unnamed"], None),
         named_none(&["Routine Odd"], Some(json!([{"table": "schedules"}]))),
     ];
@@ -2670,6 +2679,64 @@ fn chat_files_kept_as_rows_are_never_kept_or_counted() {
     assert_eq!(
         without_list(&dir, &waiting.to_confirm()),
         Ok(vec!["Conversation Trips".to_owned()])
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
+Some things a note asks the person to copy showed nothing, and weren't on the list of what the
+removal goes without: an AI connection whose key changed, and "and 37 more", for which the server
+names no record. Where a note asks the person to act, an item with no record can't be shown, unless
+it was removed there; a note that doesn't ask still says nothing for one. Each item is worded as the
+server writes it.
+*/
+#[test]
+fn no_record_where_a_note_asks_to_act_is_not_shown_unless_removed_there() {
+    let acts = note(
+        &[
+            "OpenAI (its key changed there, kept here)",
+            "Planner's key",
+            "Routine Gone: removed on Regular, kept here",
+            "Routine Lost: removed there, kept here",
+            "Bot Planner (its key removed there, kept here)",
+            "and 37 more",
+        ],
+        &[const { Value::Null }; 6],
+    );
+    let says: Note = serde_json::from_value(json!({
+        "code": "regular-routines-off",
+        "message": "Some routines were switched off on your earlier OpenBot, so they are off here too.",
+        "items": ["Routine Mornings"],
+        "records": [null],
+        "actBeforeRemoval": false,
+    }))
+    .unwrap();
+    let (dir, waiting) = kept_with("no-record-act", &[], &[acts, says]);
+    let to_confirm = waiting.to_confirm();
+    let look = earlier_text(&dir, &to_confirm).unwrap();
+    let looks: Vec<Vec<Look>> = look
+        .iter()
+        .map(|items| items.iter().map(|item| item.look).collect())
+        .collect();
+    assert_eq!(
+        looks,
+        vec![
+            vec![
+                Look::Missing,
+                Look::Missing,
+                Look::Nothing,
+                Look::Nothing,
+                Look::Nothing,
+                Look::Missing,
+            ],
+            vec![Look::Nothing],
+        ]
+    );
+    assert_eq!(look[0][0].why.as_deref(), Some(NOT_SHOWN));
+    let items = &to_confirm.notes[0].items;
+    assert_eq!(
+        without_list(&dir, &to_confirm),
+        Ok(vec![items[0].clone(), items[1].clone(), items[5].clone()])
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

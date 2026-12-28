@@ -343,8 +343,9 @@ pub enum Look {
     /// whose messages were left out for the size (`PART_LEFT_OUT`), or whose pictures and files sent
     /// in it are only named (`not_words`). The rest is only in the earlier OpenBot.
     Partly,
-    /// The server names no record for it, such as one removed on the earlier OpenBot: there is
-    /// nothing to show, and nothing is said.
+    /// The server names no record for it in a note that doesn't ask the person to act, or it was
+    /// removed on the earlier OpenBot (`removed_there`): there is nothing to show, and nothing is
+    /// said.
     Nothing,
     /// A file only a saved copy holds (`FILE_IN_COPY`): a workspace file, or a skill's file that
     /// isn't text.
@@ -2208,9 +2209,28 @@ fn stored_file(kept: &KeptFile, named: &NoteRecord) -> Option<(String, PathBuf)>
 }
 
 /**
+How the server ends an item that names no record because it was removed in the earlier OpenBot and
+kept here, as the person reads it (`move_to_cloud::earlier_words` says "Regular" as "your earlier
+OpenBot"): "NAME: removed on Regular, kept here", "NAME: removed there, kept here", and "NAME (its
+key removed there, kept here)".
+*/
+const REMOVED_THERE: &[&str] = &[
+    ": removed on your earlier OpenBot, kept here",
+    ": removed there, kept here",
+    " (its key removed there, kept here)",
+];
+
+/// Whether `item` says it was removed in the earlier OpenBot, so there is nothing of it to copy.
+fn removed_there(item: &str) -> bool {
+    REMOVED_THERE.iter().any(|said| item.ends_with(said))
+}
+
+/**
 Each note's items, with the earlier OpenBot's text for each, from `kept`. An item whose record was
 left out for the size says so (`LEFT_OUT`); one never kept, such as a row of keys, or not in the
-export, says it can't be shown here (`NOT_SHOWN`), at any size.
+export, says it can't be shown here (`NOT_SHOWN`), at any size. So does one the server names no
+record for in a note that asks the person to act, unless it says it was removed there
+(`removed_there`).
 */
 fn items_from(kept: &KeptFile, to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> {
     to_confirm
@@ -2242,6 +2262,12 @@ fn items_from(kept: &KeptFile, to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> 
                     let (look, why) = match (&text, &record) {
                         (Some(_), _) if partly => (Look::Partly, None),
                         (Some(_), _) => (Look::Shown, None),
+                        // The server named no record where the note asks the person to act, such
+                        // as an AI connection whose key changed, or "and 37 more": it is only in
+                        // the earlier OpenBot.
+                        (None, None) if note.act_first && !removed_there(&note.items[at]) => {
+                            (Look::Missing, Some(NOT_SHOWN))
+                        }
                         // The server named no record, such as one removed there: nothing to say.
                         (None, None) => (Look::Nothing, None),
                         (None, Some(_)) if left_out => (Look::Missing, Some(LEFT_OUT)),
