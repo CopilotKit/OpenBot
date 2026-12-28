@@ -364,7 +364,7 @@ describe("the one list of files OpenBot reads", () => {
       }
     /*
      * The one refusal only send_file makes, of contents written as text that aren't
-     * (`SEND_FILE_CONTENTS_WORDS.notText`, server/src/files/send-file-tool.ts), is said in its
+     * (the server's `SEND_FILE_CONTENTS_WORDS.notText`), is said in its
      * description, and only there: computer_send_file sends bytes, never text.
      */
     const notText =

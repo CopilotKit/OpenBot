@@ -52,13 +52,12 @@ export function unshowablePicturesInWords(): string {
  * any other file is delivered as a download. Refused: an empty file and one over the size limit for
  * its kind, as every file is; a picture OpenBot can't show (`UNSHOWABLE_PICTURE_EXTENSIONS`; any
  * other image format, a Photoshop file or a JPEG XL, is a download); a file named as a picture
- * OpenBot shows or a PDF whose bytes are neither (`misnamedClaim`, server/src/channels/upload-stream.ts);
+ * OpenBot shows or a PDF whose bytes are neither (the server's `misnamedClaim`);
  * a file named as a Word, Excel or PowerPoint file whose bytes are not that Office package (an older
  * .doc renamed .docx, or one saved with a password, which makes it an OLE file like an older one,
- * refused by `storeBotFile` with `oleRefusalSentence`, server/src/files/bot-files.ts); and a real
+ * refused by the server's `storeBotFile` with `oleRefusalSentence`); and a real
  * package OpenBot can't open (with macros, a template or a slide show, or too large once unpacked),
- * which the server checks as it checks an upload (`checkOfficePackage`,
- * server/src/channels/office-package.ts).
+ * which the server checks as it checks an upload (`checkOfficePackage`).
  *
  * The picture and Office lists are built from the shared lists, and both tools' descriptions say
  * them from here, so neither promises a file the server refuses for what it is. Each list is said in
@@ -97,11 +96,9 @@ export const SEND_FILE_CONTENTS_TOOL_DESCRIPTION = `Send a file you made to the 
 
 /**
  * What the person reads when a Bot's file was refused as a picture OpenBot can't show: the pictures
- * it can. Its one caller is `storeBotFile` (`BOT_FILE_WORDS.unsupported`,
- * server/src/files/bot-files.ts). There a file named as a Word, Excel or PowerPoint file, a picture
+ * it can. Its one caller is the server's `storeBotFile` (`BOT_FILE_WORDS.unsupported`). There a file named as a Word, Excel or PowerPoint file, a picture
  * OpenBot shows or a PDF that isn't one is refused only when its bytes make it a `file`
- * (`officeRefusalSentence` and `oleRefusalSentence`, server/src/channels/office-package.ts;
- * `misnamedFileSentence`, server/src/channels/upload-stream.ts), and a file refused here is an
+ * (the server's `officeRefusalSentence`, `oleRefusalSentence` and `misnamedFileSentence`), and a file refused here is an
  * `unsupported-image`, so it is never one of those.
  *
  * The verdict may come from the name alone: a file named as a picture in
