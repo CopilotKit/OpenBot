@@ -1456,6 +1456,43 @@ fn the_earlier_openbots_chain_names_the_same_parts_every_read_and_its_text_shows
 }
 
 /**
+The Bot's reasoning read as if it had said it: a thinking part of its message, and a reasoning
+message, showed beside what it said. Each says it is the Bot's own thinking, never said.
+*/
+#[test]
+fn the_bots_reasoning_never_reads_as_said() {
+    let records = [
+        json!({"t": "row", "table": "channels", "row": {"id": "ch1", "name": "Trips"}}),
+        json!({"t": "history", "channelId": "ch1", "threadId": "t1", "runs": [{"messages": [
+            {"role": "user", "content": [{"type": "text", "text": "Book Lisbon."}]},
+            {"role": "reasoning", "content": "Check the May dates first."},
+            {"role": "assistant", "content": [
+                {"type": "thinking", "thinking": "They like window seats."},
+                {"type": "text", "text": "Booked for May."}]}]}]}),
+    ];
+    let (dir, waiting) = kept_with(
+        "reasoning",
+        &records,
+        &[note(&["Conversation Trips"], &[row("channels", "ch1")])],
+    );
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    let trips = texts(&look)[0].unwrap();
+    assert!(trips.contains("assistant: Booked for May."), "{trips}");
+    for thought in ["Check the May dates first.", "They like window seats."] {
+        let line = trips
+            .lines()
+            .find(|line| line.contains(thought))
+            .unwrap_or_else(|| panic!("{thought} isn't shown: {trips}"));
+        assert!(
+            line.contains("the Bot's own thinking, never said"),
+            "{line}"
+        );
+        assert!(!line.contains("assistant: They"), "{line}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
 AI connections and voice calls never showed, though notes ask the person to copy them: their tables'
 names sound like keys and sign-ins, so none of their rows was kept. They keep the columns a person
 reads (`ONLY_COLUMNS`), never an address or a key, and show. A learned skill shows its files.

@@ -467,7 +467,7 @@ fn words_only(history: &mut Value) {
             match message.get_mut("content") {
                 Some(Value::Array(parts)) => {
                     for part in parts {
-                        if part.get("text").and_then(Value::as_str).is_none() {
+                        if words(part).is_none() {
                             *part = named_only(part);
                         }
                     }
@@ -479,6 +479,27 @@ fn words_only(history: &mut Value) {
             }
         }
     }
+}
+
+/// The kinds of a message's part that hold the Bot's own thinking, never said to the person.
+const THINKING: &[&str] = &["reasoning", "thinking"];
+
+/// Said before the Bot's own thinking in a conversation's text: it never said it.
+const NEVER_SAID: &str = "(the Bot's own thinking, never said)";
+
+/// The words a part of a message holds: what was said, or the Bot's thinking (`THINKING`).
+fn words(part: &Value) -> Option<&str> {
+    part.get("text")
+        .or_else(|| part.get("thinking"))
+        .or_else(|| part.get("reasoning"))
+        .and_then(Value::as_str)
+}
+
+/// Whether `part` of a message is the Bot's own thinking (`THINKING`).
+fn thinking(part: &Value) -> bool {
+    part["type"]
+        .as_str()
+        .is_some_and(|kind| THINKING.iter().any(|thought| kind.contains(thought)))
 }
 
 /// `part`'s kind and name alone (`PART_NAMED_BY`), each short text.
@@ -1235,25 +1256,39 @@ fn fields_text(table: &str, record: &Value, kept: &[Kept], some_not_shown: &mut 
     text
 }
 
-/// A conversation's messages, each as `role: text`.
+/// A conversation's messages, each as `role: text`. The Bot's own thinking (a reasoning message, or
+/// a thinking part of its message) comes first, each on a line of its own that says it was never
+/// said (`NEVER_SAID`), never as what it said.
 fn messages_text(history: &Value) -> String {
     let mut text = String::new();
     for run in history["runs"].as_array().into_iter().flatten() {
         for message in run["messages"].as_array().into_iter().flatten() {
             let role = message["role"].as_str().unwrap_or("message");
-            let said: Vec<String> = match &message["content"] {
-                Value::String(said) => vec![said.clone()],
+            let thought = THINKING.contains(&role);
+            // Each part, and whether it is the Bot's own thinking.
+            let parts: Vec<(bool, String)> = match &message["content"] {
+                Value::String(said) => vec![(thought, said.clone())],
                 Value::Array(parts) => parts
                     .iter()
-                    .map(|part| match part["text"].as_str() {
-                        Some(said) => said.to_owned(),
-                        None => not_words(part),
+                    .map(|part| match words(part) {
+                        Some(said) => (thought || thinking(part), said.to_owned()),
+                        None => (thought, not_words(part)),
                     })
                     .collect(),
                 Value::Null => Vec::new(),
-                other => vec![not_words(other)],
+                other => vec![(thought, not_words(other))],
             };
-            text.push_str(&format!("{role}: {}\n", unhidden(&said.join("\n"))));
+            for (_, thinking) in parts.iter().filter(|(thought, _)| *thought) {
+                text.push_str(&format!("{NEVER_SAID} {}\n", unhidden(thinking)));
+            }
+            let said: Vec<&str> = parts
+                .iter()
+                .filter(|(thought, _)| !thought)
+                .map(|(_, said)| said.as_str())
+                .collect();
+            if !said.is_empty() || parts.is_empty() {
+                text.push_str(&format!("{role}: {}\n", unhidden(&said.join("\n"))));
+            }
         }
     }
     text
