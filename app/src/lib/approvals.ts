@@ -48,6 +48,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { withoutStandIns } from "@/lib/copilot/repair-history";
 import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
 import { optimistically } from "@/lib/optimistic";
@@ -262,6 +263,20 @@ export function leftAnswers(
     if (request.left && request.action.toolCallId)
       answers.set(request.action.toolCallId, request.left.answer);
   return answers;
+}
+
+/** The calls in this conversation the person answered and the server has not finished. */
+export function callsBeingCarriedOn(
+  inbox: Pick<ApprovalQueueData, "requests"> | undefined,
+  threadId: string,
+): string[] {
+  return (inbox?.requests ?? []).flatMap((request) =>
+    request.action.threadId === threadId &&
+    request.action.toolCallId &&
+    CARRYING_ON.has(request.status)
+      ? [request.action.toolCallId]
+      : [],
+  );
 }
 
 /** The inbox's keys. Every approval write invalidates the root: the queue, the settings and the grants. */
@@ -484,6 +499,10 @@ const CARRYING_ON = new Set(["approved", "denied", "consumed"]);
  * still not `completed` after it is one the resume loop is retrying or giving up on, not a turn this
  * conversation is in, and counting it would leave "Thinking" and Stop up, and messages parked behind
  * them, for good.
+ *
+ * A guess, for a server that doesn't say. A step allowed while the Bot is busy can wait longer than
+ * this, and a server that lists it in the conversation's work until it is done is believed over the
+ * clock (`carriedByServer` in channel-chat.tsx).
  */
 const CARRY_ON_MS = 2 * 5 * 60_000;
 
@@ -656,6 +675,7 @@ type TranscriptLine = {
   role: string;
   toolCalls?: readonly { id: string }[];
   toolCallId?: string;
+  content?: unknown;
 };
 
 /**
@@ -667,10 +687,14 @@ type TranscriptLine = {
  * Bot the same answer (`leftAnswers`).
  */
 export function withLeftAnswers<Line extends TranscriptLine>(
-  messages: readonly Line[],
+  given: readonly Line[],
   left: readonly LeftCall[],
 ): Line[] {
-  if (left.length === 0) return messages as Line[];
+  if (left.length === 0) return given as Line[];
+  const messages = withoutStandIns(
+    given,
+    new Set(left.map((call) => call.toolCallId)),
+  );
   const answered = new Set(
     messages.flatMap((message) =>
       message.role === "tool" && message.toolCallId ? [message.toolCallId] : [],
