@@ -5,6 +5,7 @@ import { SharingSections } from "@/components/bot-profile/sharing";
 import { ConnectorsTab } from "@/components/bot-connectors/connectors-tab";
 import { PageSection } from "@/components/layout/page-shell";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { canEditBot } from "@/lib/bot-admin/can-edit";
 import type { UsageDays } from "@/lib/bot-usage/queries";
 import { BotActivity } from "./bot-activity";
 import { InstructionsSkillsTab } from "./instructions-skills/tab";
@@ -56,7 +57,7 @@ export function BotAdminConnectorsTab({
         description="Choose which actions this Bot can take without asking first."
         title="Approvals"
       >
-        <BotApprovalRules agentId={agent.id} />
+        <BotApprovalRules agentId={agent.id} mayChangeBot={canEditBot(agent)} />
       </PageSection>
     </>
   );

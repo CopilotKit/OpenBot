@@ -164,6 +164,14 @@ On the audit trail, a decision made this way says so: **Allowed by auto mode**, 
 mode**, **Always allowed for this action**, **Blocked for this action**, **Asked a person first:
 set to always ask**, or **Allowed: approvals were skipped**.
 
+## The move rule
+
+Some Bots carry a rule marked as the move rule. Its row says: "This Bot asks before every change and
+can't reach the web or apps until its move is confirmed or you remove this rule." Its behaviour is
+shown greyed out and can't be changed. Someone who may change the Bot sees **Remove** beside it, in
+the Bot's **Approvals** on the web and in **Custom rules** on the phone. This holds whether the
+organization's custom rules are on or off.
+
 ## Answering a card
 
 The card says what the Bot is about to do and where it goes: for a connector's action, the recipients,
