@@ -42,6 +42,10 @@
  * - approval-outcomes.ts: shared/approval-outcomes.ts, word for word, so a step the person declined, or one
  *   skipped for nobody to approve, reads on the phone as it does in the web app. The phone kept its own copy of
  *   one sentence, which went stale the day the sentence changed.
+ * - approval-settings-words.ts: shared/approval-settings-words.ts, word for word, so Skip approvals means and still
+ *   asks about the same things on the phone as it does in the web app.
+ * - conversation-title.ts: shared/conversation-title.ts, word for word, so a conversation nobody has named
+ *   yet is called by the same first words on the phone as in the web app's sidebar.
  * - feature-gates.ts: shared/feature-gates.ts, word for word, so a feature this OpenBot doesn't have set up
  *   reads on the phone as it does in the web app ("Slack isn't available on this OpenBot yet."), never sending
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
@@ -52,8 +56,6 @@
  * - unread.ts: shared/unread.ts, word for word, so a conversation is unread on the phone exactly when it is
  *   in the web app and in the server's count: a Bot said the last thing after the person last read it. The
  *   phone kept a rule of its own that left out who spoke last.
- * - conversation-title.ts: shared/conversation-title.ts, word for word, so a conversation nobody has named
- *   yet is called by the same first words on the phone as in the web app's sidebar.
  * - web-address.ts: shared/web-address.ts, word for word, so a picture in a Bot's reply loads at once on the phone
  *   exactly when it does in the web app (it is the server's own), and every other one waits for a tap.
  * - ai-provider-marks.ts: the text of each mark shared/ai-provider-brands.ts gives a provider
@@ -79,8 +81,9 @@ export const COPIED = [
   "ai-provider-brands.ts",
   "approval-choices.ts",
   "approval-outcomes.ts",
-  "feature-gates.ts",
+  "approval-settings-words.ts",
   "conversation-title.ts",
+  "feature-gates.ts",
   "outside-steps.ts",
   "retry-wait.ts",
   "unread.ts",
