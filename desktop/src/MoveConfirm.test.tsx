@@ -369,10 +369,7 @@ const twoItems = {
 };
 /** The earlier OpenBot's text, as `move_earlier_text` reads it from the export the move kept. */
 const earlierText = [
-  [
-    { named: true, text: "instructions: Plan my week.\nKeep Fridays free." },
-    { named: true, text: null },
-  ],
+  [{ text: "instructions: Plan my week.\nKeep Fridays free." }, { text: null }],
 ];
 
 /**
@@ -397,6 +394,56 @@ test("each noted item shows the earlier OpenBot's text on the screen, without op
   expect(invokeCalls).toEqual([
     { command: "move_earlier_text", args: { key: "k7" } },
   ]);
+});
+
+/**
+ * Every item and every note past the twentieth is on the screen before the person confirms: the
+ * first twenty show, a line under them says how many more and where, and Show all lists the rest by
+ * name. An item named "And 5 more." shows its own name and earlier text, apart from that line.
+ */
+test("every named item can be read on the screen before the removal is confirmed", async () => {
+  const names = Array.from({ length: 25 }, (_, at) => `Routine r${at}`);
+  names[24] = "And 5 more.";
+  const notes = [
+    { text: COPY_FIRST, items: names, actFirst: true },
+    ...Array.from({ length: 24 }, (_, at) => ({
+      text: `Note n${at + 1}`,
+      items: [],
+      actFirst: false,
+    })),
+  ];
+  invokeHandler = async (command) =>
+    command === "move_earlier_text"
+      ? notes.map((note) =>
+          note.items.map((_, at) => ({ text: `earlier ${at}` })),
+        )
+      : null;
+  const screen = render(
+    <MoveConfirm toConfirm={{ key: "k9", notes }} onConfirmed={() => {}} />,
+  );
+  const showAll = await screen.findByRole("button", { name: "Show all 25" });
+  expect(screen.getAllByRole("listitem")).toHaveLength(20);
+  expect(screen.getAllByRole("region")).toHaveLength(20);
+  const allNotes = screen.getByRole("button", { name: "Show all 25 notes" });
+  for (const button of [showAll, allNotes]) {
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    await userEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+  }
+  const items = screen.getAllByRole("listitem");
+  expect(items).toHaveLength(25);
+  await waitFor(() => expect(items[24].textContent).toContain("earlier 24"));
+  items.forEach((item, at) => {
+    expect(item.textContent).toBe(`${names[at]}earlier ${at}`);
+  });
+  expect(
+    screen
+      .getAllByRole("region")
+      .map((note) => note.getAttribute("aria-label")),
+  ).toEqual(notes.map((note) => note.text));
+  expect(
+    screen.getByRole("button", { name: "Remove earlier OpenBot" }),
+  ).toBeTruthy();
 });
 
 /**

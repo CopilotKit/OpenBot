@@ -357,20 +357,9 @@ fn which_notes_ask_the_person_first() {
         "Copy this <a href=x>now</a>"
     );
     assert_eq!(plain(&"x".repeat(700), 600).chars().count(), 600);
-    let many: Vec<Note> = (0..25)
-        .map(|n| note(&format!("n{n}"), &[], Some(n == 24)))
-        .collect();
-    let shown = plain_notes(&many, &[], true);
-    assert_eq!(shown.len(), MOST_NOTES + 1);
-    assert!(
-        shown.last().unwrap().act_first,
-        "a note past the cut still counts"
-    );
 }
 
-use crate::move_to_cloud::{
-    move_notes, plain, plain_notes, MOST_NOTES, NOTE_CHARS, OLD_SERVER_NOTE,
-};
+use crate::move_to_cloud::{move_notes, plain, plain_notes, NOTE_CHARS, OLD_SERVER_NOTE};
 
 /// A record as the move leaves it once a check was asked and no answer came: a first try.
 fn asked_unanswered(notes: &[Note]) -> Waiting {
@@ -861,14 +850,22 @@ fn every_record_the_window_shows_can_be_confirmed() {
     }
 }
 
-/// A note naming more items than are shown says how many more there are.
+/// Every item and every note past the twentieth is kept by its own name, for the person to read
+/// before they confirm: none is said only as a count.
 #[test]
-fn a_note_with_more_items_than_shown_counts_the_rest() {
+fn every_note_and_item_past_twenty_is_kept_by_name() {
     let items: Vec<String> = (0..25).map(|n| format!("item {n}")).collect();
     let items: Vec<&str> = items.iter().map(String::as_str).collect();
     let shown = plain_notes(&[note("many", &items, Some(true))], &[], true);
-    assert_eq!(shown[0].items.len(), 21);
-    assert_eq!(shown[0].items.last().unwrap(), "And 5 more.");
+    assert_eq!(shown[0].items, items);
+    let many: Vec<Note> = (0..25)
+        .map(|n| note(&format!("n{n}"), &[], Some(n == 24)))
+        .collect();
+    let shown = plain_notes(&many, &[], true);
+    let texts: Vec<&str> = shown.iter().map(|note| note.text.as_str()).collect();
+    let wanted: Vec<String> = (0..25).map(|n| format!("n{n}")).collect();
+    assert_eq!(texts, wanted);
+    assert!(shown[24].act_first);
 }
 
 /**

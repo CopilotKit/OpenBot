@@ -276,11 +276,10 @@ function createStates(where: Where): States {
         return [
           [
             {
-              named: true,
               text: "instructions: Plan my week every Monday.\nKeep Fridays free for deep work.\ndescription: Plans the week ahead",
             },
-            { named: true, text: "time: 06:30" },
-            { named: true, text: null },
+            { text: "time: 06:30" },
+            { text: null },
           ],
         ];
       if (command === "move_save_earlier")

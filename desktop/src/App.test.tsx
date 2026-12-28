@@ -1744,7 +1744,7 @@ test("a launch after a restart opens on the move that waits for the person, and 
   const strays = connectedShell({
     connection: { mode: "connected", address: ELSEWHERE, signedIn: true },
     scv1_found: false,
-    move_earlier_text: [[{ named: true, text: "instructions: Plan my week." }]],
+    move_earlier_text: [[{ text: "instructions: Plan my week." }]],
     move_confirm: null,
     move_finish: { notes: [], leftBehind: [], removed: true, toConfirm: null },
     show_connected: null,

@@ -362,10 +362,8 @@ pub const MOVE_NOTES_HEADER: &str = "OpenBot-Move-Notes";
 pub const MOVE_NOTES_BEFORE_REMOVE: &str = "before-remove";
 pub const MOVE_NOTES_CONFIRMED: &str = "confirmed";
 
-/// The most notes, items per note, and characters of a note's sentence and of an item, that a
-/// person is shown (`plain_notes`).
-pub const MOST_NOTES: usize = 20;
-pub const MOST_ITEMS: usize = 20;
+/// The most characters of a note's sentence, and of an item, that a person is shown
+/// (`plain_notes`).
 pub const NOTE_CHARS: usize = 600;
 /// Long enough for any name a person gives: the screen wraps an item, never cuts it.
 pub const ITEM_CHARS: usize = 2000;
@@ -384,7 +382,7 @@ pub struct MoveNote {
     #[serde(default)]
     pub act_first: bool,
     /// For each of `items`, the record of the export it names, where the server named one
-    /// (`Note::record_at`); none for a line that counts the rest. Empty when no item names one.
+    /// (`Note::record_at`). Empty when no item names one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub records: Vec<Option<NoteRecord>>,
 }
@@ -534,11 +532,12 @@ fn earlier_words_after_name(item: &str) -> String {
 
 /**
 The check's notes as the person reads them (`MoveNote`), but those of a kind this computer kept
-aside itself (`kept_kinds`): at most `MOST_NOTES`, with a last one that counts the rest, which asks
-the person to act when any of the rest does.
+aside itself (`kept_kinds`). Every note and every item it names is kept, by its own words: the
+person reads each before they confirm the removal, and the screen lists past the first ones on
+request (Show all).
 */
 pub fn plain_notes(notes: &[Note], kept_kinds: &[String], echoed: bool) -> Vec<MoveNote> {
-    let shown: Vec<&Note> = notes
+    notes
         .iter()
         .filter(|note| {
             !note
@@ -546,27 +545,18 @@ pub fn plain_notes(notes: &[Note], kept_kinds: &[String], echoed: bool) -> Vec<M
                 .as_ref()
                 .is_some_and(|kind| kept_kinds.contains(kind))
         })
-        .collect();
-    let mut plain_notes: Vec<MoveNote> = shown
-        .iter()
-        .take(MOST_NOTES)
         .map(|note| {
-            let act = act_first(note, echoed);
             let worded = act_first(note, true);
-            let shown = note.items.len().min(MOST_ITEMS);
             let mut records: Vec<Option<NoteRecord>> =
-                (0..shown).map(|at| note.record_at(at)).collect();
+                (0..note.items.len()).map(|at| note.record_at(at)).collect();
             if records.iter().all(Option::is_none) {
                 records.clear();
-            } else if note.items.len() > MOST_ITEMS {
-                records.push(None);
             }
             MoveNote {
                 text: plain(&earlier_words(&note.message), NOTE_CHARS),
                 items: note
                     .items
                     .iter()
-                    .take(MOST_ITEMS)
                     .map(|item| {
                         let worded = if worded {
                             plain_item(item)
@@ -575,27 +565,12 @@ pub fn plain_notes(notes: &[Note], kept_kinds: &[String], echoed: bool) -> Vec<M
                         };
                         plain(&earlier_words_after_name(&worded), ITEM_CHARS)
                     })
-                    // Items past what is shown are counted, never dropped without a word.
-                    .chain(
-                        (note.items.len() > MOST_ITEMS)
-                            .then(|| format!("And {} more.", note.items.len() - MOST_ITEMS)),
-                    )
                     .collect(),
-                act_first: act,
+                act_first: act_first(note, echoed),
                 records,
             }
         })
-        .collect();
-    let rest = &shown[shown.len().min(MOST_NOTES)..];
-    if !rest.is_empty() {
-        plain_notes.push(MoveNote {
-            text: format!("And {} more notes.", rest.len()),
-            items: Vec::new(),
-            act_first: rest.iter().any(|note| act_first(note, echoed)),
-            records: Vec::new(),
-        });
-    }
-    plain_notes
+        .collect()
 }
 
 /// What the person confirms before the earlier OpenBot is removed: the move's notes, and the key

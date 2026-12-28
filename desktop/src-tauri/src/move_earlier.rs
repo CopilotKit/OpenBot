@@ -189,11 +189,9 @@ fn found_by(record: &Value) -> Value {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EarlierItem {
-    /// The item names something (not a line that counts the rest, such as "And 5 more.").
-    pub named: bool,
     /// Its earlier text, whole. None: it can't be shown here (`why`).
     pub text: Option<String>,
-    /// Why it isn't shown, and where it is, when it names something and isn't.
+    /// Why it isn't shown, and where it is, when it isn't.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
 }
@@ -814,13 +812,6 @@ fn kept_in(dir: &Path) -> Result<KeptFile, String> {
     serde_json::from_slice(&bytes).map_err(|_| "the kept text isn't readable".to_owned())
 }
 
-/// Whether an item is a line that counts the rest (`plain_notes`), naming nothing.
-fn counts_the_rest(item: &str) -> bool {
-    item.strip_prefix("And ")
-        .and_then(|rest| rest.strip_suffix(" more."))
-        .is_some_and(|count| count.parse::<u64>().is_ok())
-}
-
 /**
 Each note's items, with the earlier OpenBot's text for each, from `kept`. An item whose record was
 left out for the size says so (`LEFT_OUT`); one never kept, such as a row of keys, or not in the
@@ -831,14 +822,9 @@ fn items_from(kept: &KeptFile, to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> 
         .notes
         .iter()
         .map(|note| {
-            note.items
-                .iter()
-                .enumerate()
-                .map(|(at, item)| {
-                    let named = !counts_the_rest(item);
-                    let record = named
-                        .then(|| note.records.get(at).cloned().flatten())
-                        .flatten();
+            (0..note.items.len())
+                .map(|at| {
+                    let record = note.records.get(at).cloned().flatten();
                     let text = record.as_ref().and_then(|record| text_for(record, kept));
                     let left_out = record.as_ref().is_some_and(|record| {
                         !kept.records.iter().any(|each| is_named(each, record))
@@ -846,8 +832,7 @@ fn items_from(kept: &KeptFile, to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> 
                     });
                     let why = if left_out { LEFT_OUT } else { NOT_SHOWN };
                     EarlierItem {
-                        named,
-                        why: (named && text.is_none()).then(|| why.to_owned()),
+                        why: text.is_none().then(|| why.to_owned()),
                         text,
                     }
                 })
@@ -885,9 +870,6 @@ fn copy_text(to_confirm: &ToConfirm, earlier: &[Vec<EarlierItem>], unreadable: b
         text.push('\n');
         for (item, look) in note.items.iter().zip(items) {
             text.push_str(&format!("\n- {item}\n"));
-            if !look.named {
-                continue;
-            }
             let said = look
                 .text
                 .as_deref()

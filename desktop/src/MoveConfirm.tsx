@@ -36,11 +36,10 @@ export const ROUTINES_WAIT = "Your routines start here once you confirm.";
 
 /**
  * Each item of a note, with the earlier OpenBot's text for it, as the shell reads it from what the
- * move kept of its export (`move_earlier_text`). `named` false: a line that counts the rest. `why`:
- * why its text isn't shown, and where it still is.
+ * move kept of its export (`move_earlier_text`). `why`: why its text isn't shown, and where it
+ * still is.
  */
 export type EarlierItem = {
-  named: boolean;
   text: string | null;
   why?: string | null;
 };
@@ -119,6 +118,14 @@ export function MoveConfirm({
   const [arrived, setArrived] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
+  /** The lists the person chose Show all on: a note's items by its index, or `NOTES`. */
+  const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
+  const toggle = (list: number) =>
+    setOpened((was) => {
+      const now = new Set(was);
+      if (!now.delete(list)) now.add(list);
+      return now;
+    });
   const key = toConfirm.key;
   useEffect(() => {
     let current = true;
@@ -237,38 +244,108 @@ export function MoveConfirm({
       {checked && !toConfirm.released && (
         <StatusLine working={false}>{ROUTINES_WAIT}</StatusLine>
       )}
-      {toConfirm.notes.map((note, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: notes come in the server's order and don't move.
-        <section key={index} aria-label={note.text}>
-          <StatusLine working={false}>{note.text}</StatusLine>
-          {note.items.length > 0 && (
-            <ul>
-              {note.items.map((item, at) => {
-                const was = earlier?.[index]?.[at];
-                return (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: as above.
-                  <li key={at}>
-                    {item}
-                    {earlier && !was ? (
-                      <p className="caution">{EARLIER_NOT_SHOWN}</p>
-                    ) : (
-                      was?.named &&
-                      (was.text ? (
-                        <pre className="earlier-text">{was.text}</pre>
+      <div id="move-notes">
+        {shownFirst(toConfirm.notes, opened.has(NOTES)).map((note, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: notes come in the server's order and don't move.
+          <section key={index} aria-label={note.text}>
+            <StatusLine working={false}>{note.text}</StatusLine>
+            {note.items.length > 0 && (
+              <ul id={`move-note-${index}`}>
+                {shownFirst(note.items, opened.has(index)).map((item, at) => {
+                  const was = earlier?.[index]?.[at];
+                  return (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: as above.
+                    <li key={at}>
+                      {item}
+                      {earlier && !was ? (
+                        <p className="caution">{EARLIER_NOT_SHOWN}</p>
                       ) : (
-                        <p className="caution">
-                          {was.why ?? EARLIER_NOT_SHOWN}
-                        </p>
-                      ))
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-      ))}
+                        was &&
+                        (was.text ? (
+                          <pre className="earlier-text">{was.text}</pre>
+                        ) : (
+                          <p className="caution">
+                            {was.why ?? EARLIER_NOT_SHOWN}
+                          </p>
+                        ))
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <ShowAll
+              total={note.items.length}
+              open={opened.has(index)}
+              controls={`move-note-${index}`}
+              onToggle={() => toggle(index)}
+            />
+          </section>
+        ))}
+      </div>
+      <ShowAll
+        total={toConfirm.notes.length}
+        notes
+        open={opened.has(NOTES)}
+        controls="move-notes"
+        onToggle={() => toggle(NOTES)}
+      />
     </SetupPage>
+  );
+}
+
+/** How many notes, and items of a note, the screen shows until the person chooses Show all. */
+export const FIRST_SHOWN = 20;
+
+/** Where `opened` marks the list of notes itself, rather than one note's items. */
+const NOTES = -1;
+
+/** The first `FIRST_SHOWN` of `all`, or every one once the person chose Show all. */
+function shownFirst<T>(all: T[], open: boolean): T[] {
+  return open ? all : all.slice(0, FIRST_SHOWN);
+}
+
+/**
+ * Under a list longer than `FIRST_SHOWN`: how many more there are and where, and the button that
+ * shows them (Show all) or goes back to the first ones (Show fewer). Its own element, never an item
+ * of the list, so an item can't be read as it. Every name is on the screen before the person
+ * confirms, and in the saved copy.
+ */
+function ShowAll({
+  total,
+  notes = false,
+  open,
+  controls,
+  onToggle,
+}: {
+  total: number;
+  notes?: boolean;
+  open: boolean;
+  controls: string;
+  onToggle: () => void;
+}) {
+  if (total <= FIRST_SHOWN) return null;
+  const more = total - FIRST_SHOWN;
+  return (
+    <div className="show-all">
+      {!open && (
+        <p className="move-more">
+          And {more} more{notes ? (more === 1 ? " note" : " notes") : ""}:
+          choose Show all to see {more === 1 ? "it" : "them"}.
+        </p>
+      )}
+      <button
+        type="button"
+        className="text-link"
+        aria-expanded={open}
+        aria-controls={controls}
+        onClick={onToggle}
+      >
+        {open
+          ? `Show fewer${notes ? " notes" : ""}`
+          : `Show all ${total}${notes ? " notes" : ""}`}
+      </button>
+    </div>
   );
 }
 

@@ -360,6 +360,35 @@ fn messages_and_workspace_files_show_and_anything_else_says_where_it_is() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Every item past the twentieth shows its own earlier text, and an item whose name reads like a
+/// count ("And 5 more.") is an item like any other.
+#[test]
+fn every_item_past_twenty_and_one_named_like_a_count_show_their_text() {
+    let ids: Vec<String> = (0..25).map(|n| format!("s{n}")).collect();
+    let records: Vec<Value> = ids
+        .iter()
+        .map(|id| json!({"t": "row", "table": "schedules", "row": {"id": id, "title": format!("Title {id}")}}))
+        .collect();
+    let mut items: Vec<String> = ids.iter().map(|id| format!("Routine {id}")).collect();
+    items[24] = "And 5 more.".to_owned();
+    let items: Vec<&str> = items.iter().map(String::as_str).collect();
+    let named: Vec<Value> = ids.iter().map(|id| row("schedules", id)).collect();
+    let (dir, waiting) = kept_with("past-twenty", &records, &[note(&items, &named)]);
+    let to_confirm = waiting.to_confirm();
+    assert_eq!(to_confirm.notes[0].items, items);
+    let look = earlier_text(&dir, &to_confirm).unwrap();
+    assert_eq!(look[0].len(), ids.len());
+    for (at, id) in ids.iter().enumerate() {
+        let text = look[0][at].text.as_deref().unwrap_or_default();
+        assert!(
+            text.contains(&format!("Title {id}")),
+            "{}: {text}",
+            items[at]
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /**
 Kept text that can't be read is an error the screen says (`UNREADABLE`), never an empty list under
 the items; the saved copy says it too, and still holds every note and item.
