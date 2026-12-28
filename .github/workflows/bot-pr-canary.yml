@@ -24,12 +24,17 @@ defaults:
   run:
     shell: bash
 
+env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
 jobs:
   canary:
     name: bot pull request canary
     if: github.repository == 'CopilotKit/OpenBot'
     runs-on: depot-ubuntu-24.04
-    timeout-minutes: 15 # nine minutes of waiting at most: five for the check, four to settle its runs
+    timeout-minutes: 19 # nine minutes of waiting at most: five for the check, four to settle its runs
     # Holds CI_APP_PRIVATE_KEY, the CI App's key. Only the jobs that open a bot's pull request name
     # this environment (scripts/bot-prs.test.ts).
     environment: ci-app
@@ -108,7 +113,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 2
+        timeout-minutes: 6
         with: *canary-checkout
       - uses: $/.github/actions/setup-bun
       - id: ci-app
