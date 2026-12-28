@@ -5539,7 +5539,7 @@ paths:
         - Conversations
       operationId: uploadConversationAttachment
       summary: Attach a file to the next message
-      description: Upload one file to send with the caller's next message in the conversation. The file is held until that message is sent, or removed, or a day has passed. OpenBot refuses a file no Bot could read, and says what the file was. A message takes up to 8 files.
+      description: 'Upload one file to send with the caller''s next message in the conversation. The file is held until that message is sent, or removed, or a day has passed. Any file can be attached but these, which are refused: an empty file (400); a picture OpenBot can''t show: AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF (415); a file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn''t one (415); a file named .docx, .xlsx or .pptx that OpenBot can''t open as one, such as an older Office file renamed, one with a password or macros, a template or a slide show (415), or one too large once it''s unpacked (413); and a file larger than the deployment''s attachmentLimits take for its kind (413). A file no Bot reads, also one some programs call an image, such as a DWG drawing or a Photoshop file, is kept as a download, and a Bot is told its name, type and size; one whose contents are text, such as a DXF drawing, is read as text. A message takes up to 8 files.'
       security:
         - webSession: []
         - appOAuth:
@@ -35951,7 +35951,7 @@ paths:
         - Conversations
       operationId: completeAttachmentUpload
       summary: Finish an upload
-      description: Put an upload's parts together into one file, held for the caller's next message in the conversation exactly as uploadConversationAttachment holds one, and refused for the same reasons. A part that has not arrived is refused (409, naming it); send it and complete again. Completing an upload that was already completed answers the same file again. A refusal for the file itself (its type or its size) ends the upload and removes its parts.
+      description: Put an upload's parts together into one file, held for the caller's next message in the conversation exactly as uploadConversationAttachment holds one, and refused for the same reasons. A part that has not arrived is refused (409, naming it); send it and complete again. Completing an upload that was already completed answers the same file again. A refusal for the file itself (it is empty, or of a type or a size OpenBot refuses) ends the upload and removes its parts. An empty file is answered 400 and a refusal for its type 415, as uploadConversationAttachment answers them; one for its size, also once it's unpacked, is answered 422 (ATTACHMENT_TOO_LARGE) where uploadConversationAttachment answers 413.
       security:
         - webSession: []
         - appOAuth:
@@ -74175,7 +74175,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     PayloadTooLarge:
-      description: The body is larger than this address takes. Only an address that limits its body answers this; the detail says how much it takes where the limit is a person's to meet.
+      description: The body is larger than this address takes. Where an operation's description says so, the file the body carries is refused this way too when it is larger than the limit for its kind or too large once it's unpacked. Only an address that limits its body answers this; the detail says how much it takes where the limit is a person's to meet.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -75232,7 +75232,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     UnsupportedFile:
-      description: The file is not a type OpenBot can read.
+      description: 'The file is of a kind this operation refuses: for an attachment, a picture OpenBot can''t show (AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF), a file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn''t one, or a file named .docx, .xlsx or .pptx that OpenBot can''t open as one (not one at all, an older Office file, one with a password or macros, a template or a slide show); for a transcription, a recording that isn''t WebM, MP4 or WAV audio.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -75247,6 +75247,17 @@ components:
                 title: That media type is not supported.
                 status: 415
                 detail: This recording format is not supported. Use WebM, MP4, or WAV audio.
+                code: UNSUPPORTED_MEDIA_TYPE
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            officeFile:
+              value:
+                type: https://open.bot/errors/unsupported-media-type
+                title: Unsupported media type.
+                status: 415
+                detail: '''budget.xlsx'' is an older Office file or has a password. Save it as a .xlsx without a password and attach it again.'
                 code: UNSUPPORTED_MEDIA_TYPE
                 category: validation
                 retryable: false
@@ -83251,7 +83262,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     AttachmentTooLarge:
-      description: The file is larger than this OpenBot takes for a file of its kind (the deployment's attachmentLimits). Nothing was kept.
+      description: The file is larger than this OpenBot takes. Starting an upload (createAttachmentUpload), it is larger than the largest file of any kind the deployment's attachmentLimits take, and no part was sent. Completing one (completeAttachmentUpload), it is larger than they take for a file of its kind, or it is a Word, Excel or PowerPoint file too large once it's unpacked; nothing was kept.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -83265,7 +83276,7 @@ components:
                 type: https://open.bot/errors/attachment-too-large
                 title: The file is larger than OpenBot takes.
                 status: 422
-                detail: '''budget.xlsx'' is larger than the 8MB limit for spreadsheets.'
+                detail: '''budget.xlsx'' is larger than the 8MB limit for Excel workbooks.'
                 code: ATTACHMENT_TOO_LARGE
                 category: validation
                 retryable: false

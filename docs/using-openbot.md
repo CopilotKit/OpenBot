@@ -80,7 +80,8 @@ A message you haven't sent waits for you on this device for 30 days, through a r
 another page (adding a card, say) and back. It comes back with its files and with what you picked for
 it: the Bot, the model, its effort and its AI connection, **Skip approvals**, and everybody in **To:**.
 If the model you picked is no longer offered, the box shows the default instead. Once you send it, the
-next new message starts on the defaults.
+next new message starts on the defaults. Files OpenBot already stored come back whatever the size
+limit shown now, and a picture over 8 MB comes back as its file rather than a thumbnail.
 
 ### Links that open a Bot with a message ready
 
@@ -409,6 +410,49 @@ into a conversation.
   service's API key, and nothing saved there reaches a connector.
 - **A key for a script to reach OpenBot** is one you make, not one you save: Settings, under **API
   keys**, then **Create key**.
+
+## Attach a file to a message
+
+Press **Attach a file** (the + beside the message box) and choose files, or drag them onto the
+message box or paste them. Up to 8 go with one message.
+
+- Your Bot reads pictures (PNG, JPEG, GIF, WebP), PDFs, Word, Excel and PowerPoint files in their
+  current formats (`.docx`, `.xlsx`, `.pptx`), and text files such as CSV, JSON, Markdown, HTML and
+  code. A text file under a name OpenBot doesn't know, such as a protein structure (`.pdb`), is read
+  as text.
+- Any other file, such as a zip, a binary scientific file or an older `.doc`, `.xls` or `.ppt`, is
+  attached too. Your Bot isn't shown what's inside it, only its name, kind and size, and it stays in
+  the conversation as a download. A Bot with a computer finds it there and can open it with a
+  program.
+- A picture OpenBot can't show is refused: AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF (an
+  iPhone's HEIC photo among them). A picture has to be PNG, JPEG, GIF or WebP: save it as one
+  first. Any other file some programs call an image, such as a CAD drawing (`.dwg`, `.dxf`), a
+  Photoshop file (`.psd`) or a JPEG XL picture (`.jxl`), is attached like any other file: a `.dxf`
+  saved as text is read as text, and the others are downloads.
+- A file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF (`.png`, `.jpg`,
+  `.pdf` and so on) that isn't one is refused, and the message says to save it again in that format.
+- A file named `.docx`, `.xlsx` or `.pptx` that OpenBot can't open is refused, and the message says
+  what to do:
+  - An older Office file, such as a `.doc` renamed, or a file with a password: save it as a `.docx`,
+    `.xlsx` or `.pptx` without a password.
+  - A file with macros, a template or a slide show: save it as a `.docx`, `.xlsx` or `.pptx`
+    without macros.
+  - A file that's too large once it's unpacked: save a smaller copy.
+  - A file of another Office kind than its name says, such as a Word document named `.xlsx`: rename
+    it to the extension the message gives.
+  - Anything else under one of these names: save it again in that format.
+- A file over the size limit is refused, and the message says the limit: 1 MB for most files where
+  OpenBot keeps files in its database (8 MB for pictures, PDFs and Office files), and 100 MB for
+  every file where it keeps them in an object store.
+- An empty file is refused: there's nothing in it to read or download.
+
+In a box that starts a new conversation, such as Home's, files upload when you send. If OpenBot
+refuses a file itself (too large for its kind or once it's unpacked, a type it won't take, contents
+it can't open), that file is left off and the rest of your message comes back. If the upload fails
+any other way (your connection, your session ending, a proxy in front of OpenBot), every file comes
+back with your words, so you can send again.
+
+A Bot can send you any of these files too, with the same exceptions; they arrive as the same card.
 
 ## View or download a file in a conversation
 
@@ -794,12 +838,11 @@ which other members are waiting.
 
 ### Go back
 
-The back link at the top of a page goes back to where you came from. A page you opened
+To go back to where you came from, press the back link at the top of a page. A page you opened
 from inside a conversation (a card's link, an answer's menu, a notice) has a back link named for
 that conversation, and it takes you back there. A page with a close button, such as a Bot in Bot
-admin, has that instead of a back link. In OpenBot Desktop,
-⌘[ and ⌘] on a Mac, or Alt+← and Alt+→ on Windows, go back and forward, and so do your mouse's back
-and forward buttons.
+admin, has that instead of a back link. In OpenBot Desktop, ⌘[ and ⌘] on a Mac, or Alt+← and Alt+→
+on Windows, go back and forward, and so do your mouse's back and forward buttons.
 
 ### Keyboard shortcuts
 

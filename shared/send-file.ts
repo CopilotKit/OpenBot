@@ -9,15 +9,66 @@
  * The name and the description are the server's too, for the turns it runs itself: change them
  * together.
  */
-import { acceptedFilesInWords } from "./attachments";
+import {
+  ACCEPTED_FILE_TYPES,
+  acceptedFilesInWords,
+  acceptedImagesInWords,
+  eitherOf,
+  UNSHOWABLE_PICTURE_EXTENSIONS,
+  UNSHOWABLE_PICTURE_NAMES,
+} from "./attachments";
 
 export const SEND_FILE_TOOL = "computer_send_file";
 
 /**
- * What a Bot may send is what a person may attach: the one list in attachments.ts
- * (`ACCEPTED_FILE_TYPES`). The description and the refusal both say it from there.
+ * The Office files OpenBot reads, by extension, as a model reads them: ".docx, .xlsx or .pptx".
+ * Built from `ACCEPTED_FILE_TYPES`' rows with a `mainPartType`, the files the server checks as an
+ * Office package. Exported for the test that pins the description to the list.
  */
-export const SEND_FILE_TOOL_DESCRIPTION = `Send a file from your workspace to the person, into this conversation, where they and everyone in it can open and download it. Use this whenever you made a file for them (a chart, a report, a spreadsheet, a slide deck, a CSV, a PDF) instead of only saying where it is: they cannot reach your computer's files any other way. Give the path relative to your workspace, such as reports/august.pdf. You can send ${acceptedFilesInWords()}; anything else is refused. You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives, never its path on your computer, which nobody else can open. A file that isn't in your workspace goes with send_file instead, with its contents.`;
+export function officeExtensionsInWords(): string {
+  return eitherOf(
+    ACCEPTED_FILE_TYPES.filter((type) => "mainPartType" in type).map(
+      (type) => `.${type.extensions[0]}`,
+    ),
+  );
+}
+
+/**
+ * The pictures OpenBot can't show, as a model reads them: "AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG
+ * or TIFF". Built from `UNSHOWABLE_PICTURE_EXTENSIONS`, in its order, each format once; a type with no
+ * name in {@link UNSHOWABLE_PICTURE_NAMES} is said by its extension rather than left out.
+ */
+export function unshowablePicturesInWords(): string {
+  const names = Object.entries(UNSHOWABLE_PICTURE_EXTENSIONS).map(
+    ([extension, type]) =>
+      UNSHOWABLE_PICTURE_NAMES[type] ?? extension.toUpperCase(),
+  );
+  return eitherOf([...new Set(names)]);
+}
+
+/**
+ * What a Bot may send is what a person may attach: any file but these. What OpenBot reads of it is
+ * the one list in attachments.ts (`ACCEPTED_FILE_TYPES`), and any other file whose bytes are text;
+ * any other file is delivered as a download. Refused: an empty file and one over the size limit for
+ * its kind, as every file is; a picture OpenBot can't show (`UNSHOWABLE_PICTURE_EXTENSIONS`; any
+ * other image format, a Photoshop file or a JPEG XL, is a download); a file named as a picture
+ * OpenBot shows or a PDF whose bytes are neither (`misnamedClaim`, server/src/channels/upload-stream.ts);
+ * a file named as a Word, Excel or PowerPoint file whose bytes are not that Office package (an older
+ * .doc renamed .docx, or one saved with a password, which makes it an OLE file like an older one,
+ * refused by `storeBotFile` with `oleRefusalSentence`, server/src/files/bot-files.ts); and a real
+ * package OpenBot can't open (with macros, a template or a slide show, or too large once unpacked),
+ * which the server checks as it checks an upload (`checkOfficePackage`,
+ * server/src/channels/office-package.ts).
+ *
+ * The picture and Office lists are built from the shared lists, and both tools' descriptions say
+ * them from here, so neither promises a file the server refuses for what it is. Each list is said in
+ * brackets after the words it names, never after "a" or "an": the article would be right only for
+ * the list's first name. The one refusal only `send_file` makes, of contents written as text that
+ * aren't, is said in its own description (`SEND_FILE_CONTENTS_TOOL_DESCRIPTION`).
+ */
+const SENDABLE_FILES = `You can send any file but these: an empty file; one over the size limit for its kind; a picture OpenBot can't show (${unshowablePicturesInWords()}); a file named as a picture OpenBot shows (${acceptedImagesInWords()}) or as a PDF that isn't one; and a file named ${officeExtensionsInWords()} that isn't really that Office file (an older .doc, .xls or .ppt renamed, which you send under its own extension instead) or that OpenBot can't open (one saved with a password or with macros, a template or a slide show, or one too large once unpacked). Any other image format, such as a Photoshop file or a JPEG XL picture, is sent as any other file is. OpenBot reads ${acceptedFilesInWords()}, and any other file whose contents are text; any other file is delivered as a download for the person, and isn't read.`;
+
+export const SEND_FILE_TOOL_DESCRIPTION = `Send a file from your workspace to the person, into this conversation, where they and everyone in it can open and download it. Use this whenever you made a file for them (a chart, a report, a spreadsheet, a slide deck, a CSV, a PDF) instead of only saying where it is: they cannot reach your computer's files any other way. Give the path relative to your workspace, such as reports/august.pdf. ${SENDABLE_FILES} You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives, never its path on your computer, which nobody else can open. A file that isn't in your workspace goes with send_file instead, with its contents.`;
 
 /**
  * A Bot sending a file it has the contents of, wherever it made it: its own machine, a connected
@@ -42,11 +93,34 @@ export const SEND_FILE_CONTENTS_TOOL = "send_file";
 export const SEND_FILE_ENCODINGS = ["text", "base64"] as const;
 export type SendFileEncoding = (typeof SEND_FILE_ENCODINGS)[number];
 
-export const SEND_FILE_CONTENTS_TOOL_DESCRIPTION = `Send a file you made to the person, into this conversation, where they and everyone in it can open and download it. Give its name with its extension, such as report.md or chart.png, and its whole contents: the text itself for a text file (Markdown, plain text, CSV, JSON, HTML), or the bytes in base64 with encoding "base64" for anything else (a PDF, a picture, a spreadsheet, a slide deck). Use this whenever you made a file for them anywhere OpenBot can't reach, such as on your own machine, or wrote one out yourself: the person can't open any path on your machine, so never tell them to pick a file up from one. For a file in your OpenBot computer's workspace, use ${SEND_FILE_TOOL} with its path instead. You can send ${acceptedFilesInWords()}; anything else is refused, and so is a file over the size limit. You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives.`;
+export const SEND_FILE_CONTENTS_TOOL_DESCRIPTION = `Send a file you made to the person, into this conversation, where they and everyone in it can open and download it. Give its name with its extension, such as report.md or chart.png, and its whole contents: the text itself for a text file (Markdown, plain text, CSV, JSON, HTML), or the bytes in base64 with encoding "base64" for anything else (a PDF, a picture, a spreadsheet, a slide deck). \`content\` is the file itself, never a path or file name: OpenBot can't read your machine. Contents written as text (encoding "text", the default) are refused under the name of a file that is never text, such as a picture OpenBot shows (${acceptedImagesInWords()}), a PDF, an Office file (${officeExtensionsInWords()}), a sound or video file, or a zip, and, under a name of no type OpenBot reads, when they are the base64 of such a file: send those with encoding "base64". Use this whenever you made a file for them anywhere OpenBot can't reach, such as on your own machine, or wrote one out yourself: the person can't open any path on your machine, so never tell them to pick a file up from one. For a file in your OpenBot computer's workspace, use ${SEND_FILE_TOOL} with its path instead. ${SENDABLE_FILES} You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives.`;
 
-/** What the person reads when a Bot tried to send a kind of file it can't. */
+/**
+ * What the person reads when a Bot's file was refused as a picture OpenBot can't show: the pictures
+ * it can. Its one caller is `storeBotFile` (`BOT_FILE_WORDS.unsupported`,
+ * server/src/files/bot-files.ts). There a file named as a Word, Excel or PowerPoint file, a picture
+ * OpenBot shows or a PDF that isn't one is refused only when its bytes make it a `file`
+ * (`officeRefusalSentence` and `oleRefusalSentence`, server/src/channels/office-package.ts;
+ * `misnamedFileSentence`, server/src/channels/upload-stream.ts), and a file refused here is an
+ * `unsupported-image`, so it is never one of those.
+ *
+ * The verdict may come from the name alone: a file named as a picture in
+ * `UNSHOWABLE_PICTURE_EXTENSIONS` is refused unless its bytes are a picture OpenBot shows or a PDF,
+ * and a HEIC, HEIF or AVIF photo is refused by its bytes whatever it is called. So the sentence names
+ * no extension to send the file under: a HEIC photo renamed .docx is still a picture, and would be
+ * refused again. It says what a picture has to be.
+ *
+ * It starts with the name in quotes, as `oleRefusalSentence` and most of `officeRefusalSentence`'s
+ * sentences do, so a list of refusals shows what follows the name (`refusalAfterName`). The misnamed
+ * sentence (`misnamedFileSentence`), `officeRefusalSentence`'s that start "OpenBot can't open" (as
+ * for a file that isn't a package at all), and the empty and too-large sentences of a Bot's file
+ * (`BOT_FILE_WORDS`) don't start with the quoted name, so a list shows those whole. It names the
+ * pictures OpenBot shows with no article before them, which would be right only for the list's
+ * first name. Read by the person as well as the Bot, so it asks for no step only the Bot can take,
+ * and it ends "Nothing was sent." as the other refusals of a Bot's file do.
+ */
 export function sendFileUnsupported(name: string): string {
-  return `${name} can't be sent. Bots can send ${acceptedFilesInWords()}.`;
+  return `'${name}' can't be sent. A picture has to be ${acceptedImagesInWords()}. Nothing was sent.`;
 }
 
 /** The tools whose answer is a file the Bot sent, in the one shape the card reads. */
