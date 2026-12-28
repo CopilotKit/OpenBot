@@ -107,6 +107,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
+        timeout-minutes: 2
         with: &reuse-checkout
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -159,6 +160,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with: *reuse-checkout
       - uses: $/.github/actions/setup-bun
         with:
@@ -188,9 +190,29 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &checks-checkout
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
+        with: *checks-checkout
       # Every tool this job runs that the runner image lacks, named before anything runs
       # (scripts/check-runner-tools.sh; scripts/runner-tools.test.ts keeps the list whole).
       - name: Check the runner image's tools
@@ -260,10 +282,30 @@ jobs:
     steps:
       # The whole history: an internal build is numbered by its commit count (desktop-version.ts).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &sign-checkout
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
+        with: *sign-checkout
       # Every tool this job runs that the runner image lacks, named before anything runs
       # (scripts/check-runner-tools.sh; scripts/runner-tools.test.ts keeps the list whole).
       - name: Check the runner image's tools
@@ -459,8 +501,28 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &sign-update-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
+        with: *sign-update-checkout
       - name: Wait for the signed installer
         env:
           GH_TOKEN: ${{ github.token }}
@@ -547,8 +609,28 @@ jobs:
       # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
       - uses: $/.github/actions/main-green
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &publish-checkout
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
+        with: *publish-checkout
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.sign.outputs.artifact }}

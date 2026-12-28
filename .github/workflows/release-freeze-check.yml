@@ -80,6 +80,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
+        timeout-minutes: 2
         with: &check-checkout
           ref: main
           persist-credentials: false
@@ -129,6 +130,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with: *check-checkout
       # Added with git to the same checkout, so at the same commit. A sparse checkout is a partial
       # clone: the files come from GitHub as they are added.
