@@ -256,6 +256,17 @@ jobs:
         run: |
           go vet ./...
           bun ../../scripts/flaky-tests.ts run --root desktop/onepassword-helper --rerun go -- go test ./...
+      # The guest carrier's own Go tests, on the two platforms it is built for: the Mac bundle's
+      # qemu-egress and Windows' qemu-egress.exe (build-windows-native-helpers.rb). They drive the
+      # carrier's network stack with the guest's Ethernet frames, so its session limits and address
+      # floor are tested where it runs. A tree from before the carrier existed has none to test.
+      - name: Guest carrier tests
+        if: matrix.platform != 'linux' && hashFiles('desktop/native-vnext/qemu-egress/go.mod') != ''
+        shell: bash
+        working-directory: desktop/native-vnext/qemu-egress
+        run: |
+          go vet ./...
+          bun ../../../scripts/flaky-tests.ts run --root desktop/native-vnext/qemu-egress --rerun go -- go test ./...
       # The rerun of go test and cargo test, proved for real on this runner, which has both: tiny
       # fixtures with a test that fails once, one that always fails and one set aside
       # (scripts/flaky-tests-runners.test.ts). From scripts/, so the root's preloads, which need

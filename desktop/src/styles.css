@@ -2462,6 +2462,32 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
   font-family: var(--mono);
 }
 
+/* An item the move asks the person to look at, or one the removal goes without: a long name with no
+   spaces wraps inside the list. */
+.move-note-items li,
+.remove-without-items li {
+  overflow-wrap: anywhere;
+}
+
+/* The earlier OpenBot's text under an item the move asks the person to look at: their own words,
+   so the body face, kept as they wrote it. */
+.earlier-text {
+  margin: 6px 0 10px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--muted) 70%, var(--card));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 12rem;
+  overflow-y: auto;
+  color: var(--text-primary);
+  user-select: text;
+}
+
 /* The tick beside "Signed in", for the moment before the screen moves on by itself. */
 .signed-in-mark {
   color: var(--good);
@@ -2504,6 +2530,73 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
   display: grid;
   gap: 6px;
   margin-top: 8px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * A native part coming in (`NativePartProgress`): its steps, the current one in words, and the
+ * download bar's track and type under it.
+ */
+.native-part {
+  display: grid;
+  gap: 8px;
+}
+
+.native-part-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+.native-part-steps li[aria-current="step"] {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.native-part-steps li.done::before {
+  content: "✓ ";
+}
+
+.native-part-label {
+  margin: 0;
+  color: var(--text-primary);
+}
+
+/*
+ * Native Start's steps (`NativeStartSteps`): the rows the other setup steps draw, with a part's
+ * download, check and install, and its bar, under its row's name (`Progress.more`).
+ */
+.native-start .steps {
+  margin-top: 12px;
+}
+
+.step-more {
+  grid-column: 2 / -1;
+  margin-top: 4px;
+}
+
+.step-more .native-part-label {
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+.step-more .native-part .downloads {
+  grid-column: auto;
+  margin-top: 0;
+}
+
+.native-part .downloads {
+  display: grid;
+  gap: 6px;
   color: var(--text-secondary);
   font-size: var(--text-sm);
   line-height: 20px;

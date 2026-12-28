@@ -46,6 +46,12 @@ fi
 installer="${installers[0]}"
 
 rm -f "$installer.sig"
+# A native build's updater refuses a signature without its version (requireSignedVersion), so its
+# installer is signed with the version under the signature. Regular's is signed as before.
+if [ "${NATIVE:-false}" = true ]; then
+  version="$(jq -r '.version // empty' "$artifacts/build-version.json")"
+  exec "$root/desktop/scripts/sign-update-archive.sh" "$installer" "$version" "$overlay"
+fi
 "$tauri" signer sign "$installer" > /dev/null
 test -s "$installer.sig"
 
