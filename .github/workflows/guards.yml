@@ -58,6 +58,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
+        timeout-minutes: 2
         with: &guards-checkout
           # The pull request's own head (on a dispatch, its branch's head), merged onto main below.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -110,6 +111,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with: *guards-checkout
       # Onto the pull request's own base (scripts/guard-base.sh): main for a pull request into main,
       # as always; harness-cc's tip for one into harness-cc, where it lands.

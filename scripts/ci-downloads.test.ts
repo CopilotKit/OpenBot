@@ -1449,7 +1449,7 @@ echo '{"ok":true}'`,
 });
 
 /**
- * A checkout actions/checkout cannot retry by itself is tried once more.
+ * Every checkout has a limit of its own and is tried once more when it fails or reaches it.
  *
  * actions/checkout v7.0.1 retries its fetch (3 tries, 10 to 20 s apart) and nothing else: its
  * `git checkout` and `git submodule update` run once (src/git-command-manager.ts; its own fix,
@@ -1467,6 +1467,12 @@ echo '{"ok":true}'`,
  * the folder and starts clean, as Buildkite's agent wipes a failed checkout before it tries again. A
  * first try that runs after a failure needs a status function in what follows it, or the failed job
  * skips them.
+ *
+ * FOUND ON MAIN, 28 Dec 2026: a second try that never started. A first checkout with no limit of its own
+ * stalled for its job's whole 20 minutes; another took 6.5 of its job's 10, and the tests after it were
+ * cut off. So every checkout has a limit, and room for its second try within its job's. A good one took
+ * 29 s at the most (6,000 of them, every kind and runner) and a stalled one 70 s or more, so 2 minutes;
+ * 1 in a job of 2.
  */
 type CheckoutStep = {
   id?: string;
@@ -1535,30 +1541,37 @@ const clears = (
   step?.env?.FIRST_TRY === clearing(first);
 const secondTry = (step: CheckoutStep | undefined, id: string | undefined) =>
   isCheckout(step) && afterFirst(step, id);
-function needsSecondTry(step: CheckoutStep): string | undefined {
+/** What a checkout with no `timeout-minutes` is told. */
+const UNLIMITED =
+  "without timeout-minutes, so a stall takes the job's whole time and the second try never starts";
+
+/** What kind of checkout a step is, or undefined: every kind needs a limit and a second try. */
+function checkoutKind(step: CheckoutStep): string | undefined {
   if (!isCheckout(step)) return undefined;
   if (step.with?.["sparse-checkout"] || step.with?.filter)
     return "a partial checkout";
   if (["true", "recursive"].includes(String(step.with?.submodules ?? false)))
     return "a checkout with submodules";
-  if (step["timeout-minutes"] !== undefined)
-    return "a checkout with a step limit";
-  return undefined;
+  return "a checkout";
 }
 
 export function checkoutProblems(where: string, text: string): string[] {
   const doc = (Bun.YAML.parse(text) ?? {}) as {
-    jobs?: Record<string, { steps?: CheckoutStep[] }>;
+    jobs?: Record<
+      string,
+      { steps?: CheckoutStep[]; "timeout-minutes"?: unknown }
+    >;
     runs?: { steps?: CheckoutStep[] };
   };
-  const lists: [string, CheckoutStep[]][] = Object.entries(doc.jobs ?? {}).map(
-    ([name, job]) => [name, job?.steps ?? []],
-  );
-  if (Array.isArray(doc.runs?.steps)) lists.push(["runs", doc.runs.steps]);
+  const lists: [string, CheckoutStep[], unknown][] = Object.entries(
+    doc.jobs ?? {},
+  ).map(([name, job]) => [name, job?.steps ?? [], job?.["timeout-minutes"]]);
+  if (Array.isArray(doc.runs?.steps))
+    lists.push(["runs", doc.runs.steps, undefined]);
   const found: string[] = [];
-  for (const [job, steps] of lists)
+  for (const [job, steps, minutes] of lists)
     steps.forEach((step, i) => {
-      const what = needsSecondTry(step);
+      const what = checkoutKind(step);
       if (!what) return;
       // The second try itself, after the first and the step that clears it.
       const before = steps[i - 2];
@@ -1569,6 +1582,16 @@ export function checkoutProblems(where: string, text: string): string[] {
       )
         return;
       const at = `${where} ${job} step ${i + 1}`;
+      const limit = step["timeout-minutes"];
+      if (limit === undefined) found.push(`${at}: ${what} ${UNLIMITED}`);
+      else if (
+        typeof limit === "number" &&
+        typeof minutes === "number" &&
+        limit + 1 > minutes
+      )
+        found.push(
+          `${at}: ${what} may take ${limit} of its job's ${minutes} minutes, which leaves its second try under one`,
+        );
       const id = step.id ?? "<id>";
       if (!step.id) found.push(`${at}: ${what} has no id`);
       if (step["continue-on-error"] !== true)
@@ -1601,8 +1624,8 @@ export function checkoutProblems(where: string, text: string): string[] {
   return found;
 }
 
-describe("a checkout actions/checkout cannot retry is tried again", () => {
-  test("every partial or submodule checkout, and every checkout with a step limit, in every workflow and composite action, has its second try", () => {
+describe("a checkout is stopped at its limit and tried again", () => {
+  test("every checkout, in every workflow and composite action, has a limit and its second try", () => {
     const files = tracked().filter((path) =>
       /^\.github\/(workflows|actions)\/.+\.ya?ml$/.test(path),
     );
@@ -1672,6 +1695,47 @@ describe("a checkout actions/checkout cannot retry is tried again", () => {
     }
   });
 
+  test("the rule catches a checkout with no limit, whose stall took its job's whole time (28 Dec 2026), and one whose limit leaves the second try no room", () => {
+    const job = (minutes: number, limit: string) => `
+jobs:
+  proof:
+    timeout-minutes: ${minutes}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true${limit}
+        with: &c
+          persist-credentials: false
+      - if: steps.checkout.outcome == 'failure'
+        env:
+          FIRST_TRY: \${{ github.workspace }}
+        run: ${CLEAR_YAML}
+      - if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1${limit}
+        with: *c
+`;
+    const minutes = (limit: number) => `\n        timeout-minutes: ${limit}`;
+    expect(checkoutProblems("images.yml", job(20, ""))).toEqual([
+      "images.yml proof step 1: a checkout without timeout-minutes, so a stall takes the job's whole time and the second try never starts",
+    ]);
+    expect(checkoutProblems("images.yml", job(20, minutes(2)))).toEqual([]);
+    expect(checkoutProblems("images.yml", job(2, minutes(2)))).toEqual([
+      "images.yml proof step 1: a checkout may take 2 of its job's 2 minutes, which leaves its second try under one",
+    ]);
+    // The plain checkout as it was: no limit, and nothing to try it again.
+    expect(
+      checkoutProblems(
+        "ci.yml",
+        "jobs:\n  test:\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n",
+      ),
+    ).toEqual([
+      "ci.yml test step 1: a checkout without timeout-minutes, so a stall takes the job's whole time and the second try never starts",
+      "ci.yml test step 1: a checkout has no id",
+      "ci.yml test step 1: a checkout without continue-on-error: true",
+      "ci.yml test step 1: not followed by a step clearing it for the second try (if: steps.<id>.outcome == 'failure', FIRST_TRY: <workspace>)",
+    ]);
+  });
+
   test("the rule catches the checkout that failed watched workflows (#4330), and its kin", () => {
     const watched = `
 jobs:
@@ -1685,6 +1749,7 @@ jobs:
           sparse-checkout-cone-mode: false
 `;
     expect(checkoutProblems("ci.yml", watched)).toEqual([
+      `ci.yml watched step 1: a partial checkout ${UNLIMITED}`,
       "ci.yml watched step 1: a partial checkout has no id",
       "ci.yml watched step 1: a partial checkout without continue-on-error: true",
       "ci.yml watched step 1: not followed by a step clearing it for the second try (if: steps.<id>.outcome == 'failure', FIRST_TRY: <workspace>)",
@@ -1697,6 +1762,7 @@ jobs:
         id: checkout
         continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with: &v
           sparse-checkout: scripts/cancelled-by.ts
       - if: always() && steps.checkout.outcome == 'failure'
@@ -1705,6 +1771,7 @@ jobs:
         run: ${CLEAR_YAML}
       - if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with: *v
       - id: sub
         continue-on-error: true
@@ -1726,14 +1793,17 @@ jobs:
       - id: bare
         continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with: &b
           submodules: true
       - if: steps.bare.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with: *b
       - id: pipeline
         continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with: &p
           path: pipeline
           sparse-checkout: scripts/gh.sh
@@ -1743,6 +1813,7 @@ jobs:
         run: ${CLEAR_YAML}
       - if: steps.pipeline.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with: *p
 `;
     expect(checkoutProblems("ci.yml", kin)).toEqual([
@@ -1763,6 +1834,7 @@ jobs:
   watched:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         id: checkout
         continue-on-error: true
         with: &watched-checkout
@@ -1776,6 +1848,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with: *watched-checkout
 `;
     expect(checkoutProblems("ci.yml", fixed)).toEqual([]);

@@ -71,6 +71,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
+        timeout-minutes: 2
         with: &sweep-checkout
           persist-credentials: false
       # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
@@ -117,6 +118,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with: *sweep-checkout
       - uses: $/.github/actions/setup-bun
       # For GitHub's expression parser (@actions/expressions), which reads the jobs' conditions; no

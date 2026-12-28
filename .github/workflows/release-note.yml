@@ -52,6 +52,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
+        timeout-minutes: 2
         with: &release-note-checkout
           persist-credentials: false
           # The check and what it imports.
@@ -110,6 +111,7 @@ jobs:
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with: *release-note-checkout
       - uses: $/.github/actions/setup-bun
       # Dispatched for a bot's pull request: the checks read the pull request from the event, so
