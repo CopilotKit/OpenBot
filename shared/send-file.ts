@@ -86,6 +86,12 @@ export const SEND_FILE_TOOL_DESCRIPTION = `Send a file from your workspace to th
  *
  * Found by a customer's connected Bot, which said it had "no file-attachment channel" and told the
  * person to pick the file up from a path on its machine.
+ *
+ * A Bot that holds a callback token may pass a `fileId` instead of the contents: the id of a file its
+ * harness uploaded to `POST /api/agent-tools/files` (docs/agent-frameworks.md). Arguments stay in the
+ * run's history, so a large file goes over HTTP once and only its id goes through the model. Only
+ * such a Bot is told so (`sendFileContentsToolDescription`): the upload needs the token and the
+ * run's signed statement, which a built-in Bot's model has no way to send.
  */
 export const SEND_FILE_CONTENTS_TOOL = "send_file";
 
@@ -93,7 +99,29 @@ export const SEND_FILE_CONTENTS_TOOL = "send_file";
 export const SEND_FILE_ENCODINGS = ["text", "base64"] as const;
 export type SendFileEncoding = (typeof SEND_FILE_ENCODINGS)[number];
 
-export const SEND_FILE_CONTENTS_TOOL_DESCRIPTION = `Send a file you made to the person, into this conversation, where they and everyone in it can open and download it. Give its name with its extension, such as report.md or chart.png, and its whole contents: the text itself for a text file (Markdown, plain text, CSV, JSON, HTML), or the bytes in base64 with encoding "base64" for anything else (a PDF, a picture, a spreadsheet, a slide deck). \`content\` is the file itself, never a path or file name: OpenBot can't read your machine. Contents written as text (encoding "text", the default) are refused under the name of a file that is never text, such as a picture OpenBot shows (${acceptedImagesInWords()}), a PDF, an Office file (${officeExtensionsInWords()}), a sound or video file, or a zip, and, under a name of no type OpenBot reads, when they are the base64 of such a file: send those with encoding "base64". Use this whenever you made a file for them anywhere OpenBot can't reach, such as on your own machine, or wrote one out yourself: the person can't open any path on your machine, so never tell them to pick a file up from one. For a file in your OpenBot computer's workspace, use ${SEND_FILE_TOOL} with its path instead. ${SENDABLE_FILES} You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives.`;
+/**
+ * The sentence only a Bot that can reach the upload is told (above). It names every header the
+ * upload needs, so a model that scripts the upload itself is not refused 400 or 401 for one it was
+ * never told of; docs/agent-frameworks.md says the rest.
+ */
+const UPLOAD_INSTEAD =
+  "For a file on your own machine, upload it to POST /api/agent-tools/files with the file's bytes as the body, your callback token in x-openbot-agent-token, this run's openbotRun in x-openbot-run and the file's name, URL-encoded, in x-openbot-file-name, and pass the fileId it answers instead of its contents.";
+
+/**
+ * `send_file`'s description for one Bot. `uploads`: the Bot can reach `POST /api/agent-tools/files`,
+ * which takes a callback token only a connected Bot's harness holds; every other Bot is never told
+ * of an address it can't call, and sends the contents.
+ */
+export function sendFileContentsToolDescription(options: {
+  uploads: boolean;
+}): string {
+  const upload = options.uploads ? ` ${UPLOAD_INSTEAD}` : "";
+  return `Send a file you made to the person, into this conversation, where they and everyone in it can open and download it. Give its name with its extension, such as report.md or chart.png, and its whole contents: the text itself for a text file (Markdown, plain text, CSV, JSON, HTML), or the bytes in base64 with encoding "base64" for anything else (a PDF, a picture, a spreadsheet, a slide deck). \`content\` is the file itself, never a path or file name: OpenBot can't read your machine.${upload} Contents written as text (encoding "text", the default) are refused under the name of a file that is never text, such as a picture OpenBot shows (${acceptedImagesInWords()}), a PDF, an Office file (${officeExtensionsInWords()}), a sound or video file, or a zip, and, under a name of no type OpenBot reads, when they are the base64 of such a file: send those with encoding "base64". Use this whenever you made a file for them anywhere OpenBot can't reach, such as on your own machine, or wrote one out yourself: the person can't open any path on your machine, so never tell them to pick a file up from one. For a file in your OpenBot computer's workspace, use ${SEND_FILE_TOOL} with its path instead. ${SENDABLE_FILES} You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives.`;
+}
+
+/** `send_file`'s description for a Bot that can't reach the upload: it sends the contents. */
+export const SEND_FILE_CONTENTS_TOOL_DESCRIPTION =
+  sendFileContentsToolDescription({ uploads: false });
 
 /**
  * What the person reads when a Bot's file was refused as a picture OpenBot can't show: the pictures

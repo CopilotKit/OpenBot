@@ -30,8 +30,9 @@ import {
 } from "./attachments";
 import {
   officeExtensionsInWords,
-  SEND_FILE_TOOL_DESCRIPTION,
   SEND_FILE_CONTENTS_TOOL_DESCRIPTION,
+  SEND_FILE_TOOL_DESCRIPTION,
+  sendFileContentsToolDescription,
   sendFileUnsupported,
   unshowablePicturesInWords,
 } from "./send-file";
@@ -298,7 +299,8 @@ describe("the one list of files OpenBot reads", () => {
     );
     const sendable = `You can send any file but these: an empty file; one over the size limit for its kind; a picture OpenBot can't show (AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF); a file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn't one; and a file named .docx, .xlsx or .pptx that isn't really that Office file (an older .doc, .xls or .ppt renamed, which you send under its own extension instead) or that OpenBot can't open (one saved with a password or with macros, a template or a slide show, or one too large once unpacked). Any other image format, such as a Photoshop file or a JPEG XL picture, is sent as any other file is. OpenBot reads ${words}, and any other file whose contents are text; any other file is delivered as a download for the person, and isn't read.`;
     expect(SEND_FILE_TOOL_DESCRIPTION).toContain(sendable);
-    expect(SEND_FILE_CONTENTS_TOOL_DESCRIPTION).toContain(sendable);
+    for (const uploads of [true, false])
+      expect(sendFileContentsToolDescription({ uploads })).toContain(sendable);
     expect(SEND_FILE_TOOL_DESCRIPTION).not.toContain(
       "anything else is refused",
     );
@@ -419,6 +421,28 @@ describe("eitherOf", () => {
     expect(eitherOf(["PNG"])).toBe("PNG");
     expect(eitherOf(["PNG", "JPEG"])).toBe("PNG or JPEG");
     expect(eitherOf(["PNG", "JPEG", "GIF"])).toBe("PNG, JPEG or GIF");
+  });
+});
+
+/*
+ * THE UPLOAD IS NAMED ONLY TO A BOT THAT CAN CALL IT. `POST /api/agent-tools/files` takes a callback
+ * token and the run's signed statement, which only a connected Bot's harness holds; a built-in Bot told
+ * to upload there would invent a fileId or give up on sending the file at all.
+ */
+describe("send_file's description", () => {
+  const upload = "upload it to POST /api/agent-tools/files";
+
+  test("tells a Bot that holds a callback token it can upload and send the fileId", () => {
+    const description = sendFileContentsToolDescription({ uploads: true });
+    expect(description).toContain(upload);
+    expect(description).toContain("fileId");
+  });
+
+  test("never names the upload to a Bot that can't reach it", () => {
+    const description = sendFileContentsToolDescription({ uploads: false });
+    expect(description).not.toContain("/api/agent-tools/files");
+    expect(description).not.toContain("fileId");
+    expect(description).toContain("its whole contents");
   });
 });
 
