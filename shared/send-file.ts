@@ -91,7 +91,7 @@ export const SEND_FILE_TOOL_DESCRIPTION = `Send a file from your workspace to th
  * harness uploaded to `POST /api/agent-tools/files` (docs/agent-frameworks.md). Arguments stay in the
  * run's history, so a large file goes over HTTP once and only its id goes through the model. Only
  * such a Bot is told so (`sendFileContentsToolDescription`): the upload needs the token and the
- * run's signed statement, which a built-in Bot's model has no way to send.
+ * run's signed statement, which only the harness holds, never a model.
  */
 export const SEND_FILE_CONTENTS_TOOL = "send_file";
 
@@ -100,17 +100,21 @@ export const SEND_FILE_ENCODINGS = ["text", "base64"] as const;
 export type SendFileEncoding = (typeof SEND_FILE_ENCODINGS)[number];
 
 /**
- * The sentence only a Bot that can reach the upload is told (above). It names every header the
- * upload needs, so a model that scripts the upload itself is not refused 400 or 401 for one it was
- * never told of; docs/agent-frameworks.md says the rest.
+ * The sentence only a Bot whose harness can reach the upload is told (above). The upload is the
+ * harness's: it holds the callback token and the run's signed statement, and the model holds
+ * neither, so the model is never asked to make it, nor told of a token or a header. Told to upload
+ * "with your callback token", a model would try a request it can't make, and the words contradicted
+ * a harness that uploads for it. A harness that uploads names its own way in (a `path` argument, say);
+ * docs/agent-frameworks.md says how a harness uploads.
  */
 const UPLOAD_INSTEAD =
-  "For a file on your own machine, upload it to POST /api/agent-tools/files with the file's bytes as the body, your callback token in x-openbot-agent-token, this run's openbotRun in x-openbot-run and the file's name, URL-encoded, in x-openbot-file-name, and pass the fileId it answers instead of its contents.";
+  "A file on your own machine that your harness uploaded to OpenBot goes by the fileId it was given: pass that fileId instead of its contents. The upload is your harness's to make, with a credential you don't hold, so never make the upload yourself.";
 
 /**
- * `send_file`'s description for one Bot. `uploads`: the Bot can reach `POST /api/agent-tools/files`,
- * which takes a callback token only a connected Bot's harness holds; every other Bot is never told
- * of an address it can't call, and sends the contents.
+ * `send_file`'s description for one Bot. `uploads`: the Bot's harness can reach
+ * `POST /api/agent-tools/files`, which takes a callback token only a connected Bot's harness holds,
+ * so its model is told a file the harness uploaded goes by its fileId; every other Bot is told of no
+ * upload, and sends the contents.
  */
 export function sendFileContentsToolDescription(options: {
   uploads: boolean;

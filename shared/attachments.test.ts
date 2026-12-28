@@ -425,23 +425,38 @@ describe("eitherOf", () => {
 });
 
 /*
- * THE UPLOAD IS NAMED ONLY TO A BOT THAT CAN CALL IT. `POST /api/agent-tools/files` takes a callback
- * token and the run's signed statement, which only a connected Bot's harness holds; a built-in Bot told
- * to upload there would invent a fileId or give up on sending the file at all.
+ * THE FILEID IS NAMED ONLY TO A BOT WHOSE HARNESS CAN UPLOAD. `POST /api/agent-tools/files` takes a
+ * callback token and the run's signed statement, which only a connected Bot's harness holds, never
+ * its model; a built-in Bot told of a fileId would invent one, and a model told to upload with "your
+ * callback token" would try a request it can't make. So the model is told only that a file its
+ * harness uploaded goes by its fileId, and never to make the upload itself.
  */
 describe("send_file's description", () => {
-  const upload = "upload it to POST /api/agent-tools/files";
-
-  test("tells a Bot that holds a callback token it can upload and send the fileId", () => {
+  test("tells a Bot whose harness can upload to send the fileId it was given", () => {
     const description = sendFileContentsToolDescription({ uploads: true });
-    expect(description).toContain(upload);
-    expect(description).toContain("fileId");
+    expect(description).toContain(
+      "A file on your own machine that your harness uploaded to OpenBot goes by the fileId it was given",
+    );
+    expect(description).toContain("never make the upload yourself");
+  });
+
+  test("asks the model for no credential or header it doesn't hold", () => {
+    const description = sendFileContentsToolDescription({ uploads: true });
+    for (const held of [
+      "callback token",
+      "x-openbot-agent-token",
+      "x-openbot-run",
+      "x-openbot-file-name",
+      "POST /api/agent-tools/files",
+    ])
+      expect(description).not.toContain(held);
   });
 
   test("never names the upload to a Bot that can't reach it", () => {
     const description = sendFileContentsToolDescription({ uploads: false });
     expect(description).not.toContain("/api/agent-tools/files");
     expect(description).not.toContain("fileId");
+    expect(description).not.toContain("upload");
     expect(description).toContain("its whole contents");
   });
 });
