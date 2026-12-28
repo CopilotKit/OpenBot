@@ -876,10 +876,13 @@ components:
       name: x-openbot-agent-token
       description: >-
         A connected Bot's harness calling OpenBot back during a run: the Bot's
-        callback token (issueBotAgentCallbackToken, or the one shown when the
-        Bot was connected). It works only together with the run's signed
-        openbotRun in x-openbot-run, for that run's Bot, and only at the
-        addresses under /api/agent-tools.
+        own callback token (issueBotCallbackToken, or the one shown when the
+        Bot was connected). The token of an agent on the organization's list
+        that the Bot runs on (issueBotAgentCallbackToken) and the
+        deployment-wide AGENT_TOOL_TOKEN are taken too, but only a Bot holding
+        a token of its own is offered send_file's fileId. Any of them works
+        only together with the run's signed openbotRun in x-openbot-run, for
+        that run's Bot, and only at the addresses under /api/agent-tools.
     webSession:
       type: apiKey
       in: cookie

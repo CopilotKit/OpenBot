@@ -52,8 +52,9 @@ const OUTSIDE_AN_ORGANIZATION = [
 ];
 /**
  * Writes that take no Idempotency-Key, and why. A connected Bot's upload: sent twice it is two held
- * files, and the one never sent is deleted after the install's staged-file window (a day by
- * default), so a retry costs nothing a key would save.
+ * files. The copy never sent counts toward the Bot's 32 unsent uploads for that person until the
+ * install's staged-file window deletes it (a day by default): a bounded cost, which a harness avoids
+ * by not resending an upload that was answered, and which no key is needed to undo.
  */
 const WITHOUT_IDEMPOTENCY_KEY = ["/api/agent-tools/files"];
 const WRITE_METHODS = ["post", "put", "patch", "delete"];

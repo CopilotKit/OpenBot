@@ -30837,7 +30837,7 @@ paths:
         - Bot callbacks
       operationId: uploadAgentFile
       summary: Upload a file for a Bot's run
-      description: 'A connected Bot''s harness uploads a file it made, as the raw bytes of the request body, and passes the answered fileId to send_file instead of the file''s contents, so no bytes go through the model or into the run''s history. The upload is the harness''s, never the model''s: the model holds neither credential, and send_file''s description tells it only that an uploaded file goes by its fileId. send_file offers fileId, and is sent in the run''s tools on every request, only to a Bot holding a callback token of its own. It proves itself as it does at POST /api/agent-tools/call: the Bot''s callback token in x-openbot-agent-token and the run''s signed openbotRun in x-openbot-run. The file is checked as a person''s upload is: its type is read from its bytes and its name, it is held to the limit for its kind (larger where OpenBot keeps files in an object store), and a Word, Excel or PowerPoint file must be the file its name says. It is held for the run''s conversation, on no message, until send_file sends it, and is deleted if it is not sent within the install''s staged-file window (a day by default, STAGED_ATTACHMENT_HOURS). A Bot holds at most 32 unsent uploads for one person. The Bot, the conversation, the person''s membership and that cap are checked before the body is stored, and a declared Content-Length over the largest file any kind may be is refused before the body is read, before the caller is proved. That length, a request body over the 128 MB the server reads, a file over the limit for its kind, and a Word, Excel or PowerPoint file too large once unpacked are each answered 413 with a detail that says which and that nothing was stored, such as "results.zip is larger than the 1MB limit for files. Nothing was stored." Not an organization''s address, and takes no Idempotency-Key: the signed run says which organization, and an upload sent twice is two held files, the one not sent expiring.'
+      description: 'A connected Bot''s harness uploads a file it made, as the raw bytes of the request body, and passes the answered fileId to send_file instead of the file''s contents, so no bytes go through the model or into the run''s history. The upload is the harness''s, never the model''s: the model holds neither credential, and send_file''s description tells it only that an uploaded file goes by its fileId. send_file offers fileId, and is sent in the run''s tools on every request, only to a Bot holding a callback token of its own. It proves itself with the same two credentials as POST /api/agent-tools/call: the Bot''s callback token in x-openbot-agent-token, and the run''s signed openbotRun, which /call takes in its JSON body and this address, whose body is the file, takes in x-openbot-run. The file is checked as a person''s upload is: its type is read from its bytes and its name, it is held to the limit for its kind (larger where OpenBot keeps files in an object store), and a Word, Excel or PowerPoint file must be the file its name says. It is held for the run''s conversation, on no message, until send_file sends it, and is deleted if it is not sent within the install''s staged-file window (a day by default, STAGED_ATTACHMENT_HOURS). A Bot holds at most 32 unsent uploads for one person. The Bot, the conversation, the person''s membership and that cap are checked before the body is stored, and a declared Content-Length over the largest file any kind may be is refused before the body is read, before the caller is proved. A body with no declared length (chunked) is held to the limit for its kind as it arrives, after the caller is proved. That length, a file over the limit for its kind, and a Word, Excel or PowerPoint file too large once unpacked are each answered 413 with a detail that says which and that nothing was stored, such as "results.zip is larger than the 1MB limit for files. Nothing was stored." A 413 closes the connection, so a harness still writing the body sees its write fail: read the answer before treating that as a failure. Not an organization''s address, and takes no Idempotency-Key: the signed run says which organization, and an upload sent twice is two held files. The copy never sent counts toward the Bot''s 32 unsent uploads for that person until the staged-file window deletes it, so a harness does not resend an upload that was answered.'
       security:
         - agentCallback: []
       parameters:
@@ -40423,7 +40423,7 @@ components:
       type: apiKey
       in: header
       name: x-openbot-agent-token
-      description: 'A connected Bot''s harness calling OpenBot back during a run: the Bot''s callback token (issueBotAgentCallbackToken, or the one shown when the Bot was connected). It works only together with the run''s signed openbotRun in x-openbot-run, for that run''s Bot, and only at the addresses under /api/agent-tools.'
+      description: 'A connected Bot''s harness calling OpenBot back during a run: the Bot''s own callback token (issueBotCallbackToken, or the one shown when the Bot was connected). The token of an agent on the organization''s list that the Bot runs on (issueBotAgentCallbackToken) and the deployment-wide AGENT_TOOL_TOKEN are taken too, but only a Bot holding a token of its own is offered send_file''s fileId. Any of them works only together with the run''s signed openbotRun in x-openbot-run, for that run''s Bot, and only at the addresses under /api/agent-tools.'
     webSession:
       type: apiKey
       in: cookie
@@ -41614,7 +41614,7 @@ components:
       name: x-openbot-run
       in: header
       required: true
-      description: 'The run''s signed openbotRun, as OpenBot sent it in the run''s forwardedProps. With the Bot''s own callback token, or the token of an agent on the organization''s list, it is good for 12 hours, or the deployment''s AGENT_RUN_ASSERTION_SECONDS. With the deployment-wide token it is good for at most 10 minutes, or less if AGENT_RUN_ASSERTION_SECONDS is shorter. Take it from the request being answered: every request of the run carries a fresh one.'
+      description: 'The run''s signed openbotRun, as OpenBot sent it in the run''s forwardedProps. With the Bot''s own callback token, or the token of an agent on the organization''s list, it is good for 12 hours, or the deployment''s AGENT_RUN_ASSERTION_SECONDS. With the deployment-wide token it is good for at most 10 minutes, or less if AGENT_RUN_ASSERTION_SECONDS is shorter. Take it from the request being answered: every request of the run carries a fresh one. OpenBot keeps it to 8 KiB, so it always fits in this header: where the cards a run''s client declared (openbotCards) would make it larger, their names are left out of it, and a tool called back answers as for a client that draws no card for it.'
       schema:
         type: string
         minLength: 1
@@ -41622,7 +41622,7 @@ components:
       name: x-openbot-file-name
       in: header
       required: true
-      description: The file's name with its extension, URL-encoded, such as site%20plan.png. A path is cut to its last part. A name sent as raw UTF-8 bytes is read as UTF-8; one whose bytes are neither is refused 400.
+      description: The file's name with its extension, URL-encoded, such as site%20plan.png. A path is cut to its last part. A name sent as raw UTF-8 bytes is read as UTF-8 and then URL-decoded like any other, so a "%" in it is still sent as %25. A name with bytes past ASCII that are not UTF-8 is refused 400.
       schema:
         type: string
         minLength: 1
@@ -81943,7 +81943,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     AgentFileInvalid:
-      description: The file has no name in x-openbot-file-name, the name is not valid URL-encoding (a bare "%" is the usual cause; encode it as %25), or the file is empty. The detail says which.
+      description: The file has no name in x-openbot-file-name, the name is not valid URL-encoding (a bare "%" is the usual cause; encode it as %25) or was sent as raw bytes that are not UTF-8, or the file is empty. The detail says which.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -81975,7 +81975,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     AgentNotProved:
-      description: The Bot's callback token is missing or nobody holds it, or the run is not signed or has expired. Ask again with a fresh run's openbotRun.
+      description: 'The Bot''s callback token is missing or nobody holds it, or the run is not signed or has expired. The answer does not say which: check the token, and take openbotRun from the request being answered.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -82113,7 +82113,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     AgentFileUnavailable:
-      description: OpenBot's file store or its database did not answer. Try again. A file whose contents are gone for good answers 404, not this.
+      description: OpenBot's file store or its database did not answer, or the caller's callback token could not be looked up. Try again. An upload's detail says the file couldn't be stored, a download's that it couldn't be read. A file whose contents are gone for good answers 404, not this.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'

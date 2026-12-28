@@ -6,12 +6,12 @@ import type { AgentRunParameter } from "./agentRunParameter";
 
 export type UploadAgentFileHeaders = {
   /**
-   * The run's signed openbotRun, as OpenBot sent it in the run's forwardedProps. With the Bot's own callback token, or the token of an agent on the organization's list, it is good for 12 hours, or the deployment's AGENT_RUN_ASSERTION_SECONDS. With the deployment-wide token it is good for at most 10 minutes, or less if AGENT_RUN_ASSERTION_SECONDS is shorter. Take it from the request being answered: every request of the run carries a fresh one.
+   * The run's signed openbotRun, as OpenBot sent it in the run's forwardedProps. With the Bot's own callback token, or the token of an agent on the organization's list, it is good for 12 hours, or the deployment's AGENT_RUN_ASSERTION_SECONDS. With the deployment-wide token it is good for at most 10 minutes, or less if AGENT_RUN_ASSERTION_SECONDS is shorter. Take it from the request being answered: every request of the run carries a fresh one. OpenBot keeps it to 8 KiB, so it always fits in this header: where the cards a run's client declared (openbotCards) would make it larger, their names are left out of it, and a tool called back answers as for a client that draws no card for it.
    * @minLength 1
    */
   "x-openbot-run": AgentRunParameter;
   /**
-   * The file's name with its extension, URL-encoded, such as site%20plan.png. A path is cut to its last part. A name sent as raw UTF-8 bytes is read as UTF-8; one whose bytes are neither is refused 400.
+   * The file's name with its extension, URL-encoded, such as site%20plan.png. A path is cut to its last part. A name sent as raw UTF-8 bytes is read as UTF-8 and then URL-decoded like any other, so a "%" in it is still sent as %25. A name with bytes past ASCII that are not UTF-8 is refused 400.
    * @minLength 1
    */
   "x-openbot-file-name": AgentFileNameParameter;

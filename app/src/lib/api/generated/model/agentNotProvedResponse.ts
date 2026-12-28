@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The Bot's callback token is missing or nobody holds it, or the run is not signed or has expired. Ask again with a fresh run's openbotRun.
+ * The Bot's callback token is missing or nobody holds it, or the run is not signed or has expired. The answer does not say which: check the token, and take openbotRun from the request being answered.
  */
 export type AgentNotProvedResponse = Problem;
