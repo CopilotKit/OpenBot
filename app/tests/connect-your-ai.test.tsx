@@ -1936,6 +1936,44 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
     }, 90_000);
 
   for (const engine of engines)
+    for (const window of [WIDE, PHONE])
+      for (const theme of THEMES)
+        test(`a connection that can't run says why and what to do, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const server = new FakeServer("organization");
+          server.personal = GetPersonalAiConnectionResponse.parse(
+            example("PersonalAiConnectionExample"),
+          );
+          server.list = [
+            {
+              ...connectedEntry("openai", "api-key", null, true),
+              ready: false,
+              problem: {
+                code: "out-of-credit",
+                detail:
+                  "OpenAI says this account is out of credit or over its spending limit. Add credit or raise the limit, then check again.",
+              },
+            },
+          ];
+          const page = await open(
+            "/onboarding?step=ai",
+            server,
+            engine,
+            theme,
+            window,
+          );
+          try {
+            await page.getByRole("button", { name: "Add more" }).waitFor();
+            await shoot(page, "cannot-run", engine, theme, window);
+            await heading(page, "Your AI needs attention");
+            await page.getByText(/out of credit/).waitFor();
+            await page.getByRole("button", { name: "Check again" }).waitFor();
+            expect(await measured(page)).toEqual(FINE);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+  for (const engine of engines)
     test(`a failed connections refresh preserves the key form in ${engine}`, async () => {
       const server = new FakeServer("none", true);
       server.list = [];
