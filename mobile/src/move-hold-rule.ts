@@ -22,6 +22,15 @@ export function ruleDescription(
   return isMoveHoldRule(rule) ? MOVE_HOLD_RULE_TEXT : line;
 }
 
+/** A rule row's spoken label: its title, then the move rule's sentence or the rule's behaviour. */
+export function ruleLabel(
+  rule: { moveHold?: boolean },
+  title: string,
+  behaviour: string,
+): string {
+  return `${title}, ${ruleDescription(rule, behaviour)}`;
+}
+
 /**
  * Whether the person may change a Bot: Bot Admin's `viewerAccess.canEdit` where the server sends it,
  * else `canManage`, as the web app reads it (`canEditBot`). False until the Bot has loaded.
@@ -35,14 +44,13 @@ export function mayChangeBot(
 
 /**
  * What a rule's row offers: its behaviour and Remove (`all`), Remove alone (`remove`), or nothing
- * (`none`). With custom rules off a rule offers nothing, except the move rule, which whoever may
- * change the Bot can always remove.
+ * (`none`). With custom rules off a rule offers nothing. The move rule never offers its behaviour:
+ * whoever may change the Bot can remove it, with custom rules on or off.
  */
 export function ruleChoices(
   rule: { moveHold?: boolean },
   { editable, mayChange }: { editable: boolean; mayChange: boolean },
 ): "all" | "remove" | "none" {
-  if (!isMoveHoldRule(rule)) return editable ? "all" : "none";
-  if (!mayChange) return "none";
-  return editable ? "all" : "remove";
+  if (isMoveHoldRule(rule)) return mayChange ? "remove" : "none";
+  return editable ? "all" : "none";
 }

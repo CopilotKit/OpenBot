@@ -39,6 +39,7 @@ import {
   mayChangeBot,
   ruleChoices,
   ruleDescription,
+  ruleLabel,
 } from "../src/move-hold-rule";
 import { queries } from "../src/queries";
 import { useAction } from "../src/use-action";
@@ -276,7 +277,11 @@ export default function RulesScreen() {
                       style={rowWidth ? { width: rowWidth } : undefined}
                       accessible
                       accessibilityRole="button"
-                      accessibilityLabel={`${describe(rule)}, ${BEHAVIOUR_LABELS[rule.behaviour]}`}
+                      accessibilityLabel={ruleLabel(
+                        rule,
+                        describe(rule),
+                        BEHAVIOUR_LABELS[rule.behaviour],
+                      )}
                       accessibilityHint={
                         choices === "all"
                           ? "Change what a Bot does with it, or remove it"

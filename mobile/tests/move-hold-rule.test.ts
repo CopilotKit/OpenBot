@@ -1,7 +1,8 @@
 /**
- * Custom rules on the phone, with the organization's custom rules off: every rule is locked, except
- * the move rule, which whoever may change the Bot can still remove, and which says what it does on
- * its row. A server that doesn't mark the move rule (`moveHold`) changes nothing.
+ * Custom rules on the phone: the move rule's behaviour is never offered, and whoever may change the
+ * Bot can remove it, with the organization's custom rules on or off; it says what it does on its row
+ * and when read out. With custom rules off every other rule is locked. A server that doesn't mark the
+ * move rule (`moveHold`) changes nothing.
  */
 import { expect, test } from "bun:test";
 import type { BotViewerAccess } from "../src/api/generated/model";
@@ -10,6 +11,7 @@ import {
   mayChangeBot,
   ruleChoices,
   ruleDescription,
+  ruleLabel,
 } from "../src/move-hold-rule";
 
 const ordinary = { id: "r-1" };
@@ -40,8 +42,24 @@ test("with custom rules off, only the marked move rule can be removed, among ord
     LINE,
     LINE,
   ]);
-  // With custom rules on it offers what any rule does.
-  expect(ruleChoices(marked, { editable: true, mayChange: true })).toBe("all");
+});
+
+test("with custom rules on, the move rule still offers Remove alone, never its behaviour", () => {
+  expect(ruleChoices(marked, { editable: true, mayChange: true })).toBe(
+    "remove",
+  );
+  expect(ruleChoices(ordinary, { editable: true, mayChange: true })).toBe(
+    "all",
+  );
+});
+
+test("the move rule's row is read out with its sentence; any other row with its behaviour", () => {
+  expect(ruleLabel(marked, "Any action", LINE)).toBe(
+    `Any action, ${MOVE_HOLD_RULE_TEXT}`,
+  );
+  expect(ruleLabel(sameIdUnmarked, "Any action", LINE)).toBe(
+    `Any action, ${LINE}`,
+  );
 });
 
 test("someone who may not change the Bot sees what the move rule does, and nothing to remove", () => {

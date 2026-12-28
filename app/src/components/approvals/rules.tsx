@@ -206,8 +206,8 @@ export const MOVE_HOLD_RULE_TEXT =
 /**
  * One saved rule, as a row: what it matches, and what a Bot does about it. A locked rule — a team
  * rule seen by a member, or a personal rule the team has switched off — states its behaviour and
- * offers nothing to change. The move rule says what it does, and whoever may change the Bot can
- * always remove it, locked or not.
+ * offers nothing to change. The move rule says what it does and never offers its behaviour; whoever
+ * may change the Bot can remove it, locked or not.
  */
 export function RuleRow({
   rule,
@@ -230,7 +230,7 @@ export function RuleRow({
 }) {
   const labels = team ? TEAM_BEHAVIOUR_LABELS : BEHAVIOUR_LABELS;
   const held = !team && isMoveHoldRule(rule);
-  const fixed = held ? locked || !mayChangeBot : locked;
+  const fixed = held || locked;
   const removable = held ? Boolean(mayChangeBot) : !locked;
   // The action in its approval card's words is the title ("Click", "Any action on Gmail"); the rest
   // of what the rule matches is the line beneath, never clamped, since two rules for one action

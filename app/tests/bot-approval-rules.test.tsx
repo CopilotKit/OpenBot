@@ -244,6 +244,24 @@ test("with custom rules off, the move rule alone can be removed, and says what i
   );
 });
 
+test("with custom rules on, the move rule's behaviour is fixed and Remove is all it offers; other rules keep theirs", async () => {
+  serving({ more: [second, holdRule], moveHold: [HOLD_ID] });
+  const view = draw();
+  const ordinary = await view.findByRole("combobox", {
+    name: "Behaviour for Any action on Gmail",
+  });
+  const held = view.getByRole("combobox", { name: "Behaviour for Any action" });
+  const fixed = (select: HTMLElement) =>
+    select.hasAttribute("disabled") ||
+    select.hasAttribute("data-disabled") ||
+    select.getAttribute("aria-disabled") === "true";
+  expect(fixed(held)).toBe(true);
+  expect(fixed(ordinary)).toBe(false);
+  expect(view.getByText(MOVE_HOLD_RULE_TEXT)).toBeTruthy();
+  // Remove on the two ordinary rules and on the move rule.
+  expect(view.getAllByRole("button", { name: "Remove" }).length).toBe(3);
+});
+
 test("a personal rule whose Bot is a pattern matching this Bot is shown and can be removed here", async () => {
   serving();
   const served = global.fetch;
