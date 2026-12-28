@@ -6,6 +6,7 @@ import {
 import type { ManagementEnrollment } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { inBackground } from "@/lib/in-background";
+import { licenceKeys } from "@/lib/licence/queries";
 import {
   type Management,
   type ManagementState,
@@ -17,6 +18,15 @@ const FALLBACK = "Couldn't change managed updates";
 /** Read again behind the screen: the write is done when the server answers. */
 function refreshManagement(queryClient: QueryClient) {
   inBackground(queryClient.invalidateQueries({ queryKey: managementKeys.all }));
+  refreshLicence(queryClient);
+}
+
+/**
+ * Whether a paid license renews by itself hangs on being connected, so the License page and the bar
+ * read it again too. Kept as they were, they went on saying that nothing is needed after Disconnect.
+ */
+function refreshLicence(queryClient: QueryClient) {
+  inBackground(queryClient.invalidateQueries({ queryKey: licenceKeys.all }));
 }
 
 /** The states this app draws; any other reads as not connected, as the read itself has it. */
@@ -78,7 +88,9 @@ export function cancelManagementMutationOptions(queryClient: QueryClient) {
         { fallback: FALLBACK },
       );
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: managementKeys.all }),
+    onSuccess: () => {
+      refreshLicence(queryClient);
+      return queryClient.invalidateQueries({ queryKey: managementKeys.all });
+    },
   });
 }

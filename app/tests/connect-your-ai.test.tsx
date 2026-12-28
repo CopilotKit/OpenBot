@@ -416,6 +416,8 @@ class FakeServer {
   signOuts = 0;
   /** How each sign-in started from now on ends, in order; approved once these run out. */
   outcomes: Outcome[] = [];
+  /** What becomes of the next reads of a sign-in, in order: the connection dropped, or a status. */
+  lostReads: ("dropped" | 502 | 503)[] = [];
   /** The sign-in under way, as the server keeps it. */
   signIn: SignIn | null = null;
   /** Every code sent to finish a sign-in, as its body was checked. */
@@ -1309,8 +1311,9 @@ describe.skipIf(!asked)("The first task's move", () => {
       const page = await openTask(engine, WIDE);
       try {
         await phaseIs(page, "0");
-        // Styled once the Bot is drawn: the page is styled from the classes on it at that moment.
-        await page.locator("[data-first-task-who]").waitFor();
+        // Styled once the Bot is drawn, by its copy in the middle (the Bot itself is unseen there
+        // until it travels): the page is styled from the classes on it at that moment.
+        await page.locator("[data-first-task-who-middle]").waitFor();
         await style(page);
         const frames = await page.evaluate(async () => {
           const root = document.querySelector("[data-first-task-phase]");
@@ -1350,8 +1353,9 @@ describe.skipIf(!asked)("The first task's move", () => {
         const page = await openTask(engine, window);
         try {
           await phaseIs(page, "0");
-          // Styled once the Bot is drawn: the page is styled from the classes on it at that moment.
-          await page.locator("[data-first-task-who]").waitFor();
+          // Styled once the Bot is drawn, by its copy in the middle (the Bot itself is unseen there
+          // until it travels): the page is styled from the classes on it at that moment.
+          await page.locator("[data-first-task-who-middle]").waitFor();
           await style(page);
           await page.evaluate(
             () =>
@@ -1471,8 +1475,9 @@ describe.skipIf(!asked)("The first task's move", () => {
       const page = await openTask(engine, WIDE);
       try {
         await phaseIs(page, "0");
-        // Styled once the Bot is drawn: the page is styled from the classes on it at that moment.
-        await page.locator("[data-first-task-who]").waitFor();
+        // Styled once the Bot is drawn, by its copy in the middle (the Bot itself is unseen there
+        // until it travels): the page is styled from the classes on it at that moment.
+        await page.locator("[data-first-task-who-middle]").waitFor();
         await style(page);
         await page.setViewportSize({ width: 1000, height: 900 });
         await page.evaluate(
@@ -2234,6 +2239,55 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await primary(page).click();
         await page.locator("[data-app-home]").waitFor();
         expect(new URL(page.url()).pathname).toBe("/");
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const engine of engines)
+    test(`regression: a dropped connection and a server restarting don't end a sign-in that waits, and approving it connects, in ${engine}`, async () => {
+      const server = new FakeServer("none", true);
+      server.lostReads = ["dropped", 503];
+      const page = await open(
+        "/onboarding?step=ai",
+        server,
+        engine,
+        "light",
+        WIDE,
+      );
+      await page.route(
+        (url) => url.pathname.startsWith(`${SIGN_INS}/`),
+        (route) => {
+          const lost =
+            route.request().method() === "GET"
+              ? server.lostReads.shift()
+              : undefined;
+          if (lost === undefined) return route.fallback();
+          if (lost === "dropped") return route.abort("connectionreset");
+          return route.fulfill({ status: lost, body: "" });
+        },
+      );
+      try {
+        await heading(page, YOUR_AI);
+        const chooser = chooserOf(page);
+        await chooser
+          .getByRole("button", { name: "ChatGPT", exact: true })
+          .click();
+        await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
+        await chooser
+          .getByRole("button", { name: "Sign in with ChatGPT", exact: true })
+          .click();
+        await chooser.getByText("VU3W-87566").waitFor();
+        await onboardingConnection(page).waitFor();
+        expect(server.lostReads).toEqual([]);
+        // One sign-in, never started again, and what it was approved for is connected.
+        expect(server.signIns).toEqual([
+          { provider: "openai", method: "device" },
+        ]);
+        expect(server.replaces).toEqual([
+          { provider: "openai", login: "plan" },
+        ]);
+        await expectSettled(() => chooser.getByRole("alert").count()).toBe(0);
       } finally {
         await page.close();
       }

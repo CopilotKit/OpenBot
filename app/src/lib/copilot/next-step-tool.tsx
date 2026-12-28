@@ -10,14 +10,16 @@ import {
   IconEyeOff,
   IconRadar,
 } from "@/components/icons";
+import { MetaLine } from "@/components/meta-line";
 import { MetaTag } from "@/components/needs-you/board-row";
 import { OriginBots } from "@/components/suggestions/origin-bots";
-import { MetaLine } from "@/components/meta-line";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardFooter, CardTitle } from "@/components/ui/card";
 import { checkInItemQueryOptions } from "@/lib/check-in-items/queries";
 import { useConversation } from "@/lib/copilot/conversation";
+import { useItemConversations } from "@/lib/deployment/queries";
+import { openItemDialog } from "@/lib/item-dialog";
 import { failureSaid } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { REFUSAL_MARKER } from "@/lib/plugins/tool-result";
@@ -208,6 +210,7 @@ export function NextStepCard({
     }),
   );
 
+  const itemPages = useItemConversations();
   // Refused, nothing was raised: the Bot's own words say what it does next.
   if (!running && refusedSuggestion(result)) return null;
   const known = item.data;
@@ -231,17 +234,24 @@ export function NextStepCard({
             </p>
           ) : null}
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              disabled={act.isPending}
-              onClick={() => {
-                // Bots can't run until a card is added: the dialog says why, in place of a run.
-                if (stopIfNeedsCard()) return;
-                act.mutate({ id: known.id, action: "start" });
-              }}
-              size="sm"
-            >
-              {pressed === "start" ? "Starting…" : "Work on it"}
-            </Button>
+            {itemPages ? (
+              // Opened the one way it opens everywhere: its dialog, where a reply starts the work.
+              <Button onClick={() => openItemDialog(known.id)} size="sm">
+                Open
+              </Button>
+            ) : (
+              <Button
+                disabled={act.isPending}
+                onClick={() => {
+                  // Bots can't run until a card is added: the dialog says why, in place of a run.
+                  if (stopIfNeedsCard()) return;
+                  act.mutate({ id: known.id, action: "start" });
+                }}
+                size="sm"
+              >
+                {pressed === "start" ? "Starting…" : "Work on it"}
+              </Button>
+            )}
             <Button
               disabled={act.isPending}
               onClick={() => act.mutate({ id: known.id, action: "dismiss" })}

@@ -87,20 +87,20 @@ async function noticeOf(view: ReturnType<typeof arrive>): Promise<string> {
 
 const PERSONAL: Record<string, string> = {
   "no-broker":
-    "Connecting apps isn't available on this OpenBot yet. Nothing was recorded. Set it up in Settings under Setup.",
+    "Connecting accounts isn't available on this OpenBot yet. Nothing was recorded. Set it up in Settings under Setup.",
   "not-permitted":
-    "You can't connect that app's account anymore, so nothing was recorded. The app's setup changed while the authorization was open. Start again from the app's page.",
+    "You can't connect that account anymore, so nothing was recorded. The connector's setup changed while the authorization was open. Start again from the connector's page.",
   "not-recorded":
-    "Couldn't record that authorization, so nothing was saved. Start again from the app's page, or check OpenBot's logs if it keeps happening.",
+    "Couldn't record that authorization, so nothing was saved. Start again from the connector's page, or check OpenBot's logs if it keeps happening.",
 };
 
 const TEAM: Record<string, string> = {
   "no-broker":
-    "Connecting apps isn't available on this OpenBot yet. Nothing was recorded.",
+    "Connecting accounts isn't available on this OpenBot yet. Nothing was recorded.",
   "not-permitted":
-    "You can't connect that app's account anymore, so nothing was recorded. Your access or the app's setup changed while the authorization was open. Ask an admin if you expected to finish it.",
+    "You can't connect that account anymore, so nothing was recorded. Your access or the connector's setup changed while the authorization was open. Ask an admin if you expected to finish it.",
   "not-recorded":
-    "Couldn't record that authorization, so nothing was saved. Start again from the app's page, or ask an admin if it keeps happening.",
+    "Couldn't record that authorization, so nothing was saved. Start again from the connector's page, or ask an admin if it keeps happening.",
 };
 
 for (const code of Object.keys(PERSONAL)) {
@@ -117,6 +117,6 @@ for (const code of Object.keys(PERSONAL)) {
 
 test("a code whose sentence names no admin reads the same in personal", async () => {
   expect(await noticeOf(arrive("personal", "no-attempt"))).toBe(
-    "There's no authorization in progress for you to finish. It may have expired, or started in another session. Start again from the app's page.",
+    "There's no authorization in progress for you to finish. It may have expired, or started in another session. Start again from the connector's page.",
   );
 });

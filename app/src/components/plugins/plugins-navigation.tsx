@@ -19,7 +19,7 @@ export function PluginsNavigation({ active }: { active: "skills" | "apps" }) {
             render={<Link to="/connections" />}
             value="apps"
           >
-            Apps
+            Connectors
           </TabsTrigger>
         </TabsList>
       </Tabs>

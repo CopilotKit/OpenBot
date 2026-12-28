@@ -56,7 +56,7 @@ export function HostTokenPage({ pluginKey }: { pluginKey: string }) {
   const publicAddress = usePublicAppAddress();
   const server = plugins.data?.find((row) => row.id === pluginKey);
   const back = {
-    label: server?.title ?? "App",
+    label: server?.title ?? "Connector",
     linkProps: paths.plugin(pluginKey),
   };
   const title = "Reach as the person asking";
@@ -68,7 +68,7 @@ export function HostTokenPage({ pluginKey }: { pluginKey: string }) {
         <p className="text-destructive text-sm" role="alert">
           {loadFailure(
             plugins.error,
-            "Couldn't load your apps. Try again in a moment.",
+            "Couldn't load your connectors. Try again in a moment.",
           )}
         </p>
       </PageShell>
@@ -92,7 +92,7 @@ export function HostTokenPage({ pluginKey }: { pluginKey: string }) {
     >
       {!server ? (
         <p className="text-muted-foreground text-sm">
-          There is no app here with that name.
+          There is no connector here with that name.
         </p>
       ) : why ? (
         <p className="text-muted-foreground text-sm" role="status">
@@ -113,12 +113,12 @@ export function HostTokenPage({ pluginKey }: { pluginKey: string }) {
  */
 export function notOffered(server: App, deploymentCan: boolean): string | null {
   if (server.source !== "address")
-    return `${server.title} isn't a server added by its address, so it is reached the way its app is.`;
+    return `${server.title} uses its own sign-in setup. You can set a host token only for custom MCP connectors.`;
   if (server.entraScope)
     return `${server.title} is reached as the person through Microsoft Entra.`;
   if (server.hostTokenEndpoint) return null;
   if (!deploymentCan)
-    return "This OpenBot can't reach apps as the person asking: it needs embedded sign-in and OPENBOT_EMBED_HOST_TOKEN_KEY.";
+    return "This OpenBot can't reach connectors as the person asking: it needs embedded sign-in and OPENBOT_EMBED_HOST_TOKEN_KEY.";
   if (server.signIn)
     return `${server.title} signs each person in itself, so it can't also be reached through the app OpenBot is part of. Remove it and add it again with a token endpoint.`;
   if (server.hasCredential)

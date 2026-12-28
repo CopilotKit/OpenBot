@@ -67,6 +67,10 @@ const lee = { id: "lee", email: "lee@acme.test", role: "member" as const };
 const everybody = [dana, sam, lee];
 
 const removed = new Set<string>();
+/** Who is suspended; undefined on a server from before suspending. */
+let suspended: Set<string> | undefined;
+/** Whether a person signed out here stays signed in to another organization. */
+let elsewhere = false;
 /** Every request that is not a read, as `METHOD path`. */
 const writes: string[] = [];
 /** The sentence the server refuses a removal with, when a test sets one. */
@@ -81,6 +85,8 @@ let activeOrganization = "default";
 
 beforeEach(() => {
   removed.clear();
+  suspended = undefined;
+  elsewhere = false;
   writes.length = 0;
   refusal = null;
   severalOrganizations = false;
@@ -125,9 +131,24 @@ beforeEach(() => {
         people: everybody.map((one) => ({
           ...personBody(one),
           revoked: removed.has(one.id),
+          ...(suspended ? { suspended: suspended.has(one.id) } : {}),
         })),
         nextCursor: null,
       });
+    const [, id, action] =
+      path?.match(/\/people\/([^/]+)\/(suspend|reactivate|sign-out)$/) ?? [];
+    const acted = everybody.find((one) => one.id === id);
+    if (acted && suspended && method === "POST") {
+      if (action === "suspend") suspended.add(acted.id);
+      if (action === "reactivate") suspended.delete(acted.id);
+      return Response.json({
+        person: {
+          ...personBody(acted),
+          suspended: suspended.has(acted.id),
+        },
+        ...(action === "sign-out" ? { signedInElsewhere: elsewhere } : {}),
+      });
+    }
     const person = everybody.find(
       (one) => path === `${PEOPLE_PATH}/${one.id}/revoke-access`,
     );
@@ -209,6 +230,57 @@ test("confirming removes the person, whose row then says so and offers Restore",
   ).toBeTruthy();
   expect(view.queryByRole("button", { name: "Remove Sam Ortiz" })).toBeNull();
   expect(view.getByText(/sam@acme\.test · Access removed/)).toBeTruthy();
+});
+
+test("Suspend asks first, then the row says Suspended and offers Reactivate, which gives access back", async () => {
+  suspended = new Set();
+  const view = await draw();
+  fireEvent.click(
+    await view.findByRole("button", { name: "Suspend Sam Ortiz" }),
+  );
+  const dialog = await view.findByRole("dialog", {
+    name: "Suspend Sam Ortiz?",
+  });
+  expect(writes).toEqual([]);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Suspend" }));
+  fireEvent.click(
+    await view.findByRole("button", { name: "Reactivate Sam Ortiz" }),
+  );
+  expect(
+    await view.findByRole("button", { name: "Suspend Sam Ortiz" }),
+  ).toBeTruthy();
+  expect(writes).toEqual([
+    `POST ${PEOPLE_PATH}/sam/suspend`,
+    `POST ${PEOPLE_PATH}/sam/reactivate`,
+  ]);
+  // Never offered for the admin's own row.
+  expect(view.queryByRole("button", { name: /^Suspend Dana/ })).toBeNull();
+});
+
+test("Sign out asks first, then says it is done, and where the person stays signed in", async () => {
+  suspended = new Set();
+  elsewhere = true;
+  const view = await draw();
+  fireEvent.click(
+    await view.findByRole("button", {
+      name: "Sign Sam Ortiz out of their devices",
+    }),
+  );
+  const dialog = await view.findByRole("dialog", {
+    name: "Sign Sam Ortiz out of their devices?",
+  });
+  expect(writes).toEqual([]);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" }));
+  expect((await view.findByRole("status")).textContent).toContain(
+    "Suspend them to keep them out",
+  );
+  expect(writes).toEqual([`POST ${PEOPLE_PATH}/sam/sign-out`]);
+});
+
+test("a server from before suspending is offered neither", async () => {
+  const view = await draw();
+  await view.findByRole("button", { name: "Remove Sam Ortiz" });
+  expect(view.queryByRole("button", { name: /^(Suspend|Sign) / })).toBeNull();
 });
 
 test("somebody with no name is asked about by their address", async () => {

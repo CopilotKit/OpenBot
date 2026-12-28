@@ -49,6 +49,8 @@ export function Stage({
     );
   return (
     <div
+      // The page's Sign out moves off the preview's corner while there is one (`PageSignOut`).
+      {...(right ? { "data-onboarding-panel": "" } : {})}
       className={cn(
         "grid min-h-dvh w-full flex-1",
         right && "gap-3 lg:gap-4 lg:p-4 xl:p-5",

@@ -24,7 +24,7 @@ Package-provided Bots are public and ownerless. A Bot a person makes is owned by
 ## Start from a template
 
 The Bots page's **Templates** tab lists templates a new Bot can start from (`shared/bot-templates.ts`):
-each with what it does, what it still needs from you (such as your calendar and email apps), what to
+each with what it does, what it still needs from you (such as your calendar and email connectors), what to
 ask it, and the skills it brings. **Use template** opens New Bot filled in from it, and **Create Bot**
 makes an ordinary Bot: private to you, with the template's instructions as its role, and the
 template's skills saved as your own and offered on it. Nothing remembers which template a Bot came
@@ -35,7 +35,7 @@ for you, and a card shows the template and the Bot it will make, its name, instr
 before anything is made. The Bot is made exactly as Create Bot makes it. A skill under the template's
 name that is somebody else's stays as it is, and the template's goes under the next free name, such
 as `/week-ahead-2`; a second Bot from the same template shares the skills the first one saved. Give
-the new Bot the apps it needs on its page afterwards.
+the new Bot the connectors it needs on its page afterwards.
 
 ## Standing role
 
@@ -62,7 +62,7 @@ artifact tools), how to read dates against now, how long a reply is, what a docu
 looks like, when to use subagents, and how to read the untrusted-content envelope its tool results
 carry. The sources block tells the Bot to say where each answer came from and to
 mark plainly anything it answers from its own knowledge rather than from a source. The asking block
-tells it that, for the apps and tools OpenBot gives it, OpenBot asks the person before a delete,
+tells it that, for the connectors and tools OpenBot gives it, OpenBot asks the person before a delete,
 archive, send, share, post or payment unless they already allowed that kind of action, and that it should
 ask itself before a tool of its own does something that cannot be undone. Being deployment-wide,
 none of these can be forgotten from the next Bot somebody adds.
@@ -122,22 +122,22 @@ An owner can also publish a Bot as a Team Bot, to everybody signed in or to name
 visibility is unchanged by it. A published Bot stays invisible to teammates until it has a role
 description and a name other than a placeholder such as "New Bot".
 
-A Team Bot uses **each person's own account** at a Personal app, whoever gave it the app: its owner
+A Team Bot uses **each person's own account** at a Personal connector, whoever gave it the connector: its owner
 or an administrator. It never reaches its owner's account for anybody else, triggers included. The
 first time a person's turn needs their account, the Bot asks them on a card in the conversation
 (**Allow once**, **Always allow for this Bot**, **Always allow for all shared Bots**, **Skip**), and a
-person who hasn't connected the app is asked to connect it. They can also allow it ahead of time with
-**Allow** on that app's row on the Bot's **Apps** page, which is the same standing answer as
+person who hasn't connected the connector is asked to connect it. They can also allow it ahead of time with
+**Allow** on that connector's row on the Bot's **Connectors** page, which is the same standing answer as
 **Always allow for this Bot**; Settings → Approvals → Shared Bots forgets every such answer. A Bot on
 a framework engine (LangGraph and the rest) and an AG-UI Bot somebody connected follow the same rule
-and show the same card. A Shared app still uses the organization's one shared account, with an
+and show the same card. A Shared connector still uses the organization's one shared account, with an
 administrator approving who may use it through each Bot. See
-[Composio → Shared apps](plugins/composio.md#shared-apps).
+[Composio → Shared connectors](plugins/composio.md#shared-connectors).
 
-The server says this per app on each Bot (`teammatesUse` on the Bot's apps: `own`), whether or not
-the Bot is published yet, and the Bot's **Sharing** page names those apps to its owner and to an
+The server says this per connector on each Bot (`teammatesUse` on the Bot's connectors: `own`), whether or not
+the Bot is published yet, and the Bot's **Sharing** page names those connectors to its owner and to an
 administrator, in the web app, OpenBot Desktop and OpenBot Mobile. Older servers answered `owner` for
-an app an administrator gave the Bot that its owner had connected; the screens say nothing for it.
+a connector an administrator gave the Bot that its owner had connected; the screens say nothing for it.
 
 ### Roles on a Bot (Bot Admin)
 
@@ -145,7 +145,7 @@ Where the server offers Bot Admin (`botAdmin` on getDeployment: only to organiza
 testing, off everywhere else), every Bot has one **owner**, a person, and can be shared with people
 and teams in one of two roles:
 
-| Who           | Chats with it | Changes it (instructions, apps, routines, model, sharing) | Deletes it | Gives it to a new owner |
+| Who           | Chats with it | Changes it (instructions, connectors, routines, model, sharing) | Deletes it | Gives it to a new owner |
 | ------------- | ------------- | --------------------------------------------------------- | ---------- | ----------------------- |
 | **User**      | Yes           | No                                                        | No         | No                      |
 | **Bot admin** | Yes           | Yes                                                       | No         | No                      |
@@ -469,7 +469,7 @@ and, in the team edition, in Admin:
 
 - browser and file actions go through the computer gateway policy;
 - components are published deployment-wide and can be withheld per Bot;
-- app and MCP tools are granted per Bot by administrators, or by a Bot's owner for an app an administrator opened to owners;
+- connector and MCP tools are granted per Bot by administrators, or by a Bot's owner for a connector an administrator opened to owners;
 - personal skills can be attached only to Bots the author owns;
 - deployment skills are managed by administrators.
 

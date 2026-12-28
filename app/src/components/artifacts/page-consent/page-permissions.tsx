@@ -31,7 +31,7 @@ function answerWords(
   if (!state.available) return "Not available here.";
   if (state.decision === "allow")
     return capability === "apps" && state.botName
-      ? `Allowed, with ${state.botName}'s apps.`
+      ? `Allowed, with ${state.botName}'s connectors.`
       : "Allowed.";
   if (state.decision === "deny") return "Not allowed.";
   return "Not asked yet.";

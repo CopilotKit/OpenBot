@@ -244,7 +244,7 @@ function connectorsLink(
           to: `/bots/${encodeURIComponent(answered.id)}/connectors${
             connector ? `?open=${encodeURIComponent(connector.appId)}` : ""
           }`,
-          label: "Open Connectors",
+          label: "Open Bot Admin → Connectors",
         },
       }
     : {};

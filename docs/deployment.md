@@ -130,6 +130,24 @@ starting, and refuses to start when the key is missing or refused, or the addres
 Each refusal is one sentence that names the variable to fix. It then refuses an Intelligence older
 than 0.16.0-rc.12, which lacks operations the server calls.
 
+A license ends on the day it names. A server connected to CopilotKit
+([managed-upgrades.md](managed-upgrades.md)) renews it by itself: it runs on the renewal with no
+restart, and starts on it from then on, though `COPILOTKIT_LICENSE_TOKEN` still holds the first one.
+The renewal is kept in OpenBot's database, encrypted with `KEY_ENCRYPTION_KEY`, and is checked as the
+first license is: signed by CopilotKit, the same license, the same organization, and a later end. The
+server gives it to the self-hosted Intelligence it runs on too. One too old to take it stays on the
+first license. Once that one has ended, OpenBot and its Bots go on working, but memories only
+Intelligence holds don't show, and a memory is found by its words and not by its meaning. OpenBot's log
+says so, with what to do.
+
+A server that isn't connected keeps the license it was given. It keeps running past the end and
+refuses to start after its next restart, so OpenBot tells its admins before then, with a way to ask for
+more time and the steps to put in a new key:
+[When your company's OpenBot license ends](using-openbot.md#when-your-companys-openbot-license-ends).
+Where you set `COPILOTKIT_LICENSE_TOKEN` yourself, as with Docker Compose, replace its value and
+restart OpenBot. Once a license has ended: Need more time, or want to buy? Email
+[sales@copilotkit.ai](mailto:sales@copilotkit.ai) for a new key.
+
 `COMPUTER_TOKEN` is generated at start if you do not set one. Both processes that need it are inside
 the container, so there is nothing to share it with.
 
@@ -283,12 +301,15 @@ OpenBot alone pointed at an Intelligence that already runs. The `openbot` chart'
 **CopilotKit management, on by default on Kubernetes.** From the release after v1.1.2, both charts
 install a management agent into `openbot-system`, and a team-licensed install asks to connect to
 CopilotKit's management service by itself. On a server that asks for approval, an admin of the
-licence's organization approves it first at CopilotKit's approval page; 1.2.16 and earlier connect
-with the licence alone. It sends a heartbeat every minute (versions, digests,
+license's organization approves it first at CopilotKit's approval page; 1.2.16 and earlier connect
+with the license alone. It sends a heartbeat every minute (versions, digests,
 the last migration, pod readiness, upgrade state) and upgrades nothing until you set managed
 upgrades up. `management.enabled=false` (`openbot.management.enabled=false` on the bundle) turns it
-off, and so does Disconnect on Admin → Managed updates. A single container run as above has no
-agent and never connects. See [managed-upgrades.md](managed-upgrades.md) for every field it sends.
+off, and so does Disconnect on Admin → Managed updates. A trial license connects with no approval,
+always reports, and can't turn it off. A single container run as above has no agent and never
+connects; on a trial license too it keeps running, and CopilotKit sees only that no install is
+reporting for that trial. See [managed-upgrades.md](managed-upgrades.md) for every field it sends, and
+[what a trial shares](managed-upgrades.md#on-a-trial-license).
 
 **Azure Container Apps.** Managed ingress with TLS and custom domains. Note the **240-second request
 timeout**: the live screen holds a long connection, so expect it to reconnect. Concurrent WebSockets

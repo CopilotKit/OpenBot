@@ -373,7 +373,10 @@ export function connectionSiblingsQueryOptions(serverId: string) {
         organizationId(),
         "me",
         serverId,
-        { fallback: "Couldn't read which other apps share this connection." },
+        {
+          fallback:
+            "Couldn't read which other connectors share this connection.",
+        },
       );
       const body: Partial<ConnectionSiblings> = {
         siblings: preview.alsoEnds,
@@ -424,7 +427,10 @@ export function agentPluginsQueryOptions(agentId: string) {
     enabled: agentId.length > 0,
     ...NOT_POLLED,
     queryFn: async ({ signal }): Promise<GrantedPlugins> => {
-      const options = { signal, fallback: "Couldn't load this Bot's apps." };
+      const options = {
+        signal,
+        fallback: "Couldn't load this Bot's connectors.",
+      };
       // Every grant the Bot holds, page after page, so a Bot given a whole large app is read whole.
       const grants = await everyPage(async (cursor) => {
         const page = await listBotGrants(

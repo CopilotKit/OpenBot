@@ -12,6 +12,7 @@ import userEvent from "@testing-library/user-event";
 import {
   ASK_BEFORE_LABELS,
   ASK_BEFORE_TITLE,
+  ASK_EVERY_CHANGE_TITLE,
 } from "@/components/approvals/ask-first-copy";
 import { queryClient } from "@/query-client";
 import { type OnboardingServer, serveOnboarding } from "./onboarding-api";
@@ -142,19 +143,16 @@ async function walk(
       case "preferences":
         if (server.state.personalConnections) {
           const user = userEvent.setup({ document });
-          const select = (await view.findByRole("combobox", {
-            name: ASK_BEFORE_TITLE,
+          const askBefore = (await view.findByRole("switch", {
+            name: ASK_EVERY_CHANGE_TITLE,
           })) as HTMLElement;
           await waitFor(() =>
             expect(
-              select.hasAttribute("data-disabled") ||
-                select.hasAttribute("disabled"),
+              askBefore.hasAttribute("data-disabled") ||
+                askBefore.hasAttribute("disabled"),
             ).toBe(false),
           );
-          await user.click(select);
-          await user.click(
-            await view.findByRole("option", { name: ASK_BEFORE_LABELS.every }),
-          );
+          await user.click(askBefore);
           await waitFor(() => expect(server.state.askFirst).toBe(true));
         }
         await press(view, "Continue");

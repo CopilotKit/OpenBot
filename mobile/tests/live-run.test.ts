@@ -9,6 +9,7 @@ import {
   arriving,
   asMessages,
   caughtUp,
+  failedBefore,
   idle,
   type LiveRuns,
   liveAnswers,
@@ -582,4 +583,20 @@ test("a run that ended stays drawn until the read messages hold its reply in ful
   // A run still going is never let go, and without the messages every ended run is.
   expect(settle(play([started("r2")], ended), [full])).toHaveLength(1);
   expect(settle(ended)).toEqual([]);
+});
+
+test("a run that failed before the conversation was opened says why, and never over a run going or twice", () => {
+  const WHY = "Claude couldn't read this conversation.";
+  const said = failedBefore([], "r1", WHY);
+  expect(asMessages(said, [])).toEqual([
+    expect.objectContaining({ id: "error:r1", status: "failed", text: WHY }),
+  ]);
+  // Drawn already, in its own words: once.
+  expect(failedBefore(said, "r1", "Something else.")).toBe(said);
+  // It stays through a read of the messages, and goes once the person sends again.
+  expect(settle(said, [])).toEqual(said);
+  expect(sentAgain(said)).toEqual([]);
+  // Another run going is what the conversation is about now.
+  const going = play([started("r2")]);
+  expect(failedBefore(going, "r1", WHY)).toBe(going);
 });

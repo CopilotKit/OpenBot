@@ -41,6 +41,8 @@ export type EntryPlace =
     }
   | { kind: "source"; href: string }
   | { kind: "answer"; entryId: string }
+  /** Something a Bot found, still open: its own page, where the person's reply starts its conversation. */
+  | { kind: "item"; itemId: string }
   | null;
 
 /** The entry's fields the rule reads, so a brief's recorded entry and a list row both answer it. */
@@ -52,7 +54,24 @@ export type PlacedEntry = Pick<
     pausedRun?: TaskListEntry["pausedRun"];
   };
 
-export function entryPlace(entry: PlacedEntry): EntryPlace {
+export function entryPlace(
+  entry: PlacedEntry,
+  options: {
+    /**
+     * The server offers an item's own page (`useItemConversations`): a found item still open opens
+     * there, ahead of the page it was read from, which the item's page links to.
+     */
+    itemPages?: boolean;
+  } = {},
+): EntryPlace {
+  if (
+    options.itemPages &&
+    entry.kind === "item" &&
+    entry.state === "needs_you" &&
+    entry.sourceId &&
+    !entry.conversationId
+  )
+    return { kind: "item", itemId: entry.sourceId };
   if (entry.conversationId)
     return entry.kind === "approval" && entry.sourceId
       ? {

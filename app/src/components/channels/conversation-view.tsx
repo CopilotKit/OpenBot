@@ -127,6 +127,7 @@ export function ConversationView({
   restoring = false,
   readOnly = false,
   kept = false,
+  carriedCalls,
   older,
   newer,
   intro,
@@ -277,6 +278,8 @@ export function ConversationView({
    * is read again (`lib/copilot/kept-transcripts.ts`). They do not slide in; see `ChatTranscript`.
    */
   kept?: boolean;
+  /** Earlier steps the server is still doing; see `ChatTranscript`. */
+  carriedCalls?: readonly string[];
   /** Older messages of a long conversation still to read as the person scrolls back; see `ChatTranscript`. */
   older?: OlderMessages;
   /** What's new couldn't be read after every try: said over the view with Try again; see `ChatTranscript`. */
@@ -1041,6 +1044,7 @@ export function ConversationView({
           onReadThrough={onReadThrough}
           readOnly={readOnly}
           kept={kept}
+          {...(carriedCalls ? { carriedCalls } : {})}
           older={older}
           {...(newer ? { newer } : {})}
           {...(stopped ? { stopped } : {})}

@@ -4,6 +4,7 @@ export const NAVIGATION = [
   { id: "capabilities", label: "Capabilities" },
   { id: "bots", label: "Bots" },
   { id: "plugins", label: "Plugins" },
+  { id: "apps", label: "Apps" },
   { id: "connections", label: "Connections" },
 ];
 

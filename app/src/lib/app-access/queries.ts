@@ -263,7 +263,7 @@ export function giveableAppsQueryOptions() {
   return queryOptions({
     queryKey: appAccessKeys.giveable,
     queryFn: async ({ signal }): Promise<GiveableApp[]> => {
-      const options = { signal, fallback: "Couldn't load your apps." };
+      const options = { signal, fallback: "Couldn't load your connectors." };
       const apps = await everyPage(async (cursor) => {
         const page = await listGiveableApps(
           organizationId(),
@@ -290,7 +290,7 @@ export function botAppsQueryOptions(agentId: string) {
     queryFn: async ({ signal }): Promise<AppAccess[]> => {
       const options = {
         signal,
-        fallback: "This Bot's apps could not be loaded.",
+        fallback: "This Bot's connectors could not be loaded.",
       };
       const apps = await everyPage(async (cursor) => {
         const page = await listBotApps(

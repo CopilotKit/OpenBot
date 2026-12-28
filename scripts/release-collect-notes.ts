@@ -3,16 +3,18 @@
  *
  * A release ships every pull request merged since the previous stable release. That release is the
  * highest stable tag below the new version, found by its number and not by ancestry: a final is
- * tagged on its `release/X.Y` branch, and the merge back into main is squashed, so the tag is not
- * an ancestor of main. The notes start where that tag and this commit's history part (their merge
- * base), which for a stable release from main is the tag itself and for a final is the commit its
- * release branch was cut from. A patch (X.Y.1 and later) is not merged onto its branch: Create
+ * tagged on its `release/X.Y` branch, which reaches main's history only once its merge back lands
+ * (merged back as a squash, before 24 Dec 2026, it never did). The notes start where that tag and
+ * this commit's history part (their merge base): the commit the release branch was cut from, or the
+ * tag itself once it is merged back. A patch (X.Y.1 and later) is not merged onto its branch: Create
  * release PR adds one commit, "Bring main at <sha> into release/X.Y for vX.Y.Z", whose tree is main's
- * at that commit. So when the previous tag's history holds such a commit, the notes start at the main
- * commit it names, which is what that release shipped; otherwise the second patch on a branch would
- * repeat the first patch's notes. Every commit after it is matched to the pull request that merged it
- * (the one whose merge commit it is), and that pull request's description is read for its
- * `## Changelog` note (scripts/release-notes.ts).
+ * at that commit. So when the previous tag's own line of first parents holds such a commit, the
+ * notes start at the main commit it names, which is what that release shipped; otherwise the second
+ * patch on a branch would repeat the first patch's notes. Every commit after it along this commit's
+ * first parents, which on main are the merge commits of its pull requests and never a pull request's
+ * own commits or the release branch's, is matched to the pull request that merged it (the one whose
+ * merge commit it is), and that pull request's description is read for its `## Changelog` note
+ * (scripts/release-notes.ts).
  *
  * The release system's own pull requests (the release PRs, the merge back after a final, and the
  * one that runs main's images again) carry no note and are skipped. They are told by who opened
@@ -42,10 +44,19 @@ export type CollectDeps = {
   tags: () => string[];
   /** Where two commits' histories part. */
   mergeBase: (a: string, b: string) => string;
-  /** The commits after `base` up to `head`, or every commit up to `head` when base is undefined. */
+  /**
+   * The commits after `base` up to `head` along first parents, or every one up to `head` when base
+   * is undefined.
+   */
   commits: (base: string | undefined, head: string) => string[];
-  /** The subjects of the commits after `base` up to `head` along first parents, newest first. */
-  subjects: (base: string, head: string) => { sha: string; subject: string }[];
+  /**
+   * The subjects of the commits after `base` up to `head` along first parents, newest first, or of
+   * every one up to `head` when base is undefined.
+   */
+  subjects: (
+    base: string | undefined,
+    head: string,
+  ) => { sha: string; subject: string }[];
   /** The pull requests GitHub associates with a commit. */
   pullsOf: (sha: string) => ApiPull[];
   /** A file's text at a commit, or undefined when it isn't there. */
@@ -160,7 +171,10 @@ const BROUGHT_FROM_MAIN =
 /**
  * Where the notes after `previousTag` start. That is the merge base of the tag and `head`, unless
  * the tag's release brought main's tree into its branch (a patch): then it is the main commit the
- * newest such commit names, when that commit is in `head`'s history.
+ * newest such commit names, when that commit is in `head`'s history. Once the tag is merged back it
+ * is in `head`'s history, the merge base is the tag and nothing lies between them, so the tag's own
+ * line of first parents is read instead: it runs down its release branch to the cut and on along
+ * main's first parents, where no such commit ever is.
  */
 export function notesBase(
   previousTag: string,
@@ -168,7 +182,10 @@ export function notesBase(
   deps: Pick<CollectDeps, "mergeBase" | "subjects">,
 ): string {
   const base = deps.mergeBase(previousTag, head);
-  for (const { subject } of deps.subjects(base, previousTag)) {
+  const between = deps.subjects(base, previousTag);
+  const line =
+    between.length > 0 ? between : deps.subjects(undefined, previousTag);
+  for (const { subject } of line) {
     const brought = BROUGHT_FROM_MAIN.exec(subject)?.[1];
     if (!brought) continue;
     return deps.mergeBase(brought, head) === brought ? brought : base;
@@ -258,12 +275,21 @@ export function liveCollectDeps(root: string, repository: string): CollectDeps {
       exec(["git", "tag", "--list"], root).split("\n").filter(Boolean),
     mergeBase: (a, b) => exec(["git", "merge-base", a, b], root).trim(),
     commits: (base, head) =>
-      exec(["git", "rev-list", base ? `${base}..${head}` : head], root)
+      exec(
+        ["git", "rev-list", "--first-parent", base ? `${base}..${head}` : head],
+        root,
+      )
         .split("\n")
         .filter(Boolean),
     subjects: (base, head) =>
       exec(
-        ["git", "log", "--first-parent", "--format=%H %s", `${base}..${head}`],
+        [
+          "git",
+          "log",
+          "--first-parent",
+          "--format=%H %s",
+          base ? `${base}..${head}` : head,
+        ],
         root,
       )
         .split("\n")

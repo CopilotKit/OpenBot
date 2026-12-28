@@ -23,28 +23,22 @@ services:
     #
     # `server` reaches this by name, and it is what belongs here: it applies its own migrations
     # when it starts and does its scheduled work itself. (`migrate` and `worker` are here too, for
-    # this one release, and nothing starts them: see each.) Anything on the host connects through
-    # the published port below.
+    # this one release, and nothing starts them: see each.)
+    #
+    # No published port, as `object-storage` below: the database is for the installation's own
+    # services, and none of them needs one. `docker compose exec postgres psql -U openbot` works
+    # without it. Somebody who needs a port for a tool of their own adds it in
+    # docker-compose.override.yml, which Compose, scripts/start.sh and an update all read
+    # (docs/configuration.md, "Connecting to the database"). POSTGRES_PORT alone publishes nothing:
+    # OpenBot Desktop writes it on every installation.
     environment:
       POSTGRES_DB: openbot
       POSTGRES_USER: openbot
-      POSTGRES_PASSWORD: openbot
-    ports:
-      # Loopback, like every other port in this file, and for the reason the network split above
-      # exists. Published on every interface, this is reachable from the Bot's computer at the
-      # container's default gateway, which is the host: taking `postgres` off that network removes
-      # the name and leaves the address. Proven from inside `agent-computer`, where the gateway on
-      # :5432 answered and began authenticating as `openbot` on `openbot`, with the password in
-      # this file. The server on the host still reaches it, because that is what loopback is.
-      # Both loopback addresses, because `localhost` is not one address.
-      #
-      # It resolves to ::1 and 127.0.0.1 in an order the platform decides, and a client that gets
-      # ::1 first does not fall back: Bun and Node both fail the connection outright rather than
-      # trying the other. Publishing on one of them makes `localhost` work on some machines and not
-      # others, for a reason nothing in the error mentions. Publishing on both is still loopback,
-      # so nothing here is reachable from another host.
-      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
-      - "[::1]:${POSTGRES_PORT:-5432}:5432"
+      # The installation's own, which `scripts/start.sh` and an update write to `.env`. PostgreSQL reads
+      # it only when the volume is first made; the two of them change it in a database from before.
+      # The fallback is what those databases have, for an OpenBot Desktop app that names none.
+      # Not `:?`, for the reason at the server's tokens below.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-openbot}
     volumes:
       - postgres-data:/var/lib/postgresql/data
     # Every check in this file is run directly (`CMD`), never through a shell (`CMD-SHELL`). A check
@@ -245,7 +239,7 @@ services:
       OPENBOT_BUILD_COMMIT: ${OPENBOT_BUILD_COMMIT:-}
       # Every address below names a service on this network rather than the loopback port the host
       # server reaches it on.
-      DATABASE_URL: postgres://openbot:openbot@postgres:5432/openbot
+      DATABASE_URL: postgres://openbot:${POSTGRES_PASSWORD:-openbot}@postgres:5432/openbot
       AGENT_COMPUTER_URL: http://agent-computer:4100
       # Per-Bot computers too, which is not automatic: the supervisor publishes each on a loopback
       # port unless `COMPUTER_NETWORK` names this project's `default` network, and a loopback port on
@@ -363,6 +357,12 @@ services:
       # the plan through its model gateway for every Bot and renews the token in place, holding the
       # store's own lock file while it does.
       OPENBOT_CHATGPT_AUTH_DIR: /openbot-chatgpt
+      # The computer these mounted files are on (`windows`, `macos` or `linux`), which OpenBot
+      # Desktop hands Compose in its own environment at every Start and Restart, never from `.env`.
+      # A Windows computer's files show as 0777 through WSL2, so the server no longer checks Linux
+      # modes on the sign-in files there. Desktop hands `windows` only once it has set Windows
+      # permissions on them. Unset (started by hand, or a drive without permissions): the check holds.
+      OPENBOT_HOST_OS: ${OPENBOT_HOST_OS:-}
       # The secret local Intelligence's Learning agent sends when it asks the person's Claude or
       # ChatGPT plan for a step (the server). OpenBot Desktop mints it
       # once per installation and gives it to this service and that agent alone.
@@ -527,7 +527,7 @@ services:
     healthcheck:
       disable: true
     environment:
-      DATABASE_URL: postgres://openbot:openbot@postgres:5432/openbot
+      DATABASE_URL: postgres://openbot:${POSTGRES_PASSWORD:-openbot}@postgres:5432/openbot
     depends_on:
       postgres:
         condition: service_healthy

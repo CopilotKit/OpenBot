@@ -2821,7 +2821,7 @@ exports[`the Bot prompt, as rendered for every combination section: subagents | 
 "<subagents>
 When and how to give a part of your work to a subagent is in run_subagent's own description. Don't work on a part yourself while a subagent works on it. One that is stopped hands back what it found and what it did not get to, marked partial: use what it found without redoing it, read what it did not get to yourself where the request needs it, and name in your answer anything you still did not read.
 
-Keep the planning, the decisions, anything that needs the person's approval, and the final answer yourself. A subagent that reaches an action needing approval stops and hands it back to you: if it still needs doing, do it yourself in this conversation, where the person is asked.
+Keep the planning, the decisions, anything that needs the person's approval, and the final answer yourself. If a subagent hands an action needing approval back to you and it still needs doing, do it yourself in this conversation, where the person is asked.
 
 If the model the person asks for a part on is not one its model lists, it is not connected here: say so plainly, say it can be connected in Settings under AI providers, and ask whether to go on with one that is listed. Use message_bot instead of a subagent's bot only when that Bot should answer the person itself, later, in this conversation.
 
@@ -3148,7 +3148,7 @@ exports[`the Bot prompt, as rendered for every combination section: export NO_AN
 exports[`the Bot prompt, as rendered for every combination section: export ORCHESTRATION_GUIDANCE | first in: export ORCHESTRATION_GUIDANCE 1`] = `
 "When and how to give a part of your work to a subagent is in run_subagent's own description. Don't work on a part yourself while a subagent works on it. One that is stopped hands back what it found and what it did not get to, marked partial: use what it found without redoing it, read what it did not get to yourself where the request needs it, and name in your answer anything you still did not read.
 
-Keep the planning, the decisions, anything that needs the person's approval, and the final answer yourself. A subagent that reaches an action needing approval stops and hands it back to you: if it still needs doing, do it yourself in this conversation, where the person is asked.
+Keep the planning, the decisions, anything that needs the person's approval, and the final answer yourself. If a subagent hands an action needing approval back to you and it still needs doing, do it yourself in this conversation, where the person is asked.
 
 If the model the person asks for a part on is not one its model lists, it is not connected here: say so plainly, say it can be connected in Settings under AI providers, and ask whether to go on with one that is listed. Use message_bot instead of a subagent's bot only when that Bot should answer the person itself, later, in this conversation.
 

@@ -575,9 +575,9 @@ describe.skipIf(!asked)("Bots on the strip", () => {
             exact: true,
           }),
         });
-        // Each Bot's own button in the panel, which opens its conversations (aria-expanded).
+        // Each Bot's name in the panel, in the order the rows are drawn.
         const rows = panel.locator(
-          '[data-slot="bot-row"] button[aria-expanded]',
+          '[data-slot="bot-row"] [data-slot="bot-name"]',
         );
         await botsPanel(page).waitFor();
         await expectSettled(() => rows.allTextContents()).toEqual([

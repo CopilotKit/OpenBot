@@ -72,7 +72,7 @@ export function DryRunChanges({
         event: auditRowOf(change),
         media:
           change.kind === "app"
-            ? { icon: <IconPlug />, label: "App call" }
+            ? { icon: <IconPlug />, label: "Connector call" }
             : { icon: <IconDeviceDesktop />, label: "Computer action" },
         verdict,
       }))}

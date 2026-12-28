@@ -461,7 +461,7 @@ export function summarise(lines: readonly StepLine[]): string {
   ].filter(Boolean);
   if (apps.length === 1) phrases.push(`used ${apps[0]}`);
   else if (apps.length > 1)
-    phrases.push(`used ${plural(apps.length, "app", "apps")}`);
+    phrases.push(`used ${plural(apps.length, "connector", "connectors")}`);
   const unnamed = of("connector").filter((line) => !line.app).length;
   const subtasks = of("subtask").length;
   if (subtasks)

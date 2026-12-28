@@ -290,8 +290,8 @@ export function eventName(
     return appEvent(origin, type, published ?? undefined);
   if (!origin)
     return !type || type === "*"
-      ? "Any event from a connected app"
-      : "An event from a connected app";
+      ? "Any event from a connector"
+      : "An event from a connector";
   const source = squashed(origin);
   const name = SOURCES[source] ?? vendorName(origin);
   if (!type || type === "*") return `Any ${name} event arrives`;

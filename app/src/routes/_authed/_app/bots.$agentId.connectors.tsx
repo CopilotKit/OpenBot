@@ -35,7 +35,7 @@ function ConnectorsPage() {
     <BotAdminOnly agentId={agentId}>
       <BotSubpage
         agentId={agentId}
-        description="Choose what this Bot can do in each app, and whether it asks first."
+        description="Choose what this Bot can do through each connector, and whether it asks first."
         title="Connectors"
       >
         {(agent) => <ConnectorsTab agent={agent} open={open} />}

@@ -33,6 +33,20 @@ export function ScreenLink({ to, label }: SettingsScreenLink) {
   const at = to.indexOf("?");
   const path = at < 0 ? to : to.slice(0, at);
   const search = at < 0 ? undefined : parseSearch(to.slice(at));
+  // Older server cards name these destinations Apps or Connections.
+  let labelForPath = label;
+  if (label === "Open Apps" || label === "Open Connectors") {
+    if (path === "/admin/plugins") labelForPath = "Open Admin → Connectors";
+    if (/^\/bots\/[^/]+\/apps$/.test(path)) {
+      labelForPath = "Open Connectors in this Bot’s settings";
+    }
+  }
+  if (
+    path === "/connections" &&
+    (label === "Open Apps" || label === "Open Connections")
+  ) {
+    labelForPath = "Open Connectors";
+  }
   return (
     <Link
       className="inline-flex items-center gap-0.5 self-start rounded-sm font-medium text-primary text-xs underline-offset-2 outline-none hover:underline focus-visible:underline focus-visible:ring-3 focus-visible:ring-ring"
@@ -40,7 +54,7 @@ export function ScreenLink({ to, label }: SettingsScreenLink) {
       to={path as never}
       {...(search ? { search: search as never } : {})}
     >
-      {label}
+      {labelForPath}
       <IconChevronRight aria-hidden className="size-3.5" />
     </Link>
   );

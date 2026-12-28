@@ -220,7 +220,7 @@ export function ProactiveResearchSettings({
           </Button>
         ) : null
       }
-      description="A Bot offers to be proactive when you look at something together that keeps changing, like a document or your inbox. It reads that once a day, or as often as you choose, and tells you when something there needs you. It can only read: it can't send messages, change anything in an app, or use a browser or computer."
+      description="A Bot offers to be proactive when you look at something together that keeps changing, like a document or your inbox. It reads that once a day, or as often as you choose, and tells you when something there needs you. It can only read: it can't send messages, change anything through a connector, or use a browser or computer."
       title="Proactivity"
     >
       {blocked ? (
@@ -323,8 +323,8 @@ export function TurnOnResearchDialog({
         <DialogHeader>
           <DialogTitle>Turn on proactivity</DialogTitle>
           <DialogDescription>
-            It reads the apps it can use in this conversation and tells you when
-            something needs you.
+            It reads through the connectors it can use in this conversation and
+            tells you when something needs you.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 overflow-y-auto">

@@ -6,6 +6,7 @@ import {
   type ConversationServer,
   shoot as shootTo,
   startConversationServer,
+  styleConversation,
 } from "./conversation-browser-scene";
 import { test } from "./renderer-crash";
 
@@ -90,6 +91,16 @@ function sameRun(run: Record<string, unknown>) {
   };
 }
 
+/** The license's cards a run declares (`drawn-cards.ts`): both where OpenBot has its own, else none. */
+function licenceCards(run: Record<string, unknown>) {
+  const { openbotCards } = run.forwardedProps as {
+    openbotCards: { tools: string[] };
+  };
+  return openbotCards.tools.filter((tool) =>
+    ["get_license", "ask_for_more_time"].some((name) => tool.endsWith(name)),
+  );
+}
+
 /** Onboarding's first task as its step hands it to Home: the fixture's `FIRST_TASK_RUN`. */
 const FIRST_TASK_RUN = {
   runId: "4c50498e-fa83-4d97-8573-2979ec41318d",
@@ -126,7 +137,9 @@ describe.skipIf(!asked)("a new conversation's first run", () => {
       };
 
       // A server from before this: the conversation is made alone, and its screen posts the run.
+      // It has a license of its own, so the very first run says this app draws its cards.
       server.reset();
+      server.ownLicence(true);
       server.firstRunInCreate(false);
       const before = await open();
       try {
@@ -164,7 +177,113 @@ describe.skipIf(!asked)("a new conversation's first run", () => {
       // Every tool, the context, the generative UI envelope and the person's props, as the screen sent them.
       expect(sameRun(sent)).toEqual(sameRun(posted));
       expect((sent.tools as unknown[]).length).toBeGreaterThan(0);
+      expect(licenceCards(sent)).toEqual([
+        "openbot-settings/get_license",
+        "openbot-settings/ask_for_more_time",
+      ]);
       expect(said.filter((line) => line.includes("[first-run]"))).toEqual([]);
+    }, 90_000);
+
+  /*
+   * WHERE THE RUNTIME STREAMS EACH RUN ON ITS OWN REQUEST (`mode: "sse"`: OpenBot run on this
+   * computer), THE FIRST RUN DOES NOT GO WITH THE CONVERSATION, and "Thinking" stands from Send to
+   * the Bot's first words. Seen on the self-contained preview, 21 Dec 2026: the server reads the run
+   * it starts with the conversation to its end before it answers (its `first-run.ts`), so the
+   * conversation opened only once the run was over, and its screen's run, answered with that stream
+   * as JSON, ended at once: the message sat alone, with nothing under it, until the reply was read
+   * back. The Bot's first words are held until "Thinking" shows, so no clock decides the outcome.
+   * FAILED BEFORE THIS CHANGE: "Thinking" never showed while the words were held.
+   */
+  for (const engine of engines)
+    test(`with a streaming runtime, "Thinking" shows from Send until the first words, in ${engine}`, async () => {
+      const browser = browsers.get(engine);
+      if (!browser) throw new Error(`no ${engine}`);
+      const words = Promise.withResolvers<void>();
+      server.reset();
+      server.firstRunInCreate(true);
+      server.streamed(words.promise);
+      const context = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        reducedMotion: "reduce",
+      });
+      try {
+        const page = await context.newPage();
+        page.on("pageerror", (error) => console.error(error));
+        await page.goto(`${server.origin}/home`);
+        await box(page).waitFor({ timeout: 15_000 });
+        await box(page).click();
+        await page.keyboard.type(QUESTION);
+        if (shots) await styleConversation(page);
+        await page.evaluate((answer) => {
+          const watch = window as unknown as {
+            frames: { at: number; thinking: boolean; words: boolean }[];
+            sent: number | null;
+          };
+          watch.frames = [];
+          watch.sent = null;
+          document.addEventListener(
+            "keydown",
+            (event) => {
+              if (event.key === "Enter" && watch.sent === null)
+                watch.sent = performance.now();
+            },
+            { capture: true },
+          );
+          const frame = () => {
+            const thinking = [
+              ...document.querySelectorAll('[role="status"]'),
+            ].some(
+              (line) =>
+                line.textContent?.trim() === "Thinking" &&
+                line.getClientRects().length > 0,
+            );
+            const words = document.body.innerText.includes(answer);
+            if (watch.sent !== null)
+              watch.frames.push({
+                at: performance.now() - watch.sent,
+                thinking,
+                words,
+              });
+            if (!words || watch.frames.length === 0)
+              requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        }, ANSWERED);
+        await page.keyboard.press("Enter");
+        // While the Bot has said nothing, "Thinking" is on the conversation's screen.
+        await page
+          .getByRole("status")
+          .filter({ hasText: /^\s*Thinking\s*$/ })
+          .waitFor({ state: "visible", timeout: 15_000 });
+        await shootTo(page, shots, `first-run-streamed-thinking-${engine}`);
+        words.resolve();
+        await page.getByText(ANSWERED).waitFor({ timeout: 20_000 });
+        await shootTo(page, shots, `first-run-streamed-words-${engine}`);
+        const frames = await page.evaluate(
+          () =>
+            (
+              window as unknown as {
+                frames: { at: number; thinking: boolean; words: boolean }[];
+              }
+            ).frames,
+        );
+        const firstWords = frames.findIndex((frame) => frame.words);
+        expect(firstWords).toBeGreaterThan(0);
+        const before = frames.slice(0, firstWords);
+        const shownAt = before.find((frame) => frame.thinking)?.at;
+        expect(shownAt).toBeDefined();
+        // Every frame from the first that showed it to the first words shows it.
+        const without = before
+          .filter((frame) => frame.at >= (shownAt as number) && !frame.thinking)
+          .map((frame) => Math.round(frame.at));
+        expect(without).toEqual([]);
+        // The screen's own run went to the runtime, which streamed it: one run, not two.
+        expect(server.scene().runs).toEqual([QUESTION]);
+      } finally {
+        words.resolve();
+        server.streamed(null);
+        await context.close();
+      }
     }, 90_000);
 
   /*
@@ -180,6 +299,7 @@ describe.skipIf(!asked)("a new conversation's first run", () => {
       if (!browser) throw new Error(`no ${engine}`);
       const said: string[] = [];
       server.reset();
+      server.ownLicence(false);
       server.firstRunInCreate(true);
       const context = await browser.newContext({
         viewport: { width: 1280, height: 800 },
@@ -202,6 +322,8 @@ describe.skipIf(!asked)("a new conversation's first run", () => {
       expect(sent.forwardedProps).toMatchObject({
         openbotOnboarding: FIRST_TASK_RUN,
       });
+      // No license of its own here, so its cards are not declared.
+      expect(licenceCards(sent)).toEqual([]);
       expect(said.filter((line) => line.includes("[first-run]"))).toEqual([]);
     }, 90_000);
 });

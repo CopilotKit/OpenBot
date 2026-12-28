@@ -213,10 +213,10 @@ function fits(box: Locator) {
   });
 }
 
-/** Gmail's row under "Apps it can use", which Your apps above it has a row for too. */
+/** Gmail's row under "Connectors it can use", which Your apps above it has a row for too. */
 const gmailRow = (page: Page) =>
   page.locator(
-    'section:has(h2:text-is("Apps it can use")) [data-app="composio-gmail"]',
+    'section:has(h2:text-is("Connectors it can use")) [data-app="composio-gmail"]',
   );
 
 describe.skipIf(!asked)("whose account a shared Bot's apps use", () => {

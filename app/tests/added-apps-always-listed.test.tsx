@@ -251,7 +251,7 @@ test("every server his organization added by its address is under Your apps, wit
       expect(tile.textContent).toContain("Connect");
     }
   }
-  expect(view.getByText(`${HIS_SERVERS.length} apps`)).toBeTruthy();
+  expect(view.getByText(`${HIS_SERVERS.length} connectors`)).toBeTruthy();
 });
 
 test("one press of a server he hasn't signed in to opens its page with the sign-in started", async () => {

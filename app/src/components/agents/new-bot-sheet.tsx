@@ -1204,7 +1204,7 @@ function AboutStep({
         <EveryAppList turnedOn={turnedOn} />
       ) : apps.length > 0 ? (
         <FieldSet>
-          <FieldLegend variant="label">Apps it can use</FieldLegend>
+          <FieldLegend variant="label">Connectors it can use</FieldLegend>
           <FieldDescription>
             It always uses the account of whoever is asking.
           </FieldDescription>
@@ -1356,13 +1356,14 @@ function EveryAppList({
   const servers = turnedOn.data ?? [];
   return (
     <FieldSet>
-      <FieldLegend variant="label">Apps it can use</FieldLegend>
+      <FieldLegend variant="label">Connectors it can use</FieldLegend>
       <FieldDescription>
-        Every Bot can use every app you connect in Apps.
+        Enabled connectors are available to every Bot. Manage them in Connectors
+        in the sidebar.
       </FieldDescription>
       {turnedOn.error ? (
         <p className="text-destructive text-sm" role="alert">
-          {loadFailure(turnedOn.error, "Couldn't load your apps.")}
+          {loadFailure(turnedOn.error, "Couldn't load your connectors.")}
         </p>
       ) : servers.length > 0 ? (
         /*
@@ -1371,7 +1372,7 @@ function EveryAppList({
          * every row ran past the sheet's edge at 390px (found in the end-to-end check, 17 Dec 2026).
          */
         <ul
-          aria-label="Apps it can use"
+          aria-label="Connectors it can use"
           className="grid grid-cols-1 gap-2 sm:grid-cols-2"
         >
           {servers.map((server) => (

@@ -122,7 +122,7 @@ export function ConnectorsTab({
           </p>
         ) : connectors.data.length === 0 ? (
           <PageEmpty action={add} icon={IconPlug} title="No connectors yet">
-            Add an app so this Bot can use it.
+            Add a connector to give this Bot access to a service.
           </PageEmpty>
         ) : (
           <PageRows>

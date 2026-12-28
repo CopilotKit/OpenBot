@@ -1,0 +1,344 @@
+# The licence an OpenBot runs on: which kind it is, when it ends, and asking OpenBot by CopilotKit
+# for more time. For the admins of an OpenBot a company runs itself.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+paths:
+  /api/v2/organizations/{organizationId}/licence:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Licence]
+      operationId: getLicence
+      summary: Read the licence this OpenBot runs on, and when it ends
+      description: >-
+        Return the kind of CopilotKit licence this OpenBot runs on, the
+        day it ends and the days left, so its administrators can renew it in
+        time: an OpenBot whose licence has ended keeps running, and doesn't
+        start again until the licence is replaced. All of it is read from
+        the signed licence itself, never the licence key, and nothing is
+        asked of anybody outside this OpenBot. An OpenBot connected to
+        CopilotKit takes a renewed licence by itself, and expiresAt,
+        daysLeft and warnFrom follow it without a restart, once everything
+        a Bot needs to answer runs on it. Any other reads a new licence
+        when it next starts.
+
+
+        Only an administrator can read it. A licence is for the whole
+        OpenBot, so it is answered in the organization `default`. Where
+        there is no licence to tell of (OpenBot Cloud, an OpenBot that runs
+        on a project key instead, and any organization but `default`) kind is
+        none, which a client reads as nothing to show. getDeployment's
+        licenceStatus says beforehand whether there is one to show.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [settings:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The licence, or kind none where there is none to tell of.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Licence'
+              examples:
+                trial:
+                  $ref: '#/components/examples/LicenceTrialExample'
+                paid:
+                  $ref: '#/components/examples/LicencePaidExample'
+                evaluation:
+                  $ref: '#/components/examples/LicenceEvaluationExample'
+                none:
+                  $ref: '#/components/examples/LicenceNoneExample'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/licence/extension-requests:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Licence]
+      operationId: requestLicenceExtension
+      summary: Ask for more time on this OpenBot's licence
+      description: >-
+        Ask OpenBot by CopilotKit, the people who make OpenBot, for more time
+        on the licence this OpenBot runs on. It sends them the caller's name
+        and email address, so they can answer, the message if there is one,
+        and the licence, which names the organization it was issued to.
+        Somebody there answers by email: this changes nothing by itself, and
+        a longer licence is a new key to put in place.
+
+
+        Only an administrator can ask, and only where getLicence's
+        canRequestMoreTime is true; anywhere else it is refused with 404 and
+        LICENCE_EXTENSION_UNAVAILABLE. A licence that has already ended can
+        still be asked about. Asking again with the same message on the same
+        day is the same request, so pressing twice asks once. An
+        administrator may ask up to 5 times an hour; more is refused with 429
+        and RATE_LIMITED. When the request can't be delivered it is refused
+        with 503 and LICENCE_EXTENSION_NOT_SENT, whose detail says who to
+        write to instead, and nothing is kept.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LicenceExtensionRequest'
+            examples:
+              withMessage:
+                value:
+                  message: We're still setting up single sign-on. Two more weeks would do it.
+              noMessage:
+                value: {}
+      responses:
+        '200':
+          description: The request reached OpenBot by CopilotKit.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LicenceExtensionRequested'
+              examples:
+                sent:
+                  value:
+                    status: sent
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/LicenceExtensionUnavailable'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/LicenceExtensionNotSent'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  schemas:
+    Licence:
+      type: object
+      description: The licence this OpenBot runs on, for its administrators.
+      required: [kind, expiresAt, daysLeft, sharingRequired, canRequestMoreTime]
+      properties:
+        kind:
+          type: string
+          x-extensible-enum: [trial, paid, evaluation, none]
+          description: >-
+            trial: a free licence for a limited time, for a company trying an
+            OpenBot it runs itself. paid: any other licence issued to a
+            company. evaluation: the free licence for one person trying
+            OpenBot on their own computer, which they renew themselves. none:
+            there is no licence to tell of. A later OpenBot may add a kind;
+            read one you don't know as paid.
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When the licence ends, as the signed licence says. In the past
+            once it has ended. Null when kind is none. On a paid licence this
+            is the end of the key in use, and the plan can run longer: a key
+            is usually issued for 30 days at a time. renewsItself says whether
+            the next one arrives by itself.
+        daysLeft:
+          type: [integer, 'null']
+          minimum: 0
+          description: >-
+            Whole days until it ends, rounded down: 0 on its last day and
+            once it has ended, which expiresAt tells apart. Null when kind is
+            none.
+        warnFrom:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            The moment from which to warn administrators that the licence
+            ends: warn whenever it is now or in the past, and go on once the
+            licence has ended. It comes from how long the licence was issued
+            for, so one renewed every month isn't always about to end. A
+            trial: when it was issued, so on every day of it. A paid licence
+            issued for more than 90 days: 30 days before it ends; one issued
+            for 90 days or less: 14 days before. An evaluation: 14 days
+            before, when OpenBot Desktop starts renewing it. Null means
+            never, as when kind is none. Absent from a server older than this
+            field: then warn on a trial at once, and on any other licence
+            from 14 days before expiresAt.
+        renewsItself:
+          type: boolean
+          description: >-
+            Whether a paid licence is known to be renewing by itself here, so
+            its administrators have nothing to do: this OpenBot is connected
+            for managed updates, was told within the last two hours that its
+            licence stands, and everything a Bot needs to answer takes the
+            renewed key. False whenever any of that is unknown, old or
+            refused, from warnFrom on, once the licence has ended, and on any
+            other kind. A client shows expiresAt as the end of the key in use
+            on every paid licence, and only where this is true, and only until
+            warnFrom, says that nothing is needed. Absent from a server older
+            than this field: read it as false.
+        sharingRequired:
+          type: boolean
+          description: >-
+            Whether this licence requires OpenBot to report to OpenBot by
+            CopilotKit, so none of it can be turned off: check-ins, health,
+            usage and token counts, and a bug report only when a person sends
+            one, with what they wrote and any files they attached. Never
+            conversations or any other file. True on a trial, and once that
+            trial becomes a paid licence, until OpenBot next starts.
+        canRequestMoreTime:
+          type: boolean
+          description: >-
+            Whether requestLicenceExtension takes a request here. True on a
+            trial and on a paid licence, before and after it ends.
+    LicenceExtensionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        message:
+          type: string
+          maxLength: 2000
+          description: >-
+            What the administrator wants to say with it, such as how much
+            longer they need. Optional; one of only spaces is read as none.
+    LicenceExtensionRequested:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          x-extensible-enum: [sent]
+          description: >-
+            sent: the request reached OpenBot by CopilotKit. Read a value you
+            don't know as sent.
+  responses:
+    LicenceExtensionUnavailable:
+      description: >-
+        There is no licence here to ask more time for
+        (LICENCE_EXTENSION_UNAVAILABLE: getLicence's canRequestMoreTime is
+        false); or the organization does not exist or is not visible to the
+        caller (ORGANIZATION_NOT_FOUND).
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            unavailable:
+              value:
+                type: https://open.bot/errors/licence-extension-unavailable
+                title: There's no license to extend here.
+                status: 404
+                detail: This OpenBot has no license to ask more time for.
+                code: LICENCE_EXTENSION_UNAVAILABLE
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            missing:
+              value:
+                type: https://open.bot/errors/organization-not-found
+                title: Organization not found.
+                status: 404
+                detail: Couldn't find that organization.
+                code: ORGANIZATION_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    LicenceExtensionNotSent:
+      description: >-
+        The request couldn't be delivered, such as from an OpenBot with no
+        way out to the internet. Nothing is kept. detail says who to write to
+        instead.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            unreachable:
+              value:
+                type: https://open.bot/errors/licence-extension-not-sent
+                title: The request for more time wasn't sent.
+                status: 503
+                detail: Couldn't send your request for more time. Try again in a moment, or email sales@copilotkit.ai.
+                code: LICENCE_EXTENSION_NOT_SENT
+                category: dependency
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    LicenceTrialExample:
+      summary: A trial with 12 days left.
+      value:
+        kind: trial
+        expiresAt: '2027-01-21T17:00:00.000Z'
+        daysLeft: 12
+        warnFrom: '2026-12-22T17:00:00.000Z'
+        renewsItself: false
+        sharingRequired: true
+        canRequestMoreTime: true
+    LicencePaidExample:
+      summary: A paid licence that renews by itself.
+      value:
+        kind: paid
+        expiresAt: '2027-01-21T17:00:00.000Z'
+        daysLeft: 29
+        warnFrom: '2027-01-07T17:00:00.000Z'
+        renewsItself: true
+        sharingRequired: false
+        canRequestMoreTime: true
+    LicenceEvaluationExample:
+      summary: One person trying OpenBot on their own computer.
+      value:
+        kind: evaluation
+        expiresAt: '2027-01-21T17:00:00.000Z'
+        daysLeft: 12
+        warnFrom: '2027-01-07T17:00:00.000Z'
+        renewsItself: false
+        sharingRequired: false
+        canRequestMoreTime: false
+    LicenceNoneExample:
+      summary: No licence to tell of, such as on OpenBot Cloud.
+      value:
+        kind: none
+        expiresAt: null
+        daysLeft: null
+        warnFrom: null
+        renewsItself: false
+        sharingRequired: false
+        canRequestMoreTime: false

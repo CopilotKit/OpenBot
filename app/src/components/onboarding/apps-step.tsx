@@ -72,10 +72,10 @@ export function AppsStep({ next, back }: StepProps) {
         <StepHeading
           lead={
             apps.data?.length === 1
-              ? "Give your Bots access to this app now or later in Apps."
-              : "Give your Bots access to the accounts you choose. Connect more anytime in Apps."
+              ? "Connect your account now or later in Connectors in the sidebar."
+              : "Choose which accounts to connect so your Bots can use them. Connect more anytime in Connectors in the sidebar."
           }
-          title="Connect your apps"
+          title="Connect your accounts"
         />
         {apps.data ? (
           <ul
@@ -184,7 +184,7 @@ function AppCard({ app }: { app: OnboardingApp }) {
   };
 
   const failure = add.error
-    ? "Couldn't add that app. Try again."
+    ? "Couldn't add that connector. Try again."
     : connect.error?.message;
   const opening = connect.pending || add.isPending;
   const status = connected
@@ -253,7 +253,7 @@ function AppCard({ app }: { app: OnboardingApp }) {
       ) : null}
       {connect.needsKey ? (
         <p className="text-muted-foreground text-sm">
-          {app.title} needs a key. Add it later in Apps.
+          {app.title} needs a key. Add it later in Connectors in the sidebar.
         </p>
       ) : null}
       {failure ? <p className="text-destructive text-sm">{failure}</p> : null}

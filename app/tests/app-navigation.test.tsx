@@ -261,7 +261,7 @@ test.each(["user", "admin"] as const)(
     ]);
     expect(names).toContain("Plugins");
     expect(names).not.toContain("Skills");
-    expect(names).not.toContain("Apps");
+    expect(names).not.toContain("Connectors");
     expect(links(footer).map(({ to }) => to)).toEqual([
       "/bots",
       "/routines",

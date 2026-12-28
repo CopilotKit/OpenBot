@@ -97,8 +97,16 @@ async function repository(root: string) {
     "stack-own.sh",
     "require-bash.sh",
     "server-env.ts",
+    // start.sh runs its two database password functions. It imports the two modules below.
+    "update-local.ts",
   ])
     await copyFile(join(SCRIPTS, name), join(root, "scripts", name));
+  await mkdir(join(root, "shared"), { recursive: true });
+  for (const name of ["kubernetes-promotion.ts", "release-manifest.ts"])
+    await copyFile(
+      join(REPOSITORY, "shared", name),
+      join(root, "shared", name),
+    );
   for (const name of [".env.example", ".env.personal.example"])
     await copyFile(join(REPOSITORY, name), join(root, name));
   await writeFile(
@@ -107,7 +115,7 @@ async function repository(root: string) {
   );
   await writeFile(
     join(root, "docker-compose.yml"),
-    "x-openbot-scheduled-work: server\nservices: {}\n",
+    "x-openbot-scheduled-work: server\nservices:\n  postgres: {}\n",
   );
   await writeFile(
     join(root, "backend-images.env"),

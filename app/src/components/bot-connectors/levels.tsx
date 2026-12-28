@@ -123,7 +123,7 @@ export function LevelMenu({
               <span className="flex flex-col">
                 <span>Reset to default</span>
                 <span className="text-muted-foreground text-xs">
-                  {LEVELS[resetTo].label}, as for a newly added app.
+                  {LEVELS[resetTo].label}, as for a newly added connector.
                 </span>
               </span>
             </DropdownMenuItem>

@@ -667,8 +667,44 @@ test("provides PostgreSQL with pgvector for local development", () => {
 
   expect(compose).toContain("postgres:");
   expect(compose).toContain("pgvector/pgvector:");
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: the literal `${...}` is the fixture — this asserts on unexpanded placeholder text, so a real template would break the test.
-  expect(compose).toContain("${POSTGRES_PORT:-5432}:5432");
+});
+
+/**
+ * The database is reached by name on its own network and by nothing on the host. OpenBot Desktop
+ * writes POSTGRES_PORT on every installation, so naming a port must not be what publishes one: only
+ * the override in docs/configuration.md does, on IPv4 loopback alone.
+ */
+test("publishes no database port unless an override asks for one", () => {
+  const settings = { POSTGRES_PORT: "15432" };
+  const ports = (override?: string) =>
+    (
+      runComposeConfig(settings, override !== undefined, override).services
+        .postgres as { ports?: unknown[] }
+    ).ports ?? [];
+  expect(ports()).toEqual([]);
+
+  const documented =
+    /### Connecting to the database[\s\S]*?```yaml\n([\s\S]*?)```/.exec(
+      readFileSync(
+        join(import.meta.dir, "..", "docs", "configuration.md"),
+        "utf8",
+      ),
+    )?.[1];
+  if (!documented) throw new Error("docs/configuration.md shows no override");
+  const directory = mkdtempSync(join(tmpdir(), "openbot-database-port-"));
+  try {
+    const override = join(directory, "docker-compose.override.yml");
+    writeFileSync(override, documented);
+    expect(ports(override)).toEqual([
+      expect.objectContaining({
+        host_ip: "127.0.0.1",
+        published: "15432",
+        target: 5432,
+      }),
+    ]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 /**
@@ -680,7 +716,6 @@ test("publishes every service on a settable port with the documented default", (
   const compose = composeFile();
 
   const published = [
-    ["POSTGRES_PORT", "5432", "5432"],
     ["COMPUTER_PORT", "4100", "4100"],
     ["SUPERVISOR_PORT", "4500", "4300"],
     ["LANGGRAPH_PORT", "4201", "4206"],
@@ -714,7 +749,6 @@ test("publishes every service that holds a secret on loopback only", () => {
   const compose = composeFile();
 
   for (const name of [
-    "POSTGRES_PORT",
     "SUPERVISOR_PORT",
     "COMPUTER_PORT",
     "LANGGRAPH_PORT",
@@ -1084,7 +1118,9 @@ test("still defines migrate and worker for one release, with nothing that waits 
     working_dir: "/app/server",
     healthcheck: { disable: true },
     environment: {
-      DATABASE_URL: "postgres://openbot:openbot@postgres:5432/openbot",
+      DATABASE_URL:
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: the literal `${...}` is the fixture.
+        "postgres://openbot:${POSTGRES_PASSWORD:-openbot}@postgres:5432/openbot",
     },
     depends_on: { postgres: { condition: "service_healthy" } },
     restart: "no",
@@ -1366,7 +1402,9 @@ test("gives the server container addresses, not the host's loopback", () => {
   expect(environment).toMatchObject({
     PORT: "3001",
     SERVER_PORT: "3001",
-    DATABASE_URL: "postgres://openbot:openbot@postgres:5432/openbot",
+    DATABASE_URL:
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the literal `${...}` is the fixture.
+      "postgres://openbot:${POSTGRES_PASSWORD:-openbot}@postgres:5432/openbot",
     AGENT_COMPUTER_URL: "http://agent-computer:4100",
   });
   for (const [name, value] of Object.entries(environment)) {
@@ -1944,6 +1982,21 @@ test("runs no ChatGPT plan engine of its own: the server reads the sign-in from 
   // No sign-in, no file: empty stays empty.
   const none = runEveryProfileConfig({}).services.server.environment;
   expect(none.OPENBOT_CHATGPT_SIGN_IN_FILE ?? "").toBe("");
+});
+
+/*
+ * Which computer the mounted sign-in files are on, as OpenBot Desktop hands Compose it at Start: on
+ * Windows the mount shows them as 0777, so the server tests their mode only when it is not told
+ * `windows` (issue 4383). Started by hand, nothing is said and the test holds.
+ */
+test("the server is told which computer its mounted sign-in files are on", () => {
+  const windows = runEveryProfileConfig({
+    ...desktopGateway,
+    OPENBOT_HOST_OS: "windows",
+  }).services.server.environment;
+  expect(windows.OPENBOT_HOST_OS).toBe("windows");
+  const byHand = runEveryProfileConfig({}).services.server.environment;
+  expect(byHand.OPENBOT_HOST_OS ?? "").toBe("");
 });
 
 /**

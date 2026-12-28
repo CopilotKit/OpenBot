@@ -48,7 +48,7 @@ export function BrokerDirectoryPage({
       <p className="m-4 text-destructive text-sm" role="alert">
         {loadFailure(
           setup.error,
-          "Couldn't load the app settings. Try again in a moment.",
+          "Couldn't load the connector settings. Try again in a moment.",
         )}
       </p>
     );

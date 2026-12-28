@@ -49,6 +49,7 @@ export * from "./host-access/host-access";
 export * from "./identity-providers/identity-providers";
 export * from "./imports/imports";
 export * from "./learning/learning";
+export * from "./licence/licence";
 export * from "./linked-accounts/linked-accounts";
 export * from "./memory/memory";
 export * from "./models/models";

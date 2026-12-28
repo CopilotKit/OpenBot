@@ -239,7 +239,7 @@ export function decisionDescription(
   action: ApprovalActionWords,
   choice: PhoneDecision,
 ): string {
-  return choiceWords(choice, action.policy?.site).description;
+  return choiceWords(choice, action.policy?.site, action).description;
 }
 
 /**

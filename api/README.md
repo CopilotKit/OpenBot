@@ -48,6 +48,7 @@ not touch the same lines:
 | `artifacts.yaml` | Artifacts: their records, the content of every version, saves, edits, JSON patches, restores, diffs, duplicates and the files they use |
 | `artifact-exports.yaml` | Turning a version of an artifact into a real file: PDF, Word, Markdown, PowerPoint, PNG, Excel, CSV, SVG or one HTML file, by kind |
 | `bug-reports.yaml` | Bug reports: making one with its files, a person's own reports and an admin's list of everybody's, and downloading a report's files |
+| `licence.yaml` | The licence an OpenBot a company runs itself runs on: its kind, when it ends and the days left, and asking for more time |
 | `token-usage.yaml` | Token usage: how many tokens model calls used, by person, team, Bot or model and by day, week or month, and its CSV export |
 | `tasks.yaml` | The Tasks list: one ranked list of a person's items, approvals, questions, tasks and stalled hand-offs, each with its Bots, state and speed (now or today); saying a task isn't done yet; and the morning brief, its settings and each brief as posted |
 | `proactivity-events.yaml` | Event wake-ups: the app events that wake a Bot's check-in, each with an optional condition in plain words, testing a draft against recent events, the sources a person can pick from, and the record of every event checked |

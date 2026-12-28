@@ -10,6 +10,7 @@ import {
   PAGE_LIBRARY_SOURCES,
 } from "@openbot/shared/bot-page-sources";
 import { type ComponentProps, createContext, useContext, useMemo } from "react";
+import { FRAME_FOCUS_SCRIPT } from "@/lib/frame-focus";
 import { parseHTMLDocument } from "@/lib/trusted-types";
 import {
   cssWithoutOutsideLoads,
@@ -49,6 +50,9 @@ import {
  * a stylesheet stays only from the CDNs above. Nothing in it can run code that would make a call:
  * no `on…` handler, no `javascript:` link, no frame or plug-in inside it, no `<base>` to move its
  * addresses elsewhere. (`innerHTML` runs no `<script>`.)
+ *
+ * THEN THE FOCUS RULE (`frame-focus.ts`), before any script of the page: it takes the keyboard only
+ * when the person gives it, so it can't take the cursor out of the message box.
  *
  * NO SHOW IMAGE HERE. A button inside the frame would be the Bot's own page: its script can press
  * it, or call whatever the button calls, so it can't stand for the person's click. Claude's frames
@@ -113,15 +117,29 @@ function withoutUnpolicedLoads(page: Document): void {
 
 /** A page's markup as written out again: its doctype kept, so a page without one stays in quirks mode. */
 function serialize(page: Document): string {
-  return (
-    (page.doctype ? "<!doctype html>" : "") + page.documentElement.outerHTML
-  );
+  return doctype(page) + page.documentElement.outerHTML;
+}
+
+function doctype(page: Document): string {
+  return page.doctype ? "<!doctype html>" : "";
+}
+
+/** An element's opening tag, as it is written out. */
+function openingTag(element: Element): string {
+  const alone = (element.cloneNode(false) as Element).outerHTML;
+  return alone.slice(0, alone.lastIndexOf("</"));
 }
 
 /**
- * The whole interface's markup as its frame draws it: the policy first in its head. The head is
- * written with no attributes, since the sandbox library finds where to put its own script by the
- * text `<head>`.
+ * The whole interface's markup as its frame draws it: the policy first in its head, then the focus
+ * rule, then the page.
+ *
+ * THE RULE GOES IN AS TEXT, as the frame's guard does (`withFrameGuard`): a script's text set through
+ * the DOM is a string handed to a place that runs code, and Trusted Types refuses it.
+ *
+ * THE FIRST `<head>` IN IT IS THE HEAD. The sandbox library puts its own script at the first `<head>`
+ * it finds in the text, so nothing of the page's may hold one before that: the head has no attributes,
+ * a comment ahead of it goes, and an attribute of `<html>` keeps its `<` escaped.
  */
 export function framedMarkup(
   html: string,
@@ -136,7 +154,16 @@ export function framedMarkup(
   policy.httpEquiv = "Content-Security-Policy";
   policy.content = framePolicy(origins, libraries);
   page.head.prepend(policy);
-  return serialize(page);
+  const root = page.documentElement;
+  while (root.firstChild && root.firstChild !== page.head)
+    root.firstChild.remove();
+  // Written out, the page opens with exactly these two; what follows them is its own.
+  const tag = openingTag(root);
+  const head = `<head>${policy.outerHTML}`;
+  const rest = root.outerHTML.slice(tag.length + head.length);
+  // A browser may write an attribute's `<` as it is.
+  const safeTag = `<${tag.slice(1).replaceAll("<", "&lt;")}`;
+  return `${doctype(page)}${safeTag}${head}<script>${FRAME_FOCUS_SCRIPT}</script>${rest}`;
 }
 
 /** Attributes that load the address they hold, whatever element they are on. */

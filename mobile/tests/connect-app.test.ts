@@ -229,7 +229,7 @@ test("an app that said no is told as the app saying no, never as Try again", () 
     code: "access_denied",
   });
   const said = returnSentence(returned ?? {});
-  expect(said).toContain("The app said no");
+  expect(said).toContain("The service declined the sign-in");
   expect(said).not.toContain("Try again");
   // A step without a code of its own still says which step it was.
   expect(returnSentence({ reason: "expired" })).toContain("took too long");
@@ -453,10 +453,10 @@ test("disconnecting warns of the other apps on the same sign-in, and of those th
       uncheckedCount: 1,
     }),
   ).toBe(
-    "Disconnecting also ends your access to Calendar, Drive and Sheets, which share this connection. 1 other app couldn't be checked and may be affected too.",
+    "Disconnecting also ends your access to Calendar, Drive and Sheets, which share this connection. 1 other connector couldn't be checked and may be affected too.",
   );
   expect(disconnectWarning({ alsoEnds: [], uncheckedCount: 2 })).toBe(
-    "2 apps on this connection couldn't be checked, so disconnecting may end them too.",
+    "2 connectors on this connection couldn't be checked, so disconnecting may end them too.",
   );
 });
 

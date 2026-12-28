@@ -181,7 +181,7 @@ const TYPE_GROUPS: { label: string; types: readonly string[] }[] = [
   { label: "Blocked", types: REFUSED_EVENT_TYPES },
   { label: "Did not happen", types: DID_NOT_HAPPEN_EVENT_TYPES },
   {
-    label: "App calls",
+    label: "Connector calls",
     types: ["mcp.call_succeeded", "mcp.call_failed", "mcp.call_rejected"],
   },
   { label: "Computer actions", types: COMPUTER_ACTION_EVENT_TYPES },
@@ -319,7 +319,7 @@ export function chipText(
       return `Type: ${group?.label ?? some(types.map(typeWords))}`;
     }
     case "app":
-      return `App: ${some((filters.app ?? []).map((key) => appName(key, names)))}`;
+      return `Connector: ${some((filters.app ?? []).map((key) => appName(key, names)))}`;
     case "tool":
       return `Tool: ${some((filters.tool ?? []).map((tool) => toolWords(tool, names.vocabulary)))}`;
     case "effect":
@@ -542,7 +542,7 @@ const FILTER_TITLES: Record<ChipKey, string> = {
   credentialKind: "Signed in with",
   actorUserId: "Person",
   eventType: "Type",
-  app: "App",
+  app: "Connector",
   tool: "Tool",
   effect: "Effect",
   intent: "Action",

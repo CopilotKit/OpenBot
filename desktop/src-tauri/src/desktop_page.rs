@@ -48,7 +48,9 @@
 //! `sign_in_refused`: the page was refused as not signed in, and the desktop decides whether the
 //! sign-in has really ended. While it is
 //! connected, `status` answers the app's own facts only, and what is about an OpenBot on this
-//! computer (`restart`, `stop`, `intelligence`, `ai_connection`, `change_ai_connection`) is refused.
+//! computer (`restart`, `stop`, `intelligence`, `ai_connection`, `change_ai_connection`) is
+//! refused. Every
+//! other command says why it may be asked then (`ASKED_WHILE_CONNECTED` in the tests).
 //!
 //! And Settings' Move to OpenBot Cloud (`move_to_cloud`): the setup window at the move, with
 //! OpenBot left running here (`desktop_move`).
@@ -883,28 +885,36 @@ pub async fn save_download<R: tauri::Runtime>(
 /// whether their folder is there), which the person turned on, and how each one's last sync went
 /// (`desktop_agent_sync`). Never a path, a file or a key.
 #[tauri::command]
-async fn agent_sync(app: tauri::AppHandle) -> crate::desktop_agent_sync::View {
+pub async fn agent_sync<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> crate::desktop_agent_sync::View {
     crate::desktop_agent_sync::view(&app)
 }
 
-/// Turn a coding agent's sync on or off, or choose what it brings. Turning it on is the person's
-/// yes: it syncs at once, then every hour. Refused with a sentence for the page.
+/// Turn a coding agent's sync on or off, or choose what it brings. Turning it on asks the person in
+/// the app's own dialog, unless they said yes to this server already; then it syncs at once, and
+/// every hour. Refused with a sentence for the page.
 #[tauri::command]
-async fn set_agent_sync(
-    app: tauri::AppHandle,
+pub async fn set_agent_sync<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     source: String,
     on: Option<bool>,
     conversations: Option<bool>,
     setup: Option<bool>,
 ) -> Result<crate::desktop_agent_sync::View, String> {
-    crate::desktop_agent_sync::set(&app, &source, on, conversations, setup)
+    // The dialog waits for the person.
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop_agent_sync::set(&app, &source, on, conversations, setup)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Sync now: one coding agent, or every one that is on. It runs behind the page; the answer says
 /// which are syncing.
 #[tauri::command]
-async fn sync_agents_now(
-    app: tauri::AppHandle,
+pub async fn sync_agents_now<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     source: Option<String>,
 ) -> Result<crate::desktop_agent_sync::View, String> {
     crate::desktop_agent_sync::sync_now(&app, source.as_deref())
@@ -1044,6 +1054,221 @@ mod tests {
             commands,
             super::PERMISSIONS.len(),
             "one command per permission"
+        );
+    }
+
+    /// The commands a page may ask while the app is connected to an OpenBot that runs elsewhere,
+    /// each with why it touches nothing of an installation on this computer. Every other command
+    /// in `plugin()` is refused first (`ANSWERS_HERE`).
+    const ASKED_WHILE_CONNECTED: [(&str, &str); 46] = [
+        ("appearance", "the window's own light or dark"),
+        (
+            "status",
+            "answers only the app's own facts while connected (`desktop_status_for`)",
+        ),
+        ("update_offer", "this app's own update, read from memory"),
+        ("check_update", "this app's own update feed"),
+        ("dismiss_update", "this app's own update banner"),
+        ("install_update", "this app's own update"),
+        (
+            "speech_available",
+            "speech recognition of this app, for narration",
+        ),
+        (
+            "speech_start",
+            "speech recognition of this app, for narration",
+        ),
+        (
+            "speech_stop",
+            "speech recognition of this app, for narration",
+        ),
+        (
+            "speech_abort",
+            "speech recognition of this app, for narration",
+        ),
+        ("open_logs", "this app's own log folder"),
+        (
+            "record_problem",
+            "the page's problems, kept in this app's log",
+        ),
+        ("save_logs", "this app's own troubleshooting logs"),
+        ("notify", "a system notification for the page"),
+        ("ai_providers", "a fixed catalogue compiled into this app"),
+        (
+            "begin_plan_sign_in",
+            "refused while connected in `sign_in_root`",
+        ),
+        (
+            "finish_plan_sign_in",
+            "refused while connected in `sign_in_root`",
+        ),
+        (
+            "cancel_plan_sign_in",
+            "only ends a sign-in this app started; reads no installation",
+        ),
+        (
+            "begin_provider_sign_in",
+            "refused while connected in `sign_in_root`",
+        ),
+        (
+            "cancel_provider_sign_in",
+            "only ends a sign-in this app started; reads no installation",
+        ),
+        (
+            "begin_sign_in_redirect",
+            "a port on this computer for the connected server's own sign-in",
+        ),
+        (
+            "await_sign_in_redirect",
+            "a port on this computer for the connected server's own sign-in",
+        ),
+        (
+            "cancel_sign_in_redirect",
+            "a port on this computer for the connected server's own sign-in",
+        ),
+        (
+            "prepare_ai_connection",
+            "refused while connected in `running_installation`",
+        ),
+        (
+            "settle_ai_connection",
+            "refused while connected in `running_installation`",
+        ),
+        ("usage_data", "this app's own usage data setting"),
+        ("set_usage_data", "this app's own usage data setting"),
+        ("quit", "quits this app"),
+        ("zoom", "this app's own windows"),
+        ("connection", "where OpenBot runs: the connection itself"),
+        ("sign_out", "signs out of the connected OpenBot"),
+        ("sign_in_refused", "the connected OpenBot's sign-in"),
+        ("sign_in_with_browser", "the connected OpenBot's sign-in"),
+        ("window_sign_in_failed", "the connected OpenBot's sign-in"),
+        ("window_signed_in", "the connected OpenBot's sign-in"),
+        (
+            "open_in_browser",
+            "an address on the window's own origin, in the browser",
+        ),
+        (
+            "change_connection",
+            "signs out of the connected OpenBot, then setup",
+        ),
+        (
+            "set_organization",
+            "the organisation picked at the connected OpenBot",
+        ),
+        (
+            "move_to_cloud",
+            "refused while connected in `desktop_move::offered_in_settings`",
+        ),
+        (
+            "onepassword_available",
+            "a sign-in for the page, asked in this app's own window",
+        ),
+        (
+            "onepassword_fill",
+            "a sign-in for the page, asked in this app's own window",
+        ),
+        ("show_download", "a file this window downloaded"),
+        (
+            "save_download",
+            "a file the page hands over, into Downloads",
+        ),
+        (
+            "agent_sync",
+            "the coding agents' sync to the OpenBot the window shows",
+        ),
+        (
+            "set_agent_sync",
+            "the coding agents' sync to the OpenBot the window shows",
+        ),
+        (
+            "sync_agents_now",
+            "the coding agents' sync to the OpenBot the window shows",
+        ),
+    ];
+
+    /// What refuses a command first while connected: the shared refusal, or the same check.
+    const ANSWERS_HERE: [&str; 3] = [
+        "crate::desktop_connected::nothing_here(&app)",
+        "crate::desktop_connected::is_connected(&app)",
+        "page_stack(&app)?",
+    ];
+
+    /// The commands `plugin()` registers in `source`.
+    fn registered(source: &str) -> Vec<String> {
+        let handler = &source[source.find("tauri::generate_handler![").unwrap()..];
+        let handler = &handler["tauri::generate_handler![".len()..handler.find(']').unwrap()];
+        handler
+            .split(',')
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The body of command `name` in `source`: from its signature to the next item.
+    fn body<'a>(source: &'a str, name: &str) -> &'a str {
+        let start = [format!("async fn {name}("), format!("async fn {name}<")]
+            .iter()
+            .find_map(|signature| source.find(signature.as_str()))
+            .unwrap_or_else(|| panic!("no command {name}"));
+        let rest = &source[start..];
+        let end = rest.find("\n}\n").map_or(rest.len(), |end| end + 3);
+        &rest[..end]
+    }
+
+    /// Each registered command that neither refuses first while connected nor is listed, and each
+    /// listed one that is not registered or refuses anyway.
+    fn unaccounted(source: &str) -> Vec<String> {
+        let registered = registered(source);
+        let mut found = Vec::new();
+        for name in &registered {
+            let refuses = ANSWERS_HERE
+                .iter()
+                .any(|guard| body(source, name).contains(guard));
+            let listed = ASKED_WHILE_CONNECTED
+                .iter()
+                .any(|(listed, _)| listed == name);
+            match (refuses, listed) {
+                (false, false) => found.push(format!("{name}: neither refused nor listed")),
+                (true, true) => found.push(format!("{name}: refused, so not listed")),
+                _ => {}
+            }
+        }
+        for (listed, _) in ASKED_WHILE_CONNECTED {
+            if !registered.iter().any(|name| name == listed) {
+                found.push(format!("{listed}: listed, not registered"));
+            }
+        }
+        found
+    }
+
+    /// While connected to an OpenBot that runs elsewhere, every command a page may ask is refused
+    /// first, unless it is listed with why it touches nothing of an installation here.
+    #[test]
+    fn every_page_command_is_refused_while_connected_or_listed_with_why() {
+        let source = include_str!("desktop_page.rs");
+        assert_eq!(registered(source).len(), super::PERMISSIONS.len());
+        assert_eq!(unaccounted(source), Vec::<String>::new());
+    }
+
+    /// A new command, registered with neither the refusal nor a line in the list, is named.
+    #[test]
+    fn a_new_page_command_with_neither_the_refusal_nor_a_listing_is_named() {
+        let source = include_str!("desktop_page.rs")
+            .replacen(
+                "            sync_agents_now\n        ]",
+                "            sync_agents_now,\n            read_here\n        ]",
+                1,
+            )
+            .replacen(
+                "pub fn plugin()",
+                "#[tauri::command]\nasync fn read_here(app: tauri::AppHandle) -> bool {\n    true\n}\n\npub fn plugin()",
+                1,
+            );
+        assert_eq!(
+            unaccounted(&source),
+            vec!["read_here: neither refused nor listed".to_owned()]
         );
     }
 }

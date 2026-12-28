@@ -260,7 +260,7 @@ export const getGetCheckInItemUrl = (
 };
 
 /**
- * Return one of the caller's items, open or not, with its status: open, started, hidden (dismissed) or cleared (superseded). For a card that shows an item where it was raised, such as in a conversation, and keeps showing what became of it. Somebody else's item is not found.
+ * Return one of the caller's items, open or not, with its status: open, started, hidden (dismissed) or cleared (superseded). For a card that shows an item where it was raised, such as in a conversation, and keeps showing what became of it, and for an item's own page, which reads it whole before the person replies. Somebody else's item is not found.
  * @summary Get one item
  */
 export const getCheckInItem = async (

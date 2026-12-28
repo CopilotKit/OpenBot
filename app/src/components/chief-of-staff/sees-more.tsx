@@ -216,7 +216,7 @@ export function ChooseBotRow({
         </ItemTitle>
         <ItemDescription>
           Any of your own Bots, one you connected included. Its schedule, Bots,
-          apps and instructions carry over.
+          connectors and instructions carry over.
         </ItemDescription>
         {choose.error ? (
           <p className="text-destructive text-sm" role="alert">
@@ -269,7 +269,7 @@ export function AppMark({ id, name }: { id: string; name: string }) {
 }
 
 /** The apps section's title, and each app's switch's name. */
-export const APPS_TITLE = "Apps it reads";
+export const APPS_TITLE = "Connectors it reads";
 export const readAppLabel = (name: string) => `Read ${name}`;
 
 /**
@@ -292,14 +292,14 @@ export function AppsSection({ off }: { off: string | null }) {
     <PageSection
       count={apps.data ? list.filter(reads).length : undefined}
       description="It only reads them, with your own account."
-      learnMore="It never changes anything in an app. Switching one off here keeps it connected for you and your other Bots. Apps you connect later join switched on."
+      learnMore="It has read-only access. Switching a connector off here keeps it available to your other Bots. Newly connected accounts are included by default."
       title={APPS_TITLE}
     >
       {apps.isPending ? null : apps.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
             apps.error,
-            "Couldn't load your apps. Try again in a moment.",
+            "Couldn't load your connectors. Try again in a moment.",
           )}
         </p>
       ) : list.length === 0 ? (
@@ -310,13 +310,13 @@ export function AppsSection({ off }: { off: string | null }) {
               size="sm"
               variant="outline"
             >
-              Connect apps
+              Open Connectors
             </Button>
           }
           icon={IconPlug}
-          title="No apps yet"
+          title="No connectors yet"
         >
-          Apps you connect join here, switched on.
+          Connect an account to let your Chief of Staff read from it.
         </PageEmpty>
       ) : (
         <PageRows>
@@ -337,13 +337,14 @@ export function AppsSection({ off }: { off: string | null }) {
                   <ItemDescription>
                     {app.needsReconnect ? (
                       <>
-                        Your connection was cut off. Reconnect it in{" "}
-                        <Link to="/connections">Apps</Link>.
+                        Reconnect {app.name} in{" "}
+                        <Link to="/connections">Connectors in the sidebar</Link>
+                        .
                       </>
                     ) : reads(app) ? (
-                      "It reads this app."
+                      "It reads through this connector."
                     ) : (
-                      "It doesn't read this app."
+                      "It doesn't read through this connector."
                     )}
                   </ItemDescription>
                 </ItemContent>

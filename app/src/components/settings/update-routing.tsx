@@ -249,8 +249,9 @@ const APP_REQUEST_CHANNELS: readonly AppAccessRequestChannel[] = [
 ];
 
 const APP_REQUESTS_ROW = {
-  title: "Someone asks for an app",
-  description: "Who asked, for which app and Bot, and whether it's urgent.",
+  title: "Someone requests a connector",
+  description:
+    "Who asked, for which connector and Bot, and whether it's urgent.",
 };
 
 /**
@@ -284,16 +285,16 @@ export function AppRequestRoutingSection() {
     <PageSection
       description={
         channels.length > 0
-          ? "Every request for an app also waits in Admin, under Apps."
+          ? "Every connector request also waits in Admin → Connectors."
           : undefined
       }
-      title="Requests for apps"
+      title="Requests for connectors"
     >
       {routing.isPending ? null : routing.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
             routing.error,
-            "Couldn't load where you hear about requests for apps. Try again in a moment.",
+            "Couldn't load where you hear about connector requests. Try again in a moment.",
           )}
         </p>
       ) : channels.length === 0 ? (
@@ -317,8 +318,8 @@ export function AppRequestRoutingSection() {
           title="Requests stay in OpenBot"
         >
           {desktop
-            ? "Requests wait in Admin, under Apps. Push, email, Slack, Microsoft Teams and text messages need OpenBot running on a server."
-            : "Requests wait in Admin, under Apps. Push, email, Slack, Microsoft Teams and text messages show up here once they're set up where OpenBot runs."}
+            ? "Requests wait in Admin → Connectors. Push, email, Slack, Microsoft Teams and text messages need OpenBot running on a server."
+            : "Requests wait in Admin → Connectors. Push, email, Slack, Microsoft Teams and text messages show up here once they're set up where OpenBot runs."}
         </PageEmpty>
       ) : (
         <PageRows>

@@ -861,6 +861,8 @@ export type TurnEnding = RunFailure & {
    * no Carry on.
    */
   readonly resumesAt?: number;
+  /** The run this is the ending of, where the server was asked for it (`run-failure.ts`). */
+  readonly ofRun?: string;
 };
 
 // Said under a turn stopped before the Bot finished (`quiet-run.ts`, which asks the server too).

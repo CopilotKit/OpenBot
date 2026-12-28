@@ -3,10 +3,10 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { addStyle } from "./page-style";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * What the plan notices' browser test files share (plan-notices-layout.test.tsx and
@@ -35,7 +35,21 @@ export type State = {
   admin: boolean;
   employee?: boolean;
   pays?: boolean;
+  /** The people the plan names: the admins to ask, or the members who wait (the fixture's `people`). */
+  people?: boolean;
 };
+/** The plan naming people: a member told who to ask, and an admin told who waits. */
+export const PEOPLE_STATES: State[] = [
+  { name: "none-member-named", plan: "none", admin: false, people: true },
+  {
+    name: "past-due-member-named",
+    plan: "past_due",
+    admin: false,
+    people: true,
+  },
+  { name: "free-admin-waiting", plan: "free", admin: true, people: true },
+  { name: "none-admin-waiting", plan: "none", admin: true, people: true },
+];
 export const STATES: State[] = [
   { name: "free", plan: "free", admin: true },
   { name: "none-admin", plan: "none", admin: true },
@@ -146,8 +160,12 @@ export async function withPlanBrowser(
           Buffer.from(await output.arrayBuffer()),
         );
     script = await entry.text();
-    const { chromium } = await import("playwright-core");
-    browser = await chromium.launch({ channel: "chromium" });
+    const { chromium, webkit } = await import("playwright-core");
+    // OPENBOT_PLAN_ENGINE=webkit draws the same scenes in Safari's engine, for a look side by side.
+    browser =
+      process.env.OPENBOT_PLAN_ENGINE === "webkit"
+        ? await webkit.launch()
+        : await chromium.launch({ channel: "chromium" });
   }
 
   afterAll(async () => {
@@ -215,7 +233,7 @@ export async function withPlanBrowser(
       return route.fulfill({ status: 404 });
     });
     await page.goto(
-      `${ORIGIN}/?scene=${scene}&plan=${state.plan}&admin=${state.admin ? 1 : 0}&employee=${state.employee ? 1 : 0}&pays=${state.pays ? 1 : 0}&width=${width}&theme=${theme}`,
+      `${ORIGIN}/?scene=${scene}&plan=${state.plan}&admin=${state.admin ? 1 : 0}&employee=${state.employee ? 1 : 0}&pays=${state.pays ? 1 : 0}&people=${state.people ? 1 : 0}&width=${width}&theme=${theme}`,
     );
     await page.waitForFunction(
       () => (document.getElementById("root")?.textContent?.length ?? 0) > 0,

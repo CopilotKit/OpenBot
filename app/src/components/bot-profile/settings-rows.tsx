@@ -222,7 +222,12 @@ export function useBotSettingsRows(agent: AgentProfile): BotSettingsRow[] {
       "apps",
       "/bots/$agentId/apps",
       plugins.data
-        ? countLabel(connectorCount(plugins.data), "app", "apps", "No apps")
+        ? countLabel(
+            connectorCount(plugins.data),
+            "connector",
+            "connectors",
+            "No connectors",
+          )
         : "",
     ),
     ...(hasComputer

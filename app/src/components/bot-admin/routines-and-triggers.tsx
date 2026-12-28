@@ -136,7 +136,7 @@ function RoutineList({
     return (
       <PageEmpty icon={IconRepeat} title="Nothing yet">
         {botAdmin
-          ? "Describe a routine or trigger above in plain words, or start one from an app under More triggers."
+          ? "Describe a routine or trigger above in plain words, or start one from a connector under More triggers."
           : "Routines and triggers anyone sets up for this Bot show here."}
       </PageEmpty>
     );

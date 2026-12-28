@@ -44,6 +44,11 @@ const admin = query.get("admin") === "1";
 const employee = query.get("employee") === "1";
 /** With `employee=1`: an admin whose organization needs a card for the members who aren't employees. */
 const paysForOthers = query.get("pays") === "1";
+/**
+ * `?people=1`: the people the plan names, as the server sends them: to a member whose Bots can't
+ * run, the owner and an admin to ask; to an owner, five members who wait on the card, three named.
+ */
+const people = query.get("people") === "1";
 if (query.get("theme") === "dark")
   document.documentElement.classList.add("dark");
 
@@ -65,9 +70,46 @@ const plan: PlanStatus = {
     status === "active" ? new Date(Date.now() + 12 * DAY).toISOString() : null,
   // Only while a card is needed, and only for an admin: never on the free allowance.
   addCardUrl:
-    admin && (status === "none" || status === "past_due" || paysForOthers)
+    admin &&
+    (status === "none" || status === "past_due" || paysForOthers || people)
       ? ADD_CARD
       : null,
+  ...(people && !admin && (status === "none" || status === "past_due")
+    ? {
+        admins: [
+          {
+            id: "ines",
+            email: "ines.duarte@acme-research.com",
+            name: "Ines Duarte",
+            image: null,
+            role: "owner" as const,
+          },
+          {
+            id: "priya",
+            email: "priya@acme-research.com",
+            name: "Priya Raman",
+            image: null,
+            role: "admin" as const,
+          },
+        ],
+      }
+    : {}),
+  ...(people && admin
+    ? {
+        heldBack: [
+          ["sam", "Sam Okafor"],
+          ["bo", "Bo Park"],
+          ["lena", null],
+        ].map(([id, name]) => ({
+          id: id as string,
+          email: `${id}@acme-research.com`,
+          name,
+          image: null,
+          role: "member" as const,
+        })),
+        heldBackCount: 5,
+      }
+    : {}),
 };
 
 // Nothing else is fetched: every other answer is in the cache, and stays the answer. The plan is

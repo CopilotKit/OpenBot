@@ -59,6 +59,13 @@ export function signInAgainHref(from: string, organization?: string): string {
 }
 
 /**
+ * The server's sentences for a conversation its provider won't take again (too long, or one it can't
+ * read) ask for a new one: sent again as it is, it is refused again. For one too long, Claude and
+ * ChatGPT ask for a new chat too.
+ */
+const ASKS_FOR_NEW_CONVERSATION = /\bstart a new conversation\b/i;
+
+/**
  * Add a model key, beside the sentence that says there is none: where the admin already is when
  * they find out. Only for an admin of the organization; a member reads the sentence, which tells
  * them who to ask. Named query client, as everything drawn inside a conversation.
@@ -92,6 +99,16 @@ export function AddModelKeyLink({ reason }: { reason: string }) {
         href={connectYourAiHref(window.location.pathname)}
       >
         Connect your AI
+      </a>
+    );
+  if (ASKS_FOR_NEW_CONVERSATION.test(reason))
+    return (
+      <a
+        className={cn(buttonVariants({ size: "sm", variant: "outline" }))}
+        // Opens on the Bot last talked to: this one.
+        href="/channel/new"
+      >
+        New conversation
       </a>
     );
   if (reason !== NO_AI_CONNECTION || !isOrganizationAdmin(me?.role))

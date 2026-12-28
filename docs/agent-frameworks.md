@@ -346,8 +346,8 @@ stream open, so they never count.
 
 An admin sets the limit with `AGENT_STALL_TIMEOUT_MS`; `0` turns the watch off (see
 [Configuration](configuration.md)). OpenBot's own engines are watched only past their model's own
-silence limit (`BOT_MODEL_SILENCE_SECONDS`), twice over and a minute more, so a model that goes quiet
-is reported as the model's.
+silence limit (`BOT_MODEL_SILENCE_SECONDS`), twice over and a minute more, so a model that goes quiet,
+or never begins its reply, is reported as the model's.
 
 ## Everything OpenBot sends and reads
 

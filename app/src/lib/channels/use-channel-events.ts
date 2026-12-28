@@ -12,7 +12,13 @@ import {
   parseArtifactActivity,
   resyncArtifacts,
 } from "@/lib/artifacts/activity";
-import { HELD_OUT_NOW, holdOut, SSO_REQUIRED_CLOSE } from "@/lib/auth/held-out";
+import {
+  HELD_OUT_NOW,
+  holdOut,
+  MEMBERSHIP_SUSPENDED_CLOSE,
+  SSO_REQUIRED_CLOSE,
+  SUSPENDED_NOW,
+} from "@/lib/auth/held-out";
 import { askWhoIsSignedIn, signedInNow } from "@/lib/auth/session-check";
 import { CAPABILITIES, CLIENT_NAME } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -1085,6 +1091,11 @@ export function useChannelEvents() {
          */
         if (event.code === SSO_REQUIRED_CLOSE) {
           holdOut(HELD_OUT_NOW);
+          return;
+        }
+        // Likewise when an admin suspended the person.
+        if (event.code === MEMBERSHIP_SUSPENDED_CLOSE) {
+          holdOut(SUSPENDED_NOW, "suspended");
           return;
         }
         if (!opened) {

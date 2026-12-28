@@ -37,7 +37,7 @@ export function phoneConnects(
 
 /**
  * Where an app's sign-in page sends the browser once it is done. `mobile`, back to the phone, where this OpenBot
- * offers it ({@link phoneConnects}). Elsewhere `connections`, the web app's own Connections page, as the web app's
+ * offers it ({@link phoneConnects}). Elsewhere `connections`, the web app's own Connectors page, as the web app's
  * sign-in ends: the person closes the browser there, and the phone asks the app whether the account is connected,
  * which it is either way, since the app's sign-in keeps the account on OpenBot itself.
  */
@@ -116,15 +116,15 @@ export const CONNECT_FAILED =
 const REFUSED = new Map<string, string>([
   [
     "access_denied",
-    "The app said no, so nothing was saved. If you didn't cancel the sign-in, the app only lets in apps it has approved, and OpenBot isn't one of them yet. Ask the app's owner to allow OpenBot.",
+    "The service declined the sign-in, so nothing was saved. If you didn't cancel, the service may only allow approved apps. Ask the service owner to allow OpenBot.",
   ],
   [
     "server_error",
-    "The app had a problem on its side, so nothing was saved. Connect again in a few minutes.",
+    "The service ran into a problem, so nothing was saved. Connect again in a few minutes.",
   ],
   [
     "temporarily_unavailable",
-    "The app is busy or down for now, so nothing was saved. Connect again in a few minutes.",
+    "The service is temporarily unavailable, so nothing was saved. Connect again in a few minutes.",
   ],
 ]);
 
@@ -132,7 +132,7 @@ const REFUSED = new Map<string, string>([
 const STEPS = new Map<string, string>([
   [
     "refused",
-    "The app refused the sign-in, so nothing was saved. Connect again, and ask the app's owner if it keeps happening.",
+    "The service refused the sign-in, so nothing was saved. Connect again, and ask the service owner if it keeps happening.",
   ],
   [
     "expired",
@@ -140,15 +140,15 @@ const STEPS = new Map<string, string>([
   ],
   [
     "wrong-issuer",
-    "The app's sign-in came back from a different sign-in service, so OpenBot didn't trust it. Ask an admin to check the app.",
+    "The sign-in came back from an unexpected service, so OpenBot didn't save it. Ask an admin to check the connector.",
   ],
   [
     "not-set-up",
-    "This app isn't set up for signing in, so nothing was saved. Ask an admin to set it up.",
+    "This connector isn't set up for signing in, so nothing was saved. Ask an admin to set it up.",
   ],
   [
     "not-redeemed",
-    "You signed in, but the app wouldn't give OpenBot access afterwards. Connect again, and ask the app's owner if it keeps happening.",
+    "You signed in, but the service didn't give OpenBot access. Connect again, and ask the service owner if it keeps happening.",
   ],
   [
     "not-recorded",
@@ -231,11 +231,10 @@ export async function confirmOrRead(
 
 /** The sentence for a sign-in the app didn't confirm. */
 export const NOT_CONFIRMED =
-  "The app didn't confirm the connection. Nothing was saved. Try again.";
+  "The service didn't confirm the connection. Nothing was saved. Try again.";
 
 /** The sentence for an answer this build doesn't know how to follow. */
-export const NOT_HERE =
-  "This app can't be connected from OpenBot Mobile yet. Connect it in OpenBot on your computer.";
+export const NOT_HERE = "Connect your account in OpenBot on your computer.";
 
 /**
  * One press of Connect (or Reconnect, or Connect another account, or sending a key form), to its end.
@@ -581,8 +580,8 @@ export function disconnectWarning(
   if (unanswered > 0)
     parts.push(
       siblings.length > 0
-        ? `${unanswered} other ${unanswered === 1 ? "app" : "apps"} couldn't be checked and may be affected too.`
-        : `${unanswered} ${unanswered === 1 ? "app" : "apps"} on this connection couldn't be checked, so disconnecting may end ${unanswered === 1 ? "it" : "them"} too.`,
+        ? `${unanswered} other ${unanswered === 1 ? "connector" : "connectors"} couldn't be checked and may be affected too.`
+        : `${unanswered} ${unanswered === 1 ? "connector" : "connectors"} on this connection couldn't be checked, so disconnecting may end ${unanswered === 1 ? "it" : "them"} too.`,
     );
   return parts.length > 0 ? parts.join(" ") : null;
 }

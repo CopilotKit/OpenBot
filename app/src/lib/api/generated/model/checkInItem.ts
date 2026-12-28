@@ -64,4 +64,15 @@ export interface CheckInItem {
    * @nullable
    */
   conversationId?: string | null;
+  /**
+   * What the Bot suggested the person reply with, in its order, written when it raised the item: an app offers each as a reply on the item's page. Empty when it wrote none. Absent from a server from before.
+   * @maxItems 3
+   * @items.minLength 1
+   * @items.maxLength 80
+   */
+  nextSteps?: string[];
+  /** The Bot a reply or Work on it goes to: the Bot that raised it, or, for a Chief of Staff's item that came from exactly one other Bot, that Bot, which does the work. Absent from a server from before. */
+  replyBotId?: string;
+  /** What found it, in words an app shows beside it: Watching {subject} for a check-in that watches something named, Chief of Staff's look for a Chief of Staff's item. Absent when neither, and from a server from before. */
+  foundBy?: string;
 }

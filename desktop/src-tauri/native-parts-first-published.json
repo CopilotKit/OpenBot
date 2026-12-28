@@ -1,0 +1,4 @@
+{
+  "_about": "Every native part, host target and channel that has ever been published to downloads.copilotkit.ai. A first_on_channel publish of one listed here is refused (desktop/scripts/check-first-publish.rb), so a missing channel descriptor can never reset its floor. Add the entry in a reviewed pull request right after a part's first publish on a channel; never remove one.",
+  "published": []
+}

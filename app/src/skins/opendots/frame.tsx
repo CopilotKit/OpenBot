@@ -72,6 +72,7 @@ import {
   useNavigationItems,
 } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
+import { useFollowTheKeyboard } from "@/lib/visible-screen";
 import { queryClient } from "@/query-client";
 import { ComputerPane } from "./computer-pane";
 import { CoworkerPersona } from "./persona";
@@ -446,6 +447,8 @@ function Topbar({
 export function OpenDotsFrame({ children }: { children: ReactNode }) {
   // One socket for the app, opened where the roster is kept live, as OpenBot's own sidebar does.
   useChannelEvents();
+  // One screen tall: while the keyboard is up, it is the part of the screen above it.
+  useFollowTheKeyboard();
   const place = usePlace();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -493,7 +496,7 @@ export function OpenDotsFrame({ children }: { children: ReactNode }) {
 
   return (
     <div
-      className="flex h-svh overflow-hidden bg-background text-foreground"
+      className="flex screen-frame h-svh overflow-hidden bg-background text-foreground"
       data-opendots-frame
     >
       <Rail
