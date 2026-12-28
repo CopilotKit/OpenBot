@@ -21,6 +21,7 @@ import type {
   OrganizationMembersRequest,
   OrganizationPage,
   OrganizationPlan,
+  OrganizationPlanInvoicePage,
   OrganizationResponse,
   UpdateOrganizationMemberRequest,
   UpdateOrganizationRequest,
@@ -180,6 +181,50 @@ export const getGetOrganizationPlanResponseMock = (): OrganizationPlan => ({
     "/api/auth/hosted/billing?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe",
   cardOnFile: false,
 });
+
+export const getCancelOrganizationPlanResponseMock = (): OrganizationPlan => ({
+  required: true,
+  status: "active",
+  trialEndsAt: null,
+  renewsAt: null,
+  endsAt: "2026-12-23T09:30:00Z",
+  addCardUrl: null,
+  billingUrl:
+    "/api/auth/hosted/billing?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe",
+  cardOnFile: true,
+});
+
+export const getKeepOrganizationPlanResponseMock = (): OrganizationPlan => ({
+  required: true,
+  status: "active",
+  trialEndsAt: null,
+  renewsAt: "2026-12-23T09:30:00Z",
+  addCardUrl: null,
+  billingUrl:
+    "/api/auth/hosted/billing?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe",
+  cardOnFile: true,
+});
+
+export const getListOrganizationPlanInvoicesResponseMock =
+  (): OrganizationPlanInvoicePage => ({
+    invoices: [
+      {
+        id: "in_1TnQ8vRt4Xn6PcB1sWy9hJe",
+        issuedAt: "2026-11-23T09:30:00Z",
+        totalCents: 1088,
+        status: "paid",
+        url: "https://invoice.stripe.com/i/example-november",
+      },
+      {
+        id: "in_1TcM2kLw7Vb3RnC5sYd0fKe",
+        issuedAt: "2026-10-23T09:30:00Z",
+        totalCents: 544,
+        status: "paid",
+        url: "https://invoice.stripe.com/i/example-october",
+      },
+    ],
+    nextCursor: null,
+  });
 
 export const getListInvitationsResponseMock = (): InvitationPage => ({
   invitations: [
@@ -588,6 +633,84 @@ export const getGetOrganizationPlanMockHandler = (
   );
 };
 
+export const getCancelOrganizationPlanMockHandler = (
+  overrideResponse?:
+    | OrganizationPlan
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<OrganizationPlan> | OrganizationPlan),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/plan/cancel",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getCancelOrganizationPlanResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getKeepOrganizationPlanMockHandler = (
+  overrideResponse?:
+    | OrganizationPlan
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<OrganizationPlan> | OrganizationPlan),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/plan/keep",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getKeepOrganizationPlanResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getListOrganizationPlanInvoicesMockHandler = (
+  overrideResponse?:
+    | OrganizationPlanInvoicePage
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<OrganizationPlanInvoicePage> | OrganizationPlanInvoicePage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/plan/invoices",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListOrganizationPlanInvoicesResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getListInvitationsMockHandler = (
   overrideResponse?:
     | InvitationPage
@@ -699,6 +822,9 @@ export const getOrganizationsMock = () => [
   getCreateOrganizationInvitationMockHandler(),
   getCancelOrganizationInvitationMockHandler(),
   getGetOrganizationPlanMockHandler(),
+  getCancelOrganizationPlanMockHandler(),
+  getKeepOrganizationPlanMockHandler(),
+  getListOrganizationPlanInvoicesMockHandler(),
   getListInvitationsMockHandler(),
   getGetInvitationMockHandler(),
   getAcceptInvitationMockHandler(),

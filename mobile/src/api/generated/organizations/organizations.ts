@@ -9,6 +9,7 @@ import type {
   ListInvitationsParams,
   ListOrganizationInvitationsParams,
   ListOrganizationMembersParams,
+  ListOrganizationPlanInvoicesParams,
   ListOrganizationsParams,
   OrganizationInvitationPage,
   OrganizationInvitationResponse,
@@ -18,6 +19,7 @@ import type {
   OrganizationMembersRequest,
   OrganizationPage,
   OrganizationPlan,
+  OrganizationPlanInvoicePage,
   OrganizationResponse,
   UpdateOrganizationMemberRequest,
   UpdateOrganizationRequest,
@@ -385,6 +387,85 @@ export const getOrganizationPlan = async (
 ): Promise<OrganizationPlan> => {
   return apiRequest<OrganizationPlan>(
     getGetOrganizationPlanUrl(organizationId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getCancelOrganizationPlanUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/plan/cancel`;
+};
+
+/**
+ * Stop the plan from renewing. It keeps running until the end of the month already paid for (endsAt), and nothing is refunded. Seats added this month and not charged yet are on one last invoice when it ends; nothing is charged after that. Nothing in the organization is deleted. Until endsAt, keepOrganizationPlan undoes it. After it, the organization is where it was without a plan: people with free runs left can still use them, and a new plan starts only once an owner or an admin adds a card again. Only an owner or an admin of an organization that has a billingUrl can. Canceling a plan that is already canceled changes nothing and answers the same plan. A repeated request with the same Idempotency-Key returns the first result.
+ * @summary Cancel an organization's plan
+ */
+export const cancelOrganizationPlan = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationPlan> => {
+  return apiRequest<OrganizationPlan>(
+    getCancelOrganizationPlanUrl(organizationId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getKeepOrganizationPlanUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/plan/keep`;
+};
+
+/**
+ * Undo cancelOrganizationPlan before the plan has ended: it renews again, on the card already saved, with nothing charged now. Once it has ended it can't be kept, and is refused with 409. Only an owner or an admin of an organization that has a billingUrl can. Keeping a plan that isn't canceled changes nothing and answers the same plan. A repeated request with the same Idempotency-Key returns the first result.
+ * @summary Keep a canceled plan
+ */
+export const keepOrganizationPlan = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationPlan> => {
+  return apiRequest<OrganizationPlan>(
+    getKeepOrganizationPlanUrl(organizationId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getListOrganizationPlanInvoicesUrl = (
+  organizationId: string,
+  params?: ListOrganizationPlanInvoicesParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/plan/invoices?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/plan/invoices`;
+};
+
+/**
+ * Return one page of the invoices for the organization's plan, newest first, an ended plan's included. An organization that was never charged has none. Only an owner or an admin can read them. An organization without a billingUrl has none here. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List an organization's invoices
+ */
+export const listOrganizationPlanInvoices = async (
+  organizationId: string,
+  params?: ListOrganizationPlanInvoicesParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationPlanInvoicePage> => {
+  return apiRequest<OrganizationPlanInvoicePage>(
+    getListOrganizationPlanInvoicesUrl(organizationId, params),
     {
       ...options,
       method: "GET",

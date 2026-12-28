@@ -499,6 +499,9 @@ paths:
   /api/v2/organizations/{organizationId}/invitations: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1invitations' }
   /api/v2/organizations/{organizationId}/invitations/{invitationId}: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1invitations~1{invitationId}' }
   /api/v2/organizations/{organizationId}/plan: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1plan' }
+  /api/v2/organizations/{organizationId}/plan/cancel: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1plan~1cancel' }
+  /api/v2/organizations/{organizationId}/plan/keep: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1plan~1keep' }
+  /api/v2/organizations/{organizationId}/plan/invoices: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1plan~1invoices' }
   /api/v2/people/me/invitations: { $ref: './organizations.yaml#/paths/~1api~1v2~1people~1me~1invitations' }
   /api/v2/people/me/invitations/{invitationId}: { $ref: './organizations.yaml#/paths/~1api~1v2~1people~1me~1invitations~1{invitationId}' }
   /api/v2/people/me/invitations/{invitationId}/accept: { $ref: './organizations.yaml#/paths/~1api~1v2~1people~1me~1invitations~1{invitationId}~1accept' }

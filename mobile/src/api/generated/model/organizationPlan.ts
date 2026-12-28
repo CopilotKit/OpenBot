@@ -40,10 +40,12 @@ export interface OrganizationPlan {
    */
   trialEndsAt: string | null;
   /**
-   * When the plan's current month ends, while status is active. Null otherwise.
+   * When the plan's current month ends and it renews, while status is active. Null otherwise, and once the plan is canceled (endsAt).
    * @nullable
    */
   renewsAt: string | null;
+  /** When the plan ends, once an owner or an admin has canceled it. Bots keep running until then, and it doesn't renew. Present only while a canceled plan is still running; absent otherwise, and from a server that predates it. */
+  endsAt?: string;
   /**
    * Where an owner or an admin goes in the browser to add a card, or to update it after a failed payment. A page to open, not an API call. Null for a member, and when the organization needs no card. Set for an owner or an admin whose own free runs are left while other members' runs wait for the card (heldBackCount above 0).
    * @maxLength 2048
