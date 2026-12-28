@@ -69,12 +69,9 @@ class SlotUsers(unittest.TestCase):
     def run_at_once(self, count):
         """Starts `count` operations that overlap and returns each one's answer and recorded uid."""
         answers = {}
-        done = threading.Event()
 
         def send(_agent, value):
             answers[value["id"]] = value
-            if len(answers) == count:
-                done.set()
 
         def helper(_agent, ident, entry, frame, request):
             # The real helper, in a child process as the agent starts it, with the mounts left out.
@@ -97,7 +94,7 @@ class SlotUsers(unittest.TestCase):
             _agent.finish(ident, {"type": "result", "id": ident, "outcome": outcome})
 
         def remove_cgroup(cgroup):
-            shutil.rmtree(cgroup, ignore_errors=True)
+            shutil.rmtree(cgroup)
             return True
 
         with warnings.catch_warnings(), \
@@ -112,6 +109,7 @@ class SlotUsers(unittest.TestCase):
             warnings.simplefilter("ignore", DeprecationWarning)
             warnings.simplefilter("ignore", ResourceWarning)
             agent = agent_module.Agent()
+            others = set(threading.enumerate())
             for index in range(count):
                 port = f"openbot-vnext.share.{index + 1}"
                 open(os.path.join(self.ports, port), "w").close()
@@ -120,7 +118,15 @@ class SlotUsers(unittest.TestCase):
                            "script": f"id -u > {self.out}/op-{index}; sleep 2",
                            "timeout_ms": 20000, "memory_bytes": 1 << 28, "pids_limit": 64,
                            "output_limit": 4096, "msize": 65536, "stdin_b64": ""})
-            self.assertTrue(done.wait(60), f"answers: {answers}")
+            # The agent answers before it removes the operation's cgroup. Wait for its threads to end,
+            # not for the answers: until then they use the patches above and the folder tearDown removes.
+            deadline = time.monotonic() + 60
+            for thread in set(threading.enumerate()) - others:
+                thread.join(max(0, deadline - time.monotonic()))
+                self.assertFalse(thread.is_alive(), f"still running: {thread.name}, answers: {answers}")
+            self.assertEqual(len(answers), count, answers)
+            self.assertEqual(os.listdir(self.cgroups), [], "an operation's cgroup is still there")
+            self.assertEqual(agent.slots, set(), "a slot is still taken")
         uids = {}
         for index in range(count):
             with open(os.path.join(self.out, f"op-{index}")) as recorded:
