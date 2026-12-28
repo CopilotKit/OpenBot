@@ -275,6 +275,7 @@ paths:
         owner or an admin is told whose runs are held back (heldBack).
         billingUrl is where an owner or an admin adds a card at any time, before
         one is needed, and cardOnFile says whether there is one.
+        billingAddressNeeded asks an owner or an admin for a billing address.
       security:
         - webSession: []
         - appOAuth: [organizations:read]
@@ -1444,6 +1445,15 @@ components:
             none, or when the organization pays in a way that needs each seat
             bought first (SEAT_REQUIRED). Present only while required is true;
             absent otherwise, and from a server that predates it.
+        billingAddressNeeded:
+          type: boolean
+          description: >-
+            True when the organization's billing address is missing or can't be
+            recognized, so sales tax can't be worked out. Nothing stops for it:
+            Bots run and people can be invited. Ask an owner or an admin for the
+            address, which they give at billingUrl. Sent only to an owner or an
+            admin, and only while it is needed; absent otherwise, and from a
+            server that predates it.
         admins:
           type: array
           maxItems: 100
