@@ -2039,7 +2039,11 @@ describe("git on a connection that goes silent (28 Dec 2026)", () => {
           "Operation too slow",
         );
         expect(await first.exited).not.toBe(0);
-        const second = fetching("limited", limit);
+        // The healthy try has the workflows' own 20 seconds: a slow machine takes over 2 to answer.
+        const second = fetching("limited", {
+          ...limit,
+          GIT_HTTP_LOW_SPEED_TIME: "20",
+        });
         expect(await second.exited).toBe(0);
         expect(git(join(dir, "limited"), "rev-parse", "FETCH_HEAD")).toBe(sha);
         // The same silence with no limit, begun before both: still waiting.
@@ -2248,5 +2252,333 @@ describe("a first try stopped at its limit, its git still running", () => {
       changes: "",
       file: "moved on\n",
     });
+  });
+});
+
+/**
+ * EVERY TRY HAS A TIME LIMIT. FOUND 28 Dec 2026: the backend's "The window's releases" (a release
+ * list and a git fetch, usually 10 s) printed nothing for 4 min 27 s, then passed, its job's 5
+ * minutes gone. A call that stalls never fails, so a retry with no limit on a try never starts.
+ * curl, fetchWithRetry and scripts/registry-retry.sh had one; scripts/gh.sh and scripts/retry.sh,
+ * which nearly every other call goes through, did not. So:
+ * - both stop each try at a limit (one_try, the same lines in each);
+ * - no caller turns that limit off;
+ * - a workflow's step has a minute left after one try at its limit, or the second never gets to run
+ *   (OpenBot candidate's plan, the same day: a git fetch in a step of 3 minutes);
+ * - a git call to the network that goes around them, which its mark excuses, says its limit there.
+ */
+const GIT_ALONE = /^\s*["'](fetch|clone|ls-remote)["'],?\s*$/;
+const GIT_INLINE =
+  /\b(git|at)\(.*["'](fetch|clone|ls-remote)["']\s*,|["']git["'].*["'](fetch|clone|ls-remote)["']\s*,/;
+const SAYS_LIMIT =
+  /\blimit\b|time budget|on this runner|through scripts\/retry\.sh/;
+
+/** The seconds one try of a command may take: scripts/retry.sh's and scripts/gh.sh's own. */
+function trySeconds(line: string, env: Record<string, unknown>): number {
+  const name = /gh\.sh\b/.test(line) ? "GH_TRY_SECONDS" : "RETRY_TRY_SECONDS";
+  const own =
+    new RegExp(`\\b${name}=(\\d+)`).exec(line)?.[1] ??
+    /retry\.sh"? g?timeout (?:-\S+ )*(\d+)\b/.exec(line)?.[1] ??
+    env[name];
+  if (own !== undefined) return Number(own);
+  if (
+    /release (?!list|view|edit)\w+ |run download |\/(zip|logs)\b| docker .* ?pull | --unshallow/.test(
+      line,
+    )
+  )
+    return 600;
+  if (name === "GH_TRY_SECONDS") return 60;
+  if (/ --depth| git ls-remote | release list | helm /.test(line)) return 60;
+  return / git (clone|submodule update) /.test(line) ? 600 : 120;
+}
+
+/** Steps too short for a try that stalls and a second one. */
+function shortSteps(path: string, text: string): string[] {
+  if (!/^\.github\/workflows\/.+\.ya?ml$/.test(path)) return [];
+  type Timed = Step & { "timeout-minutes"?: unknown };
+  const { jobs = {}, env = {} } = (Bun.YAML.parse(text) ?? {}) as {
+    env?: Record<string, unknown>;
+    jobs?: Record<
+      string,
+      {
+        "timeout-minutes"?: unknown;
+        env?: Record<string, unknown>;
+        steps?: Timed[];
+      }
+    >;
+  };
+  return Object.entries(jobs).flatMap(([id, job]) =>
+    (job.steps ?? []).flatMap((step) => {
+      const minutes = Number(step["timeout-minutes"] ?? job["timeout-minutes"]);
+      if (typeof step.run !== "string" || !minutes) return [];
+      return (
+        commands(step.run)
+          .filter(({ text: line }) => !comment(line))
+          .filter(({ text: line }) => /(^|[^-\w])(gh|retry)\.sh\b/.test(line))
+          .map(({ text: line }) => ({
+            line,
+            takes: trySeconds(line, { ...env, ...job.env, ...step.env }),
+          }))
+          // Half a minute is left in a step of one, a whole minute in any longer.
+          .filter(
+            ({ takes }) => takes + Math.min(60, minutes * 30) > minutes * 60,
+          )
+          .map(
+            ({ line, takes }) =>
+              `${path} ${id}: a try may take ${takes} s of its step's ${minutes} minutes, which leaves no room for a second: ${line.trim().slice(0, 90)}`,
+          )
+      );
+    }),
+  );
+}
+
+export function unlimitedProblems(path: string, text: string): string[] {
+  const found: string[] = shortSteps(path, text);
+  for (const { text: line, at, before, lead } of commands(text)) {
+    if (comment(line)) continue;
+    const where = `${path}:${at}`;
+    if (/\b(GH|RETRY|REGISTRY_RETRY)_TRY_SECONDS\b["'\s:=]*0\b/.test(line))
+      found.push(`${where}: turns off the limit on each try`);
+    if (!path.endsWith(".ts")) continue;
+    const alone = GIT_ALONE.test(line) && splitGitFetch(line, lead);
+    if (!alone && !GIT_INLINE.test(line)) continue;
+    if (RETRIED.test(line) || (alone && /retry\.sh|\bRETRY\b/.test(lead)))
+      continue;
+    if (
+      !SAYS_LIMIT.test(before) ||
+      !(MARK.test(before) || RETRY_MARK.test(before))
+    )
+      found.push(
+        `${where}: a git call to the network with no limit; run it through scripts/retry.sh, or give it a timeout and say so on the line before`,
+      );
+  }
+  return found;
+}
+
+describe("a try that stalls", () => {
+  const shared = (file: string) =>
+    /# One try, stopped after[\s\S]*?# \(one try ends\)\n/.exec(
+      readFileSync(join(ROOT, file), "utf8"),
+    )?.[0];
+  const inside = async (body: (dir: string) => void | Promise<void>) => {
+    const dir = mkdtempSync(join(tmpdir(), "stall-"));
+    try {
+      await body(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const alive = (pid: string) =>
+    Bun.spawnSync(["kill", "-0", pid.trim()], { stderr: "ignore" }).exitCode ===
+    0;
+  /** Stalls on its first run as a dead connection does, with a child of its own; then answers. */
+  const STALLS = `if [ ! -s "$w/runs" ]; then
+  sleep 60 &
+  echo $! > "$w/child"
+  echo run >> "$w/runs"
+  wait
+fi
+echo run >> "$w/runs"
+echo '{"ok":true}'`;
+
+  test("scripts/retry.sh and scripts/gh.sh stop it at the limit, with what it started, and try again", () =>
+    inside((dir) => {
+      fake(dir, "gh", STALLS);
+      const env = {
+        ...process.env,
+        PATH: `${dir}:${process.env.PATH}`,
+        RETRY_FIRST_DELAY: "0",
+        GH_FIRST_DELAY: "0",
+        // Timed on purpose: the limit under test. A slow machine only gets another try, which changes nothing.
+        RETRY_TRY_SECONDS: "1",
+        // Timed on purpose: the limit under test. A slow machine only gets another try, which changes nothing.
+        GH_TRY_SECONDS: "1",
+      };
+      for (const command of [
+        ["scripts/retry.sh", "gh", "release", "list"],
+        ["scripts/gh.sh", "api", "repos/x/y"],
+      ]) {
+        rmSync(join(dir, "runs"), { force: true });
+        const [script, ...args] = command as [string, ...string[]];
+        const done = Bun.spawnSync(["bash", join(ROOT, script), ...args], {
+          env,
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        expect(done.exitCode).toBe(0);
+        expect(done.stdout.toString()).toBe('{"ok":true}\n');
+        expect(done.stderr.toString()).toMatch(/no answer/);
+        expect(readFileSync(join(dir, "runs"), "utf8")).toMatch(
+          /^run\n(run\n)+$/,
+        );
+        expect(alive(readFileSync(join(dir, "child"), "utf8"))).toBe(false);
+      }
+    }));
+
+  test("stopping the script stops its command, not only the script", () =>
+    inside(async (dir) => {
+      fake(dir, "gh", STALLS);
+      const running = Bun.spawn(
+        ["bash", join(ROOT, "scripts/retry.sh"), join(dir, "gh")],
+        { stdout: "ignore", stderr: "ignore" },
+      );
+      const child = await waitUntil(
+        () =>
+          existsSync(join(dir, "child")) &&
+          readFileSync(join(dir, "child"), "utf8").trim(),
+        "the command to start its child",
+      );
+      running.kill("SIGTERM");
+      expect(await running.exited).toBe(143);
+      await waitUntil(() => !alive(child), "the child to be stopped too");
+    }));
+
+  test("a command something else killed fails at once: that is not a stall", () =>
+    inside((dir) => {
+      fake(dir, "gh", 'echo run >> "$w/runs"; kill -KILL $$');
+      const done = Bun.spawnSync(
+        ["bash", join(ROOT, "scripts/gh.sh"), "api", "repos/x/y"],
+        {
+          env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+          stderr: "pipe",
+        },
+      );
+      expect(done.exitCode).toBe(137);
+      expect(done.stderr.toString()).not.toContain("timed out");
+      expect(readFileSync(join(dir, "runs"), "utf8")).toBe("run\n");
+    }));
+
+  test("a call reads its body from stdin on every try, the stalled one included", () =>
+    inside((dir) => {
+      fake(dir, "gh", `cat > "$w/body"\n${STALLS}`);
+      const done = Bun.spawnSync(
+        [
+          "bash",
+          join(ROOT, "scripts/gh.sh"),
+          "api",
+          "repos/x/y",
+          "--input",
+          "-",
+        ],
+        {
+          env: {
+            ...process.env,
+            PATH: `${dir}:${process.env.PATH}`,
+            GH_FIRST_DELAY: "0",
+            // Timed on purpose: the limit under test. A slow machine only gets another try, which changes nothing.
+            GH_TRY_SECONDS: "1",
+          },
+          stdin: Buffer.from("the body"),
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      expect(done.exitCode).toBe(0);
+      expect(readFileSync(join(dir, "body"), "utf8")).toBe("the body");
+    }));
+
+  test("the limit is a minute or two, ten for what moves a lot, and the command's own when it brings one", () =>
+    inside((dir) => {
+      fake(dir, "timeout", `echo "$2" >> "$w/limits"\nshift 2\nexec "$@"`);
+      for (const name of ["gh", "git", "docker"]) fake(dir, name, "exit 0");
+      const limit = (script: string, ...args: string[]) => {
+        rmSync(join(dir, "limits"), { force: true });
+        const done = Bun.spawnSync(["bash", join(ROOT, script), ...args], {
+          env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        expect(done.exitCode).toBe(0);
+        return readFileSync(join(dir, "limits"), "utf8")
+          .trim()
+          .split("\n")
+          .slice(1);
+      };
+      const retry = "scripts/retry.sh";
+      expect(limit(retry, "gh", "release", "list")).toEqual(["60s"]);
+      expect(limit(retry, "git", "clone", "--depth", "1", "x")).toEqual([
+        "60s",
+      ]);
+      expect(limit(retry, "git", "ls-remote", "x")).toEqual(["60s"]);
+      expect(limit(retry, "git", "fetch", "origin", "x")).toEqual(["120s"]);
+      expect(limit(retry, "git", "clone", "x")).toEqual(["600s"]);
+      expect(limit(retry, "git", "fetch", "--unshallow", "origin")).toEqual([
+        "600s",
+      ]);
+      expect(limit(retry, "gh", "release", "download", "v1")).toEqual(["600s"]);
+      expect(
+        limit(retry, "docker", "compose", "-p", "x", "pull", "db"),
+      ).toEqual(["600s"]);
+      expect(limit(retry, "timeout", "-k5s", "30s", "git", "fetch")).toEqual([
+        "30s",
+      ]);
+      expect(limit("scripts/gh.sh", "api", "repos/x/y")).toEqual(["60s"]);
+      expect(limit("scripts/gh.sh", "release", "view", "v1")).toEqual(["60s"]);
+      expect(limit("scripts/gh.sh", "release", "upload", "v1", "file")).toEqual(
+        ["600s"],
+      );
+      expect(
+        limit("scripts/gh.sh", "api", "repos/x/y/actions/jobs/1/logs"),
+      ).toEqual(["600s"]);
+    }));
+
+  test("every script stops its tries: the same lines in both, never turned off, and no git call around them without a limit", () => {
+    expect(shared("scripts/retry.sh")).toBeTruthy();
+    expect(shared("scripts/gh.sh")).toBe(shared("scripts/retry.sh") as string);
+    const files = tracked().filter(
+      (path) => SCANNED.test(path) && !NOT_SCANNED.test(path) && path !== SELF,
+    );
+    expect(files.length).toBeGreaterThan(50);
+    expect(
+      files.flatMap((path) =>
+        unlimitedProblems(path, readFileSync(join(ROOT, path), "utf8")),
+      ),
+    ).toEqual([]);
+  });
+
+  test("the rule catches a git call with no limit, and a limit turned off", () => {
+    const bad = (text: string, path = "scripts/x.ts") =>
+      unlimitedProblems(path, text).length;
+    expect(bad('  at(["fetch", "--quiet", "origin", sha]);')).toBe(1);
+    expect(bad('  git(dir, "fetch", "--quiet", "origin", pin);')).toBe(1);
+    expect(
+      bad('  git([\n    // retried: up to five tries below\n    "fetch",\n'),
+    ).toBe(1);
+    expect(
+      bad(
+        '  git([\n    // retried: five tries, each with its limit\n    "fetch",\n',
+      ),
+    ).toBe(0);
+    expect(
+      bad(
+        '  run([\n    "bash",\n    join(dir, "retry.sh"),\n    "git",\n    "fetch",\n',
+      ),
+    ).toBe(0);
+    expect(
+      bad(
+        "RETRY_TRY_SECONDS=0 bash scripts/retry.sh git fetch origin",
+        "scripts/x.sh",
+      ),
+    ).toBe(1);
+    expect(bad("          GH_TRY_SECONDS: 0", ".github/workflows/x.yml")).toBe(
+      1,
+    );
+    const step = (minutes: number, run: string) =>
+      bad(
+        `jobs:\n  plan:\n    timeout-minutes: 5\n    steps:\n      - timeout-minutes: ${minutes}\n        run: ${run}\n`,
+        ".github/workflows/x.yml",
+      );
+    // The step of 28 Dec 2026, at the 2 minutes of any other command, and at its own.
+    expect(step(2, "bash scripts/retry.sh git fetch -q origin main")).toBe(1);
+    expect(
+      step(3, "bash scripts/retry.sh git fetch -q --unshallow origin main"),
+    ).toBe(1);
+    expect(
+      step(3, "bash scripts/retry.sh git fetch -q --depth=256 origin main"),
+    ).toBe(0);
+    expect(step(1, "bash scripts/gh.sh workflow run batch.yml")).toBe(1);
+    expect(
+      step(1, "GH_TRY_SECONDS=20 bash scripts/gh.sh workflow run batch.yml"),
+    ).toBe(0);
   });
 });
