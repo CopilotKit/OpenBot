@@ -1802,6 +1802,19 @@ test("the computer lets every group ping without raw sockets", () => {
 });
 
 /*
+ * A program in the computer may listen on a port below 1024 with no NET_BIND_SERVICE. Docker sets
+ * this by default and Podman does not, so the file sets it for both.
+ */
+test("the computer lets programs use ports below 1024", () => {
+  const computer = (
+    parse(composeFile()) as {
+      services: Record<string, { sysctls?: Record<string, string> }>;
+    }
+  ).services["agent-computer"];
+  expect(computer?.sysctls?.["net.ipv4.ip_unprivileged_port_start"]).toBe("0");
+});
+
+/*
  * The AI connection changes inside the app, with no restart. Engines stop holding provider keys:
  * with the deployment's model gateway token set (OpenBot Desktop mints one), every engine reaches
  * models through the server's gateway, which adds the organisation's live key per request. A

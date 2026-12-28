@@ -580,10 +580,14 @@ services:
       - FOWNER
       - SETUID
       - SETGID
+    # Set the same way as on every per-Bot computer, so Docker and Podman give the same.
     # A Bot's shell runs `ping`. With no NET_RAW, every group may open ICMP echo sockets instead,
-    # so `ping` works without raw sockets on Docker and on Podman.
+    # so `ping` works without raw sockets.
+    # With no NET_BIND_SERVICE, a program in the computer may still listen on a port below 1024:
+    # Docker sets this by default and Podman does not.
     sysctls:
       net.ipv4.ping_group_range: "0 65535"
+      net.ipv4.ip_unprivileged_port_start: "0"
     ports:
       # Loopback only. This process drives a browser holding real logins; COMPUTER_TOKEN is the
       # request control, and loopback keeps the surface off routed networks.
