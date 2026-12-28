@@ -94,6 +94,9 @@ pub const SETTING_NOT_SHOWN: &str = "some of this setting isn't shown here";
 /// Said for a command's arguments (`ARGS_ONLY_SET`): set, never shown one by one.
 pub const ARGS_SET: &str = "set, not shown here";
 
+/// Said for a message of the Bot's that only calls a tool, in place of an empty line.
+pub const USED_A_TOOL: &str = "(used a tool, details not shown here)";
+
 /// The saved copy's first lines: what it holds, and that it is the person's to keep safe.
 pub const COPY_HEADING: &str = "What your earlier OpenBot held when it moved, for each thing the \
      move asks you to look at: the text shown under each, including anything typed into it, such as \
@@ -1519,8 +1522,15 @@ fn messages_text(history: &Value, partly: &mut bool) -> String {
                 .filter(|(thought, _)| !thought)
                 .map(|(_, said)| said.as_str())
                 .collect();
-            if !said.is_empty() || parts.is_empty() {
-                text.push_str(&format!("{role}: {}\n", unhidden(&said.join("\n"))));
+            let called = ["toolCalls", "tool_calls"]
+                .iter()
+                .any(|name| message[name].as_array().is_some_and(|calls| !calls.is_empty()));
+            let said = said.join("\n");
+            if said.trim().is_empty() && called {
+                // Only a tool called: said so, never its details, and nothing is left out.
+                text.push_str(&format!("{role}: {USED_A_TOOL}\n"));
+            } else if !said.is_empty() || parts.is_empty() {
+                text.push_str(&format!("{role}: {}\n", unhidden(&said)));
             }
         }
     }

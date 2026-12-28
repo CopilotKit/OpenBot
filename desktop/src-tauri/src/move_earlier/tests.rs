@@ -1750,6 +1750,36 @@ fn a_later_copy_answers_what_every_copy_for_the_move_holds() {
     let _ = std::fs::remove_dir_all(&picked);
 }
 
+/**
+A message that only calls a tool showed as an empty "assistant:" line. It says the Bot used a tool,
+whose details aren't shown here (`USED_A_TOOL`); that isn't a part left out (`Look::Shown`).
+*/
+#[test]
+fn a_message_that_only_calls_a_tool_says_so() {
+    let records = [
+        json!({"t": "row", "table": "channels", "row": {"id": "ch1", "name": "Trips"}}),
+        json!({"t": "history", "channelId": "ch1", "threadId": "t1", "runs": [{"messages": [
+            {"role": "user", "content": "Find flights."},
+            {"role": "assistant", "toolCalls": [{"id": "c1", "type": "function",
+                "function": {"name": "search", "arguments": "{\"to\":\"LIS\"}"}}]}]}]}),
+    ];
+    let (dir, waiting) = kept_with(
+        "tool-call",
+        &records,
+        &[note(&["Conversation Trips"], &[row("channels", "ch1")])],
+    );
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    let trips = look[0][0].text.as_deref().unwrap();
+    assert!(
+        trips.contains(&format!("assistant: {USED_A_TOOL}")),
+        "{trips}"
+    );
+    assert!(!trips.contains("LIS"), "{trips}");
+    assert_eq!(USED_A_TOOL, "(used a tool, details not shown here)");
+    assert_eq!(look[0][0].look, Look::Shown);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A file that can't be shown, which the move holds in `INCOMING` as it downloads, then a long
 /// routine, so the file is read before the export ends.
 fn held_file() -> Vec<Value> {
