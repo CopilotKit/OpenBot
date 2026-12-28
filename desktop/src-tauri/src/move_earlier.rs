@@ -21,8 +21,9 @@ file is kept as they typed it.
 
 At most `MOST_BYTES` of the export is kept. A record too large for what is left is left out alone,
 and the item that names it says so (`LEFT_OUT`); a conversation some of whose messages were left
-out says so first (`PART_LEFT_OUT`). A workspace file that isn't text keeps nothing, and costs
-nothing.
+out says so first (`PART_LEFT_OUT`). What counts is what is kept, never what was taken out: a
+picture or a file sent in a chat keeps only its kind and name (`words_only`), so it costs next to
+nothing. A workspace file that isn't text keeps nothing, and costs nothing.
 
 Where it is kept: one file (`KEPT`) in a folder of its own (`FOLDER`) beside the move's record, made
 readable by this user alone as it is made (0700 and 0600 on macOS and Linux, an owner-only access
@@ -264,7 +265,8 @@ impl Lines {
                 }
                 let mut some_not_kept = false;
                 let row = row_without_secrets(table, &record["row"], &mut some_not_kept);
-                self.push(table, row, some_not_kept, line.len());
+                let size = kept_size(&row);
+                self.push(table, row, some_not_kept, size);
             }
             Some("history") => {
                 let mut some_not_kept = false;
@@ -273,8 +275,10 @@ impl Lines {
                     fields.remove("t");
                     fields.remove("origins");
                 }
+                words_only(&mut history);
+                let size = kept_size(&history);
                 let channel = record["channelId"].as_str().map(str::to_owned);
-                if !self.push("history", history, some_not_kept, line.len()) {
+                if !self.push("history", history, some_not_kept, size) {
                     if let Some(channel) = channel {
                         if !self.kept.left_out.contains(&channel) {
                             self.kept.left_out.push(channel);
@@ -370,6 +374,69 @@ impl Write for Lines {
     }
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
+    }
+}
+
+/// The bytes `record` takes as it is kept: what counts toward `MOST_BYTES`, never what was taken
+/// out of it.
+fn kept_size(record: &Value) -> usize {
+    serde_json::to_vec(record).map_or(0, |bytes| bytes.len())
+}
+
+/// What a part of a message that holds no words keeps: its kind and its name, never its contents.
+const PART_NAMED_BY: &[&str] = &["type", "mimeType", "filename", "name"];
+
+/**
+A conversation's messages with their words only: a part of a message that holds no text, such as a
+picture or a file sent in the chat, keeps only its kind and name (`PART_NAMED_BY`). Its contents are
+never shown, so they are neither kept nor counted.
+*/
+fn words_only(history: &mut Value) {
+    let runs = history.get_mut("runs").and_then(Value::as_array_mut);
+    for run in runs.into_iter().flatten() {
+        let messages = run.get_mut("messages").and_then(Value::as_array_mut);
+        for message in messages.into_iter().flatten() {
+            match message.get_mut("content") {
+                Some(Value::Array(parts)) => {
+                    for part in parts {
+                        if part.get("text").and_then(Value::as_str).is_none() {
+                            *part = named_only(part);
+                        }
+                    }
+                }
+                Some(content) if !content.is_string() && !content.is_null() => {
+                    *content = named_only(content);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// `part`'s kind and name alone (`PART_NAMED_BY`), each short text.
+fn named_only(part: &Value) -> Value {
+    Value::Object(
+        PART_NAMED_BY
+            .iter()
+            .filter_map(|field| {
+                let said = part.get(*field)?.as_str()?;
+                (said.len() <= FOUND_BY_MOST)
+                    .then(|| ((*field).to_owned(), Value::String(said.to_owned())))
+            })
+            .collect(),
+    )
+}
+
+/// A part of a message that holds no words, as its text says it: a picture or a file, by its name.
+fn not_words(part: &Value) -> String {
+    let picture = part["mimeType"]
+        .as_str()
+        .is_some_and(|kind| kind.starts_with("image/"))
+        || part["type"].as_str().is_some_and(|kind| kind.contains("image"));
+    let what = if picture { "a picture" } else { "a file" };
+    match part["filename"].as_str().or(part["name"].as_str()) {
+        Some(name) => format!("({what}: {name}, not shown here)"),
+        None => format!("({what}, not shown here)"),
     }
 }
 
@@ -974,10 +1041,11 @@ fn messages_text(history: &Value) -> String {
                     .iter()
                     .map(|part| match part["text"].as_str() {
                         Some(said) => said.to_owned(),
-                        None => serde_json::to_string(&read_value(part)).unwrap_or_default(),
+                        None => not_words(part),
                     })
                     .collect(),
-                other => vec![serde_json::to_string(&read_value(other)).unwrap_or_default()],
+                Value::Null => Vec::new(),
+                other => vec![not_words(other)],
             };
             text.push_str(&format!("{role}: {}\n", unhidden(&said.join("\n"))));
         }

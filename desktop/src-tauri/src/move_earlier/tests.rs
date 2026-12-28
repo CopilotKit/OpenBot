@@ -1456,6 +1456,64 @@ fn the_earlier_openbots_chain_names_the_same_parts_every_read_and_its_text_shows
 }
 
 /**
+Pictures sent in a chat were kept whole inside the conversation's messages and counted toward the
+size kept, though they are never shown: past it, a routine, a memory, the conversation's messages and
+a workspace file were left out. A picture's contents are neither kept nor counted, so everything
+else is kept and shows; the picture shows as a picture, by its name, never as its data.
+*/
+#[test]
+fn pictures_sent_in_a_chat_are_never_kept_or_counted() {
+    let picture = |name: &str| {
+        json!({"type": "binary", "mimeType": "image/jpeg", "filename": name,
+            "data": STANDARD.encode(vec![0xd8u8; 3000])})
+    };
+    let records = [
+        json!({"t": "row", "table": "channels", "row": {"id": "ch1", "name": "Trips"}}),
+        json!({"t": "history", "channelId": "ch1", "threadId": "t1", "runs": [{"messages": [
+            {"role": "user", "content": [{"type": "text", "text": "Here are the photos."},
+                picture("beach.jpg"), picture("hotel.jpg"), picture("dinner.jpg")]},
+            {"role": "assistant", "content": [{"type": "text", "text": "Lovely trip."}]}]}]}),
+        json!({"t": "row", "table": "schedules", "row": {"id": "s1", "title": "Mornings"}}),
+        json!({"t": "row", "table": "personal_memories", "row": {"id": "m1",
+            "content": "Prefers window seats."}}),
+        json!({"t": "workspace-file", "botId": "agent_1", "path": "plan.md", "offset": 0,
+            "data": STANDARD.encode("Plan it."), "last": true}),
+    ];
+    let items = [
+        "Conversation Trips",
+        "Routine Mornings",
+        "A Memory",
+        "Planner's workspace file: plan.md",
+    ];
+    let named = [
+        row("channels", "ch1"),
+        row("schedules", "s1"),
+        row("personal_memories", "m1"),
+        json!({"table": "workspace-file", "key": {"botId": "agent_1", "path": "plan.md"}}),
+    ];
+    let dir = folder("pictures");
+    let mut keep = Keep::with_most(Served::of(&records), 2000);
+    sent(&mut keep);
+    let waiting = waiting_with(&[note(&items, &named)]);
+    move_waiting::keep(&dir, &waiting).unwrap();
+    keep.save(&dir).unwrap();
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    let trips = texts(&look)[0].unwrap();
+    assert!(!trips.contains(PART_LEFT_OUT), "{trips}");
+    assert!(trips.contains("Here are the photos."), "{trips}");
+    assert!(trips.contains("Lovely trip."), "{trips}");
+    assert!(trips.contains("beach.jpg"), "{trips}");
+    assert!(!trips.contains("2NjY"), "a picture's data is shown: {trips}");
+    assert!(!trips.contains("\"type\""), "a picture shows as code: {trips}");
+    assert_eq!(texts(&look)[1], Some("title: Mornings"));
+    assert_eq!(texts(&look)[2], Some("content: Prefers window seats."));
+    assert_eq!(texts(&look)[3], Some("Plan it."));
+    let kept = std::fs::read_to_string(dir.join(FOLDER).join(KEPT)).unwrap();
+    assert!(!kept.contains("2NjY"), "a picture's data is kept");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
 OpenBot Cloud as the move meets it, up to the last check: the import takes every part and finishes,
 and the check never answers, as when the app closes while it is asked. What was on disk when the
 check was asked is kept (`at_check`).
