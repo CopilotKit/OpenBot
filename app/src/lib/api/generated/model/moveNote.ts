@@ -3,6 +3,7 @@
  */
 import type { MoveKind } from "./moveKind";
 import type { MoveNoteBot } from "./moveNoteBot";
+import type { MoveNoteRecord } from "./moveNoteRecord";
 
 /**
  * Something that moved differently, or not at all, and why, in a sentence a person reads.
@@ -24,4 +25,6 @@ export interface MoveNote {
   actBeforeRemoval?: boolean;
   /** The Bots the note is about, by their id here, so a client can open each one. Only on a note about Bots that need something done (bot-key-not-brought); absent otherwise. */
   bots?: MoveNoteBot[];
+  /** For each of items, in the same order, the record of the move's own bundle that the item names, so a client finds it in the copy of the bundle it sent rather than by reading the item's words; null for an item that names no one record. Absent when no item names one. */
+  records?: (MoveNoteRecord | null)[];
 }

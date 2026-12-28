@@ -991,6 +991,32 @@ export const CreateImportResponse = zod.object({
             .describe(
               "The Bots the note is about, by their id here, so a client can open each one. Only on a note about Bots that need something done (bot-key-not-brought); absent otherwise.",
             ),
+          records: zod
+            .array(
+              zod.union([
+                zod
+                  .object({
+                    table: zod
+                      .string()
+                      .describe(
+                        "The row's table, or the record's kind for a workspace file.",
+                      ),
+                    key: zod
+                      .record(zod.string(), zod.string())
+                      .describe(
+                        "Each column that keys the record, with its value there.",
+                      ),
+                  })
+                  .describe(
+                    "A record of a move's bundle: a row by its table and the columns that key it, or a workspace file (table workspace-file) by its Bot and path. Ids and paths only, never what the record holds.",
+                  ),
+                zod.null(),
+              ]),
+            )
+            .optional()
+            .describe(
+              "For each of items, in the same order, the record of the move's own bundle that the item names, so a client finds it in the copy of the bundle it sent rather than by reading the item's words; null for an item that names no one record. Absent when no item names one.",
+            ),
         })
         .describe(
           "Something that moved differently, or not at all, and why, in a sentence a person reads.",
@@ -1345,6 +1371,32 @@ export const ListImportsResponse = zod.object({
                 .describe(
                   "The Bots the note is about, by their id here, so a client can open each one. Only on a note about Bots that need something done (bot-key-not-brought); absent otherwise.",
                 ),
+              records: zod
+                .array(
+                  zod.union([
+                    zod
+                      .object({
+                        table: zod
+                          .string()
+                          .describe(
+                            "The row's table, or the record's kind for a workspace file.",
+                          ),
+                        key: zod
+                          .record(zod.string(), zod.string())
+                          .describe(
+                            "Each column that keys the record, with its value there.",
+                          ),
+                      })
+                      .describe(
+                        "A record of a move's bundle: a row by its table and the columns that key it, or a workspace file (table workspace-file) by its Bot and path. Ids and paths only, never what the record holds.",
+                      ),
+                    zod.null(),
+                  ]),
+                )
+                .optional()
+                .describe(
+                  "For each of items, in the same order, the record of the move's own bundle that the item names, so a client finds it in the copy of the bundle it sent rather than by reading the item's words; null for an item that names no one record. Absent when no item names one.",
+                ),
             })
             .describe(
               "Something that moved differently, or not at all, and why, in a sentence a person reads.",
@@ -1681,6 +1733,32 @@ export const GetImportResponse = zod.object({
             .optional()
             .describe(
               "The Bots the note is about, by their id here, so a client can open each one. Only on a note about Bots that need something done (bot-key-not-brought); absent otherwise.",
+            ),
+          records: zod
+            .array(
+              zod.union([
+                zod
+                  .object({
+                    table: zod
+                      .string()
+                      .describe(
+                        "The row's table, or the record's kind for a workspace file.",
+                      ),
+                    key: zod
+                      .record(zod.string(), zod.string())
+                      .describe(
+                        "Each column that keys the record, with its value there.",
+                      ),
+                  })
+                  .describe(
+                    "A record of a move's bundle: a row by its table and the columns that key it, or a workspace file (table workspace-file) by its Bot and path. Ids and paths only, never what the record holds.",
+                  ),
+                zod.null(),
+              ]),
+            )
+            .optional()
+            .describe(
+              "For each of items, in the same order, the record of the move's own bundle that the item names, so a client finds it in the copy of the bundle it sent rather than by reading the item's words; null for an item that names no one record. Absent when no item names one.",
             ),
         })
         .describe(
@@ -2037,6 +2115,32 @@ export const UploadImportPartResponse = zod.object({
             .describe(
               "The Bots the note is about, by their id here, so a client can open each one. Only on a note about Bots that need something done (bot-key-not-brought); absent otherwise.",
             ),
+          records: zod
+            .array(
+              zod.union([
+                zod
+                  .object({
+                    table: zod
+                      .string()
+                      .describe(
+                        "The row's table, or the record's kind for a workspace file.",
+                      ),
+                    key: zod
+                      .record(zod.string(), zod.string())
+                      .describe(
+                        "Each column that keys the record, with its value there.",
+                      ),
+                  })
+                  .describe(
+                    "A record of a move's bundle: a row by its table and the columns that key it, or a workspace file (table workspace-file) by its Bot and path. Ids and paths only, never what the record holds.",
+                  ),
+                zod.null(),
+              ]),
+            )
+            .optional()
+            .describe(
+              "For each of items, in the same order, the record of the move's own bundle that the item names, so a client finds it in the copy of the bundle it sent rather than by reading the item's words; null for an item that names no one record. Absent when no item names one.",
+            ),
         })
         .describe(
           "Something that moved differently, or not at all, and why, in a sentence a person reads.",
@@ -2383,6 +2487,32 @@ export const ApplyImportResponse = zod.object({
             .describe(
               "The Bots the note is about, by their id here, so a client can open each one. Only on a note about Bots that need something done (bot-key-not-brought); absent otherwise.",
             ),
+          records: zod
+            .array(
+              zod.union([
+                zod
+                  .object({
+                    table: zod
+                      .string()
+                      .describe(
+                        "The row's table, or the record's kind for a workspace file.",
+                      ),
+                    key: zod
+                      .record(zod.string(), zod.string())
+                      .describe(
+                        "Each column that keys the record, with its value there.",
+                      ),
+                  })
+                  .describe(
+                    "A record of a move's bundle: a row by its table and the columns that key it, or a workspace file (table workspace-file) by its Bot and path. Ids and paths only, never what the record holds.",
+                  ),
+                zod.null(),
+              ]),
+            )
+            .optional()
+            .describe(
+              "For each of items, in the same order, the record of the move's own bundle that the item names, so a client finds it in the copy of the bundle it sent rather than by reading the item's words; null for an item that names no one record. Absent when no item names one.",
+            ),
         })
         .describe(
           "Something that moved differently, or not at all, and why, in a sentence a person reads.",
@@ -2554,6 +2684,8 @@ export const getImportVerificationResponseCarriedItemAppIdMin = 1;
 
 export const getImportVerificationResponseCarriedItemAppNameMin = 1;
 
+export const getImportVerificationResponseNotMatchingItemNameMin = 1;
+
 export const GetImportVerificationResponse = zod.object({
   importId: zod.string().min(getImportVerificationResponseImportIdMin),
   matches: zod
@@ -2645,6 +2777,32 @@ export const GetImportVerificationResponse = zod.object({
           .describe(
             "The Bots the note is about, by their id here, so a client can open each one. Only on a note about Bots that need something done (bot-key-not-brought); absent otherwise.",
           ),
+        records: zod
+          .array(
+            zod.union([
+              zod
+                .object({
+                  table: zod
+                    .string()
+                    .describe(
+                      "The row's table, or the record's kind for a workspace file.",
+                    ),
+                  key: zod
+                    .record(zod.string(), zod.string())
+                    .describe(
+                      "Each column that keys the record, with its value there.",
+                    ),
+                })
+                .describe(
+                  "A record of a move's bundle: a row by its table and the columns that key it, or a workspace file (table workspace-file) by its Bot and path. Ids and paths only, never what the record holds.",
+                ),
+              zod.null(),
+            ]),
+          )
+          .optional()
+          .describe(
+            "For each of items, in the same order, the record of the move's own bundle that the item names, so a client finds it in the copy of the bundle it sent rather than by reading the item's words; null for an item that names no one record. Absent when no item names one.",
+          ),
       })
       .describe(
         "Something that moved differently, or not at all, and why, in a sentence a person reads.",
@@ -2734,4 +2892,23 @@ export const GetImportVerificationResponse = zod.object({
     )
     .optional()
     .describe("The apps that came across connected."),
+  notMatching: zod
+    .array(
+      zod.object({
+        kind: zod
+          .string()
+          .describe(
+            "A kind of thing that moves. bots: Bots with their settings and instructions. skills: skills, a Bot's and the person's (and the organization's, for an administrator). conversations and messages: every conversation and every message in it. memories: what the person's Bots remember about them. routines, goals and check-ins: with their schedules. files: files sent in conversations and kept on a Bot's computer. settings: the person's standing instructions and preferences. model-keys: a model key, only when the person chose to bring it. artifacts: the person's artifacts, each with every version and the files it uses (bytes counts every version). A later OpenBot may add a kind; count one you don't know like any other.",
+          ),
+        name: zod
+          .string()
+          .min(getImportVerificationResponseNotMatchingItemNameMin)
+          .optional()
+          .describe("The item's name, when the caller may see it."),
+      }),
+    )
+    .optional()
+    .describe(
+      "What doesn't match, item by item: empty when matches. name is left out when the caller may not see the item; then only its kind is shown.",
+    ),
 });

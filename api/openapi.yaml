@@ -65678,6 +65678,21 @@ components:
         name:
           type: string
           description: The Bot's name.
+    MoveNoteRecord:
+      type: object
+      description: 'A record of a move''s bundle: a row by its table and the columns that key it, or a workspace file (table workspace-file) by its Bot and path. Ids and paths only, never what the record holds.'
+      required:
+        - table
+        - key
+      properties:
+        table:
+          type: string
+          description: The row's table, or the record's kind for a workspace file.
+        key:
+          type: object
+          description: Each column that keys the record, with its value there.
+          additionalProperties:
+            type: string
     MoveNote:
       type: object
       description: Something that moved differently, or not at all, and why, in a sentence a person reads.
@@ -65717,6 +65732,13 @@ components:
           description: The Bots the note is about, by their id here, so a client can open each one. Only on a note about Bots that need something done (bot-key-not-brought); absent otherwise.
           items:
             $ref: '#/components/schemas/MoveNoteBot'
+        records:
+          type: array
+          description: For each of items, in the same order, the record of the move's own bundle that the item names, so a client finds it in the copy of the bundle it sent rather than by reading the item's words; null for an item that names no one record. Absent when no item names one.
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/MoveNoteRecord'
+              - type: 'null'
     Import:
       type: object
       required:
@@ -65858,6 +65880,17 @@ components:
           type: integer
           minimum: 0
           description: For files, how many bytes are in this organization's file store now, read from the store itself.
+    ImportVerificationItem:
+      type: object
+      required:
+        - kind
+      properties:
+        kind:
+          $ref: '#/components/schemas/MoveKind'
+        name:
+          type: string
+          minLength: 1
+          description: The item's name, when the caller may see it.
     ImportVerification:
       type: object
       required:
@@ -65890,6 +65923,11 @@ components:
           description: The apps that came across connected.
           items:
             $ref: '#/components/schemas/CarriedApp'
+        notMatching:
+          type: array
+          description: 'What doesn''t match, item by item: empty when matches. name is left out when the caller may not see the item; then only its kind is shown.'
+          items:
+            $ref: '#/components/schemas/ImportVerificationItem'
     ConversationRunResponse:
       type: object
       required:
