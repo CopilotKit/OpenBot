@@ -253,7 +253,7 @@ export function MoveConfirm({
           <section key={index} aria-label={note.text}>
             <StatusLine working={false}>{note.text}</StatusLine>
             {note.items.length > 0 && (
-              <ul id={`move-note-${index}`}>
+              <ul id={`move-note-${index}`} className="move-note-items">
                 {shownFirst(note.items, opened.has(index)).map((item, at) => {
                   const was = earlier?.[index]?.[at];
                   return (

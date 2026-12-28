@@ -2462,6 +2462,11 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
   font-family: var(--mono);
 }
 
+/* An item the move asks the person to look at: a long name with no spaces wraps inside the list. */
+.move-note-items li {
+  overflow-wrap: anywhere;
+}
+
 /* The earlier OpenBot's text under an item the move asks the person to look at: their own words,
    so the body face, kept as they wrote it. */
 .earlier-text {
