@@ -1878,6 +1878,25 @@ mod installed_and_status_tests {
     const BROKER_FIXTURE_PORT: &str = "OPENBOT_TEST_BROKER_SERVER_PORT";
     const BROKER_TOKEN: &str = "synthetic-native-host-token-9c41";
 
+    /**
+    A free loopback port below the range the system hands out for port 0, for a test that lets
+    its port go and binds it again (a server stopped or killed, then another listener or a new
+    start on the same port). A port from `free_port` is in that range: another test asking for
+    one while this port is let go could be given it, and one of the two would then fail to bind.
+    No test is given this one: each is taken from one counter in this process, and checked free.
+    */
+    fn reused_port() -> u16 {
+        use std::sync::atomic::{AtomicU16, Ordering};
+        static NEXT: AtomicU16 = AtomicU16::new(0);
+        let start = 20_000 + (std::process::id() % 1_000) as u16 * 10;
+        loop {
+            let port = start + NEXT.fetch_add(1, Ordering::SeqCst) % 10_000;
+            if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+                return port;
+            }
+        }
+    }
+
     /// The stand-in for the native server the folder-access broker and the app's own requests ask:
     /// answers every request, and writes to `asked` in its folder whether each carried the token,
     /// as the broker's host token or as the install token. Does nothing in an ordinary test run.
@@ -1951,7 +1970,7 @@ mod installed_and_status_tests {
         let directory = home.join("server");
         private_dir(&directory);
         let directory = directory.canonicalize().unwrap();
-        let port = crate::native_intelligence::free_port().unwrap();
+        let port = reused_port();
         let server = Arc::new(Mutex::new(launch_broker_server(&directory, port)));
         let mut config = HostAccessConfig::with_isolation(
             format!("http://127.0.0.1:{port}"),
@@ -2036,7 +2055,7 @@ mod installed_and_status_tests {
         let directory = home.join("server");
         private_dir(&directory);
         let directory = directory.canonicalize().unwrap();
-        let port = crate::native_intelligence::free_port().unwrap();
+        let port = reused_port();
         let server = Arc::new(Mutex::new(launch_broker_server(&directory, port)));
         let shell = Shell::default();
         let host = crate::native_vnext::testing::host("embedded-postgres");
@@ -2125,7 +2144,7 @@ mod installed_and_status_tests {
         let directory = home.join("server");
         private_dir(&directory);
         let directory = directory.canonicalize().unwrap();
-        let port = crate::native_intelligence::free_port().unwrap();
+        let port = reused_port();
         let server = Arc::new(Mutex::new(launch_broker_server(&directory, port)));
         let started_with = Arc::new(Mutex::new(zeroize::Zeroizing::new(
             FIRST_HOST_TOKEN.to_owned(),
@@ -2359,7 +2378,7 @@ mod installed_and_status_tests {
         let engine_directory = started.home.join("engine");
         private_dir(&engine_directory);
         let engine_directory = engine_directory.canonicalize().unwrap();
-        let engine_port = crate::native_intelligence::free_port().unwrap();
+        let engine_port = reused_port();
         let engine: Arc<Mutex<Option<OwnedChild>>> = Arc::new(Mutex::new(None));
         let unfinished = Arc::new(AtomicBool::new(false));
         let (again, record, from, port) = (
