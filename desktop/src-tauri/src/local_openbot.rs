@@ -698,38 +698,38 @@ server Desktop started, and Try again can never work. Nothing is started after a
 which ends the backend, nor when no server is held. Regular: nothing to do here.
 */
 pub(crate) fn start_native_server_again_if_ended(shell: &Shell) {
-    if shell
-        .stopped_in_session
-        .load(std::sync::atomic::Ordering::SeqCst)
-    {
-        return;
-    }
-    #[cfg(all(
-        test,
-        any(
-            all(target_os = "macos", target_arch = "aarch64"),
-            all(target_os = "windows", target_arch = "x86_64")
-        )
-    ))]
-    if let Some(serving) = shell.native_serving_for_test.lock().unwrap().as_mut() {
-        if let Some(start_again) = &serving.start_again {
-            match start_again() {
-                // Started again on another port: the app's requests follow it, as `api` does.
-                Ok(Some(port)) => serving.url = format!("http://127.0.0.1:{port}"),
-                Ok(None) => {}
-                Err(problem) => log::warn!(
-                    "[native openbot] the server that ended could not start again: {}",
-                    problem.said
-                ),
-            }
-            return;
-        }
-    }
+    // Only native builds hold a server to start again.
+    #[cfg(not(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )))]
+    let _ = shell;
     #[cfg(any(
         all(target_os = "macos", target_arch = "aarch64"),
         all(target_os = "windows", target_arch = "x86_64")
     ))]
     {
+        if shell
+            .stopped_in_session
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return;
+        }
+        #[cfg(test)]
+        if let Some(serving) = shell.native_serving_for_test.lock().unwrap().as_mut() {
+            if let Some(start_again) = &serving.start_again {
+                match start_again() {
+                    // Started again on another port: the app's requests follow it, as `api` does.
+                    Ok(Some(port)) => serving.url = format!("http://127.0.0.1:{port}"),
+                    Ok(None) => {}
+                    Err(problem) => log::warn!(
+                        "[native openbot] the server that ended could not start again: {}",
+                        problem.said
+                    ),
+                }
+                return;
+            }
+        }
         if shell.native_intelligence.lock().unwrap().is_none() {
             return;
         }
