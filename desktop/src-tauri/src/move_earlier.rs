@@ -2178,8 +2178,9 @@ pub fn refused_folder(folder: &Path, refused: &[PathBuf]) -> bool {
 pub struct Saved {
     pub path: PathBuf,
     pub files: Option<PathBuf>,
-    /// For each note's items, whether the copy holds what there is of it: its text, its file, or
-    /// nothing, where nothing is named (`Look::Nothing`). False: it is only in the earlier OpenBot.
+    /// For each note's items, whether this copy, or one saved before it for the move, holds what
+    /// there is of it: its text, its file, or nothing, where nothing is named (`Look::Nothing`).
+    /// False: it is only in the earlier OpenBot.
     pub in_copy: Vec<Vec<bool>>,
     /// Each item whose file couldn't be written, by its name.
     pub not_saved: Vec<String>,
@@ -2262,12 +2263,14 @@ pub fn save_copy(
         .collect();
     let text = copy_text(to_confirm, &earlier, &files, unreadable);
     let path = new_copy(folder, &text)?;
-    if let Err(error) = keep_saved(dir, &to_confirm.key, &in_copy) {
+    // What every copy saved for this move holds, as the shell counts it when the person confirms.
+    let in_copy = keep_saved(dir, &to_confirm.key, &in_copy).map_err(|error| {
         log::warn!(
             "[move] what the copy holds couldn't be kept: {}",
             error.kind()
         );
-    }
+        format!("{NOT_RECORDED} {}.", path.display())
+    })?;
     Ok(Saved {
         path,
         files: files_folder.flatten().map(|(files, _)| files),
@@ -2296,7 +2299,8 @@ fn saved_for(dir: &Path, key: &str) -> Option<Vec<Vec<bool>>> {
 }
 
 /// `in_copy`, what a copy saved for the move `key` holds, kept with what its earlier copies held.
-fn keep_saved(dir: &Path, key: &str, in_copy: &[Vec<bool>]) -> std::io::Result<()> {
+/// What all of them hold, as kept.
+fn keep_saved(dir: &Path, key: &str, in_copy: &[Vec<bool>]) -> std::io::Result<Vec<Vec<bool>>> {
     let before = saved_for(dir, key).unwrap_or_default();
     let in_copy = in_copy
         .iter()
@@ -2315,8 +2319,13 @@ fn keep_saved(dir: &Path, key: &str, in_copy: &[Vec<bool>]) -> std::io::Result<(
         key: key.to_owned(),
         in_copy,
     };
-    write_private(&private_folder(dir)?, SAVED, &serde_json::to_vec(&saved)?)
+    write_private(&private_folder(dir)?, SAVED, &serde_json::to_vec(&saved)?)?;
+    Ok(saved.in_copy)
 }
+
+/// Said, with where the copy went, when what it holds couldn't be kept: Remove can't count it.
+pub const NOT_RECORDED: &str = "OpenBot couldn't record what the copy holds, so Remove can't count \
+     it yet. Check there's room on the disk, then choose Save a copy again. The copy was saved to";
 
 /// Refused: a file listed can be saved, and no copy saved for this move holds it yet.
 pub const SAVE_FILES_FIRST: &str = "Some files listed can't be shown here. Choose Save a copy to \

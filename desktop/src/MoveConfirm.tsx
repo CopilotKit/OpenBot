@@ -54,7 +54,7 @@ export type EarlierItem = {
 export type SavedCopy = {
   path: string;
   files?: string | null;
-  /** For each note's items, whether the copy holds what there is of it. */
+  /** For each note's items, whether this copy or one saved before it for the move holds it. */
   inCopy: boolean[][];
   /** Each item whose file couldn't be saved, by its name. */
   notSaved: string[];
@@ -217,12 +217,8 @@ export function MoveConfirm({
       (copy) => {
         setSaving(false);
         setSaved(copy ?? null);
-        if (copy)
-          setInCopy((was) =>
-            copy.inCopy.map((items, note) =>
-              items.map((held, at) => held || was?.[note]?.[at] === true),
-            ),
-          );
+        // What every copy saved for this move holds, as the shell counts it when Remove confirms.
+        if (copy) setInCopy(copy.inCopy);
       },
       (error) => {
         setSaving(false);
