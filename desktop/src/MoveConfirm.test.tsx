@@ -30,8 +30,13 @@ mock.module("./Mark", () => ({
 }));
 
 process.env.VITE_OPENBOT_NATIVE = "true";
-const { MoveConfirm, NO_MOVE_WAITING, ROUTINES_WAIT, EARLIER_NOT_SHOWN } =
-  await import("./MoveConfirm");
+const {
+  MoveConfirm,
+  NO_MOVE_WAITING,
+  ROUTINES_WAIT,
+  EARLIER_NOT_SHOWN,
+  COPY_HOLDS_SHOWN,
+} = await import("./MoveConfirm");
 const { Scv1MoveRun } = await import("./Scv1Move");
 const { DoneOnceConfirmed } = await import("./MoveToCloud");
 
@@ -474,6 +479,24 @@ test("Save a copy writes the earlier text to a folder the person picks", async (
     { command: "move_save_earlier", args: { key: "k7" } },
   ]);
   expect(confirmed).toBe(false);
+});
+
+/**
+ * What is said beside Save a copy is true of every copy: it holds the text shown, never "the full
+ * text", since a record's addresses and keys aren't kept.
+ */
+test("what is said beside Save a copy never claims the full text", async () => {
+  invokeHandler = async (command) =>
+    command === "move_earlier_text" ? earlierText : null;
+  const screen = render(
+    <MoveConfirm toConfirm={twoItems} onConfirmed={() => {}} />,
+  );
+  await screen.findByRole("button", { name: "Save a copy" });
+  expect(COPY_HOLDS_SHOWN).toBe(
+    "A saved copy holds the text shown here, including anything typed into it, such as a key. It's yours, and stays where you save it.",
+  );
+  expect(screen.getByText(COPY_HOLDS_SHOWN)).toBeTruthy();
+  expect(screen.container.textContent).not.toContain("full text");
 });
 
 /**

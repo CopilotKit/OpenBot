@@ -201,7 +201,7 @@ No secret the export carries in a place of its own is kept, nor written into a s
 a Bot's settings or its headers, an address with a key in it, a row of keys, connections, sessions,
 licences or sign-ins, a sealed model, app or Bot key, an install or session token, and a browser
 profile's cookies. What the person typed into a memory is kept as they typed it, and the copy says it
-holds the full text.
+holds it.
 */
 #[test]
 fn no_secret_the_export_carries_in_a_place_of_its_own_is_kept() {
@@ -291,6 +291,70 @@ fn no_secret_the_export_carries_in_a_place_of_its_own_is_kept() {
     }
     assert!(copy.contains("sk-TYPED-BY-PERSON"));
     assert!(copy.contains("including anything typed into it, such as a key"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&picked);
+}
+
+/**
+A record some of whose fields aren't kept, such as a Bot's address, says so first, on the screen and
+in the saved copy; a record that kept every field doesn't. The copy says it holds the text shown,
+never the full text.
+*/
+#[test]
+fn a_record_with_settings_not_kept_says_so() {
+    let records = [
+        json!({"t": "row", "table": "agents", "row": {"id": "agent_1", "name": "Planner",
+            "configuration": {"systemPrompt": "Plan my week.",
+                "url": "https://agent.example/moved-here"}}}),
+        json!({"t": "row", "table": "artifact_page_documents", "row": {"id": "d1",
+            "ownerKey": "", "key": "trips", "title": "Trips"}}),
+        json!({"t": "row", "table": "schedules", "row": {"id": "s1", "title": "Mornings"}}),
+    ];
+    let named = [
+        row("agents", "agent_1"),
+        json!({"table": "artifact_page_documents", "key": {"ownerKey": "", "key": "trips"}}),
+        row("schedules", "s1"),
+    ];
+    let (dir, waiting) = kept_with(
+        "settings-not-kept",
+        &records,
+        &[note(
+            &["Bot Planner", "Page Trips", "Routine Mornings"],
+            &named,
+        )],
+    );
+    let to_confirm = waiting.to_confirm();
+    let look = earlier(&dir, &to_confirm);
+    assert_eq!(
+        SOME_NOT_SHOWN,
+        "Some settings aren't shown here, such as addresses and keys. They are still in your \
+         earlier OpenBot."
+    );
+    let planner = texts(&look)[0].unwrap();
+    assert!(
+        planner.starts_with(&format!("{SOME_NOT_SHOWN}\n\n")),
+        "{planner}"
+    );
+    assert!(planner.contains("Plan my week."), "{planner}");
+    assert!(!planner.contains("agent.example"), "{planner}");
+    for at in [1, 2] {
+        let text = texts(&look)[at].unwrap();
+        assert!(!text.contains(SOME_NOT_SHOWN), "{text}");
+    }
+
+    let picked = folder("settings-not-kept-picked");
+    std::fs::create_dir_all(&picked).unwrap();
+    let copy =
+        std::fs::read_to_string(save_copy(&dir, &to_confirm, &picked, &[]).unwrap()).unwrap();
+    assert!(copy.starts_with(&format!("{COPY_HEADING}\n")), "{copy}");
+    assert_eq!(
+        COPY_HEADING,
+        "What your earlier OpenBot held when it moved, for each thing the move asks you to look \
+         at: the text shown under each, including anything typed into it, such as a key or a \
+         password. Keep this file somewhere only you can open, and delete it once you're done."
+    );
+    assert!(!copy.contains("full text"), "{copy}");
+    assert_eq!(copy.matches(SOME_NOT_SHOWN).count(), 1, "{copy}");
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&picked);
 }

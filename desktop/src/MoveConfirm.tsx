@@ -77,9 +77,12 @@ function earlierFailed(problem: Problem): string {
   }
 }
 
-/** Said beside Save a copy: the copy holds everything, as typed. */
-export const COPY_HOLDS_ALL =
-  "A saved copy holds the full text, including anything typed into it, such as a key. It's yours, and stays where you save it.";
+/**
+ * Said beside Save a copy: the copy holds the text shown, as typed. Never "the full text": a
+ * record's addresses and keys aren't kept (`move_earlier::SOME_NOT_SHOWN`).
+ */
+export const COPY_HOLDS_SHOWN =
+  "A saved copy holds the text shown here, including anything typed into it, such as a key. It's yours, and stays where you save it.";
 
 /** Said when finishing found no move on record: nothing was removed, and nothing finished. */
 export const NO_MOVE_WAITING =
@@ -214,7 +217,7 @@ export function MoveConfirm({
               Saved a copy to {saved}.
             </p>
           )}
-          {named && <p className="caution">{COPY_HOLDS_ALL}</p>}
+          {named && <p className="caution">{COPY_HOLDS_SHOWN}</p>}
           <div className="row">
             {named && (
               <button

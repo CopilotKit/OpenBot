@@ -14,8 +14,9 @@ that isn't kept, says it can't be shown here and where it still is (`NOT_SHOWN`)
 What is kept never holds a secret the export carries in a place of its own: no row of a table of
 keys, connections, sessions or sign-ins, no field whose name says it holds a key, a token, a
 password, a licence, an address or a header (but the few columns a row is found by that only sound
-like one, `KEY_COLUMNS`), and no sealed record (`without_secrets`). What a person typed into a
-message, a memory or a file is kept as they typed it.
+like one, `KEY_COLUMNS`), and no sealed record (`without_secrets`). A record some of whose fields
+were taken out says so first (`SOME_NOT_SHOWN`). What a person typed into a message, a memory or a
+file is kept as they typed it.
 
 At most `MOST_BYTES` of the export is kept. A record too large for what is left is left out alone,
 and the item that names it says so (`LEFT_OUT`); a conversation some of whose messages were left
@@ -28,7 +29,7 @@ list on Windows), with no link followed. It is deleted with the move's record (`
 when the move finishes, and when it ends with the earlier OpenBot kept. It is never logged, never
 sent anywhere, and never in the move's record.
 
-Save a copy (`save_copy`) writes the notes and that text, every character of it, into one new file
+Save a copy (`save_copy`) writes the notes and the text shown, every character of it, into one new file
 in a folder the person picked, never over a file already there, and never in a folder this app or an
 OpenBot on this computer deletes (`refused`). That copy is the person's, and stays.
 */
@@ -70,6 +71,16 @@ pub const LEFT_OUT: &str = "This was too large to keep here with everything else
 pub const PART_LEFT_OUT: &str = "Not all of this could be kept here: some of it was too large to \
      keep with everything else, and isn't shown below. All of it is still in your earlier OpenBot, \
      which stays stopped on this computer until you remove it.";
+
+/// Said first in the text of a record some of whose fields aren't kept (`without_secrets`).
+pub const SOME_NOT_SHOWN: &str = "Some settings aren't shown here, such as addresses and keys. \
+     They are still in your earlier OpenBot.";
+
+/// The saved copy's first lines: what it holds, and that it is the person's to keep safe.
+pub const COPY_HEADING: &str = "What your earlier OpenBot held when it moved, for each thing the \
+     move asks you to look at: the text shown under each, including anything typed into it, such as \
+     a key or a password. Keep this file somewhere only you can open, and delete it once you're \
+     done.";
 
 /// Said when what was kept of the export can't be read.
 pub const UNREADABLE: &str = "OpenBot couldn't read the copy it kept of your earlier OpenBot, so \
@@ -147,6 +158,9 @@ pub struct Kept {
     pub table: String,
     /// The row, the messages or the file, with no secret in it (`without_secrets`).
     pub record: Value,
+    /// Some of its fields weren't kept (`without_secrets`): its text says so (`SOME_NOT_SHOWN`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub some_not_kept: bool,
 }
 
 /// What is kept: the records, whether some were left out for the size, and the conversations
@@ -236,28 +250,19 @@ impl Lines {
                 if secret_table(table) || !record["row"].is_object() {
                     return;
                 }
-                let mut row = without_secrets(&record["row"]);
-                // The columns the server names this table's rows by, kept to find them by.
-                if let (Some(fields), Some(raw)) = (row.as_object_mut(), record["row"].as_object())
-                {
-                    for column in key_columns(table) {
-                        if let Some(value @ (Value::String(_) | Value::Number(_))) =
-                            raw.get(*column)
-                        {
-                            fields.insert((*column).to_owned(), value.clone());
-                        }
-                    }
-                }
-                self.push(table, row, line.len());
+                let mut some_not_kept = false;
+                let row = row_without_secrets(table, &record["row"], &mut some_not_kept);
+                self.push(table, row, some_not_kept, line.len());
             }
             Some("history") => {
-                let mut history = without_secrets(&record);
+                let mut some_not_kept = false;
+                let mut history = without_secrets(&record, &mut some_not_kept);
                 if let Some(fields) = history.as_object_mut() {
                     fields.remove("t");
                     fields.remove("origins");
                 }
                 let channel = record["channelId"].as_str().map(str::to_owned);
-                if !self.push("history", history, line.len()) {
+                if !self.push("history", history, some_not_kept, line.len()) {
                     if let Some(channel) = channel {
                         if !self.kept.left_out.contains(&channel) {
                             self.kept.left_out.push(channel);
@@ -273,12 +278,13 @@ impl Lines {
     /// `record` kept, when it fits in what is left of `most`. One that doesn't is left out alone
     /// (`short`, and `dropped` by what it is found by), and the records after it are still kept
     /// where they fit. Whether it was kept.
-    fn push(&mut self, table: &str, record: Value, size: usize) -> bool {
+    fn push(&mut self, table: &str, record: Value, some_not_kept: bool, size: usize) -> bool {
         if self.bytes + size > self.most {
             self.kept.short = true;
             self.kept.dropped.push(Kept {
                 table: table.to_owned(),
                 record: found_by(&record),
+                some_not_kept: false,
             });
             return false;
         }
@@ -286,6 +292,7 @@ impl Lines {
         self.kept.records.push(Kept {
             table: table.to_owned(),
             record,
+            some_not_kept,
         });
         true
     }
@@ -327,6 +334,7 @@ impl Lines {
         self.push(
             "workspace-file",
             serde_json::json!({ "botId": bot, "path": path, "text": text }),
+            false,
             size + path.len(),
         );
     }
@@ -363,19 +371,53 @@ fn secret_table(table: &str) -> bool {
     secret(&table) || SECRET_TABLE.iter().any(|part| table.contains(part))
 }
 
-/// `value` with every field whose name says it holds a secret taken out, at every depth.
-fn without_secrets(value: &Value) -> Value {
+/**
+`value` with every field whose name says it holds a secret taken out, at every depth. `some_not_kept`
+is set when any field was taken out.
+*/
+fn without_secrets(value: &Value, some_not_kept: &mut bool) -> Value {
     match value {
-        Value::Object(fields) => Value::Object(
-            fields
+        Value::Object(fields) => {
+            let mut kept = serde_json::Map::new();
+            for (name, value) in fields {
+                if secret(name) {
+                    *some_not_kept = true;
+                } else {
+                    kept.insert(name.clone(), without_secrets(value, some_not_kept));
+                }
+            }
+            Value::Object(kept)
+        }
+        Value::Array(values) => Value::Array(
+            values
                 .iter()
-                .filter(|(name, _)| !secret(name))
-                .map(|(name, value)| (name.clone(), without_secrets(value)))
+                .map(|value| without_secrets(value, some_not_kept))
                 .collect(),
         ),
-        Value::Array(values) => Value::Array(values.iter().map(without_secrets).collect()),
         other => other.clone(),
     }
+}
+
+/// A row of `table` without secrets (`without_secrets`), but the columns its rows are found by
+/// (`KEY_COLUMNS`), kept at its top level where they are text or a number.
+fn row_without_secrets(table: &str, row: &Value, some_not_kept: &mut bool) -> Value {
+    let Some(fields) = row.as_object() else {
+        return without_secrets(row, some_not_kept);
+    };
+    let columns = key_columns(table);
+    let mut kept = serde_json::Map::new();
+    for (name, value) in fields {
+        match value {
+            Value::String(_) | Value::Number(_) if columns.contains(&name.as_str()) => {
+                kept.insert(name.clone(), value.clone());
+            }
+            _ if secret(name) => *some_not_kept = true,
+            _ => {
+                kept.insert(name.clone(), without_secrets(value, some_not_kept));
+            }
+        }
+    }
+    Value::Object(kept)
 }
 
 /// `text` without control or direction characters (its line breaks and tabs kept), cut to `most`.
@@ -511,21 +553,21 @@ fn text_for(named: &NoteRecord, kept_file: &KeptFile) -> Option<String> {
     if found.next().is_some() {
         return None;
     }
+    let mut some_not_kept = record.some_not_kept;
+    let mut first = String::new();
     let text = match record.table.as_str() {
         "workspace-file" => record.record["text"].as_str().map(unhidden)?,
         "history" => messages_text(&record.record),
         "channels" => {
             let id = record.record["id"].as_str();
-            let mut text = match id {
-                Some(id) if kept_file.left_out.iter().any(|left| left == id) => {
-                    format!("{PART_LEFT_OUT}\n\n")
-                }
-                _ => String::new(),
-            };
-            text.push_str(&fields_text(&record.record));
+            if id.is_some_and(|id| kept_file.left_out.iter().any(|left| left == id)) {
+                first = format!("{PART_LEFT_OUT}\n\n");
+            }
+            let mut text = fields_text(&record.record);
             for history in kept.iter().filter(|each| {
                 each.table == "history" && id.is_some() && each.record["channelId"].as_str() == id
             }) {
+                some_not_kept |= history.some_not_kept;
                 text.push_str("messages:\n");
                 for line in messages_text(&history.record).lines() {
                     text.push_str(&format!("    {line}\n"));
@@ -535,8 +577,13 @@ fn text_for(named: &NoteRecord, kept_file: &KeptFile) -> Option<String> {
         }
         _ => fields_text(&record.record),
     };
-    let text = text.trim_end().to_owned();
-    (!text.trim().is_empty()).then_some(text)
+    if text.trim().is_empty() && first.is_empty() {
+        return None;
+    }
+    if some_not_kept {
+        first.push_str(&format!("{SOME_NOT_SHOWN}\n\n"));
+    }
+    Some(format!("{first}{text}").trim_end().to_owned())
 }
 
 /**
@@ -854,13 +901,9 @@ pub fn earlier(dir: &Path, to_confirm: &ToConfirm) -> Vec<Vec<EarlierItem>> {
     earlier_text(dir, to_confirm).unwrap_or_else(|_| items_from(&KeptFile::default(), to_confirm))
 }
 
-/// The notes and the earlier text, as the saved copy holds them: every character.
+/// The notes and the earlier text, as the saved copy holds them: every character shown.
 fn copy_text(to_confirm: &ToConfirm, earlier: &[Vec<EarlierItem>], unreadable: bool) -> String {
-    let mut text = String::from(
-        "What your earlier OpenBot held when it moved, for each thing the move asks you to look at. \
-         This file holds the full text of each, including anything typed into it, such as a key or \
-         a password: keep it somewhere only you can open, and delete it once you're done.\n",
-    );
+    let mut text = format!("{COPY_HEADING}\n");
     if unreadable {
         text.push_str(&format!("\n{UNREADABLE}\n"));
     }
