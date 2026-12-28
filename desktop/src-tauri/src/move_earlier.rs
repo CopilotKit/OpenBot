@@ -377,17 +377,39 @@ struct Arriving {
 
 impl Default for Lines {
     fn default() -> Self {
+        Self::keeping(MOST_BYTES)
+    }
+}
+
+impl Lines {
+    /// Lines that keep at most `most` bytes of the export's records.
+    fn keeping(most: usize) -> Self {
         Self {
             pending: Vec::new(),
             searched: 0,
             kept: KeptFile::default(),
             bytes: 0,
-            most: MOST_BYTES,
+            most,
             files: HashMap::new(),
             store: None,
             incoming: None,
             stored: 0,
             stored_bytes: 0,
+        }
+    }
+}
+
+/// The files held in `INCOMING` go when what was read is let go without its text kept (`save`
+/// takes them first): the move failed before its last check, or ended without one.
+impl Drop for Lines {
+    fn drop(&mut self) {
+        if let Some(Some(folder)) = self.incoming.take() {
+            if let Err(error) = remove_any(&folder) {
+                log::warn!(
+                    "[move] the earlier OpenBot's held files couldn't be taken off: {}",
+                    error.kind()
+                );
+            }
         }
     }
 }
@@ -1607,10 +1629,7 @@ impl<L> Keep<L> {
         Self {
             inner,
             reading: Arc::new(Mutex::new(Reading {
-                decoder: flate2::write::MultiGzDecoder::new(Lines {
-                    most,
-                    ..Lines::default()
-                }),
+                decoder: flate2::write::MultiGzDecoder::new(Lines::keeping(most)),
                 parts: BTreeMap::new(),
                 arriving: HashMap::new(),
                 checked: HashMap::new(),

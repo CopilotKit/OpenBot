@@ -1652,6 +1652,72 @@ fn only_the_servers_own_no_record_says_nothing() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A file that can't be shown, which the move holds in `INCOMING` as it downloads, then a long
+/// routine, so the file is read before the export ends.
+fn held_file() -> Vec<Value> {
+    let bytes: Vec<u8> = (0..64 * 1024u32).map(|n| (n % 251) as u8 | 0x80).collect();
+    let mut records = workspace_file("agent_1", "photo.png", &bytes, 4096);
+    records.push(json!({"t": "row", "table": "schedules",
+        "row": {"id": "s1", "title": "Long. ".repeat(50_000)}}));
+    records
+}
+
+/**
+The files held as the export downloads (`INCOMING`, up to `STORED_MOST`) outlived a move that failed
+before its text was kept: nothing ever took them off. They go when the move lets go of what it read.
+*/
+#[test]
+fn files_held_for_a_move_that_fails_before_its_text_is_kept_go() {
+    let dir = folder("held-failed");
+    let mut keep = Keep::new(Served::of(&held_file())).storing_in(&dir);
+    sent(&mut keep);
+    assert!(dir.join(INCOMING).exists(), "no file was held");
+    drop(keep);
+    assert!(
+        !dir.join(INCOMING).exists(),
+        "the held files outlived the move"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The files held as the export downloads go when its text didn't come whole, with the text.
+#[test]
+fn files_held_for_text_that_didnt_come_whole_go() {
+    let whole = gzipped(&held_file());
+    let dir = folder("held-not-whole");
+    let mut keep =
+        Keep::new(Served::parts(vec![whole.clone(), b"not gzip".to_vec()])).storing_in(&dir);
+    keep.export("e").unwrap();
+    download_part(&mut keep, 2);
+    assert!(dir.join(INCOMING).exists(), "no file was held");
+    download_part(&mut keep, 3);
+    assert!(keep.save(&dir).is_err());
+    assert!(
+        !dir.join(INCOMING).exists(),
+        "the held files outlived the move"
+    );
+    assert!(!dir.join(FOLDER).exists(), "the kept text outlived the move");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A move that ends with nothing to confirm takes its record off, and its kept text and files go too.
+#[test]
+fn a_move_with_nothing_to_confirm_leaves_no_kept_text_or_files() {
+    let (dir, _) = kept_with(
+        "nothing-to-confirm",
+        &held_file(),
+        &[note(&["photo.png"], &[json!({"table": "workspace-file",
+            "key": {"botId": "agent_1", "path": "photo.png"}})])],
+    );
+    let kept = kept_in(&dir).unwrap();
+    assert!(kept.files.is_some(), "no file was kept");
+    move_waiting::clear(&dir).unwrap();
+    for gone in [FOLDER, INCOMING, move_waiting::FILE] {
+        assert!(!dir.join(gone).exists(), "{gone} outlived the move");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// What finishing asks, answered as asked, counting each time the earlier OpenBot is removed.
 struct CountsRemoval {
     answered: Answered,
