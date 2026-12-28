@@ -561,6 +561,10 @@
       "class": "history",
       "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
     },
+    "billing_usage_reports": {
+      "class": "history",
+      "why": "What this OpenBot last reported for its own monthly bill. Another OpenBot reports its own."
+    },
     "licence_renewals": {
       "class": "history",
       "why": "Licence renewal bookkeeping. OpenBot Desktop moves the licence itself, before the move."
