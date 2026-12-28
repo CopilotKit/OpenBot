@@ -1442,9 +1442,9 @@ components:
             organization goes onto the plan and their run goes ahead. While
             status is active, inviting somebody adds a seat, and the part of
             the month that is left is on the next invoice. False when there is
-            none, or when the organization pays in a way that needs each seat
-            bought first (SEAT_REQUIRED). Present only while required is true;
-            absent otherwise, and from a server that predates it.
+            none. Absent when the organization pays in a way that needs each
+            seat bought first (SEAT_REQUIRED), while required is false, and
+            from a server that predates it.
         billingAddressNeeded:
           type: boolean
           description: >-

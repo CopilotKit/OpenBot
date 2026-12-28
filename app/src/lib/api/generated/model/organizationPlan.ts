@@ -56,7 +56,7 @@ export interface OrganizationPlan {
    * @nullable
    */
   billingUrl?: string | null;
-  /** True when the organization has a card saved that OpenBot uses without asking again. When somebody's free runs end, the organization goes onto the plan and their run goes ahead. While status is active, inviting somebody adds a seat, and the part of the month that is left is on the next invoice. False when there is none, or when the organization pays in a way that needs each seat bought first (SEAT_REQUIRED). Present only while required is true; absent otherwise, and from a server that predates it. */
+  /** True when the organization has a card saved that OpenBot uses without asking again. When somebody's free runs end, the organization goes onto the plan and their run goes ahead. While status is active, inviting somebody adds a seat, and the part of the month that is left is on the next invoice. False when there is none. Absent when the organization pays in a way that needs each seat bought first (SEAT_REQUIRED), while required is false, and from a server that predates it. */
   cardOnFile?: boolean;
   /** True when the organization's billing address is missing or can't be recognized, so sales tax can't be worked out. Nothing stops for it: Bots run and people can be invited. Ask an owner or an admin for the address, which they give at billingUrl. Sent only to an owner or an admin, and only while it is needed; absent otherwise, and from a server that predates it. */
   billingAddressNeeded?: boolean;
