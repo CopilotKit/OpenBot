@@ -40,6 +40,7 @@ export * from "./addedConversationBot";
 export * from "./addedConversationMember";
 export * from "./adminOnlyResponse";
 export * from "./advanceOnboardingRequest";
+export * from "./aiConnectAttemptParameter";
 export * from "./aiConnection";
 export * from "./aiConnectionEntry";
 export * from "./aiConnectionFixedResponse";

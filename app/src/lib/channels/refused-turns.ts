@@ -29,6 +29,12 @@ export function withRefusedTurns(
   const refusals = new Map<string, string>();
   if (turns.length === 0) return { messages: [...messages], refusals };
   const held = new Set(messages.map((message) => message.id));
+  const answered = new Set(
+    messages.flatMap((message, at) => {
+      const next = messages[at + 1];
+      return isPersons(message) && next && !isPersons(next) ? [message.id] : [];
+    }),
+  );
   /** The messages to draw after each message, by its id; `null` for after the last. */
   const after = new Map<string | null, Message[]>();
   const oldestFirst = [...turns].sort((a, b) =>
@@ -53,7 +59,8 @@ export function withRefusedTurns(
       after.set(anchor, [...(after.get(anchor) ?? []), drawn]);
       held.add(id);
     }
-    refusals.set(id, turn.detail);
+    // Sent again since, as itself, and answered: the refusal is over (`askAgain`).
+    if (!answered.has(id)) refusals.set(id, turn.detail);
   }
   const shown: Message[] = [];
   const emit = (message: Message) => {

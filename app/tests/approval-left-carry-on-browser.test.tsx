@@ -221,12 +221,31 @@ const formInbox = (over: boolean) =>
     ],
   }) as typeof inbox;
 
+const REFUSED_WORDS = "And book the room for it.";
+const REFUSED_DETAIL =
+  "OpenAI says this account is out of credit or over its spending limit. Add credit or raise the limit, then check again.";
+const REFUSED_TURN = {
+  id: "refused-1",
+  botId: BOT_ID,
+  threadId: THREAD,
+  afterMessageId: "tidied",
+  afterMessageIds: ["tidied"],
+  message: { id: "room-ask", text: REFUSED_WORDS },
+  initiator: "person",
+  code: "AI_CONNECTION_STOPPED",
+  detail: REFUSED_DETAIL,
+  model: null,
+  createdAt: "2026-12-02T05:20:00.000Z",
+};
+
 /** What the runtime keeps of the thread, every run asked for here, and the person's inbox. */
 type Scene = {
   runs: unknown[];
   recorded: unknown[];
   stored: unknown[];
   inbox?: typeof inbox;
+  /** A message refused because the AI connection stopped, as the server keeps it. */
+  refusedTurns?: unknown[];
 };
 let scene: Scene = { runs: [], recorded: [], stored: [] };
 
@@ -315,7 +334,7 @@ async function answer(request: Request): Promise<Response | undefined> {
   if (/\/conversations\/[^/]+\/voice-sessions$/.test(path))
     return json({ sessions: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
-    return json({ refusedTurns: [], nextCursor: null });
+    return json({ refusedTurns: scene.refusedTurns ?? [], nextCursor: null });
   if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
     return json(
       {
@@ -590,4 +609,50 @@ describe.skipIf(!asked)("a step allowed after the conversation went on", () => {
             await page.close();
           }
         }, 60_000);
+
+  for (const engine of engines)
+    for (const width of [1280, 390])
+      test(`still reads as going on above a message refused after it, in ${engine}, ${width}px`, async () => {
+        scene = {
+          runs: [],
+          recorded: [...WENT_ON_RUN],
+          stored: [...WENT_ON_STORED],
+          inbox: formInbox(false),
+          refusedTurns: [REFUSED_TURN],
+        };
+        const browser = browsers.get(engine);
+        if (!browser) throw new Error(`no ${engine}`);
+        const page = await browser.newPage({
+          viewport: { width, height: 800 },
+          reducedMotion: "reduce",
+        });
+        page.on("pageerror", (error) => console.error(error));
+        try {
+          await page.goto(
+            `${origin}/channel/${CONVERSATION}?quietMs=400&theme=light&listed=approval:approval-form`,
+          );
+          await page.getByText(REFUSED_WORDS).waitFor({ timeout: 15_000 });
+          await expectSettled(() =>
+            page
+              .locator(".tool-line-running")
+              .filter({ hasText: "Running a command" })
+              .count(),
+          ).toBe(1);
+          await expectSettled(() =>
+            page.getByText("Didn't run a command").count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            page.getByText(REFUSED_DETAIL).count(),
+          ).toBe(1);
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Stop the Bot" }).count(),
+          ).toBe(1);
+          await shoot(
+            page,
+            `approval-left-carry-on-beside-refused-${engine}-${width}`,
+          );
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 });
