@@ -61,7 +61,7 @@ const CONVERSATION: AgentChannel = {
             key: listed,
             botId: "general-assistant",
             botName: "General Assistant",
-            since: new Date().toISOString(),
+            since: "2026-11-25T18:00:00.000Z",
           } as never,
         ],
       }
