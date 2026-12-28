@@ -77,7 +77,9 @@ esac
 if [ -z "$resource" ]; then exec "$real" "$@"; fi
 
 case " $* " in
-  *" release download "* | *" release upload "* | *" release create "* | *" run download "* | *"/zip "* | *"/logs "*) usual=600 ;;
+  *" release list "* | *" release view "* | *" release edit "*) usual=60 ;;
+  # Any other release command may move files.
+  *" release "* | *" run download "* | *"/zip "* | *"/logs "*) usual=600 ;;
   *) usual=60 ;;
 esac
 try_seconds="${GH_TRY_SECONDS:-$usual}"

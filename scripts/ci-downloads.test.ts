@@ -2282,7 +2282,7 @@ function trySeconds(line: string, env: Record<string, unknown>): number {
     env[name];
   if (own !== undefined) return Number(own);
   if (
-    /release (download|upload|create) |run download |\/(zip|logs)\b| docker .* ?pull | --unshallow/.test(
+    /release (?!list|view|edit)\w+ |run download |\/(zip|logs)\b| docker .* ?pull | --unshallow/.test(
       line,
     )
   )
@@ -2513,6 +2513,7 @@ echo '{"ok":true}'`;
         "30s",
       ]);
       expect(limit("scripts/gh.sh", "api", "repos/x/y")).toEqual(["60s"]);
+      expect(limit("scripts/gh.sh", "release", "view", "v1")).toEqual(["60s"]);
       expect(limit("scripts/gh.sh", "release", "upload", "v1", "file")).toEqual(
         ["600s"],
       );
