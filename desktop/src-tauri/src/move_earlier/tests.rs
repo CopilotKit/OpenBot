@@ -2562,3 +2562,61 @@ fn the_earlier_text_is_kept_before_the_last_check_is_asked() {
     assert_eq!(texts(&look), vec![Some("title: Mornings")]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Bytes that aren't text, as a picture's are.
+fn picture_bytes() -> Vec<u8> {
+    (0..3000u32).map(|n| (n % 251) as u8 | 0x80).collect()
+}
+
+/// The file written into a saved copy's folder of files under the name `name`, with its bytes.
+fn saved_file(files: &Path, name: &str) -> Vec<u8> {
+    let found = files_under(files);
+    found
+        .into_iter()
+        .find(|(path, _)| path.file_name().is_some_and(|file| file == name))
+        .map(|(_, bytes)| bytes)
+        .unwrap_or_else(|| panic!("{name} isn't in the copy"))
+}
+
+/**
+A skill's file that isn't text (a picture, a PDF or a spreadsheet), changed in both places, showed
+as "bytes: (3000 bytes that aren't text)", and counted as shown: Save a copy wrote no file, the tick
+box didn't list it, and Remove was on. It is kept on this computer as a workspace file is, Save a
+copy writes the file itself, and Remove waits for that copy.
+*/
+#[test]
+fn a_skill_file_that_isnt_text_is_saved_by_save_a_copy() {
+    let bytes = picture_bytes();
+    let records = [
+        json!({"t": "row", "table": "skills", "row": {"id": "sk1", "title": "Charts"}}),
+        json!({"t": "row", "table": "skill_files", "row": {"skillId": "sk1",
+            "path": "assets/chart.png", "bytes": {"$bytes": STANDARD.encode(&bytes)},
+            "sizeBytes": bytes.len()}}),
+    ];
+    let items = ["Skill files assets/chart.png of skill Charts: bytes changed on Regular"];
+    let named =
+        [json!({"table": "skill_files", "key": {"skillId": "sk1", "path": "assets/chart.png"}})];
+    let (dir, waiting) = kept_with("skill-file", &records, &[note(&items, &named)]);
+    let to_confirm = waiting.to_confirm();
+    let look = earlier_text(&dir, &to_confirm).unwrap();
+    assert_eq!(look[0][0].look, Look::InCopy, "{:?}", look[0][0]);
+    assert_eq!(look[0][0].why.as_deref(), Some(FILE_IN_COPY));
+    assert_eq!(without_list(&dir, &to_confirm), Err(SAVE_FILES_FIRST));
+    let kept = std::fs::read_to_string(dir.join(FOLDER).join(KEPT)).unwrap();
+    assert!(
+        !kept.contains(&STANDARD.encode(&bytes)[..40]),
+        "the file is in the text kept"
+    );
+    let picked = folder("skill-file-picked");
+    std::fs::create_dir_all(&picked).unwrap();
+    let saved = save_copy(&dir, &to_confirm, &picked, &[]).unwrap();
+    assert_eq!(saved.in_copy, vec![vec![true]]);
+    assert!(saved.not_saved.is_empty(), "{:?}", saved.not_saved);
+    assert!(saved_file(&saved.files.unwrap(), "chart.png") == bytes);
+    assert!(std::fs::read_to_string(&saved.path)
+        .unwrap()
+        .contains(SAVED_AS));
+    assert_eq!(without_list(&dir, &to_confirm), Ok(Vec::new()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&picked);
+}

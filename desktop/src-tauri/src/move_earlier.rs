@@ -29,7 +29,9 @@ out says so first (`PART_LEFT_OUT`). What counts is what is kept, never what was
 picture or a file sent in a chat keeps only its kind and name (`words_only`), so it costs next to
 nothing. A workspace file that isn't text, or is larger than `FILE_MOST`, keeps no text and costs
 nothing here: it is kept as it is, in a file of its own beside the text (`Lines::piece`, at most
-`STORED_MOST` for a move), and Save a copy writes it (`FILE_IN_COPY`).
+`STORED_MOST` for a move), and Save a copy writes it (`FILE_IN_COPY`). So is a skill's file that
+isn't text (`Lines::store`); Remove waits for a copy that holds each. A learned skill's files are
+text alone, as the export carries them.
 
 Where it is kept: one file (`KEPT`) in a folder of its own (`FOLDER`) beside the move's record, made
 readable by this user alone as it is made (0700 and 0600 on macOS and Linux, an owner-only access
@@ -343,7 +345,8 @@ pub enum Look {
     /// The server names no record for it, such as one removed on the earlier OpenBot: there is
     /// nothing to show, and nothing is said.
     Nothing,
-    /// A workspace file only a saved copy holds (`FILE_IN_COPY`).
+    /// A file only a saved copy holds (`FILE_IN_COPY`): a workspace file, or a skill's file that
+    /// isn't text.
     InCopy,
     /// It can't be shown here, and no copy holds it: it is only in the earlier OpenBot.
     Missing,
@@ -438,9 +441,27 @@ impl Lines {
                     Some(columns) => columns_only(&record["row"], columns, &mut some_not_kept),
                     None => record["row"].clone(),
                 };
-                let row = row_without_secrets(table, &row, &mut some_not_kept);
+                let mut row = row_without_secrets(table, &row, &mut some_not_kept);
+                let mut stored = None;
+                if table == SKILL_FILES {
+                    if let Some(bytes) = not_text(&row["bytes"]) {
+                        if let Some(fields) = row.as_object_mut() {
+                            fields.remove("bytes");
+                        }
+                        // One that can't be kept isn't: its item says it can't be shown.
+                        let Some(number) = self.store(bytes) else {
+                            return;
+                        };
+                        row["stored"] = Value::from(number);
+                        stored = Some(number);
+                    }
+                }
                 let size = kept_size(&row);
-                self.push(table, row, some_not_kept, size);
+                if !self.push(table, row, some_not_kept, size) {
+                    if let Some(number) = stored {
+                        self.unstore(number);
+                    }
+                }
             }
             Some("history") => {
                 let mut some_not_kept = false;
@@ -629,6 +650,27 @@ impl Lines {
         true
     }
 
+    /// `bytes`, a skill's file that isn't text, kept as it is in a new file of its own in
+    /// `INCOMING`, within `STORED_MOST`, for Save a copy to write (`FILE_IN_COPY`). Its number
+    /// there, or None where it couldn't be kept.
+    fn store(&mut self, bytes: Vec<u8>) -> Option<u64> {
+        let mut arriving = Arriving {
+            bytes,
+            ..Arriving::default()
+        };
+        if !self.spool(&mut arriving) {
+            return None;
+        }
+        let (number, file) = arriving.spool.take()?;
+        if file.sync_all().is_ok() {
+            Some(number)
+        } else {
+            drop(file);
+            self.unstore(number);
+            None
+        }
+    }
+
     /// A file that won't be kept: what of it is in `INCOMING` taken off.
     fn drop_arriving(&mut self, arriving: Arriving) {
         if let Some((number, file)) = arriving.spool {
@@ -690,6 +732,20 @@ impl Write for Lines {
 /// out of it.
 fn kept_size(record: &Value) -> usize {
     serde_json::to_vec(record).map_or(0, |bytes| bytes.len())
+}
+
+/// The table of a skill's files, each a row with its path and its bytes (`bytes`).
+const SKILL_FILES: &str = "skill_files";
+
+/// The bytes a value as the export writes them (`$bytes`) holds, or None.
+fn bytes_of(value: &Value) -> Option<Vec<u8>> {
+    STANDARD.decode(value.get("$bytes")?.as_str()?).ok()
+}
+
+/// The bytes a value as the export writes them (`$bytes`) holds where they aren't text, or None.
+fn not_text(value: &Value) -> Option<Vec<u8>> {
+    let bytes = bytes_of(value)?;
+    std::str::from_utf8(&bytes).is_err().then_some(bytes)
 }
 
 /// What a part of a message that holds no words keeps: its kind and its name, never its contents.
@@ -1636,6 +1692,8 @@ fn text_for(named: &NoteRecord, kept_file: &KeptFile) -> Option<(String, bool)> 
     let mut first = String::new();
     let text = match record.table.as_str() {
         "workspace-file" => record.record["text"].as_str().map(unhidden)?,
+        // A skill's file that isn't text: Save a copy writes the file itself (`FILE_IN_COPY`).
+        SKILL_FILES if record.record.get("stored").is_some() => return None,
         LEARNED_SKILL => learned_skill_text(&record.record),
         "history" => messages_text(&record.record, &mut partly),
         "channels" => {
@@ -2108,13 +2166,14 @@ fn kept_in(dir: &Path) -> Result<KeptFile, String> {
     serde_json::from_slice(&bytes).map_err(|_| "the kept text isn't readable".to_owned())
 }
 
-/// The workspace file `named` names, kept on this computer as it is (`FILE_IN_COPY`): its path in the
-/// Bot's workspace, and the file it is kept in, in the kept folder.
+/// The workspace file or skill's file `named` names, kept on this computer as it is
+/// (`FILE_IN_COPY`): its path in the Bot's workspace or the skill, and the file it is kept in, in
+/// the kept folder.
 fn stored_file(kept: &KeptFile, named: &NoteRecord) -> Option<(String, PathBuf)> {
     let files = kept.files.as_deref()?;
     let mut found = kept.records.iter().filter(|record| is_named(record, named));
     let record = found.next()?;
-    if found.next().is_some() || record.table != "workspace-file" {
+    if found.next().is_some() || !matches!(record.table.as_str(), "workspace-file" | SKILL_FILES) {
         return None;
     }
     let number = record.record["stored"].as_u64()?;
