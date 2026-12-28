@@ -4688,9 +4688,8 @@ export function ChannelChat({
       seed,
     ),
     storedRefusals ?? [],
+    sentAgain,
   );
-  // Sent again since: only a refusal of that send, below, is still said.
-  for (const messageId of sentAgain) refused.refusals.delete(messageId);
   for (const [messageId, sentence] of refusals)
     refused.refusals.set(messageId, sentence);
   /*
