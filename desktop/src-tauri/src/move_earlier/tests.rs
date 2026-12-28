@@ -2148,6 +2148,75 @@ fn ai_connections_voice_calls_and_learned_skills_show() {
 }
 
 /**
+Learned skills never showed with the server's real notes. A skill learned in the earlier OpenBot
+goes in the export as a `learned-skill` record (scv1_learning.rs), and the server's notes name it by
+its words alone, with no `records`: "Learned skill: NAME" in a note that asks to act first, the bare
+name in the notes of skills Learning refused or found taken, and "OLD → NEW" for one that came under
+a new name. Each shows its name, its scope and every file, whole.
+*/
+#[test]
+fn learned_skills_named_by_the_server_show_their_files() {
+    let records = [
+        json!({"t": "learned-skill", "containerId": "openbot", "revision": "native-r1-c2",
+            "name": "trip-planning", "description": "Plans trips by train.",
+            "files": [{"path": "SKILL.md", "content": "Book trains early."},
+                {"path": "notes/rail.md", "content": "Seat 61 has the timetables."}]}),
+        json!({"t": "learned-skill", "containerId": "user-0a1b2c", "revision": "7",
+            "name": "weekly-report", "description": "Writes the weekly report.",
+            "files": [{"path": "SKILL.md", "content": "Lead with the numbers."}]}),
+        json!({"t": "learned-skill", "containerId": "openbot", "revision": "native-r1-c2",
+            "name": "standup", "description": "Runs the standup.",
+            "files": [{"path": "SKILL.md", "content": "Keep it to ten minutes."}]}),
+    ];
+    let notes: Vec<Note> = serde_json::from_value(json!([
+        {"code": "regular-changed-both", "count": 1,
+            "message": "1 learned skill was changed on your earlier OpenBot since your last move \
+                (list ab12). The version here is kept, and the one on your earlier OpenBot is \
+                deleted when you remove it. Each is named.",
+            "items": ["Learned skill: trip-planning"], "actBeforeRemoval": true},
+        {"code": "learned-skills-refused",
+            "message": "Some skills your Bots learned couldn't be brought here. Nothing was \
+                deleted from your earlier OpenBot. Select Retry to try again.",
+            "items": ["weekly-report"]},
+        {"code": "learned-skills-renamed",
+            "message": "Some skills your Bots learned have the same name as a skill here, so they \
+                came under a new name.",
+            "items": ["standup → standup-learned"]},
+    ]))
+    .unwrap();
+    let (dir, waiting) = kept_with("learned-skills", &records, &notes);
+    let look = earlier_text(&dir, &waiting.to_confirm()).unwrap();
+    let shown: Vec<(&Option<String>, Look)> = look
+        .iter()
+        .flatten()
+        .map(|item| (&item.text, item.look))
+        .collect();
+    for (text, look) in &shown {
+        assert_eq!(*look, Look::Shown, "{shown:?}");
+        assert!(text.is_some(), "{shown:?}");
+    }
+    let trip = shown[0].0.as_deref().unwrap();
+    for said in [
+        "name: trip-planning",
+        "scope: everyone",
+        "Book trains early.",
+        "notes/rail.md",
+        "Seat 61 has the timetables.",
+    ] {
+        assert!(trip.contains(said), "{said} not in {trip}");
+    }
+    assert!(!trip.contains(SOME_NOT_SHOWN), "{trip}");
+    let own = shown[1].0.as_deref().unwrap();
+    assert!(
+        own.contains("scope: only you") && own.contains("Lead with the numbers."),
+        "{own}"
+    );
+    let renamed = shown[2].0.as_deref().unwrap();
+    assert!(renamed.contains("Keep it to ten minutes."), "{renamed}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
 A key in an unusual place in a Bot's settings was kept, shown and copied: one in a list of extra
 settings, one among a command's arguments, and one under a harmless name. Settings written freely
 keep only what the app's own screens set (`KNOWN_SETTINGS`), so none of them is kept, shown or

@@ -8,8 +8,9 @@ from it is shown from what the move already read on this computer: the export's 
 conversations' messages and its Bots' workspace files, each whole, nested values too (`Keep`).
 
 Each item of a note names its record by table and key (`NoteRecord`), as the server sent it; the
-record is found by those alone, never by reading the item's words. An item that names none, or one
-that isn't kept, says it can't be shown here and where it still is (`NOT_SHOWN`).
+record is found by those alone, never by reading the item's words, but a learned skill's, which the
+server names by its words alone (`learned_skill_named`). An item that names none, or one that isn't
+kept, says it can't be shown here and where it still is (`NOT_SHOWN`).
 
 What is kept never holds a secret the export carries in a place of its own: no row of a table of
 keys, connections, sessions or sign-ins (but the columns a person reads of an AI connection and a
@@ -266,7 +267,8 @@ fn key_columns(table: &str) -> &'static [&'static str] {
 /// A record of the export kept for the person to read: its table (or kind), and what it holds.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Kept {
-    /// The row's table, or `history` (a conversation's messages), or `workspace-file`.
+    /// The row's table, or `history` (a conversation's messages), `workspace-file`, or
+    /// `learned-skill` (`LEARNED_SKILL`).
     pub table: String,
     /// The row, the messages or the file, with no secret in it (`without_secrets`).
     pub record: Value,
@@ -459,6 +461,25 @@ impl Lines {
                 }
             }
             Some("workspace-file") => self.piece(&record),
+            Some(LEARNED_SKILL) => {
+                let Some(name) = record["name"].as_str() else {
+                    return;
+                };
+                // A person's own Learning space is `user-…`; any other is learned for everyone.
+                let own = record["containerId"]
+                    .as_str()
+                    .is_some_and(|container| container.starts_with("user-"));
+                let skill = serde_json::json!({
+                    "name": name,
+                    "scope": if own { "only you" } else { "everyone" },
+                    "description": record["description"],
+                    "files": record["files"],
+                });
+                let mut some_not_kept = false;
+                let skill = without_secrets(&skill, &mut some_not_kept);
+                let size = kept_size(&skill);
+                self.push(LEARNED_SKILL, skill, some_not_kept, size);
+            }
             _ => {}
         }
     }
@@ -1539,6 +1560,54 @@ fn messages_text(history: &Value, partly: &mut bool) -> String {
     text
 }
 
+/// A skill the earlier OpenBot's Bots learned, as the export carries it and as it is kept here.
+pub(crate) const LEARNED_SKILL: &str = "learned-skill";
+
+/**
+The learned skill a note's item names, by its name, where the server names no record for it: the
+server's notes name a learned skill by its words alone. "Learned skill: NAME" in any note; the bare
+name in the notes of skills Learning refused or found taken; "OLD → NEW" for one that came under a
+new name, by its old one. Only a name a skill can have (lowercase letters, digits and hyphens).
+*/
+pub(crate) fn learned_skill_named(code: &str, item: &str) -> Option<NoteRecord> {
+    let name = match item.strip_prefix("Learned skill: ") {
+        Some(name) => name,
+        None => match code {
+            "learned-skills-refused" | "learned-skills-shadowed" => item,
+            "learned-skills-renamed" => item.split_once(" → ")?.0,
+            _ => return None,
+        },
+    };
+    let name = name.trim();
+    let skill_name = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    skill_name.then(|| NoteRecord {
+        table: LEARNED_SKILL.to_owned(),
+        key: BTreeMap::from([("name".to_owned(), name.to_owned())]),
+    })
+}
+
+/// A learned skill's text: its name, scope and description, then each of its files whole, under
+/// its path.
+fn learned_skill_text(skill: &Value) -> String {
+    let mut text = String::new();
+    for field in ["name", "scope", "description"] {
+        if let Some(said) = skill[field].as_str().filter(|said| !said.trim().is_empty()) {
+            text.push_str(&format!("{field}: {}\n", unhidden(said)));
+        }
+    }
+    for file in skill["files"].as_array().into_iter().flatten() {
+        let path = file["path"].as_str().unwrap_or("a file");
+        text.push_str(&format!("file {}:\n", unhidden(path)));
+        for line in file["content"].as_str().unwrap_or("").lines() {
+            text.push_str(&format!("    {}\n", unhidden(line)));
+        }
+    }
+    text
+}
+
 /// Whether `kept` is the record `named` names: its table, and every column of its key.
 fn is_named(kept: &Kept, named: &NoteRecord) -> bool {
     kept.table == named.table
@@ -1567,6 +1636,7 @@ fn text_for(named: &NoteRecord, kept_file: &KeptFile) -> Option<(String, bool)> 
     let mut first = String::new();
     let text = match record.table.as_str() {
         "workspace-file" => record.record["text"].as_str().map(unhidden)?,
+        LEARNED_SKILL => learned_skill_text(&record.record),
         "history" => messages_text(&record.record, &mut partly),
         "channels" => {
             let id = record.record["id"].as_str();

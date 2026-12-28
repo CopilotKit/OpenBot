@@ -559,8 +559,16 @@ pub fn plain_notes(notes: &[Note], kept_kinds: &[String], echoed: bool) -> Vec<M
         })
         .map(|note| {
             let worded = act_first(note, true);
-            let records: Vec<Option<NoteRecord>> =
-                (0..note.items.len()).map(|at| note.record_at(at)).collect();
+            // A learned skill the server names by its words alone is found by its name.
+            let records: Vec<Option<NoteRecord>> = (0..note.items.len())
+                .map(|at| match note.record_at(at) {
+                    Some(record) if record.table.is_empty() => Some(
+                        crate::move_earlier::learned_skill_named(&note.code, &note.items[at])
+                            .unwrap_or(record),
+                    ),
+                    named => named,
+                })
+                .collect();
             MoveNote {
                 text: plain(&earlier_words(&note.message), NOTE_CHARS),
                 items: note
