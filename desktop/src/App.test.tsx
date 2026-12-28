@@ -2675,7 +2675,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     // No earlier text was kept for the item: Remove goes without it once the person says so.
     await userEvent.click(
       view.getByRole("checkbox", {
-        name: "Remove it without the things listed here. They can't be recovered.",
+        name: "Remove it without the things listed above. They can't be recovered.",
       }),
     );
     await userEvent.click(
