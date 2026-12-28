@@ -10,7 +10,9 @@ import { parse } from "yaml";
  * with 429, the code RATE_LIMITED and a Retry-After header in whole seconds. Any signed-in
  * operation can answer it, so each one lists it: the shared TooManyRequests, or its own 429 where
  * it already had one with a meaning of its own (and whose description then allows this one too).
- * A public operation (no security, or an empty `{}` alternative) is not limited this way.
+ * A public operation (no security, or an empty `{}` alternative) is not limited this way, and nor
+ * is a connected Bot's harness calling back during a run (`agentCallback`), which signs in no person
+ * and names no organization: the run it proves is what bounds it.
  */
 
 type Node = Record<string, unknown>;
@@ -26,10 +28,19 @@ const spec = parse(
 const METHODS = ["get", "post", "put", "patch", "delete", "head", "options"];
 const SHARED = "#/components/responses/TooManyRequests";
 
+/**
+ * Whether a person or a key may call it: some alternative names a scheme other than `agentCallback`.
+ * An operation a person can call is limited for them even when a connected Bot's harness may call
+ * it too; one only a harness calls, or a public one (an empty `{}` alternative), is not.
+ */
 function signedIn(operation: Node): boolean {
   const security = (operation.security ?? spec.security) as Node[] | undefined;
   if (!security || security.length === 0) return false;
-  return !security.some((alternative) => Object.keys(alternative).length === 0);
+  if (security.some((alternative) => Object.keys(alternative).length === 0))
+    return false;
+  return security.some((alternative) =>
+    Object.keys(alternative).some((scheme) => scheme !== "agentCallback"),
+  );
 }
 
 test("the shared 429 is RATE_LIMITED with Retry-After in whole seconds", () => {

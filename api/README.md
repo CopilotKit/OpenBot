@@ -41,7 +41,7 @@ not touch the same lines:
 | `learning.yaml` | OpenBot's side of Automatic learning: Learning settings, each person's spaces and sharing choices, sharing requests, and the skills delivered to Bots |
 | `bot-admin-learning.yaml` | Bot Admin's `learned/` folder: a Bot's own learned skills and each person's own, reading, editing and forgetting them |
 | `memory.yaml` | A person's memories and memory sources |
-| `agents.yaml` | The agents Bots hand work to (`bot-agents`), their callback tokens, and each Bot's delegation |
+| `agents.yaml` | The agents Bots hand work to (`bot-agents`), their callback tokens, each Bot's delegation, and the files a connected Bot's run uploads and downloads (`/api/agent-tools/files`) |
 | `bot-admin-support.yaml` | Bot Admin support sessions: an admin turning support access on and off, and the support session staff work in |
 | `management.yaml` | Connecting a self-hosted OpenBot to CopilotKit's management service: where it stands, starting and stopping it |
 | `moves.yaml` | Moving to OpenBot Cloud: exporting what a person has in an OpenBot on their own computer, importing it into a Cloud organization, and checking it all arrived |
@@ -96,7 +96,12 @@ The `API spec` job in `.github/workflows/ci.yml` fails a pull request when:
   (`redocly.yaml`, `api/redocly/rules.mjs`): OpenAPI 3.1, every path under
   `/api/v2/organizations/{organizationId}/`, no path CopilotKit Intelligence already serves
   (`api/intelligence-reserved.yaml`), errors as `application/problem+json`, an `Idempotency-Key` on
-  every write, and `cursor` and `limit` on every list;
+  every write, and `cursor` and `limit` on every list. The organization-address rule and the
+  `Idempotency-Key` rule have exceptions, each listed with its reason in `rules.mjs`:
+  `OUTSIDE_AN_ORGANIZATION` (addresses that name no organization, such as a person's own under
+  `/api/v2/people/me/` and a connected Bot's `/api/agent-tools/files`) and
+  `WITHOUT_IDEMPOTENCY_KEY` (a connected Bot's upload). A new exception is added there, with its
+  reason;
 - the spec breaks a client of the base branch's spec (oasdiff). A change that takes nothing from a
   client goes through only when it is listed with its reason in
   [accepted-breaking-changes.md](accepted-breaking-changes.md);
