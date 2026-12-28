@@ -361,6 +361,11 @@ impl OwnedChild {
         }
     }
 
+    /// The child's process id.
+    pub fn id(&self) -> u32 {
+        self.child.id()
+    }
+
     /// Whether this child still runs and answers on `port`: then the listener there is its own, as
     /// verified at launch, because no other process can take a listener while it is held.
     pub fn serves(&mut self, port: u16) -> bool {

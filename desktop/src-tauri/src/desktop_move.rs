@@ -1413,6 +1413,9 @@ enum NotHere {
 /// server, with the install's token. With a check (`ServerApi::peer`), each request goes only to
 /// the server Desktop started.
 fn this_computers_api(shell: &Shell) -> Result<moving::Api, NotHere> {
+    // A native server that ended on its own is started again first: its port is then the server
+    // Desktop started once more, and the check below admits it.
+    crate::local_openbot::start_native_server_again_if_ended(shell);
     let api = shell.local().server_api(shell).map_err(NotHere::Absent)?;
     let opened = moving::Api::at(
         &api.url,

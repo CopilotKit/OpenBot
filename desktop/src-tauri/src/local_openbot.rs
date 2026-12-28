@@ -689,6 +689,58 @@ fn regular_server_api(shell: &Shell) -> Result<ServerApi, NoServerApi> {
     })
 }
 
+/**
+Native: start the OpenBot server again when the process Desktop started for it ended on its own
+(`native_openbot::OpenBot::start_again_if_ended`), before the app's own requests are sent to it,
+and bring folder access to its new host token (`on_native_server`). Without this, a server that
+crashed or was killed stays gone: every request is refused because its port is no longer the
+server Desktop started, and Try again can never work. Nothing is started after a person's Stop,
+which ends the backend, nor when no server is held. Regular: nothing to do here.
+*/
+pub(crate) fn start_native_server_again_if_ended(shell: &Shell) {
+    if shell
+        .stopped_in_session
+        .load(std::sync::atomic::Ordering::SeqCst)
+    {
+        return;
+    }
+    #[cfg(all(
+        test,
+        any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        )
+    ))]
+    if let Some(serving) = shell.native_serving_for_test.lock().unwrap().as_ref() {
+        if let Some(start_again) = &serving.start_again {
+            if let Err(problem) = start_again() {
+                log::warn!(
+                    "[native openbot] the server that ended could not start again: {}",
+                    problem.said
+                );
+            }
+            return;
+        }
+    }
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    {
+        if shell.native_intelligence.lock().unwrap().is_none() {
+            return;
+        }
+        if let Err(problem) = on_native_server(shell, |intelligence| {
+            intelligence.start_openbot_again_if_ended()
+        }) {
+            log::warn!(
+                "[native openbot] the server that ended could not start again: {}",
+                problem.said
+            );
+        }
+    }
+}
+
 /// Native: the OpenBot server this app owns, while it runs, with the check that its port is still
 /// that server's (`native_openbot::OpenBot::host_access_peer`, the one folder access uses).
 #[cfg(any(
@@ -884,7 +936,14 @@ pub(crate) mod testing {
         pub(crate) url: String,
         pub(crate) install_token: String,
         pub(crate) peer: Option<openbot_desktop_lib::host_access::PeerCheck>,
+        /// What starts the server again when it ended on its own, as
+        /// `native_openbot::OpenBot::start_again_if_ended` does, when the test starts one.
+        pub(crate) start_again: Option<StartAgain>,
     }
+
+    /// See [`NativeServing::start_again`].
+    pub(crate) type StartAgain =
+        Box<dyn Fn() -> Result<bool, openbot_desktop_lib::problem::Problem> + Send + Sync>;
 
     /// The stand-in server: each request's path, and whether it carried the install's token.
     pub(crate) struct StandIn {
@@ -915,6 +974,7 @@ pub(crate) mod testing {
             url,
             install_token: TOKEN.to_owned(),
             peer: None,
+            start_again: None,
         });
         let app = tauri::test::mock_builder()
             .manage(shell)
@@ -1036,6 +1096,7 @@ mod window_tests {
             url: String::new(),
             install_token: String::new(),
             peer: None,
+            start_again: None,
         });
         let front = Arc::new(NativeOwnedFront::reserve().unwrap());
         *shell.native_front.lock().unwrap() = Some(front.clone());
@@ -1640,6 +1701,7 @@ mod installed_and_status_tests {
                 url: String::new(),
                 install_token: String::new(),
                 peer: None,
+                start_again: None,
             });
             *shell.native_front.lock().unwrap() = Some(front.clone());
             *shell.setup_url.lock().unwrap() = Some("tauri://localhost/".into());
@@ -1845,6 +1907,11 @@ mod installed_and_status_tests {
     /// A real child this app starts, as it starts the native server: `broker_server_fixture` in
     /// `directory`, on `port`.
     fn launch_broker_server(directory: &Path, port: u16) -> OwnedChild {
+        try_launch_broker_server(directory, port).unwrap()
+    }
+
+    /// [`launch_broker_server`], answering a start that fails, as on a port another process holds.
+    fn try_launch_broker_server(directory: &Path, port: u16) -> std::io::Result<OwnedChild> {
         OwnedChild::launch(Launch {
             executable: &std::env::current_exe().unwrap().canonicalize().unwrap(),
             directory,
@@ -1862,7 +1929,6 @@ mod installed_and_status_tests {
             timeout: Duration::from_secs(30),
             log: None,
         })
-        .unwrap()
     }
 
     /**
@@ -1976,6 +2042,7 @@ mod installed_and_status_tests {
             url: format!("http://127.0.0.1:{port}"),
             install_token: BROKER_TOKEN.to_owned(),
             peer: Some(crate::native_openbot::host_access_peer_of(&server)),
+            start_again: None,
         });
         let mut api = crate::desktop_move::local_api_on(&shell)
             .unwrap_or_else(|problem| panic!("no local API: {}", problem.said));
@@ -2031,5 +2098,210 @@ mod installed_and_status_tests {
             other_sent.is_empty(),
             "a server Desktop didn't start was sent {other_sent:?}"
         );
+    }
+
+    /// The first start's host token in the server tests below.
+    const FIRST_HOST_TOKEN: &str = "synthetic-first-start-host-token";
+
+    /// A native server Desktop started, as the move finds it: a real child on `port`, the host
+    /// token that start was given, and the shell that holds it, which starts it again when it
+    /// ended as `native_openbot::OpenBot::start_again_if_ended` does (`server_ended`, then
+    /// `replace_start`).
+    struct Started {
+        home: std::path::PathBuf,
+        directory: std::path::PathBuf,
+        port: u16,
+        server: Arc<Mutex<OwnedChild>>,
+        started_with: Arc<Mutex<zeroize::Zeroizing<String>>>,
+        shell: Shell,
+    }
+
+    fn started(label: &str) -> Started {
+        let home = crate::test_support::temp_root(label);
+        let directory = home.join("server");
+        private_dir(&directory);
+        let directory = directory.canonicalize().unwrap();
+        let port = crate::native_intelligence::free_port().unwrap();
+        let server = Arc::new(Mutex::new(launch_broker_server(&directory, port)));
+        let started_with = Arc::new(Mutex::new(zeroize::Zeroizing::new(
+            FIRST_HOST_TOKEN.to_owned(),
+        )));
+        let shell = Shell::default();
+        let host = crate::native_vnext::testing::host("embedded-postgres");
+        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+        let (again, record, from) = (server.clone(), started_with.clone(), directory.clone());
+        *shell.native_serving_for_test.lock().unwrap() = Some(super::testing::NativeServing {
+            root: home.clone(),
+            url: format!("http://127.0.0.1:{port}"),
+            install_token: BROKER_TOKEN.to_owned(),
+            peer: Some(crate::native_openbot::host_access_peer_of_start(
+                &server,
+                &started_with,
+            )),
+            start_again: Some(Box::new(move || {
+                if !crate::native_openbot::server_ended(&again, port) {
+                    return Ok(false);
+                }
+                crate::native_openbot::replace_start(&again, &record, |_| {
+                    try_launch_broker_server(&from, port)
+                        .map(|child| (child, ()))
+                        .map_err(|error| {
+                            openbot_desktop_lib::problem::Problem::with(
+                                "The server did not start.",
+                                error.to_string(),
+                            )
+                        })
+                })
+                .map(|_| true)
+            })),
+        });
+        Started {
+            home,
+            directory,
+            port,
+            server,
+            started_with,
+            shell,
+        }
+    }
+
+    /// Kill the server's process from outside, as the real test killed it during the import, and
+    /// wait until Desktop sees it ended.
+    fn kill_server(started: &Started) -> u32 {
+        let pid = started.server.lock().unwrap().id();
+        let killed = std::process::Command::new("/bin/kill")
+            .args(["-KILL", &pid.to_string()])
+            .status()
+            .unwrap();
+        assert!(killed.success(), "kill {pid} failed");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !crate::native_openbot::server_ended(&started.server, started.port) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the killed server {pid} still runs"
+            );
+            // exact-wait: the killed child is reaped.
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // What was asked before the kill doesn't count.
+        let _ = fs::remove_file(started.directory.join("asked"));
+        pid
+    }
+
+    /**
+    A native server killed during the move's import is started again by Desktop, and Try again
+    reaches it.
+
+    FOUND ON A REAL MAC (native Self-Contained, the move from the earlier OpenBot): the server was
+    killed during the import; each Try again failed with "POST
+    /api/v2/organizations/default/imports: the port is not the OpenBot server Desktop started, so
+    not sent", and folder access logged the same every few seconds. The process Desktop started had
+    ended and nothing started it again, so no request could ever be sent.
+
+    A real child this app started is killed. The move's Try again opens the API again
+    (`desktop_move::local_api_on`): a new process must be started in its place, recorded with a
+    new host token, and sent the request with the install token.
+    */
+    #[test]
+    fn a_server_killed_during_the_import_is_started_again_and_try_again_reaches_it() {
+        use openbot_desktop_lib::move_to_cloud::Local as _;
+
+        let started = started("native-killed-started-again");
+        let killed = kill_server(&started);
+
+        // Try again.
+        let mut api = crate::desktop_move::local_api_on(&started.shell)
+            .unwrap_or_else(|problem| panic!("no local API: {}", problem.said));
+        let _ = api.estimate();
+
+        let asked = fs::read_to_string(started.directory.join("asked")).unwrap_or_default();
+        let running = !crate::native_openbot::server_ended(&started.server, started.port);
+        let now = started.server.lock().unwrap().id();
+        let new_token = started.started_with.lock().unwrap().as_str() != FIRST_HOST_TOKEN;
+        println!(
+            "killed {killed}; now {now}, running {running}; a new host token on record: \
+             {new_token}; the server was sent: {:?}",
+            asked.lines().collect::<Vec<_>>()
+        );
+        let _ = started.server.lock().unwrap().stop();
+        let _ = fs::remove_dir_all(&started.home);
+        assert!(running, "no server runs after Try again");
+        assert_ne!(now, killed, "the killed process is still on record");
+        assert!(
+            new_token,
+            "the new start kept the earlier start's host token"
+        );
+        assert!(
+            asked.lines().any(|line| line == "token"),
+            "Try again sent the server nothing with the install token: {asked:?}"
+        );
+    }
+
+    /**
+    A process Desktop didn't start, on the port of a server that was killed, is sent nothing.
+
+    The server is killed and another process takes its port at once. Try again can't start the
+    server on that port, and must send that process no request at all.
+    */
+    #[test]
+    fn a_process_desktop_did_not_start_on_a_killed_servers_port_is_sent_nothing() {
+        use openbot_desktop_lib::move_to_cloud::Local as _;
+        use std::time::Instant;
+
+        let started = started("native-killed-port-taken");
+        kill_server(&started);
+        let other = std::net::TcpListener::bind(("127.0.0.1", started.port)).unwrap();
+        other.set_nonblocking(true).unwrap();
+
+        // Try again.
+        let shell = &started.shell;
+        let mut other_sent = Vec::new();
+        std::thread::scope(|scope| {
+            let asking = scope.spawn(|| {
+                if let Ok(mut api) = crate::desktop_move::local_api_on(shell) {
+                    let _ = api.estimate();
+                }
+            });
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                match other.accept() {
+                    Ok((mut stream, _)) => {
+                        stream.set_nonblocking(false).unwrap();
+                        stream
+                            .set_read_timeout(Some(Duration::from_secs(1)))
+                            .unwrap();
+                        let mut request = [0; 4096];
+                        let read = stream.read(&mut request).unwrap_or(0);
+                        let text = String::from_utf8_lossy(&request[..read]).to_lowercase();
+                        other_sent.push(if text.contains(BROKER_TOKEN) {
+                            "the install token"
+                        } else if text.contains(FIRST_HOST_TOKEN) {
+                            "the host token"
+                        } else {
+                            "a request without a token"
+                        });
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        // exact-wait: watches for any request on the port.
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    Err(error) => panic!("accept failed: {error}"),
+                }
+            }
+            asking.join().unwrap();
+        });
+        let ended = crate::native_openbot::server_ended(&started.server, started.port);
+        println!(
+            "the process on port {} that Desktop didn't start was sent: {other_sent:?}; the \
+             server on record ended: {ended}",
+            started.port
+        );
+        drop(other);
+        let _ = fs::remove_dir_all(&started.home);
+        assert!(
+            other_sent.is_empty(),
+            "a process Desktop didn't start was sent {other_sent:?}"
+        );
+        assert!(ended, "a server on record runs, but none was started");
     }
 }

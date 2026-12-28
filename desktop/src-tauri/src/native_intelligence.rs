@@ -757,6 +757,15 @@ impl Intelligence {
         self.openbot()?.restart()
     }
 
+    /// Start the OpenBot server again when its process ended on its own, and answer whether it
+    /// did: see [`OpenBot::start_again_if_ended`]. Nothing to do while no server is held here.
+    pub(super) fn start_openbot_again_if_ended(&mut self) -> Result<bool, Problem> {
+        match self.openbot.as_mut() {
+            Some(openbot) => openbot.start_again_if_ended(),
+            None => Ok(false),
+        }
+    }
+
     /// The AI connection the OpenBot server that runs now is on, if one runs.
     pub(super) fn openbot_connection(&self) -> Option<Connection> {
         self.openbot

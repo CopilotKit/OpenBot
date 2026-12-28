@@ -513,6 +513,27 @@ impl OpenBot {
         self.start_server_again(self.connection.clone())
     }
 
+    /**
+    Start the server again, as Restart does, when the process Desktop started for it has ended
+    without being asked to (it crashed, or was killed), and answer whether it did. A server that
+    still runs is left as it is.
+
+    Nothing else starts it again: until this runs, every request to its port is refused
+    (`host_access::NOT_OUR_SERVER`), because the process Desktop started is gone. The new start
+    takes a new host token, and the process and that token are recorded together
+    (`replace_start`).
+    */
+    pub(super) fn start_again_if_ended(&mut self) -> Result<bool, Problem> {
+        if !server_ended(&self.server, self.port) {
+            return Ok(false);
+        }
+        log::warn!(
+            "[native openbot] the server Desktop started has ended on its own; starting it again"
+        );
+        self.start_server_again(self.connection.clone())
+            .map(|()| true)
+    }
+
     /// The AI connection the server runs on now: what a Restart that applies an update starts
     /// it on again.
     pub(super) fn connection(&self) -> &Connection {
@@ -524,53 +545,50 @@ impl OpenBot {
     /// hold. One that will not start on `connection` is started on the connection it ran on again,
     /// on its own port or else a new one, and the refusal is answered.
     fn start_server_again(&mut self, connection: Connection) -> Result<(), Problem> {
-        let mut server = self.server.lock().unwrap();
-        server.stop().map_err(openbot_problem)?;
-        // A new host token for each start: one sent to whatever held the port meanwhile is never
-        // taken again.
-        let host_token = Zeroizing::new(random_hex());
         let port = self.port;
-        let (started, port, connection, outcome) = match launch_server(
-            &self.program,
-            &self.root,
-            &self.base,
-            &self.usage,
-            &connection,
-            &host_token,
-            port,
-        ) {
-            Ok(started) => (started, port, connection, Ok(())),
-            Err(refused) => {
-                let (started, port) = match launch_server(
-                    &self.program,
-                    &self.root,
-                    &self.base,
-                    &self.usage,
-                    &self.connection,
-                    &host_token,
-                    port,
-                ) {
-                    Ok(started) => (started, port),
-                    Err(_) => {
-                        let port = free_port()?;
-                        let started = launch_server(
-                            &self.program,
-                            &self.root,
-                            &self.base,
-                            &self.usage,
-                            &self.connection,
-                            &host_token,
-                            port,
-                        )?;
-                        (started, port)
-                    }
-                };
-                (started, port, self.connection.clone(), Err(refused))
-            }
-        };
-        *server = started;
-        *self.started_with.lock().unwrap() = host_token.clone();
-        drop(server);
+        let (host_token, (port, connection, outcome)) =
+            replace_start(&self.server, &self.started_with, |host_token| {
+                Ok(
+                    match launch_server(
+                        &self.program,
+                        &self.root,
+                        &self.base,
+                        &self.usage,
+                        &connection,
+                        host_token,
+                        port,
+                    ) {
+                        Ok(started) => (started, (port, connection, Ok(()))),
+                        Err(refused) => {
+                            let (started, port) = match launch_server(
+                                &self.program,
+                                &self.root,
+                                &self.base,
+                                &self.usage,
+                                &self.connection,
+                                host_token,
+                                port,
+                            ) {
+                                Ok(started) => (started, port),
+                                Err(_) => {
+                                    let port = free_port()?;
+                                    let started = launch_server(
+                                        &self.program,
+                                        &self.root,
+                                        &self.base,
+                                        &self.usage,
+                                        &self.connection,
+                                        host_token,
+                                        port,
+                                    )?;
+                                    (started, port)
+                                }
+                            };
+                            (started, (port, self.connection.clone(), Err(refused)))
+                        }
+                    },
+                )
+            })?;
         self.host_token = host_token;
         self.port = port;
         self.connection = connection;
@@ -841,7 +859,7 @@ pub(super) fn host_access_peer_of(
 /// The broker's check for the child `server` holds, admitting a host token only where the running
 /// start was given it (`started_with`): see [`OpenBot::host_access_peer`]. A check with no host
 /// token, as for the install token, admits any start.
-fn host_access_peer_of_start(
+pub(super) fn host_access_peer_of_start(
     server: &Arc<Mutex<OwnedChild>>,
     started_with: &Arc<Mutex<Zeroizing<String>>>,
 ) -> openbot_desktop_lib::host_access::PeerCheck {
@@ -861,6 +879,34 @@ fn host_access_peer_of_start(
             })
         })
     })
+}
+
+/// Whether the process Desktop started for the server held in `server` no longer runs and answers
+/// on `port`: it ended, or was never on that port.
+pub(super) fn server_ended(server: &Mutex<OwnedChild>, port: u16) -> bool {
+    !server.lock().unwrap().serves(port)
+}
+
+/**
+Stop the process `server` holds, if it still runs, and put a new start in its place: `launch` is
+given a new host token and starts the process with it. The process and the token it was given are
+recorded together while the server's lock is held, so the check before each request
+(`host_access_peer_of_start`) waits meanwhile, and then admits only the new process, and the new
+token only. A token sent to whatever held the port in between is never taken again. Answers the new
+token and what `launch` gave besides; a launch that fails leaves the record as it was.
+*/
+pub(super) fn replace_start<T>(
+    server: &Mutex<OwnedChild>,
+    started_with: &Mutex<Zeroizing<String>>,
+    launch: impl FnOnce(&Zeroizing<String>) -> Result<(OwnedChild, T), Problem>,
+) -> Result<(Zeroizing<String>, T), Problem> {
+    let mut held = server.lock().unwrap();
+    held.stop().map_err(openbot_problem)?;
+    let host_token = Zeroizing::new(random_hex());
+    let (started, rest) = launch(&host_token)?;
+    *held = started;
+    *started_with.lock().unwrap() = host_token.clone();
+    Ok((host_token, rest))
 }
 
 fn launch_server(
