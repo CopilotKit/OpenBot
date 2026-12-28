@@ -342,7 +342,9 @@ same until a key is added.
 
 Once you've fixed it with your provider, press **Check again** on the card. OpenBot makes one small
 call with the connection's own key and model. When it answers, the card says the connection works
-again, and you send your message again. OpenBot also checks by itself about every ten minutes, so a
+again and offers one press to go on. **Send again** sends a message that never ran. **Continue** asks
+the Bot to carry on a turn that had already done something, so nothing it did is done twice. The same
+press is there when you come back from fixing the connection in Settings. OpenBot also checks by itself about every ten minutes, so a
 connection fixed while you're away starts working again without you. Adding a new model key in the
 Vault clears it at once.
 

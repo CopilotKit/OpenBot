@@ -107,6 +107,11 @@ import {
 import { withRefusedTurns } from "@/lib/channels/refused-turns";
 import { rosterLineMatches, runReply } from "@/lib/channels/run-reply";
 import { onBotSaidOffTheList } from "@/lib/channels/said-off-the-list";
+import { askAgain, wordsOf } from "@/lib/channels/ask-again";
+import {
+  keepRefusedMessage,
+  refusedMessageKept,
+} from "@/lib/channels/refused-messages";
 import { turnDidWork } from "@/lib/channels/turn-did-work";
 import {
   onRunStartedAway,
@@ -861,6 +866,31 @@ export function toMessageContent(
   return trimmed ? [{ type: "text" as const, text: trimmed }, ...refs] : refs;
 }
 
+/** A stored message's files, as the composer holds them: `toMessageContent` the other way. */
+export function attachmentsOf(message: Message): Attachment[] {
+  if (!Array.isArray(message.content)) return [];
+  return message.content.flatMap((part) => {
+    if (part.type === "text" || !("source" in part)) return [];
+    const metadata = part.metadata as
+      | { attachmentId?: string; filename?: string; sizeBytes?: number }
+      | undefined;
+    if (!metadata?.attachmentId) return [];
+    return [
+      {
+        id: metadata.attachmentId,
+        type: part.type,
+        source: part.source,
+        status: "ready",
+        metadata,
+        ...(metadata.filename ? { filename: metadata.filename } : {}),
+        ...(metadata.sizeBytes !== undefined
+          ? { size: metadata.sizeBytes }
+          : {}),
+      } as Attachment,
+    ];
+  });
+}
+
 /** What the roster's "last thing said" reads when a message carried no caption. */
 function describeAttachments(attachments: readonly Attachment[]): string {
   if (attachments.length === 1) {
@@ -1278,6 +1308,8 @@ export function ChannelChat({
    * each stays under its own message. Two refused in a row drew one notice, the second's, and the
    * first message was left looking as if it had never been answered.
    */
+  /** The refused messages sent again from here (`sendAgain`). */
+  const [sentAgain, setSentAgain] = useState<ReadonlySet<string>>(new Set());
   const [refusals, setRefusals] = useState<ReadonlyMap<string, string>>(
     () => new Map(),
   );
@@ -3897,7 +3929,7 @@ export function ChannelChat({
     // A pasted screenshot with no caption is still a message to send: `canSendDraft` already
     // unlocks the button for exactly this case, so refusing it here would leave the button
     // enabled and inert.
-    if (!trimmed && attachments.length === 0) return "";
+    if (!trimmed && attachments.length === 0 && !sent) return "";
 
     /*
      * Voice and typed requests share this turn boundary, including gaps between frontend tools.
@@ -3970,6 +4002,42 @@ export function ChannelChat({
       }
       return reply;
     }, noLongerOutgoing);
+  };
+
+  /**
+   * Send a message that was refused before it ran again, as itself: the same id, words, skill and
+   * files, on the Bot and model the conversation has now. Once only: the server refuses a second
+   * copy, from another tab say, as a busy conversation. That copy is never queued to go later. The
+   * message stays as it was, and the conversation is read again, which shows the one that went.
+   */
+  const sendAgain = async (message: Message) => {
+    await runModel.beforeSend();
+    const target = agentRef.current;
+    const held = target.messages.some(({ id }) => id === message.id);
+    const sentence = refusals.get(message.id);
+    if (held)
+      target.setMessages(target.messages.filter(({ id }) => id !== message.id));
+    setSentAgain((now) => new Set(now).add(message.id));
+    setRefusals((now) => {
+      const left = new Map(now);
+      left.delete(message.id);
+      return left;
+    });
+    try {
+      await say(wordsOf(message), attachmentsOf(message), message);
+    } catch (error) {
+      if (!(error instanceof StillWorkingError)) throw error;
+      if (held && !target.messages.some(({ id }) => id === message.id))
+        target.addMessage(message);
+      setSentAgain((now) => {
+        const left = new Set(now);
+        left.delete(message.id);
+        return left;
+      });
+      if (sentence !== undefined)
+        setRefusals((now) => new Map(now).set(message.id, sentence));
+      pullHistoryRef.current?.();
+    }
   };
 
   /**
@@ -4115,6 +4183,8 @@ export function ChannelChat({
        * failure is the last turn's state (`runError`), cleared by the next turn.
        */
       const refusedMessage = refused ? turnMessageId.current : null;
+      const whole = agent.messages.find(({ id }) => id === refusedMessage);
+      if (whole) keepRefusedMessage(whole);
       // A turn cut off may be one the server still holds: asked before its Continue is shown.
       if (refusedMessage === null) askHeld(lastStarted);
       const say = (sentence: Failure) => {
@@ -4597,6 +4667,8 @@ export function ChannelChat({
     transcriptMessages(withLeftAnswers(shown.messages, leftCalls), seed),
     storedRefusals ?? [],
   );
+  // Sent again since: only a refusal of that send, below, is still said.
+  for (const messageId of sentAgain) refused.refusals.delete(messageId);
   for (const [messageId, sentence] of refusals)
     refused.refusals.set(messageId, sentence);
   /*
@@ -4826,6 +4898,26 @@ export function ChannelChat({
       ? stoppedAsSuch
       : stoppedTurn;
   const shownRefusals = lostBot ? NO_REFUSALS : refused.refusals;
+  const next = askAgain({
+    messages: transcript,
+    refusals: shownRefusals,
+    refusedTurns: storedRefusals ?? [],
+    ended: shownEnding !== null,
+    carryOn: CARRY_ON,
+    kept: refusedMessageKept,
+  });
+  const refusedWhole = next?.message;
+  /** What one press on the stopped connection's card sends, once it works again. */
+  const again =
+    next && refusedWhole
+      ? {
+          ...next,
+          resend: {
+            attachments: attachmentsOf(refusedWhole),
+            send: () => sendAgain(refusedWhole),
+          },
+        }
+      : next;
   /*
    * Said under the turn, so not under its step as well: the step's own line gives way while the
    * turn's notice is up (`LeftSaidUnderTurn`).
@@ -5213,6 +5305,7 @@ export function ChannelChat({
                     <BotKeyRefusedNotice botId={runtimeAgentId} />
                   ) : null}
                   <StoppedConnectionNotice
+                    again={again}
                     channelId={channel.id}
                     onChooseModel={
                       picksModel ? () => openComposerModelPicker() : undefined
