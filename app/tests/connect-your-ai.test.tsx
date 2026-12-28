@@ -1967,6 +1967,10 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
             await heading(page, "Your AI needs attention");
             await page.getByText(/out of credit/).waitFor();
             await page.getByRole("button", { name: "Check again" }).waitFor();
+            // The organization's AI works, but this person's Bots don't use it: not offered as theirs.
+            await expectSettled(() =>
+              page.getByText("Organization AI").count(),
+            ).toBe(0);
             expect(await measured(page)).toEqual(FINE);
           } finally {
             await page.close();

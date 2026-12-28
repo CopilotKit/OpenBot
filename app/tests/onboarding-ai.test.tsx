@@ -450,6 +450,18 @@ test("a person whose organization's AI runs their Bots is connected, and still t
   await view.findByRole("heading", { name: "Your AI is connected" });
 });
 
+// The server never puts the organization's AI in place of a person's own, stopped or not.
+test("a person's own AI that can't run needs attention, though the organization's works", async () => {
+  serveOnboarding("cloud-owner", {
+    personalAi: { uses: "personal", required: true, available: true },
+    personalConnections: [outOfCredit()],
+    organizationAi: { ready: true, editable: true, source: "stored" },
+  });
+  const view = openOnboarding("/onboarding?step=ai");
+  await view.findByText(detail);
+  await view.findByRole("heading", { name: "Your AI needs attention" });
+});
+
 test("a connection that can't run says why, and is connected once Check again finds it fixed", async () => {
   const server = serveOnboarding("cloud-owner", {
     personalAi: { uses: "personal", required: true, available: true },

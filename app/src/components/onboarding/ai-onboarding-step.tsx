@@ -146,12 +146,20 @@ export function AiOnboardingStep({
     (own?.uses === "personal" ||
       own?.uses === "organization" ||
       rows.some(({ entry }) => entry.ready));
-  // Connected, but the provider won't run anything: said here, not at the first task. Not while the
-  // organization's AI runs this person's Bots: then only the row says what is wrong with theirs.
+  /*
+   * Connected, but the provider won't run anything: said here, not at the first task. Judged by the
+   * connections this person's Bots use. Their own come first even while stopped: the server never
+   * falls back to the organization's. With the organization's in use, that one runs.
+   */
+  const inUse =
+    own?.uses === "personal"
+      ? personalRows
+      : own?.uses === "organization"
+        ? []
+        : rows;
   const troubled =
-    own?.uses !== "organization" &&
-    rows.some(({ entry }) => problemOf(entry)) &&
-    !rows.some(({ entry }) => entry.ready);
+    inUse.some(({ entry }) => problemOf(entry)) &&
+    !inUse.some(({ entry }) => entry.ready);
   const summary = (usable || troubled) && !adding && !changing;
   const availableScopes: ConnectionScope[] = canShare
     ? ["personal", "organization"]
