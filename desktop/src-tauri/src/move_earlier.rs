@@ -1044,8 +1044,9 @@ fn text_for(named: &NoteRecord, kept_file: &KeptFile) -> Option<String> {
 The export, read as it goes: each data part is held as it downloads and read only once it is whole
 and its SHA-256 is the one the export's answer names (`Export.parts`), then through one gzip decoder,
 in order, each part once. A part that arrives damaged is never read, and the move's next download of
-it is. Part 1, the manifest, is passed by. What it kept is saved beside the move's record once the
-move has run (`save`), and only when every data part was read and the stream ended cleanly.
+it is. Part 1, the manifest, is passed by. What it kept is saved beside the move's record before the
+last check is asked (`Local::before_check`), so an app that closes during the check finds it at its
+next launch, and only when every data part was read and the stream ended cleanly.
 */
 pub struct Keep<L> {
     pub inner: L,
@@ -1235,6 +1236,14 @@ impl<L: Local> Local for Keep<L> {
         let bytes = self.inner.download(id, part, from)?;
         self.reading().take(part, from, &bytes);
         Ok(bytes)
+    }
+    /// What it kept, saved beside the move's record before the last check is asked (`save`).
+    /// Saving that fails is logged, never what it holds: the screen then says the text can't be
+    /// read, and that it is still in the earlier OpenBot (`UNREADABLE`).
+    fn before_check(&mut self, dir: &Path) {
+        if let Err(error) = self.save(dir) {
+            log::warn!("[move] the earlier OpenBot's text couldn't be kept: {error}");
+        }
     }
 }
 

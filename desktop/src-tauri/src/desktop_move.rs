@@ -826,8 +826,8 @@ fn move_now<R: tauri::Runtime>(
         limits: moving::Limits::default(),
         target: moving::Target::Cloud,
     };
+    // The earlier text is kept beside the record before the last check (`Keep::before_check`).
     let ran = moving::run(&mut local, &mut cloud, &mut here, &asked, &mut told);
-    keep_earlier(&local, &dir);
     let mut moved = ran.map_err(|failure| {
         log::warn!("[move] {}: {}", failure.kind(), failure.detail());
         // OpenBot Cloud's own sentence is the whole of what it said: nothing to show beside it.
@@ -1009,21 +1009,6 @@ pub async fn move_confirm<R: tauri::Runtime>(
         Err(Problem::plain(refused))
     })
     .await
-}
-
-/**
-What a move kept of its export (`move_earlier::Keep`), saved beside its record in `dir` when the
-move waits now, either move's: the text the person reads while the removal waits. A move that ended
-keeps none. Saving that fails is logged, never what it holds: the screen then says the text can't
-be read, and that it is still in the earlier OpenBot (`move_earlier::UNREADABLE`).
-*/
-pub(crate) fn keep_earlier<L>(kept: &move_earlier::Keep<L>, dir: &Path) {
-    if !matches!(move_waiting::read(dir), Ok(Some(waiting)) if waiting.unsettled()) {
-        return;
-    }
-    if let Err(error) = kept.save(dir) {
-        log::warn!("[move] the earlier OpenBot's text couldn't be kept: {error}");
-    }
 }
 
 /// The move that waits whose key is `key`, either move's, with the folder its record is in.

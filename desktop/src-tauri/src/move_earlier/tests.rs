@@ -44,7 +44,7 @@ impl Local for Served {
         unreachable!()
     }
     fn create_export(&mut self, _: Option<&Value>, _: bool) -> Result<Export, String> {
-        unreachable!()
+        self.export("e")
     }
     fn export(&mut self, _: &str) -> Result<Export, String> {
         let mut numbers: Vec<&u32> = self.0.keys().collect();
@@ -1452,5 +1452,134 @@ fn the_earlier_openbots_chain_names_the_same_parts_every_read_and_its_text_shows
         texts(&look),
         vec![Some("title: Mornings"), Some("title: Ask first")]
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/**
+OpenBot Cloud as the move meets it, up to the last check: the import takes every part and finishes,
+and the check never answers, as when the app closes while it is asked. What was on disk when the
+check was asked is kept (`at_check`).
+*/
+struct ClosesAtCheck {
+    dir: PathBuf,
+    at_check: Option<(bool, bool)>,
+}
+
+impl ClosesAtCheck {
+    fn answer(status: &str) -> crate::move_to_cloud::Import {
+        let mut import: crate::move_to_cloud::Import =
+            serde_json::from_value(json!({"id": "imp_1", "status": status})).unwrap();
+        import.holds_routines = true;
+        import
+    }
+}
+
+impl crate::move_to_cloud::Cloud for ClosesAtCheck {
+    fn create_import(
+        &mut self,
+        _: &str,
+    ) -> Result<crate::move_to_cloud::Import, crate::move_to_cloud::Failure> {
+        Ok(Self::answer("waiting-for-bundle"))
+    }
+    fn upload(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: &[u8],
+    ) -> Result<crate::move_to_cloud::Import, crate::move_to_cloud::NotSent> {
+        Ok(Self::answer("receiving"))
+    }
+    fn apply(&mut self, _: &str) -> Result<crate::move_to_cloud::Import, String> {
+        Ok(Self::answer("imported"))
+    }
+    fn import(&mut self, _: &str) -> Result<crate::move_to_cloud::Import, String> {
+        Ok(Self::answer("imported"))
+    }
+    fn verification(&mut self, _: &str) -> Result<Verification, String> {
+        let record = move_waiting::read(&self.dir)
+            .ok()
+            .flatten()
+            .is_some_and(|waiting| waiting.unsettled());
+        self.at_check = Some((record, self.dir.join(FOLDER).join(KEPT).exists()));
+        Err("the app closed while the check was asked".to_owned())
+    }
+}
+
+/// This computer as the move to OpenBot Cloud sees it: its record kept in `dir`.
+struct RecordIn(PathBuf);
+
+impl crate::move_to_cloud::Here for RecordIn {
+    fn footprint(&mut self) -> Option<u64> {
+        None
+    }
+    fn moved(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    fn remove(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+    fn alone(&mut self) -> Result<bool, String> {
+        Ok(true)
+    }
+    fn record(
+        &mut self,
+        import: &crate::move_to_cloud::Import,
+    ) -> Result<Option<(PathBuf, Waiting)>, String> {
+        Ok(Some((
+            self.0.clone(),
+            Waiting {
+                into: MovedInto::Cloud,
+                source: PathBuf::from("/Users/someone/OpenBot"),
+                import_id: import.id.clone(),
+                retry: true,
+                ..Waiting::default()
+            },
+        )))
+    }
+}
+
+struct Quiet;
+
+impl crate::move_to_cloud::Progress for Quiet {
+    fn running(&mut self, _: crate::move_to_cloud::Stage, _: Option<f64>) {}
+    fn done(&mut self, _: crate::move_to_cloud::Stage) {}
+}
+
+/**
+The move's record was kept before the last check and the earlier text only once the move had run, so
+an app that closed during the check left a record that waits with no text: at the next launch nothing
+could be shown under the items. The text is kept before the check is asked, so when the check is
+asked the record and the text are both there, and the text shows.
+*/
+#[test]
+fn the_earlier_text_is_kept_before_the_last_check_is_asked() {
+    let dir = folder("closes-at-check");
+    let mut local = Keep::new(Served::of(&[json!({"t": "row", "table": "schedules",
+        "row": {"id": "s1", "title": "Mornings"}})]));
+    let mut cloud = ClosesAtCheck {
+        dir: dir.clone(),
+        at_check: None,
+    };
+    let ran = crate::move_to_cloud::run(
+        &mut local,
+        &mut cloud,
+        &mut RecordIn(dir.clone()),
+        &crate::move_to_cloud::Asked {
+            include_model_keys: false,
+            source_name: "This Mac",
+            limits: crate::move_to_cloud::Limits::default(),
+            target: crate::move_to_cloud::Target::Cloud,
+        },
+        &mut Quiet,
+    );
+    assert!(ran.is_err(), "the check never answered");
+    assert_eq!(
+        cloud.at_check,
+        Some((true, true)),
+        "(the record waits, the text is kept) when the check was asked"
+    );
+    let named = note(&["Routine Mornings"], &[row("schedules", "s1")]);
+    let look = earlier_text(&dir, &waiting_with(&[named]).to_confirm()).unwrap();
+    assert_eq!(texts(&look), vec![Some("title: Mornings")]);
     let _ = std::fs::remove_dir_all(&dir);
 }

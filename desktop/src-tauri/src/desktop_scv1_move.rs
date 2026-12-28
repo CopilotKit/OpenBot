@@ -1464,8 +1464,8 @@ fn move_into_native(
     };
     let asked = scv1_asked();
     let mut told = crate::desktop_move::Told { app: app.clone() };
+    // The earlier text is kept beside the record before the last check (`Keep::before_check`).
     let ran = moving::run(&mut local, &mut into, &mut here, &asked, &mut told);
-    crate::desktop_move::keep_earlier(&local, &folder);
     let mut moved = ran.map_err(|failure| {
         log::warn!("[scv1 move] {}: {}", failure.kind(), failure.detail());
         let mut problem = match &failure {

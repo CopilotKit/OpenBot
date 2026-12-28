@@ -756,6 +756,10 @@ pub trait Local {
     /// `downloadExportPart`, from `from` bytes on: the bytes that came, which may be fewer than
     /// asked when the connection dropped.
     fn download(&mut self, id: &str, part: u32, from: u64) -> Result<Vec<u8>, String>;
+    /// Every part was sent and the last check is about to be asked, with the move's record in
+    /// `dir`: what this side keeps beside the record is written there now, before the record says
+    /// a check is asked (`move_earlier::Keep`).
+    fn before_check(&mut self, _dir: &std::path::Path) {}
 }
 
 /// OpenBot Cloud: where the import is made and checked.
@@ -1485,6 +1489,11 @@ pub fn run(
         waiting.echoed = echoed;
         waiting.kept_kinds = kept_kinds.clone();
         waiting.notes = move_notes(&imported.notes, &kept_kinds, echoed);
+    }
+    // What is kept beside the record goes there first: an app that closes while the check is asked
+    // finds both at its next launch.
+    if let Some((dir, _)) = record.as_ref() {
+        local.before_check(dir);
     }
     // No answer, or one that can't be read: it stays stopped and whole, the record says the check
     // is asked, and the move is unfinished (`move_waiting::finish` asks again).
