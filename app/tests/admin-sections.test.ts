@@ -127,6 +127,8 @@ describe("Admin's groups", () => {
   });
 
   test("leave the menu as it is where Bot admin isn't offered", () => {
-    expect(withBotAdministration(ADMIN_SECTIONS, false)).toEqual(ADMIN_SECTIONS);
+    expect(withBotAdministration(ADMIN_SECTIONS, false)).toEqual(
+      ADMIN_SECTIONS,
+    );
   });
 });

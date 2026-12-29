@@ -176,9 +176,7 @@ test("Bots heads Admin settings only in the Bot admin test group", () => {
     sections(offered)
       .find((section) => section.title === "Organization")
       ?.items.map((item) => item.linkOptions.to) ?? [];
-  expect(sections(false).map((section) => section.title)).not.toContain(
-    "Bots",
-  );
+  expect(sections(false).map((section) => section.title)).not.toContain("Bots");
   expect(sections(true)[0]?.items.map((item) => item.linkOptions.to)).toEqual([
     "/bot-admin",
   ]);
