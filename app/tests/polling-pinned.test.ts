@@ -90,7 +90,11 @@ const POLLS: Record<string, number> = {
   "lib/support-access/queries.ts": 2,
   "lib/tasks-list/queries.ts": 1,
   "lib/tasks/queries.ts": 3,
-  "lib/windows-computer/machines.ts": 1,
+  // The second: the Windows VMs OpenBot couldn't delete, every five minutes while Admin, Computers
+  // shows at least one and says OpenBot keeps checking them; stopped (`false`) while it shows none,
+  // and where nothing tries them again or that isn't known. Five minutes is the server's sweep
+  // cadence, and the server sends no hint when the sweep takes one off.
+  "lib/windows-computer/machines.ts": 2,
   "lib/windows-computer/queries.ts": 1,
   "routes/_authed/admin/learning.tsx": 1,
 };
