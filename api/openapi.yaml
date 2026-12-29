@@ -16,11 +16,13 @@ info:
 
     An organization can require its members to sign in through their company's identity provider. A member who hasn't is held out of it: every operation under its address answers 403 with the code SSO_REQUIRED (category permission, not retryable), whose detail tells them to sign in with their work email. getCompanySignIn alone still answers, and says which providers they can use.
 
+    An organization's administrator can suspend a member (suspendPerson). Until they are reactivated, every operation under its address answers them 403 with the code MEMBERSHIP_SUSPENDED (category permission, not retryable), whose detail tells them to ask an administrator, and an open WebSocket into it closes with the code 4405.
+
     Every signed-in operation can answer 429 with the code RATE_LIMITED (category rate_limit, retryable) when the caller, a person, an API key or an organization, asks faster than this OpenBot answers for it. Wait the whole seconds its Retry-After header gives, then try again. The limit is counted in fixed windows: a client asking steadily below it is never refused, however long it runs. An answer under /api/v2 that the limit counted says what is left of the caller's window in `X-RateLimit-Limit` (the requests the window lets through), `X-RateLimit-Remaining` (how many are left) and `X-RateLimit-Reset` (when it starts again, in seconds since the Unix epoch), and so does the 429 it refuses with. An OpenBot of several servers counts on each, so the numbers are the server's that answered.
 
     OpenBot's own apps name themselves on every request in the header `OpenBot-Client`: `<kind>/<version>`, where kind is web, desktop, mobile or recorder, such as `OpenBot-Client: desktop/1.1.0`. A header may name more than one, separated by spaces: OpenBot Desktop adds its own to the one its window's page sent. getDeployment says which API versions this OpenBot serves and the oldest release of each app it serves (minimumClients). Every other operation under /api/v2 refuses an app older than that with 400 and the code CLIENT_UPDATE_REQUIRED, whose problem names the app (client) and its minimum (minimumVersion) and whose detail tells the person to update OpenBot. When that minimum was raised because of a security problem in older releases, the problem also says security: true, and getDeployment lists it under securityMinimumClients. A program of your own need not send the header; without it nothing is refused for a version.
 
-    An app says which newer answers it understands in the header `OpenBot-Capabilities`: lowercase tokens separated by spaces, such as `OpenBot-Capabilities: computer-step-taken`. The server sends a newer shape of an answer only to a request naming its token, and the shape before it to every other request, so an app never gets an answer it can't read, whatever its version. A token the server doesn't know is ignored. The conversation events socket takes the same list in its `capabilities` query parameter, since a browser can't set a header on a WebSocket. The tokens: `computer-step-taken`, a computer step the server already ran or is running is answered as such, `taken` from runComputerStep and the problems COMPUTER_STEP_RUNNING and COMPUTER_STEP_OUTCOME_UNKNOWN from a direct computer call that names its step by threadId and toolCallId; `conversation-work-turn`, a conversation's work can name the person's own turn that the server is carrying on (kind turn); and, on the conversation events socket only, `data-changed`, the socket is sent dataChanged, and `artifact-activity`, the socket is sent artifactActivity (api/asyncapi.yaml); and `shared-conversations`, shared conversations are sent: listed, read by their id, and told about on the conversation events socket. Without it one with two or more Bots is answered as the group conversation it would be, and one with a single Bot is not listed and not found. A request without a token is answered as before its shape existed. A program of your own need not send the header.
+    An app says which newer answers it understands in the header `OpenBot-Capabilities`: lowercase tokens separated by spaces, such as `OpenBot-Capabilities: computer-step-taken`. The server sends a newer shape of an answer only to a request naming its token, and the shape before it to every other request, so an app never gets an answer it can't read, whatever its version. A token the server doesn't know is ignored. The conversation events socket takes the same list in its `capabilities` query parameter, since a browser can't set a header on a WebSocket. The tokens: `computer-step-taken`, a computer step the server already ran or is running is answered as such, `taken` from runComputerStep and the problems COMPUTER_STEP_RUNNING and COMPUTER_STEP_OUTCOME_UNKNOWN from a direct computer call that names its step by threadId and toolCallId; `conversation-work-turn`, a conversation's work can name the person's own turn that the server is carrying on (kind turn); and, on the conversation events socket only, `data-changed`, the socket is sent dataChanged, and `artifact-activity`, the socket is sent artifactActivity (api/asyncapi.yaml); and `shared-conversations`, shared conversations are sent: listed, read by their id, and told about on the conversation events socket. Without it one with two or more Bots is answered as the group conversation it would be, and one with a single Bot is not listed and not found; and `browser-ticket`, OpenBot Mobile can open an address with a request header, so connectApp and authorizeConnectionAction may answer it browserTicket. A request without a token is answered as before its shape existed. A program of your own need not send the header.
 
     An app names the IANA time zone its device is set to in the header `OpenBot-Time-Zone`, on every request, such as `OpenBot-Time-Zone: America/Los_Angeles`. While the signed-in person has no time zone of their own yet, OpenBot keeps it as theirs: the one their morning brief and every run no app starts are read in. A zone kept is never changed from here, by this device or another; the person changes it with updateMorningBriefSettings. A device's UTC, and a name that is no IANA zone, are never kept. Optional: a request without it keeps nothing, and nothing is refused for it.
 
@@ -82,7 +84,7 @@ tags:
   - name: Bot app requests
     description: 'Bot admin: the app access requests for one Bot, or for every Bot a person manages, grouped by app with everybody who asked. An organization admin approves one, which turns the app on, adds it to the Bot and sets its changes to Ask first; the Bot''s owner or a Bot admin may decline. Everybody who asked is told. Only for organizations Bot admin is on for.'
   - name: Components
-    description: The charts, cards and other components a Bot draws in a conversation instead of answering in text. Most come with OpenBot, and an admin can write more in Playground. An admin decides what each tells the model, which Bots may draw it and which data it may read.
+    description: The charts, cards and other components a Bot draws in a conversation instead of answering in text. Most come with OpenBot, and an admin can write more. An admin decides what each tells the model, which Bots may draw it and which data it may read.
   - name: Skills
     description: 'Named instructions a person runs by typing / in a conversation. Anybody can write their own, and an admin writes the organization''s. A skill adds no access: a Bot that runs one uses only the apps it can already use.'
   - name: Devices
@@ -162,7 +164,7 @@ tags:
   - name: Bug reports
     description: A person reporting something that went wrong, with what they expected and a screenshot or file if they like. OpenBot adds what is needed to look into it by itself, and never answers that part back. Each person sees their own reports and where each stands; an admin sees everybody's.
   - name: Licence
-    description: 'The licence an OpenBot a company runs itself runs on: which kind it is and when it ends, and asking OpenBot by CopilotKit for more time. Only for its administrators. OpenBot Cloud has none.'
+    description: 'The licence an OpenBot a company runs itself runs on: which kind it is and when it ends, and asking OpenBot by CopilotKit for more time, only for its administrators; and its billing state, for every member. OpenBot Cloud has none.'
   - name: Chief of Staff
     description: 'A person''s Chief of Staff: one Bot of their own that looks across the Bots they use and brings them what matters. Which Bots it covers, whether each reports to it or reaches the person directly, its instructions and their history, and what it closed. Each person''s is theirs alone.'
   - name: Proactivity activity
@@ -566,7 +568,7 @@ paths:
         - Audit events
       operationId: listAuditEvents
       summary: List audit events
-      description: 'Return one page of the organization''s audit trail, newest first, narrowed by the filters given. Each organization has its own trail, and an event is on the trail of the organization it happened in. What happens to the organization itself is on its trail too: organization.created, organization.renamed, organization.member_invited, organization.invitation_canceled, organization.member_joined, organization.member_removed, organization.member_role_changed and organization.deleted, and its teams: team.created, team.updated, team.deleted, team.member_added, team.member_role_changed, team.member_removed and team.models_changed (the models before and after, each null when the team set none). A run refused on its model is model.refused: its payload names the model (provider/model), its source, and the rule that refused it (organization or team); when the rule is team, teams lists the teams whose lists applied to the person then, each with its id and its name as it was then ({ id, name }). An event written before this has no teams. Each filter narrows the events, and a filter that takes several values separated by commas matches any of them. A value that names nothing in the trail matches no event rather than being refused. search narrows the events to those holding what was typed, over the whole trail and not only one page of it. A missing cursor starts at the newest event and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Only an administrator of the organization may read its trail.'
+      description: 'Return one page of the organization''s audit trail, newest first, narrowed by the filters given. Each organization has its own trail, and an event is on the trail of the organization it happened in. What happens to the organization itself is on its trail too: organization.created, organization.renamed, organization.member_invited, organization.invitation_canceled, organization.member_joined, organization.member_removed, organization.member_role_changed, organization.plan_canceled, organization.plan_kept and organization.deleted, and its teams: team.created, team.updated, team.deleted, team.member_added, team.member_role_changed, team.member_removed and team.models_changed (the models before and after, each null when the team set none). A run refused on its model is model.refused: its payload names the model (provider/model), its source, and the rule that refused it (organization or team); when the rule is team, teams lists the teams whose lists applied to the person then, each with its id and its name as it was then ({ id, name }). An event written before this has no teams. Each filter narrows the events, and a filter that takes several values separated by commas matches any of them. A value that names nothing in the trail matches no event rather than being refused. search narrows the events to those holding what was typed, over the whole trail and not only one page of it. A missing cursor starts at the newest event and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Only an administrator of the organization may read its trail.'
       security:
         - webSession: []
         - appOAuth:
@@ -1144,6 +1146,150 @@ paths:
                 $ref: '#/components/schemas/PersonResponse'
               examples:
                 restored:
+                  $ref: '#/components/examples/ChangedPerson'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/PersonNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/sign-out:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    post:
+      tags:
+        - People
+      operationId: signOutPerson
+      summary: Sign a person out of all devices
+      description: 'End a member''s sign-ins, from their next request: their browser sessions, and the apps they are signed in to (the phone app, OpenBot Desktop and the command line), whose access and refresh tokens stop working together. They can sign in again. Their API keys and everything of theirs stay. Only an administrator may do this, never to themselves: they use deleteSession. For somebody who belongs to other organizations too, only the sign-ins working in this one end. The ones working in another organization are left, signedInElsewhere says so, and they can still open this organization from there. To keep a person out of this organization however they are signed in, suspend them.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The person, signed out.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignOutPersonResponse'
+              examples:
+                signedOut:
+                  $ref: '#/components/examples/SignedOutPerson'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/PersonNotFound'
+        '409':
+          $ref: '#/components/responses/PersonSuspensionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/suspend:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    post:
+      tags:
+        - People
+      operationId: suspendPerson
+      summary: Pause a person's access
+      description: 'Suspend a member of the organization: from their next request they have no access to it, however they are signed in, and every request they make in it answers 403 with the code MEMBERSHIP_SUSPENDED. Their open connections close, their runs stop, and nothing scheduled runs for them. Nothing of theirs is deleted: their role, teams, connections, Bots, conversations, files, settings and API keys stay as they are, and reactivatePerson gives it all back. Their other organizations are not affected. Only an administrator may do this, never to themselves, never to somebody the deployment''s configuration names as an administrator, and to an owner only as an owner. Suspending somebody already suspended changes nothing and records nothing.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The person, suspended.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonResponse'
+              examples:
+                suspended:
+                  $ref: '#/components/examples/SuspendedPerson'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/PersonNotFound'
+        '409':
+          $ref: '#/components/responses/PersonSuspensionConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/reactivate:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    post:
+      tags:
+        - People
+      operationId: reactivatePerson
+      summary: Give a suspended person their access back
+      description: 'End a member''s suspension. They have the access they had, with the same role, from their next request, and their scheduled work runs again. Nothing else ends a suspension: not signing in again, not a directory, and not being removed and added back. Only an administrator may do this. Reactivating somebody who is not suspended changes nothing and records nothing.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The person, with their access back.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonResponse'
+              examples:
+                reactivated:
                   $ref: '#/components/examples/ChangedPerson'
         '400':
           $ref: '#/components/responses/InvalidRequest'
@@ -5393,7 +5539,7 @@ paths:
         - Conversations
       operationId: uploadConversationAttachment
       summary: Attach a file to the next message
-      description: Upload one file to send with the caller's next message in the conversation. The file is held until that message is sent, or removed, or a day has passed. OpenBot refuses a file no Bot could read, and says what the file was. A message takes up to 8 files.
+      description: 'Upload one file to send with the caller''s next message in the conversation. The file is held until that message is sent, or removed, or a day has passed. Any file can be attached but these, which are refused: an empty file (400); a picture OpenBot can''t show: AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF (415); a file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn''t one (415); a file named .docx, .xlsx or .pptx that OpenBot can''t open as one, such as an older Office file renamed, one with a password or macros, a template or a slide show (415), or one too large once it''s unpacked (413); and a file larger than the deployment''s attachmentLimits take for its kind (413). A file no Bot reads, also one some programs call an image, such as a DWG drawing or a Photoshop file, is kept as a download, and a Bot is told its name, type and size; one whose contents are text, such as a DXF drawing, is read as text. A message takes up to 8 files.'
       security:
         - webSession: []
         - appOAuth:
@@ -6687,6 +6833,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AiConnectAttempt'
       requestBody:
         required: true
         content:
@@ -6865,6 +7012,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AiConnectAttempt'
       requestBody:
         required: true
         content:
@@ -6980,6 +7128,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AiConnectAttempt'
       requestBody:
         required: true
         content:
@@ -7210,6 +7359,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AiConnectAttempt'
       requestBody:
         required: true
         content:
@@ -7410,6 +7560,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AiConnectAttempt'
       requestBody:
         required: true
         content:
@@ -7623,6 +7774,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AiConnectAttempt'
       requestBody:
         required: true
         content:
@@ -8639,7 +8791,7 @@ paths:
         - Connections
       operationId: connectApp
       summary: Start connecting a person's account at an app
-      description: 'Start connecting a person''s own account at an app, and say what happens next. consent answers the address of the app''s own sign-in page: the client opens it, and the app sends the person back to the page returnTo names. form answers the boxes an app that takes a key asks for; sending them back as values connects it. connected means the account is connected already. Coming back from a sign-in page proves nothing by itself, so call confirmConnection when the person lands. Connecting over a standing connection asks for more permissions on the same account, unless anotherAccount asks for a second account beside it. Only the person themselves may connect their accounts, and an app with one shared account is connected by an administrator with connectSharedApp. The address and the values are never logged.'
+      description: 'Start connecting a person''s own account at an app, and say what happens next. consent answers the address of the app''s own sign-in page: the client opens it, and the app sends the person back to the page returnTo names. form answers the boxes an app that takes a key asks for; sending them back as values connects it. connected means the account is connected already. Coming back from a sign-in page proves nothing by itself, so call confirmConnection when the person lands. Connecting over a standing connection asks for more permissions on the same account, unless anotherAccount asks for a second account beside it. Only the person themselves may connect their accounts, and an app with one shared account is connected by an administrator with connectSharedApp. The address and the values are never logged. To OpenBot Mobile naming the capability browser-ticket, with returnTo mobile, consent also answers browserTicket, so the browser the app opens can finish the connection without signing in to OpenBot there.'
       security:
         - webSession: []
         - appOAuth:
@@ -8680,6 +8832,8 @@ paths:
               examples:
                 consent:
                   $ref: '#/components/examples/ConnectionStartConsent'
+                fromPhone:
+                  $ref: '#/components/examples/ConnectionStartFromPhone'
                 form:
                   $ref: '#/components/examples/ConnectionStartForm'
                 connected:
@@ -8977,7 +9131,7 @@ paths:
         - Connections
       operationId: authorizeConnectionAction
       summary: Start a person's consent for one action
-      description: Start a person's consent for one action of an app that grants access action by action, and answer the address of the app's consent page. The client opens it; the app sends the person back to the page returnTo names, where getConnectionAuthorizations shows the result. A person has one consent in progress at a time, and one left unfinished expires after fifteen minutes. The address is never logged. Only the person themselves may authorize for their accounts.
+      description: Start a person's consent for one action of an app that grants access action by action, and answer the address of the app's consent page. The client opens it; the app sends the person back to the page returnTo names, where getConnectionAuthorizations shows the result. A person has one consent in progress at a time, and one left unfinished expires after fifteen minutes. The address is never logged. Only the person themselves may authorize for their accounts. browserTicket is answered as connectApp answers it.
       security:
         - webSession: []
         - appOAuth:
@@ -11222,7 +11376,7 @@ paths:
         - Components
       operationId: listComponents
       summary: List components
-      description: 'Return one page of the components the organization''s Bots draw in conversations: charts, cards and the ones an admin wrote in Playground. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components written in Playground, each published one with the source a conversation draws it from. view says how much of each to send: a screen that lists components without drawing or editing them asks for summary, and a conversation that only draws them asks for published. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged, so a client reading it again costs little.'
+      description: 'Return one page of the components the organization''s Bots draw in conversations: charts, cards and the ones an admin wrote. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components an admin wrote, each published one with the source a conversation draws it from. view says how much of each to send: a screen that lists components without drawing or editing them asks for summary, and a conversation that only draws them asks for published. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged, so a client reading it again costs little.'
       security:
         - webSession: []
         - appOAuth:
@@ -11387,7 +11541,7 @@ paths:
         - Components
       operationId: deleteComponent
       summary: Delete a Playground component
-      description: 'Delete a component an admin wrote in Playground: its source, its draft, and every Bot''s permission to draw it. Conversations stop drawing it. A component that comes with OpenBot can''t be deleted; unpublish it instead. Recorded on the audit trail. Only an admin may delete one.'
+      description: 'Delete a component an admin wrote: its source, its draft, and every Bot''s permission to draw it. Conversations stop drawing it. A component that comes with OpenBot can''t be deleted; unpublish it instead. Recorded on the audit trail. Only an admin may delete one.'
       security:
         - webSession: []
         - appOAuth:
@@ -16068,7 +16222,7 @@ paths:
         - Organizations
       operationId: createOrganizationInvitation
       summary: Invite somebody to an organization
-      description: 'Invite the person with this email address to join the organization with a role. They need no account yet: the invitation waits for whoever signs in with that address, and they see it in OpenBot then. Where OpenBot can send email, it also emails them; delivery says which happened, so the inviter knows whether to pass the link on themselves. The invitation lasts seven days. Inviting an address again after its invitation expired or was declined starts a new one. Only an owner or an admin of this organization can. An organization that pays for each member needs a free seat for the person: with none, the invitation is refused with SEAT_REQUIRED and addSeatUrl, and nothing is invited. A repeated request with the same Idempotency-Key and body returns the first result.'
+      description: 'Invite the person with this email address to join the organization with a role. They need no account yet: the invitation waits for whoever signs in with that address, and they see it in OpenBot then. Where OpenBot can send email, it also emails them; delivery says which happened, so the inviter knows whether to pass the link on themselves. The invitation lasts seven days. Inviting an address again after its invitation expired or was declined starts a new one. Only an owner or an admin of this organization can. An organization that pays for each member needs a free seat for the person. Where it has a card saved for this (cardOnFile on its plan), inviting adds the seat, and the part of the month that is left is on the next invoice. Otherwise the invitation is refused with SEAT_REQUIRED and addSeatUrl, and nothing is invited. A repeated request with the same Idempotency-Key and body returns the first result, and adds no second seat.'
       security:
         - webSession: []
         - appOAuth:
@@ -16173,7 +16327,7 @@ paths:
       operationId: getOrganizationPlan
       x-openbot-singleton: true
       summary: Read an organization's plan
-      description: 'Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent and freeRunsUsed are the caller''s own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else.'
+      description: 'Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent and freeRunsUsed are the caller''s own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else. While runs wait for a card, a member whose own runs are held back is told who the organization''s owners and admins are (admins), and an owner or an admin is told whose runs are held back (heldBack). billingUrl is where an owner or an admin adds a card at any time, before one is needed, and cardOnFile says whether there is one. billingAddressNeeded asks an owner or an admin for a billing address.'
       security:
         - webSession: []
         - appOAuth:
@@ -16194,8 +16348,12 @@ paths:
               examples:
                 free:
                   $ref: '#/components/examples/OrganizationPlanFree'
+                freeCardOnFile:
+                  $ref: '#/components/examples/OrganizationPlanFreeCardOnFile'
                 freeRunsUsedUp:
                   $ref: '#/components/examples/OrganizationPlanFreeRunsUsedUp'
+                freeRunsUsedUpMember:
+                  $ref: '#/components/examples/OrganizationPlanFreeRunsUsedUpMember'
                 copilotKitEmployee:
                   $ref: '#/components/examples/OrganizationPlanCopilotKitEmployee'
                 active:
@@ -16216,6 +16374,152 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/plan/cancel:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Organizations
+      operationId: cancelOrganizationPlan
+      summary: Cancel an organization's plan
+      description: 'Stop the plan from renewing. It keeps running until the end of the month already paid for (endsAt), and nothing is refunded. Seats added this month and not charged yet are on one last invoice when it ends; nothing is charged after that. Nothing in the organization is deleted. Until endsAt, keepOrganizationPlan undoes it. After it, the organization is where it was without a plan: people with free runs left can still use them, and a new plan starts only once an owner or an admin adds a card again. Only an owner or an admin of an organization that has a billingUrl can. Canceling a plan that is already canceled changes nothing and answers the same plan. A repeated request with the same Idempotency-Key returns the first result.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - organizations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The plan, with the day it ends.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationPlan'
+              examples:
+                cancel:
+                  $ref: '#/components/examples/OrganizationPlanCanceled'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/PlanNotRunning'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BillingUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/plan/keep:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Organizations
+      operationId: keepOrganizationPlan
+      summary: Keep a canceled plan
+      description: 'Undo cancelOrganizationPlan before the plan has ended: it renews again, on the card already saved, with nothing charged now. Once it has ended it can''t be kept, and is refused with 409. Only an owner or an admin of an organization that has a billingUrl can. Keeping a plan that isn''t canceled changes nothing and answers the same plan. A repeated request with the same Idempotency-Key returns the first result.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - organizations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The plan, renewing again.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationPlan'
+              examples:
+                keep:
+                  $ref: '#/components/examples/OrganizationPlanActive'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/PlanNotRunning'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BillingUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/plan/invoices:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Organizations
+      operationId: listOrganizationPlanInvoices
+      summary: List an organization's invoices
+      description: Return one page of the invoices for the organization's plan, newest first, an ended plan's included. An organization that was never charged has none. Only an owner or an admin can read them. An organization without a billingUrl has none here. A missing cursor starts at the first page and nextCursor null ends the list.
+      security:
+        - webSession: []
+        - appOAuth:
+            - organizations:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of invoices.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationPlanInvoicePage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/OrganizationPlanInvoicePageLast'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BillingUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
   /api/v2/people/me/invitations:
@@ -16683,6 +16987,64 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '429':
           description: 'More reports than this server takes: ten a minute from one address, or 300 a minute from every address together. Nobody is signed in, so the limits are by address and per server, and reports from other addresses can fill the second. Try again after the seconds Retry-After gives.'
+          headers:
+            Retry-After:
+              description: Whole seconds to wait before trying again.
+              schema:
+                type: integer
+                minimum: 0
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/attribution/tracking-choice:
+    post:
+      tags:
+        - Product events
+      operationId: recordTrackingChoice
+      summary: Record a tracking choice made on OpenBot's website
+      description: 'Tell OpenBot Cloud that a person accepted tracking on OpenBot''s website, or withdrew it, after they already signed up. The website sends it when the choice is made. A withdrawal applies to every account and OpenBot Desktop installation recorded with `choiceId`, and, when the request carries a signed-in OpenBot session, to that account. An acceptance applies only to the signed-in account, only when that account had withdrawn, and only when the request carries the website''s own cookie for the acceptance. Send choices one at a time, in the order they were made, and send one again with the same body until it is answered 204: a choice sent twice changes nothing more. The answer is 204 whether or not anything matched, and never says which. Only the website''s own origin may send it: any other request, one with no Origin included, is refused with 403, and the answer carries CORS headers, with credentials allowed, for the website alone. OpenBot Cloud only: anywhere else a valid choice is accepted and dropped. A body over 1 KiB (1,024 bytes) is refused with 413. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either.'
+      security: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'Made by the page for each choice, 1 to 128 characters, as on every write. Nothing is kept under it: the answer is never replayed, and the same key with another body is no conflict.'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrackingChoice'
+            examples:
+              withdrawn:
+                $ref: '#/components/examples/TrackingChoiceWithdrawn'
+              acceptedAgain:
+                $ref: '#/components/examples/TrackingChoiceAccepted'
+      responses:
+        '204':
+          description: The choice is accepted, including where nothing matched it and where it is dropped.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/TrackingChoiceOriginRefused'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          description: 'More choices than this server takes: ten a minute from one address, or 300 a minute from every address together. Try again after the seconds Retry-After gives.'
           headers:
             Retry-After:
               description: Whole seconds to wait before trying again.
@@ -31426,6 +31788,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/MoveNotes'
       requestBody:
         required: false
         content:
@@ -31440,6 +31803,8 @@ paths:
               $ref: '#/components/headers/PrivateNoStore'
             X-Request-Id:
               $ref: '#/components/headers/RequestId'
+            OpenBot-Move-Notes:
+              $ref: '#/components/headers/MoveNotes'
           content:
             application/json:
               schema:
@@ -31519,6 +31884,8 @@ paths:
         - appOAuth:
             - imports:read
         - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/MoveNotes'
       responses:
         '200':
           description: The import.
@@ -31527,6 +31894,8 @@ paths:
               $ref: '#/components/headers/PrivateNoStore'
             X-Request-Id:
               $ref: '#/components/headers/RequestId'
+            OpenBot-Move-Notes:
+              $ref: '#/components/headers/MoveNotes'
           content:
             application/json:
               schema:
@@ -31564,6 +31933,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/MoveNotes'
       requestBody:
         required: true
         content:
@@ -31579,6 +31949,8 @@ paths:
               $ref: '#/components/headers/PrivateNoStore'
             X-Request-Id:
               $ref: '#/components/headers/RequestId'
+            OpenBot-Move-Notes:
+              $ref: '#/components/headers/MoveNotes'
           content:
             application/json:
               schema:
@@ -31626,6 +31998,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/MoveNotes'
       responses:
         '202':
           description: Importing, or where the import stands.
@@ -31634,6 +32007,8 @@ paths:
               $ref: '#/components/headers/PrivateNoStore'
             X-Request-Id:
               $ref: '#/components/headers/RequestId'
+            OpenBot-Move-Notes:
+              $ref: '#/components/headers/MoveNotes'
           content:
             application/json:
               schema:
@@ -31662,13 +32037,15 @@ paths:
         - Moving to OpenBot Cloud
       operationId: getImportVerification
       summary: Check that everything arrived
-      description: Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. OpenBot Desktop removes nothing on the person's computer until it does. Also lists the apps to connect again.
+      description: Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. Without the OpenBot-Move-Notes header, a second try of a move from a computer never matches, and a first try does not match while any note names something not carried over, different, not compared or needing action. A note of a kind not known here counts as naming something. A first try with nothing changed and no notes still matches. For every move from a computer, a match with before-remove leaves the moved routines off until this call is made again with confirmed and matches. This call is safe to repeat. Without that second call the routines stay off. Moves between organizations are not affected. OpenBot Desktop removes nothing on the person's computer until it matches. Also lists the apps to connect again.
       x-openbot-singleton: true
       security:
         - webSession: []
         - appOAuth:
             - imports:read
         - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/MoveNotes'
       responses:
         '200':
           description: The counts.
@@ -31677,6 +32054,8 @@ paths:
               $ref: '#/components/headers/PrivateNoStore'
             X-Request-Id:
               $ref: '#/components/headers/RequestId'
+            OpenBot-Move-Notes:
+              $ref: '#/components/headers/MoveNotes'
           content:
             application/json:
               schema:
@@ -35613,6 +35992,151 @@ paths:
           $ref: '#/components/responses/LicenceExtensionNotSent'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/billing:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Licence
+      operationId: getBilling
+      summary: Read the billing state of a self-hosted licence
+      description: Return the billing state of the licence this OpenBot runs on, and what it means for the caller. Any member can read it. A licence is for the whole OpenBot, so status is the same in every organization; canPay and billingUrl are the caller's own. status is none where the licence has no billing state, which a client reads as nothing to show. Ask only where getDeployment's licenceStatus is true. While status is locked, signing in and reading go on working, and what would start a Bot is refused with PLAN_REQUIRED.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - organizations:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The billing state, or status none where there is none.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Billing'
+              examples:
+                none:
+                  $ref: '#/components/examples/BillingNoneExample'
+                trial:
+                  $ref: '#/components/examples/BillingTrialExample'
+                trialCarriesOn:
+                  $ref: '#/components/examples/BillingTrialCarriesOnExample'
+                paid:
+                  $ref: '#/components/examples/BillingPaidExample'
+                paidEnds:
+                  $ref: '#/components/examples/BillingPaidEndsExample'
+                paymentFailed:
+                  $ref: '#/components/examples/BillingPaymentFailedExample'
+                locked:
+                  $ref: '#/components/examples/BillingLockedExample'
+                lockedMember:
+                  $ref: '#/components/examples/BillingLockedMemberExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/billing/refresh:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Licence
+      operationId: refreshBilling
+      summary: Check the billing state of a self-hosted licence again
+      description: 'Bring the billing state up to date now, such as when an administrator comes back from billingUrl, and answer it as getBilling does. When it can''t be brought up to date just now, this still answers 200 with the last state known: asOf says from when. Only an administrator of the organization `default` can ask.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The billing state as it is known now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Billing'
+              examples:
+                paid:
+                  $ref: '#/components/examples/BillingPaidExample'
+                locked:
+                  $ref: '#/components/examples/BillingLockedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/billing/notice-views:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Licence
+      operationId: recordBillingNoticeShown
+      summary: Record that the caller was shown the billing notice
+      description: 'Record that the notice getBilling''s noticeDue asks for is on the caller''s screen, so it isn''t due again for them for a while, on any of their devices. It is about the caller alone: everybody else''s notice stays due. Recording it again, or when none is due, changes nothing and answers 204 too.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The notice was recorded as shown.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/attachment-uploads:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -35778,7 +36302,7 @@ paths:
         - Conversations
       operationId: completeAttachmentUpload
       summary: Finish an upload
-      description: Put an upload's parts together into one file, held for the caller's next message in the conversation exactly as uploadConversationAttachment holds one, and refused for the same reasons. A part that has not arrived is refused (409, naming it); send it and complete again. Completing an upload that was already completed answers the same file again. A refusal for the file itself (its type or its size) ends the upload and removes its parts.
+      description: Put an upload's parts together into one file, held for the caller's next message in the conversation exactly as uploadConversationAttachment holds one, and refused for the same reasons. A part that has not arrived is refused (409, naming it); send it and complete again. Completing an upload that was already completed answers the same file again. A refusal for the file itself (it is empty, or of a type or a size OpenBot refuses) ends the upload and removes its parts. An empty file is answered 400 and a refusal for its type 415, as uploadConversationAttachment answers them; one for its size, also once it's unpacked, is answered 422 (ATTACHMENT_TOO_LARGE) where uploadConversationAttachment answers 413.
       security:
         - webSession: []
         - appOAuth:
@@ -40702,6 +41226,14 @@ components:
         maxLength: 200
         pattern: \S
       example: 0b6f7c1e-3d2a-4c55-8a1f-2b7e9c4d6a10
+    AiConnectAttempt:
+      name: OpenBot-Connect-Attempt
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 64
+      description: 'Which try at connecting an AI this request is part of, for counting where people stop: where it started, a slash and an opaque ID, as in onboarding/5b2f4c1e-0000-4000-8000-000000000000. Where is onboarding or settings. In onboarding the ID is the onboarding attempt''s (onboardingAttemptId); in settings it is a new random UUID for each time the person chooses a provider. OpenBot puts it on the product events about the connection. It changes nothing about the answer: left out, or anything else, reads as not known, and is never refused.'
     SignInId:
       name: signInId
       in: path
@@ -40736,7 +41268,7 @@ components:
     ComponentKind:
       name: kind
       in: query
-      description: 'List only components of this kind: chart, card and so on, or playground for the ones an admin wrote in Playground.'
+      description: 'List only components of this kind: chart, card and so on, or playground for the ones an admin wrote.'
       schema:
         type: string
         minLength: 1
@@ -40758,7 +41290,7 @@ components:
       name: componentId
       in: path
       required: true
-      description: 'The component''s name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.'
+      description: 'The component''s name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one an admin wrote.'
       schema:
         type: string
         minLength: 1
@@ -41330,6 +41862,14 @@ components:
         minimum: 1
         maximum: 10000
       example: 1
+    MoveNotes:
+      name: OpenBot-Move-Notes
+      in: header
+      required: false
+      description: 'Optional. Says why the client reads the notes. Two values are known: before-remove, the client reads them to show the person before it removes the OpenBot the move came from; and confirmed, the person has confirmed the notes, and the client removes that OpenBot next. Any other value is treated as absent, never refused. Sent on each call of a move: createImport, uploadImportPart, applyImport, getImport and getImportVerification. Without this header, getImportVerification answers matches: false for a second try of a move from a computer, and for a first try while any note names something not carried over, different, not compared or needing action. A note of a kind not known here counts as naming something. A first try with nothing changed and no notes still matches. For every move from a computer, a match with before-remove leaves the moved routines off until getImportVerification is called again with confirmed and matches. That call is safe to repeat. Without that second call the routines stay off. Moves between organizations are not affected.'
+      schema:
+        type: string
+      example: before-remove
     ImportId:
       name: importId
       in: path
@@ -41878,6 +42418,11 @@ components:
       schema:
         type: string
         const: bytes
+    MoveNotes:
+      description: 'The OpenBot-Move-Notes value the request sent, echoed unchanged when the server recognises it (before-remove or confirmed). Absent otherwise: when the request sent none, or any other value. A client reads a missing response header as: this server doesn''t know it.'
+      schema:
+        type: string
+      example: before-remove
     ArtifactVersionETag:
       description: 'The artifact''s current version as an ETag: its number in double quotes. Send it back as If-Match on the next write.'
       schema:
@@ -42746,6 +43291,9 @@ components:
         configuredAdmin:
           type: boolean
           description: 'Whether the deployment''s configuration names them as an administrator, which nobody can change here: they stay an administrator and keep their access.'
+        suspended:
+          type: boolean
+          description: 'Whether an administrator suspended them: they have no access to this organization until they are reactivated, and keep everything of theirs. Absent from a server that can''t suspend.'
     PersonPage:
       type: object
       required:
@@ -45491,6 +46039,17 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    SignOutPersonResponse:
+      type: object
+      required:
+        - person
+        - signedInElsewhere
+      properties:
+        person:
+          $ref: '#/components/schemas/Person'
+        signedInElsewhere:
+          type: boolean
+          description: Whether they are still signed in somewhere through another organization of theirs, which this organization can't end.
     ServiceTermsVersionId:
       type: string
       minLength: 1
@@ -49593,6 +50152,25 @@ components:
           description: Connect a second account at the app beside the one connected already, such as a work mailbox beside a personal one. Without it, connecting again asks for more permissions on the same account.
         values:
           $ref: '#/components/schemas/ConnectionValues'
+    BrowserTicket:
+      type: object
+      description: How OpenBot Mobile opens the app's sign-in so that the browser it opens can finish it. That browser is often signed in to no OpenBot, so the way back would stop at OpenBot's sign-in page. The app opens url in place of authorizationUrl, with ticket in the request header OpenBot-Browser-Ticket and never in an address. OpenBot gives that browser what it needs to finish this one connection, for this person, and sends it on to the app's sign-in page. It is no sign-in to OpenBot, and opens nothing else. Answered only to OpenBot Mobile, with returnTo mobile, on a request whose OpenBot-Capabilities header names browser-ticket, and left out wherever OpenBot can't offer it. Without it, or where the browser can't be given a header, open authorizationUrl.
+      required:
+        - url
+        - ticket
+        - expiresAt
+      properties:
+        url:
+          type: string
+          format: uri
+          description: The page of this OpenBot to open, in place of authorizationUrl.
+        ticket:
+          type: string
+          description: The value for the header OpenBot-Browser-Ticket. Works once. Never kept, so a retry with the same Idempotency-Key is answered without browserTicket.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the ticket stops working, a few minutes after it was made.
     ConnectionConsent:
       type: object
       description: The app's own sign-in page, which sends the person back to OpenBot once they agree.
@@ -49607,6 +50185,8 @@ components:
           type: string
           format: uri
           description: The address to open. Works once, for this person only.
+        browserTicket:
+          $ref: '#/components/schemas/BrowserTicket'
     ConnectionField:
       type: object
       description: One box an app that takes a key asks for, as the app describes it.
@@ -49894,6 +50474,8 @@ components:
           type: string
           format: uri
           description: The address to open. Works once, for this person only.
+        browserTicket:
+          $ref: '#/components/schemas/BrowserTicket'
     ConnectedAccount:
       type: object
       description: One of a person's accounts at an app.
@@ -51383,7 +51965,7 @@ components:
             pattern: \S
     PlaygroundSource:
       type: object
-      description: The published source of a component written in Playground. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.
+      description: The published source of a component an admin wrote. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.
       required:
         - html
         - css
@@ -51430,7 +52012,7 @@ components:
           additionalProperties: true
         sampleArguments:
           type: object
-          description: The arguments Playground previews it with.
+          description: The arguments its preview is drawn with.
           additionalProperties: true
     ComponentDraft:
       type: object
@@ -51451,7 +52033,7 @@ components:
             - type: 'null'
     Component:
       type: object
-      description: 'Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote in Playground. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.'
+      description: 'Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.'
       required:
         - name
         - title
@@ -51470,14 +52052,14 @@ components:
         name:
           type: string
           minLength: 1
-          description: The tool name a Bot draws it by, and its address. custom_ and a name for one written in Playground.
+          description: The tool name a Bot draws it by, and its address. custom_ and a name for one an admin wrote.
         title:
           type: string
           description: What people call it.
         kind:
           type: string
           minLength: 1
-          description: 'How the Components page groups it: chart, card and so on, or playground for one written in Playground.'
+          description: 'How the Components page groups it: chart, card and so on, or playground for one an admin wrote.'
         published:
           type: boolean
           description: Whether Bots may draw it. Changed only by publishComponent and unpublishComponent.
@@ -54876,6 +55458,35 @@ components:
             - emailed
             - link
           description: How the person hears of it. emailed when OpenBot sent them an email. link when it could not or is not set up to, so the inviter passes the invitation's link on themselves. Either way the person sees the invitation in OpenBot when they sign in.
+    OrganizationPlanPerson:
+      type: object
+      description: 'One person in the organization, as the plan names them: who to ask for a card, or whose runs wait for one.'
+      required:
+        - id
+        - email
+        - name
+        - image
+        - role
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The person's id.
+        email:
+          type: string
+          description: Their address.
+        name:
+          type:
+            - string
+            - 'null'
+          description: What OpenBot calls them. Null until they choose.
+        image:
+          type:
+            - string
+            - 'null'
+          description: Their picture's address, when they have one.
+        role:
+          $ref: '#/components/schemas/PersonRoleAnswer'
     OrganizationPlan:
       type: object
       description: Whether this OpenBot needs the organization to be on a plan, and where the organization stands for the person reading it. When required is true, a run starts only while status is free, trialing or active.
@@ -54931,14 +55542,105 @@ components:
             - string
             - 'null'
           format: date-time
-          description: When the plan's current month ends, while status is active. Null otherwise.
+          description: When the plan's current month ends and it renews, while status is active. Null otherwise, and once the plan is canceled (endsAt).
+        endsAt:
+          type: string
+          format: date-time
+          description: When the plan ends, once an owner or an admin has canceled it. Bots keep running until then, and it doesn't renew. Present only while a canceled plan is still running; absent otherwise, and from a server that predates it.
         addCardUrl:
           type:
             - string
             - 'null'
           format: uri-reference
           maxLength: 2048
-          description: Where an owner or an admin goes in the browser to add a card, or to update it after a failed payment. A page to open, not an API call. Null for a member, and when the organization needs no card.
+          description: Where an owner or an admin goes in the browser to add a card, or to update it after a failed payment. A page to open, not an API call. Null for a member, and when the organization needs no card. Set for an owner or an admin whose own free runs are left while other members' runs wait for the card (heldBackCount above 0).
+        billingUrl:
+          type:
+            - string
+            - 'null'
+          format: uri-reference
+          maxLength: 2048
+          description: Where an owner or an admin goes in the browser to add a card before one is needed, or to see and change how the organization pays. A page to open, not an API call. Unlike addCardUrl it doesn't mean anything is waiting for a card, so don't prompt because it is set. Null for a member, and where there is nothing to open. Present only while required is true; absent otherwise, and from a server that predates it.
+        cardOnFile:
+          type: boolean
+          description: True when the organization has a card saved that OpenBot uses without asking again. When somebody's free runs end, the organization goes onto the plan and their run goes ahead. While status is active, inviting somebody adds a seat, and the part of the month that is left is on the next invoice. False when there is none. Absent when the organization pays in a way that needs each seat bought first (SEAT_REQUIRED), while required is false, and from a server that predates it.
+        billingAddressNeeded:
+          type: boolean
+          description: 'True when the organization''s billing address is missing or can''t be recognized, so sales tax can''t be worked out. Nothing stops for it: Bots run and people can be invited. Ask an owner or an admin for the address, which they give at billingUrl. Sent only to an owner or an admin, and only while it is needed; absent otherwise, and from a server that predates it.'
+        admins:
+          type: array
+          maxItems: 100
+          description: 'The organization''s owners and then its admins, so a member whose runs are held back knows whom to ask and how to reach them. Present only to a reader who is neither an owner nor an admin, while required is true and the reader''s own runs can''t start until a card is added or updated: status is none, or past_due with every free run used (freeRunsUsedPercent 100), or past_due where this OpenBot gives no free runs. Absent otherwise, and from a server that predates it. Only ever the reader''s own organization''s people.'
+          items:
+            $ref: '#/components/schemas/OrganizationPlanPerson'
+        heldBack:
+          type: array
+          maxItems: 100
+          description: 'The members whose runs can''t start until a card is added or updated, so an owner or an admin is told in the app without anyone asking: every free run of theirs used, while the organization is not on the plan (none) or its last payment failed (past_due). The reader is left out; their own standing is in status. At most 100, those who most recently used their last free run first; heldBackCount says how many there are in all. Present only to an owner or an admin, while required is true and the organization is none or past_due, and then possibly empty. Absent otherwise, and from a server that predates it.'
+          items:
+            $ref: '#/components/schemas/OrganizationPlanPerson'
+        heldBackCount:
+          type: integer
+          minimum: 0
+          description: 'How many members'' runs can''t start until a card is added or updated, the reader left out: heldBack''s people, and any past its first 100. Present exactly when heldBack is.'
+    OrganizationPlanInvoice:
+      type: object
+      description: One invoice for the organization's plan.
+      required:
+        - id
+        - issuedAt
+        - totalCents
+        - status
+        - url
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The invoice's id. Opaque.
+        issuedAt:
+          type: string
+          format: date-time
+          description: When it was issued.
+        totalCents:
+          type: integer
+          minimum: 0
+          description: What it comes to, sales tax included, in US cents.
+        status:
+          type: string
+          x-extensible-enum:
+            - paid
+            - unpaid
+            - refunded
+            - partially_refunded
+          description: paid, or unpaid while a payment is still owed. An unpaid one is paid by updating the card at billingUrl. refunded once everything charged for it was given back, or partially_refunded once a part of it was. Show an invoice whose status you don't know without one.
+        refundedCents:
+          type: integer
+          minimum: 1
+          description: How much was given back, sales tax included, in US cents. Present exactly when status is refunded or partially_refunded.
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Where to read or download the invoice, in the browser. Anyone with the address can open it, and it stops working after a while, so read the list again instead of keeping it.
+    OrganizationPlanInvoicePage:
+      type: object
+      description: One page of an organization's invoices, newest first.
+      required:
+        - invoices
+        - nextCursor
+      properties:
+        invoices:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/OrganizationPlanInvoice'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
     Invitation:
       type: object
       description: An invitation as the person it was sent to sees it. status is the server's verdict.
@@ -55327,6 +56029,24 @@ components:
           description: 'Accepted and ignored: never kept and never forwarded. A link to the welcome page can name any installation, so a visitor token sent from a browser could tie one person''s visits to someone else''s. Kept in the schema so a page that sends it is not refused.'
         firstTouch:
           $ref: '#/components/schemas/FirstTouch'
+    TrackingChoice:
+      type: object
+      description: A choice about tracking a person made on OpenBot's website.
+      additionalProperties: false
+      required:
+        - choice
+      properties:
+        choice:
+          type: string
+          enum:
+            - accepted
+            - withdrawn
+          description: What the person chose.
+        choiceId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+          description: 'The random (version 4) UUID the website made for the acceptance this choice is about: the new acceptance, or the one withdrawn. Left out when the website has none. Any other UUID version is refused.'
     TeamSource:
       type: string
       description: 'Where a team comes from. openbot is a team made here. directory is a group of the company''s directory, kept in step with it: its name and its people are the directory''s and can''t be changed here.'
@@ -55782,6 +56502,9 @@ components:
         createdAt:
           type: string
           format: date-time
+        moveHold:
+          type: boolean
+          description: This rule holds the Bot until the move is confirmed. It can be removed when custom rules are off.
     PersonApprovalRulePage:
       type: object
       required:
@@ -56412,6 +57135,9 @@ components:
         createdAt:
           type: string
           format: date-time
+        moveHold:
+          type: boolean
+          description: This rule holds the Bot until an admin removes it. It can't be changed, only removed.
     ApprovalRulePage:
       type: object
       required:
@@ -65416,6 +66142,21 @@ components:
         name:
           type: string
           description: The Bot's name.
+    MoveNoteRecord:
+      type: object
+      description: 'A record of a move''s bundle: a row by its table and the columns that key it, or a workspace file (table workspace-file) by its Bot and path. Ids and paths only, never what the record holds.'
+      required:
+        - table
+        - key
+      properties:
+        table:
+          type: string
+          description: The row's table, or the record's kind for a workspace file.
+        key:
+          type: object
+          description: Each column that keys the record, with its value there.
+          additionalProperties:
+            type: string
     MoveNote:
       type: object
       description: Something that moved differently, or not at all, and why, in a sentence a person reads.
@@ -65447,11 +66188,21 @@ components:
           description: The names of the items, such as the Bots, when there are a few.
           items:
             type: string
+        actBeforeRemoval:
+          type: boolean
+          description: 'True when the person must act in the OpenBot the move came from (such as copying what they want to keep) before a client removes it: a client shows the note with its items, and removes that OpenBot only after the person confirms. False when the note asks nothing of that OpenBot. A client reads a note that names items without this field as true.'
         bots:
           type: array
           description: The Bots the note is about, by their id here, so a client can open each one. Only on a note about Bots that need something done (bot-key-not-brought); absent otherwise.
           items:
             $ref: '#/components/schemas/MoveNoteBot'
+        records:
+          type: array
+          description: For each of items, in the same order, the record of the move's own bundle that the item names, so a client finds it in the copy of the bundle it sent rather than by reading the item's words; null for an item that names no one record. Absent when no item names one.
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/MoveNoteRecord'
+              - type: 'null'
     Import:
       type: object
       required:
@@ -65534,6 +66285,9 @@ components:
           type: string
           minLength: 1
           description: What went wrong, when failed, in a sentence a person reads.
+        hold:
+          type: string
+          description: '`held` when the server holds every Bot this move brings until the person confirms the move. Absent for a move between organizations.'
     ImportPage:
       type: object
       required:
@@ -65593,6 +66347,17 @@ components:
           type: integer
           minimum: 0
           description: For files, how many bytes are in this organization's file store now, read from the store itself.
+    ImportVerificationItem:
+      type: object
+      required:
+        - kind
+      properties:
+        kind:
+          $ref: '#/components/schemas/MoveKind'
+        name:
+          type: string
+          minLength: 1
+          description: The item's name, when the caller may see it.
     ImportVerification:
       type: object
       required:
@@ -65625,6 +66390,11 @@ components:
           description: The apps that came across connected.
           items:
             $ref: '#/components/schemas/CarriedApp'
+        notMatching:
+          type: array
+          description: 'What doesn''t match, item by item: empty when matches. name is left out when the caller may not see the item; then only its kind is shown.'
+          items:
+            $ref: '#/components/schemas/ImportVerificationItem'
     ConversationRunResponse:
       type: object
       required:
@@ -67904,6 +68674,93 @@ components:
           x-extensible-enum:
             - sent
           description: 'sent: the request reached OpenBot by CopilotKit. Read a value you don''t know as sent.'
+    Billing:
+      type: object
+      description: The billing state of a self-hosted licence, for the caller.
+      required:
+        - status
+        - since
+        - asOf
+        - trialEndsAt
+        - trialDaysLeft
+        - locksAt
+        - daysUntilLock
+        - lockReason
+        - canPay
+        - billingUrl
+        - connected
+        - noticeDue
+      properties:
+        status:
+          type: string
+          x-extensible-enum:
+            - none
+            - trial
+            - paid
+            - payment_failed
+            - locked
+          description: 'none: the licence has no billing state, and getLicence says all there is to show. trial: it is on a trial. paid: it is paid. payment_failed: a payment failed, and Bots still run. locked: Bots don''t run until the billing state changes. A later OpenBot may add a status; read one you don''t know as none.'
+        since:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When this status began. For payment_failed, the first payment that failed. Null when status is none.
+        asOf:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: The moment this state was true. A later one replaces an earlier one. Null when status is none.
+        trialEndsAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When the trial ends or ended. Null where there is none to tell of.
+        trialDaysLeft:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          description: Whole days until the trial ends, rounded down. Null unless status is trial.
+        locksAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When status becomes locked if nothing changes, for showing to people. During a trial, null means it carries on by itself when the trial ends. While paid, a date means the plan was cancelled and ends then. Null where nothing is set to lock it.
+        daysUntilLock:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          description: Whole days until locksAt, rounded down. Null unless status is payment_failed.
+        lockReason:
+          type:
+            - string
+            - 'null'
+          x-extensible-enum:
+            - trial_ended
+            - payment_failed
+            - cancelled
+          description: 'Why status is locked: the trial ended, a payment failed, or the plan was cancelled. Null while it isn''t locked, or where the reason isn''t known. A later OpenBot may add a reason; read one you don''t know as null.'
+        canPay:
+          type: boolean
+          description: 'Whether the caller can settle it: an administrator of the organization `default`. Anybody else asks an admin.'
+        billingUrl:
+          type:
+            - string
+            - 'null'
+          format: uri
+          maxLength: 2048
+          description: The billing page, opened in the browser. Null where canPay is false, and while its address isn't known.
+        connected:
+          type: boolean
+          description: Whether this OpenBot is connected for managed updates. While it is false, a change on the billing page still shows here, though it can take longer, and the licence doesn't renew by itself until an administrator connects it (startManagementEnrollment).
+        noticeDue:
+          type: boolean
+          description: Whether to show the caller the notice about a failed payment now. Once it is on screen, say so with recordBillingNoticeShown.
     AttachmentUploadStart:
       type: object
       additionalProperties: false
@@ -73849,7 +74706,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     PayloadTooLarge:
-      description: The body is larger than this address takes. Only an address that limits its body answers this; the detail says how much it takes where the limit is a person's to meet.
+      description: The body is larger than this address takes. Where an operation's description says so, the file the body carries is refused this way too when it is larger than the limit for its kind or too large once it's unpacked. Only an address that limits its body answers this; the detail says how much it takes where the limit is a person's to meet.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -74327,6 +75184,27 @@ components:
                 status: 409
                 detail: That Idempotency-Key was used for a different request.
                 code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    PersonSuspensionConflict:
+      description: 'An administrator asking it of themselves, or a suspension that isn''t allowed: of somebody the deployment''s configuration names as an administrator, or of an owner by somebody who isn''t one. Or the Idempotency-Key was used for a different request.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            ownAccess:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: You can't suspend yourself.
+                code: CONFLICT
                 category: conflict
                 retryable: false
                 requestId: req_example
@@ -74885,7 +75763,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     UnsupportedFile:
-      description: The file is not a type OpenBot can read.
+      description: 'The file is of a kind this operation refuses: for an attachment, a picture OpenBot can''t show (AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF), a file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn''t one, or a file named .docx, .xlsx or .pptx that OpenBot can''t open as one (not one at all, an older Office file, one with a password or macros, a template or a slide show); for a transcription, a recording that isn''t WebM, MP4 or WAV audio.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -74900,6 +75778,17 @@ components:
                 title: That media type is not supported.
                 status: 415
                 detail: This recording format is not supported. Use WebM, MP4, or WAV audio.
+                code: UNSUPPORTED_MEDIA_TYPE
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            officeFile:
+              value:
+                type: https://open.bot/errors/unsupported-media-type
+                title: Unsupported media type.
+                status: 415
+                detail: '''budget.xlsx'' is an older Office file or has a password. Save it as a .xlsx without a password and attach it again.'
                 code: UNSUPPORTED_MEDIA_TYPE
                 category: validation
                 retryable: false
@@ -76381,7 +77270,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     ComponentConflict:
-      description: A Playground component needs a description and HTML before it can be published, a component that comes with OpenBot can't be deleted or written in Playground, or the Idempotency-Key was used for a different request.
+      description: A Playground component needs a description and HTML before it can be published, a component that comes with OpenBot can't be deleted or given a source of its own, or the Idempotency-Key was used for a different request.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -76395,7 +77284,7 @@ components:
                 type: https://open.bot/errors/conflict
                 title: The request conflicts with the current state.
                 status: 409
-                detail: Weather card needs HTML before it can be published. Add it in Playground.
+                detail: Weather card needs HTML before it can be published. Add it in Admin, under UI components, New UI component.
                 code: CONFLICT
                 category: conflict
                 retryable: false
@@ -77420,6 +78309,48 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    PlanNotRunning:
+      description: 'The organization has no plan running that can be canceled or kept: it never had one, it has ended, or the organization has no billingUrl. Or the Idempotency-Key was used for a different request.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            ended:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: This plan has ended. Add a card to start a new one.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BillingUnavailable:
+      description: This OpenBot could not reach billing just now, so nothing was changed. Asking again may work.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unreachable:
+              value:
+                type: https://open.bot/errors/service-unavailable
+                title: A service OpenBot depends on is unavailable.
+                status: 503
+                detail: Couldn't reach billing just now. Try again in a moment.
+                code: SERVICE_UNAVAILABLE
+                category: dependency
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
     InvitationNotFound:
       description: There is no such invitation, or it was sent to another address.
       headers:
@@ -77742,6 +78673,27 @@ components:
                 title: Permission denied.
                 status: 403
                 detail: Only OpenBot's website may send this from a browser.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    TrackingChoiceOriginRefused:
+      description: 'The request did not come from OpenBot''s website (PERMISSION_DENIED): a browser on another site, or a request with no Origin. Nothing in it was read or kept.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            anotherSite:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only OpenBot's website may send this.
                 code: PERMISSION_DENIED
                 category: permission
                 retryable: false
@@ -82904,7 +83856,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     AttachmentTooLarge:
-      description: The file is larger than this OpenBot takes for a file of its kind (the deployment's attachmentLimits). Nothing was kept.
+      description: The file is larger than this OpenBot takes. Starting an upload (createAttachmentUpload), it is larger than the largest file of any kind the deployment's attachmentLimits take, and no part was sent. Completing one (completeAttachmentUpload), it is larger than they take for a file of its kind, or it is a Word, Excel or PowerPoint file too large once it's unpacked; nothing was kept.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -82918,7 +83870,7 @@ components:
                 type: https://open.bot/errors/attachment-too-large
                 title: The file is larger than OpenBot takes.
                 status: 422
-                detail: '''budget.xlsx'' is larger than the 8MB limit for spreadsheets.'
+                detail: '''budget.xlsx'' is larger than the 8MB limit for Excel workbooks.'
                 code: ATTACHMENT_TOO_LARGE
                 category: validation
                 retryable: false
@@ -84808,6 +85760,45 @@ components:
             name: Research Assistant
             owner: null
         nextCursor: eyJ2IjoxLCJvIjoiZGVmYXVsdCJ9
+    SignedOutPerson:
+      summary: Signed out everywhere.
+      value:
+        person:
+          id: 2fn8w1c6y4tq7h0mbe3s
+          email: sam.ortiz@acme.com
+          name: Sam Ortiz
+          image: null
+          role: member
+          needsName: false
+          onboarding:
+            step: 3
+            completedAt: '2026-11-05T10:02:47.000Z'
+          providers:
+            - microsoft
+          lastSignedInAt: '2026-11-13T17:41:30.000Z'
+          revoked: false
+          suspended: false
+          configuredAdmin: false
+        signedInElsewhere: false
+    SuspendedPerson:
+      summary: Suspended, with everything of theirs kept.
+      value:
+        person:
+          id: 2fn8w1c6y4tq7h0mbe3s
+          email: sam.ortiz@acme.com
+          name: Sam Ortiz
+          image: null
+          role: member
+          needsName: false
+          onboarding:
+            step: 3
+            completedAt: '2026-11-05T10:02:47.000Z'
+          providers:
+            - microsoft
+          lastSignedInAt: '2026-11-13T17:41:30.000Z'
+          revoked: false
+          suspended: true
+          configuredAdmin: false
     ServiceTermsToAgreeExample:
       summary: OpenBot Cloud, for somebody who hasn't agreed yet.
       value:
@@ -85942,6 +86933,15 @@ components:
       value:
         next: consent
         authorizationUrl: https://accounts.google.com/o/oauth2/v2/auth?client_id=example.apps.googleusercontent.com&response_type=code&state=sealed
+    ConnectionStartFromPhone:
+      summary: The app's sign-in page, for OpenBot Mobile to open with its ticket.
+      value:
+        next: consent
+        authorizationUrl: https://accounts.google.com/o/oauth2/v2/auth?client_id=example.apps.googleusercontent.com&response_type=code&state=sealed
+        browserTicket:
+          url: https://openbot.example.com/api/plugins/connect/open
+          ticket: example-ticket
+          expiresAt: '2026-12-22T17:02:00.000Z'
     ConnectionStartForm:
       summary: The one box Linear asks for.
       value:
@@ -87519,6 +88519,21 @@ components:
         trialEndsAt: null
         renewsAt: null
         addCardUrl: null
+        billingUrl: /api/auth/hosted/billing?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
+        cardOnFile: false
+    OrganizationPlanFreeCardOnFile:
+      summary: On the free allowance with a card already saved, read by an admin. Nothing asks for a card when the free runs end.
+      value:
+        required: true
+        status: free
+        freeRunsUsedPercent: 42
+        freeRunsUsed: 212
+        freeRunsLimit: 500
+        trialEndsAt: null
+        renewsAt: null
+        addCardUrl: null
+        billingUrl: /api/auth/hosted/billing?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
+        cardOnFile: true
     OrganizationPlanFreeRunsUsedUp:
       summary: Every free run used and no plan yet, read by an admin.
       value:
@@ -87531,6 +88546,31 @@ components:
         trialEndsAt: null
         renewsAt: null
         addCardUrl: /api/auth/hosted/checkout?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
+        heldBack:
+          - id: Kd2mQ8vRt4Xn6PcB1sWy9hJe
+            email: bo@acme.example
+            name: Bo Park
+            image: null
+            role: member
+        heldBackCount: 1
+    OrganizationPlanFreeRunsUsedUpMember:
+      summary: Every free run used and no plan yet, read by a member, with the admins to ask.
+      value:
+        required: true
+        status: none
+        freeRunsUsedPercent: 100
+        freeRunsUsed: 500
+        freeRunsLimit: 500
+        freeRunsAllowance: 500
+        trialEndsAt: null
+        renewsAt: null
+        addCardUrl: null
+        admins:
+          - id: Wm4pZ7tKc1Xb9RnQ2sYd6hLe
+            email: dana@acme.example
+            name: Dana Reyes
+            image: null
+            role: owner
     OrganizationPlanCopilotKitEmployee:
       summary: An employee of the company that makes OpenBot, past the free allowance, whose runs still go ahead.
       value:
@@ -87545,13 +88585,15 @@ components:
         renewsAt: null
         addCardUrl: null
     OrganizationPlanActive:
-      summary: An organization on the plan.
+      summary: An organization on the plan with a card saved, read by an admin. Inviting somebody adds a seat.
       value:
         required: true
         status: active
         trialEndsAt: null
         renewsAt: '2026-12-23T09:30:00Z'
         addCardUrl: null
+        billingUrl: /api/auth/hosted/billing?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
+        cardOnFile: true
     OrganizationPlanNotRequired:
       summary: An OpenBot that needs no plan.
       value:
@@ -87568,6 +88610,33 @@ components:
         trialEndsAt: '2026-12-20T09:30:00Z'
         renewsAt: null
         addCardUrl: null
+    OrganizationPlanCanceled:
+      summary: A canceled plan that runs until the end of the month paid for, read by an admin.
+      value:
+        required: true
+        status: active
+        trialEndsAt: null
+        renewsAt: null
+        endsAt: '2026-12-23T09:30:00Z'
+        addCardUrl: null
+        billingUrl: /api/auth/hosted/billing?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
+        cardOnFile: true
+    OrganizationPlanInvoicePageLast:
+      summary: Two months paid for, a part of the later one given back.
+      value:
+        invoices:
+          - id: in_1TnQ8vRt4Xn6PcB1sWy9hJe
+            issuedAt: '2026-11-23T09:30:00Z'
+            totalCents: 1088
+            status: partially_refunded
+            refundedCents: 544
+            url: https://pay.stripe.com/receipts/invoices/example-november
+          - id: in_1TcM2kLw7Vb3RnC5sYd0fKe
+            issuedAt: '2026-10-23T09:30:00Z'
+            totalCents: 544
+            status: paid
+            url: https://invoice.stripe.com/i/example-october
+        nextCursor: null
     InvitationPageLast:
       summary: One invitation waiting for the caller.
       value:
@@ -87690,6 +88759,16 @@ components:
       summary: 'A new installation the website kept no visit for (attribution accepted, nothing recorded): the id alone. An ad may still have brought it.'
       value:
         installationId: 3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88
+    TrackingChoiceWithdrawn:
+      summary: A person withdrew the acceptance the website made this id for.
+      value:
+        choice: withdrawn
+        choiceId: 5c0e7f1a-2b64-4d39-8a17-6f3b9d20c4e5
+    TrackingChoiceAccepted:
+      summary: A person who had withdrawn accepted again, under a new id.
+      value:
+        choice: accepted
+        choiceId: e81b3a90-47cd-4f26-9b05-1d7c62f8ae34
     TeamPageLast:
       summary: An organization's teams, on one page.
       value:
@@ -91166,6 +92245,126 @@ components:
         renewsItself: false
         sharingRequired: false
         canRequestMoreTime: false
+    BillingNoneExample:
+      summary: A licence with no billing state.
+      value:
+        status: none
+        since: null
+        asOf: null
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: null
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: null
+        connected: false
+        noticeDue: false
+    BillingTrialExample:
+      summary: A trial with 12 days left, which then locks.
+      value:
+        status: trial
+        since: '2027-01-02T17:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: '2027-01-21T17:00:00.000Z'
+        trialDaysLeft: 12
+        locksAt: '2027-01-21T17:00:00.000Z'
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingTrialCarriesOnExample:
+      summary: A trial that carries on by itself when it ends.
+      value:
+        status: trial
+        since: '2027-01-02T17:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: '2027-01-21T17:00:00.000Z'
+        trialDaysLeft: 12
+        locksAt: null
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingPaidExample:
+      summary: A paid licence.
+      value:
+        status: paid
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: null
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingPaidEndsExample:
+      summary: A paid licence whose plan was cancelled, and when it ends.
+      value:
+        status: paid
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: '2027-01-28T17:00:00.000Z'
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingPaymentFailedExample:
+      summary: A payment failed, and this member hasn't seen the notice.
+      value:
+        status: payment_failed
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: '2027-01-12T17:00:00.000Z'
+        daysUntilLock: 3
+        lockReason: null
+        canPay: false
+        billingUrl: null
+        connected: true
+        noticeDue: true
+    BillingLockedExample:
+      summary: Locked, for an administrator.
+      value:
+        status: locked
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: null
+        daysUntilLock: null
+        lockReason: payment_failed
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingLockedMemberExample:
+      summary: Locked, for a member.
+      value:
+        status: locked
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: null
+        daysUntilLock: null
+        lockReason: payment_failed
+        canPay: false
+        billingUrl: null
+        connected: true
+        noticeDue: false
     AttachmentUploadStartExample:
       summary: A 10MB workbook to send in parts.
       value:

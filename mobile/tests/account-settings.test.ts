@@ -94,5 +94,5 @@ test("Notifications is a tab, and the tab bar has no More", () => {
 
 test("the switch on Notifications shows only while this phone isn't told", () => {
   const screen = readFileSync(app("approvals.tsx"), "utf8");
-  expect(screen).toContain("{pushOn === false ? (");
+  expect(screen).toContain("{push.on === false ? (");
 });

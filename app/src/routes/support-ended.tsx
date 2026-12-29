@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import AgentOrb from "@/components/agents/orb/agent-orb";
+import { OpenBotOrb } from "@/components/agents/openbot-orb";
 
 /**
  * Where a support session ends: Exit on its bar, an admin turning support access off, or its time
@@ -16,7 +16,7 @@ export function SupportEndedPage() {
   return (
     <main className="flex min-h-dvh w-full flex-col items-center">
       <div className="my-auto flex w-full max-w-82 flex-col items-center p-4">
-        <AgentOrb size="56px" />
+        <OpenBotOrb size="56px" />
         <h1 className="mt-8 text-balance text-center font-medium text-2xl tracking-tight">
           Support session ended
         </h1>

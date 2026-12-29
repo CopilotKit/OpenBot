@@ -38,4 +38,6 @@ export interface Person {
   revoked: boolean;
   /** Whether the deployment's configuration names them as an administrator, which nobody can change here: they stay an administrator and keep their access. */
   configuredAdmin: boolean;
+  /** Whether an administrator suspended them: they have no access to this organization until they are reactivated, and keep everything of theirs. Absent from a server that can't suspend. */
+  suspended?: boolean;
 }

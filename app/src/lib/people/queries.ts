@@ -21,6 +21,8 @@ export type Person = {
   lastSignedInAt: string | null;
   /** Whether an administrator has removed them. They keep their row and their history. */
   revoked: boolean;
+  /** Whether an admin suspended them. Absent from a server that can't suspend, or sign out, a member. */
+  suspended?: boolean;
   /**
    * Whether the deployment's configuration fixes their role.
    *

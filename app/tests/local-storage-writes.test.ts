@@ -48,8 +48,8 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     when: "a person queues or sends a message (sessionStorage)",
   },
   "app/src/components/channels/composer/saved-draft.ts": {
-    calls: 2,
-    when: "as the person types or sends, their own draft",
+    calls: 3,
+    when: "as the person types, picks a model or a Bot, or sends: their own draft",
   },
   "app/src/components/chief-of-staff/time-zone-notice.tsx": {
     calls: 1,

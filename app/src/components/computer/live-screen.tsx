@@ -1402,8 +1402,11 @@ export function LiveScreen({
           }
     };
     /**
-     * Paste arrives as one block; CDP inserts it as text rather than key events. On the screen itself (Chromium makes
-     * one there) or in the paste field (`onKeyDown`), and never left in the field: it goes to the Bot's page only.
+     * Paste arrives as one block, and goes as a paste (`paste`), so the Bot's page gets a paste event of its own: a code
+     * split over boxes of one character each spreads it across them, which text typed in at once never did (the first
+     * box kept one digit of a Slack sign-in code, and the rest were lost). On the screen itself (Chromium makes one
+     * there), in the paste field (`onKeyDown`), or in a phone's keyboard field (its own Paste), and never left in the
+     * field: it goes to the Bot's page only.
      */
     const onPaste = (event: ClipboardEvent) => {
       if (!onScreen(event.target)) return;
@@ -1411,7 +1414,7 @@ export function LiveScreen({
       const text = event.clipboardData?.getData("text");
       backToScreen();
       if (!text) return;
-      send({ type: "text", text });
+      send({ type: "text", text, paste: true });
     };
 
     window.addEventListener("keydown", onKeyDown, true);

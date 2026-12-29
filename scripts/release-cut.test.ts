@@ -167,10 +167,11 @@ describe("one command cuts a stable release onto its release branch and merges i
     expect(index(calls, "workflow run")).toBeLessThan(close);
     expect(close).toBeGreaterThan(0);
     expect(reopen).toBeGreaterThan(close);
-    // Merged once, by hand as you, squashed, at the head whose checks passed: no auto-merge, which
-    // a branch with no required checks would merge at once, and no admin merge.
+    // Merged once, by hand as you, as a merge commit (the repository allows no squash), at the head
+    // whose checks passed: no auto-merge, which a branch with no required checks would merge at
+    // once, and no admin merge.
     expect(merges(calls)).toEqual([
-      `pr merge 3600 -R ${REPO} --squash --match-head-commit ${HEAD}`,
+      `pr merge 3600 -R ${REPO} --merge --match-head-commit ${HEAD}`,
     ]);
     const firstPass =
       calls.findIndex((call) => call.startsWith("pr checks")) + 3;

@@ -8,77 +8,15 @@
  * and not tokens of the scheme.
  */
 
-export type Rgb = readonly [r: number, g: number, b: number];
+import type { OrbName, OrbPalette } from "@openbot/shared/orb";
 
-/**
- * One palette: the colors of one of the designers' eight Bot orbs.
- *
- * `silk` is how the orb is painted, as the designers paint theirs (components/agents/bot-orb.tsx).
- *
- * `mesh` is the orb read off on a 3×3 grid (blurred): the top row left to right, then the middle
- * row, then the bottom, the middle one its ground. `deep` is the ground made darker and a little
- * richer, never grey. Home's field and the phone's orb draw from these two.
- */
-export type OrbPalette = {
-  name: OrbName;
-  silk: OrbSilk;
-  mesh: readonly Rgb[];
-  deep: Rgb;
-};
-
-/**
- * An orb's colors in the designers' own layers (Figma, OpenBot Redesign: "Orb / Core" and
- * "Orb / Glow"): its ground sweeps from `from` at the top left to `to` at the foot, with a bright
- * spot of `hot` at the top left fading to white; their picture of silk folds lies over the three in
- * soft light; `rim` is the pale edge and `glow` the light at the foot.
- */
-export type OrbSilk = {
-  from: Rgb;
-  to: Rgb;
-  hot: Rgb;
-  rim: Rgb;
-  glow: Rgb;
-};
-
-/** The eight Bot palettes' names, and `periwinkle`, OpenBot's own orb (`OPENBOT_ORB`). */
-export type OrbName =
-  | "mint"
-  | "yellow"
-  | "pink"
-  | "sky"
-  | "orange"
-  | "red"
-  | "lilac"
-  | "teal"
-  | "periwinkle";
-
-/**
- * OpenBot's own orb: the designers' periwinkle, the nearest of their colors to OpenBot's mark. It
- * is not a Bot's: Home's field and the Business orb draw it, and no Bot does, so a Bot is never
- * mistaken for OpenBot.
- */
-export const OPENBOT_ORB: OrbPalette = {
-  name: "periwinkle",
-  silk: {
-    from: [136, 87, 242],
-    to: [120, 192, 255],
-    hot: [168, 224, 255],
-    rim: [255, 250, 255],
-    glow: [12, 250, 255],
-  },
-  mesh: [
-    [199, 201, 254],
-    [203, 185, 254],
-    [203, 180, 254],
-    [160, 174, 253],
-    [155, 139, 254],
-    [149, 162, 254],
-    [143, 173, 253],
-    [115, 140, 253],
-    [153, 180, 254],
-  ],
-  deep: [110, 81, 216],
-};
+export {
+  OPENBOT_ORB,
+  type OrbName,
+  type OrbPalette,
+  type OrbSilk,
+  type Rgb,
+} from "@openbot/shared/orb";
 
 /**
  * The eight Bot palettes, each its own hue, so a roster of Bots reads as Bots of different colors.

@@ -20,12 +20,17 @@ import {
   type ComposerDraft,
   toAgentOptions,
 } from "@/components/channels/composer";
-import { heldFileOf } from "@/components/channels/composer/attachments";
+import {
+  heldFileOf,
+  refusedHeldAttachments,
+} from "@/components/channels/composer/attachments";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import {
   handDraftOn,
+  spendDraftPicks,
   takeDraft,
 } from "@/components/channels/composer/saved-draft";
+import { useDraftPicks } from "@/components/channels/composer/use-draft-picks";
 import { WorkingNow } from "@/components/channels/working-now";
 import { BusinessLink } from "@/components/edition/business-link";
 import { HomeField, useHomeIntro } from "@/components/home/home-field";
@@ -241,6 +246,8 @@ function RouteComponent() {
    * Bot's New conversation found the message already sent still in the box.
    */
   const draftKey = lockedBot ? `home-bot-${lockedBot.id}` : "home";
+  // The model and Skip approvals picked for those words, kept with them.
+  const kept = useDraftPicks(draftKey);
   /**
    * The Bot named in the box before sending, with `@` or by name in its words: null while it goes to
    * the default Bot.
@@ -258,7 +265,10 @@ function RouteComponent() {
   const fallback = fallbackBot(agents);
   // How the conversation will ask, picked before it exists and saved before its first message runs.
   const goesTo = (addressed ?? fallback)?.id;
-  const skipApprovals = useDraftSkipApprovals(goesTo ? [goesTo] : []);
+  const skipApprovals = useDraftSkipApprovals(
+    goesTo ? [goesTo] : [],
+    kept("skipApprovals"),
+  );
   // The box's message is kept in its draft until its conversation has it; a suggestion has no draft.
   const typedStart = useStartChannel(draftKey, skipApprovals.choice);
   const { pending } = typedStart;
@@ -331,7 +341,12 @@ function RouteComponent() {
    * message runs, as `/channel/new` saves it.
    */
   const models = usePickerCatalogue({ botId: addressed?.id });
-  const draftModel = usePickedBotModel(models.data, agents, addressed);
+  const draftModel = usePickedBotModel(
+    models.data,
+    agents,
+    addressed,
+    kept("model"),
+  );
   const { pickFor } = draftModel;
 
   /**
@@ -370,6 +385,7 @@ function RouteComponent() {
           draft.attachments,
           firstTaskRun,
         );
+        if (starter) spendDraftPicks(draftKey);
         notUsed?.();
         return;
       }
@@ -407,8 +423,13 @@ function RouteComponent() {
                 caught,
                 "Couldn't start the conversation. Try again.",
               ),
+              // Every file but one the server refused, whose sentence is the error.
               files: [
                 ...draft.attachments
+                  .filter(
+                    (attachment) =>
+                      !refusedHeldAttachments(caught).has(attachment.id),
+                  )
                   .map(heldFileOf)
                   .filter((file) => file !== undefined),
                 ...after.files,

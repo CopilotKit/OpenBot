@@ -125,24 +125,13 @@ impl Ports {
         harness: Option<u16>,
         patience: std::time::Duration,
     ) -> std::io::Result<Self> {
-        let mut waiting: Vec<u16> = self
+        let waiting: Vec<u16> = self
             .settings()
             .values()
             .filter_map(|value| value.parse::<u16>().ok())
             .filter(|port| own.contains(port) && !ours.contains(port))
             .collect();
-        waiting.sort_unstable();
-        waiting.dedup();
-        let deadline = std::time::Instant::now() + patience;
-        loop {
-            // A bind, as `available` decides, so a port in TIME_WAIT counts as held too.
-            waiting.retain(|port| bind_loopbacks(*port).is_err());
-            if waiting.is_empty() || std::time::Instant::now() >= deadline {
-                break;
-            }
-            // exact-wait: waits for this machine's own ports to free.
-            std::thread::sleep(std::time::Duration::from_millis(250));
-        }
+        wait_for_own_ports(waiting, patience);
         self.available(ours, harness)
     }
 
@@ -277,6 +266,26 @@ impl Ports {
     }
 }
 
+/**
+Wait, for at most `patience`, until each of `ports` can be bound again: ports this deployment's own
+last run left behind, still letting go ([`Ports::for_start`] says why). Answers those still held.
+Self-Contained waits the same way for its artifacts host's recorded port.
+*/
+pub fn wait_for_own_ports(mut waiting: Vec<u16>, patience: std::time::Duration) -> Vec<u16> {
+    waiting.sort_unstable();
+    waiting.dedup();
+    let deadline = std::time::Instant::now() + patience;
+    loop {
+        // A bind, as `available` decides, so a port in TIME_WAIT counts as held too.
+        waiting.retain(|port| bind_loopbacks(*port).is_err());
+        if waiting.is_empty() || std::time::Instant::now() >= deadline {
+            return waiting;
+        }
+        // exact-wait: waits for the ports this deployment last used to free.
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
 fn parse_port(key: &str, value: &str) -> std::io::Result<u16> {
     value
         .parse::<u16>()
@@ -316,7 +325,7 @@ fn bind_loopbacks(port: u16) -> std::io::Result<Vec<std::net::TcpListener>> {
 }
 
 /// Whether anything accepts a connection on this port on either loopback right now.
-fn something_listens(port: u16) -> bool {
+pub(crate) fn something_listens(port: u16) -> bool {
     [
         std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port)),
         std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, port)),
@@ -781,18 +790,16 @@ fn insert_if_given(env: &mut BTreeMap<String, String>, key: &str, value: &str) {
     }
 }
 
-pub fn compose(
-    intelligence: &Intelligence,
-    model: &Model,
-    engine: &EngineStatus,
-    ports: &Ports,
-    images: &[(String, String)],
-    // Absent means no harness was picked, and the package's gated rows stay dropped.
-    harness: Option<&PickedHarness>,
-    // What a previous run of THIS deployment already minted, so it is not minted again. Empty on a
-    // machine that has never run OpenBot, which is exactly when generating is right.
-    kept: &BTreeMap<String, String>,
-) -> BTreeMap<String, String> {
+/**
+The settings a model connection implies, in one place: Regular writes them to `.env` (`compose`)
+and the native server is started with them (`native_openbot`). Pure: the credential, and the port
+OpenBot's server answers on.
+
+Every model key is in the answer, empty unless the connection uses it, so a writer that keeps
+lines it does not own (`write`) takes an older connection's key out; a process environment made
+fresh leaves the empty ones out. Nothing chosen (`ModelCredential::None`) answers nothing.
+*/
+pub fn model_settings(credential: &ModelCredential, server_port: u16) -> BTreeMap<String, String> {
     let mut env = BTreeMap::new();
 
     /*
@@ -817,7 +824,7 @@ pub fn compose(
      *
      * Written empty rather than omitted, for the same reason: omitting leaves the old line in place.
      */
-    if model.credential != ModelCredential::None {
+    if *credential != ModelCredential::None {
         for key in [
             "OPENAI_API_KEY",
             "OPENAI_BASE_URL",
@@ -863,7 +870,7 @@ pub fn compose(
          * be passed through as a model named "", which is a worse question to ask a provider.
          */
         if !matches!(
-            model.credential,
+            credential,
             ModelCredential::Compatible { .. } | ModelCredential::ProviderOAuth { .. }
         ) {
             for key in ["BOT_MODEL", "AGENT_BOT_MODEL"] {
@@ -871,7 +878,7 @@ pub fn compose(
             }
         }
     }
-    match &model.credential {
+    match credential {
         /*
          * Nothing chosen touches nothing, deliberately.
          *
@@ -919,17 +926,32 @@ pub fn compose(
             env.insert("OPENAI_API_KEY".into(), proxy_token.clone());
             env.insert(
                 "OPENAI_BASE_URL".into(),
-                format!("http://127.0.0.1:{}/api/model-provider/v1", ports.server),
+                format!("http://127.0.0.1:{server_port}{MODEL_GATEWAY_PATH}"),
             );
             env.insert(
                 "OPENAI_CONTAINER_BASE_URL".into(),
-                format!(
-                    "http://host.docker.internal:{}/api/model-provider/v1",
-                    ports.server
-                ),
+                format!("http://host.docker.internal:{server_port}{MODEL_GATEWAY_PATH}"),
             );
             env.insert("BOT_PROVIDER".into(), "openai".into());
             env.insert("BOT_MODEL".into(), model.clone());
+        }
+        ModelCredential::Compatible { model: name, .. } if credential.is_kept_compatible() => {
+            /*
+             * Kept by OpenBot's server, with no address given: the endpoint now in use is the one
+             * set in OpenBot's Settings, which only the server holds. An address and key still here
+             * are an earlier endpoint's, one the person moved away from, so they are emptied (the
+             * key leaves the credential store too: `vault::remember_all`). Nothing can send to that
+             * endpoint again, and Desktop's AI screen never offers its address as the current one.
+             * The Bots reach models through the server's gateway either way (`ai_connection`).
+             */
+            for key in [
+                "OPENAI_API_KEY",
+                "OPENAI_BASE_URL",
+                "OPENAI_CONTAINER_BASE_URL",
+            ] {
+                env.insert(key.into(), String::new());
+            }
+            insert_if_given(&mut env, "BOT_MODEL", name);
         }
         ModelCredential::Compatible {
             base_url,
@@ -968,9 +990,25 @@ pub fn compose(
      * model's own keys, and left alone when nothing was chosen, for the same reasons. See
      * `learning_model`.
      */
-    if let Some(why) = crate::learning_model::unavailable_setting(&model.credential) {
+    if let Some(why) = crate::learning_model::unavailable_setting(credential) {
         env.insert(crate::learning_model::UNAVAILABLE.into(), why.into());
     }
+    env
+}
+
+pub fn compose(
+    intelligence: &Intelligence,
+    model: &Model,
+    engine: &EngineStatus,
+    ports: &Ports,
+    images: &[(String, String)],
+    // Absent means no harness was picked, and the package's gated rows stay dropped.
+    harness: Option<&PickedHarness>,
+    // What a previous run of THIS deployment already minted, so it is not minted again. Empty on a
+    // machine that has never run OpenBot, which is exactly when generating is right.
+    kept: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let mut env = model_settings(&model.credential, ports.server);
 
     // Trimmed, the way the model key beside it already is. All four values come from the same
     // setup screen, which enables its button on `value.trim() !== ""` and then sends the untrimmed
@@ -1437,6 +1475,18 @@ pub enum ModelCredential {
     },
 }
 
+impl ModelCredential {
+    /**
+    A compatible endpoint that OpenBot's server keeps: the one last set in OpenBot's Settings, which
+    Start resumes with no address (`ChosenModel::into_credential_with`). Start empties the address
+    and key Desktop holds from an earlier endpoint, and the next Start resumes this one again from
+    what Settings recorded (`ai_connection::Settled`). Any other compatible choice has an address.
+    */
+    pub fn is_kept_compatible(&self) -> bool {
+        matches!(self, ModelCredential::Compatible { base_url, .. } if base_url.trim().is_empty())
+    }
+}
+
 /// What is sent as the key when the endpoint named needs none.
 ///
 /// A placeholder, not a credential: see the compatible branch of `compose`.
@@ -1502,6 +1552,9 @@ pub const REMOVED_WHEN_UNSET: [&str; 12] = [
     // OpenBot for one person, so a Start takes it out rather than leave the server expecting it.
     "OPENBOT_ORGANIZATION_AUTH_URL",
 ];
+
+/// The path of OpenBot's own model gateway on the server. A sign-in's `OPENAI_BASE_URL` points here.
+pub(crate) const MODEL_GATEWAY_PATH: &str = "/api/model-provider/v1";
 
 /// What `docker-compose.yml` maps `host.docker.internal` to, in place of `host-gateway`.
 pub const HOST_GATEWAY_ENV: &str = "OPENBOT_HOST_GATEWAY";
@@ -1614,20 +1667,88 @@ Not called when the screen was not answered at all, which is the one case that m
 is already there.
 */
 pub fn write_plan_store(dir: &Path, credential: &ModelCredential) -> std::io::Result<()> {
+    write_plan_store_with(dir, credential, platform_protect)
+}
+
+fn write_plan_store_with(
+    dir: &Path,
+    credential: &ModelCredential,
+    protect: Protect,
+) -> std::io::Result<()> {
     let store = match credential {
         ModelCredential::ChatGptPlan { store } if !store.trim().is_empty() => store.trim(),
         _ => "{}",
     };
+    // A sign-in is saved only with its Windows permissions set, on its folder too, for what the
+    // server writes beside it. The empty record every Start writes is saved as before.
+    let sign_in = store != "{}";
     let path = dir.join(CHATGPT_STORE_FILE);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
+        if let Err(error) = protect(parent, true) {
+            if sign_in {
+                return Err(std::io::Error::other(SignInNotPrivate(error)));
+            }
+        }
     }
-    write_private_file(&path, format!("{store}\n").as_bytes())
+    write_private_file_with(&path, format!("{store}\n").as_bytes(), protect, sign_in)
+}
+
+/// What the person reads when a model sign-in can't be saved with Windows permissions, on a drive
+/// that keeps none (exFAT, some network drives).
+pub const SIGN_IN_NOT_PRIVATE: &str = "OpenBot can't set Windows permissions on the drive it is installed on, so it can't save this sign-in there. Install OpenBot on an NTFS drive to sign in.";
+
+/// The error a sign-in write returns where its Windows permissions can't be set.
+#[derive(Debug)]
+struct SignInNotPrivate(std::io::Error);
+
+impl std::fmt::Display for SignInNotPrivate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(SIGN_IN_NOT_PRIVATE)
+    }
+}
+
+impl std::error::Error for SignInNotPrivate {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.0)
+    }
+}
+
+/// Whether a sign-in write failed because its Windows permissions can't be set (`SIGN_IN_NOT_PRIVATE`).
+pub fn is_sign_in_not_private(error: &std::io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|inner| inner.is::<SignInNotPrivate>())
+}
+
+/// Sets the owner-only ACL on a path (`owner_only_acl::protect`): on Windows only, a no-op
+/// elsewhere. Passed in, so a drive that can't keep it is tested on every platform.
+type Protect = fn(&Path, bool) -> std::io::Result<()>;
+
+fn platform_protect(path: &Path, inherit: bool) -> std::io::Result<()> {
+    #[cfg(windows)]
+    return owner_only_acl::protect(path, inherit);
+    #[cfg(not(windows))]
+    {
+        let _ = (path, inherit);
+        Ok(())
+    }
 }
 
 /// Replace a credential or its intent record only after an owner-only temporary file is durable.
-/// A failed write leaves the previous copy available for an explicit retry.
+/// A failed write leaves the previous copy available for an explicit retry. On Windows it gets
+/// the owner-only ACL where the drive keeps one, and the folder's own where it keeps none.
 pub(crate) fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_private_file_with(path, bytes, platform_protect, false)
+}
+
+/// `required`: refused (`SIGN_IN_NOT_PRIVATE`) where the ACL can't be set, rather than written.
+fn write_private_file_with(
+    path: &Path,
+    bytes: &[u8],
+    protect: Protect,
+    required: bool,
+) -> std::io::Result<()> {
     use std::io::Write;
     let parent = path
         .parent()
@@ -1642,6 +1763,13 @@ pub(crate) fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<(
             options.mode(0o600);
         }
         let mut file = options.open(&temporary)?;
+        // Windows has no mode to set: an owner-only ACL instead, before a byte is written. The
+        // rename keeps it.
+        if let Err(error) = protect(&temporary, false) {
+            if required {
+                return Err(std::io::Error::other(SignInNotPrivate(error)));
+            }
+        }
         file.write_all(bytes)?;
         file.sync_all()?;
         std::fs::rename(&temporary, path)?;
@@ -1653,6 +1781,272 @@ pub(crate) fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<(
         let _ = std::fs::remove_file(temporary);
     }
     result
+}
+
+/**
+Whether the folders the server reads model sign-ins from (`.langchain` and `.openbot`) carry the
+owner-only ACL, set now on each: the folder and everything later made in it. On Windows only; a
+no-op that answers false elsewhere, where the files' own modes do it.
+
+The server renews these sign-ins in place from its container, writing a new file and its lock beside
+each. Through WSL2 those files take the folder's inherited ACL, so the folder carries it for them.
+The server stops testing their Linux modes, which WSL shows as 0777, only when Start says these
+permissions are set (`compose_environment`).
+*/
+pub fn sign_in_folders_private(root: &Path) -> bool {
+    cfg!(windows) && sign_in_folders_private_with(root, platform_protect)
+}
+
+fn sign_in_folders_private_with(root: &Path, protect: Protect) -> bool {
+    // `.langchain` is always mounted (`stack::make_sign_in_folder`); `.openbot` only once a
+    // provider sign-in made it (`provider_oauth::write`, which sets the same permissions).
+    let chatgpt = root.join(".langchain");
+    let provider = root.join(".openbot");
+    let chatgpt_private = std::fs::create_dir_all(&chatgpt)
+        .and_then(|()| protect(&chatgpt, true))
+        .is_ok();
+    let provider_private = !provider.is_dir() || protect(&provider, true).is_ok();
+    chatgpt_private && provider_private
+}
+
+/// What tells the server which computer its mounted files are on: the build's OS, and on Windows
+/// only once the sign-in folders' permissions are set (`sign_in_folders_private`). Empty there
+/// otherwise, so the server keeps its own check.
+pub fn host_os_setting(os: &'static str, folders_private: bool) -> &'static str {
+    if os == "windows" && !folders_private {
+        ""
+    } else {
+        os
+    }
+}
+
+/**
+The DACL a private file or folder gets on Windows, in SDDL: protected (`P`, so nothing is inherited
+from the folder above), full control (`FA`) for the person signed in, by their SID, and for SYSTEM
+(`SY`), and nobody else, not even Administrators. `inherit` passes both entries on to every file
+and folder later made inside (`OICI`).
+*/
+#[cfg(any(windows, test))]
+pub(crate) fn owner_only_sddl(user_sid: &str, inherit: bool) -> String {
+    let flags = if inherit { "OICI" } else { "" };
+    format!("D:P(A;{flags};FA;;;{user_sid})(A;{flags};FA;;;SY)")
+}
+
+/**
+Whether a DACL read back from a file or folder, in SDDL, is the owner-only one that was set
+(`expected`, the DACL set, written as text by the same Windows call, so both name each account the
+same way: the built-in Administrator as `LA`, not by its SID). Both must be present, protected
+(`P`, nothing inherited from above), and exactly two entries, full control (`FA`) for the person and
+for SYSTEM (`SY`), and the two must name the same accounts. Anything else is not private: no DACL
+(exFAT and FAT32 keep none, and Windows still reports setting one as done), an empty answer, a third
+entry, or other rights.
+*/
+#[cfg(any(windows, test))]
+pub(crate) fn owner_only_kept(read_back: &str, expected: &str) -> bool {
+    match (
+        owner_only_trustees(read_back),
+        owner_only_trustees(expected),
+    ) {
+        (Some(got), Some(want)) => want.contains(&"SY") && want[0] != want[1] && got == want,
+        _ => false,
+    }
+}
+
+/// The two accounts of an owner-only DACL in SDDL, sorted, or none where it isn't one: protected,
+/// exactly two entries, each allowing full control and inherited from nothing.
+#[cfg(any(windows, test))]
+fn owner_only_trustees(sddl: &str) -> Option<Vec<&str>> {
+    let dacl = sddl.split_once("D:")?.1;
+    let (flags, entries) = dacl.split_once('(').unwrap_or((dacl, ""));
+    if !flags.contains('P') || flags.contains("NO_ACCESS_CONTROL") {
+        return None;
+    }
+    let mut who = Vec::new();
+    for entry in entries.split('(') {
+        let fields: Vec<&str> = entry.trim_end_matches(')').split(';').collect();
+        if fields.len() != 6 || fields[0] != "A" || fields[2] != "FA" || fields[1].contains("ID") {
+            return None;
+        }
+        who.push(fields[5]);
+    }
+    who.sort_unstable();
+    (who.len() == 2).then_some(who)
+}
+
+/// Setting `owner_only_sddl`'s ACL on a path, as the person this app runs as.
+#[cfg(windows)]
+pub(crate) mod owner_only_acl {
+    use std::path::Path;
+
+    use windows::core::{BOOL, HSTRING, PWSTR};
+    use windows::Win32::Foundation::{CloseHandle, LocalFree, ERROR_SUCCESS, HANDLE, HLOCAL};
+    use windows::Win32::Security::Authorization::{
+        ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertSidToStringSidW,
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, GetNamedSecurityInfoW,
+        SetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT,
+    };
+    use windows::Win32::Security::{
+        GetSecurityDescriptorDacl, GetTokenInformation, TokenUser, ACL, DACL_SECURITY_INFORMATION,
+        PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, TOKEN_QUERY, TOKEN_USER,
+    };
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    fn io(error: windows::core::Error) -> std::io::Error {
+        std::io::Error::other(error)
+    }
+
+    /// The SID of the person this process runs as, as text (`S-1-5-21-…`).
+    pub(crate) fn current_user_sid() -> std::io::Result<String> {
+        let mut token = HANDLE::default();
+        // SAFETY: the pseudo-handle of this process, and a handle written by the call.
+        unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.map_err(io)?;
+        let sid = (|| {
+            let mut needed = 0u32;
+            // SAFETY: a size query; it fails with the size needed, which is all it is asked for.
+            let _ = unsafe { GetTokenInformation(token, TokenUser, None, 0, &mut needed) };
+            // u64s, so the TOKEN_USER read from it is aligned.
+            let mut buffer = vec![0u64; (needed as usize).div_ceil(8).max(1)];
+            // SAFETY: `buffer` holds `needed` bytes.
+            unsafe {
+                GetTokenInformation(
+                    token,
+                    TokenUser,
+                    Some(buffer.as_mut_ptr().cast()),
+                    needed,
+                    &mut needed,
+                )
+            }
+            .map_err(io)?;
+            // SAFETY: the call filled `buffer` with a TOKEN_USER, whose SID points inside it.
+            let user = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() };
+            let mut text = PWSTR::null();
+            // SAFETY: a valid SID; `text` is allocated by the call and freed below.
+            unsafe { ConvertSidToStringSidW(user.User.Sid, &mut text) }.map_err(io)?;
+            // SAFETY: the NUL-terminated string the call made.
+            let sid = unsafe { text.to_string() };
+            // SAFETY: allocated by ConvertSidToStringSidW with LocalAlloc.
+            unsafe { LocalFree(Some(HLOCAL(text.0.cast()))) };
+            sid.map_err(std::io::Error::other)
+        })();
+        // SAFETY: the token opened above.
+        let _ = unsafe { CloseHandle(token) };
+        sid
+    }
+
+    /// Replace the DACL of `path` with `owner_only_sddl`'s, inheriting nothing from above it, then
+    /// check that Windows kept it: read back from the path itself (`owner_only_kept`). A drive that
+    /// keeps no permissions (exFAT, FAT32, some network drives) reports the set as done; the read-back
+    /// is what fails there.
+    pub(crate) fn protect(path: &Path, inherit: bool) -> std::io::Result<()> {
+        let expected = set(path, &current_user_sid()?, inherit)?;
+        if super::owner_only_kept(&dacl_sddl(path)?, &expected) {
+            Ok(())
+        } else {
+            Err(std::io::Error::other(
+                "Windows did not keep the permissions on this file or folder",
+            ))
+        }
+    }
+
+    /// The DACL of `path` as Windows reads it back, in SDDL. Empty where it has none.
+    pub(crate) fn dacl_sddl(path: &Path) -> std::io::Result<String> {
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        // SAFETY: a valid path; `descriptor` is allocated by the call and freed below.
+        let status = unsafe {
+            GetNamedSecurityInfoW(
+                &HSTRING::from(path.as_os_str()),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                None,
+                None,
+                None,
+                None,
+                &mut descriptor,
+            )
+        };
+        if status != ERROR_SUCCESS {
+            return Err(std::io::Error::from_raw_os_error(status.0 as i32));
+        }
+        if descriptor.0.is_null() {
+            return Ok(String::new());
+        }
+        let sddl = descriptor_sddl(descriptor);
+        // SAFETY: allocated by GetNamedSecurityInfoW with LocalAlloc.
+        unsafe { LocalFree(Some(HLOCAL(descriptor.0))) };
+        sddl
+    }
+
+    /// A descriptor's DACL in SDDL, as Windows writes it: the same call for what is set and what
+    /// is read back, so both name each account the same way (the built-in Administrator as `LA`).
+    fn descriptor_sddl(descriptor: PSECURITY_DESCRIPTOR) -> std::io::Result<String> {
+        let mut text = PWSTR::null();
+        // SAFETY: a valid descriptor; `text` is allocated by the call and freed below.
+        let converted = unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                descriptor,
+                SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION,
+                &mut text,
+                None,
+            )
+        }
+        .map_err(io);
+        let sddl = converted.and_then(|()| {
+            // SAFETY: the NUL-terminated string the call made.
+            unsafe { text.to_string() }.map_err(std::io::Error::other)
+        });
+        // SAFETY: allocated by the call above with LocalAlloc; freeing null is a no-op.
+        unsafe { LocalFree(Some(HLOCAL(text.0.cast()))) };
+        sddl
+    }
+
+    /// Sets `owner_only_sddl`'s DACL on `path`, and answers it in SDDL as Windows writes it.
+    fn set(path: &Path, sid: &str, inherit: bool) -> std::io::Result<String> {
+        let sddl = HSTRING::from(super::owner_only_sddl(sid, inherit));
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        // SAFETY: a valid SDDL string; `descriptor` is allocated by the call and freed below.
+        unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                &sddl,
+                SDDL_REVISION_1,
+                &mut descriptor,
+                None,
+            )
+        }
+        .map_err(io)?;
+        let result = (|| {
+            let mut present = BOOL::default();
+            let mut defaulted = BOOL::default();
+            let mut dacl: *mut ACL = std::ptr::null_mut();
+            // SAFETY: the descriptor made above; `dacl` points inside it.
+            unsafe {
+                GetSecurityDescriptorDacl(descriptor, &mut present, &mut dacl, &mut defaulted)
+            }
+            .map_err(io)?;
+            if !present.as_bool() || dacl.is_null() {
+                return Err(std::io::Error::other("the owner-only ACL has no DACL"));
+            }
+            // SAFETY: a valid path and DACL; the call copies the DACL.
+            let status = unsafe {
+                SetNamedSecurityInfoW(
+                    &HSTRING::from(path.as_os_str()),
+                    SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                    None,
+                    None,
+                    Some(dacl),
+                    None,
+                )
+            };
+            if status != ERROR_SUCCESS {
+                return Err(std::io::Error::from_raw_os_error(status.0 as i32));
+            }
+            descriptor_sddl(descriptor)
+        })();
+        // SAFETY: allocated by ConvertStringSecurityDescriptorToSecurityDescriptorW with LocalAlloc.
+        unsafe { LocalFree(Some(HLOCAL(descriptor.0))) };
+        result
+    }
 }
 
 /// A saved ChatGPT sign-in this version can use: a Sign in with ChatGPT credential record
@@ -1727,6 +2121,29 @@ pub fn write(
     // copy would sit in the file forever, since `write` otherwise keeps every line it does not own.
     purge: &BTreeMap<String, String>,
 ) -> std::io::Result<()> {
+    let existing = match std::fs::read_to_string(path) {
+        Ok(existing) => existing,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => {
+            return Err(std::io::Error::new(
+                error.kind(),
+                format!("{}: {error}", path.display()),
+            ))
+        }
+    };
+    let out = merged(&existing, owned, purge)?;
+    // Publish only after the replacement is private and durable. Tightening permissions after
+    // writing exposes new bytes through the old mode (and through any links to the old inode).
+    write_private_file(path, out.as_bytes())
+}
+
+/// The text `write` puts in a file that holds `existing`: its lines, less the ones `owned` or
+/// `purge` names, then `owned` under the banner.
+pub(crate) fn merged(
+    existing: &str,
+    owned: &BTreeMap<String, String>,
+    purge: &BTreeMap<String, String>,
+) -> std::io::Result<String> {
     // Each unquoted row is one setting. A line break in a model name must not become another
     // setting, and a refused update must leave the previous file untouched.
     if owned
@@ -1738,17 +2155,7 @@ pub fn write(
             "OpenBot setting names and values must not contain line breaks.",
         ));
     }
-    let existing = match std::fs::read_to_string(path) {
-        Ok(existing) => existing,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => {
-            return Err(std::io::Error::new(
-                error.kind(),
-                format!("{}: {error}", path.display()),
-            ))
-        }
-    };
-    let carried = carried(&existing);
+    let carried = carried(existing);
     let mut out = String::new();
 
     for line in existing.lines() {
@@ -1781,16 +2188,246 @@ pub fn write(
         let value = carried.get(key).unwrap_or(value);
         out.push_str(&format!("{key}={value}\n"));
     }
-
-    // Publish only after the replacement is private and durable. Tightening permissions after
-    // writing exposes new bytes through the old mode (and through any links to the old inode).
-    write_private_file(path, out.as_bytes())
+    Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::temp_root;
+
+    /// A drive that keeps no Windows permissions (exFAT, some network drives): setting the ACL
+    /// fails there. Faked, as this runs on any platform.
+    fn no_windows_permissions(_: &Path, _: bool) -> std::io::Result<()> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "the drive keeps no Windows permissions",
+        ))
+    }
+
+    fn windows_permissions(_: &Path, _: bool) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    /// On a drive without Windows permissions OpenBot starts as it did before: every file is
+    /// written, the plan's empty record too, and the server is not told the host is Windows, so it
+    /// keeps its own check.
+    #[test]
+    fn a_drive_without_windows_permissions_still_starts() {
+        let root = temp_root("no-windows-permissions");
+        std::fs::create_dir_all(&root).unwrap();
+        let other = root.join("saved-intent.json");
+        write_private_file_with(&other, b"{}", no_windows_permissions, false).unwrap();
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "{}");
+        write_plan_store_with(&root, &ModelCredential::None, no_windows_permissions).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join(CHATGPT_STORE_FILE)).unwrap(),
+            "{}\n"
+        );
+        assert!(!sign_in_folders_private_with(&root, no_windows_permissions));
+        assert_eq!(host_os_setting("windows", false), "");
+        // Where the permissions are set, the server is told; other computers are named as they are.
+        assert!(sign_in_folders_private_with(&root, windows_permissions));
+        assert_eq!(host_os_setting("windows", true), "windows");
+        assert_eq!(host_os_setting("macos", false), "macos");
+        assert_eq!(host_os_setting("linux", false), "linux");
+    }
+
+    /// There only the ChatGPT sign-in is refused, saying why, and the record before it is kept.
+    #[test]
+    fn a_drive_without_windows_permissions_refuses_only_the_chatgpt_sign_in() {
+        let root = temp_root("no-windows-permissions-sign-in");
+        write_plan_store_with(&root, &ModelCredential::None, no_windows_permissions).unwrap();
+        let refused = write_plan_store_with(
+            &root,
+            &ModelCredential::ChatGptPlan {
+                store: "{\"client_id\":\"c\"}".into(),
+            },
+            no_windows_permissions,
+        )
+        .unwrap_err();
+        assert!(is_sign_in_not_private(&refused), "{refused}");
+        assert_eq!(refused.to_string(), SIGN_IN_NOT_PRIVATE);
+        assert_eq!(
+            std::fs::read_to_string(root.join(CHATGPT_STORE_FILE)).unwrap(),
+            "{}\n"
+        );
+        // With the permissions set, the same sign-in is saved.
+        write_plan_store_with(
+            &root,
+            &ModelCredential::ChatGptPlan {
+                store: "{\"client_id\":\"c\"}".into(),
+            },
+            windows_permissions,
+        )
+        .unwrap();
+    }
+
+    /// The ACL a sign-in file gets on Windows: nothing inherited, the person and SYSTEM alone.
+    #[test]
+    fn a_private_file_on_windows_is_the_person_and_system_alone() {
+        let sid = "S-1-5-21-1004336348-1177238915-682003330-1001";
+        assert_eq!(
+            owner_only_sddl(sid, false),
+            "D:P(A;;FA;;;S-1-5-21-1004336348-1177238915-682003330-1001)(A;;FA;;;SY)"
+        );
+        // A folder passes both on to what is made in it, the server's renewals included.
+        assert_eq!(
+            owner_only_sddl(sid, true),
+            "D:P(A;OICI;FA;;;S-1-5-21-1004336348-1177238915-682003330-1001)(A;OICI;FA;;;SY)"
+        );
+    }
+
+    /// Check that Windows kept the permissions on the sign-in files: what it reads back counts as
+    /// private only when it is the owner-only DACL itself. As read back on Windows Server 2025
+    /// (OpenBot issue 4383): an NTFS record and folder, and an exFAT drive, which keeps none.
+    #[test]
+    fn only_the_owner_only_dacl_read_back_counts_as_private() {
+        let sid = "S-1-5-21-1004336348-1177238915-682003330-1001";
+        let set = owner_only_sddl(sid, false);
+        let kept = |sddl: &str| owner_only_kept(sddl, &set);
+        assert!(kept(&format!("D:PAI(A;;FA;;;{sid})(A;;FA;;;SY)")));
+        assert!(kept(&format!("D:PAI(A;OICI;FA;;;{sid})(A;OICI;FA;;;SY)")));
+        assert!(kept(&owner_only_sddl(sid, false)));
+        // exFAT and FAT32: no DACL at all, or an empty answer.
+        assert!(!kept(""));
+        assert!(!kept("D:NO_ACCESS_CONTROL"));
+        assert!(!kept("D:P"));
+        // Inheritance on, or what an ordinary NTFS folder hands down.
+        assert!(!kept(&format!("D:AI(A;;FA;;;{sid})(A;;FA;;;SY)")));
+        assert!(!kept(&format!("D:PAI(A;ID;FA;;;{sid})(A;ID;FA;;;SY)")));
+        assert!(!kept(
+            "D:AI(A;ID;0x1301bf;;;BU)(A;ID;FA;;;SY)(A;ID;FA;;;BA)"
+        ));
+        // Any other entry, a missing one, or less than full control.
+        assert!(!kept(&format!(
+            "D:PAI(A;;FA;;;{sid})(A;;FA;;;SY)(A;;FA;;;BA)"
+        )));
+        assert!(!kept(&format!("D:PAI(A;;FA;;;{sid})")));
+        assert!(!kept(&format!("D:PAI(A;;FR;;;{sid})(A;;FA;;;SY)")));
+        assert!(!kept(&format!("D:PAI(D;;FA;;;{sid})(A;;FA;;;SY)")));
+        assert!(!kept("D:PAI(A;;FA;;;SY)(A;;FA;;;SY)"));
+        let system = "D:P(A;;FA;;;SY)(A;;FA;;;SY)";
+        assert!(!owner_only_kept(system, system));
+        // The built-in Administrator: Windows writes it as `LA`, in what was set and in what it
+        // reads back alike. Another account read back is still refused.
+        let administrator = "D:P(A;;FA;;;LA)(A;;FA;;;SY)";
+        assert!(owner_only_kept(
+            "D:PAI(A;;FA;;;LA)(A;;FA;;;SY)",
+            administrator
+        ));
+        assert!(!owner_only_kept(
+            &format!("D:PAI(A;;FA;;;{sid})(A;;FA;;;SY)"),
+            administrator
+        ));
+        assert!(!kept("D:PAI(A;;FA;;;LA)(A;;FA;;;SY)"));
+    }
+
+    /// What Windows itself says the plan's record and a file the server later makes beside it
+    /// allow (OpenBot issue 4383): protected, the person and SYSTEM, nobody else.
+    #[cfg(windows)]
+    #[test]
+    fn windows_keeps_the_plans_record_and_its_folder_to_the_person() {
+        use windows::core::{HSTRING, PWSTR};
+        use windows::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HLOCAL};
+        use windows::Win32::Security::Authorization::{
+            ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertStringSidToSidW,
+            GetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT,
+        };
+        use windows::Win32::Security::{
+            EqualSid, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+        };
+
+        fn dacl(path: &Path) -> String {
+            let mut descriptor = PSECURITY_DESCRIPTOR::default();
+            let status = unsafe {
+                GetNamedSecurityInfoW(
+                    &HSTRING::from(path.as_os_str()),
+                    SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION,
+                    None,
+                    None,
+                    None,
+                    None,
+                    &mut descriptor,
+                )
+            };
+            assert_eq!(status, ERROR_SUCCESS);
+            let mut text = PWSTR::null();
+            unsafe {
+                ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                    descriptor,
+                    SDDL_REVISION_1,
+                    DACL_SECURITY_INFORMATION,
+                    &mut text,
+                    None,
+                )
+            }
+            .unwrap();
+            let sddl = unsafe { text.to_string() }.unwrap();
+            unsafe {
+                LocalFree(Some(HLOCAL(text.0.cast())));
+                LocalFree(Some(HLOCAL(descriptor.0)));
+            }
+            sddl
+        }
+
+        // Whether two SIDs in SDDL, either by a short name or in full, are one account.
+        fn same_account(a: &str, b: &str) -> bool {
+            let (mut first, mut second) = (PSID::default(), PSID::default());
+            unsafe {
+                ConvertStringSidToSidW(&HSTRING::from(a), &mut first).unwrap();
+                ConvertStringSidToSidW(&HSTRING::from(b), &mut second).unwrap();
+                let same = EqualSid(first, second).is_ok();
+                LocalFree(Some(HLOCAL(first.0)));
+                LocalFree(Some(HLOCAL(second.0)));
+                same
+            }
+        }
+
+        let sid = owner_only_acl::current_user_sid().unwrap();
+        let root = temp_root("owner-only-acl");
+        write_plan_store(
+            &root,
+            &ModelCredential::ChatGptPlan {
+                store: "{\"client_id\":\"c\"}".into(),
+            },
+        )
+        .unwrap();
+        // Who each entry lets in, and how: full control for the person and SYSTEM, nobody else.
+        let entries = |sddl: &str| -> Vec<(String, String, String)> {
+            sddl.split('(')
+                .skip(1)
+                .map(|ace| {
+                    let fields: Vec<&str> = ace.trim_end_matches(')').split(';').collect();
+                    (fields[0].into(), fields[2].into(), fields[5].into())
+                })
+                .collect()
+        };
+        let alone = |sddl: &str| {
+            let who: Vec<_> = entries(sddl)
+                .into_iter()
+                .map(|(kind, rights, trustee)| {
+                    assert_eq!((kind.as_str(), rights.as_str()), ("A", "FA"), "{sddl}");
+                    trustee
+                })
+                .collect();
+            // Windows writes some accounts by a short name (the built-in Administrator as `LA`),
+            // so the person's entry is compared as an account, not as text.
+            let person: Vec<_> = who.iter().filter(|trustee| *trustee != "SY").collect();
+            assert_eq!(who.len(), 2, "{sddl}");
+            assert_eq!(person.len(), 1, "{sddl}");
+            assert!(same_account(person[0], &sid), "{sddl}");
+        };
+        let record = root.join(CHATGPT_STORE_FILE);
+        let sddl = dacl(&record);
+        assert!(sddl.starts_with("D:P"), "nothing inherited: {sddl}");
+        alone(&sddl);
+        // A renewal the server writes beside it inherits the folder's entries and nothing else.
+        let renewal = record.parent().unwrap().join("renewal.tmp");
+        std::fs::write(&renewal, "{}").unwrap();
+        alone(&dacl(&renewal));
+    }
 
     fn intelligence() -> Intelligence {
         Intelligence {
@@ -4343,5 +4980,190 @@ mod model_tests {
     fn a_missing_file_reads_back_nothing() {
         let found = already_set(Path::new("/nowhere/at/all/.env"), &["INTELLIGENCE_API_KEY"]);
         assert!(found.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod model_settings_tests {
+    use super::*;
+
+    const PORT: u16 = 3001;
+    /// Every model key a connection may set, written empty when another connection is chosen.
+    const MODEL_KEYS: [&str; 12] = [
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+        "OPENAI_CONTAINER_BASE_URL",
+        "ANTHROPIC_API_KEY",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CHATGPT_AUTH_FILE",
+        "CHATGPT_PLAN_HARNESS_URL",
+        "CLAUDE_PLAN_HARNESS_URL",
+        "CLAUDE_PLAN_IMAGE",
+        "OPENBOT_MODEL_OAUTH_FILE",
+        "BOT_PROVIDER",
+        "CHATGPT_OAUTH_TOKEN",
+    ];
+
+    fn given(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect()
+    }
+
+    /// The settings a connection gives, leaving out the empty ones and Learning's, which
+    /// `learning_model` owns and its own tests pin.
+    fn set(credential: &ModelCredential) -> BTreeMap<String, String> {
+        model_settings(credential, PORT)
+            .into_iter()
+            .filter(|(name, value)| !value.is_empty() && name != crate::learning_model::UNAVAILABLE)
+            .collect()
+    }
+
+    /**
+    THE ONE MAPPING, every connection the AI step offers: what Regular writes to `.env` (`compose`)
+    and the native server is started with (`native_openbot::model_environment`) both come from here,
+    so each row is checked once. Every row also empties every model key it does not set, which is
+    what keeps an older connection's key from surviving in `.env`.
+    */
+    #[test]
+    fn every_connection_maps_to_its_settings_in_one_place() {
+        let gateway = format!("http://127.0.0.1:{PORT}/api/model-provider/v1");
+        let container_gateway = format!("http://host.docker.internal:{PORT}/api/model-provider/v1");
+        let oauth = "/root/.openbot/model-oauth.json";
+        let record = r#"{"client_id":"stub","access_token":"a","refresh_token":"r"}"#;
+        let rows: Vec<(&str, ModelCredential, BTreeMap<String, String>)> = vec![
+            ("nothing chosen", ModelCredential::None, given(&[])),
+            (
+                "OpenAI key",
+                ModelCredential::OpenAi {
+                    api_key: " sk-stub ".into(),
+                },
+                given(&[("OPENAI_API_KEY", "sk-stub")]),
+            ),
+            (
+                "OpenAI key OpenBot keeps",
+                ModelCredential::OpenAi {
+                    api_key: String::new(),
+                },
+                given(&[]),
+            ),
+            (
+                "Anthropic key",
+                ModelCredential::Anthropic {
+                    api_key: "sk-ant-stub".into(),
+                },
+                given(&[
+                    ("ANTHROPIC_API_KEY", "sk-ant-stub"),
+                    ("BOT_PROVIDER", "anthropic"),
+                ]),
+            ),
+            (
+                "Claude plan",
+                ModelCredential::ClaudePlan {
+                    token: "sk-ant-oat01-stub".into(),
+                },
+                given(&[]),
+            ),
+            (
+                "ChatGPT plan",
+                ModelCredential::ChatGptPlan {
+                    store: record.into(),
+                },
+                given(&[]),
+            ),
+            (
+                "xAI sign-in",
+                ModelCredential::ProviderOAuth {
+                    provider: "xai".into(),
+                    path: oauth.into(),
+                    proxy_token: "proxy-stub".into(),
+                    model: "grok-4".into(),
+                },
+                given(&[
+                    ("OPENBOT_MODEL_OAUTH_FILE", oauth),
+                    ("OPENAI_API_KEY", "proxy-stub"),
+                    ("OPENAI_BASE_URL", &gateway),
+                    ("OPENAI_CONTAINER_BASE_URL", &container_gateway),
+                    ("BOT_PROVIDER", "openai"),
+                    ("BOT_MODEL", "grok-4"),
+                ]),
+            ),
+            (
+                "Cloudflare sign-in",
+                ModelCredential::ProviderOAuth {
+                    provider: "cloudflare".into(),
+                    path: oauth.into(),
+                    proxy_token: "proxy-stub".into(),
+                    model: "@cf/meta/llama".into(),
+                },
+                given(&[
+                    ("OPENBOT_MODEL_OAUTH_FILE", oauth),
+                    ("OPENAI_API_KEY", "proxy-stub"),
+                    ("OPENAI_BASE_URL", &gateway),
+                    ("OPENAI_CONTAINER_BASE_URL", &container_gateway),
+                    ("BOT_PROVIDER", "openai"),
+                    ("BOT_MODEL", "@cf/meta/llama"),
+                ]),
+            ),
+            (
+                "local model, no key",
+                ModelCredential::Compatible {
+                    base_url: "http://127.0.0.1:11434/v1".into(),
+                    container_base_url: Some("http://host.docker.internal:11434/v1".into()),
+                    api_key: String::new(),
+                    model: "llama3".into(),
+                },
+                given(&[
+                    ("OPENAI_API_KEY", NO_KEY_NEEDED),
+                    ("OPENAI_BASE_URL", "http://127.0.0.1:11434/v1"),
+                    (
+                        "OPENAI_CONTAINER_BASE_URL",
+                        "http://host.docker.internal:11434/v1",
+                    ),
+                    ("BOT_MODEL", "llama3"),
+                ]),
+            ),
+            (
+                "named endpoint with a key",
+                ModelCredential::Compatible {
+                    base_url: "https://generativelanguage.googleapis.com/v1beta/openai".into(),
+                    container_base_url: None,
+                    api_key: "gemini-stub".into(),
+                    model: "gemini-3.8-flash".into(),
+                },
+                given(&[
+                    ("OPENAI_API_KEY", "gemini-stub"),
+                    (
+                        "OPENAI_BASE_URL",
+                        "https://generativelanguage.googleapis.com/v1beta/openai",
+                    ),
+                    ("BOT_MODEL", "gemini-3.8-flash"),
+                ]),
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (row, credential, want) in rows {
+            let got = set(&credential);
+            if got != want {
+                wrong.push(format!("{row}\n  got  {got:?}\n  want {want:?}"));
+            }
+            let all = model_settings(&credential, PORT);
+            let missing: Vec<&str> = MODEL_KEYS
+                .iter()
+                .copied()
+                .filter(|key| credential != ModelCredential::None && !all.contains_key(*key))
+                .collect();
+            if !missing.is_empty() {
+                wrong.push(format!("{row}: does not empty {missing:?}"));
+            }
+            if credential == ModelCredential::None && !all.is_empty() {
+                wrong.push(format!(
+                    "{row}: touches {:?}",
+                    all.keys().collect::<Vec<_>>()
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }

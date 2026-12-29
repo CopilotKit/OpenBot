@@ -530,6 +530,78 @@ test("an older server's answer, without the newer fields, still draws in the scr
   ).toBeNull();
 });
 
+test("asked who can add a card, or who waits on one, the card names them as the Organization page does", async () => {
+  const drawPlan = (output: Record<string, unknown>) =>
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider
+          router={
+            createRouter({
+              history: createMemoryHistory({ initialEntries: ["/"] }),
+              routeTree: createRootRoute({
+                component: () => (
+                  <ManageMyMembershipCard
+                    args={{ action: "plan" }}
+                    output={{
+                      action: "plan",
+                      screen: {
+                        label: "Organization",
+                        path: "/settings/organization",
+                      },
+                      ...output,
+                    }}
+                    state="done"
+                    tool="manage_my_membership"
+                  />
+                ),
+              }),
+            }) as never
+          }
+        />
+      </QueryClientProvider>,
+    );
+  // A member whose Bots can't run: the owners and admins, each address a link to write to them.
+  const member = drawPlan({
+    summary: "Your Bots can't run until a card is added. Ask Dana Reyes.",
+    plan: {
+      required: true,
+      status: "none",
+      admins: [
+        {
+          id: "dana",
+          email: "dana@acme.test",
+          name: "Dana Reyes",
+          role: "owner",
+        },
+      ],
+    },
+  });
+  await member.findByText("Dana Reyes");
+  expect(
+    member.getByRole("link", { name: "dana@acme.test" }).getAttribute("href"),
+  ).toMatch(/^mailto:dana@acme\.test/);
+  expect(member.getByText("Owner")).toBeTruthy();
+  cleanup();
+  // An admin: the members who wait, and how many past the ones named; no address to write to.
+  const admin = drawPlan({
+    summary: "3 people can't run Bots until a card is added.",
+    plan: {
+      required: true,
+      status: "free",
+      heldBack: [
+        { id: "bo", email: "bo@acme.test", name: "Bo Park", role: "member" },
+        { id: "cy", email: "cy@acme.test", name: null, role: "member" },
+      ],
+      heldBackCount: 3,
+    },
+  });
+  await admin.findByText("Bo Park");
+  expect(admin.getByText("bo@acme.test")).toBeTruthy();
+  expect(admin.getByText("cy@acme.test")).toBeTruthy();
+  expect(admin.getByText("And 1 more")).toBeTruthy();
+  expect(admin.queryByRole("link", { name: "bo@acme.test" })).toBeNull();
+});
+
 test("creating your Windows computer waits on you with what it creates, then says it's being created, or why not", async () => {
   const view = draw("windows");
   const region = await view.findByRole("region", {

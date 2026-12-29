@@ -591,6 +591,26 @@ describe("release-refs.ts freeze", () => {
     gh.done();
   });
 
+  // Merge commits only since 24 Dec 2026: the release PR's commit has GitHub's own title.
+  test("behind a release PR merged with a merge commit, a workflow change waits for the tag too", () => {
+    const gh = behindRelease({
+      messages: {
+        [RELEASE]:
+          "Merge pull request #3413 from acme/release/publish/v1.2.15\n\nRelease v1.2.15",
+        [MOVED]: "Merge pull request #3500 from acme/fix/sidebar\n\nFix it",
+      },
+      appears: { "refs/tags/v1.2.15": { after: 3, sha: RELEASE } },
+    });
+    expect(gh.run("freeze", MOVED, CHANGE).out).toContain(
+      "not behind a release",
+    );
+    expect(gh.run("freeze", RELEASE, CHANGE).status).toBe(0);
+    expect(
+      gh.calls().filter((call) => call.endsWith("git/ref/tags/v1.2.15")),
+    ).toHaveLength(3);
+    gh.done();
+  });
+
   test("behind a release that is never tagged, a workflow change fails once the wait is up", () => {
     const gh = behindRelease();
     const result = gh.runWith(

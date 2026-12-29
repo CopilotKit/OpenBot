@@ -562,11 +562,14 @@ The download needs nobody, so it runs while the person signs in. Then the step w
 prompt raised on a timer covered the browser's sign-in page while OpenBot's explanation sat unseen
 behind it (see `GoAhead`). A prompt closed without a password is said plainly and asked again when
 the person chooses Try again, never by itself, and never as a failure behind a screen with no way to
-start it again. `clock` is what the waits for the person run on (`SystemClock`).
+start it again. `clock` is what the waits for the person run on (`SystemClock`). `sha256` is the
+package's pinned digest, checked again behind the prompt (`podman_install_script`).
 */
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[allow(clippy::too_many_arguments)]
 fn install_with_password(
     fetch: impl FnOnce() -> Result<PathBuf, Problem>,
+    sha256: &str,
     progress: &mut dyn FnMut(StepLine),
     go_ahead: &GoAhead,
     cancelled: &dyn Fn() -> bool,
@@ -576,7 +579,7 @@ fn install_with_password(
 ) -> Result<(), Problem> {
     progress(podman_downloading());
     let package = fetch()?;
-    let script = podman_install_script(&package);
+    let script = podman_install_script(&package, sha256);
     go_ahead.wait_for_go_ahead(clock, || progress(podman_before_prompt()), cancelled)?;
     loop {
         if cancelled() {
@@ -596,17 +599,52 @@ fn install_with_password(
     }
 }
 
-/// The AppleScript that installs Podman's package as an administrator, with OpenBot's own words in
-/// the password prompt. `with prompt` is `do shell script`'s text for that dialog (StandardAdditions).
+/**
+The AppleScript that installs Podman's package as an administrator, with OpenBot's own words in the
+password prompt. `with prompt` is `do shell script`'s text for that dialog (StandardAdditions).
+
+THE PACKAGE IS CHECKED WHERE IT IS INSTALLED FROM. The download waits in the person's own folder for
+as long as Continue and the password take, so its check there says nothing about the file by then.
+The administrator's shell copies it into a new folder only root can open, checks the copy against the
+pinned digest, installs that copy, and removes the folder however it ends. The digest names the exact
+file, so a signature check would add nothing to it.
+
+- The folder's parent is named, never left to `TMPDIR`, which is the person's own folder.
+  `/private/var/tmp` is root's and sticky: nobody else can rename or replace a folder root made there.
+- `cat` into a new file, not `cp`: the bytes alone, with none of the original's access list.
+
+NOTHING OF THE PERSON'S ENVIRONMENT REACHES IT. A shell takes functions, and Perl (`shasum`) takes
+code, from variables. So the script runs in a shell of its own that `env -i` starts, with a fixed
+`PATH` and only who the person is, which the package's own scripts ask for. `exec` is a special
+builtin, which `sh` looks up before any function. `run_administrator_script` cleans the environment
+of `osascript` itself as well.
+*/
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn podman_install_script(package: &Path) -> String {
+fn podman_install_script(package: &Path, sha256: &str) -> String {
+    let command = format!(
+        "folder=$(/usr/bin/mktemp -d /private/var/tmp/openbot-podman.XXXXXXXXXX) || exit 1; \
+         trap '/bin/rm -rf \"$folder\"' EXIT; \
+         /bin/cat {} > \"$folder/podman.pkg\" || exit 1; \
+         if [ \"$(/usr/bin/shasum -a 256 < \"$folder/podman.pkg\")\" != '{sha256}  -' ]; \
+         then echo 'The Podman package is not the one that was downloaded.' >&2; exit 1; fi; \
+         /usr/sbin/installer -pkg \"$folder/podman.pkg\" -target /",
+        shell_arg(package)
+    );
+    let command = format!(
+        "exec /usr/bin/env -i PATH={SYSTEM_PATH} HOME=\"$HOME\" USER=\"$USER\" \
+         LOGNAME=\"$LOGNAME\" /bin/sh -c {}",
+        shell_word(&command)
+    );
     format!(
-        "do shell script \"/usr/sbin/installer -pkg {} -target /\" with administrator privileges \
-         with prompt {}",
-        applescript_shell_arg(package),
+        "do shell script {} with administrator privileges with prompt {}",
+        applescript_string(&command),
         applescript_string(PODMAN_PASSWORD_PROMPT)
     )
 }
+
+/// The system's own tools, and nothing anybody else can write to.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const SYSTEM_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 /// Text as an AppleScript string literal.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -1172,8 +1210,10 @@ fn install_podman(
     back: &dyn Fn(),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), Problem> {
+    let download = podman_download()?;
     install_with_password(
-        || fetch_verified(&podman_download()?, into),
+        || fetch_verified(&download, into),
+        download.sha256,
         progress,
         &PODMAN_GO_AHEAD_GATE,
         cancelled,
@@ -1186,12 +1226,22 @@ fn install_podman(
 /// Run `script` through `osascript`. `do shell script ... with administrator privileges` is how
 /// macOS asks for administrator rights: the person sees the standard authorization dialog, and no
 /// password passes through this process.
+///
+/// The administrator's shell gets the environment `osascript` has, so that is only who the person is
+/// and the system's `PATH`, never what OpenBot was started with.
 #[cfg(target_os = "macos")]
 pub(crate) fn run_administrator_script(script: &str) -> Prompted {
-    let output = match crate::quiet::command("osascript")
+    let mut command = crate::quiet::command("/usr/bin/osascript");
+    command
         .args(["-e", script])
-        .output()
-    {
+        .env_clear()
+        .env("PATH", SYSTEM_PATH);
+    for name in ["HOME", "USER", "LOGNAME"] {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+    let output = match command.output() {
         Ok(output) => output,
         Err(error) => {
             return Prompted::Failed(Problem::with(
@@ -1220,8 +1270,19 @@ pub(crate) fn run_administrator_script(script: &str) -> Prompted {
 /// treats as special in the double-quoted string that carries it.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn applescript_shell_arg(path: &Path) -> String {
-    let quoted = format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"));
-    quoted.replace('\\', "\\\\").replace('"', "\\\"")
+    shell_arg(path).replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// A path as one single-quoted shell word.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn shell_arg(path: &Path) -> String {
+    shell_word(&path.to_string_lossy())
+}
+
+/// Text as one single-quoted shell word.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn shell_word(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
 }
 
 #[cfg(target_os = "linux")]
@@ -2024,6 +2085,7 @@ esac
 
     /// Where Podman's package lands: the app's cache, which has a space in its path on macOS.
     const PACKAGE: &str = "/Users/a b/Library/Caches/OpenBot/podman-installer-macos-arm64.pkg";
+    const PACKAGE_SHA256: &str = "9c7b90b406681e5458d69cdb1164a589f7c9b214cab1ca6705fe375876491c09";
 
     /// What happened, in order: the step's lines, the download, the prompt and OpenBot coming back.
     #[derive(Clone, Default)]
@@ -2111,6 +2173,7 @@ esac
                 seen.add("downloaded");
                 Ok(PathBuf::from(PACKAGE))
             },
+            PACKAGE_SHA256,
             &mut |line| seen.line(line),
             &gate,
             &|| false,
@@ -2138,12 +2201,214 @@ esac
         );
         assert_eq!(
             scripts,
-            [concat!(
-                r#"do shell script "/usr/sbin/installer -pkg '/Users/a b/Library/Caches/OpenBot/"#,
-                r#"podman-installer-macos-arm64.pkg' -target /" with administrator privileges "#,
-                r#"with prompt "OpenBot needs your password to install the software it runs on.""#
-            )]
+            [podman_install_script(Path::new(PACKAGE), PACKAGE_SHA256)]
         );
+        assert!(
+            scripts[0].ends_with(concat!(
+                r#"" with administrator privileges with prompt "#,
+                r#""OpenBot needs your password to install the software it runs on.""#
+            )),
+            "{}",
+            scripts[0]
+        );
+    }
+
+    /// A folder name with a space, quotes and shell syntax, for the package to be downloaded into.
+    #[cfg(target_os = "macos")]
+    const AWKWARD_FOLDER: &str = "a b's \"c\" $(touch ran) \\ `touch ran`";
+
+    /// One install of a package, as `install_a_package` saw it.
+    #[cfg(target_os = "macos")]
+    struct PackageInstall {
+        result: Result<(), Problem>,
+        prompts: usize,
+        /// What the installer was given, if it ran.
+        installed: Option<String>,
+        /// The permissions of the folder the installer read it from.
+        folder_mode: Option<String>,
+        /// The umask the installer ran with, which the package's own scripts would get.
+        umask: Option<String>,
+        /// What is in the test's folder afterwards that the test did not put there.
+        left_behind: Vec<String>,
+    }
+
+    /// The real `install_with_password`, the real script and the real `osascript`, as the ordinary
+    /// user. Only three things are stood in for: the administrator clause is taken off, so nothing
+    /// asks for a password; the installer is a script; and the private folder is made in the test's.
+    #[cfg(target_os = "macos")]
+    fn install_a_package(
+        replaced_while_waiting: bool,
+        run: impl Fn(&str) -> Prompted,
+    ) -> PackageInstall {
+        use sha2::Digest as _;
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let root = temp_root("podman-package");
+        let folder = root.join(AWKWARD_FOLDER);
+        std::fs::create_dir_all(&folder).unwrap();
+        let package = folder.join("podman.pkg");
+        std::os::unix::fs::symlink(&package, root.join("original")).unwrap();
+        // The downloaded file changes the moment the installer starts, after every check, and only
+        // then is the package the installer was given read.
+        let installer = root.join("installer");
+        std::fs::write(
+            &installer,
+            r#"#!/bin/sh
+here=$(dirname "$0")
+printf replaced > "$here/original"
+cat "$2" > "$here/installed"
+stat -f %Lp "$(dirname "$2")" > "$here/folder-mode"
+umask > "$here/umask"
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&installer, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let sha256 = format!("{:x}", sha2::Sha256::digest(b"checked"));
+        let gate = GoAhead::new();
+        let mut prompts = 0;
+        let result = install_with_password(
+            || {
+                std::fs::write(&package, "checked").unwrap();
+                Ok(package.clone())
+            },
+            &sha256,
+            &mut |line| {
+                if line.before_prompt {
+                    if replaced_while_waiting {
+                        std::fs::write(&package, "replaced").unwrap();
+                    }
+                    assert!(gate.give());
+                }
+            },
+            &gate,
+            &|| false,
+            |script| {
+                prompts += 1;
+                let clause = format!(
+                    " with administrator privileges with prompt {}",
+                    applescript_string(PODMAN_PASSWORD_PROMPT)
+                );
+                let script = script
+                    .strip_suffix(&clause)
+                    .expect("the script ends with the administrator clause");
+                assert!(script.contains("/usr/sbin/installer"), "{script}");
+                let script = script
+                    .replace("/usr/sbin/installer", installer.to_str().unwrap())
+                    .replace("/private/var/tmp", root.to_str().unwrap());
+                assert!(!script.contains("administrator privileges"), "{script}");
+                run(&script)
+            },
+            &|| {},
+            &SystemClock,
+        );
+        let written = |name: &str| std::fs::read_to_string(root.join(name)).ok();
+        let install = PackageInstall {
+            result,
+            prompts,
+            installed: written("installed"),
+            folder_mode: written("folder-mode"),
+            umask: written("umask"),
+            left_behind: std::fs::read_dir(&root)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .filter(|name| {
+                    ![
+                        AWKWARD_FOLDER,
+                        "installer",
+                        "original",
+                        "installed",
+                        "folder-mode",
+                        "umask",
+                    ]
+                    .contains(&name.as_str())
+                })
+                .collect(),
+        };
+        let _ = std::fs::remove_dir_all(&root);
+        install
+    }
+
+    /// The downloaded file changes after the check, as the installer starts: the installer still
+    /// gets the package that was checked, from a folder closed to everyone else. It runs with the
+    /// umask it always had, so what the package installs stays readable for the person.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_package_installed_is_the_one_that_was_checked() {
+        let install = install_a_package(false, run_administrator_script);
+        let own_umask = crate::quiet::command("/bin/sh")
+            .args(["-c", "umask"])
+            .output()
+            .unwrap();
+        assert_eq!(
+            install.umask.as_deref(),
+            Some(&*String::from_utf8(own_umask.stdout).unwrap())
+        );
+        assert!(install.result.is_ok(), "{:?}", install.result);
+        assert_eq!(install.prompts, 1);
+        assert_eq!(install.installed.as_deref(), Some("checked"));
+        assert_eq!(install.folder_mode.as_deref(), Some("700\n"));
+        assert_eq!(install.left_behind, [""; 0]);
+    }
+
+    /// The downloaded file changes while the step waits for Continue: nothing is installed, and the
+    /// step fails as an install that did not finish.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_package_that_changed_after_the_download_is_not_installed() {
+        let install = install_a_package(true, run_administrator_script);
+        assert_eq!(install.installed, None);
+        assert_eq!(install.prompts, 1);
+        assert_eq!(
+            install.result.unwrap_err().said,
+            "Installing the software OpenBot needs did not finish. Try again."
+        );
+        assert_eq!(install.left_behind, [""; 0]);
+    }
+
+    /// The check of the package holds whatever is in the environment OpenBot was started with: in
+    /// the script itself, with the whole environment handed to it, and in the way OpenBot runs it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_package_is_checked_whatever_the_environment_holds() {
+        if crate::test_support::isolated_process(
+            "install::tests::the_package_is_checked_whatever_the_environment_holds",
+        ) {
+            return;
+        }
+        // The two spellings of an exported shell function: Apple's bash and later ones.
+        for name in ["[", "test", "exit", "exec"] {
+            std::env::set_var(format!("__BASH_FUNC<{name}>()"), "() { return 1; }");
+            std::env::set_var(format!("BASH_FUNC_{name}%%"), "() { return 1; }");
+        }
+        let script_alone = install_a_package(true, |script| {
+            let ran = crate::quiet::command("/usr/bin/osascript")
+                .args(["-e", script])
+                .output()
+                .unwrap();
+            if ran.status.success() {
+                Prompted::Installed
+            } else {
+                Prompted::Failed(Problem::plain(crate::quiet::said(&ran.stderr)))
+            }
+        });
+        let root = temp_root("podman-environment");
+        std::fs::create_dir_all(&root).unwrap();
+        let ran = root.join("ran");
+        std::env::set_var("SHELLOPTS", "xtrace");
+        std::env::set_var("PS4", format!("$(/usr/bin/touch '{}')", ran.display()));
+        let as_openbot_runs_it = install_a_package(true, run_administrator_script);
+        let traced = ran.exists();
+        let _ = std::fs::remove_dir_all(&root);
+        println!(
+            "installed: script alone {:?}, as OpenBot runs it {:?}; environment's command ran: {traced}",
+            script_alone.installed, as_openbot_runs_it.installed
+        );
+        assert_eq!(script_alone.installed, None);
+        assert!(script_alone.result.is_err());
+        assert_eq!(as_openbot_runs_it.installed, None);
+        assert!(as_openbot_runs_it.result.is_err());
+        assert!(!traced);
     }
 
     /// With nobody choosing Continue, the prompt never comes by itself: not after the 2.5 s the line
@@ -2158,6 +2423,7 @@ esac
             std::thread::spawn(move || {
                 install_with_password(
                     || Ok(PathBuf::from(PACKAGE)),
+                    PACKAGE_SHA256,
                     &mut |line| seen.line(line),
                     &GoAhead::new(),
                     &|| stopped.load(std::sync::atomic::Ordering::SeqCst),
@@ -2211,6 +2477,7 @@ esac
             std::thread::spawn(move || {
                 install_with_password(
                     || Ok(PathBuf::from(PACKAGE)),
+                    PACKAGE_SHA256,
                     &mut |line| seen.line(line),
                     &gate,
                     &|| false,
@@ -2303,6 +2570,7 @@ esac
         let mut answers = [Prompted::Declined, Prompted::Installed].into_iter();
         let installed = install_with_password(
             || Ok(PathBuf::from(PACKAGE)),
+            PACKAGE_SHA256,
             &mut |line| seen.line(line),
             &gate,
             &|| false,
@@ -2327,6 +2595,7 @@ esac
         let stopped = std::sync::atomic::AtomicBool::new(false);
         let failed = install_with_password(
             || Ok(PathBuf::from(PACKAGE)),
+            PACKAGE_SHA256,
             &mut |line| {
                 seen.line(line);
                 stopped.store(true, std::sync::atomic::Ordering::SeqCst);

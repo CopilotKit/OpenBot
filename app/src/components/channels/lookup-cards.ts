@@ -92,6 +92,97 @@ const GUIDE_TOOLS: ReadonlySet<string> = new Set([
   "where_do_i_change",
 ]);
 
+/** A tool call as the transcript holds it: what it was asked with, and its answer once it has one. */
+export type GuideCall = {
+  name: string;
+  arguments: string;
+  result: string | undefined;
+};
+
+/** A phrase as compared: a model repeats an earlier one with its own case, quotes and full stop. */
+function phrase(value: unknown): string {
+  return typeof value === "string"
+    ? value
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, " ")
+        .trim()
+    : "";
+}
+
+/** What a finished guide was asked, which one it says it replaces, and the jobs or screens it answered. */
+function readGuide(call: GuideCall) {
+  const tool = settingsToolOf(call.name);
+  if (tool === null || !GUIDE_TOOLS.has(tool)) return null;
+  const { output } = settingsResult(call.result);
+  if (!output) return null;
+  let asked: Record<string, unknown> = {};
+  try {
+    const read: unknown = JSON.parse(call.arguments);
+    if (read && typeof read === "object")
+      asked = read as Record<string, unknown>;
+  } catch {
+    // Arguments that can't be read name nothing: the card stays as it is.
+  }
+  const headings = (list: unknown, key: string) =>
+    (Array.isArray(list) ? list : [])
+      .map((one: unknown) => phrase((one as Record<string, unknown>)?.[key]))
+      .filter((heading) => heading !== "");
+  const answered = [
+    ...headings(output.answers, "task"),
+    ...headings(output.screens, "title"),
+  ];
+  return {
+    tool,
+    asked: [phrase(asked.task), phrase(asked.topic)].filter(Boolean),
+    insteadOf: phrase(asked.insteadOf),
+    answered,
+    // The whole card, compared as one.
+    card: JSON.stringify(output),
+    // Why there is no such screen, or that only an admin can, is an answer too.
+    answers:
+      answered.length > 0 ||
+      output.notHere !== undefined ||
+      output.adminsOnly !== undefined,
+  };
+}
+
+/*
+ * A GUIDE THE BOT ASKED AGAIN FOR IS A STEP; TWO QUESTIONS ARE TWO ANSWERS. FOUND IN DOGFOODING (28 Dec
+ * 2026): asked "where are my connected apps?", a Bot was answered with the wrong job, asked again and
+ * answered from the second, and the person saw both cards at full size, the wrong one first.
+ *
+ * ONLY THE BOT KNOWS WHICH IT WAS, SO IT SAYS SO: `insteadOf` names the answer the new one replaces, by
+ * what was asked or by the job it answered with (real models use either). Never told from the order
+ * of the calls: a model asks "invite a teammate" and "change my morning brief" one after the other
+ * exactly as it asks one question twice. A guide nothing names stays in view, so what goes wrong is a
+ * card too many, never an answer lost. The same answer again, whole, is one card, the later: the same
+ * job asked for two Bots has one title and two answers, and keeps both.
+ *
+ * The leaders put it on the app that draws the view: Claude's MCP Apps guidance keeps "only the newest
+ * copy" active when a later call supersedes an earlier (claude.com/docs/connectors/building/mcp-apps/
+ * instance-supersession), and OpenAI's Apps SDK has the model settle on its data before the view
+ * "renders once" (developers.openai.com/apps-sdk/build/state-management).
+ */
+export function isGuideTheBotReplaced(
+  call: GuideCall,
+  later: readonly GuideCall[],
+): boolean {
+  const guide = readGuide(call);
+  if (!guide) return false;
+  // The job a guide leads with is what it is called by; another it also held may answer something else.
+  const names = [...guide.asked, ...guide.answered.slice(0, 1)];
+  return later.some((other) => {
+    const next = readGuide(other);
+    if (!next?.answers) return false;
+    if (next.insteadOf !== "" && names.includes(next.insteadOf)) return true;
+    return (
+      guide.answered.length > 0 &&
+      next.tool === guide.tool &&
+      next.card === guide.card
+    );
+  });
+}
+
 /** The tools a guide's answers say do each job (`routines/create_routine`, `manage_chief_of_staff`). */
 function toolsTheGuideNamed(result: string): string[] {
   const { output } = settingsResult(result);

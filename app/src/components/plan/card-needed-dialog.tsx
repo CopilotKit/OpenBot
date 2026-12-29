@@ -49,6 +49,7 @@ import {
   subscribeCardNeeded,
   trialUsedUpAnnounced,
 } from "@/lib/plan/card-needed";
+import { adminsToAsk, askHref } from "@/lib/plan/people";
 import {
   employeeTrialUsedUp,
   needsCard,
@@ -79,7 +80,8 @@ import { queryClient } from "@/query-client";
  * the trial the server sent, how many Bots that paused and that nothing is lost; the trial's bar,
  * full. An admin then gets a plan card (the price and what adding the card does) and the one way
  * on (`addCardUrl`, the server's verdict on who may add a card) with Not now beside it. A member gets the owners and admins to ask, as rows
- * (`useOrganizationAdmins`), and Got it. A failed payment has no bar and no plan card.
+ * (the plan's `admins`, or `useOrganizationAdmins` from a server that sends none), each address a
+ * link to write to them, and Got it. A failed payment has no bar and no plan card.
  *
  * One for the whole app, mounted once in the signed-in layout so every skin, and OpenBot Desktop's
  * window, which shows the same app, has it. It opens by itself once for a person in an
@@ -154,8 +156,13 @@ export function CardNeededDialog() {
     enabled: stopped && known,
   }).data?.filter((bot) => bot.mine);
   const words = stoppedWords(plan, addCardUrl, bots?.length);
-  // A member is told who to ask by name: the organization's owners and admins, read only for them.
-  const admins = useOrganizationAdmins(stopped && words.ask !== null);
+  // A member is told who to ask by name: the owners and admins the plan names (`admins`), or, from a
+  // server that sends none, the organization's members list, read only then.
+  const named = adminsToAsk(plan);
+  const listed = useOrganizationAdmins(
+    stopped && words.ask !== null && named.length === 0,
+  );
+  const admins: readonly AdminToAsk[] = named.length > 0 ? named : listed;
   // Focus starts on the way on, as it did before Not now stood in front of it.
   const pay = useRef<HTMLAnchorElement>(null);
   return (
@@ -183,7 +190,7 @@ export function CardNeededDialog() {
               ) : null}
               {words.plan ? <PlanCard /> : null}
               {words.ask ? (
-                <AdminsToAsk admins={admins} ask={words.ask} />
+                <AdminsToAsk admins={admins} ask={words.ask} plan={plan} />
               ) : null}
             </DialogBody>
           ) : null}
@@ -294,16 +301,25 @@ function PlanCard() {
 /** How many admins are listed before the rest are counted. */
 const ADMINS_SHOWN = 3;
 
+/** An owner or an admin to ask, from the plan or from the members list. */
+type AdminToAsk = Pick<
+  OrganizationMemberSummary,
+  "id" | "name" | "email" | "image" | "role"
+>;
+
 /**
- * For a member, who to ask: the organization's owners and admins as rows, with their role. With
- * nobody to name (still being read, or couldn't be), the sentence stands on its own.
+ * For a member, who to ask: the organization's owners and admins as rows, with their role and
+ * their address, a link to write to them. With nobody to name (still being read, or couldn't be),
+ * the sentence stands on its own.
  */
 function AdminsToAsk({
   admins,
   ask,
+  plan,
 }: {
-  admins: readonly OrganizationMemberSummary[];
+  admins: readonly AdminToAsk[];
   ask: NonNullable<StoppedWords["ask"]>;
+  plan: PlanStatus | undefined;
 }) {
   if (admins.length === 0)
     return <p className="text-foreground text-sm text-pretty">{ask.alone}</p>;
@@ -329,11 +345,11 @@ function AdminsToAsk({
               </ItemMedia>
               <ItemContent className="min-w-0">
                 <ItemTitle className="line-clamp-none [overflow-wrap:anywhere]">
-                  {admin.name?.trim() || admin.email}
+                  {admin.name?.trim() || <AskLink admin={admin} plan={plan} />}
                 </ItemTitle>
                 {admin.name?.trim() ? (
                   <ItemDescription className="[overflow-wrap:anywhere]">
-                    {admin.email}
+                    <AskLink admin={admin} plan={plan} />
                   </ItemDescription>
                 ) : null}
               </ItemContent>
@@ -351,6 +367,25 @@ function AdminsToAsk({
         <p className="mt-2 text-muted-foreground text-sm">{ask.note}</p>
       ) : null}
     </div>
+  );
+}
+
+/** An admin's address, a link that starts an email asking them for the card. */
+function AskLink({
+  admin,
+  plan,
+}: {
+  admin: AdminToAsk;
+  plan: PlanStatus | undefined;
+}) {
+  if (!plan) return <>{admin.email}</>;
+  return (
+    <a
+      className="underline underline-offset-2 hover:text-foreground"
+      href={askHref(admin, plan)}
+    >
+      {admin.email}
+    </a>
   );
 }
 

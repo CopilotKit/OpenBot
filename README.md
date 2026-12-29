@@ -406,7 +406,7 @@ everyone in Admin.
 | Routines | `/bots/:id/routines` | `/routines` | `/admin/proactive` (Proactivity) |
 | Memory | `/bots/:id/memory` | `/memory` | |
 | Skills | `/bots/:id/skills` | `/skills` | `/admin/skills`, `/admin/learning` |
-| Connectors | `/bots/:id/apps` | `/connections` | `/admin/plugins`, `/admin/components`, `/admin/playground` |
+| Connectors | `/bots/:id/apps` | `/connections` | `/admin/plugins` |
 | Computer | `/bots/:id/computer` | `/settings/computer` | `/admin/computers` |
 | Approvals | `/bots/:id/approvals` | `/settings/approvals` | `/admin/approvals`, `/admin/boundaries`, `/admin/what-if` |
 | Activity | `/bots/:id/activity` | `/settings/activity` (personal edition) | `/admin/audit` |
@@ -425,6 +425,7 @@ Beside the eight:
 | `/settings/vault` | Your saved logins and, in the personal edition, your keys. No Bot sees what is in it. |
 | `/settings/setup` | What OpenBot has and still needs. |
 | `/admin/credentials` | Admin → Vault: write-only encrypted credentials for the deployment. |
+| `/admin/components` | Admin → UI components: the components Bots can display; write one at `/admin/components/new`. |
 | `/admin/people`, `/admin/permissions`, `/admin/identity-providers`, `/admin/providers` | Admin → Team: who can sign in, what they may do, and which models Bots use. |
 
 Old addresses redirect to the pages above:
@@ -456,7 +457,7 @@ Old addresses redirect to the pages above:
 - **Take the wheel**: a Bot that hits a login wall or a 2FA prompt asks for help. Control is handed over in the same panel and recorded as `computer.help_requested`, `computer.control_taken` and `computer.control_released`. While a person is driving, Bot actions are refused rather than queued.
 - **Secrets never enter the transcript**: the trail records that a secret was requested and how long it was, not what it said.
 - **Bring your own agent**: any AG-UI endpoint is a Bot, on a framework or hand-written. Endpoints are validated with the same target checks used for browser navigation, and an auth header is stored write-only.
-- **Components instead of prose**: compiled React components live in `app/src/components/gallery/`, sandboxed ones are authored in `/admin/playground` and published with no deployment. Every call asks the server whether the component exists, is published, and is not withheld from that Bot. Data functions are granted per component.
+- **Components instead of prose**: compiled React components live in `app/src/components/gallery/`, sandboxed ones are authored in `/admin/components/new` and published with no deployment. Every call asks the server whether the component exists, is published, and is not withheld from that Bot. Data functions are granted per component.
 - **Governed MCP**: Google Drive, Notion and the [public-web research providers](docs/web-research.md) Parallel, Exa and Firecrawl ship in the catalogue, and Composio brokers a few hundred more apps behind one account (Arcade can be the broker instead), each reached as the person asking. The catalogue carries only vendors this deployment stands behind, so adding one is a review of that vendor. Custom servers must pass URL checks; unknown tools and custom-server tools are treated as writes, and a catalogue tool the server advertises but does not name as a write classifies as a read. A Bot is told which connectors exist here and which it holds, so it says it has not been granted one rather than browsing to the vendor's website.
 - **Skills are instructions, not capabilities**: personal skills attach only to Bots their author owns, deployment skills are admin-owned, and both are invoked with `/` in the composer. Any Bot can write one, or make you a new Bot, when you ask in a conversation, and saves it only when you approve the card; a Bot granted the shipped `skill-creator` skill also interviews you about it first.
 - **Sign in with what your company already has**: Google, Microsoft, Okta or Apple from the environment, or a company's own SAML or OpenID Connect provider registered while the deployment runs and routed by email domain. Any one turns sign-in on; several may be configured at once.
@@ -555,7 +556,7 @@ Full reference: [docs/configuration.md](docs/configuration.md).
 | `agent-langgraph-ts`     | 4215                       | The TypeScript LangGraph engine new Bots run on. Compose runs it in every edition.               |
 | `agent-harness`          | 4202 to 4217, per framework | The agent framework picked in OpenBot Desktop setup, behind the `harness` Compose profile.       |
 | `supervisor`             | 4500 host / 4300 container | Creates and manages one computer per person, and one per Isolated Bot.                           |
-| PostgreSQL               | 5432                       | Product data, policy, audit, credentials, grants, channels, and component metadata.              |
+| PostgreSQL               | none on the host           | Product data, policy, audit, credentials, grants, channels, and component metadata.              |
 | `object-storage`         | none on the host           | S3-compatible store with versioning, where artifacts and their versions are kept.                |
 | CopilotKit Intelligence  | external                   | Durable threads and memory.                                                                      |
 

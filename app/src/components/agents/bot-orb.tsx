@@ -1,130 +1,56 @@
+import {
+  fadeToWhiteStops,
+  ORB_FOOT_BOX,
+  ORB_GRADIENTS,
+  ORB_RIM_STOPS,
+  type OrbLook,
+  type OrbSilkSize,
+  orbColor as paletteColor,
+  orbRgb,
+  silkSizeFor,
+} from "@openbot/shared/orb";
 import { type ComponentProps, type CSSProperties, useId } from "react";
-import silk24 from "@/assets/orb-silk/24.webp";
-import silk32 from "@/assets/orb-silk/32.webp";
-import silk48 from "@/assets/orb-silk/48.webp";
-import silk64 from "@/assets/orb-silk/64.webp";
-import silk96 from "@/assets/orb-silk/96.webp";
-import silk128 from "@/assets/orb-silk/128.webp";
-import silk192 from "@/assets/orb-silk/192.webp";
-import silk256 from "@/assets/orb-silk/256.webp";
-import { type OrbLook, orbLook } from "@/lib/orb-look";
-import type { Rgb } from "@/lib/orb-palette";
+import silk128 from "../../../../shared/orb-silk/128.webp";
+import silk192 from "../../../../shared/orb-silk/192.webp";
+import silk24 from "../../../../shared/orb-silk/24.webp";
+import silk256 from "../../../../shared/orb-silk/256.webp";
+import silk32 from "../../../../shared/orb-silk/32.webp";
+import silk48 from "../../../../shared/orb-silk/48.webp";
+import silk64 from "../../../../shared/orb-silk/64.webp";
+import silk96 from "../../../../shared/orb-silk/96.webp";
+import { orbLook } from "@/lib/orb-look";
 import { cn } from "@/lib/utils";
 
 /*
  * The designers' orb, layer for layer (Figma, OpenBot Redesign: "Orb / Core" and "Orb / Glow", the
- * Bot Avatar component). Each is a radial gradient whose place Figma gives as a transform from the
- * layer's box to the gradient's own square, where the gradient fills the circle at its middle; SVG
- * wants the other way round, so each is inverted below. The numbers are Figma's own, so the orb sits
- * exactly as drawn.
+ * Bot Avatar component). The numbers are in `shared/orb.ts`, which the Desktop setup window's mark
+ * draws from too; this is the web app's renderer of them.
  */
-type FigmaTransform = readonly [
-  readonly [number, number, number],
-  readonly [number, number, number],
-];
-
-/** A Figma gradient transform as an SVG `gradientTransform` in the layer's box. */
-function gradientTransform([[a, b, c], [d, e, f]]: FigmaTransform): string {
-  const det = a * e - b * d;
-  const matrix = [
-    e / det,
-    -d / det,
-    -b / det,
-    a / det,
-    (b * f - c * e) / det,
-    (c * d - a * f) / det,
-  ];
-  return `matrix(${matrix.map((value) => Number(value.toFixed(5))).join(" ")})`;
-}
-
-/** The core's sweep, from `from` at the top left to `to` at the foot. */
-const SWEEP = gradientTransform([
-  [-0.13319803774356842, 0.8185624480247498, 0.24803656339645386],
-  [-0.8185624480247498, -0.13319803774356842, 1.0424792766571045],
-]);
-/** The core's bright spot, at the top left. */
-const HOT = gradientTransform([
-  [0.43411630392074585, 0.769320011138916, 0.19211722910404205],
-  [-0.769320011138916, 0.43411630392074585, 0.6405518054962158],
-]);
-/** The core's white light, from the right. */
-const LIGHT = gradientTransform([
-  [-0.8328213095664978, 1.2572393417358398, 0.9166927933692932],
-  [-1.044533610343933, -0.6919206380844116, 1.7735496759414673],
-]);
-/** The glow's pale rim, widest at the bottom left. */
-const RIM = gradientTransform([
-  [-0.24840044975280762, 0.8397014737129211, 0.2713552415370941],
-  [-0.8733195066452026, -0.2583453357219696, 1.0753146409988403],
-]);
-/** The glow's light at the foot, in its own box (below). */
-const FOOT = gradientTransform([
-  [0, 1, 0],
-  [-0.9931785464286804, 0, 0.9965893030166626],
-]);
-/**
- * The box the foot's light fills: Figma's rectangle on the 28px orb, turned 56.5°, in the drawing's
- * 100 units.
- */
-const FOOT_BOX = (() => {
-  const unit = 100 / 28;
-  const [x, y] = [7.1970906257629395 * unit, 26.62848472595215 * unit];
-  return {
-    width: 33.46141815185547 * unit,
-    height: 30.62560272216797 * unit,
-    transform: `matrix(0.55162 -0.8341 0.8341 0.55162 ${x.toFixed(3)} ${y.toFixed(3)})`,
-  };
-})();
 
 /**
- * The designers' picture of silk folds (4000px in their Figma), with their exposure (+0.27) worked
- * into it, at a ladder of sizes. Figma paints an image fill at about the size of its layer, however
- * far in it is zoomed or exported, which is why the designers' small orbs show soft folds: drawn
- * from the 4000px picture, a 24px orb shows sharp, streaky ones, a third more contrast than theirs.
- * So each orb takes the picture nearest its own size, as Figma would, within a color distance of
- * 1.8 to 2.7 (OKLab ×100) of the designers' renders at 28px and 69px. The ones of 4 KB and under
- * come inlined, so a sidebar of orbs waits on no request.
+ * The designers' picture of silk folds at each size `shared/orb.ts` keeps it at (`silkSizeFor`). The
+ * ones of 4 KB and under come inlined, so a sidebar of orbs waits on no request.
  */
-const SILK: readonly (readonly [size: number, href: string])[] = [
-  [24, silk24],
-  [32, silk32],
-  [48, silk48],
-  [64, silk64],
-  [96, silk96],
-  [128, silk128],
-  [192, silk192],
-  [256, silk256],
-];
+const SILK: Record<OrbSilkSize, string> = {
+  24: silk24,
+  32: silk32,
+  48: silk48,
+  64: silk64,
+  96: silk96,
+  128: silk128,
+  192: silk192,
+  256: silk256,
+};
 
-/** The silk nearest an orb of `size` px, by ratio. */
-function silkFor(size: number): string {
-  let best = SILK[0];
-  for (const entry of SILK)
-    if (
-      Math.abs(Math.log(entry[0] / size)) < Math.abs(Math.log(best[0] / size))
-    )
-      best = entry;
-  return best[1];
-}
-
-const rgb = ([r, g, b]: Rgb) => `rgb(${r},${g},${b})`;
-
-/**
- * Stops that fade a color out to transparent white, as Figma fades one: it mixes the color with
- * white as it goes, where a browser would fade it to its own color, transparent.
- */
-function fadeToWhite([r, g, b]: Rgb) {
-  return [0, 0.25, 0.5, 0.75, 1].map((at) => {
-    const whiter = (value: number) => Math.round(value + (255 - value) * at);
-    return (
-      <stop
-        key={at}
-        offset={at}
-        stopColor={rgb([whiter(r), whiter(g), whiter(b)])}
-        stopOpacity={1 - at}
-      />
-    );
-  });
+function fadeToWhite(color: OrbLook["silk"]["hot"]) {
+  return fadeToWhiteStops(color).map((stop) => (
+    <stop
+      key={stop.offset}
+      offset={stop.offset}
+      stopColor={stop.color}
+      stopOpacity={stop.opacity}
+    />
+  ));
 }
 
 /**
@@ -173,17 +99,17 @@ export function BotOrbArt({
         <radialGradient
           cx="0.5"
           cy="0.5"
-          gradientTransform={SWEEP}
+          gradientTransform={ORB_GRADIENTS.sweep}
           id={`${id}s`}
           r="0.5"
         >
-          <stop offset="0" stopColor={rgb(from)} />
-          <stop offset="1" stopColor={rgb(to)} />
+          <stop offset="0" stopColor={orbRgb(from)} />
+          <stop offset="1" stopColor={orbRgb(to)} />
         </radialGradient>
         <radialGradient
           cx="0.5"
           cy="0.5"
-          gradientTransform={HOT}
+          gradientTransform={ORB_GRADIENTS.hot}
           id={`${id}h`}
           r="0.5"
         >
@@ -192,7 +118,7 @@ export function BotOrbArt({
         <radialGradient
           cx="0.5"
           cy="0.5"
-          gradientTransform={LIGHT}
+          gradientTransform={ORB_GRADIENTS.light}
           id={`${id}l`}
           r="0.5"
         >
@@ -202,23 +128,28 @@ export function BotOrbArt({
         <radialGradient
           cx="0.5"
           cy="0.5"
-          gradientTransform={RIM}
+          gradientTransform={ORB_GRADIENTS.rim}
           id={`${id}r`}
           r="0.5"
         >
-          <stop offset="0.6198" stopColor={rgb(rim)} stopOpacity="0" />
-          <stop offset="0.7969" stopColor={rgb(rim)} stopOpacity="0" />
-          <stop offset="1" stopColor={rgb(rim)} />
+          {ORB_RIM_STOPS.map((stop) => (
+            <stop
+              key={stop.offset}
+              offset={stop.offset}
+              stopColor={orbRgb(rim)}
+              stopOpacity={stop.opacity === 1 ? undefined : stop.opacity}
+            />
+          ))}
         </radialGradient>
         <radialGradient
           cx="0.5"
           cy="0.5"
-          gradientTransform={FOOT}
+          gradientTransform={ORB_GRADIENTS.foot}
           id={`${id}f`}
           r="0.5"
         >
-          <stop offset="0" stopColor={rgb(glow)} />
-          <stop offset="1" stopColor={rgb(glow)} stopOpacity="0" />
+          <stop offset="0" stopColor={orbRgb(glow)} />
+          <stop offset="1" stopColor={orbRgb(glow)} stopOpacity="0" />
         </radialGradient>
       </defs>
       <g clipPath={ref("c")}>
@@ -235,7 +166,7 @@ export function BotOrbArt({
           <image
             className="bot-orb-silk"
             height="100"
-            href={silkFor(size)}
+            href={SILK[silkSizeFor(size)]}
             preserveAspectRatio="xMidYMid slice"
             style={{ mixBlendMode: "soft-light" }}
             transform={`rotate(${look.tilt} 50 50)`}
@@ -246,9 +177,9 @@ export function BotOrbArt({
         <rect fill={ref("r")} height="100" width="100" />
         <rect
           fill={ref("f")}
-          height={FOOT_BOX.height}
-          transform={FOOT_BOX.transform}
-          width={FOOT_BOX.width}
+          height={ORB_FOOT_BOX.height}
+          transform={ORB_FOOT_BOX.transform}
+          width={ORB_FOOT_BOX.width}
         />
       </g>
     </svg>
@@ -286,9 +217,8 @@ export type BotOrbStartedBy = "routine";
  * sweep from the top left to the foot that the rest of the drawing lights. What a state draws in the
  * Bot's own color (its bold rim while waiting) is drawn in this.
  */
-export function orbColor({ silk: { from, to } }: OrbLook): string {
-  const half = (at: 0 | 1 | 2) => Math.round((from[at] + to[at]) / 2);
-  return rgb([half(0), half(1), half(2)]);
+export function orbColor(look: OrbLook): string {
+  return paletteColor(look);
 }
 
 /**
@@ -304,12 +234,18 @@ export function BotOrb({
   seed,
   name,
   size = 32,
+  drawnAt = size,
   state = "idle",
   startedBy,
 }: {
   seed: string;
   name: string;
   size?: number;
+  /**
+   * The size in px it shows at on screen, where a zoom around it draws it larger than `size`. It
+   * picks the silk (`SILK`), so a zoomed orb doesn't show a small picture blown up.
+   */
+  drawnAt?: number;
   state?: BotOrbState;
   startedBy?: BotOrbStartedBy;
 }) {
@@ -338,7 +274,7 @@ export function BotOrb({
        * in a row that has no size class to 16px (`[&_svg:not([class*='size-'])]:size-4`), so an orb
        * in a To: list or a menu was drawn small at the top of its box, above the name beside it.
        */}
-      <BotOrbArt className="size-full" look={look} size={size} />
+      <BotOrbArt className="size-full" look={look} size={drawnAt} />
     </span>
   );
 }

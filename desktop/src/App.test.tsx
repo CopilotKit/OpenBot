@@ -15,11 +15,7 @@ import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { DOESNT_UPDATE_ITSELF } from "../../shared/desktop-updates";
-import {
-  BOOK_A_DEMO_LINE,
-  BUSINESS_FEATURE_GROUPS,
-  BUSINESS_FEATURES_MORE,
-} from "../../shared/openbot-for-business";
+import { BUSINESS_FEATURE_GROUPS } from "../../shared/openbot-for-business";
 import { DEFAULT_HARNESS } from "./harness";
 
 type Invoke = (command: string, args?: unknown) => Promise<unknown>;
@@ -48,6 +44,8 @@ type Deferred<T> = {
 };
 
 let invokeCalls: Array<{ command: string; args?: unknown }> = [];
+/** What `move_waiting_now` answers: a move that waits for the person, or none. */
+let waitingNow: unknown = null;
 let invokeHandler: Invoke = async () => {
   throw new Error("invoke handler was not installed");
 };
@@ -68,8 +66,16 @@ const answerNotes: unknown[] = [];
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
+    // These setup fixtures model the existing container-backed app.
+    if (command === "native_operator_license_status")
+      return Promise.resolve(null);
     // Asked every second while a CLI call runs: not a step of the sequence.
     if (command === "local_eval_steps") return Promise.resolve(localSteps);
+    // Asked at a connected launch: a move that waits for the person (`waitingNow`), or none.
+    if (command === "move_waiting_now")
+      return typeof waitingNow === "function"
+        ? Promise.resolve().then(waitingNow as () => unknown)
+        : Promise.resolve(waitingNow);
     // What the window tells the log when an answer reaches it: not a step either.
     if (command === "local_eval_answer_landed") {
       answerNotes.push(args);
@@ -160,6 +166,7 @@ afterEach(() => {
   // What the window keeps between launches (`thisComputer.ts`) is one test's own.
   localStorage.clear();
   invokeCalls = [];
+  waitingNow = null;
   localSteps = null;
   progressListeners.clear();
   quitListeners.clear();
@@ -943,11 +950,11 @@ test("the first screen offers OpenBot (Self-Contained), then OpenBot for Busines
 
 /*
  * OpenBot for Business books a call. Each way picked is its own page: what that way means (the
- * clouds' marks for Self-Hosted only), Book a demo, and every feature the app's dialog lists, in its
- * three groups. No calendar and never an address to type. Book a demo opens the booking step: its
- * heading takes the focus, the calendar loads there, and Back returns to the features.
+ * clouds' marks for Self-Hosted only), the booking calendar right on the page, and what it adds in
+ * its three groups. Never an address to type. (Dogfooding, Dec 28: the page was a wall of text,
+ * with the calendar one click away behind Book a demo.)
  */
-test("picking OpenBot for Business shows its way, what it adds and Book a demo, which opens the calendar as its own step", async () => {
+test("picking OpenBot for Business shows its way, the calendar on the page and what it adds", async () => {
   setupRootConfiguration("/tmp/business-booker", async () =>
     emptyConfiguration(),
   );
@@ -957,6 +964,8 @@ test("picking OpenBot for Business shows its way, what it adds and Book a demo, 
     "plugin:opener|open_url": null,
   });
   const view = await renderApp();
+  // Nothing goes to Calendly before OpenBot for Business is picked.
+  expect(view.queryByTitle("Booking calendar")).toBeNull();
   const business = view.getByRole("radio", {
     name: /^Cloud/,
   }) as HTMLInputElement;
@@ -973,63 +982,13 @@ test("picking OpenBot for Business shows its way, what it adds and Book a demo, 
     view.queryByRole("heading", { name: "What this computer needs" }),
   ).toBeNull();
   const page = () => document.querySelector(".sheet") as HTMLElement;
-  expect(
-    view.getByText(
-      "Deploy in your own VPC on AWS, Azure or GCP, on-prem, or on OpenBot Cloud",
-    ),
-  ).toBeTruthy();
   // Cloud's way: we run it, and no clouds' marks on the page.
   expect(
     view.getByText("We run OpenBot for you on OpenBot Cloud."),
   ).toBeTruthy();
   expect(page().querySelectorAll(".cloud-mark")).toHaveLength(0);
-  // What it adds, in the app's words: its three groups, each summed up in a sentence, then every
-  // feature and "And tons more", all showing. No calendar yet.
-  expect(
-    view.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
-  ).toEqual([
-    "For your whole organization",
-    "Where your Bots work",
-    "In control",
-  ]);
-  for (const group of BUSINESS_FEATURE_GROUPS) {
-    expect(view.getByText(group.summary)).toBeTruthy();
-  }
-  expect(
-    within(view.getByRole("list", { name: "Everything it adds" }))
-      .getAllByRole("listitem")
-      .map((item) => item.textContent),
-  ).toEqual([
-    ...BUSINESS_FEATURE_GROUPS.flatMap((group) =>
-      group.features.map((feature) => feature.title),
-    ),
-    BUSINESS_FEATURES_MORE,
-  ]);
-  expect(view.queryByTitle("Booking calendar")).toBeNull();
-  expectPlain(view);
-  // Self-Hosted: a company's own cloud or on-prem, with the clouds' marks.
-  const ownCloud = view.getByRole("radio", {
-    name: /^Self-Hosted/,
-  }) as HTMLInputElement;
-  await userEvent.click(ownCloud);
-  expect([business.checked, ownCloud.checked]).toEqual([false, true]);
-  expect(
-    view.getByText("Run it in your own VPC on AWS, Azure or GCP, or on-prem."),
-  ).toBeTruthy();
-  expect(
-    view.queryByText("We run OpenBot for you on OpenBot Cloud."),
-  ).toBeNull();
-  expect(page().querySelectorAll(".cloud-mark")).toHaveLength(4);
-  // Book a demo: the booking step, its heading focused, and the features gone.
-  await userEvent.click(view.getByRole("button", { name: "Book a demo" }));
-  const heading = view.getByRole("heading", { name: "Book a demo" });
-  expect(document.activeElement).toBe(heading);
-  expect(
-    view.queryByRole("heading", { name: "OpenBot for Business" }),
-  ).toBeNull();
-  expect(view.queryByText("A full audit trail, with export")).toBeNull();
-  expect(view.getByText(BOOK_A_DEMO_LINE)).toBeTruthy();
-  // The calendar: OpenBot for Business's Calendly event, as an inline embed, while it loads.
+  // The calendar, with no click: OpenBot for Business's Calendly event, as an inline embed.
+  expect(view.queryByRole("button", { name: "Book a demo" })).toBeNull();
   const calendar = view.getByTitle("Booking calendar") as HTMLIFrameElement;
   const src = new URL(calendar.getAttribute("src") ?? "");
   expect(`${src.origin}${src.pathname}`).toBe(
@@ -1038,17 +997,27 @@ test("picking OpenBot for Business shows its way, what it adds and Book a demo, 
   expect(src.searchParams.get("embed_type")).toBe("Inline");
   expect(src.searchParams.get("embed_domain")).toBe(window.location.host);
   expect(view.getByText("Loading available times…")).toBeTruthy();
-  const surface = calendar.closest(".setup-booking-surface");
-  expect(surface).not.toBeNull();
-  expect(surface?.parentElement?.classList.contains("setup-body")).toBe(true);
-  expect(
-    surface?.firstElementChild?.classList.contains("booking-calendar"),
-  ).toBe(true);
-  expect(calendar.style.height).toBe("700px");
+  expect(calendar.closest(".business-calendar")).not.toBeNull();
   // Tagged as booked from inside the app, on the first screen, which Calendly keeps on the booking.
   expect(src.searchParams.get("utm_source")).toBe("openbot_app");
   expect(src.searchParams.get("utm_medium")).toBe("in_app");
   expect(src.searchParams.get("utm_content")).toBe("welcome");
+  // What it adds, in the app's words: its three groups, each summed up in a sentence, under the
+  // calendar. Not every feature: that list is the move screen's.
+  const rows = view.getAllByRole("heading", { level: 3 });
+  expect(rows.map((h) => h.textContent)).toEqual([
+    "For your whole organization",
+    "Where your Bots work",
+    "In control",
+  ]);
+  for (const row of rows)
+    expect(
+      calendar.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  for (const group of BUSINESS_FEATURE_GROUPS) {
+    expect(view.getByText(group.summary)).toBeTruthy();
+  }
+  expect(view.queryByRole("list", { name: "Everything it adds" })).toBeNull();
   // Counted as opened from the first screen: by its place, and nothing else.
   expect(
     setupEvents().filter((event) =>
@@ -1068,24 +1037,22 @@ test("picking OpenBot for Business shows its way, what it adds and Book a demo, 
     );
   });
   expect(view.queryByText("Loading available times…")).toBeNull();
-  expect(calendar.closest(".setup-booking-surface")).toBe(surface);
-  expect(calendar.style.height).toBe("640px");
   expectPlain(view);
-  // Back: the features again, with Book a demo focused, and no calendar.
-  await userEvent.click(view.getByRole("button", { name: "Back" }));
-  expect(view.queryByTitle("Booking calendar")).toBeNull();
-  expect(view.getByText("A full audit trail, with export")).toBeTruthy();
-  expect(document.activeElement).toBe(
-    view.getByRole("button", { name: "Book a demo" }),
-  );
-  // The other way, picked while booking, opens on its features.
-  await userEvent.click(view.getByRole("button", { name: "Book a demo" }));
-  await userEvent.click(business);
-  expect(view.queryByTitle("Booking calendar")).toBeNull();
+  // Self-Hosted: a company's own cloud or on-prem, with the clouds' marks, and its own calendar.
+  const ownCloud = view.getByRole("radio", {
+    name: /^Self-Hosted/,
+  }) as HTMLInputElement;
+  await userEvent.click(ownCloud);
+  expect([business.checked, ownCloud.checked]).toEqual([false, true]);
   expect(
-    view.getByText("We run OpenBot for you on OpenBot Cloud."),
+    view.getByText("Run it in your own VPC on AWS, Azure or GCP, or on-prem."),
   ).toBeTruthy();
-  // Self-Contained again: its needs and Install, as before.
+  expect(
+    view.queryByText("We run OpenBot for you on OpenBot Cloud."),
+  ).toBeNull();
+  expect(page().querySelectorAll(".cloud-mark")).toHaveLength(4);
+  expect(view.getByTitle("Booking calendar")).toBeTruthy();
+  // Self-Contained again: its needs and Install, as before, and no calendar.
   await userEvent.click(
     view.getByRole("radio", { name: /^OpenBot \(Self-Contained\)/ }),
   );
@@ -1118,7 +1085,6 @@ test("a call booked on the first screen is counted as booked from there, and ope
       ),
     );
   await userEvent.click(business());
-  await userEvent.click(view.getByRole("button", { name: "Book a demo" }));
   const calendar = view.getByTitle("Booking calendar") as HTMLIFrameElement;
   const scheduled = (origin: string) =>
     act(async () => {
@@ -1156,7 +1122,6 @@ test("a call booked on the first screen is counted as booked from there, and ope
     view.getByRole("radio", { name: /^OpenBot \(Self-Contained\)/ }),
   );
   await userEvent.click(business());
-  await userEvent.click(view.getByRole("button", { name: "Book a demo" }));
   expect(view.getByTitle("Booking calendar")).toBeTruthy();
   expect(businessEvents()).toEqual([
     { event: { kind: "business_opened", place: "welcome" } },
@@ -1175,12 +1140,9 @@ test("a calendar that can't load gives way to Book a demo, which opens the OpenB
   });
   const view = await renderApp();
   await userEvent.click(view.getByRole("radio", { name: /^Cloud/ }));
-  await userEvent.click(view.getByRole("button", { name: "Book a demo" }));
   const calendar = view.getByTitle("Booking calendar");
   const surface = calendar.closest(".setup-booking-surface");
   expect(surface).not.toBeNull();
-  const back = view.getByRole("button", { name: "Back" });
-  expect(back.closest(".setup-footer")).not.toBeNull();
   // Blocked: the frame errors.
   await act(async () => {
     view.getByTitle("Booking calendar").dispatchEvent(new Event("error"));
@@ -1193,7 +1155,6 @@ test("a calendar that can't load gives way to Book a demo, which opens the OpenB
   ).toBeTruthy();
   const demo = view.getByRole("link", { name: "Book a demo" });
   expect(demo.closest(".setup-booking-surface")).toBe(surface);
-  expect(view.getByRole("button", { name: "Back" })).toBe(back);
   expect(demo.getAttribute("href")).toBe("https://open.bot/business");
   await userEvent.click(demo);
   expect(invokeCalls).toContainEqual({
@@ -1225,7 +1186,6 @@ test("offline, OpenBot for Business offers Book a demo in the browser straight a
   });
   try {
     await userEvent.click(view.getByRole("radio", { name: /^Cloud/ }));
-    await userEvent.click(view.getByRole("button", { name: "Book a demo" }));
     expect(view.queryByTitle("Booking calendar")).toBeNull();
     expect(
       view.getByRole("link", { name: "Book a demo" }).getAttribute("href"),
@@ -1442,7 +1402,7 @@ test("Connect to it asks for an address in place of Install, and going back brin
   ).toBe("openbot.example.com");
   // OpenBot for Business from here is its page, and Connect to it goes back to the address.
   await userEvent.click(business);
-  expect(view.getByRole("button", { name: "Book a demo" })).toBeTruthy();
+  expect(view.getByTitle("Booking calendar")).toBeTruthy();
   expect(view.queryByLabelText("Your company's OpenBot address")).toBeNull();
   await userEvent.click(view.getByRole("button", { name: "Connect to it" }));
   expect(
@@ -1673,6 +1633,7 @@ test("Cloud startup keeps one sidebar and inset pane while checking and opening"
   const opening = deferred<void>();
   const strays = connectedShell({
     connection: connection.promise,
+    scv1_found: false,
     show_connected: opening.promise,
   });
   const view = await renderApp();
@@ -1703,17 +1664,170 @@ test("Cloud startup keeps one sidebar and inset pane while checking and opening"
 test("a launch that is connected and signed in opens OpenBot and asks nothing of this computer", async () => {
   const strays = connectedShell({
     connection: { mode: "connected", address: ELSEWHERE, signedIn: true },
+    scv1_found: false,
     show_connected: null,
   });
   // The development double mount included: OpenBot is opened once.
   const view = await renderApp(true);
   expect(invokeCalls.map((call) => call.command)).toEqual([
     "connection",
+    "scv1_found",
     "show_connected",
   ]);
   expect(view.getByRole("status").textContent).toBe("Opening OpenBot…");
   expect(view.queryAllByRole("button")).toEqual([]);
   expect(strays).toEqual([]);
+});
+
+test("a launch after a restart opens on the move that waits for the person, and finishing it opens OpenBot", async () => {
+  waitingNow = {
+    notes: [
+      {
+        text: "Copy what you want to keep from your earlier OpenBot before you remove it.",
+        items: ["Bot Planner: may have changed on your earlier OpenBot"],
+        actFirst: true,
+      },
+    ],
+    key: "k1",
+  };
+  const strays = connectedShell({
+    connection: { mode: "connected", address: ELSEWHERE, signedIn: true },
+    scv1_found: false,
+    move_earlier_text: [[{ text: "instructions: Plan my week." }]],
+    move_confirm: null,
+    move_finish: { notes: [], leftBehind: [], removed: true, toConfirm: null },
+    show_connected: null,
+  });
+  const view = await renderApp();
+  expect(
+    await view.findByRole("heading", {
+      name: "Before your earlier OpenBot is removed",
+    }),
+  ).toBeTruthy();
+  expect(
+    view.getByText("Bot Planner: may have changed on your earlier OpenBot"),
+  ).toBeTruthy();
+  // What it held is on the screen, with the earlier OpenBot still stopped.
+  expect(await view.findByText("instructions: Plan my week.")).toBeTruthy();
+  expect(invokeCalls.map((call) => call.command)).not.toContain(
+    "show_connected",
+  );
+  await userEvent.click(
+    view.getByRole("button", { name: "Remove earlier OpenBot" }),
+  );
+  await view.findByText("Opening OpenBot…");
+  expect(invokeCalls.map((call) => call.command)).toEqual([
+    "connection",
+    "scv1_found",
+    // The earlier OpenBot's text, read from what the move kept: never by starting it.
+    "move_earlier_text",
+    "move_confirm",
+    "move_finish",
+    "show_connected",
+  ]);
+  expect(strays).toEqual([]);
+});
+
+test("a launch that finishes the waiting move says what couldn't be removed before it opens OpenBot", async () => {
+  waitingNow = { notes: [], key: "k1" };
+  const left = "Couldn't remove all of OpenBot's files.";
+  const strays = connectedShell({
+    connection: { mode: "connected", address: ELSEWHERE, signedIn: true },
+    scv1_found: false,
+    move_earlier_text: [],
+    move_confirm: null,
+    move_finish: {
+      notes: [],
+      leftBehind: [left],
+      removed: true,
+      toConfirm: null,
+    },
+    show_connected: null,
+  });
+  const view = await renderApp();
+  await userEvent.click(
+    await view.findByRole("button", { name: "Remove earlier OpenBot" }),
+  );
+  // Said where the in-flow finish says it, and nothing opens over it.
+  const notice = await view.findByText(left);
+  expect(notice.closest(".move-notice")?.getAttribute("role")).toBe("status");
+  expect(asked().map((call) => call.command)).not.toContain("show_connected");
+  await userEvent.click(view.getByRole("button", { name: "Open OpenBot" }));
+  await view.findByText("Opening OpenBot…");
+  expect(asked().map((call) => call.command)).toEqual([
+    "connection",
+    "scv1_found",
+    "move_earlier_text",
+    "move_confirm",
+    "move_finish",
+    "show_connected",
+  ]);
+  expect(strays).toEqual([]);
+});
+
+test("a launch on this computer after a move cut off at its last check opens on the move, and finishing it opens OpenBot Cloud", async () => {
+  // Closed between the matching check and the answer to `confirmed`: the app is still on this
+  // computer, and the record holds the move.
+  waitingNow = { notes: [], key: "k1", checked: false, confirmNeeded: false };
+  let moved = false;
+  const strays = connectedShell({
+    connection: () =>
+      moved
+        ? { mode: "connected", address: ELSEWHERE, signedIn: true }
+        : THIS_COMPUTER,
+    scv1_found: false,
+    move_earlier_text: [],
+    move_finish: () => {
+      moved = true;
+      return { notes: [], leftBehind: [], removed: true, toConfirm: null };
+    },
+    show_connected: null,
+  });
+  const view = await renderApp();
+  await userEvent.click(
+    await view.findByRole("button", { name: "Check again" }),
+  );
+  await view.findByText("Opening OpenBot…");
+  expect(invokeCalls.map((call) => call.command)).toEqual([
+    "connection",
+    "move_earlier_text",
+    "move_finish",
+    "connection",
+    "show_connected",
+  ]);
+  expect(strays).toEqual([]);
+});
+
+test("a launch on this computer after a move whose finish ended with nothing sent says so, opens nothing elsewhere, and goes back to OpenBot here", async () => {
+  waitingNow = { notes: [], key: "k1", checked: false, confirmNeeded: false };
+  // The check answered matches:false: the record is taken off (`NothingReleased`).
+  const said =
+    "The move to OpenBot Cloud didn't finish, and nothing changed: start OpenBot on this computer as before, and try the move again later.";
+  setupRootConfiguration("/tmp/move-ended", async () => emptyConfiguration());
+  withLocalCli({
+    connection: THIS_COMPUTER,
+    record_setup_event: null,
+    move_finish: () => {
+      waitingNow = null;
+      throw { said };
+    },
+  });
+  const view = await renderApp();
+  await userEvent.click(
+    await view.findByRole("button", { name: "Check again" }),
+  );
+  await view.findByText(said);
+  expect(view.queryByRole("button", { name: "Check again" })).toBeNull();
+  expect(view.queryByText("Opening OpenBot…")).toBeNull();
+  await userEvent.click(
+    view.getByRole("button", { name: "Use OpenBot on this computer" }),
+  );
+  await view.findByRole("radio", { name: /^OpenBot \(Self-Contained\)/ });
+  const commands = invokeCalls.map((call) => call.command);
+  expect(commands.filter((command) => command === "move_finish")).toHaveLength(
+    1,
+  );
+  expect(commands).not.toContain("show_connected");
 });
 
 test("a launch after the sign-in ended says so once, with the address filled in and Sign in again", async () => {
@@ -1722,6 +1836,7 @@ test("a launch after the sign-in ended says so once, with the address filled in 
   let notices = 0;
   const strays = connectedShell({
     connection: { mode: "connected", address: ELSEWHERE, signedIn: false },
+    scv1_found: false,
     // Answered once, as the shell does.
     take_connection_notice: () => {
       notices += 1;
@@ -1754,6 +1869,7 @@ test("a launch after the sign-in ended says so once, with the address filled in 
   expect(asked().map((call) => call.command)).toEqual([
     "connection",
     "take_connection_notice",
+    "scv1_found",
     "check_openbot_address",
     "connect_to_openbot",
   ]);
@@ -1789,6 +1905,7 @@ test("with OpenBot Cloud off, a launch whose sign-in to Cloud's address ended op
   let notices = 0;
   const strays = connectedShell({
     connection: { mode: "connected", address: CLOUD, signedIn: false },
+    scv1_found: false,
     take_connection_notice: () => {
       notices += 1;
       return notices === 1 ? { kind: "session-ended", message: said } : null;
@@ -1899,17 +2016,13 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
       ),
     ).toBeTruthy();
     expect(document.querySelectorAll(".sheet .cloud-mark")).toHaveLength(4);
-    expect(view.queryByTitle("Booking calendar")).toBeNull();
     expect(view.queryByLabelText("Your company's OpenBot address")).toBeNull();
     expect(
       view.queryByRole("button", { name: "Sign in to OpenBot Cloud" }),
     ).toBeNull();
     expect(radios[2]?.closest("fieldset.hosting")).not.toBeNull();
-    // Book a demo opens the calendar as its own step, its heading focused.
-    await userEvent.click(view.getByRole("button", { name: "Book a demo" }));
-    expect(document.activeElement).toBe(
-      view.getByRole("heading", { name: "Book a demo" }),
-    );
+    // The calendar is on the page, with no click.
+    expect(view.queryByRole("button", { name: "Book a demo" })).toBeNull();
     expect(view.getByTitle("Booking calendar")).toBeTruthy();
     // Connect to it, under OpenBot for Business: the address, who has it, and Connect, no row
     // picked.
@@ -2424,6 +2537,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     let notices = 0;
     const strays = connectedShell({
       connection: { mode: "connected", address: CLOUD, signedIn: false },
+      scv1_found: false,
       take_connection_notice: () => {
         notices += 1;
         return notices === 1 ? { kind: "session-ended", message: said } : null;
@@ -2445,9 +2559,146 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     expect(asked().map((call) => call.command)).toEqual([
       "connection",
       "take_connection_notice",
+      "scv1_found",
       "check_openbot_address",
       "connect_to_openbot",
     ]);
+    expect(strays).toEqual([]);
+  });
+
+  test("a signed-out launch on OpenBot Cloud asks about the waiting move before any sign-in, and signing in confirms nothing", async () => {
+    // The move's last check got no answer: the app is on OpenBot Cloud, signed out, and the
+    // earlier OpenBot is stopped until the person confirms. Its routines run nowhere meanwhile.
+    waitingNow = { notes: [], key: "k1", checked: false };
+    const notes = [
+      {
+        text: "Copy what you want to keep from your earlier OpenBot before you remove it.",
+        items: ["Bot Planner: may have changed on your earlier OpenBot"],
+        actFirst: true,
+      },
+    ];
+    let finishes = 0;
+    const strays = connectedShell({
+      connection: { mode: "connected", address: CLOUD, signedIn: false },
+      scv1_found: false,
+      move_earlier_text: [],
+      move_confirm: null,
+      // The first finish signs in (the shell's own browser sign-in) and asks the person; only the
+      // finish after their confirmation removes anything.
+      move_finish: () => {
+        finishes += 1;
+        return finishes === 1
+          ? {
+              notes: [],
+              leftBehind: [],
+              removed: false,
+              toConfirm: { notes, key: "k1" },
+            }
+          : { notes: [], leftBehind: [], removed: true, toConfirm: null };
+      },
+      show_connected: null,
+    });
+    const view = await renderApp();
+    expect(
+      await view.findByRole("heading", {
+        name: "Before your earlier OpenBot is removed",
+      }),
+    ).toBeTruthy();
+    // The sign-in screen isn't offered over the waiting move.
+    expect(view.queryByRole("radio", { name: /^OpenBot Cloud/ })).toBeNull();
+    await userEvent.click(view.getByRole("button", { name: "Check again" }));
+    // Signed in by that finish, the move asks again: nothing confirmed, nothing removed or opened.
+    await view.findByRole("button", { name: "Remove earlier OpenBot" });
+    expect(
+      view.getByRole("region", { name: notes[0].text }).textContent,
+    ).toContain("Bot Planner: may have changed on your earlier OpenBot");
+    expect(asked().map((call) => call.command)).toEqual([
+      "connection",
+      "move_earlier_text",
+      "move_finish",
+    ]);
+    // No earlier text was kept for the item: Remove goes without it once the person says so.
+    await userEvent.click(
+      view.getByRole("checkbox", {
+        name: "Remove it without the things listed above. They can't be recovered.",
+      }),
+    );
+    await userEvent.click(
+      view.getByRole("button", { name: "Remove earlier OpenBot" }),
+    );
+    await view.findByText("Opening OpenBot…");
+    expect(asked().map((call) => call.command)).toEqual([
+      "connection",
+      "move_earlier_text",
+      "move_finish",
+      "move_confirm",
+      "move_finish",
+      "show_connected",
+    ]);
+    expect(strays).toEqual([]);
+  });
+
+  test("a signed-out launch whose move record can't be read offers no sign-in past it: the check signs in, then asks", async () => {
+    // The record can't be read (`RECORD_UNREADABLE`): never taken as no move. Signed in from the
+    // sign-in screen, the shell would open OpenBot Cloud with no ask after it.
+    waitingNow = () => {
+      throw { said: "OpenBot couldn't read the record of your move." };
+    };
+    const strays = connectedShell({
+      connection: { mode: "connected", address: CLOUD, signedIn: false },
+      scv1_found: false,
+      move_earlier_text: [],
+      // Signed in by the finish, the move is asked: nothing confirmed, nothing opened.
+      move_finish: {
+        notes: [],
+        leftBehind: [],
+        removed: false,
+        toConfirm: { notes: [], key: "k1" },
+      },
+    });
+    const view = await renderApp();
+    await userEvent.click(
+      await view.findByRole("button", { name: "Check again" }),
+    );
+    expect(view.queryByRole("radio", { name: /^OpenBot Cloud/ })).toBeNull();
+    await view.findByRole("button", { name: "Remove earlier OpenBot" });
+    expect(asked().map((call) => call.command)).toEqual([
+      "connection",
+      "move_earlier_text",
+      "move_finish",
+      "move_earlier_text",
+    ]);
+    expect(strays).toEqual([]);
+  });
+
+  test("signed out, a move record the check can't read either opens the sign-in, with Sign in again", async () => {
+    // The shell's answer when the record can't be read and the app isn't signed in
+    // (`SIGN_IN_TO_FINISH`): the sign-in screen is the way on, never Check again alone.
+    const said =
+      "OpenBot couldn't read its record of your move, so it removed nothing. Sign in to OpenBot Cloud to go on.";
+    waitingNow = () => {
+      throw { said: "OpenBot couldn't read the record of your move." };
+    };
+    const strays = connectedShell({
+      connection: { mode: "connected", address: CLOUD, signedIn: false },
+      scv1_found: false,
+      move_earlier_text: [],
+      move_finish: () => {
+        throw { said, kind: "session-ended" };
+      },
+      check_openbot_address: { address: CLOUD },
+      connect_to_openbot: () => new Promise(() => {}),
+    });
+    const view = await renderApp();
+    await userEvent.click(
+      await view.findByRole("button", { name: "Check again" }),
+    );
+    expect(
+      await view.findByRole("radio", { name: /^OpenBot Cloud/ }),
+    ).toHaveProperty("checked", true);
+    expect(view.getByRole("alert").textContent).toBe(said);
+    await userEvent.click(view.getByRole("button", { name: "Sign in again" }));
+    await view.findByText("Finish signing in in your browser.");
     expect(strays).toEqual([]);
   });
 });
@@ -2457,6 +2708,7 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
   withLocalCli({
     connection: { mode: "connected", address: ELSEWHERE, signedIn: false },
     take_connection_notice: { kind: "choose", message: null },
+    scv1_found: false,
     use_this_computer: null,
     record_setup_event: null,
   });
@@ -2472,10 +2724,12 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
   ).toBe(ELSEWHERE);
   expect(view.queryByRole("alert")).toBeNull();
   expect(buttons(view)).toEqual(["Back", "Connect"]);
-  // Nothing of an install on this computer has been asked for yet.
+  // Nothing of an install on this computer has been asked for yet: only whether an earlier
+  // OpenBot is here, read only.
   expect(asked().map((call) => call.command)).toEqual([
     "connection",
     "take_connection_notice",
+    "scv1_found",
   ]);
   // The first screen shown again is counted once, as a Sign in again is.
   expect(setupEvents()).toEqual([
@@ -2489,9 +2743,14 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
   await userEvent.click(selfContained);
   expect(selfContained).toHaveProperty("checked", true);
   await new Promise((resolve) => setTimeout(resolve, 30));
+  // Only read, for what this computer needs: whether its setup would be native Mac's.
   expect(asked().map((call) => call.command)).toEqual([
     "connection",
     "take_connection_notice",
+    "scv1_found",
+    "selected_root",
+    "default_root",
+    "already_configured",
   ]);
   expect(setupEvents()).toEqual([
     { event: { kind: "step_viewed", step: "connect_openbot" } },
@@ -2500,8 +2759,8 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
   await userEvent.click(view.getByRole("button", { name: "Continue" }));
   await view.findByRole("button", { name: "Install" });
   const commands = asked().map((call) => call.command);
-  expect(commands.indexOf("use_this_computer")).toBe(2);
-  expect(commands).toContain("already_configured");
+  expect(commands.indexOf("use_this_computer")).toBe(6);
+  expect(commands.lastIndexOf("already_configured")).toBeGreaterThan(6);
   // The window then says the first screen of the setup this computer starts, as the shell's own
   // IPC test of `use_this_computer` takes it to.
   expect(setupEvents()).toEqual([
@@ -2625,6 +2884,7 @@ test("a launch offline with a saved sign-in stays opening, says it is reconnecti
   let shows = 0;
   const strays = connectedShell({
     connection: { mode: "connected", address: ELSEWHERE, signedIn: true },
+    scv1_found: false,
     show_connected: () => {
       shows += 1;
       if (shows <= 2) throw UNREACHABLE;
@@ -2647,6 +2907,7 @@ test("a launch offline with a saved sign-in stays opening, says it is reconnecti
   expect(view.queryByLabelText("Your company's OpenBot address")).toBeNull();
   expect(asked().map((call) => call.command)).toEqual([
     "connection",
+    "scv1_found",
     "show_connected",
     "show_connected",
     "show_connected",
@@ -2663,6 +2924,7 @@ test("Stop reconnecting shows the connect screen with why, and Try again opens i
   let shows = 0;
   const strays = connectedShell({
     connection: { mode: "connected", address: ELSEWHERE, signedIn: true },
+    scv1_found: false,
     show_connected: () => {
       shows += 1;
       if (shows === 1) throw UNREACHABLE;
@@ -2684,6 +2946,7 @@ test("Stop reconnecting shows the connect screen with why, and Try again opens i
   await view.findByText("Opening OpenBot…");
   expect(asked().map((call) => call.command)).toEqual([
     "connection",
+    "scv1_found",
     "show_connected",
     "show_connected",
   ]);
@@ -2703,20 +2966,23 @@ test("Back from a saved connection switches it back to this computer, and setup 
   withLocalCli({
     connection: { mode: "connected", address: ELSEWHERE, signedIn: false },
     take_connection_notice: null,
+    scv1_found: false,
     use_this_computer: null,
     record_setup_event: null,
   });
   const view = await renderApp();
-  // Connected: nothing of an install on this computer has been asked for.
+  // Connected: nothing of an install on this computer has been asked for, only whether an earlier
+  // OpenBot is here, read only.
   expect(asked().map((call) => call.command)).toEqual([
     "connection",
     "take_connection_notice",
+    "scv1_found",
   ]);
   await userEvent.click(view.getByRole("button", { name: "Back" }));
   await view.findByRole("button", { name: "Install" });
   const commands = asked().map((call) => call.command);
-  expect(commands.indexOf("use_this_computer")).toBe(2);
-  expect(commands.indexOf("default_root")).toBeGreaterThan(2);
+  expect(commands.indexOf("use_this_computer")).toBe(3);
+  expect(commands.indexOf("default_root")).toBeGreaterThan(3);
   expect(
     view.getByRole("radio", { name: /^OpenBot \(Self-Contained\)/ }),
   ).toHaveProperty("checked", true);
@@ -5208,6 +5474,40 @@ test("relaunch starts a connected local stack that reports ready and valid", asy
     invokeCalls.filter((call) => call.command === "start_stack"),
   ).toHaveLength(1);
   expect(view.getByRole("button", { name: "Start OpenBot" })).toBeTruthy();
+});
+
+/**
+ * A compatible endpoint last set in OpenBot's Settings: the server keeps its address and key, so
+ * Desktop has a model and no address. Seen on Windows: reopening asked Start for the endpoint as an
+ * unsaved one with no address, and it failed with "Enter a valid http:// or https:// address for
+ * your model endpoint." It is resumed as the saved endpoint the server keeps.
+ */
+test("relaunch resumes a compatible endpoint set in OpenBot's Settings", async () => {
+  setupConnectedLocalStack(
+    "/tmp/local-eval-settings-endpoint",
+    localStatus("ready", "valid"),
+    {
+      values: { BOT_MODEL: "gpt-4o" },
+      saved: {
+        model: "compatible-endpoint",
+        modelApiKeys: { compatible: true },
+        modelSessions: {},
+      },
+    },
+  );
+  const view = await renderApp();
+  await view.findByRole("heading", { name: "OpenBot is running" });
+  expect(localSequence()).toEqual([
+    "run_local_eval",
+    "start_stack",
+    "show_openbot",
+  ]);
+  expect(getStartStackPayload().model).toEqual({
+    provider: "openai-compatible",
+    login: "endpoint",
+    model: "gpt-4o",
+    saved: true,
+  });
 });
 
 const DOCKER_DID_NOT_START = {
@@ -8091,7 +8391,93 @@ test("Settings' Change AI connection opens setup at the AI screen and starts wit
   ).toEqual([
     {
       command: "record_ai_connection_chosen",
-      args: { root: "/tmp/settings-change-ai-connection" },
+      args: {
+        root: "/tmp/settings-change-ai-connection",
+        // The choice without its key: only what the rule reads.
+        model: { provider: "openai", login: "api-key" },
+      },
+    },
+  ]);
+});
+
+/*
+ * A compatible endpoint set in Desktop's setup (A), then changed in OpenBot's Settings (B). The AI
+ * screen shows B, by the host Settings recorded, and nothing of A: the address field is empty, and
+ * Continue resumes B, which the server keeps, sending no address and no key. It records no new
+ * choice, so the server never takes A back over B.
+ */
+test("the AI screen after a Settings change shows that endpoint, and Continue sends nothing of the old one", async () => {
+  setupConnectedLocalStack(
+    "/tmp/settings-endpoint-continue",
+    localStatus("ready", "valid"),
+    {
+      autoStart: false,
+      values: { BOT_MODEL: "gpt-4o" },
+      saved: {
+        model: "compatible-endpoint",
+        modelApiKeys: { compatible: true },
+        modelSessions: {},
+        keptEndpointHost: "10.246.235.20:4011",
+      },
+    },
+  );
+  const previous = invokeHandler;
+  let asked = true;
+  invokeHandler = async (command, args) => {
+    if (command === "take_ai_connection_change") {
+      const answer = asked;
+      asked = false;
+      return answer;
+    }
+    if (command === "providers") {
+      return [
+        {
+          id: "openai-compatible",
+          name: "OpenAI-compatible",
+          summary: "Use your own endpoint.",
+          logins: ["endpoint"],
+          mark: null,
+          caution: null,
+        },
+      ];
+    }
+    return previous(command, args);
+  };
+  const view = await renderApp();
+  const baseUrl = (await view.findByLabelText("Base URL")) as HTMLInputElement;
+  expect(baseUrl.value).toBe("");
+  expect(
+    view.getByText(/Using the endpoint at 10\.246\.235\.20:4011/),
+  ).toBeTruthy();
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
+  await waitFor(() =>
+    expect(invokeCalls).toContainEqual({ command: "show_openbot" }),
+  );
+  expect(getStartStackPayload().model).toEqual({
+    provider: "openai-compatible",
+    login: "endpoint",
+    model: "gpt-4o",
+    saved: true,
+  });
+  // Desktop's one rule decides whether a choice is recorded
+  // (`ai_connection::resumes_kept_endpoint`), so it is given the choice: the window keeps no
+  // copy of that rule of its own that could disagree with it.
+  expect(
+    invokeCalls.filter(
+      (call) => call.command === "record_ai_connection_chosen",
+    ),
+  ).toEqual([
+    {
+      command: "record_ai_connection_chosen",
+      args: {
+        root: "/tmp/settings-endpoint-continue",
+        model: {
+          provider: "openai-compatible",
+          login: "endpoint",
+          model: "gpt-4o",
+          saved: true,
+        },
+      },
     },
   ]);
 });
@@ -9425,6 +9811,26 @@ test("same-process setup remount prefers the retained selected root", async () =
   ).toEqual([{ command: "already_configured", args: { root: rootB } }]);
   expect(installationCalls()[0].args).toMatchObject({ root: rootB });
   expect(getStartStackPayload().root).toBe(rootB);
+});
+
+test("a native profile refusal cannot open the default installation", async () => {
+  const root = "/tmp/openbot-native/embedded-postgres";
+  setupRootConfiguration(root, async () => {
+    throw new Error("the default installation must not be read after refusal");
+  });
+  const setupHandler = invokeHandler;
+  const reason = "OpenBot cannot use this native installation folder.";
+  invokeHandler = async (command, args) => {
+    if (command === "selected_root") throw { said: reason, detail: null };
+    return setupHandler(command, args);
+  };
+
+  const view = await renderApp();
+  await view.findByText(reason);
+  expect(
+    invokeCalls.some((call) => call.command === "already_configured"),
+  ).toBe(false);
+  expect(installationCalls()).toHaveLength(0);
 });
 
 test.each([

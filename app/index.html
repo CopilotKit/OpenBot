@@ -9,7 +9,13 @@
       http-equiv="Content-Security-Policy"
       content="require-trusted-types-for 'script'; trusted-types openbot default dompurify lit-html"
     />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- The on-screen keyboard makes the page shorter rather than lying over it (interactive-widget),
+         as ChatGPT's and Gemini's pages ask too. Where a browser doesn't act on it yet (Safari on iOS),
+         src/lib/visible-screen.ts does the same. -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content"
+    />
     <title>OpenBot</title>
     <!-- OpenBot's orb, the icon OpenBot Desktop ships: in a tab, on a phone's home screen and as an installed app. The files are in public/ (scripts/web-icons.ts). OpenBot Cloud's staging copy names grey ones in their place (src/lib/page-icon.ts). -->
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />

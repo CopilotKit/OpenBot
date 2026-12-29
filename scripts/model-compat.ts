@@ -79,7 +79,8 @@ const ROOT = join(import.meta.dir, "..");
 const REGISTRY = "ghcr.io/copilotkit/openbot-";
 const SOURCE = "source";
 const MODELS_DEV = "https://models.dev/api.json";
-const CODEX_CATALOGUE =
+/** The model catalogue Codex ships, in its public repository. */
+export const CODEX_CATALOGUE =
   "https://raw.githubusercontent.com/openai/codex/main/codex-rs/models-manager/models.json";
 /** One tool the prompt has no use for, so the request takes the client's tool path. */
 const PROBE_TOOL = {
@@ -1490,6 +1491,17 @@ export function retiredByProvider(detail: string): boolean {
   return RETIRED.test(detail);
 }
 
+/**
+ * The lock's words for a model that left a plan and stays on the provider's API
+ * (scripts/model-lifecycle.ts `retiredModels`). Not a retirement of the ID, so not worded as one:
+ * what reads the lock for retired IDs, whoever serves them, must not flag it.
+ */
+const LEFT_PLAN = /^This model left \w+ plans\b/;
+
+export function leftPlan(detail: string): boolean {
+  return LEFT_PLAN.test(detail);
+}
+
 /** A failure about the check's key, not the harness's client: a rate limit, or a model it can't see. */
 export function aboutTheKey(detail: string): boolean {
   return RATE_LIMITED.test(detail) || UNAVAILABLE_TO_KEY.test(detail);
@@ -1579,7 +1591,10 @@ export function buildLock(
           (row.status === "pass" || row.status === "fail")
         )
           refused[row.model] = gone;
-        else if (wasRetired !== undefined && retiredByProvider(wasRetired))
+        else if (
+          wasRetired !== undefined &&
+          (retiredByProvider(wasRetired) || leftPlan(wasRetired))
+        )
           refused[row.model] =
             row.status === "fail" && retiredByProvider(row.detail)
               ? row.detail
@@ -1616,11 +1631,43 @@ export function buildLock(
       providers: sortedRecord(providers),
     };
   }
-  const next = sortedRecord(engines);
+  const next = refuseRetired(sortedRecord(engines), retired);
   const same =
     previous !== undefined &&
     JSON.stringify(previous.engines) === JSON.stringify(next);
   return { checkedAt: same ? previous.checkedAt : date, engines: next };
+}
+
+/**
+ * Every model still verified that its provider's own word says is gone, refused: a retirement needs
+ * no run to be true, and a plan's models are never asked by one.
+ */
+function refuseRetired(
+  engines: Record<string, LockedEngine>,
+  retired: Partial<Record<LockProvider, Record<string, string>>>,
+): Record<string, LockedEngine> {
+  return Object.fromEntries(
+    Object.entries(engines).map(([engine, entry]) => {
+      const providers = { ...entry.providers };
+      for (const id of Object.keys(providers) as LockProvider[]) {
+        const pair = providers[id];
+        const gone = (pair?.verified ?? []).filter(
+          (model) => retired[id]?.[model] !== undefined,
+        );
+        if (!pair || !gone.length) continue;
+        providers[id] = {
+          verified: pair.verified.filter((model) => !gone.includes(model)),
+          refused: sortedRecord({
+            ...pair.refused,
+            ...Object.fromEntries(
+              gone.map((model) => [model, retired[id]?.[model] ?? ""]),
+            ),
+          }),
+        };
+      }
+      return [engine, { ...entry, providers }];
+    }),
+  );
 }
 
 /**

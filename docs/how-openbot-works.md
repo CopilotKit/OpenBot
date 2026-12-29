@@ -33,10 +33,10 @@ its job. A conversation can also be shared with other people: then its Bots work
 everyone in it reads every reply, and a Bot there uses nobody's own accounts.
 
 When a Bot asks one written question in the web app or OpenBot Desktop, it appears inside the
-message box. Type your reply there and press **Send answer**. If the Bot offers choices, select
-one in the card above the message box or write your own answer there. For multiple questions,
-press **Next** to move through them. Press **Dismiss question** to put the question aside and keep
-writing a new message.
+message box. Type your reply there and press **Send answer** (on a phone, the arrow). If the Bot
+offers choices, select one in the card above the message box or write your own answer there. For
+multiple questions, press **Next** to move through them. Press **Dismiss question** to put the
+question aside and keep writing a new message.
 
 ### 2. It becomes a routine
 
@@ -458,7 +458,7 @@ or use the OpenBot icon to go home. In a narrow window, open the sidebar drawer
 first.
 
 Where Bot admin is available, an organization admin can open **Admin settings**,
-then **Organization → Bots**, to manage the organization's Bots. The Admin
+then **Bots**, at the top of the menu, to manage the organization's Bots. The Admin
 settings sidebar stays in place. The Bot admin page has a **Folders** section
 for organizing Bots. If you manage an individual Bot, you can still open its
 settings from that Bot's page.

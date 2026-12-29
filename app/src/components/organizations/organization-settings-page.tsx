@@ -18,6 +18,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { PlanPeopleSection } from "@/components/plan/plan-people-section";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -140,6 +141,7 @@ export function OrganizationSettingsPage() {
           <PlanRow />
         </PageRows>
       </PageSection>
+      <PlanPeopleSection />
       <MembersSection organization={organization} />
       {canManage ? (
         <SentInvitationsSection organization={organization} />

@@ -44,4 +44,6 @@ export interface Import {
    * @minLength 1
    */
   error?: string;
+  /** `held` when the server holds every Bot this move brings until the person confirms the move. Absent for a move between organizations. */
+  hold?: string;
 }

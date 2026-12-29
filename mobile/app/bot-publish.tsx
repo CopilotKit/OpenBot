@@ -113,8 +113,8 @@ export default function BotPublishScreen() {
   return (
     <ScrollScreen>
       <Text tone="muted" className="px-1 text-sm">
-        Only the people and teams you publish it to can use it. You can
-        unpublish at any time.
+        The people and teams you publish it to can use it. You can unpublish at
+        any time.
       </Text>
       <Notice message={action.error || published.error} />
       <Section title="Published to">
