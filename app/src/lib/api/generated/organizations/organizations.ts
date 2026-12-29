@@ -62,6 +62,7 @@ import type {
   OrganizationPage,
   OrganizationPlan,
   OrganizationPlanInvoicePage,
+  OrganizationPlanPrice,
   OrganizationResponse,
   OrganizationStaysResponse,
   OwnerOnlyResponse,
@@ -2953,6 +2954,286 @@ export function useListOrganizationPlanInvoices<
     queryKey: DataTag<
       QueryKey,
       Awaited<ReturnType<typeof listOrganizationPlanInvoices>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGetOrganizationPlanPriceUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/plan/price`;
+};
+
+/**
+ * Return what the plan costs for the seats the organization has now, and what one more seat adds. Only an owner or an admin can read it. price is null where there is none to show, as in an organization without a billingUrl.
+ * @summary Get what an organization's plan costs
+ */
+export const getOrganizationPlanPrice = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationPlanPrice> => {
+  return apiRequest<OrganizationPlanPrice>(
+    getGetOrganizationPlanPriceUrl(organizationId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetOrganizationPlanPriceQueryKey = (organizationId: string) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/plan/price`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BillingUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getGetOrganizationPlanPriceQueryOptions = <
+  TData = Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BillingUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetOrganizationPlanPriceQueryKey(organizationId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getOrganizationPlanPrice>>
+  > = ({ signal }) =>
+    getOrganizationPlanPrice(organizationId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
+      TError
+    >;
+  };
+};
+
+export type GetOrganizationPlanPriceQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getOrganizationPlanPrice>>
+>;
+export type GetOrganizationPlanPriceQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | BillingUnavailableResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * Return what the plan costs for the seats the organization has now, and what one more seat adds. Only an owner or an admin can read it. price is null where there is none to show, as in an organization without a billingUrl.
+ * @summary Get what an organization's plan costs
+ */
+export function useGetOrganizationPlanPrice<
+  TData = Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BillingUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
+          TError,
+          Awaited<ReturnType<typeof getOrganizationPlanPrice>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
+    TError
+  >;
+};
+/**
+ * Return what the plan costs for the seats the organization has now, and what one more seat adds. Only an owner or an admin can read it. price is null where there is none to show, as in an organization without a billingUrl.
+ * @summary Get what an organization's plan costs
+ */
+export function useGetOrganizationPlanPrice<
+  TData = Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BillingUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
+          TError,
+          Awaited<ReturnType<typeof getOrganizationPlanPrice>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
+    TError
+  >;
+};
+/**
+ * Return what the plan costs for the seats the organization has now, and what one more seat adds. Only an owner or an admin can read it. price is null where there is none to show, as in an organization without a billingUrl.
+ * @summary Get what an organization's plan costs
+ */
+export function useGetOrganizationPlanPrice<
+  TData = Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BillingUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
+    TError
+  >;
+};
+/**
+ * Return what the plan costs for the seats the organization has now, and what one more seat adds. Only an owner or an admin can read it. price is null where there is none to show, as in an organization without a billingUrl.
+ * @summary Get what an organization's plan costs
+ */
+export function useGetOrganizationPlanPrice<
+  TData = Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BillingUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
+    TError
+  >;
+} {
+  const queryOptions = getGetOrganizationPlanPriceQueryOptions(
+    organizationId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getOrganizationPlanPrice>>,
       TError
     >;
   };

@@ -1688,6 +1688,57 @@ export const ListOrganizationPlanInvoicesResponse = zod
   .describe("One page of an organization's invoices, newest first.");
 
 /**
+ * Return what the plan costs for the seats the organization has now, and what one more seat adds. Only an owner or an admin can read it. price is null where there is none to show, as in an organization without a billingUrl.
+ * @summary Get what an organization's plan costs
+ */
+export const getOrganizationPlanPricePathOrganizationIdMin = 1;
+
+export const GetOrganizationPlanPriceParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(getOrganizationPlanPricePathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const getOrganizationPlanPriceResponsePriceOneSeatsMin = 0;
+
+export const getOrganizationPlanPriceResponsePriceOneMonthlyCentsMin = 0;
+
+export const getOrganizationPlanPriceResponsePriceOneNextSeatCentsMin = 0;
+
+export const GetOrganizationPlanPriceResponse = zod
+  .object({
+    price: zod
+      .union([
+        zod
+          .object({
+            seats: zod
+              .int()
+              .min(getOrganizationPlanPriceResponsePriceOneSeatsMin)
+              .describe(
+                "How many seats the organization has. Each member and each open invitation is one.",
+              ),
+            monthlyCents: zod
+              .int()
+              .min(getOrganizationPlanPriceResponsePriceOneMonthlyCentsMin)
+              .describe("What all of them cost each month."),
+            nextSeatCents: zod
+              .int()
+              .min(getOrganizationPlanPriceResponsePriceOneNextSeatCentsMin)
+              .describe("What one more seat adds to that each month."),
+          })
+          .describe(
+            "The price of an organization's seats, in US cents, before sales tax. Show these amounts as they are. Don't work out one from another.",
+          ),
+        zod.null(),
+      ])
+      .describe("Null where there is no price to show."),
+  })
+  .describe("What an organization's plan costs now.");
+
+/**
  * Return one page of the invitations sent to the caller's email address that they have not answered, the newest first, each with the organization and who invited them. One that ran out of time is listed as expired until it is canceled or replaced. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the caller's invitations
  */
