@@ -141,8 +141,13 @@ main > .rail + .sheet.welcome.page-first {
   margin-top: 48px;
 }
 
-.welcome.page-first .cloud-sign-in > .row {
-  margin-top: 80px;
+/*
+ * OpenBot Cloud's page is one block: its paragraph follows the heading's line as the next
+ * paragraph, not after the open space the Connect form starts under, and its button comes at the
+ * step Connect uses between its text and its action (dogfooding, Dec 28: the gaps read uneven).
+ */
+.welcome.page-first > .welcome-task:has(> .cloud-sign-in) {
+  padding-top: 16px;
 }
 
 .welcome.page-first .connect-to-openbot > .text-link {

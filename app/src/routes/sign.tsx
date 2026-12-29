@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
-import AgentOrb from "@/components/agents/orb/agent-orb";
+import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import {
   CLOUD_SIGN_IN_TITLE,
   CloudSignIn,
@@ -260,7 +260,7 @@ function SignScreen() {
           variants={{ hidden, shown }}
           className="flex items-center justify-center"
         >
-          <AgentOrb size="56px" />
+          <OpenBotOrb size="56px" />
         </motion.div>
         <motion.h1
           className="text-2xl font-medium tracking-tight text-center text-balance mt-8"
