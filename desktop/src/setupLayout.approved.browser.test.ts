@@ -2487,15 +2487,13 @@ describe.concurrent.skipIf(!asked)("approved layout: booking", () => {
           await page
             .getByText("Loading available times…", { exact: true })
             .waitFor();
-          expect(
-            await page
+          await expectSettled(() =>
+            page
               .getByRole("button", { name: "Book a demo", exact: true })
               .count(),
           ).toBe(0);
-          expect(
-            await page
-              .getByRole("button", { name: "Back", exact: true })
-              .count(),
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Back", exact: true }).count(),
           ).toBe(0);
           await shot("loading");
           const initial = await check();
