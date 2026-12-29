@@ -8,7 +8,6 @@ import {
   IconBulb,
   IconChartBar,
   IconCloudCog,
-  IconCode,
   IconFileText,
   IconHistory,
   IconKey,
@@ -125,19 +124,6 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
         icon: primitive("apps").icon,
         linkOptions: team.plugins(),
       },
-      {
-        title: "UI components",
-        description:
-          "Manage custom components that Bots can display in conversations.",
-        icon: IconLayoutGrid,
-        linkOptions: { to: "/admin/components" },
-      },
-      {
-        title: "Playground",
-        description: "Write a component and watch it render as you type.",
-        icon: IconCode,
-        linkOptions: { to: "/admin/playground" },
-      },
     ],
   },
   {
@@ -232,6 +218,14 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
           "Choose whether artifacts can have public links or be shared outside the organization, and how long versions are kept.",
         icon: IconFileText,
         linkOptions: { to: "/admin/artifacts" },
+      },
+      {
+        /* Beside Artifacts: both are what Bots put in front of people. */
+        title: "UI components",
+        description:
+          "Manage custom components that Bots can display in conversations.",
+        icon: IconLayoutGrid,
+        linkOptions: { to: "/admin/components" },
       },
       {
         title: HISTORY_SYNC_TITLE,

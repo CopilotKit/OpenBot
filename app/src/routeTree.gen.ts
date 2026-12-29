@@ -121,6 +121,7 @@ import { Route as AuthedAdminBoundariesIndexRouteImport } from './routes/_authed
 import { Route as AuthedAdminBoundariesNewRouteImport } from './routes/_authed/admin/boundaries_.new'
 import { Route as AuthedAdminComponentsIndexRouteImport } from './routes/_authed/admin/components/index'
 import { Route as AuthedAdminComponentsNameRouteImport } from './routes/_authed/admin/components/$name'
+import { Route as AuthedAdminComponentsNewRouteImport } from './routes/_authed/admin/components/new'
 import { Route as AuthedAdminCredentialsNewRouteImport } from './routes/_authed/admin/credentials_.new'
 import { Route as AuthedAdminHistorySyncSourceRouteImport } from './routes/_authed/admin/history-sync_.$source'
 import { Route as AuthedAdminPermissionsDescribeRouteImport } from './routes/_authed/admin/permissions_.describe'
@@ -792,6 +793,12 @@ const AuthedAdminComponentsNameRoute =
     path: '/components/$name',
     getParentRoute: () => AuthedAdminRouteRoute,
   } as any)
+const AuthedAdminComponentsNewRoute =
+  AuthedAdminComponentsNewRouteImport.update({
+    id: '/components/new',
+    path: '/components/new',
+    getParentRoute: () => AuthedAdminRouteRoute,
+  } as any)
 const AuthedAdminCredentialsNewRoute =
   AuthedAdminCredentialsNewRouteImport.update({
     id: '/credentials_/new',
@@ -1408,6 +1415,7 @@ export interface FileRoutesByFullPath {
   '/admin/boundaries/$index': typeof AuthedAdminBoundariesIndexRoute
   '/admin/boundaries/new': typeof AuthedAdminBoundariesNewRoute
   '/admin/components/$name': typeof AuthedAdminComponentsNameRoute
+  '/admin/components/new': typeof AuthedAdminComponentsNewRoute
   '/admin/credentials/new': typeof AuthedAdminCredentialsNewRoute
   '/admin/history-sync/$source': typeof AuthedAdminHistorySyncSourceRoute
   '/admin/permissions/describe': typeof AuthedAdminPermissionsDescribeRoute
@@ -1602,6 +1610,7 @@ export interface FileRoutesByTo {
   '/admin/boundaries/$index': typeof AuthedAdminBoundariesIndexRoute
   '/admin/boundaries/new': typeof AuthedAdminBoundariesNewRoute
   '/admin/components/$name': typeof AuthedAdminComponentsNameRoute
+  '/admin/components/new': typeof AuthedAdminComponentsNewRoute
   '/admin/credentials/new': typeof AuthedAdminCredentialsNewRoute
   '/admin/history-sync/$source': typeof AuthedAdminHistorySyncSourceRoute
   '/admin/permissions/describe': typeof AuthedAdminPermissionsDescribeRoute
@@ -1804,6 +1813,7 @@ export interface FileRoutesById {
   '/_authed/admin/boundaries_/$index': typeof AuthedAdminBoundariesIndexRoute
   '/_authed/admin/boundaries_/new': typeof AuthedAdminBoundariesNewRoute
   '/_authed/admin/components/$name': typeof AuthedAdminComponentsNameRoute
+  '/_authed/admin/components/new': typeof AuthedAdminComponentsNewRoute
   '/_authed/admin/credentials_/new': typeof AuthedAdminCredentialsNewRoute
   '/_authed/admin/history-sync_/$source': typeof AuthedAdminHistorySyncSourceRoute
   '/_authed/admin/permissions_/describe': typeof AuthedAdminPermissionsDescribeRoute
@@ -2004,6 +2014,7 @@ export interface FileRouteTypes {
     | '/admin/boundaries/$index'
     | '/admin/boundaries/new'
     | '/admin/components/$name'
+    | '/admin/components/new'
     | '/admin/credentials/new'
     | '/admin/history-sync/$source'
     | '/admin/permissions/describe'
@@ -2198,6 +2209,7 @@ export interface FileRouteTypes {
     | '/admin/boundaries/$index'
     | '/admin/boundaries/new'
     | '/admin/components/$name'
+    | '/admin/components/new'
     | '/admin/credentials/new'
     | '/admin/history-sync/$source'
     | '/admin/permissions/describe'
@@ -2399,6 +2411,7 @@ export interface FileRouteTypes {
     | '/_authed/admin/boundaries_/$index'
     | '/_authed/admin/boundaries_/new'
     | '/_authed/admin/components/$name'
+    | '/_authed/admin/components/new'
     | '/_authed/admin/credentials_/new'
     | '/_authed/admin/history-sync_/$source'
     | '/_authed/admin/permissions_/describe'
@@ -3293,6 +3306,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAdminComponentsNameRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
+    '/_authed/admin/components/new': {
+      id: '/_authed/admin/components/new'
+      path: '/components/new'
+      fullPath: '/admin/components/new'
+      preLoaderRoute: typeof AuthedAdminComponentsNewRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
     '/_authed/admin/credentials_/new': {
       id: '/_authed/admin/credentials_/new'
       path: '/credentials/new'
@@ -3935,6 +3955,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminBoundariesIndexRoute: typeof AuthedAdminBoundariesIndexRoute
   AuthedAdminBoundariesNewRoute: typeof AuthedAdminBoundariesNewRoute
   AuthedAdminComponentsNameRoute: typeof AuthedAdminComponentsNameRoute
+  AuthedAdminComponentsNewRoute: typeof AuthedAdminComponentsNewRoute
   AuthedAdminCredentialsNewRoute: typeof AuthedAdminCredentialsNewRoute
   AuthedAdminHistorySyncSourceRoute: typeof AuthedAdminHistorySyncSourceRoute
   AuthedAdminPermissionsDescribeRoute: typeof AuthedAdminPermissionsDescribeRoute
@@ -3987,6 +4008,7 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminBoundariesIndexRoute: AuthedAdminBoundariesIndexRoute,
   AuthedAdminBoundariesNewRoute: AuthedAdminBoundariesNewRoute,
   AuthedAdminComponentsNameRoute: AuthedAdminComponentsNameRoute,
+  AuthedAdminComponentsNewRoute: AuthedAdminComponentsNewRoute,
   AuthedAdminCredentialsNewRoute: AuthedAdminCredentialsNewRoute,
   AuthedAdminHistorySyncSourceRoute: AuthedAdminHistorySyncSourceRoute,
   AuthedAdminPermissionsDescribeRoute: AuthedAdminPermissionsDescribeRoute,

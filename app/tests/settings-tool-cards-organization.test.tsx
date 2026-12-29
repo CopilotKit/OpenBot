@@ -273,7 +273,11 @@ test("publishing a component shows its code, in the approval and the card it lea
   expect(saved?.getByRole("region", { name: "HTML code" })).toBeTruthy();
   // A draft with no JavaScript shows no empty box for it.
   expect(saved?.queryByRole("region", { name: "JavaScript code" })).toBeNull();
-  expect(saved?.getByText("Open Playground")).toBeTruthy();
+  expect(
+    saved
+      ?.getByRole("link", { name: "Open Shipment ETA" })
+      .getAttribute("href"),
+  ).toBe("/admin/components/custom_shipment_eta");
 });
 
 test("the organization's lists read as AI providers, Keys, Computers and Setup do", async () => {
