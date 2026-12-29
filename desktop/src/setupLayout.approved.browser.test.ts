@@ -2305,6 +2305,70 @@ describe.concurrent.skipIf(!asked)("approved layout: finishing", () => {
       }, 60_000);
 });
 
+describe.concurrent.skipIf(!asked)("approved layout: first screen", () => {
+  /*
+   * Dogfooding (Sam, Dec 28): OpenBot Cloud's heading, paragraph and sign-in button floated apart
+   * in large, uneven gaps. The page reads as one block: the paragraph follows the subline as its
+   * next paragraph, and the button comes at the step the Connect page uses between its text and
+   * its action.
+   */
+  for (const [width, height] of [
+    [1000, 800],
+    [720, 560],
+  ] as const)
+    for (const colorScheme of ["light", "dark"] as const) {
+      test(`${width}x${height} ${colorScheme}: OpenBot Cloud reads as one block, spaced as Connect is`, async () => {
+        const page = await browser.newPage({
+          viewport: { width, height },
+          colorScheme,
+        });
+        const gaps = () =>
+          page.evaluate(() => {
+            const bottom = (element: Element) =>
+              element.getBoundingClientRect().bottom;
+            const top = (element: Element) =>
+              element.getBoundingClientRect().top;
+            const cloud = document.querySelector(".cloud-sign-in");
+            if (cloud) {
+              const subline = document.querySelector(".choice-head > p")!;
+              const lede = cloud.querySelector(".lede")!;
+              const row = cloud.querySelector(".row")!;
+              return {
+                text: top(lede) - bottom(subline),
+                action: top(row) - bottom(lede),
+                inView: bottom(row) <= window.innerHeight,
+              };
+            }
+            const form = document.querySelector(".connect-to-openbot")!;
+            const row = form.querySelector(":scope > .row")!;
+            const before = row.previousElementSibling!;
+            return { text: 0, action: top(row) - bottom(before), inView: true };
+          });
+        try {
+          await open(page, "", cloudBuilt);
+          await page.locator(".cloud-sign-in .row button").waitFor();
+          await settled(page);
+          if (process.env.OPENBOT_APP_SHOTS)
+            await page.screenshot({
+              path: `${process.env.OPENBOT_APP_SHOTS}/first-screen-cloud-${width}x${height}-${colorScheme}.png`,
+            });
+          const cloud = await gaps();
+          await page
+            .getByRole("button", { name: "Connect to it", exact: true })
+            .click();
+          await page.locator(".connect-to-openbot > .row").waitFor();
+          await settled(page);
+          const connect = await gaps();
+          expect(cloud.inView).toBe(true);
+          expect(cloud.text).toBeLessThanOrEqual(24);
+          expect(Math.abs(cloud.action - connect.action)).toBeLessThanOrEqual(1);
+        } finally {
+          await page.close();
+        }
+      });
+    }
+});
+
 describe.concurrent.skipIf(!asked)("approved layout: booking", () => {
   const calendarMessage = async (
     page: Page,
