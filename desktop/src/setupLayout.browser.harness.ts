@@ -126,6 +126,9 @@ export async function buildWindow(
     ],
     target: "browser",
     format: "esm",
+    // OpenBot's orb's silk pictures, inlined as Vite inlines the small ones: the shell's own files
+    // are not served here.
+    loader: { ".webp": "dataurl" },
     define: {
       "process.env.NODE_ENV": '"production"',
       "import.meta.env": JSON.stringify(env),

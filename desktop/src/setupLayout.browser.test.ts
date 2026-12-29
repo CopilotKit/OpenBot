@@ -1,7 +1,5 @@
 import { describe, expect } from "bun:test";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { AGENT_ORB_CSS } from "../../shared/agent-orb";
 import { BOOKING_CALENDAR_ORIGIN } from "../../shared/openbot-for-business";
 import {
   closedWithItsTest,
@@ -4240,12 +4238,8 @@ describe.concurrent("the bundled window's Content Security Policy", () => {
     expect(directives.get("default-src")).toEqual(["'self'"]);
     // Nothing inline and nothing evaluated: Tauri adds its own scripts by hash.
     expect(directives.get("script-src")).toEqual(["'self'"]);
-    // The shared orb is React's one inline stylesheet; allow only its exact contents.
-    const orbHash = createHash("sha256").update(AGENT_ORB_CSS).digest("base64");
-    expect(directives.get("style-src")).toEqual([
-      "'self'",
-      `'sha256-${orbHash}'`,
-    ]);
+    // No inline stylesheet: the window's styles are its own files, and OpenBot's orb needs none.
+    expect(directives.get("style-src")).toEqual(["'self'"]);
     expect(directives.get("object-src")).toEqual(["'none'"]);
     expect(directives.get("base-uri")).toEqual(["'self'"]);
     expect(directives.get("frame-ancestors")).toEqual(["'none'"]);

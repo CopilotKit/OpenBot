@@ -2347,14 +2347,12 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
  * invented, which is the same thing this file refuses to do for other people's brands, and there
  * was no excuse for it — the product has a mark, on its own page.
  *
- * The mark is the app's own animated orb, not a copy of it: `Orb` in Sections.tsx draws
- * `AgentOrb`'s disc from `shared/agent-orb` (its stylesheet, palette and size values), so the mesh
- * turns on its `@property` angle and the sheen drifts as they do in the app. An earlier still copy
- * left the spin out as too much for a small mark; the app draws the same orb, turning, at 24 to
- * 26px beside its own name, and it reads as OpenBot's. It holds still under reduced motion. This
- * is only the box it sits in, with the bloom behind the disc: its size is set by `Lockup`, 32px
- * or the smaller lockup's 22px. A click makes it notice you (`orbNotice.ts`), through the
- * `--orb-glow`, `--orb-saturation` and `--orb-scale` it sets on this box.
+ * The mark is OpenBot's orb as the app draws it: `Orb` in Sections.tsx draws the designers' orb in
+ * OpenBot's colors from `shared/orb.ts` (`OrbArt`), the same layers as the app's `OpenBotOrb`. It
+ * stands still, as the app's does at rest. This is only the box it sits in, with a bloom behind it
+ * that is out at rest: its size is set by `Lockup`, 32px or the smaller lockup's 22px. A click makes
+ * it notice you (`orbNotice.ts`), through the `--orb-scale` and `--orb-glow` it sets on this box:
+ * the whole orb swells and the bloom comes up, and the drawing itself never moves.
  */
 .orb {
   position: relative;
@@ -2362,15 +2360,25 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
   border-radius: 50%;
 }
 
-/* AgentOrb's bloom, in the orb's own blue, as strong as its state's glow. */
+.orb > .orb-art {
+  position: relative;
+  display: block;
+  scale: var(--orb-scale, 1);
+}
+
+/* The bloom, in the orb's own color (`--orb-bloom`), as strong as the reaction is. */
 .orb::before {
   content: "";
   position: absolute;
-  inset: var(--orb-glow-inset);
+  inset: -12%;
   border-radius: 50%;
-  background: radial-gradient(circle at 50% 50%, var(--c2) 0%, transparent 64%);
-  filter: blur(var(--orb-glow-blur));
-  opacity: calc(var(--orb-glow) * var(--orb-glow-max));
+  background: radial-gradient(
+    circle at 50% 50%,
+    var(--orb-bloom) 0%,
+    transparent 64%
+  );
+  filter: blur(6px);
+  opacity: calc(var(--orb-glow, 0) * 0.7);
   pointer-events: none;
 }
 

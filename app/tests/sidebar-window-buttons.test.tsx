@@ -841,8 +841,8 @@ async function corner(page: Page) {
       return { x: Math.round(box.left), y: Math.round(box.top) };
     };
     return {
-      // OpenBot's own orb, the strip's home link (`HomeOrb`, section-strip.tsx): an `AgentOrb`.
-      orb: at('[data-slot="strip"] .agent-orb'),
+      // OpenBot's own orb, the strip's home link (`HomeOrb`, section-strip.tsx): an `OpenBotOrb`.
+      orb: at('[data-slot="strip"] [data-orb=openbot]'),
       firstSection: at('[data-slot="strip"] nav > *'),
       heading: at('[data-slot="section-panel"]:not([hidden]) h2'),
     };
