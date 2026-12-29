@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * OpenBot's file store or its database did not answer, or the caller's callback token could not be looked up. Try again. An upload's detail says the file couldn't be stored, a download's that it couldn't be read. A file whose contents are gone for good answers 404, not this.
+ * OpenBot's file store or its database did not answer, or the caller's callback token could not be looked up. Try again. An upload's detail says the file couldn't be stored, a download's that it couldn't be read. A file whose contents are gone for good answers 404, not this. It is also the answer, with Retry-After, when the caller is proved but the OpenBot server running its run has missed its heartbeats, so whether the run is still going can't be told just now (detail: Couldn't confirm this run is still going. Try again in a moment.).
  */
 export type AgentFileUnavailableResponse = Problem;

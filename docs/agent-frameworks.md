@@ -260,7 +260,8 @@ meant for that one run: take it from the request you are answering, never from a
 throw it away when the run ends. A call made with it after that may be refused. A call with an
 expired one is refused `401`, and so is a call made more than 2 minutes after its run ended, or for a
 person who is no longer a member of the organization or is suspended in it, however long the
-`openbotRun` was minted for. Beside the deployment-wide `AGENT_TOOL_TOKEN` it lasts at
+`openbotRun` was minted for. While the OpenBot server running the run has missed its heartbeats, a
+call answers `503` with `Retry-After` instead: try again. Beside the deployment-wide `AGENT_TOOL_TOKEN` it lasts at
 most 10 minutes, as above. OpenBot keeps it under 8 KiB, so it always fits in a header: where the
 cards the person's app declares (`openbotCards`) would make it larger, their names are left out of
 it, and a tool your agent calls back answers as it does for an app that draws no card for it. If the
@@ -393,8 +394,9 @@ person:
   Office type as its `content-type`, that isn't that Office file, or that OpenBot can't open (one
   saved with a password or with macros, a template or a slide show). Any other file is taken, any
   other image format (a Photoshop file, a JPEG XL picture) included.
-- `503`: where files are kept, OpenBot's database, or the check of your token didn't answer. Try
-  again.
+- `503`: where files are kept, OpenBot's database, or the check of your token didn't answer, or
+  the OpenBot server running your run has missed its heartbeats, so whether the run is still going
+  can't be told just now (that one comes with `Retry-After`). Try again.
 
 The full answers are in the API description (`api/openapi/agents.yaml`, `uploadAgentFile` and
 `downloadAgentFile`).

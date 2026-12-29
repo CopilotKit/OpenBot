@@ -742,7 +742,9 @@ components:
         forwardedProps. It is good only while its run is going, or for 2
         minutes after the run ends, and only while the person the run is for
         is still a member of the organization, not suspended or removed: past
-        that it is refused 401, however long it was minted for. Within that,
+        that it is refused 401, however long it was minted for. While the
+        OpenBot server running the run has missed its heartbeats, a call
+        answers 503 with Retry-After instead: try again. Within those bounds,
         with the Bot's own callback token, or the token of an agent on the
         organization's list, it is good for at most 12 hours, or the
         deployment's AGENT_RUN_ASSERTION_SECONDS. With the deployment-wide
@@ -1468,7 +1470,18 @@ components:
         callback token could not be looked up. Try again. An upload's detail
         says the file couldn't be stored, a download's that it couldn't be
         read. A file whose contents are gone for good answers 404, not this.
+        It is also the answer, with Retry-After, when the caller is proved but
+        the OpenBot server running its run has missed its heartbeats, so
+        whether the run is still going can't be told just now (detail:
+        Couldn't confirm this run is still going. Try again in a moment.).
       headers:
+        Retry-After:
+          description: >-
+            When the run couldn't be confirmed, whole seconds to wait before
+            trying again.
+          schema:
+            type: integer
+            minimum: 0
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
       content:
