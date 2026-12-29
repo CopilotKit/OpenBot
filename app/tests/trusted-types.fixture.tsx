@@ -32,7 +32,7 @@ import { SANDBOXED_FRAME_RENDERERS } from "@/lib/copilot/sandboxed-frame";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { parseSearchText } from "@/lib/search-text";
 import type { RouterContext } from "@/router-context";
-import { Route as PlaygroundRoute } from "@/routes/_authed/admin/playground";
+import { Route as PlaygroundRoute } from "@/routes/_authed/admin/components/new";
 import { Route as SignRoute } from "@/routes/sign";
 import "@copilotkit/react-core/v2/styles.css";
 import { WatchedQueryClient } from "./watched-query-client";

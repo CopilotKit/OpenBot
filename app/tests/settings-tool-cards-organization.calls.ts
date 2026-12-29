@@ -236,8 +236,7 @@ const SAVE: OrgChange = {
     },
     { label: "CSS", before: null, after: ".eta { display: flex; gap: 6px; }" },
   ],
-  affected:
-    "Nobody yet. A draft shows only in Playground until it's published.",
+  affected: "Nobody yet. Only admins see a draft until it's published.",
 };
 
 const COMPONENT_BOTS: OrgChange = {
@@ -654,7 +653,12 @@ export const ORG_CALLS: OrgCall[] = [
         withheldFrom: 0,
       },
       code: (SAVE.after as { code: unknown }).code,
-      screens: [{ label: "Playground", path: "/admin/playground" }],
+      screens: [
+        {
+          label: "Shipment ETA",
+          path: "/admin/components/custom_shipment_eta",
+        },
+      ],
     },
   }),
 

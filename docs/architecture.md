@@ -321,7 +321,7 @@ Components are frontend tools a Bot can call instead of answering only in prose.
 Sources:
 
 - compiled React components in `app/src/components/gallery/`;
-- sandboxed components authored and published from `/admin/playground`.
+- sandboxed components authored and published from `/admin/components/new`.
 
 Governance:
 
