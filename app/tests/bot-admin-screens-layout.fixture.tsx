@@ -539,7 +539,7 @@ const answers: Record<string, unknown> = {
         grantedAt: ago(20),
       },
     ],
-    openToEveryone: false,
+    openToEveryone: true,
     shareConversations: false,
     shareLearning: true,
     defaultConversationLevel: "read_reply",
@@ -773,6 +773,7 @@ if (publishing)
       image: null,
     },
     grants: [],
+    openToEveryone: false,
   });
 
 /** Publishing to everyone (PUT) and unpublishing (DELETE), and what each changes in the reads. */

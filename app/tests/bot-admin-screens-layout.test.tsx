@@ -573,7 +573,7 @@ describe.skipIf(!asked)("Bot admin's screens", () => {
                 connectors: "2 actions ask first | 2 connectors",
                 computer: "One per person, only for this Bot. | On",
                 sharing:
-                  "Conversations private · Learning shared | 1 team, 2 people",
+                  "Conversations private · Learning shared | Everyone in the organization",
                 audit: "Only visible to super admins. | Kept 1 year",
               });
               // The Model row says how many models people may switch to.
