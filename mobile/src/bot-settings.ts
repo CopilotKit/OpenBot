@@ -326,15 +326,43 @@ export function visibilityChoices(organizationName?: string) {
   ];
 }
 
+type Publication = Pick<TeamBot, "audience" | "visibleToTeam"> &
+  Partial<Pick<TeamBot, "assignedGroups">>;
+
+/**
+ * Who a publication lets use a Bot, as the web app's (`publicationReach`): nobody until it has a real
+ * name and a description, and everyone when it is published or assigned to everyone.
+ */
+function reachOf(
+  published: Publication | undefined,
+): "nobody" | "people" | "everyone" {
+  if (!published?.visibleToTeam) return "nobody";
+  return published.audience === "team" ||
+    published.assignedGroups?.includes(EVERYONE)
+    ? "everyone"
+    : "people";
+}
+
 /** What the chosen answer means, with what it does to a Bot that has a computer of its own. */
 export function visibilitySentence(
-  bot: Pick<Bot, "visibility" | "isolationActive">,
+  bot: Pick<Bot, "visibility" | "isolationActive" | "mine" | "viewerAccess">,
+  published: Publication | undefined,
   organizationName?: string,
 ): string {
-  if (bot.visibility === "private")
+  if (bot.visibility === "private") {
+    const reach = reachOf(published);
+    const owner = bot.mine ? "you" : "its owner";
+    // In Bot Admin it can be shared without being published, which the phone isn't told.
+    const who =
+      reach === "everyone"
+        ? "Everyone in the organization can use it, because it's published."
+        : reach === "people" || bot.viewerAccess
+          ? `Only ${owner} and the people and teams it's shared with can use it.`
+          : `Only ${owner} can see it and start conversations with it.`;
     return bot.isolationActive
-      ? "Only you can see it and start conversations with it. Making it public shares its computer, and anything signed in to there, with everyone who uses it."
-      : "Only you can see it and start conversations with it.";
+      ? `${who} Making it public shares its computer, and anything signed in to there, with everyone who uses it.`
+      : who;
+  }
   const everyone = `${capitalised(everyoneIn(organizationName))} can find and use it.`;
   return bot.isolationActive
     ? `${everyone} Everyone who uses it shares its computer, so anything signed in to there is theirs too.`
@@ -342,21 +370,21 @@ export function visibilitySentence(
 }
 
 /**
- * The Sharing row's answer, as the web app's: who it is published to, or, while it isn't published,
- * who its visibility lets use it. A public Bot nobody published is still everyone's in the organization.
+ * The Sharing row's answer, as the web app's: who can use it, by its visibility and its publication.
+ * A public Bot is everyone's in the organization, whoever it is published to. Nothing where Bot Admin
+ * may share it without publishing it, which the phone isn't told: never "Not shared" there.
  */
 export function sharingSummary(
-  published: Pick<TeamBot, "audience"> | undefined,
-  visibility: Bot["visibility"],
+  published: Publication | undefined,
+  bot: Pick<Bot, "visibility" | "viewerAccess">,
   organizationName?: string,
-): string {
-  if (!published)
-    return visibility === "public"
-      ? `${capitalised(everyoneIn(organizationName))} (public)`
-      : "Not shared";
-  return published.audience === "team"
-    ? EVERYONE_WORDS
-    : "Specific people and teams";
+): string | undefined {
+  const reach = reachOf(published);
+  if (reach === "everyone") return EVERYONE_WORDS;
+  if (bot.visibility === "public")
+    return `${capitalised(everyoneIn(organizationName))} (public)`;
+  if (reach === "people") return "Specific people and teams";
+  return bot.viewerAccess ? undefined : "Not shared";
 }
 
 /* Publishing: who a Bot is published to, and who an admin assigned it to. */

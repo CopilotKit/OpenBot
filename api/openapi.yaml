@@ -84,7 +84,7 @@ tags:
   - name: Bot app requests
     description: 'Bot admin: the app access requests for one Bot, or for every Bot a person manages, grouped by app with everybody who asked. An organization admin approves one, which turns the app on, adds it to the Bot and sets its changes to Ask first; the Bot''s owner or a Bot admin may decline. Everybody who asked is told. Only for organizations Bot admin is on for.'
   - name: Components
-    description: The charts, cards and other components a Bot draws in a conversation instead of answering in text. Most come with OpenBot, and an admin can write more in Playground. An admin decides what each tells the model, which Bots may draw it and which data it may read.
+    description: The charts, cards and other components a Bot draws in a conversation instead of answering in text. Most come with OpenBot, and an admin can write more. An admin decides what each tells the model, which Bots may draw it and which data it may read.
   - name: Skills
     description: 'Named instructions a person runs by typing / in a conversation. Anybody can write their own, and an admin writes the organization''s. A skill adds no access: a Bot that runs one uses only the apps it can already use.'
   - name: Devices
@@ -11378,7 +11378,7 @@ paths:
         - Components
       operationId: listComponents
       summary: List components
-      description: 'Return one page of the components the organization''s Bots draw in conversations: charts, cards and the ones an admin wrote in Playground. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components written in Playground, each published one with the source a conversation draws it from. view says how much of each to send: a screen that lists components without drawing or editing them asks for summary, and a conversation that only draws them asks for published. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged, so a client reading it again costs little.'
+      description: 'Return one page of the components the organization''s Bots draw in conversations: charts, cards and the ones an admin wrote. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components an admin wrote, each published one with the source a conversation draws it from. view says how much of each to send: a screen that lists components without drawing or editing them asks for summary, and a conversation that only draws them asks for published. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged, so a client reading it again costs little.'
       security:
         - webSession: []
         - appOAuth:
@@ -11543,7 +11543,7 @@ paths:
         - Components
       operationId: deleteComponent
       summary: Delete a Playground component
-      description: 'Delete a component an admin wrote in Playground: its source, its draft, and every Bot''s permission to draw it. Conversations stop drawing it. A component that comes with OpenBot can''t be deleted; unpublish it instead. Recorded on the audit trail. Only an admin may delete one.'
+      description: 'Delete a component an admin wrote: its source, its draft, and every Bot''s permission to draw it. Conversations stop drawing it. A component that comes with OpenBot can''t be deleted; unpublish it instead. Recorded on the audit trail. Only an admin may delete one.'
       security:
         - webSession: []
         - appOAuth:
@@ -16841,6 +16841,64 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '429':
           description: 'More reports than this server takes: ten a minute from one address, or 300 a minute from every address together. Nobody is signed in, so the limits are by address and per server, and reports from other addresses can fill the second. Try again after the seconds Retry-After gives.'
+          headers:
+            Retry-After:
+              description: Whole seconds to wait before trying again.
+              schema:
+                type: integer
+                minimum: 0
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/attribution/tracking-choice:
+    post:
+      tags:
+        - Product events
+      operationId: recordTrackingChoice
+      summary: Record a tracking choice made on OpenBot's website
+      description: 'Tell OpenBot Cloud that a person accepted tracking on OpenBot''s website, or withdrew it, after they already signed up. The website sends it when the choice is made. A withdrawal applies to every account and OpenBot Desktop installation recorded with `choiceId`, and, when the request carries a signed-in OpenBot session, to that account. An acceptance applies only to the signed-in account, only when that account had withdrawn, and only when the request carries the website''s own cookie for the acceptance. Send choices one at a time, in the order they were made, and send one again with the same body until it is answered 204: a choice sent twice changes nothing more. The answer is 204 whether or not anything matched, and never says which. Only the website''s own origin may send it: any other request, one with no Origin included, is refused with 403, and the answer carries CORS headers, with credentials allowed, for the website alone. OpenBot Cloud only: anywhere else a valid choice is accepted and dropped. A body over 1 KiB (1,024 bytes) is refused with 413. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either.'
+      security: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'Made by the page for each choice, 1 to 128 characters, as on every write. Nothing is kept under it: the answer is never replayed, and the same key with another body is no conflict.'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrackingChoice'
+            examples:
+              withdrawn:
+                $ref: '#/components/examples/TrackingChoiceWithdrawn'
+              acceptedAgain:
+                $ref: '#/components/examples/TrackingChoiceAccepted'
+      responses:
+        '204':
+          description: The choice is accepted, including where nothing matched it and where it is dropped.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/TrackingChoiceOriginRefused'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          description: 'More choices than this server takes: ten a minute from one address, or 300 a minute from every address together. Try again after the seconds Retry-After gives.'
           headers:
             Retry-After:
               description: Whole seconds to wait before trying again.
@@ -41037,7 +41095,7 @@ components:
     ComponentKind:
       name: kind
       in: query
-      description: 'List only components of this kind: chart, card and so on, or playground for the ones an admin wrote in Playground.'
+      description: 'List only components of this kind: chart, card and so on, or playground for the ones an admin wrote.'
       schema:
         type: string
         minLength: 1
@@ -41059,7 +41117,7 @@ components:
       name: componentId
       in: path
       required: true
-      description: 'The component''s name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.'
+      description: 'The component''s name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one an admin wrote.'
       schema:
         type: string
         minLength: 1
@@ -51750,7 +51808,7 @@ components:
             pattern: \S
     PlaygroundSource:
       type: object
-      description: The published source of a component written in Playground. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.
+      description: The published source of a component an admin wrote. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.
       required:
         - html
         - css
@@ -51797,7 +51855,7 @@ components:
           additionalProperties: true
         sampleArguments:
           type: object
-          description: The arguments Playground previews it with.
+          description: The arguments its preview is drawn with.
           additionalProperties: true
     ComponentDraft:
       type: object
@@ -51818,7 +51876,7 @@ components:
             - type: 'null'
     Component:
       type: object
-      description: 'Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote in Playground. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.'
+      description: 'Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.'
       required:
         - name
         - title
@@ -51837,14 +51895,14 @@ components:
         name:
           type: string
           minLength: 1
-          description: The tool name a Bot draws it by, and its address. custom_ and a name for one written in Playground.
+          description: The tool name a Bot draws it by, and its address. custom_ and a name for one an admin wrote.
         title:
           type: string
           description: What people call it.
         kind:
           type: string
           minLength: 1
-          description: 'How the Components page groups it: chart, card and so on, or playground for one written in Playground.'
+          description: 'How the Components page groups it: chart, card and so on, or playground for one an admin wrote.'
         published:
           type: boolean
           description: Whether Bots may draw it. Changed only by publishComponent and unpublishComponent.
@@ -55739,6 +55797,24 @@ components:
           description: 'Accepted and ignored: never kept and never forwarded. A link to the welcome page can name any installation, so a visitor token sent from a browser could tie one person''s visits to someone else''s. Kept in the schema so a page that sends it is not refused.'
         firstTouch:
           $ref: '#/components/schemas/FirstTouch'
+    TrackingChoice:
+      type: object
+      description: A choice about tracking a person made on OpenBot's website.
+      additionalProperties: false
+      required:
+        - choice
+      properties:
+        choice:
+          type: string
+          enum:
+            - accepted
+            - withdrawn
+          description: What the person chose.
+        choiceId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+          description: 'The random (version 4) UUID the website made for the acceptance this choice is about: the new acceptance, or the one withdrawn. Left out when the website has none. Any other UUID version is refused.'
     TeamSource:
       type: string
       description: 'Where a team comes from. openbot is a team made here. directory is a group of the company''s directory, kept in step with it: its name and its people are the directory''s and can''t be changed here.'
@@ -76900,7 +76976,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     ComponentConflict:
-      description: A Playground component needs a description and HTML before it can be published, a component that comes with OpenBot can't be deleted or written in Playground, or the Idempotency-Key was used for a different request.
+      description: A Playground component needs a description and HTML before it can be published, a component that comes with OpenBot can't be deleted or given a source of its own, or the Idempotency-Key was used for a different request.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -76914,7 +76990,7 @@ components:
                 type: https://open.bot/errors/conflict
                 title: The request conflicts with the current state.
                 status: 409
-                detail: Weather card needs HTML before it can be published. Add it in Playground.
+                detail: Weather card needs HTML before it can be published. Add it in Admin, under UI components, New UI component.
                 code: CONFLICT
                 category: conflict
                 retryable: false
@@ -78261,6 +78337,27 @@ components:
                 title: Permission denied.
                 status: 403
                 detail: Only OpenBot's website may send this from a browser.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    TrackingChoiceOriginRefused:
+      description: 'The request did not come from OpenBot''s website (PERMISSION_DENIED): a browser on another site, or a request with no Origin. Nothing in it was read or kept.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            anotherSite:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only OpenBot's website may send this.
                 code: PERMISSION_DENIED
                 category: permission
                 retryable: false
@@ -88538,6 +88635,16 @@ components:
       summary: 'A new installation the website kept no visit for (attribution accepted, nothing recorded): the id alone. An ad may still have brought it.'
       value:
         installationId: 3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88
+    TrackingChoiceWithdrawn:
+      summary: A person withdrew the acceptance the website made this id for.
+      value:
+        choice: withdrawn
+        choiceId: 5c0e7f1a-2b64-4d39-8a17-6f3b9d20c4e5
+    TrackingChoiceAccepted:
+      summary: A person who had withdrawn accepted again, under a new id.
+      value:
+        choice: accepted
+        choiceId: e81b3a90-47cd-4f26-9b05-1d7c62f8ae34
     TeamPageLast:
       summary: An organization's teams, on one page.
       value:

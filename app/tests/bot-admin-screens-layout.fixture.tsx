@@ -43,10 +43,14 @@ import { queryClient } from "@/query-client";
  * - `skills`, `routines`, `connectors`, `sharing`, `activity`: its other tabs, each as its route
  *   mounts it.
  *
+ * `&publishing=1` makes the Support desk Bot the viewer's own, private and shared with nobody, and
+ * this page's server publishes it to everyone and unpublishes it as the real one does.
+ *
  * Every read a screen makes is answered here; one that isn't is listed in `window.unanswered` and
  * fails the test, so no screenshot shows a "Couldn't load" the real product wouldn't.
  */
 const view = new URLSearchParams(location.search).get("view") ?? "home";
+const publishing = new URLSearchParams(location.search).has("publishing");
 const now = Date.now();
 const ago = (days: number) => new Date(now - days * 86_400_000).toISOString();
 const ORG = "/api/v2/organizations/default";
@@ -92,6 +96,13 @@ const BOTS = [
       instructions:
         "Answer from the help centre first. When a customer is upset or asks for a refund, open a ticket in Zendesk and tell them a person will reply within a day. Never promise a date for a fix.",
       isolated: true,
+      ...(publishing
+        ? {
+            visibility: "private",
+            mine: true,
+            owner: { id: "u-dana", name: "Dana Reyes" },
+          }
+        : {}),
       viewerAccess: {
         role: "owner",
         canEdit: true,
@@ -528,7 +539,7 @@ const answers: Record<string, unknown> = {
         grantedAt: ago(20),
       },
     ],
-    openToEveryone: false,
+    openToEveryone: true,
     shareConversations: false,
     shareLearning: true,
     defaultConversationLevel: "read_reply",
@@ -751,11 +762,58 @@ const answers: Record<string, unknown> = {
 const unanswered = new Set<string>();
 (window as unknown as { unanswered: Set<string> }).unanswered = unanswered;
 
-window.fetch = (async (input: RequestInfo | URL) => {
+/** A Bot of the viewer's own, shared with nobody until it is published. */
+const access = answers[`${ORG}/bots/${BOT}/access`] as Record<string, unknown>;
+if (publishing)
+  Object.assign(access, {
+    owner: {
+      id: "u-dana",
+      name: "Dana Reyes",
+      email: "dana@example.com",
+      image: null,
+    },
+    grants: [],
+    openToEveryone: false,
+  });
+
+/** Publishing to everyone (PUT) and unpublishing (DELETE), and what each changes in the reads. */
+function publish(method: string): Response {
+  const published = method === "PUT";
+  const teamBot = {
+    botId: BOT,
+    name: "Support desk",
+    title: "",
+    roleDescription: "Answers customers' questions.",
+    mine: true,
+    audience: "team",
+    publishedAt: ago(0),
+    assigned: false,
+    visibleToTeam: true,
+    people: [],
+    teams: [],
+    groups: [],
+    assignedGroups: [],
+  };
+  answers[`${ORG}/team-bots`] = {
+    teamBots: published ? [teamBot] : [],
+    nextCursor: null,
+  };
+  access.openToEveryone = published;
+  return published
+    ? Response.json({
+        teamBot,
+        sharedApps: { approved: [], needsApproval: [] },
+      })
+    : new Response(null, { status: 204 });
+}
+
+window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const path = new URL(
     input instanceof Request ? input.url : String(input),
     location.origin,
   ).pathname;
+  if (publishing && path === `${ORG}/team-bots/${BOT}`)
+    return publish(init?.method ?? "GET");
   const body = answers[path];
   if (body === undefined) {
     unanswered.add(path);
@@ -851,6 +909,10 @@ const router = createRouter({
     <pre data-error>{String(error?.stack ?? error)}</pre>
   ),
 });
+
+// The tabs are links to the real addresses, and the page has no router history of its own to press.
+(window as unknown as { openTab: (path: string) => void }).openTab = (path) =>
+  void router.navigate({ to: path as never });
 
 const root = document.getElementById("root");
 if (root)

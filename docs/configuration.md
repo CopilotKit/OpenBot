@@ -246,10 +246,11 @@ and offers nobody anything for being on it. Remove it, and name the organization
 work in in `OPENBOT_TEST_ORGANIZATIONS` instead.
 
 The component catalogue has separate per-Bot grants. Its sortable data table (`showTable`),
-interactive form (`askForm`), and other compiled or playground-authored components remain governed
-by those grants. In Admin → Playground, edit a draft and its sample arguments, preview it, then
-publish it for Bots to use. Only published code renders in conversations and the administrator's
-gallery; invalid JSON blocks saving and publishing.
+interactive form (`askForm`), and other compiled components and the ones an admin writes remain
+governed by those grants. To write one, open Admin → UI components and press **New UI component**:
+edit a draft and its sample arguments, preview it, then publish it for Bots to use. Only published
+code renders in conversations and the administrator's gallery; invalid JSON blocks saving and
+publishing.
 
 Generated HTML runs without the app's session or same-origin access to its data. It can load
 libraries from a CDN; deployments that prohibit that browser traffic can disable generated UI.

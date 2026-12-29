@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { AdminComponentPreview } from "@/components/component-preview";
-import { PageShell } from "@/components/layout/page-shell";
+import { PageAddButton, PageShell } from "@/components/layout/page-shell";
 import { SettingsItemBackground } from "@/components/settings/background";
 import {
   Empty,
@@ -27,6 +27,11 @@ function RouteComponent() {
 
   return (
     <PageShell
+      action={
+        <PageAddButton link={{ to: "/admin/components/new" }}>
+          New UI component
+        </PageAddButton>
+      }
       description="Choose which components each Bot can display. Published components are available to all Bots by default. Changes and blocked requests appear in Activity."
       title="UI components"
     >

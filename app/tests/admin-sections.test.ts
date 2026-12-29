@@ -26,6 +26,7 @@ describe("Admin's groups", () => {
       "Teams",
       "Permissions",
       "Artifacts",
+      "UI components",
       "Enterprise history",
       "Identity providers",
       "AI providers",
@@ -34,6 +35,15 @@ describe("Admin's groups", () => {
     expect(ADMIN_SECTIONS.map((section) => section.title)).not.toContain(
       "Team",
     );
+  });
+
+  test("hold UI components under the organization, and leave the page it is written on to it", () => {
+    const groups = ADMIN_SECTIONS.filter((section) =>
+      section.items.some(
+        (entry) => to(entry.linkOptions) === "/admin/components",
+      ),
+    ).map((section) => section.title);
+    expect(groups).toEqual(["Organization"]);
   });
 
   test("rename Plugins, Audit, Credentials and Check-ins, and keep their addresses", () => {
@@ -87,7 +97,6 @@ describe("Admin's groups", () => {
         "/admin/learning",
         "/admin/people",
         "/admin/permissions",
-        "/admin/playground",
         "/admin/plugins",
         "/admin/proactive",
         "/admin/providers",
