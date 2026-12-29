@@ -9,7 +9,10 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { SetupSections } from "@/components/bot-profile/setup";
 import { SharingSections } from "@/components/bot-profile/sharing";
+import { GetMyBotsCard } from "@/components/settings-tools/get-my-bots-card";
+import { ISOLATED_MAKING_PUBLIC } from "@/lib/agents/isolation";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { useBotSharing } from "@/lib/agents/sharing";
 import type { BotAccess, TeamBot } from "@/lib/api/generated/model";
@@ -17,8 +20,10 @@ import { type Publication, whoCanUseIt } from "@/lib/bot-access/who-can-use";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { meResponse } from "./accounts-api";
+import { deploymentResponse } from "./admin-settings-api";
 import { botAccessOf, botAccessPath, viewerAccessOf } from "./bot-access-api";
 import {
+  answerBotsList,
   answerTeamBots,
   noContent,
   publishedTeamBotResponse,
@@ -44,7 +49,9 @@ beforeAll(() => {
   setCurrentOrganization("default");
 });
 const originalFetch = global.fetch;
+const APP_DEFAULTS = queryClient.getDefaultOptions();
 afterEach(() => {
+  queryClient.setDefaultOptions(APP_DEFAULTS);
   cleanup();
   queryClient.clear();
   global.fetch = originalFetch;
@@ -242,6 +249,175 @@ test(
     expect(section.getByText("Group contractors")).toBeTruthy();
     expect(section.getAllByText(/^a@example.test$/i)).toHaveLength(1);
     expect(section.getAllByText("Sales")).toHaveLength(1);
+  },
+  { timeout: 20_000 },
+);
+
+/** The Bots card in chat, once it has settled: each Bot's tag, and every address the app read. */
+async function botsCard(
+  bots: AgentProfile[],
+  deployment: () => Response,
+  published: TeamBot[] = [],
+) {
+  queryClient.setDefaultOptions({
+    queries: { ...APP_DEFAULTS.queries, retry: false },
+  });
+  const read: string[] = [];
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = sentRequest(input, init).path.split("?")[0] ?? "";
+    read.push(path);
+    if (path.endsWith("/deployment")) return deployment();
+    return (
+      answerBotsList(input, init, { visible: bots }) ??
+      answerTeamBots(input, init, published) ??
+      Response.json({}, { status: 404 })
+    );
+  }) as unknown as typeof fetch;
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: createRootRoute({
+      component: () => (
+        <GetMyBotsCard
+          args={{}}
+          output={{ bots, total: bots.length }}
+          state="done"
+          tool="get_my_bots"
+        />
+      ),
+    }),
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  await view.findAllByRole("listitem");
+  await waitFor(() => {
+    expect(read.some((path) => path.endsWith("/deployment"))).toBe(true);
+    expect(queryClient.isFetching()).toBe(0);
+  });
+  await settleReactWork();
+  const tags = Object.fromEntries(
+    view
+      .getAllByRole("listitem")
+      .map((row) => [
+        row.getAttribute("data-bot"),
+        row.querySelector("[data-sharing]")?.getAttribute("data-sharing") ??
+          null,
+      ]),
+  );
+  cleanup();
+  queryClient.clear();
+  return { tags, read };
+}
+
+test(
+  "the Bots card says Private wherever it is sure, and nothing where it can't know",
+  async () => {
+    const own = BOT;
+    const sharedWithMe: AgentProfile = {
+      ...BOT,
+      id: "ledger",
+      name: "Ledger",
+      mine: false,
+      canManage: false,
+      viewerAccess: viewerAccessOf("user"),
+    };
+    const { viewerAccess: _, ...plain } = own;
+    const offers = (botAdmin?: boolean) => () =>
+      Response.json({
+        edition: "team",
+        api: ["v2"],
+        ...(botAdmin === undefined ? {} : { botAdmin }),
+      });
+
+    // Bot Admin isn't offered, or an older server doesn't say: only its owner can use it.
+    for (const said of [offers(false), offers()])
+      expect((await botsCard([plain], said)).tags).toEqual({
+        expenses: "private",
+      });
+
+    // Offered: a Bot shared with the reader is told by their role in the Bots list. Their own may be
+    // shared, which only its access says, and a list doesn't read one a Bot.
+    const offered = await botsCard([own, sharedWithMe], offers(true));
+    expect(offered.tags).toEqual({ expenses: null, ledger: "people" });
+    expect(offered.read.filter((path) => path.endsWith("/access"))).toEqual([]);
+
+    // Whether it's offered can't be read: the Bots list tells, by the role it carries only there.
+    const unread = () => Response.json({}, { status: 503 });
+    expect((await botsCard([plain], unread)).tags).toEqual({
+      expenses: "private",
+    });
+    expect((await botsCard([own, sharedWithMe], unread)).tags).toEqual({
+      expenses: null,
+      ledger: "people",
+    });
+
+    // Offered, and published: that is known without its access.
+    expect(
+      (await botsCard([own], offers(true), [publishedTo({})])).tags,
+    ).toEqual({ expenses: "everyone" });
+  },
+  { timeout: 20_000 },
+);
+
+test(
+  "a private Bot's Visibility row warns what making it public shares, whatever is known of who uses it",
+  async () => {
+    queryClient.setDefaultOptions({
+      queries: { ...APP_DEFAULTS.queries, retry: false },
+    });
+    const ONLY_YOU = "Only you can see it and start conversations with it.";
+    const { viewerAccess: _, ...plain } = { ...BOT, isolated: true };
+    const inBotAdmin = { ...plain, viewerAccess: viewerAccessOf("owner") };
+    const refused = () => Response.json({}, { status: 503 });
+    const waiting = () => new Promise<Response>(() => {});
+    const cases: [
+      string,
+      AgentProfile,
+      {
+        deployment?: () => Response | Promise<Response>;
+        list?: () => Response | Promise<Response>;
+      },
+      string,
+    ][] = [
+      ["Bot Admin not offered", plain, {}, ONLY_YOU],
+      ["whether it's offered unread", plain, { deployment: refused }, ONLY_YOU],
+      ["the published list unread", plain, { list: refused }, ONLY_YOU],
+      ["the published list on its way", plain, { list: waiting }, ""],
+      // Its access is refused too: it may be shared, so nobody is told it is only theirs.
+      ["in Bot Admin, unread", inBotAdmin, { deployment: refused }, ""],
+    ];
+    for (const [name, agent, answers, said] of cases) {
+      global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = sentRequest(input, init).path.split("?")[0] ?? "";
+        if (path.endsWith("/deployment"))
+          return (
+            answers.deployment?.() ?? deploymentResponse({ isolatedBots: true })
+          );
+        if (path.endsWith("/team-bots") && answers.list) return answers.list();
+        return (
+          answerTeamBots(input, init, []) ?? Response.json({}, { status: 404 })
+        );
+      }) as unknown as typeof fetch;
+      const router = createRouter({
+        history: createMemoryHistory({ initialEntries: ["/"] }),
+        routeTree: createRootRoute({
+          component: () => (
+            <SetupSections agent={{ ...agent, isolationActive: true }} />
+          ),
+        }),
+      });
+      const view = render(
+        <QueryClientProvider client={queryClient}>
+          <RouterProvider router={router as never} />
+        </QueryClientProvider>,
+      );
+      const words = [said, ISOLATED_MAKING_PUBLIC].filter(Boolean).join(" ");
+      expect([name, !!(await view.findByText(words))]).toEqual([name, true]);
+      cleanup();
+      queryClient.clear();
+    }
   },
   { timeout: 20_000 },
 );

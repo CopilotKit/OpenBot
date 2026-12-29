@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { botAccessQueryOptions } from "@/lib/bot-access/queries";
 import {
   type Publication,
@@ -52,12 +53,18 @@ export const SHARING_TAG: Record<BotSharing, string> = {
  * publish, so it reads visibility alone and asks for no list.
  *
  * In Bot Admin a Bot can also be shared with a person or team without being published, which only
- * its access says. That is read for a Bot nothing else gives to anyone. A list of Bots asks for none
- * (`inList`), not one read a Bot, and there the answer is null: never "Private" on a Bot that may be
- * shared.
+ * its access says. That is read for a Bot nothing else gives to anyone. A list of Bots (`inList`)
+ * doesn't make one read a Bot: the Bots list, which the app has already, carries the reader's role on
+ * each, and one they have a role on without owning it is shared. On their own Bot nothing loaded
+ * says, and the answer is null: never "Private" on a Bot that may be shared.
+ *
+ * Where Bot Admin isn't offered nothing can be shared this way, and a private Bot nobody published is
+ * "Private". The server says whether it is (an older one says nothing, which is no). Where that can't
+ * be read the Bot tells: the server sends the reader's role on it (`viewerAccess`) only where Bot
+ * Admin is on.
  */
 export function useBotSharing(
-  agent: { id: string; visibility: "public" | "private" },
+  agent: Pick<AgentProfile, "id" | "visibility" | "viewerAccess">,
   { inList = false }: { inList?: boolean } = {},
 ): BotSharing | null | undefined {
   const personal =
@@ -72,17 +79,27 @@ export function useBotSharing(
           agent.visibility,
           teamBots.data.find((bot) => bot.botId === agent.id),
         );
+  const maybePrivate = !personal && told === "private";
+  const listed = useQuery({
+    ...agentListQueryOptions(),
+    enabled: maybePrivate && inList && botAdmin.data !== false,
+  });
+  const read = inList ? listed.data?.find((bot) => bot.id === agent.id) : agent;
+  const offered =
+    botAdmin.data ?? (read ? read.viewerAccess !== undefined : undefined);
   const access = useQuery({
     ...botAccessQueryOptions(agent.id),
-    enabled:
-      !personal && !inList && told === "private" && botAdmin.data === true,
+    enabled: maybePrivate && !inList && offered === true,
   });
   if (told === undefined) return teamBots.error ? null : undefined;
   if (told !== "private" || personal) return told;
   if (botAdmin.isLoading) return undefined;
-  if (botAdmin.data === undefined && botAdmin.error) return null;
-  if (botAdmin.data !== true) return told;
-  if (inList) return null;
+  if (offered === false) return told;
+  if (inList) {
+    if (listed.isLoading) return undefined;
+    const role = read?.viewerAccess?.role;
+    return role === "user" || role === "bot_admin" ? "people" : null;
+  }
   if (access.data)
     return access.data.openToEveryone
       ? "everyone"
