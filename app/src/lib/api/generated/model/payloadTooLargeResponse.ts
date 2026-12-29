@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The body is larger than this address takes. Only an address that limits its body answers this; the detail says how much it takes where the limit is a person's to meet.
+ * The body is larger than this address takes. Where an operation's description says so, the file the body carries is refused this way too when it is larger than the limit for its kind or too large once it's unpacked. Only an address that limits its body answers this; the detail says how much it takes where the limit is a person's to meet.
  */
 export type PayloadTooLargeResponse = Problem;

@@ -38,8 +38,11 @@ import { TrialNote } from "@/components/plan/trial-note";
 import { useTouchTyping } from "@/hooks/use-touch-typing";
 import {
   attachmentAddress,
+  claimedTypeOfName,
   classifyAttachment,
   DEFAULT_ATTACHMENT_LIMITS,
+  LARGEST_PICTURE_DRAWN_INLINE,
+  largestAttachmentBytes,
   MAX_ATTACHMENTS_PER_MESSAGE,
   mayBeTruncatedForModel,
   mediaTypeOf,
@@ -51,17 +54,20 @@ import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import { useTypeToFocus, writeAtCaret } from "@/lib/hotkeys/type-to-focus";
 import { newId } from "@/lib/new-id";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
+import { onAppleMobile } from "@/lib/web-push/browser";
 import { cn } from "@/lib/utils";
 import { Button } from "../../ui/button";
 import { AttachmentStrip } from "./attachment-strip";
 import {
   attachmentsConfigFor,
   discardStagedAttachment,
-  FILE_PICKER_ACCEPT,
+  filePickerAccept,
   heldAttachmentsConfig,
+  refusedHeldAttachments,
   heldFileOf,
+  heldReadsAsText,
   previewUrlOf,
-  restoringFile,
+  putBackStoredFiles,
   stagedRowId,
 } from "./attachments";
 import {
@@ -93,7 +99,7 @@ import {
   pastesOn,
   readPastedText,
 } from "./pasted-text";
-import { screenPickedFiles } from "./picked-files";
+import { screenPickedFiles, unshowablePictureOf } from "./picked-files";
 import { usePlaceholderFiles } from "./placeholder-files";
 import { type RejectedFile, RejectedFiles } from "./rejected-files";
 import {
@@ -198,17 +204,63 @@ function stagedModality(attachment: Attachment) {
 }
 
 /**
- * Whether a staged attachment is a document whose text the server extracts (a PDF, or a Word, Excel
- * or PowerPoint file), by the type the server sniffed when there is one, else the type the browser
- * gave the picked file.
+ * Whether a staged attachment is drawn as a picture on the strip, from the file on this device or
+ * from the server's address; everything else is a file's tile (`files`), the two halves asking this
+ * one question so an attachment lands in exactly one.
+ *
+ * A PICTURE A SAVED DRAFT PUT BACK HAS NO COPY HERE TO BE DRAWN FROM (`restoringFile`), so it is
+ * drawn from the server's address, which downloads the whole stored file for an 80px square. One
+ * over `LARGEST_PICTURE_DRAWN_INLINE` is its file's tile instead, as in the conversation. Not while
+ * it uploads (its skeleton, for a picture OpenBot shows), nor a picture this tab has (a preview, or
+ * a held file).
  */
-function stagedIsDocument(attachment: Attachment): boolean {
-  return classifyAttachment(stagedMimeType(attachment)) === "document";
+function drawnAsPicture(attachment: Attachment): boolean {
+  if (stagedModality(attachment) !== "image") return false;
+  // A held or uploading file has no server type yet, and the SDK calls anything the browser typed
+  // `image/*` an image: a Photoshop file or a CAD drawing too, which pass the screen and are kept as
+  // downloads. Only a picture OpenBot shows is drawn, as it will be once sent. An uploading file's
+  // source is the SDK's placeholder, whose type is the browser's (`file.type`).
+  const held = heldFileOf(attachment);
+  if (held) return classifyAttachment(held.type) === "image";
+  if (attachment.status === "uploading")
+    return classifyAttachment(attachment.source.mimeType ?? "") === "image";
+  if (previewUrlOf(attachment) !== undefined) return true;
+  return (
+    attachment.size === undefined ||
+    attachment.size <= LARGEST_PICTURE_DRAWN_INLINE
+  );
 }
 
 /** A staged attachment's type: the one the server sniffed when there is one, else the browser's. */
 function stagedMimeType(attachment: Attachment): string {
   return attachment.source.mimeType ?? heldFileOf(attachment)?.type ?? "";
+}
+
+/**
+ * Whether the model may read a staged attachment as text, for the "may be cut" hint: by the type the
+ * server sniffed when there is one, else the browser's. A file OpenBot keeps as a download (a zip)
+ * is never read, so "may be cut" would be false about it, and a document's words are extracted by
+ * the server, which says where it cut them.
+ *
+ * Before the server has the file (a held one), a browser's type OpenBot doesn't read says nothing:
+ * a `.csv` is `application/vnd.ms-excel` on Windows with Excel, a `.md` may have no type, a `.ts` is
+ * `video/mp2t`. The name decides then, as the server claims the file by its name and reads a text
+ * claim as text (`claimedTypeOfName`). A name that claims nothing (`.pdb`, `README`) leaves the
+ * server to read the bytes, and the hint reads them as it will (`heldReadsAsText`); not read, it
+ * says "may", which is never false.
+ *
+ * BYTES THAT AREN'T TEXT ANSWER FOR EVERY HELD FILE, whatever its name or type claims: the
+ * server keeps a text claim only on text bytes, and keeps any other file as an unread download.
+ */
+function mayBeReadAsText(attachment: Attachment): boolean {
+  const kind = classifyAttachment(stagedMimeType(attachment));
+  if (attachment.source.mimeType) return kind === "text";
+  if (heldReadsAsText(attachment) === false) return false;
+  if (kind !== "file") return kind === "text";
+  const name = heldFileOf(attachment)?.name ?? attachment.filename ?? "";
+  const claimed = claimedTypeOfName(name);
+  if (claimed) return classifyAttachment(claimed) === "text";
+  return true;
 }
 
 const MAX_HEIGHT_PX = 220;
@@ -1203,8 +1255,7 @@ export function Composer({
       const mayWait = () =>
         limitsPending.current &&
         picked.some(
-          (file) =>
-            file.size > Math.min(...Object.values(screeningLimits.current)),
+          (file) => file.size > largestAttachmentBytes(screeningLimits.current),
         );
       /** Screen the pick against `screeningLimits`, and count what it accepts. */
       const screenAndCount = (): File[] | undefined => {
@@ -1360,7 +1411,8 @@ export function Composer({
           stagedCount.current += restorable.length;
           staging.current += restorable.length;
           try {
-            await processNoted(restorable.map(restoringFile));
+            // The server took these: no limit is asked of them again (`putBackStoredFiles`).
+            await putBackStoredFiles(processNoted, restorable);
           } finally {
             staging.current -= restorable.length;
           }
@@ -1591,7 +1643,12 @@ export function Composer({
       }
       const files = filesOf(clipboard);
       const claimed = shouldClaimPaste({
-        kinds: files.map((file) => classifyAttachment(file.type)),
+        // A picture the browser gave no type is a picture by its name, as the pick screens it.
+        kinds: files.map((file) =>
+          unshowablePictureOf(file)
+            ? "unsupported-image"
+            : classifyAttachment(file.type),
+        ),
         plainText,
         names: files.map((file) => file.name),
       });
@@ -1893,33 +1950,31 @@ export function Composer({
    */
   const images = useMemo(
     () =>
-      staged
-        .filter((attachment) => stagedModality(attachment) === "image")
-        .map((attachment) => ({
-          id: attachment.id,
-          uploadingFile: uploadingFiles.get(attachment.id),
-          // Where the tile loads the picture from. While it uploads that is the browser's own
-          // preview; once the server has it, the upload answers with the form a sent message
-          // stores, and the file is read from the API's address for it.
-          // A picture uploaded from this tab is drawn from the file here, not fetched back.
-          url:
-            previewUrlOf(attachment) ??
-            attachmentAddress(attachment.source.value),
-          alt: attachment.filename,
-          loading: attachment.status === "uploading",
-          // What the tile says the file is, if the browser cannot draw the picture.
-          name: attachment.filename,
-          size: attachment.size,
-          ...(attachment.source.type === "url" && attachment.source.mimeType
-            ? { mimeType: attachment.source.mimeType }
-            : {}),
-        })),
+      staged.filter(drawnAsPicture).map((attachment) => ({
+        id: attachment.id,
+        uploadingFile: uploadingFiles.get(attachment.id),
+        // Where the tile loads the picture from. While it uploads that is the browser's own
+        // preview; once the server has it, the upload answers with the form a sent message
+        // stores, and the file is read from the API's address for it.
+        // A picture uploaded from this tab is drawn from the file here, not fetched back.
+        url:
+          previewUrlOf(attachment) ??
+          attachmentAddress(attachment.source.value),
+        alt: attachment.filename,
+        loading: attachment.status === "uploading",
+        // What the tile says the file is, if the browser cannot draw the picture.
+        name: attachment.filename,
+        size: attachment.size,
+        ...(attachment.source.type === "url" && attachment.source.mimeType
+          ? { mimeType: attachment.source.mimeType }
+          : {}),
+      })),
     [staged, uploadingFiles],
   );
 
   /**
    * `mimeType` is what the tile's icon is drawn from: the type the server found once it has the
-   * bytes, the browser's claim until then (the same order `stagedIsDocument` reads them in), so an
+   * bytes, the browser's claim until then (the same order `mayBeReadAsText` reads them in), so an
    * Excel workbook shows a spreadsheet icon from the moment it is picked.
    *
    * The complement of `images` above, and it has to be read as one: whatever is not an image is a
@@ -1929,7 +1984,7 @@ export function Composer({
   const files = useMemo(
     () =>
       staged
-        .filter((attachment) => stagedModality(attachment) !== "image")
+        .filter((attachment) => !drawnAsPicture(attachment))
         .map((attachment) => ({
           id: attachment.id,
           name: attachment.filename ?? "Attachment",
@@ -1943,10 +1998,11 @@ export function Composer({
            * Warned, never refused. The server accepts the whole file and the
            * model reads its first MAX_EXTRACTED_CHARACTERS; mayBeTruncatedForModel
            * is exact in the safe direction (N bytes decode to at most N chars),
-           * so a file at or under the ceiling cannot be cut. Only text reaches
-           * the extraction path: images are excluded by the filter above, and an
-           * unnamed pick whose type is still unknown gets no warning until the
-           * server has sniffed it (then the strip re-renders off the url source).
+           * so a file at or under the ceiling cannot be cut. ONLY WHAT MAY BE
+           * TEXT: a file OpenBot keeps as a download (a zip) is never read at all,
+           * so "may be cut" would be false about it. Before the server has sniffed
+           * a file, the browser's type decides (`mayBeReadAsText`); after, the
+           * server's type does (the strip re-renders off the url source).
            *
            * THE FILTER IS THE ONLY IMAGE TEST, DELIBERATELY. `attachment.type` is
            * the browser's claim, fixed at pick time and never revised; the filter
@@ -1968,7 +2024,7 @@ export function Composer({
             !readsWhole &&
             attachment.status !== "uploading" &&
             attachment.size !== undefined &&
-            !stagedIsDocument(attachment) &&
+            mayBeReadAsText(attachment) &&
             mayBeTruncatedForModel(attachment.size),
         })),
     [staged, readsWhole, uploadingFiles],
@@ -2224,7 +2280,13 @@ export function Composer({
         for (const id of riding) {
           removeAttachment(id);
         }
-      } catch {
+      } catch (error) {
+        /*
+         * A FILE THE SERVER REFUSED DOES NOT COME BACK WITH THE DRAFT. Only a held composer's Send
+         * uploads (`uploadHeldFiles`); the server's sentence naming the file is the failure the
+         * screen shows, and on the strip it would only be refused again by the next Send.
+         */
+        for (const id of refusedHeldAttachments(error)) removeAttachment(id);
         /*
          * THE WORDS COME BACK IN FRONT OF WHATEVER ARRIVED WHILE THE SEND WAS OUT, NOT OVER IT.
          *
@@ -2691,17 +2753,17 @@ export function Composer({
    * Rendered only with a channel behind it: without one there is nothing to upload to, and a file
    * dialog that leads nowhere is worse than no button.
    *
-   * `FILE_PICKER_ACCEPT` RATHER THAN `attachmentsConfig?.accept`, WHICH THESE TWO NO LONGER SHARE.
-   * The config's `accept` is a GATE the SDK enforces on every file we hand it, and it is a wildcard
-   * now for the reason set out on `attachmentsConfigFor` — a second, stricter, machine-worded gate
-   * behind `screenPickedFiles` refused the very files that screen exists to pass. A dialog filter is
-   * a HINT: it greys files out, refuses nothing, and drag and paste never meet it. Spending one
-   * string on both meant the honest widening of the gate would have widened the hint to "any file",
-   * which helps nobody. Two names, two jobs.
+   * NO `accept`: THE DIALOG OFFERS EVERY FILE. Any file but a picture OpenBot can't show can be
+   * attached (a zip of results, a binary molecule file), and on some platforms a filtered dialog
+   * offers no way past its filter at all. `screenPickedFiles` refuses the one kind that is refused,
+   * a picture such as an SVG or a HEIC photo, with a sentence saying why. On an iPhone or an iPad
+   * `accept` names the pictures OpenBot shows and every file, which is what makes Safari convert a
+   * HEIC photo to a JPEG (`filePickerAccept`).
    */
+  const pickerAccept = filePickerAccept(onAppleMobile());
   const filePicker = attachmentsEnabled ? (
     <input
-      accept={FILE_PICKER_ACCEPT}
+      accept={pickerAccept}
       className="sr-only"
       // The input the `+` button clicks, shut along with it: a `click()` on a disabled input opens
       // no dialog, so the door is closed even to a caller that reaches past the button for the ref.
