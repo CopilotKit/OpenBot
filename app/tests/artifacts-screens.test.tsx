@@ -1377,12 +1377,9 @@ describe.concurrent.skipIf(!asked)("glimpses show every kind as itself", () => {
       ready: cardsReady,
     });
     try {
-      const card = cardOf(page, "Pricing calculator");
-      const picture = card.locator("[data-slot=artifact-page-thumbnail]");
-      // A card draws its picture once it is in view, so it is brought there first, as the other
-      // glimpse tests do: where the conversation stands after this harness's unstyled first paint
-      // is not what this test is about.
-      await card.scrollIntoViewIfNeeded();
+      const picture = cardOf(page, "Pricing calculator").locator(
+        "[data-slot=artifact-page-thumbnail]",
+      );
       await picture.waitFor({ state: "attached" });
       await restyle(page);
       await picture.waitFor();
