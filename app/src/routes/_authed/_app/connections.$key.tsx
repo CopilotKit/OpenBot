@@ -1172,7 +1172,13 @@ function YourActions({
   if (!server || server.tools.length === 0) return null;
   return (
     <PageSection title="Actions">
-      <AppToolRows appId={appId} levelsFor="me" listed={[]} personal={false} />
+      <AppToolRows
+        appId={appId}
+        appName={server.title}
+        levelsFor="me"
+        listed={[]}
+        personal={false}
+      />
     </PageSection>
   );
 }

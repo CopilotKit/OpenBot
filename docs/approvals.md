@@ -137,6 +137,13 @@ holds for every one of your Bots, as Claude Cowork's tool permissions do:
 | **Always ask** | Asks on a card every time, in every mode, with Allow once and Deny only. |
 | **Blocked** | Your Bots never use it. A Bot that tries is told you blocked it. |
 
+Each action also says what kind it is, as the connector describes it: **reads**, **changes things**,
+or **deletes things** for one the connector warns can delete or destroy something. OpenBot counts an
+action it can't tell as a change. The info button after an action's name opens what the connector
+says it does in full, what kind it is, and what its setting means. It explains and changes nothing:
+the setting stays the select on the row. Claude's connector settings split tools the same way, into
+read-only and write/delete.
+
 While an admin has **Let members set personal rules** off, the selects are greyed out: an action
 you set to Always ask or Blocked still holds, and one set to Always allow doesn't apply until
 personal rules are back on.
