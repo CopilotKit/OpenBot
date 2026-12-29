@@ -26,6 +26,7 @@ import {
   usePartsNotLoaded,
 } from "@/lib/copilot/parts-not-loaded";
 import { queryClient } from "@/query-client";
+import type { PartNotLoadedRead } from "@openbot/shared/parts-not-loaded";
 import { approvalInboxResponse } from "./approvals-api";
 import { settleReactWork } from "./settle-react-work";
 
@@ -194,7 +195,7 @@ test("an answer given without parts of the Bot has OpenBot's note above it, with
   );
   expect(note.getAttribute("data-row")).toBe("parts-not-loaded");
   expect(note.textContent).toContain(
-    "The Bot answered without its connectors and its skills, because they didn't load.",
+    "The Bot went on without its connectors and its skills, because they didn't load. The Bot will try again by itself, so you don't need to do anything.",
   );
   const links = [...note.querySelectorAll("a")].map((link) => [
     link.textContent,
@@ -293,15 +294,27 @@ test("a part or a reason this app doesn't know yet, as a later server or a conne
     view.getByRole("note", { name: "Note from OpenBot" }),
   );
   expect(note.textContent).toContain(
-    "The Bot answered without part of what it usually has, because it didn't load.",
+    "The Bot went on without part of what it usually has, because it didn't load.",
   );
   // Nothing to open for a part with no screen of its own.
   expect(note.querySelectorAll("a")).toHaveLength(0);
 });
 
+test("one part is said as one thing or several, as its name is", () => {
+  const said = (part: PartNotLoadedRead["part"]) =>
+    partsNotLoadedLine([{ part, reason: "failed" }]);
+  expect(said("skills")).toBe(
+    "The Bot went on without its skills, because they didn't load.",
+  );
+  for (const part of ["instructions", "apps", "tools"] as const)
+    expect(said(part)).toEndWith(", because they didn't load.");
+  for (const part of ["memory", "computer", "profile"] as const)
+    expect(said(part)).toEndWith(", because it didn't load.");
+});
+
 test("the note's words for one part, every part slow, and each screen once", () => {
   expect(partsNotLoadedLine([{ part: "memory", reason: "slow" }])).toBe(
-    "The Bot answered without your memory, because it took too long to load.",
+    "The Bot went on without your memory, because it took too long to load.",
   );
   expect(
     partsNotLoadedLine([
@@ -310,7 +323,7 @@ test("the note's words for one part, every part slow, and each screen once", () 
       { part: "computer", reason: "slow" },
     ]),
   ).toBe(
-    "The Bot answered without your instructions, what it knows about you and its computer, because they took too long to load.",
+    "The Bot went on without your instructions, what it knows about you and its computer, because they took too long to load.",
   );
   expect(
     partsNotLoadedLine([
@@ -319,7 +332,7 @@ test("the note's words for one part, every part slow, and each screen once", () 
       { part: "apps", reason: "slow", name: "Linear" },
     ]),
   ).toBe(
-    "The Bot answered without your memory, because it didn't load. The Bot couldn't reach Notion and Linear, so it went on without them.",
+    "The Bot went on without your memory, because it didn't load. The Bot couldn't reach Notion and Linear, so it went on without them.",
   );
   expect(
     partsNotLoadedLine([{ part: "apps", reason: "slow", name: "Linear" }]),

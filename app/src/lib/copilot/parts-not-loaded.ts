@@ -29,16 +29,19 @@ import { useEffect, useState } from "react";
  */
 export type PartsNotLoaded = readonly PartNotLoadedRead[];
 
-/** How a part is named in the note's sentence. */
-const PART_WORDS: Record<PartNotLoadedRead["part"], string> = {
-  instructions: "your instructions",
-  memory: "your memory",
-  skills: "its skills",
-  apps: "its connectors",
-  computer: "its computer",
-  profile: "what it knows about you",
-  tools: "some of its tools",
-  [OTHER_PART]: "part of what it usually has",
+/** How a part is named in the note's sentence, and whether that is one thing or several. */
+const PART_WORDS: Record<
+  PartNotLoadedRead["part"],
+  { words: string; plural: boolean }
+> = {
+  instructions: { words: "your instructions", plural: true },
+  memory: { words: "your memory", plural: false },
+  skills: { words: "its skills", plural: true },
+  apps: { words: "its connectors", plural: true },
+  computer: { words: "its computer", plural: false },
+  profile: { words: "what it knows about you", plural: false },
+  tools: { words: "some of its tools", plural: true },
+  [OTHER_PART]: { words: "part of what it usually has", plural: false },
 };
 
 /** "a", "a and b", "a, b and c". */
@@ -48,8 +51,9 @@ function listed(words: readonly string[]): string {
 }
 
 /**
- * The note's words: what the Bot answered without, and why. "The Bot answered without your memory
- * and its apps, because they didn't load." Took too long, when every part was slow.
+ * The note's words: what the Bot went on without, and why. "The Bot went on without its skills,
+ * because they didn't load." Took too long, when every part was slow. "Went on", because the note is
+ * drawn while the Bot is still working and stays there once it has answered: it is true at both.
  *
  * An app that didn't answer a call during the run is named, as claude.ai says "Couldn't reach the
  * MCP server" (claude.com/docs/connectors/building/troubleshooting, read 17 Dec 2026): "The Bot
@@ -63,12 +67,14 @@ export function partsNotLoadedLine(parts: PartsNotLoaded): string {
   );
   const said: string[] = [];
   if (unnamed.length > 0) {
-    const what = listed(unnamed.map(({ part }) => PART_WORDS[part]));
-    const they = unnamed.length === 1 ? "it" : "they";
+    const each = unnamed.map(({ part }) => PART_WORDS[part]);
+    const what = listed(each.map(({ words }) => words));
+    const they =
+      each.length > 1 || each.some(({ plural }) => plural) ? "they" : "it";
     const why = unnamed.every(({ reason }) => reason === "slow")
       ? "took too long to load"
       : "didn't load";
-    said.push(`The Bot answered without ${what}, because ${they} ${why}.`);
+    said.push(`The Bot went on without ${what}, because ${they} ${why}.`);
   }
   if (named.length > 0) {
     const apps = listed(named.map(({ name }) => name));
