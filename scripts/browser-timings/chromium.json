@@ -14,7 +14,7 @@
     "app/tests/admin-request-notify-layout.test.tsx": 25607,
     "app/tests/admin-support-access-layout.test.tsx": 36183,
     "app/tests/admin-switches-at-once-browser.test.tsx": 6144,
-    "app/tests/agent-orb-zoom.test.tsx": 1950,
+    "app/tests/openbot-orb-zoom.test.tsx": 1950,
     "app/tests/ai-connection-at-once-browser.test.tsx": 17097,
     "app/tests/another-account-layout.test.tsx": 8769,
     "app/tests/answer-after-steps-layout.test.tsx": 4543,

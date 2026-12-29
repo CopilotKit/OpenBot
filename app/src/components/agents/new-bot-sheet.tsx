@@ -19,7 +19,7 @@ import { MotionConfig, motion, useReducedMotion } from "motion/react";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { CustomAgentCta } from "@/components/agents/custom-agent-cta";
 import { HarnessMark } from "@/components/agents/harness-mark";
-import AgentOrb from "@/components/agents/orb/agent-orb";
+import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
 import {
@@ -659,7 +659,7 @@ function NewBotFlow({
           {/* Shares its layout id with the orb on the created view, so it travels there. */}
           <div className="flex items-center gap-3">
             <motion.div className="w-fit" layoutId={ORB_LAYOUT_ID}>
-              <AgentOrb
+              <OpenBotOrb
                 size="40px"
                 state={busy ? "thinking" : named ? "listening" : "idle"}
               />
@@ -938,7 +938,7 @@ function CreatedView({
           layoutId={ORB_LAYOUT_ID}
           transition={{ type: "spring", bounce: 0.25, duration: 0.7 }}
         >
-          <AgentOrb size="88px" state="done" />
+          <OpenBotOrb size="88px" state="done" />
         </motion.div>
         <motion.span
           animate={{ opacity: 1, scale: 1 }}
