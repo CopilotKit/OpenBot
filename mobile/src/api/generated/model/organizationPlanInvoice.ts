@@ -18,8 +18,13 @@ export interface OrganizationPlanInvoice {
    * @minimum 0
    */
   totalCents: number;
-  /** paid, or unpaid while a payment is still owed. An unpaid one is paid by updating the card at billingUrl. */
+  /** paid, or unpaid while a payment is still owed. An unpaid one is paid by updating the card at billingUrl. refunded once everything charged for it was given back, or partially_refunded once a part of it was. Show an invoice whose status you don't know without one. */
   status: string;
+  /**
+   * How much was given back, sales tax included, in US cents. Present exactly when status is refunded or partially_refunded.
+   * @minimum 1
+   */
+  refundedCents?: number;
   /**
    * Where to read or download the invoice, in the browser. Anyone with the address can open it, and it stops working after a while, so read the list again instead of keeping it.
    * @maxLength 2048

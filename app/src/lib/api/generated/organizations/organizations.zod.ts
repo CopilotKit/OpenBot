@@ -1621,6 +1621,8 @@ export const listOrganizationPlanInvoicesResponseInvoicesItemIdMin = 1;
 
 export const listOrganizationPlanInvoicesResponseInvoicesItemTotalCentsMin = 0;
 
+export const listOrganizationPlanInvoicesResponseInvoicesItemRefundedCentsMin = 1;
+
 export const listOrganizationPlanInvoicesResponseInvoicesItemUrlMax = 2048;
 
 export const listOrganizationPlanInvoicesResponseInvoicesMax = 100;
@@ -1653,7 +1655,16 @@ export const ListOrganizationPlanInvoicesResponse = zod
             status: zod
               .string()
               .describe(
-                "paid, or unpaid while a payment is still owed. An unpaid one is paid by updating the card at billingUrl.",
+                "paid, or unpaid while a payment is still owed. An unpaid one is paid by updating the card at billingUrl. refunded once everything charged for it was given back, or partially_refunded once a part of it was. Show an invoice whose status you don't know without one.",
+              ),
+            refundedCents: zod
+              .int()
+              .min(
+                listOrganizationPlanInvoicesResponseInvoicesItemRefundedCentsMin,
+              )
+              .optional()
+              .describe(
+                "How much was given back, sales tax included, in US cents. Present exactly when status is refunded or partially_refunded.",
               ),
             url: zod
               .url()

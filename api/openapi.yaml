@@ -55552,7 +55552,13 @@ components:
           x-extensible-enum:
             - paid
             - unpaid
-          description: paid, or unpaid while a payment is still owed. An unpaid one is paid by updating the card at billingUrl.
+            - refunded
+            - partially_refunded
+          description: paid, or unpaid while a payment is still owed. An unpaid one is paid by updating the card at billingUrl. refunded once everything charged for it was given back, or partially_refunded once a part of it was. Show an invoice whose status you don't know without one.
+        refundedCents:
+          type: integer
+          minimum: 1
+          description: How much was given back, sales tax included, in US cents. Present exactly when status is refunded or partially_refunded.
         url:
           type: string
           format: uri
@@ -88508,14 +88514,15 @@ components:
         billingUrl: /api/auth/hosted/billing?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
         cardOnFile: true
     OrganizationPlanInvoicePageLast:
-      summary: Two months paid for, the later one with a seat added.
+      summary: Two months paid for, a part of the later one given back.
       value:
         invoices:
           - id: in_1TnQ8vRt4Xn6PcB1sWy9hJe
             issuedAt: '2026-11-23T09:30:00Z'
             totalCents: 1088
-            status: paid
-            url: https://invoice.stripe.com/i/example-november
+            status: partially_refunded
+            refundedCents: 544
+            url: https://pay.stripe.com/receipts/invoices/example-november
           - id: in_1TcM2kLw7Vb3RnC5sYd0fKe
             issuedAt: '2026-10-23T09:30:00Z'
             totalCents: 544

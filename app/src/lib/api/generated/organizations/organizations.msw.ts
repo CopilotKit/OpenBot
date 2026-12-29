@@ -212,8 +212,9 @@ export const getListOrganizationPlanInvoicesResponseMock =
         id: "in_1TnQ8vRt4Xn6PcB1sWy9hJe",
         issuedAt: "2026-11-23T09:30:00Z",
         totalCents: 1088,
-        status: "paid",
-        url: "https://invoice.stripe.com/i/example-november",
+        status: "partially_refunded",
+        refundedCents: 544,
+        url: "https://pay.stripe.com/receipts/invoices/example-november",
       },
       {
         id: "in_1TcM2kLw7Vb3RnC5sYd0fKe",
