@@ -111,6 +111,7 @@ import {
   writeSavedDraft,
 } from "./saved-draft";
 import { type AgentOption, buildTriggers } from "./triggers";
+import { useUnansweredPress } from "./unanswered-press";
 import { useDictation } from "./use-dictation";
 
 /**
@@ -2544,6 +2545,8 @@ export function Composer({
       return true;
     },
   );
+  // Not while a recording is drawn in the box's place.
+  useUnansweredPress(containerRef, !dictation.busy);
   const placeholder =
     dictation.live.state.phase === "listening"
       ? "Listening…"
