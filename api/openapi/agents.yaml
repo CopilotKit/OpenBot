@@ -562,6 +562,12 @@ paths:
         text under a name of no type OpenBot reads, is held here and refused
         when send_file sends it. The Bot, the conversation, the person's
         membership and that cap are checked before the body is stored. A
+        check-in is refused 403, and an upload with no name or an undecodable
+        one 400, before its size is looked at: a caller that proved its run
+        gets that reason whatever the file's size. A file sent by its fileId
+        keeps the name it was uploaded under: a name given to send_file beside
+        it is not used, and the answer's note says so. Beside a fileId,
+        send_file refuses an argument it does not take, by its name. A
         declared Content-Length over the largest file any kind may be, a file
         over the limit for its kind, and a Word, Excel or PowerPoint file too
         large once unpacked are each answered 413 with a detail that says which
@@ -579,8 +585,12 @@ paths:
         (chunked) is held to the limit for its kind as it arrives, after the
         caller is proved; one refused for anything but its size is answered
         with the rest of its body unread and its connection closed, so send a
-        Content-Length. Every 413 closes the connection. Not an organization's
-        address, and takes no Idempotency-Key:
+        Content-Length. A 413 closes the connection when the upload was not
+        read: one declared larger than 128 MB, or one declared larger than any
+        file from a caller that has not proved its run. A proved caller's 413
+        within 128 MB arrives after its body was read, and keeps the
+        connection. Not an organization's address, and takes no
+        Idempotency-Key:
         the signed run says which organization, and an upload sent twice is two
         held files. The copy never sent counts toward the Bot's 32 unsent
         uploads for that person until the staged-file window deletes it, so a
@@ -774,7 +784,9 @@ components:
         name:
           type: string
           minLength: 1
-          description: The name it is kept under.
+          description: >-
+            The name it is kept under, and sent under: a name given to
+            send_file beside the fileId is not used.
         mimeType:
           type: string
           minLength: 1
@@ -1183,7 +1195,8 @@ components:
         URL-encoding (a bare "%" is the usual cause; encode it as %25) or was
         sent as raw bytes that are not UTF-8, or the file is empty; or the
         upload broke off before the end of the file while the connection
-        stayed open (chunked framing that does not parse): send the whole file
+        stayed open (chunked framing that does not parse), including while the
+        rest of an oversized upload is read for its 413: send the whole file
         again. Nothing was stored. The detail says which.
       headers:
         X-Request-Id:
@@ -1228,7 +1241,7 @@ components:
                 traceId: trace_example
     AgentNotProved:
       description: >-
-        The Bot's callback token is missing or nobody holds it, or the run is not signed or has expired. The answer does not say which: check the token, and take openbotRun from the request being answered.
+        The Bot's callback token is missing or nobody holds it, or the run is not signed or has expired. The answer does not say which: check the token, and take openbotRun from the request being answered. The refusal's row on OpenBot's trail (mcp.callback_refused) records which check refused it in its cause, for whoever runs the deployment.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'

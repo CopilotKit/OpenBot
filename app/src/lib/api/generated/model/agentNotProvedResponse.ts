@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The Bot's callback token is missing or nobody holds it, or the run is not signed or has expired. The answer does not say which: check the token, and take openbotRun from the request being answered.
+ * The Bot's callback token is missing or nobody holds it, or the run is not signed or has expired. The answer does not say which: check the token, and take openbotRun from the request being answered. The refusal's row on OpenBot's trail (mcp.callback_refused) records which check refused it in its cause, for whoever runs the deployment.
  */
 export type AgentNotProvedResponse = Problem;

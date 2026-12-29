@@ -303,6 +303,15 @@ day unless it is set). A Bot holds at most 32 unsent uploads for one person. An 
 `Idempotency-Key`, so one sent twice is two files: don't resend an upload that was answered, since
 the copy never sent counts toward the 32 until it is deleted.
 
+A `fileId` sent already is answered with its card while that card is still on a message of the
+conversation the run's person is in, in another run or through another OpenBot server too, and
+nothing new is stored. An upload of the same file as one already sent in the run is answered with
+that file's card and let go, and its id names no upload outside that run. The file keeps the name it was uploaded under: a `name`
+given beside `fileId` isn't used, and the answer's `note` says the name it was sent under. Beside
+`fileId`, an argument `send_file` doesn't take is refused by its name (one sent as `null` counts as
+left out); beside `content`, such an argument is dropped and the file sent, as it always was. An
+upload of text whose stored contents are gone is refused when it is sent: have it uploaded again.
+
 **Read a file in the conversation.** When a message carries files, OpenBot tells your agent each
 one's `attachment_id`. `GET /api/agent-tools/files/<attachment_id>`, with the same two headers,
 answers the file's bytes, with its type and `content-disposition: attachment`. A file of up to 8 MB
@@ -326,9 +335,12 @@ person:
 - `400`: the upload has no name in `x-openbot-file-name`, the name isn't valid URL-encoding (a bare
   `%` is the usual cause: encode it as `%25`) or isn't UTF-8, or the file is empty; or the upload
   broke off before the end of the file while the connection stayed open (chunked framing that
-  doesn't parse), so send the whole file again. Nothing was stored.
+  doesn't parse), including while the rest of an oversized upload is read for its `413`, so send
+  the whole file again. Nothing was stored.
 - `401` (`AGENT_NOT_PROVED`): a token or a run that can't be proved. The answer doesn't say which:
-  check the token, and take `openbotRun` from the request you are answering.
+  check the token, and take `openbotRun` from the request you are answering. Whoever runs the
+  deployment can see which check refused it: the refusal's row on OpenBot's trail
+  (`mcp.callback_refused`) records it in its `cause`.
 - `403`: the token is not the run's Bot's; or the run is a check-in, which can only read what the
   person connected, so it may neither upload nor read a file; or, on upload, the Bot isn't one
   OpenBot keeps (one deleted meanwhile, say), so it could never send the file.
@@ -347,8 +359,15 @@ person:
   `413` in place of the `401` or `403`). A client still writing then may see the connection drop
   instead of the answer: treat a connection dropped mid-upload of a file that large as over
   OpenBot's limit. A body with no declared length is held to the limit for its kind as it arrives,
-  after your credentials are checked. Every `413` closes the connection. A body declared larger than
-  1 GB never reaches OpenBot: it gets a bare `413` with no `detail`, which means the same.
+  after your credentials are checked. A `413` closes the connection when the upload was not read:
+  one declared larger than 128 MB, or one declared larger than any file from a caller that has not
+  proved its run. A proved caller's `413` within 128 MB arrives after its body was read, and keeps
+  the connection. A check-in is refused `403`, and an upload with no name or an undecodable one
+  `400`, before its size is looked at: a harness that proved its run gets that reason whatever the
+  file's size. If the upload breaks while its rest is being read for a `413`, the answer is the
+  break and not the `413`: the `400` above when the connection stayed open; a harness that hung up
+  gets nothing it can read. A body declared larger than 1 GB never reaches OpenBot: it gets a bare
+  `413` with no `detail`, which means the same.
 - `415`: a picture OpenBot can't show (AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF); a file
   named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn't one; or a file
   named `.docx`, `.xlsx` or `.pptx`, or with no extension or one such as `.bin` and sent with that

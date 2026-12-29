@@ -440,6 +440,15 @@ describe("send_file's description", () => {
     expect(description).toContain("never make the upload yourself");
   });
 
+  // The server sends an upload under the name it was uploaded under (send-file-tool.ts `nameKept`).
+  test("tells a Bot offered the upload that a name given with a fileId isn't used, and no other Bot", () => {
+    const words = "a name given with it isn't used";
+    expect(sendFileContentsToolDescription({ uploads: true })).toContain(words);
+    expect(sendFileContentsToolDescription({ uploads: false })).not.toContain(
+      "fileId",
+    );
+  });
+
   /*
    * The server holds a file uploaded as text to the rule for contents written as text
    * (send-file-tool.ts `uploadRefusedAsText`), so a Bot offered the upload is told so up front.

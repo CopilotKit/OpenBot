@@ -67,7 +67,9 @@ export function unshowablePicturesInWords(): string {
  * (contents written as text that aren't, a path given as the contents, and, for a Bot offered the
  * upload, a file uploaded as text that isn't) are said in its own description
  * (`sendFileContentsToolDescription`); the rest (both or neither of `content` and `fileId`, contents
- * that aren't base64, an upload it can't find) only in the answer to the call.
+ * that aren't base64, an upload it can't find, an argument it doesn't take beside a `fileId`, an
+ * upload of text whose stored contents are gone) only in the answer to the call. An argument it
+ * doesn't take beside the contents is dropped, as it always was, and the call logged.
  */
 const SENDABLE_FILES = `You can send any file but these: an empty file; one over the size limit for its kind; a picture OpenBot can't show (${unshowablePicturesInWords()}); a file named as a picture OpenBot shows (${acceptedImagesInWords()}) or as a PDF that isn't one; and a file named ${officeExtensionsInWords()} that isn't really that Office file (an older .doc, .xls or .ppt renamed, which you send under its own extension instead) or that OpenBot can't open (one saved with a password or with macros, a template or a slide show, or one too large once unpacked). Any other image format, such as a Photoshop file or a JPEG XL picture, is sent as any other file is. OpenBot reads ${acceptedFilesInWords()}, and any other file whose contents are text; any other file is delivered as a download for the person, and isn't read.`;
 
@@ -110,10 +112,12 @@ export type SendFileEncoding = (typeof SEND_FILE_ENCODINGS)[number];
  * the callback token and the run's signed statement, and the model holds neither, so the model is
  * never asked to make it, nor told of a token or a header: told to, it would try a request it can't
  * make. A harness that uploads names its own way in (a `path` argument, say);
- * docs/agent-frameworks.md says how a harness uploads.
+ * docs/agent-frameworks.md says how a harness uploads. The upload keeps its name: a Bot is told so
+ * before it calls (here, and in the schema's own text for fileId) and, when it gave another name,
+ * after (the answer's `note`).
  */
 const UPLOAD_INSTEAD =
-  "A file on your own machine that your harness uploaded to OpenBot goes by the fileId it was given: pass that fileId instead of its contents. The upload is your harness's to make, with a credential you don't hold, so never make the upload yourself.";
+  "A file on your own machine that your harness uploaded to OpenBot goes by the fileId it was given: pass that fileId instead of its contents. It is sent under the name it was uploaded under, so a name given with it isn't used. The upload is your harness's to make, with a credential you don't hold, so never make the upload yourself.";
 
 /**
  * The text rule below, as the server holds an upload to it (`uploadRefusedAsText`,

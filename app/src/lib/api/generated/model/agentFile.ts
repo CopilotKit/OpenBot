@@ -9,7 +9,7 @@ export interface AgentFile {
   /** Pass it to send_file as fileId. It is also the file's attachment id once sent. */
   fileId: string;
   /**
-   * The name it is kept under.
+   * The name it is kept under, and sent under: a name given to send_file beside the fileId is not used.
    * @minLength 1
    */
   name: string;
