@@ -192,6 +192,14 @@ The popover only explains. It changes nothing: the setting stays the select on t
 - `PluginsPage` takes an optional description. The Skills tab passes one line. Draft wording, to be
   settled with `openbot-copy`: "Skills are instructions a Bot follows for one kind of task. Open one
   of yours to choose which Bots use it." The Connectors tab shows no description, as today.
+- **Changed after CI (2026-12-29):** a line under the heading only on Skills put Plugins' toolbar
+  lower there than on Connectors, and `new-conversation-from-anywhere.test.tsx` holds it at one
+  height on both tabs. So the sentence moved into Your skills' own description, said only over
+  skills the person wrote (a learned skill opens its dialog, with no Bot switches): "Open one to
+  choose which Bots use it.", or, over a list that also holds learned skills, "Open one you
+  wrote to choose which Bots use it." (in the personal edition, joined to "Open one to read or
+  change it"). That also ends the second "Open one…" sentence the heading line
+  repeated. `PluginsPage` takes no description.
 - If the wording differs by edition (organization skills are the admin's to assign in the team
   edition), keep one line in each edition, not a paragraph.
 - No "Learn more". The rows' Bot counts ("All Bots", "2 of 5 Bots") stay as they are.

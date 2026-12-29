@@ -8,7 +8,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SkillsSettingsPage } from "@/components/skills/skills-settings-page";
 import { authKeys } from "@/lib/auth/queries";
@@ -196,17 +196,17 @@ test("your written and learned skills are one list, each marked with how it was 
 
 /*
  * OB-DESIGN-6, found in dogfooding (19 Dec 2026): someone wanted one skill on one Bot and found
- * nothing on Skills saying where. The sentence under the heading is what's under test here.
+ * nothing on Skills saying where. Your skills now says it, over the skills that open; the wording is
+ * what's under test here.
  */
 for (const edition of ["team", "personal"] as const) {
-  test(`in the ${edition} edition, Skills says to open a skill to choose which Bots use it`, async () => {
+  test(`in the ${edition} edition, Your skills says to open a skill to choose which Bots use it`, async () => {
     const view = draw(edition);
     await view.findByRole("heading", { name: "Plugins" });
-    expect(
-      view.getByText(
-        "A skill tells a Bot how to do one kind of task. Open one of yours to choose which Bots use it.",
-      ),
-    ).toBeTruthy();
+    const yours = section(view, "Your skills");
+    await waitFor(() =>
+      expect(yours.textContent).toContain("choose which Bots use it."),
+    );
   });
 }
 

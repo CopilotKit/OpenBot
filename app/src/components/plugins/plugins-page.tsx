@@ -18,7 +18,6 @@ export function PluginsPage({
   active,
   add,
   children,
-  description,
   onSearch,
   search,
   toolbarRef,
@@ -26,8 +25,6 @@ export function PluginsPage({
   active: "skills" | "apps";
   add?: ReactNode;
   children: ReactNode;
-  /** One sentence under the heading, for the tab that needs one. */
-  description?: ReactNode;
   onSearch: (value: string) => void;
   search: string;
   toolbarRef?: Ref<HTMLDivElement>;
@@ -39,7 +36,6 @@ export function PluginsPage({
     <PageShell
       action={<PluginsNavigation active={active} />}
       className="@container"
-      description={description}
       stableGutter
       title={active === "apps" ? "Connectors" : "Plugins"}
     >
