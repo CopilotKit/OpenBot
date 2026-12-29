@@ -71,6 +71,10 @@ const TEAM_BOTS: TeamBot[] =
         teamBotOf(BOT, AGENT.name, {
           mine: false,
           audience: audience === "people" ? "people" : "team",
+          // Who it reaches is in its owner's and admins' answer only, as the server sends it.
+          people: undefined,
+          groups: undefined,
+          assignedGroups: undefined,
         }),
       ];
 

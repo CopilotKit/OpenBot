@@ -520,6 +520,29 @@ test("warns on a large file the browser called an image and the server read as t
   expect(container.textContent).toContain("may be cut");
 });
 
+/*
+ * The same derivation from the other side: a large file the browser could only call bytes, which the
+ * server reads as text. Its type is unknown until the server has sniffed it, and then it is warned
+ * about, off what the server said.
+ */
+test("warns on a large file the browser called only bytes and the server read as text", async () => {
+  serverSniffs("text/plain");
+  const view = render(
+    <Composer channelId="channel-1" compact onSubmit={() => {}} />,
+  );
+  const { container } = view;
+
+  drop(container.querySelector("form") as HTMLFormElement, [
+    new File(["x".repeat(120_001)], "export", {
+      type: "application/octet-stream",
+    }),
+  ]);
+
+  await uploaded(view, "export");
+
+  expect(container.textContent).toContain("may be cut");
+});
+
 /** The same file under the ceiling earns no warning, so the one above is the size and not the path. */
 test("does not warn on a small file the server read as text", async () => {
   serverSniffs("text/plain");
@@ -566,4 +589,153 @@ test("does not warn on a large text file when the server's Bots read the whole f
 
   expect(container.textContent).toContain("notes.txt");
   expect(container.textContent).not.toContain("may be cut");
+});
+
+/**
+ * A FILE OPENBOT KEEPS AS A DOWNLOAD IS NEVER READ, SO IT IS NEVER "CUT". A zip over 120,000 bytes
+ * was told it "may be cut" and that the Bot "reads only the first 120,000 characters" of it, when
+ * the Bot is shown its name, type and size and none of its bytes.
+ */
+test("does not warn on a large file OpenBot keeps as a download", async () => {
+  serverSniffs("application/zip");
+  const view = render(
+    <Composer channelId="channel-1" compact onSubmit={() => {}} />,
+  );
+  const { container } = view;
+
+  drop(container.querySelector("form") as HTMLFormElement, [
+    new File(["x".repeat(120_001)], "results.zip", { type: "application/zip" }),
+  ]);
+
+  await uploaded(view, "results.zip");
+
+  expect(container.textContent).toContain("results.zip");
+  expect(container.textContent).not.toContain("may be cut");
+});
+
+/**
+ * THE SERVER'S TYPE DECIDES IN BOTH DIRECTIONS. A file the browser called text that the server
+ * sniffed as a zip is kept as a download, never read, so it is not warned about either.
+ */
+test("does not warn on a large file the browser called text and the server read as a zip", async () => {
+  serverSniffs("application/zip");
+  const view = render(
+    <Composer channelId="channel-1" compact onSubmit={() => {}} />,
+  );
+  const { container } = view;
+
+  drop(container.querySelector("form") as HTMLFormElement, [
+    new File(["x".repeat(120_001)], "results.txt", { type: "text/plain" }),
+  ]);
+
+  await uploaded(view, "results.txt");
+
+  expect(container.textContent).toContain("results.txt");
+  expect(container.textContent).not.toContain("may be cut");
+});
+
+/**
+ * A DOCUMENT'S WORDS ARE EXTRACTED BY THE SERVER, WHICH SAYS WHERE IT CUT THEM, so a large PDF,
+ * Word or Excel file is not warned about here.
+ */
+for (const [name, type] of [
+  ["report.pdf", "application/pdf"],
+  [
+    "report.docx",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ],
+  [
+    "sheet.xlsx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ],
+] as const) {
+  test(`does not warn on a large document (${name})`, async () => {
+    serverSniffs(type);
+    const view = render(
+      <Composer channelId="channel-1" compact onSubmit={() => {}} />,
+    );
+    const { container } = view;
+
+    drop(container.querySelector("form") as HTMLFormElement, [
+      new File(["x".repeat(120_001)], name, { type }),
+    ]);
+
+    await uploaded(view, name);
+
+    expect(container.textContent).toContain(name);
+    expect(container.textContent).not.toContain("may be cut");
+  });
+}
+
+/**
+ * A BOX WITH NO CONVERSATION YET HOLDS ITS FILES UNTIL SEND, SO THE SERVER NEVER NAMES THEM FIRST.
+ * The hint is decided from the browser's type: a large file it calls text is warned about.
+ */
+test("warns on a large text file in a box with no conversation yet", async () => {
+  const view = render(
+    <Composer
+      draftKey="held-notes"
+      holdsFilesUntilSent
+      onSubmit={async () => {}}
+    />,
+  );
+  drop(view.container.querySelector("form") as HTMLFormElement, [
+    new File(["x".repeat(120_001)], "notes.txt", { type: "text/plain" }),
+  ]);
+  await uploaded(view, "notes.txt");
+  expect(view.container.textContent).toContain("may be cut");
+  // Held until Send: the hint came from the pick, not from a server that read the file.
+  expect(uploads).toEqual([]);
+});
+
+/**
+ * THE SERVER JUDGES EVERY BYTE OF A TEXT FILE, NOT ITS FIRST 64 KiB: a NUL or a byte that isn't UTF-8
+ * anywhere, or a character cut off at its very end, and it keeps the file as a download nobody reads
+ * (server upload-stream.ts, `upload-text-kept-as-file`). The hint read only the first 64 KiB, so a
+ * file that stopped being text past them was said to be one the Bot "may" read cut.
+ */
+for (const [what, tail] of [
+  ["a byte that isn't UTF-8", [new Uint8Array([0xff]), "x".repeat(30_000)]],
+  ["a NUL", [new Uint8Array([0]), "x".repeat(30_000)]],
+  ["a character cut off at its end", [new Uint8Array([0xe2, 0x82])]],
+] as const)
+  test(`does not warn on a large text file with ${what} past its first 64 KiB, held`, async () => {
+    const view = render(
+      <Composer
+        draftKey={`held-${what}`}
+        holdsFilesUntilSent
+        onSubmit={async () => {}}
+      />,
+    );
+    drop(view.container.querySelector("form") as HTMLFormElement, [
+      new File(["x".repeat(130_000), ...tail], "notes.txt", {
+        type: "text/plain",
+      }),
+    ]);
+    await uploaded(view, "notes.txt");
+    expect(view.container.textContent).toContain("notes.txt");
+    expect(view.container.textContent).not.toContain("may be cut");
+  });
+
+test("does not warn on a large zip in a box with no conversation yet", async () => {
+  const view = render(
+    <Composer
+      draftKey="held-zip"
+      holdsFilesUntilSent
+      onSubmit={async () => {}}
+    />,
+  );
+  drop(view.container.querySelector("form") as HTMLFormElement, [
+    // A zip's bytes, which the server keeps as a file: a name that claims nothing it reads leaves
+    // the hint to the bytes, as it leaves the server (`heldReadsAsText`).
+    new File(
+      [new Uint8Array([0x50, 0x4b, 3, 4]), new Uint8Array(120_001)],
+      "results.zip",
+      { type: "application/zip" },
+    ),
+  ]);
+  await uploaded(view, "results.zip");
+  expect(view.container.textContent).toContain("results.zip");
+  expect(view.container.textContent).not.toContain("may be cut");
+  expect(uploads).toEqual([]);
 });

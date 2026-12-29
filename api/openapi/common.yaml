@@ -201,7 +201,7 @@ tags:
   - { name: Bot connectors, description: "Bot admin: each app a Bot uses, with one level per action (Allowed, Ask first or Off), and adding an app to a Bot. A level is checked when the Bot calls the action, from its very next call; it never changes the tools a conversation started with. Only for organizations Bot admin is on for." }
   - { name: App access requests, description: "A person asking an administrator to turn an app on, give it to a Bot, or connect its shared account." }
   - { name: Bot app requests, description: "Bot admin: the app access requests for one Bot, or for every Bot a person manages, grouped by app with everybody who asked. An organization admin approves one, which turns the app on, adds it to the Bot and sets its changes to Ask first; the Bot's owner or a Bot admin may decline. Everybody who asked is told. Only for organizations Bot admin is on for." }
-  - { name: Components, description: "The charts, cards and other components a Bot draws in a conversation instead of answering in text. Most come with OpenBot, and an admin can write more in Playground. An admin decides what each tells the model, which Bots may draw it and which data it may read." }
+  - { name: Components, description: "The charts, cards and other components a Bot draws in a conversation instead of answering in text. Most come with OpenBot, and an admin can write more. An admin decides what each tells the model, which Bots may draw it and which data it may read." }
   - { name: Skills, description: "Named instructions a person runs by typing / in a conversation. Anybody can write their own, and an admin writes the organization's. A skill adds no access: a Bot that runs one uses only the apps it can already use." }
   - { name: Devices, description: "The phones a person signed in to the OpenBot app on and turned notifications on for, which their Bots send push notifications to." }
   - { name: Destinations, description: "Where a person continues a conversation with a Bot outside OpenBot: a Slack or Microsoft Teams chat, or a phone number for text messages." }
@@ -509,6 +509,7 @@ paths:
   /api/v2/people/me/desktop-installations: { $ref: './conversations.yaml#/paths/~1api~1v2~1people~1me~1desktop-installations' }
   /api/v2/people/me/app-opens: { $ref: './conversations.yaml#/paths/~1api~1v2~1people~1me~1app-opens' }
   /api/v2/attribution/first-touch: { $ref: './conversations.yaml#/paths/~1api~1v2~1attribution~1first-touch' }
+  /api/v2/attribution/tracking-choice: { $ref: './conversations.yaml#/paths/~1api~1v2~1attribution~1tracking-choice' }
   /api/v2/organizations/{organizationId}/teams: { $ref: './teams.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1teams' }
   /api/v2/organizations/{organizationId}/teams/{teamId}: { $ref: './teams.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1teams~1{teamId}' }
   /api/v2/organizations/{organizationId}/teams/{teamId}/members: { $ref: './teams.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1teams~1{teamId}~1members' }
@@ -2004,9 +2005,11 @@ components:
     NoTrailToReplay: { $ref: './admin-settings.yaml#/components/responses/NoTrailToReplay' }
     PayloadTooLarge:
       description: >-
-        The body is larger than this address takes. Only an address that
-        limits its body answers this; the detail says how much it takes where
-        the limit is a person's to meet.
+        The body is larger than this address takes. Where an operation's
+        description says so, the file the body carries is refused this way
+        too when it is larger than the limit for its kind or too large once
+        it's unpacked. Only an address that limits its body answers this; the
+        detail says how much it takes where the limit is a person's to meet.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'

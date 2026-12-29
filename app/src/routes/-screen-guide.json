@@ -348,6 +348,9 @@
     "_authed/admin/components/index.tsx": {
       "screen": "admin_components"
     },
+    "_authed/admin/components/new.tsx": {
+      "screen": "admin_new_component"
+    },
     "_authed/admin/computers.tsx": {
       "screen": "admin_computers"
     },
@@ -395,7 +398,7 @@
       "screen": "admin_permissions_describe"
     },
     "_authed/admin/playground.tsx": {
-      "screen": "admin_playground"
+      "oldAddress": true
     },
     "_authed/admin/plugins/$key.tsx": {
       "screen": "admin_app"

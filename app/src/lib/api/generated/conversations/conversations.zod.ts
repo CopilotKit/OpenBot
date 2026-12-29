@@ -3842,7 +3842,7 @@ export const ListConversationFilesResponse = zod.object({
 });
 
 /**
- * Upload one file to send with the caller's next message in the conversation. The file is held until that message is sent, or removed, or a day has passed. OpenBot refuses a file no Bot could read, and says what the file was. A message takes up to 8 files.
+ * Upload one file to send with the caller's next message in the conversation. The file is held until that message is sent, or removed, or a day has passed. Any file can be attached but these, which are refused: an empty file (400); a picture OpenBot can't show: AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF (415); a file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn't one (415); a file named .docx, .xlsx or .pptx that OpenBot can't open as one, such as an older Office file renamed, one with a password or macros, a template or a slide show (415), or one too large once it's unpacked (413); and a file larger than the deployment's attachmentLimits take for its kind (413). A file no Bot reads, also one some programs call an image, such as a DWG drawing or a Photoshop file, is kept as a download, and a Bot is told its name, type and size; one whose contents are text, such as a DXF drawing, is read as text. A message takes up to 8 files.
  * @summary Attach a file to the next message
  */
 export const uploadConversationAttachmentPathOrganizationIdMin = 1;
@@ -4672,7 +4672,7 @@ export const UploadAttachmentPartResponse = zod
   .describe("A part that arrived.");
 
 /**
- * Put an upload's parts together into one file, held for the caller's next message in the conversation exactly as uploadConversationAttachment holds one, and refused for the same reasons. A part that has not arrived is refused (409, naming it); send it and complete again. Completing an upload that was already completed answers the same file again. A refusal for the file itself (its type or its size) ends the upload and removes its parts.
+ * Put an upload's parts together into one file, held for the caller's next message in the conversation exactly as uploadConversationAttachment holds one, and refused for the same reasons. A part that has not arrived is refused (409, naming it); send it and complete again. Completing an upload that was already completed answers the same file again. A refusal for the file itself (it is empty, or of a type or a size OpenBot refuses) ends the upload and removes its parts. An empty file is answered 400 and a refusal for its type 415, as uploadConversationAttachment answers them; one for its size, also once it's unpacked, is answered 422 (ATTACHMENT_TOO_LARGE) where uploadConversationAttachment answers 413.
  * @summary Finish an upload
  */
 export const completeAttachmentUploadPathOrganizationIdMin = 1;

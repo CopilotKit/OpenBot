@@ -1041,6 +1041,10 @@
       "class": "history",
       "why": "A cache of the tools an app's server says it offers, listed again from the app here."
     },
+    "tracking_withdrawals": {
+      "class": "history",
+      "why": "The deployment's own bookkeeping, not anything a person made. This OpenBot keeps its own."
+    },
     "turn_model_use": {
       "class": "history",
       "why": "Usage counts by model or vendor: telemetry and billing history."

@@ -6,7 +6,7 @@
 #
 # Before it writes anything it checks, by git ancestry, that the backend commit contains every
 # commit the native server needs and the Intelligence commit every commit the native Intelligence
-# needs (desktop/native-source-parts.json's "requires"), and that the Intelligence licence
+# needs (REQUIRES below; the backend's list is NativeInputSources::BACKEND), and that the Intelligence licence
 # verifier is the revision OpenBot's helper was approved with. The backend's `openbot` submodule
 # is archived at the commit the backend commit pins.
 #
@@ -23,12 +23,7 @@ require "rubygems/package"
 require_relative "native_input_sources"
 
 REQUIRES = {
-    "backend" => {
-        "47b8d86552f606443f751f7ec67e8dc9ea15c8a7" => "the LangGraph engine under native, and a moved Bot keeps its engine",
-        "b7ee2250b9f11efc1113649e0b04b295430e7439" => "the server settings native's server is started with",
-        "55d4c965f7ded33bcbbb938dff37a76ffbb05617" => "the 1.3.3 server",
-        "d6be394ff76a62f2a950aead8469f246f796e4ef" => "native's server as merged: the navigation-only switch it is started with, and the move from the earlier OpenBot with its import",
-    },
+    "backend" => NativeInputSources::BACKEND,
     "intelligence" => {
         NativeInputSources::INTELLIGENCE => "native's Intelligence as merged, with PR 3458 (the Learning agent's folder made at each start) and PR 3456 with the withdrawn-Skill fix",
     },
