@@ -299,12 +299,12 @@ them can't be read, or takes too long, the Bot goes on without it. It doesn't st
 with no answer, the same way Claude Code goes on without a tool server that failed to connect.
 
 A note above what the Bot says next then names the part it went without, and whether it failed or
-took too long: "The Bot went on without its skills, because they didn't load. The Bot will try again by
-itself, so you don't need to do anything." The answer may know less than usual. For example, it may
-not follow your instructions or use a connector it normally would.
+took too long: "The Bot went on without its skills, because they didn't load. It tries again with your
+next message, so there's nothing you need to do." The answer may know less than usual. For example,
+it may not follow your instructions or use a connector it normally would.
 
-- You don't need to do anything. The Bot reads every part again as it works on your next messages,
-  so the part usually comes back by itself. To get this answer with it, send your message again.
+- Nothing is lost. Your next message reads every part again, so the part usually comes back by
+  itself. To get this answer with it, send your message again.
 - A part you never set up is not a problem. A Bot with no skills, or a person with no memory yet,
   gets no note.
 - The note's buttons open the screen that sets each part up: **Connectors** in the sidebar, **Skills**,
@@ -315,9 +315,10 @@ not follow your instructions or use a connector it normally would.
 
 A connector can also stop answering while the Bot is working. A Bot only reaches a connector when it uses
 it, so a connector that is down shows up then: "The Bot couldn't reach Notion, so it went on without
-it." The note sits above what the Bot says next and names each connector once. Usually the connector is down
-for a while and comes back by itself. If it keeps happening, open **Connectors** in the sidebar and
-check its connection.
+it. It tries again with your next message. If this keeps happening, check the connection in
+Connectors." The note sits above what the Bot says next and names each connector once. Usually the connector is down
+for a while, or its sign-in needs renewing. If it keeps happening, open **Connectors** in the sidebar
+to check its connection and reconnect it, then ask again.
 
 You can also ask any Bot what the note means.
 

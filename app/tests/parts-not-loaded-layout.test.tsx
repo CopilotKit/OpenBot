@@ -42,22 +42,22 @@ const ANSWER = /^Here is what I can tell/;
 const CASES = {
   several: {
     words:
-      "The Bot went on without its connectors, its skills and some of its tools, because they didn't load. The Bot will try again by itself, so you don't need to do anything.",
+      "The Bot went on without its connectors, its skills and some of its tools, because they didn't load. It tries again with your next message. If this keeps happening, check the connection in Connectors.",
     buttons: ["Open Connectors", "Open Skills"],
   },
   one: {
     words:
-      "The Bot went on without your memory, because it took too long to load. The Bot will try again by itself, so you don't need to do anything.",
+      "The Bot went on without your memory, because it took too long to load. It tries again with your next message, so there's nothing you need to do.",
     buttons: ["Open Memory"],
   },
   skills: {
     words:
-      "The Bot went on without its skills, because they didn't load. The Bot will try again by itself, so you don't need to do anything.",
+      "The Bot went on without its skills, because they didn't load. It tries again with your next message, so there's nothing you need to do.",
     buttons: ["Open Skills"],
   },
   named: {
     words:
-      "The Bot couldn't reach Notion, so it went on without it. The Bot will try again by itself, so you don't need to do anything.",
+      "The Bot couldn't reach Notion, so it went on without it. It tries again with your next message. If this keeps happening, check the connection in Connectors.",
     buttons: ["Open Connectors"],
   },
 } as const;

@@ -88,6 +88,18 @@ export function partsNotLoadedLine(parts: PartsNotLoaded): string {
   return said.join(" ");
 }
 
+/**
+ * The note's end: when it is tried again, and whether there is anything to do. Nothing is tried
+ * until the person sends another message, so it says that. A connector, named or not, can be waiting
+ * for the person to renew its sign-in, which a run can't always tell from one that is down, so the
+ * note says where to look if it goes on. Every other part is OpenBot's own to read.
+ */
+export function partsNotLoadedNext(parts: PartsNotLoaded): string {
+  return parts.some(({ part }) => part === "apps")
+    ? "It tries again with your next message. If this keeps happening, check the connection in Connectors."
+    : "It tries again with your next message, so there's nothing you need to do.";
+}
+
 /** Where a part is set up: the screen the note links to, and its button's words. */
 export type PartFix = { label: string; to: string };
 

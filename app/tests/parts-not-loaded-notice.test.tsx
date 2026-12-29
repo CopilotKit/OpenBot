@@ -23,6 +23,7 @@ import { forgetOpenedLines } from "@/components/channels/tool-line";
 import {
   partsNotLoadedFixes,
   partsNotLoadedLine,
+  partsNotLoadedNext,
   usePartsNotLoaded,
 } from "@/lib/copilot/parts-not-loaded";
 import { queryClient } from "@/query-client";
@@ -195,7 +196,7 @@ test("an answer given without parts of the Bot has OpenBot's note above it, with
   );
   expect(note.getAttribute("data-row")).toBe("parts-not-loaded");
   expect(note.textContent).toContain(
-    "The Bot went on without its connectors and its skills, because they didn't load. The Bot will try again by itself, so you don't need to do anything.",
+    "The Bot went on without its connectors and its skills, because they didn't load. It tries again with your next message. If this keeps happening, check the connection in Connectors.",
   );
   const links = [...note.querySelectorAll("a")].map((link) => [
     link.textContent,
@@ -263,7 +264,7 @@ test("an app the Bot couldn't reach during the run is named above what it says n
       view.getByRole("note", { name: "Note from OpenBot" }),
     );
     expect(note.textContent).toContain(
-      "The Bot couldn't reach Notion, so it went on without it.",
+      "The Bot couldn't reach Notion, so it went on without it. It tries again with your next message. If this keeps happening, check the connection in Connectors.",
     );
     expect(
       [...note.querySelectorAll("a")].map((link) => link.getAttribute("href")),
@@ -294,7 +295,7 @@ test("a part or a reason this app doesn't know yet, as a later server or a conne
     view.getByRole("note", { name: "Note from OpenBot" }),
   );
   expect(note.textContent).toContain(
-    "The Bot went on without part of what it usually has, because it didn't load.",
+    "The Bot went on without part of what it usually has, because it didn't load. It tries again with your next message, so there's nothing you need to do.",
   );
   // Nothing to open for a part with no screen of its own.
   expect(note.querySelectorAll("a")).toHaveLength(0);
@@ -310,6 +311,34 @@ test("one part is said as one thing or several, as its name is", () => {
     expect(said(part)).toEndWith(", because they didn't load.");
   for (const part of ["memory", "computer", "profile"] as const)
     expect(said(part)).toEndWith(", because it didn't load.");
+});
+
+test("only a connector, named or not, alone or with other parts, asks the person to check it if it goes on", () => {
+  const nothingToDo =
+    "It tries again with your next message, so there's nothing you need to do.";
+  const check =
+    "It tries again with your next message. If this keeps happening, check the connection in Connectors.";
+  for (const part of [
+    "instructions",
+    "memory",
+    "skills",
+    "computer",
+    "profile",
+    "tools",
+    "other",
+  ] as const)
+    for (const reason of ["failed", "slow"] as const) {
+      expect(partsNotLoadedNext([{ part, reason }])).toBe(nothingToDo);
+      expect(
+        partsNotLoadedNext([
+          { part, reason },
+          { part: "apps", reason },
+        ]),
+      ).toBe(check);
+    }
+  expect(
+    partsNotLoadedNext([{ part: "apps", reason: "slow", name: "Linear" }]),
+  ).toBe(check);
 });
 
 test("the note's words for one part, every part slow, and each screen once", () => {

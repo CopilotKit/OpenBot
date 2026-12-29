@@ -11,6 +11,7 @@ import {
   type PartsNotLoaded,
   partsNotLoadedFixes,
   partsNotLoadedLine,
+  partsNotLoadedNext,
 } from "@/lib/copilot/parts-not-loaded";
 import { cn } from "@/lib/utils";
 
@@ -22,10 +23,10 @@ import { cn } from "@/lib/utils";
  * (code.claude.com/docs/en/mcp).
  *
  * The app's notice, as `ModelFallbackNotice` draws it: one outlined row, its icon in the media tile,
- * the sentence in the foreground. Muted ink, not a warning: the Bot carries on below it, and every
- * run tries every part again. So it ends by saying nothing needs doing, as Claude Code tells
- * somebody whose server is retrying that they can wait (code.claude.com/docs/en/mcp). Under the sentence, the screen that sets each part up,
- * as small outlined buttons that wrap in the chat's narrow column.
+ * the sentence in the foreground. Muted ink, not a warning: the Bot carries on below it, and the
+ * next message tries every part again. It ends by saying so, and whether anything needs doing
+ * (`partsNotLoadedNext`). Under the sentence, the screen that sets each part up, as small outlined
+ * buttons that wrap in the chat's narrow column.
  */
 export function PartsNotLoadedNotice({ parts }: { parts: PartsNotLoaded }) {
   const fixes = partsNotLoadedFixes(parts);
@@ -44,8 +45,7 @@ export function PartsNotLoadedNotice({ parts }: { parts: PartsNotLoaded }) {
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemDescription className="line-clamp-none text-foreground text-sm">
-          {partsNotLoadedLine(parts)} The Bot will try again by itself, so you
-          don't need to do anything.
+          {partsNotLoadedLine(parts)} {partsNotLoadedNext(parts)}
         </ItemDescription>
         {fixes.length > 0 ? (
           <div className="mt-2 flex flex-wrap gap-2">
