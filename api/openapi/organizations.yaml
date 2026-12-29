@@ -486,6 +486,56 @@ paths:
           $ref: '#/components/responses/BillingUnavailable'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/plan/price:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Organizations]
+      operationId: getOrganizationPlanPrice
+      x-openbot-singleton: true
+      summary: Get what an organization's plan costs
+      description: >-
+        Return what the plan costs for the seats the organization has now, and
+        what one more seat adds. Only an owner or an admin can read it. price is
+        null where there is none to show, as in an organization without a
+        billingUrl.
+      security:
+        - webSession: []
+        - appOAuth: [organizations:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: What the plan costs now.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationPlanPrice'
+              examples:
+                threeSeats:
+                  $ref: '#/components/examples/OrganizationPlanPriceThreeSeats'
+                none:
+                  $ref: '#/components/examples/OrganizationPlanPriceNone'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BillingUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/members:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -1720,6 +1770,37 @@ components:
             Where to read or download the invoice, in the browser. Anyone with
             the address can open it, and it stops working after a while, so read
             the list again instead of keeping it.
+    OrganizationPlanPrice:
+      type: object
+      description: What an organization's plan costs now.
+      required: [price]
+      properties:
+        price:
+          description: Null where there is no price to show.
+          oneOf:
+            - $ref: '#/components/schemas/OrganizationSeatPrice'
+            - type: 'null'
+    OrganizationSeatPrice:
+      type: object
+      description: >-
+        The price of an organization's seats, in US cents, before sales tax.
+        Show these amounts as they are. Don't work out one from another.
+      required: [seats, monthlyCents, nextSeatCents]
+      properties:
+        seats:
+          type: integer
+          minimum: 0
+          description: >-
+            How many seats the organization has. Each member and each open
+            invitation is one.
+        monthlyCents:
+          type: integer
+          minimum: 0
+          description: What all of them cost each month.
+        nextSeatCents:
+          type: integer
+          minimum: 0
+          description: What one more seat adds to that each month.
     OrganizationPlanPerson:
       type: object
       description: >-
@@ -2364,6 +2445,17 @@ components:
             status: paid
             url: https://invoice.stripe.com/i/example-october
         nextCursor: null
+    OrganizationPlanPriceThreeSeats:
+      summary: Three seats, and what a fourth adds.
+      value:
+        price:
+          seats: 3
+          monthlyCents: 3000
+          nextSeatCents: 1000
+    OrganizationPlanPriceNone:
+      summary: An organization with no price to show.
+      value:
+        price: null
     OrganizationPlanTrialing:
       summary: A free trial that ends on a date. OpenBot Cloud's free allowance doesn't use it.
       value:

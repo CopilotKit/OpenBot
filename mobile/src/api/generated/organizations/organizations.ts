@@ -20,6 +20,7 @@ import type {
   OrganizationPage,
   OrganizationPlan,
   OrganizationPlanInvoicePage,
+  OrganizationPlanPrice,
   OrganizationResponse,
   UpdateOrganizationMemberRequest,
   UpdateOrganizationRequest,
@@ -466,6 +467,27 @@ export const listOrganizationPlanInvoices = async (
 ): Promise<OrganizationPlanInvoicePage> => {
   return apiRequest<OrganizationPlanInvoicePage>(
     getListOrganizationPlanInvoicesUrl(organizationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetOrganizationPlanPriceUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/plan/price`;
+};
+
+/**
+ * Return what the plan costs for the seats the organization has now, and what one more seat adds. Only an owner or an admin can read it. price is null where there is none to show, as in an organization without a billingUrl.
+ * @summary Get what an organization's plan costs
+ */
+export const getOrganizationPlanPrice = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationPlanPrice> => {
+  return apiRequest<OrganizationPlanPrice>(
+    getGetOrganizationPlanPriceUrl(organizationId),
     {
       ...options,
       method: "GET",

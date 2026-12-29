@@ -16524,6 +16524,54 @@ paths:
           $ref: '#/components/responses/BillingUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/plan/price:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Organizations
+      operationId: getOrganizationPlanPrice
+      x-openbot-singleton: true
+      summary: Get what an organization's plan costs
+      description: Return what the plan costs for the seats the organization has now, and what one more seat adds. Only an owner or an admin can read it. price is null where there is none to show, as in an organization without a billingUrl.
+      security:
+        - webSession: []
+        - appOAuth:
+            - organizations:read
+        - apiKey: []
+      responses:
+        '200':
+          description: What the plan costs now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationPlanPrice'
+              examples:
+                threeSeats:
+                  $ref: '#/components/examples/OrganizationPlanPriceThreeSeats'
+                none:
+                  $ref: '#/components/examples/OrganizationPlanPriceNone'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BillingUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/people/me/invitations:
     get:
       tags:
@@ -55777,6 +55825,37 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    OrganizationSeatPrice:
+      type: object
+      description: The price of an organization's seats, in US cents, before sales tax. Show these amounts as they are. Don't work out one from another.
+      required:
+        - seats
+        - monthlyCents
+        - nextSeatCents
+      properties:
+        seats:
+          type: integer
+          minimum: 0
+          description: How many seats the organization has. Each member and each open invitation is one.
+        monthlyCents:
+          type: integer
+          minimum: 0
+          description: What all of them cost each month.
+        nextSeatCents:
+          type: integer
+          minimum: 0
+          description: What one more seat adds to that each month.
+    OrganizationPlanPrice:
+      type: object
+      description: What an organization's plan costs now.
+      required:
+        - price
+      properties:
+        price:
+          description: Null where there is no price to show.
+          oneOf:
+            - $ref: '#/components/schemas/OrganizationSeatPrice'
+            - type: 'null'
     Invitation:
       type: object
       description: An invitation as the person it was sent to sees it. status is the server's verdict.
@@ -89054,6 +89133,17 @@ components:
             status: paid
             url: https://invoice.stripe.com/i/example-october
         nextCursor: null
+    OrganizationPlanPriceThreeSeats:
+      summary: Three seats, and what a fourth adds.
+      value:
+        price:
+          seats: 3
+          monthlyCents: 3000
+          nextSeatCents: 1000
+    OrganizationPlanPriceNone:
+      summary: An organization with no price to show.
+      value:
+        price: null
     InvitationPageLast:
       summary: One invitation waiting for the caller.
       value:
