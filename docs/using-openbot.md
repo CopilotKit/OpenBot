@@ -777,6 +777,29 @@ An admin turns **People make their own Windows computer** on or off under **Admi
 Where your OpenBot doesn't create Windows computers (nobody can create one there, admins included),
 connect your own with **Make a code**.
 
+## Delete the Windows VMs OpenBot left behind
+
+In the team edition, where OpenBot makes Windows computers on your Azure, or used to, an admin sees
+each VM OpenBot couldn't delete under **Admin**, **Computers**, **Left behind in Azure**, so it
+doesn't keep costing money unnoticed. Each row names the VM (press **Copy** to copy its name), who it
+was for (or **No person on record**), when it was made, when OpenBot last tried to delete it and why
+that failed. **Show more** reads the next part of the list. A part can be empty, so you may need to
+press it more than once before more rows appear. Where OpenBot can't delete a Windows computer anymore, its row under **Windows
+computers** offers **Forget**, which takes it off OpenBot's list and leaves the VM in Azure: a VM
+forgotten that way isn't listed here, so delete it in Azure yourself.
+
+Delete the VM in the Azure portal: OpenBot keeps checking and takes each one off this list once it's
+gone. Where OpenBot isn't set up to manage Windows computers on Azure anymore, nothing checks them
+again, so after you delete them in the Azure portal they stay on this list.
+
+The section shows when OpenBot has VMs it couldn't delete, or to say the list couldn't load, with
+**Try again**. When it couldn't check the list again, it keeps the rows it last read and says the
+list may be out of date, with **Try again**; **Show more** waits until a check works. If nothing was
+listed, a failed check keeps the section hidden. When **Show more** can't load, it says so under the
+rows: press **Show more** again. When OpenBot is briefly holding off, the section says so calmly and
+asks again by itself. If OpenBot's server sends the list in a loop, the section says so, with no
+**Show more** and no **Try again**, since trying again doesn't help: tell whoever runs your OpenBot.
+
 ## When your Windows computer is asleep
 
 Where OpenBot made a Windows computer for you, it puts it to sleep while nobody uses it: it is
