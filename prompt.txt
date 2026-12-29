@@ -390,11 +390,16 @@ guide covers the rest.
 
 BUG REPORTS
 
-Tell them this on any path, and ask whether to keep it. From OpenBot 1.2.14, Report a bug in the
-apps sends the report to CopilotKit, never to their organization's admins, and OpenBot keeps no
-copy. It holds what the person wrote, any files they attach, the app and server versions, and
-request and run ids; no names or email addresses. It is on by default. To turn it off for the whole
-install: OPENBOT_BUG_REPORTS=off in the env file, or `config.bugReports.enabled: false` on Kubernetes
+Tell them this on any path. From OpenBot 1.2.14, Report a bug in the apps sends the report to
+CopilotKit, never to their organization's admins, and OpenBot keeps no copy. It holds what the
+person wrote, any files they attach, the page they were on, their browser, the app and server
+versions, and the ids, models, times and outcomes of their Bot runs and failed requests just before
+it. It has ids for this install, the organization and the person, and OpenBot adds no name, email
+address or message.
+
+It is on by default, and a trial license needs it on: OpenBot refuses to start with it off. On any
+other license, ask whether to keep it. To turn it off for the whole install: OPENBOT_BUG_REPORTS=off
+in the env file, or `config.bugReports.enabled: false` on Kubernetes
 (`openbot.config.bugReports.enabled: false` for `openbot-bundle`). See docs/configuration.md.
 
 WHAT YOU MUST NOT DO FOR THEM
@@ -454,9 +459,9 @@ The server refuses to start rather than running half-configured. The message nam
 - "KEY_ENCRYPTION_KEY must be a base64-encoded 32-byte key"
   Generate one with `openssl rand -base64 32`. The example value is local-only.
 
-- "Model credential is not configured for <Bot>. Add the package credential or set OPENAI_API_KEY."
-  or the same sentence naming ANTHROPIC_API_KEY. Set the key for the provider the deployment is
-  actually using.
+- "This organization doesn't have an AI connection yet. An admin can add a model key in Admin, under
+  Vault." A Bot answers this when it has no model key. Add one there, or set OPENAI_API_KEY or
+  ANTHROPIC_API_KEY, whichever the deployment is actually using, and restart the server.
 
 - A port is taken: start.sh names the port and process. Re-run with APP_PORT=<free port> or
   SERVER_PORT=<free port>, or stop the other process.
