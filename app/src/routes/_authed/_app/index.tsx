@@ -20,7 +20,10 @@ import {
   type ComposerDraft,
   toAgentOptions,
 } from "@/components/channels/composer";
-import { heldFileOf } from "@/components/channels/composer/attachments";
+import {
+  heldFileOf,
+  refusedHeldAttachments,
+} from "@/components/channels/composer/attachments";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import {
   handDraftOn,
@@ -420,8 +423,13 @@ function RouteComponent() {
                 caught,
                 "Couldn't start the conversation. Try again.",
               ),
+              // Every file but one the server refused, whose sentence is the error.
               files: [
                 ...draft.attachments
+                  .filter(
+                    (attachment) =>
+                      !refusedHeldAttachments(caught).has(attachment.id),
+                  )
                   .map(heldFileOf)
                   .filter((file) => file !== undefined),
                 ...after.files,
