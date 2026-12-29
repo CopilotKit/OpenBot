@@ -732,8 +732,12 @@ components:
       required: true
       description: >-
         The run's signed openbotRun, as OpenBot sent it in the run's
-        forwardedProps. With the Bot's own callback token, or the token of an
-        agent on the organization's list, it is good for 12 hours, or the
+        forwardedProps. It is good only while its run is going, or for 2
+        minutes after the run ends, and only while the person the run is for
+        is still a member of the organization, not suspended or removed: past
+        that it is refused 401, however long it was minted for. Within that,
+        with the Bot's own callback token, or the token of an agent on the
+        organization's list, it is good for at most 12 hours, or the
         deployment's AGENT_RUN_ASSERTION_SECONDS. With the deployment-wide
         token it is good for at most 10 minutes, or less if
         AGENT_RUN_ASSERTION_SECONDS is shorter. Take it from the request being
@@ -1241,7 +1245,7 @@ components:
                 traceId: trace_example
     AgentNotProved:
       description: >-
-        The Bot's callback token is missing or nobody holds it, or the run is not signed or has expired. The answer does not say which: check the token, and take openbotRun from the request being answered. The refusal's row on OpenBot's trail (mcp.callback_refused) records which check refused it in its cause, for whoever runs the deployment.
+        The Bot's callback token is missing or nobody holds it, or the run is not signed, has expired, ended more than 2 minutes ago, or is for a person who is no longer a member of the organization or is suspended in it. The answer does not say which: check the token, and take openbotRun from the request being answered. The refusal's row on OpenBot's trail (mcp.callback_refused) records which check refused it in its cause, for whoever runs the deployment.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'

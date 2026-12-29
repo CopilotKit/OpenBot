@@ -172,12 +172,14 @@ found and are answered only when your agent ends its run on the call. A call tha
 person's approval is refused there, saying so: end your run on that call instead, and OpenBot asks
 them.
 
-A run's `openbotRun` lasts 12 hours unless the deployment sets `AGENT_RUN_ASSERTION_SECONDS`, so a
-run that waits on a long job can still call back when it ends; take it from the request you are
-answering. That holds beside the Bot's own callback token, or the token of an agent on the
-organization's list that the Bot runs on. Beside the deployment-wide `AGENT_TOOL_TOKEN`, which is
-good for every Bot, a run's `openbotRun` lasts at most 10 minutes from when it was sent, or less if
-`AGENT_RUN_ASSERTION_SECONDS` is shorter.
+A run's `openbotRun` works only while its run is going, or for 2 minutes after the run ends, and
+only while the person the run is for is still a member of the organization, not suspended or
+removed. Within that it lasts at most 12 hours unless the deployment sets
+`AGENT_RUN_ASSERTION_SECONDS`, so a run that waits on a long job can still call back when the job
+ends; take it from the request you are answering. That holds beside the Bot's own callback token,
+or the token of an agent on the organization's list that the Bot runs on. Beside the
+deployment-wide `AGENT_TOOL_TOKEN`, which is good for every Bot, a run's `openbotRun` lasts at most
+10 minutes from when it was sent, or less if `AGENT_RUN_ASSERTION_SECONDS` is shorter.
 
 An endpoint that can load a tool its provider's own way (OpenAI's tool search, Anthropic's
 `defer_loading` and `tool_reference`) can declare it in the same capabilities:
@@ -245,11 +247,13 @@ model never holds either, and OpenBot never asks it to: `send_file` tells it onl
 harness uploaded goes by its `fileId`. Your harness offers the model its own way to name a file (a
 `path` argument, say), uploads the file, and sends `send_file` the `fileId`.
 
-A run's `openbotRun` lasts 12 hours unless the deployment sets `AGENT_RUN_ASSERTION_SECONDS`
-([configuration](configuration.md)), long enough for a run that waits an hour or more on a job of
-its own and then calls a tool back or sends what the job made. It is still one run's: take it from
-the request you are answering, never from an earlier one, and never keep it past the run. A call
-with an expired one is refused `401`. Beside the deployment-wide `AGENT_TOOL_TOKEN` it lasts at
+A run's `openbotRun` lasts at most 12 hours unless the deployment sets
+`AGENT_RUN_ASSERTION_SECONDS` ([configuration](configuration.md)), long enough for a run that waits
+an hour or more on a job of its own and then calls a tool back or sends what the job made. It is
+still one run's: take it from the request you are answering, never from an earlier one, and never
+keep it past the run. A call with an expired one is refused `401`, and so is a call made more than
+2 minutes after its run ended, or for a person who is no longer a member of the organization or is
+suspended in it, however long the `openbotRun` was minted for. Beside the deployment-wide `AGENT_TOOL_TOKEN` it lasts at
 most 10 minutes, as above. OpenBot keeps it under 8 KiB, so it always fits in a header: where the
 cards the person's app declares (`openbotCards`) would make it larger, their names are left out of
 it, and a tool your agent calls back answers as it does for an app that draws no card for it. If the
@@ -337,7 +341,9 @@ person:
   broke off before the end of the file while the connection stayed open (chunked framing that
   doesn't parse), including while the rest of an oversized upload is read for its `413`, so send
   the whole file again. Nothing was stored.
-- `401` (`AGENT_NOT_PROVED`): a token or a run that can't be proved. The answer doesn't say which:
+- `401` (`AGENT_NOT_PROVED`): a token or a run that can't be proved, a run that ended more than 2
+  minutes ago, or a run for a person who is no longer a member or is suspended. The answer doesn't
+  say which:
   check the token, and take `openbotRun` from the request you are answering. Whoever runs the
   deployment can see which check refused it: the refusal's row on OpenBot's trail
   (`mcp.callback_refused`) records it in its `cause`.
@@ -544,7 +550,7 @@ the same, and your Bot's calls start the same way.
 | --- | --- | --- |
 | `openbotBotId` | To every connected Bot | The Bot's id. |
 | `openbotDeploymentTools` | To every connected Bot | The names in `tools` that OpenBot runs when your agent calls them back, as opposed to the ones the person's screen draws. |
-| `openbotRun` | To every connected Bot that holds tools | A signed statement of the run, good for 12 hours beside the Bot's own callback token or a listed agent's token unless the deployment sets `AGENT_RUN_ASSERTION_SECONDS`, and at most 10 minutes beside `AGENT_TOOL_TOKEN`. Hand it back, from the request you are answering, when your agent calls a tool back, or uploads or reads a file. |
+| `openbotRun` | To every connected Bot that holds tools | A signed statement of the run, good only while the run is going (or for 2 minutes after it ends) and its person is still a member, and then for at most 12 hours beside the Bot's own callback token or a listed agent's token unless the deployment sets `AGENT_RUN_ASSERTION_SECONDS`, and at most 10 minutes beside `AGENT_TOOL_TOKEN`. Hand it back, from the request you are answering, when your agent calls a tool back, or uploads or reads a file. |
 | `openbotThreadId` | To every Bot but one connected as **Mastra**, when OpenBot finds the conversation | The conversation the run belongs to, the same on every run of it unless the conversation is moved to another Bot. See [Conversation and person ids](#conversation-and-person-ids). |
 | `openbotPerson` | To every Bot but one connected as **Mastra** | The person the run is for: `{"id": "...", "email": "...", "name": "..."}`. `id` is their OpenBot user id; `email` and `name` are left out when OpenBot doesn't know them. See [Conversation and person ids](#conversation-and-person-ids). |
 | `openbotAskedRun` | On every run somebody asked for | `true`. A run OpenBot starts for itself, such as naming a conversation, holds no tools and doesn't carry it. |
