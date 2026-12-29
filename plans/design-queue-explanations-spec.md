@@ -205,7 +205,7 @@ the server.
   and on choosing which Bots use a skill. The builder finds the right files (candidates:
   `docs/approvals.md` for actions, `docs/how-openbot-works.md` for skills) and names them in the
   pull request.
-- Screen guide: the connector page's and the Skills screen's entries in openbot-backend say the
+- Screen guide: the connector page's and the Skills screen's entries in the server's screen guide say the
   same. That is a separate small backend pull request. It changes no API, so the "server first"
   order doesn't apply.
 - No new job: choosing which Bots use a skill already exists. The builder confirms it already has
