@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 import { bundle } from "./artifacts-screens.harness";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -77,7 +78,7 @@ const written = (page: Page) =>
 
 /** A press in the middle of the box, whatever lies there. */
 async function pressBox(page: Page) {
-  const place = await box(page).boundingBox();
+  const place = await steadyBox(box(page));
   if (!place) throw new Error("no message box");
   await page.mouse.click(place.x + place.width / 2, place.y + place.height / 2);
 }
