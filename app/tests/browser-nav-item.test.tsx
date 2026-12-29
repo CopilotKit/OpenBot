@@ -200,16 +200,16 @@ test("a recording puts a red dot named for it on Plugins, ticking while it recor
   });
   expect(dot.querySelector(".bg-destructive")).not.toBeNull();
   // On Plugins: the entry carries the recording's name with its own, for a screen reader.
-  const skills = within(footer).getByRole("link", {
+  const plugins = within(footer).getByRole("link", {
     name: /^Plugins Recording: Submit the receipt, 1:2\d$/,
   });
-  expect(skills.getAttribute("href")).toBe("/skills");
-  expect(skills.contains(dot)).toBe(true);
+  expect(plugins.getAttribute("href")).toBe("/connections");
+  expect(plugins.contains(dot)).toBe(true);
   expect(dots(footer)).toHaveLength(1);
 
   // Hovered, the tooltip says what the dot's name says, even with the sidebar open.
   const user = userEvent.setup({ document });
-  await user.hover(skills);
+  await user.hover(plugins);
   await waitFor(() =>
     expect(
       [...document.querySelectorAll("[data-slot=tooltip-content]")].map(
@@ -219,7 +219,7 @@ test("a recording puts a red dot named for it on Plugins, ticking while it recor
       expect.stringMatching(/^Recording: Submit the receipt, 1:2\d$/),
     ]),
   );
-  await user.unhover(skills);
+  await user.unhover(plugins);
 
   // Stopping, then stopped: gone at the next ask, which is every second while something records.
   state = { ...idleState(), activity: receipt("stopping") };
