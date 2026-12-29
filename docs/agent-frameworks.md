@@ -247,9 +247,9 @@ harness uploaded goes by its `fileId`. Your harness offers the model its own way
 
 A run's `openbotRun` lasts 12 hours unless the deployment sets `AGENT_RUN_ASSERTION_SECONDS`
 ([configuration](configuration.md)), long enough for a run that waits an hour or more on a job of
-its own and then calls a tool back or sends what the job made. It is still one run's: take it from
-the request you are answering, never from an earlier one, and never keep it past the run. A call
-with an expired one is refused `401`. Beside the deployment-wide `AGENT_TOOL_TOKEN` it lasts at
+its own and then calls a tool back or sends what the job made. It is meant for that one run: take it
+from the request you are answering, never from an earlier one, and throw it away when the run ends.
+A call made with it after that may be refused. A call with an expired one is refused `401`. Beside the deployment-wide `AGENT_TOOL_TOKEN` it lasts at
 most 10 minutes, as above. OpenBot keeps it under 8 KiB, so it always fits in a header: where the
 cards the person's app declares (`openbotCards`) would make it larger, their names are left out of
 it, and a tool your agent calls back answers as it does for an app that draws no card for it. If the
@@ -349,9 +349,13 @@ person:
   conversation has that id, or the run's person has left it, both said as `No such file in this
   conversation.`, or the file's stored copy is gone or damaged (ask the person to attach it again;
   retrying won't bring it back).
-- `409`: the Bot already holds 32 unsent uploads for this person.
-- `413`: the file is larger than the largest file OpenBot takes, over the limit for its kind, or too
-  large once an Office file is unpacked, each a problem whose `detail` says which. A harness that
+- `409`: the Bot already holds 32 unsent uploads for this person; or the run has uploaded 100
+  files, sent or not; or 500 files have been uploaded for this person in the last 24 hours, across
+  their runs and Bots. Each `detail` says which.
+- `413`: the file is larger than the largest file OpenBot takes, over the limit for its kind, too
+  large once an Office file is unpacked, or more than what is left of what may be uploaded: 2 GB in
+  one run, and 10 GB for one person in the last 24 hours, sent files counted too. Each is a problem
+  whose `detail` says which. A harness that
   proved its run has the rest of its upload read and thrown away before the `413` goes out, so a
   client that writes its whole body before it reads the answer still gets the `detail`. Past 128 MB
   that stops: an upload declared larger than 128 MB is answered without being read, and so is a

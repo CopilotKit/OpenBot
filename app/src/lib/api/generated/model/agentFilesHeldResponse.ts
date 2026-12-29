@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The Bot already holds 32 uploads for this person that it has not sent. The detail says how long one not sent is kept, which is the install's staged-file window.
+ * The Bot already holds 32 uploads for this person that it has not sent, and the detail says how long one not sent is kept, which is the install's staged-file window; or the run has uploaded 100 files, sent or not; or 500 files have been uploaded for the person in the last 24 hours. The detail says which.
  */
 export type AgentFilesHeldResponse = Problem;
