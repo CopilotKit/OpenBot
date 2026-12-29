@@ -13,12 +13,14 @@ import { PageEmpty, PageRows } from "@/components/layout/page-shell";
 import { reachWords } from "@/components/manage/paged-bots";
 import { Button } from "@/components/ui/button";
 import {
-  Popover,
-  PopoverContent,
-  PopoverDescription,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import {
   Item,
   ItemActions,
@@ -535,14 +537,15 @@ export function ToolKindLabel({
 }
 
 /**
- * The info button after a tool's name, and its popover: the connector's whole description (the row
+ * The info button after a tool's name, and its dialog: the connector's whole description (the row
  * shows its first sentence), what kind of tool it is and, where the list has settings, what the one
  * it shows means. It explains and changes nothing: the setting stays the row's select.
  *
  * FOUND IN DOGFOODING (20 Dec 2026, OB-DESIGN-8): with one line per tool, a person couldn't tell
  * what they were turning on or off, or how it would affect them. A click, not a hover, so it opens by
  * touch and by keyboard too. Above the row's stretched link on the admin's list, as the select is,
- * so it opens the popover and not the tool's page.
+ * so it opens the dialog and not the tool's page. A dialog, not a popover, because Guido asked for
+ * one (29 Dec 2026): the popover was too big for something floating over the list.
  */
 function ToolAbout({
   appName,
@@ -568,8 +571,8 @@ function ToolAbout({
     .map((paragraph) => paragraph.replace(/\s*\n\s*/g, " ").trim())
     .filter(Boolean);
   return (
-    <Popover>
-      <PopoverTrigger
+    <Dialog>
+      <DialogTrigger
         aria-label={`About ${label}`}
         render={
           <Button
@@ -581,43 +584,50 @@ function ToolAbout({
         }
       >
         <IconInfoCircle />
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)]">
-        <PopoverTitle>{label}</PopoverTitle>
-        <PopoverDescription
-          className="flex max-h-48 flex-col gap-2 overflow-y-auto [overflow-wrap:anywhere]"
-          render={<div />}
-        >
-          {paragraphs.length > 0 ? (
-            paragraphs.map((paragraph, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: the paragraphs of one fixed text, in order.
-              <p key={index}>{paragraph}</p>
-            ))
-          ) : (
-            <p>{`${appName} gives no description for this action.`}</p>
-          )}
-        </PopoverDescription>
-        <div className="flex flex-col gap-0.5 border-border border-t pt-2.5">
-          <span className={cn("font-medium text-xs", TOOL_KIND_INK[kind])}>
-            {TOOL_KIND_LABEL[kind]}
-          </span>
-          <p>{toolKindSaid(kind, appName)}</p>
-          <p className="text-muted-foreground text-xs">
-            {kind === "read"
-              ? `As ${appName} describes it.`
-              : `As ${appName} describes it. OpenBot counts anything it can't tell as a change.`}
-          </p>
-        </div>
-        {shown ? (
-          <p className="border-border border-t pt-2.5">
-            <span className="font-medium">{shown.label}:</span> {shown.means}
-            {shown.adminHolds ? (
-              <span className="text-muted-foreground"> Set by your admin.</span>
-            ) : null}
-          </p>
-        ) : null}
-      </PopoverContent>
-    </Popover>
+      </DialogTrigger>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>{label}</DialogTitle>
+          <DialogDescription>
+            <span className={cn("font-medium", TOOL_KIND_INK[kind])}>
+              {TOOL_KIND_LABEL[kind]}
+            </span>
+            {` · ${appName}`}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody className="gap-3 [overflow-wrap:anywhere]">
+          <div className="flex flex-col gap-2">
+            {paragraphs.length > 0 ? (
+              paragraphs.map((paragraph, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the paragraphs of one fixed text, in order.
+                <p key={index}>{paragraph}</p>
+              ))
+            ) : (
+              <p className="text-muted-foreground">{`${appName} gives no description for this action.`}</p>
+            )}
+          </div>
+          <div className="flex flex-col gap-0.5 border-border border-t pt-3">
+            <p>{toolKindSaid(kind, appName)}</p>
+            <p className="text-muted-foreground text-xs">
+              {kind === "read"
+                ? `As ${appName} describes it.`
+                : `As ${appName} describes it. OpenBot counts anything it can't tell as a change.`}
+            </p>
+          </div>
+          {shown ? (
+            <p className="border-border border-t pt-3">
+              <span className="font-medium">{shown.label}:</span> {shown.means}
+              {shown.adminHolds ? (
+                <span className="text-muted-foreground">
+                  {" "}
+                  Set by your admin.
+                </span>
+              ) : null}
+            </p>
+          ) : null}
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
   );
 }
 

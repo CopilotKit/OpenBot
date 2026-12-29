@@ -320,23 +320,23 @@ describe("each action's level in an app's Tools", () => {
 
     const about = view.getByRole("button", { name: `About ${remove}` });
     await user.click(about);
-    const popover = await view.findByRole("dialog", { name: remove });
+    const dialog = await view.findByRole("dialog", { name: remove });
     expect(about.getAttribute("aria-expanded")).toBe("true");
     // The whole description, not only the first sentence the row shows, its wrapped lines joined
     // and its paragraphs kept.
-    const said = within(popover)
+    const said = within(dialog)
       .getAllByText(/./, { selector: "p" })
       .map((paragraph) => paragraph.textContent);
     expect(said).toContain(
       "Deletes a deal. Its notes and its history go with it, for everybody on the account.",
     );
     expect(said).toContain("It can't be undone.");
-    expect(popover.textContent).toContain("deletes things");
-    expect(popover.textContent).toContain(
+    expect(dialog.textContent).toContain("deletes things");
+    expect(dialog.textContent).toContain(
       "Acme CRM says this can delete or destroy things.",
     );
     // What the setting the row shows means: the person's own Always ask.
-    expect(popover.textContent).toContain(
+    expect(dialog.textContent).toContain(
       "Always ask: Your Bots ask you every time.",
     );
     // It explains and changes nothing.
@@ -457,14 +457,16 @@ describe("each action's level in an app's Tools", () => {
     expect(link.getAttribute("href")).toContain(`${APP}`);
     expect(within(link).queryByRole("combobox")).toBeNull();
 
-    // The info button sits beside the link, not in it: it opens the popover and stays on the list.
+    // The info button sits beside the link, not in it: it opens the dialog and stays on the list.
     const about = view.getByRole("button", { name: `About ${send}` });
     expect(link.contains(about)).toBe(false);
     await user.click(about);
-    const popover = await view.findByRole("dialog", { name: send });
-    expect(popover.textContent).toContain(
+    const dialog = await view.findByRole("dialog", { name: send });
+    expect(dialog.textContent).toContain(
       "Always ask: Everybody's Bots ask every time.",
     );
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
     expect(view.getByRole("link", { name: list })).toBeTruthy();
   });
 

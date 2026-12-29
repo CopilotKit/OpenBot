@@ -116,7 +116,9 @@ doesn't say so, so a person guesses or asks in Slack.
 | B. Row expands in place | The same text, under the row | Simpler, but a list of 300 jumps as rows open and close |
 | C. Every action gets its own page | The admin's action page, for everyone | The most room, but it takes a page visit per action, and people without admin rights would need a new page |
 
-Guido picked A, as a popover (2026-12-29).
+Guido picked A, as a popover (2026-12-29). After seeing it built he found the popover too big and
+asked for a dialog instead (same day): the button opens a dialog with the same contents. Read
+"popover" below as that dialog.
 
 For OB-DESIGN-11 the options were: keep the letter (it breaks our own logo rule), leave the space
 empty (it looks broken), or a neutral icon in both apps. Picked: **a neutral icon**, the way the
