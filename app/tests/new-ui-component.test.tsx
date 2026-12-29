@@ -110,7 +110,11 @@ async function open(address: string) {
     ),
   });
   const at = (path: string, options: object) =>
-    createRoute({ getParentRoute: () => root, path, ...options } as never);
+    createRoute({
+      getParentRoute: () => root,
+      path,
+      ...options,
+    } as never) as never;
   const router = createRouter({
     routeTree: root.addChildren([
       at("/admin/components", { component: ComponentsRoute.options.component }),
@@ -121,7 +125,7 @@ async function open(address: string) {
       at("/admin/playground", {
         beforeLoad: PlaygroundRoute.options.beforeLoad,
       }),
-    ] as never),
+    ]),
     history: createMemoryHistory({ initialEntries: [address] }),
   });
   const view = render(
