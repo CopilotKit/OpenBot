@@ -1590,8 +1590,8 @@ new person's can't. **Model lifecycle** (`.github/workflows/model-lifecycle.yml`
 [`scripts/model-lifecycle.ts`](../scripts/model-lifecycle.ts) daily, and on a pull request that
 changes the lock, a default or the recording. It checks every model ID OpenBot ships (every model the
 lock verifies, and every default: `shared/model-providers.json`, the named address rows in
-`shared/ai-providers.ts`, the Desktop's learning model, the sign-in model and the example Bots)
-against:
+`shared/ai-providers.ts`, the Desktop's learning model, the sign-in model, the example Bots and each
+example tenant package's `model.yaml`) against:
 
 - each provider's published deprecations page, read live on every run, with no key:
   Anthropic's (`https://platform.claude.com/docs/en/about-claude/model-deprecations.md`), OpenAI's
@@ -1607,6 +1607,30 @@ against:
   report names the day it was recorded. A provider with no recording is checked against its
   deprecations page alone, and the report says so.
 
+**Each plan and gateway is read by its own list.** A model can leave one route and stay on another: in
+December 2026 OpenAI took gpt-5.6-sol and gpt-5.6-terra off ChatGPT plans and kept both on its API.
+[`scripts/model-routes.ts`](../scripts/model-routes.ts) reads, live and with no key:
+
+- a ChatGPT plan: OpenAI's Codex models page (`https://learn.chatgpt.com/docs/models`), which says in
+  words which models left "Codex with ChatGPT sign-in", when, and what replaces each, and the catalogue
+  Codex ships. The catalogue alone isn't enough: it still listed both models weeks after they left.
+- a Claude plan: Anthropic's Claude Code models page. Anthropic publishes no list of what a plan can
+  run, only the models it takes off the plans' model list. Such a model still answers by its ID, so it's
+  a warning, unless it's a default.
+- OpenRouter, TrustedRouter, Cloudflare, Privatemode AI and xAI: the models each publishes. Only
+  OpenRouter gives end dates; on the others a model is seen the day it goes.
+- Amazon Bedrock: the model's card in AWS's docs, with its lifecycle state and end-of-life date.
+
+LiteLLM and any OpenAI-compatible address serve what their owner set up, so there is no list to read.
+The report says all of this under "Not checked".
+
+A default written for OpenAI's API is also what a ChatGPT plan is handed when nobody picked a model, so
+a model that left the plan is reported with those places too (the provider's default, a tenant
+package). It fails while the lock still offers the model on a plan. Once the lock refuses it there, a
+plan answers with a model of its own, and the places are listed without failing. The lock's words for
+it, "This model left ChatGPT plans", are kept apart from a retirement's, because the ID is still good
+with a key.
+
 So a shutdown a provider announces on its deprecations page turns the daily run red the same day.
 A change that shows only in a keyed catalogue (a model closed to new users with no page entry, as
 Google did to gemini-2.5-flash on 2026-12-01) is seen at the next recording. `--live` reads the
@@ -1618,7 +1642,8 @@ couldn't be read or no longer parses. Each page is read by its structure, not it
 in Markdown, HTML or Markdoc, whose header cells name a model, a shutdown or retirement date and a
 replacement, under any heading and with its columns in any order. A page that gives no rows, or
 far fewer than it should (`MIN_SCHEDULE_ROWS` in the script, about half of what each gave on
-2026-12-16), fails the check with the provider's name and the page's address. A model only the lock offers with a future shutdown date is
+2026-12-16, and `MIN_ENTRIES` for the plans and gateways), or has a heading about a retirement whose
+models can't be read, fails the check with the provider's name and the page's address. A model only the lock offers with a future shutdown date is
 listed as a warning: people may pick it until then, and the lock refresh refuses it the day it's
 retired. A failing daily run posts one line naming the IDs, with the run's link, to
 #staging-alerts. To fix one, move the default to the provider's replacement and refresh the lock.

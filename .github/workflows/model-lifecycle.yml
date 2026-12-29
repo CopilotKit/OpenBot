@@ -6,8 +6,10 @@ name: Model lifecycle
 # model the lock verifies and every default OpenBot ships against each provider's published
 # deprecation schedule (Anthropic's, OpenAI's and Google's deprecations pages, read live: they need
 # no key) and against the providers' catalogues as last recorded (the four model lists and Google's
-# countTokens, scripts/fixtures/model-lifecycle/catalogues.json). See docs/releasing.md,
-# "Model lifecycle".
+# countTokens, scripts/fixtures/model-lifecycle/catalogues.json). A model can also leave one route
+# and stay on another: in December 2026 OpenAI took gpt-5.6-terra off ChatGPT plans and kept it on its
+# API, and a check of the API's lists said nothing. So each plan and each gateway is read by its own
+# public list (scripts/model-routes.ts). See docs/releasing.md, "Model lifecycle".
 #
 # NO PROVIDER KEY IS READ, and no model provider's API is called: the keyed catalogues are recorded
 # by a person on their own machine (`bun scripts/model-lifecycle.ts record`), never here.
@@ -35,8 +37,11 @@ on:
       - "app/src/lib/ai-connection/providers.ts"
       - "desktop/src/ProviderPicker.tsx"
       - "examples/*/src/**"
+      - "examples/*/model.yaml"
       - "scripts/model-lifecycle.ts"
+      - "scripts/model-routes.ts"
       - "scripts/fixtures/model-lifecycle/**"
+      - "scripts/fixtures/model-routes/**"
       - ".github/workflows/model-lifecycle.yml"
       # The steps OpenBot gives in another product's screens, and the check of their docs.
       - "shared/outside-steps.ts"

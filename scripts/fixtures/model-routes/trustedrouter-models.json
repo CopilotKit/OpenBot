@@ -1,0 +1,334 @@
+{
+  "data": [
+    {
+      "id": "trustedrouter/auto"
+    },
+    {
+      "id": "trustedrouter/free"
+    },
+    {
+      "id": "trustedrouter/cheap"
+    },
+    {
+      "id": "trustedrouter/fast"
+    },
+    {
+      "id": "trustedrouter/green"
+    },
+    {
+      "id": "trustedrouter/eu"
+    },
+    {
+      "id": "trustedrouter/zdr"
+    },
+    {
+      "id": "trustedrouter/e2e"
+    },
+    {
+      "id": "trustedrouter/trusted"
+    },
+    {
+      "id": "trustedrouter/confidential"
+    },
+    {
+      "id": "trustedrouter/verified"
+    },
+    {
+      "id": "trustedrouter/socrates-1.0"
+    },
+    {
+      "id": "trustedrouter/socrates-1.1"
+    },
+    {
+      "id": "trustedrouter/socrates-2.0"
+    },
+    {
+      "id": "trustedrouter/socrates"
+    },
+    {
+      "id": "trustedrouter/advisor"
+    },
+    {
+      "id": "trustedrouter/subagent"
+    },
+    {
+      "id": "trustedrouter/aristotle-1.0"
+    },
+    {
+      "id": "trustedrouter/aristotle-1.1"
+    },
+    {
+      "id": "trustedrouter/aristotle-2.0"
+    },
+    {
+      "id": "trustedrouter/aristotle"
+    },
+    {
+      "id": "trustedrouter/plato-1.0"
+    },
+    {
+      "id": "trustedrouter/plato-3.0"
+    },
+    {
+      "id": "trustedrouter/plato"
+    },
+    {
+      "id": "trustedrouter/plato-pro-1.0"
+    },
+    {
+      "id": "trustedrouter/plato-pro-2.0"
+    },
+    {
+      "id": "trustedrouter/plato-pro"
+    },
+    {
+      "id": "trustedrouter/socrates-pro-1.0"
+    },
+    {
+      "id": "trustedrouter/socrates-pro"
+    },
+    {
+      "id": "trustedrouter/socrates-pro-plus-1.0"
+    },
+    {
+      "id": "trustedrouter/socrates-pro-plus"
+    },
+    {
+      "id": "trustedrouter/openpatcher-s1"
+    },
+    {
+      "id": "trustedrouter/openpatcher-s2"
+    },
+    {
+      "id": "trustedrouter/openpatcher-s3"
+    },
+    {
+      "id": "trustedrouter/openpatcher-a1"
+    },
+    {
+      "id": "trustedrouter/openpatcher-fast1"
+    },
+    {
+      "id": "trustedrouter/openpatcher-g1"
+    },
+    {
+      "id": "trustedrouter/openpatcher-g2"
+    },
+    {
+      "id": "trustedrouter/openpatcher-g3"
+    },
+    {
+      "id": "trustedrouter/athena-1.0"
+    },
+    {
+      "id": "trustedrouter/athena-2.0"
+    },
+    {
+      "id": "trustedrouter/athena"
+    },
+    {
+      "id": "trustedrouter/liberty-1.0"
+    },
+    {
+      "id": "trustedrouter/liberty-1.0-1m"
+    },
+    {
+      "id": "trustedrouter/liberty-2.0"
+    },
+    {
+      "id": "parasail/liberty-2.0"
+    },
+    {
+      "id": "trustedrouter/liberty-4.0"
+    },
+    {
+      "id": "trustedrouter/liberty-4.1"
+    },
+    {
+      "id": "trustedrouter/liberty-3.0"
+    },
+    {
+      "id": "trustedrouter/synth"
+    },
+    {
+      "id": "trustedrouter/iris"
+    },
+    {
+      "id": "trustedrouter/prometheus"
+    },
+    {
+      "id": "trustedrouter/zeus"
+    },
+    {
+      "id": "trustedrouter/iris-1.0"
+    },
+    {
+      "id": "trustedrouter/iris-2.0"
+    },
+    {
+      "id": "trustedrouter/iris-3.0"
+    },
+    {
+      "id": "trustedrouter/prometheus-1.0"
+    },
+    {
+      "id": "trustedrouter/prometheus-1.0-1m"
+    },
+    {
+      "id": "trustedrouter/prometheus-2.0"
+    },
+    {
+      "id": "trustedrouter/prometheus-3.0"
+    },
+    {
+      "id": "trustedrouter/zeus-1.0"
+    },
+    {
+      "id": "trustedrouter/zeus-1.0-mini"
+    },
+    {
+      "id": "trustedrouter/zeus-2.0"
+    },
+    {
+      "id": "trustedrouter/prometheus-4.0"
+    },
+    {
+      "id": "trustedrouter/zeus-3.0"
+    },
+    {
+      "id": "trustedrouter/plato-4.0"
+    },
+    {
+      "id": "trustedrouter/socrates-3.0"
+    },
+    {
+      "id": "trustedrouter/synth-code"
+    },
+    {
+      "id": "trustedrouter/iris-code"
+    },
+    {
+      "id": "trustedrouter/prometheus-code"
+    },
+    {
+      "id": "trustedrouter/zeus-code"
+    },
+    {
+      "id": "trustedrouter/iris-code-1.0"
+    },
+    {
+      "id": "trustedrouter/prometheus-code-1.0"
+    },
+    {
+      "id": "trustedrouter/zeus-code-1.0"
+    },
+    {
+      "id": "trustedrouter/fusion"
+    },
+    {
+      "id": "trustedrouter/fusion-code"
+    },
+    {
+      "id": "trustedrouter/selector"
+    },
+    {
+      "id": "trustedrouter/mapreduce"
+    },
+    {
+      "id": "anthropic/claude-fable-5"
+    },
+    {
+      "id": "anthropic/claude-fable-5.1"
+    },
+    {
+      "id": "anthropic/claude-fable-5.2"
+    },
+    {
+      "id": "anthropic/claude-haiku-4.5"
+    },
+    {
+      "id": "anthropic/claude-haiku-5.5"
+    },
+    {
+      "id": "anthropic/claude-opus-4.5"
+    },
+    {
+      "id": "anthropic/claude-opus-4.6"
+    },
+    {
+      "id": "anthropic/claude-opus-4.7"
+    },
+    {
+      "id": "anthropic/claude-opus-4.8"
+    },
+    {
+      "id": "anthropic/claude-opus-5"
+    },
+    {
+      "id": "anthropic/claude-opus-5.5"
+    },
+    {
+      "id": "anthropic/claude-opus-5.6"
+    },
+    {
+      "id": "anthropic/claude-sonnet-4.6"
+    },
+    {
+      "id": "anthropic/claude-sonnet-5"
+    },
+    {
+      "id": "anthropic/claude-sonnet-5.5"
+    },
+    {
+      "id": "anthropic/claude-sonnet-5.6"
+    },
+    {
+      "id": "bytedance/ui-tars-1.5-7b"
+    },
+    {
+      "id": "cognitivecomputations/dolphin-mistral-24b-venice-edition"
+    },
+    {
+      "id": "deepseek/deepseek-r1-0528"
+    },
+    {
+      "id": "deepseek/deepseek-v3.1-terminus"
+    },
+    {
+      "id": "deepseek/deepseek-v3.2"
+    },
+    {
+      "id": "deepseek/deepseek-v3.2-exp"
+    },
+    {
+      "id": "deepseek/deepseek-v4-flash"
+    },
+    {
+      "id": "deepseek/deepseek-v4-flash-0731"
+    },
+    {
+      "id": "deepseek/deepseek-v4-flash-vision-exp"
+    },
+    {
+      "id": "deepseek/deepseek-v4-pro"
+    },
+    {
+      "id": "deepseek/deepseek-v4.1-flash"
+    },
+    {
+      "id": "deepseek/deepseek-v4.1-flash-1017"
+    },
+    {
+      "id": "deepseek/deepseek-v4.1-flash-1214"
+    },
+    {
+      "id": "elorian/glimpse"
+    },
+    {
+      "id": "fireworks/ember-1"
+    },
+    {
+      "id": "google/gemini-2.5-flash-lite"
+    }
+  ]
+}
