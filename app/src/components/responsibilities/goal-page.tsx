@@ -254,6 +254,9 @@ export function GoalPage({
     .filter((trigger) => trigger.enabled)
     .map((trigger) => trigger.kind);
   const action = useMutation(responsibilityActionMutationOptions(queryClient));
+  // Run now, pressed and on its way; then taken by the server, said under the actions.
+  const running = action.isPending && action.variables.action === "run";
+  const started = action.isSuccess && action.variables.action === "run";
   const edit = useMutation(updateResponsibilityMutationOptions(queryClient));
   const remove = useMutation(deleteResponsibilityMutationOptions(queryClient));
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -352,7 +355,7 @@ export function GoalPage({
                 size="sm"
               >
                 <ItemContent>
-                  <ItemTitle>Run now</ItemTitle>
+                  <ItemTitle>{running ? "Starting…" : "Run now"}</ItemTitle>
                   <ItemDescription>
                     Runs it now, for real. The Bot does the work and can post
                     and take actions.
@@ -416,6 +419,13 @@ export function GoalPage({
         {action.error ? (
           <p className="mt-3 text-destructive text-sm" role="alert">
             {failureSaid(action.error)}
+          </p>
+        ) : null}
+        {/* The press is answered here, as a routine's own Run now is: it started, and where to see
+            it. Before, a goal's Run now said nothing at all once the server took it. */}
+        {started ? (
+          <p className="mt-3 text-sm" role="status">
+            Started. It shows under Runs.
           </p>
         ) : null}
       </PageSection>

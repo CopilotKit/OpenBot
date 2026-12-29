@@ -6,9 +6,7 @@ import type { LimitParameter } from "./limitParameter";
 import type { ListBotAgentsScope } from "./listBotAgentsScope";
 
 export type ListBotAgentsParams = {
-  /**
-   * Whose agents: caller, the agents the caller can see; organization, every agent in the organization, for an admin of it only.
-   */
+  /** Whose agents: caller, the agents the caller can see; organization, every agent in the organization, for an admin of it only. */
   scope?: ListBotAgentsScope;
   /**
    * Most items in one page.

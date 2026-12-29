@@ -45,7 +45,7 @@ import { queryClient } from "@/query-client";
  * account row, the real organization row and its switcher, Help, and the menu's own spacing
  * (`StripAccount` in components/app-sidebar/section-strip.tsx). The person works in "Acme"; right
  * under it in the switcher is `?organization=<name>`, which they share, then their own
- * organization, then each `?also=<name>`, one more they share.
+ * organization (named `?own=<name>` when given), then each `?also=<name>`, one more they share.
  *
  * What a choice in the switcher does is kept on the window, for the test to read:
  * `__switchedTo` (an organization's id) and `__newOrganization`.
@@ -72,7 +72,7 @@ queryClient.setQueryData(ownOrganizationsQueryOptions().queryKey, {
     {
       id: "org_own",
       slug: "own",
-      name: "Sam Rivera's organization",
+      name: params.get("own") ?? "Sam Rivera's organization",
       personal: true,
     },
     ...shared.map((name, index) => ({

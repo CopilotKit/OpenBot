@@ -93,6 +93,11 @@ describe.skipIf(!asked)("a renderer crash in a real-browser test", () => {
     expect(goes("crashes once, through each (one)")).toBe(2);
     expect(result("fails without a crash, through each (one)")).toBe("fail");
     expect(goes("fails without a crash, through each (one)")).toBe(1);
+    // Chained, as `test.skipIf(!asked).each(rows)` is written: every form is the harness's.
+    expect(result("crashes once, chained skipIf and each (one)")).toBe("pass");
+    expect(goes("crashes once, chained skipIf and each (one)")).toBe(2);
+    expect(result("crashes once, chained serial and if")).toBe("pass");
+    expect(goes("crashes once, chained serial and if")).toBe(2);
     // A test that took the whole browser down leaves the next test a browser that works, launched
     // again, rather than failing it for nothing it checks (12 Dec 2026: a set-aside Present test
     // took Chromium down and the test after it failed).
@@ -106,4 +111,77 @@ describe.skipIf(!asked)("a renderer crash in a real-browser test", () => {
     expect(goes("skipped, through skip")).toBe(0);
     expect(said).not.toContain("ERR_INVALID_THIS");
   }, 300_000);
+
+  /*
+   * A test that runs past its limit while a page wait is still out, as new-version-banner's did on
+   * CI (main run 49897857435, 16 Dec 2026): bun failed it for its time and ran it again, and the
+   * wait it had left out timed out a moment later, "Unhandled error between tests", which failed
+   * the whole file. Its limit its own, its file's or the run's, serial or side by side (where bun
+   * tells no one a test is over); on renderer-crash.ts's `test` or on tests/support/browser-test.ts's,
+   * as OpenBot Desktop's setup window's files are; and a go given up on after a crash, whose other
+   * pages were left open behind it.
+   */
+  test("leaves nothing running to fail after it", async () => {
+    const env: Record<string, string | undefined> = {
+      ...process.env,
+      OPENBOT_APP_BROWSER: "1",
+      // Timed on purpose: the fixtures' tests run past this limit, which is what is under test.
+      TEST_TIMEOUT_MS: "1500",
+    };
+    const run = Bun.spawn(
+      [
+        "bun",
+        "test",
+        "--timeout=1500",
+        // The file that sets its own default first: the one after it must not inherit it.
+        join(import.meta.dir, "browser-test-ends.fixture.ts"),
+        join(import.meta.dir, "renderer-crash-ends.fixture.ts"),
+      ],
+      {
+        cwd: join(import.meta.dir, "..", ".."),
+        env,
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const said = `${await new Response(run.stdout).text()}${await new Response(run.stderr).text()}`;
+    await run.exited;
+    const failed = (name: string) =>
+      said.split("\n").some((line) => line.startsWith(`(fail) ${name} [`));
+    const goes = (name: string) =>
+      said.split("\n").filter((line) => line.startsWith(`[go] ${name} `))
+        .length;
+
+    // Each runs out of time and fails for it, once: nothing it left out fails anything after it.
+    expect(failed("runs out of its own time with a wait out")).toBe(true);
+    expect(failed("runs out of the run's time with a wait out")).toBe(true);
+    expect(
+      failed("side by side > runs out of its own time with a wait out"),
+    ).toBe(true);
+    expect(
+      failed("side by side > runs out of the run's time with a wait out"),
+    ).toBe(true);
+    expect(
+      failed(
+        "on the file's limit, side by side > runs out of its time with a wait out",
+      ),
+    ).toBe(true);
+    // Each on the harness's clock, never bun's: the four in the file with no default of its own on
+    // the run's, the one in the file with one on its file's.
+    const timedOutAfter = (ms: number) =>
+      said.split(`this test timed out after ${ms}ms`).length - 1;
+    expect([timedOutAfter(1500), timedOutAfter(1200)]).toEqual([4, 1]);
+    expect(said).not.toContain("Unhandled error between tests");
+    expect(failed("the pages of a test that ran out of time are closed")).toBe(
+      false,
+    );
+    expect(goes("the pages of a test that ran out of time are closed")).toBe(1);
+    expect(failed("runs after the waits would have ended")).toBe(false);
+    expect(goes("runs after the waits would have ended")).toBe(1);
+    // A go given up on after a crash has the pages it opened closed before the next go.
+    expect(failed("a go given up on after a crash has its pages closed")).toBe(
+      false,
+    );
+    expect(goes("a go given up on after a crash has its pages closed")).toBe(2);
+  }, 120_000);
 });

@@ -4,10 +4,16 @@
 import type { ApprovalRuleBehaviour } from "./approvalRuleBehaviour";
 import type { ApprovalRulePattern } from "./approvalRulePattern";
 
-export interface ApprovalRuleChange {
+export type ApprovalRuleChange = {
   botId?: ApprovalRulePattern;
   toolRef?: ApprovalRulePattern;
   effect?: ApprovalRulePattern;
   scope?: ApprovalRulePattern;
   behaviour?: ApprovalRuleBehaviour;
-}
+} & (
+  | { botId: ApprovalRulePattern }
+  | { toolRef: ApprovalRulePattern }
+  | { effect: ApprovalRulePattern }
+  | { scope: ApprovalRulePattern }
+  | { behaviour: ApprovalRuleBehaviour }
+);

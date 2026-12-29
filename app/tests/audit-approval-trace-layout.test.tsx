@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Admin's Activity with an approval waiting, an allowed action not carried out, and a question answered or put
@@ -40,7 +41,7 @@ const WINDOWS = [
 ];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "audit-approval-trace-layout.fixture.tsx"),
     ],

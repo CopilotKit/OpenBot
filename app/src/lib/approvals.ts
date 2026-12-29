@@ -10,6 +10,8 @@ import {
   deleteApprovalRule as deleteOrganizationRule,
   getApprovalSettings,
   listApprovalRules,
+  listOrganizationToolPermissions,
+  setOrganizationToolPermission,
   updateApprovalSettings,
   updateApprovalRule as updateOrganizationRule,
 } from "@/lib/api/generated/approval-rules/approval-rules";
@@ -21,21 +23,41 @@ import {
   dismissQuestion,
   getApprovalMode,
   getApprovalPreferences,
+  getBotApprovalMode,
   listApprovals,
   listConversationApprovals,
   listConversationGrants,
   listPersonApprovalRules,
   listQuestions,
+  listToolPermissions,
   respondToQuestion,
+  setToolPermission,
+  updateApprovalMode,
   updateApprovalPreferences,
+  updateBotApprovalMode,
   updatePersonApprovalRule,
 } from "@/lib/api/generated/approvals/approvals";
+import type {
+  ApprovalModeChoice,
+  BotApprovalMode,
+  ConversationSkipApprovals,
+  OrganizationToolPermission,
+  OrganizationToolPermissionLevel,
+  ToolPermission,
+  ToolPermissionLevel,
+} from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { withoutStandIns } from "@/lib/copilot/repair-history";
 import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
 import { optimistically } from "@/lib/optimistic";
 import { taskKeys } from "@/lib/tasks/queries";
+import type {
+  ApprovalRuleChange,
+  UpdateApprovalPreferencesRequest,
+  UpdateApprovalSettingsRequest,
+} from "@/lib/api/generated/model";
 
 /** The person asking: every approval, question, preference and rule here is their own. */
 const ME = "me";
@@ -92,6 +114,14 @@ export type ConversationGrant = {
   createdAt: string;
 };
 export type HostCommandPolicy = "ask" | "allow" | "never";
+/**
+ * How a person's Bots get a go-ahead for what would ask: on a card (`manual`), or from OpenBot's
+ * safety check (`auto`). A mode this app doesn't know is read as manual, as the spec says.
+ */
+export type ApprovalMode = ApprovalModeChoice;
+export const approvalModeOf = (
+  mode: string | null | undefined,
+): ApprovalMode => (mode === "auto" ? "auto" : "manual");
 export type ApprovalRuleInput = {
   botId: string;
   toolRef: string;
@@ -103,6 +133,11 @@ export type ApprovalRuleRow = ApprovalRuleInput & {
   id: string;
   /** The one account at the app a saved rule is for, where the person holds several. */
   account?: string | null;
+  /**
+   * The rule a Bot keeps after a move until the person confirms the move. Absent from servers that
+   * don't send it, where the rule reads as any other.
+   */
+  moveHold?: boolean;
 };
 export const BEHAVIOUR_LABELS: Record<RuleBehaviour, string> = {
   allow: "Take action without asking",
@@ -129,6 +164,12 @@ export type ApprovalQueueData = {
      * missing from a server from before it said so).
      */
     left?: { done: boolean; message: string; answer: string; kind?: string };
+    /**
+     * The answers the server takes on it, in the order a card offers them: what every card offers
+     * (`offeredChoices` in shared/standing-rule.ts), which leaves off one this app doesn't know.
+     * Missing from a server from before it said.
+     */
+    allowedDecisions?: string[];
     action: {
       botId: string;
       toolRef: string;
@@ -147,6 +188,8 @@ export type ApprovalQueueData = {
         kind?: ActionKind;
         /** The admin set this kind to ask every time: Allow once and Deny only. */
         closed?: boolean;
+        /** A link the Bot found: the website "Allow all for this website" allows in this conversation. */
+        site?: string;
       };
     };
   }[];
@@ -179,6 +222,13 @@ export type ApprovalSettingsData = {
     enabled: boolean;
     autoReview: boolean;
     hostCommands: HostCommandPolicy;
+    /**
+     * The mode the person chose, or null when they follow the organization's default. Undefined
+     * from a server without approval modes, which offers no choice of mode.
+     */
+    mode?: ApprovalMode | null;
+    /** The mode their Bots work in now. Undefined from a server without approval modes. */
+    effectiveMode?: ApprovalMode;
   };
   team?: {
     enforceAutoReview: boolean;
@@ -186,6 +236,16 @@ export type ApprovalSettingsData = {
     hostCommandsCap: HostCommandPolicy;
     /** The kinds the admin closed. A kind not named is open. */
     actionKinds?: Partial<Record<ActionKind, ActionKindPolicy>>;
+    /** A member's mode until they choose one. Undefined from a server without approval modes. */
+    defaultMode?: ApprovalMode;
+    /** Whether an admin chose `defaultMode`; false is OpenBot's own default. */
+    defaultModeSet?: boolean;
+    /** Whether members may work in auto. False holds everybody to manual. */
+    autoModeAvailable?: boolean;
+    /** Whether members may skip approvals. Undefined from a server without Skip approvals. */
+    skipApprovalsAvailable?: boolean;
+    /** Whether an admin chose it; false is OpenBot's own default for the plan. */
+    skipApprovalsAvailableSet?: boolean;
   };
   /** The member's command policy after the team cap. */
   hostCommands?: HostCommandPolicy;
@@ -205,6 +265,20 @@ export function leftAnswers(
   return answers;
 }
 
+/** The calls in this conversation the person answered and the server has not finished. */
+export function callsBeingCarriedOn(
+  inbox: Pick<ApprovalQueueData, "requests"> | undefined,
+  threadId: string,
+): string[] {
+  return (inbox?.requests ?? []).flatMap((request) =>
+    request.action.threadId === threadId &&
+    request.action.toolCallId &&
+    CARRYING_ON.has(request.status)
+      ? [request.action.toolCallId]
+      : [],
+  );
+}
+
 /** The inbox's keys. Every approval write invalidates the root: the queue, the settings and the grants. */
 export const approvalKeys = {
   all: ["approvals"] as const,
@@ -214,6 +288,11 @@ export const approvalKeys = {
   /** One conversation's answers, under `grants`, so what refreshes them refreshes these. */
   conversationGrants: (threadId: string) =>
     ["approvals", "grants", threadId] as const,
+  /** Whether one conversation skips approvals, by its thread. */
+  conversationSkip: (threadId: string) =>
+    ["approvals", "skip", threadId] as const,
+  /** Whether one Bot skips approvals in the person's own conversations with it. */
+  botSkip: (botId: string) => ["approvals", "bot-skip", botId] as const,
   conversations: ["approvals", "conversation"] as const,
   conversation: (threadId: string) =>
     ["approvals", "conversation", threadId] as const,
@@ -318,8 +397,23 @@ export const approvalSettingsOptions = () =>
           enabled: preferences.enabled,
           autoReview: preferences.autoReview,
           hostCommands: preferences.hostCommands,
+          // Kept missing from a server without approval modes, so no choice of mode is offered.
+          ...(preferences.effectiveMode === undefined
+            ? {}
+            : {
+                mode:
+                  preferences.mode == null
+                    ? null
+                    : approvalModeOf(preferences.mode),
+                effectiveMode: approvalModeOf(preferences.effectiveMode),
+              }),
         },
-        team,
+        team: (({ defaultMode, ...rest }) => ({
+          ...rest,
+          ...(defaultMode === undefined
+            ? {}
+            : { defaultMode: approvalModeOf(defaultMode) }),
+        }))(team),
         hostCommands: preferences.effectiveHostCommands,
       };
     },
@@ -405,6 +499,10 @@ const CARRYING_ON = new Set(["approved", "denied", "consumed"]);
  * still not `completed` after it is one the resume loop is retrying or giving up on, not a turn this
  * conversation is in, and counting it would leave "Thinking" and Stop up, and messages parked behind
  * them, for good.
+ *
+ * A guess, for a server that doesn't say. A step allowed while the Bot is busy can wait longer than
+ * this, and a server that lists it in the conversation's work until it is done is believed over the
+ * clock (`carriedByServer` in channel-chat.tsx).
  */
 const CARRY_ON_MS = 2 * 5 * 60_000;
 
@@ -577,6 +675,7 @@ type TranscriptLine = {
   role: string;
   toolCalls?: readonly { id: string }[];
   toolCallId?: string;
+  content?: unknown;
 };
 
 /**
@@ -588,10 +687,14 @@ type TranscriptLine = {
  * Bot the same answer (`leftAnswers`).
  */
 export function withLeftAnswers<Line extends TranscriptLine>(
-  messages: readonly Line[],
+  given: readonly Line[],
   left: readonly LeftCall[],
 ): Line[] {
-  if (left.length === 0) return messages as Line[];
+  if (left.length === 0) return given as Line[];
+  const messages = withoutStandIns(
+    given,
+    new Set(left.map((call) => call.toolCallId)),
+  );
   const answered = new Set(
     messages.flatMap((message) =>
       message.role === "tool" && message.toolCallId ? [message.toolCallId] : [],
@@ -624,7 +727,7 @@ export function withLeftAnswers<Line extends TranscriptLine>(
 
 /**
  * Whether the conversation stopped on a call the server could not carry on from: one of `left` is
- * in it, and the person has said nothing since. Once they have (Carry on, or anything else), the
+ * in it, and the person has said nothing since. Once they have (Continue, or anything else), the
  * conversation has moved on and the turn is no longer the one that stopped.
  */
 export function stoppedOnLeft(
@@ -671,6 +774,100 @@ export const threadAsksEveryStepQueryOptions = (threadId: string) =>
       ).asksEveryStep,
     staleTime: Number.POSITIVE_INFINITY,
   });
+
+/**
+ * SKIP APPROVALS in one conversation: whether the person's Bots run there without asking, who said so
+ * (the conversation, or the Bot's own setting), and whether it may be on at all. Null from a server
+ * without it, which offers no choice.
+ *
+ * Read again on the server's `approvals` hint, so a page says at once what a Bot's settings tool,
+ * another tab, a phone or an admin changed.
+ */
+export const conversationSkipQueryOptions = (threadId: string) =>
+  queryOptions({
+    queryKey: approvalKeys.conversationSkip(threadId),
+    queryFn: async ({ signal }): Promise<ConversationSkipApprovals | null> =>
+      (
+        await getApprovalMode(organizationId(), ME, threadId, {
+          signal,
+          fallback: "This conversation's approvals could not be checked.",
+        })
+      ).skipApprovals ?? null,
+    ...hinted("approvals"),
+  });
+
+/** True runs without asking here, false asks whatever the Bot's setting says, null follows the Bot. */
+export const setConversationSkip = async (
+  threadId: string,
+  skipApprovals: boolean | null,
+) =>
+  (
+    await updateApprovalMode(
+      organizationId(),
+      ME,
+      threadId,
+      { skipApprovals },
+      once(),
+      { fallback: "Couldn't change Skip approvals. Try again." },
+    )
+  ).skipApprovals ?? null;
+
+/**
+ * The choice for one conversation. Drawn from the server's answer and never before it: a page must not
+ * say approvals are back while the server still lets a Bot act. While it goes, the control shows the
+ * choice made and waits.
+ */
+export const conversationSkipMutationOptions = (
+  queryClient: QueryClient,
+  threadId: string,
+) =>
+  mutationOptions({
+    mutationFn: (skip: boolean | null) => setConversationSkip(threadId, skip),
+    onSuccess: async (answer) => {
+      // A read sent before the change must not land after it.
+      await queryClient.cancelQueries({
+        queryKey: approvalKeys.conversationSkip(threadId),
+      });
+      queryClient.setQueryData(approvalKeys.conversationSkip(threadId), answer);
+      // Turning it on closes the cards it covers.
+      inBackground(queryClient.invalidateQueries({ queryKey: approvalsKey }));
+    },
+  });
+
+/** Skip approvals for one Bot, in the person's own conversations with it. */
+export const botSkipQueryOptions = (botId: string) =>
+  queryOptions({
+    queryKey: approvalKeys.botSkip(botId),
+    queryFn: ({ signal }): Promise<BotApprovalMode> =>
+      getBotApprovalMode(organizationId(), ME, botId, {
+        signal,
+        fallback: "This Bot's approvals could not be loaded.",
+      }),
+    ...hinted("approvals"),
+  });
+
+export const botSkipMutationOptions = (
+  queryClient: QueryClient,
+  botId: string,
+) =>
+  mutationOptions({
+    mutationFn: (skipApprovals: boolean) =>
+      updateBotApprovalMode(
+        organizationId(),
+        ME,
+        botId,
+        { skipApprovals },
+        once(),
+        { fallback: "Couldn't change Skip approvals. Try again." },
+      ),
+    onSuccess: async (answer) => {
+      await queryClient.cancelQueries({
+        queryKey: approvalKeys.botSkip(botId),
+      });
+      queryClient.setQueryData(approvalKeys.botSkip(botId), answer);
+      inBackground(queryClient.invalidateQueries({ queryKey: approvalsKey }));
+    },
+  });
 export const decideApproval = (id: string, decision: ApprovalDecision) =>
   decideApprovalRequest(organizationId(), ME, id, { decision }, once(), {
     fallback: "Your decision could not be saved.",
@@ -689,10 +886,18 @@ export const setApprovalPreferences = (input: {
   enabled?: boolean;
   autoReview?: boolean;
   hostCommands?: HostCommandPolicy;
+  /** The mode to work in, or null to follow the organization's default. */
+  mode?: ApprovalMode | null;
 }) =>
-  updateApprovalPreferences(organizationId(), ME, input, once(), {
-    fallback: "Your approval preference could not be saved.",
-  });
+  updateApprovalPreferences(
+    organizationId(),
+    ME,
+    input as UpdateApprovalPreferencesRequest,
+    once(),
+    {
+      fallback: "Your approval preference could not be saved.",
+    },
+  );
 export const createApprovalRule = (input: ApprovalRuleInput) =>
   createPersonApprovalRule(organizationId(), ME, input, once(), {
     fallback: "The rule could not be saved.",
@@ -702,10 +907,19 @@ export const setTeamApprovalSettings = (input: {
   customRulesEnabled?: boolean;
   hostCommandsCap?: HostCommandPolicy;
   actionKinds?: Partial<Record<ActionKind, ActionKindPolicy>>;
+  /** Members' mode until they choose one, or null for OpenBot's own default. */
+  defaultMode?: ApprovalMode | null;
+  autoModeAvailable?: boolean;
+  skipApprovalsAvailable?: boolean;
 }) =>
-  updateApprovalSettings(organizationId(), input, once(), {
-    fallback: "The organization setting could not be saved.",
-  });
+  updateApprovalSettings(
+    organizationId(),
+    input as UpdateApprovalSettingsRequest,
+    once(),
+    {
+      fallback: "The organization setting could not be saved.",
+    },
+  );
 export const createTeamApprovalRule = (input: ApprovalRuleInput) =>
   createOrganizationRule(organizationId(), input, once(), {
     fallback: "The organization rule could not be saved.",
@@ -742,16 +956,29 @@ export const updateApprovalRule = (
   id: string,
   input: Partial<ApprovalRuleInput>,
 ) =>
-  updatePersonApprovalRule(organizationId(), ME, id, input, once(), {
-    fallback: "The rule could not be changed.",
-  });
+  updatePersonApprovalRule(
+    organizationId(),
+    ME,
+    id,
+    input as ApprovalRuleChange,
+    once(),
+    {
+      fallback: "The rule could not be changed.",
+    },
+  );
 export const updateTeamApprovalRule = (
   id: string,
   input: Partial<ApprovalRuleInput>,
 ) =>
-  updateOrganizationRule(organizationId(), id, input, once(), {
-    fallback: "The organization rule could not be changed.",
-  });
+  updateOrganizationRule(
+    organizationId(),
+    id,
+    input as ApprovalRuleChange,
+    once(),
+    {
+      fallback: "The organization rule could not be changed.",
+    },
+  );
 
 /** The inbox's key, which every approval write invalidates: requests, rules and settings alike. */
 export const approvalsKey = approvalKeys.all;
@@ -821,6 +1048,12 @@ export const approvalPreferencesMutationOptions = (queryClient: QueryClient) =>
               : data.hostCommands === data.preferences.hostCommands
                 ? input.hostCommands
                 : data.hostCommands;
+        // The mode their Bots work in, as the server works it out: never auto where it is off.
+        if (input.mode !== undefined && preferences.effectiveMode !== undefined)
+          preferences.effectiveMode =
+            data.team?.autoModeAvailable === false
+              ? "manual"
+              : (input.mode ?? data.team?.defaultMode ?? "manual");
         return {
           ...data,
           enabled: preferences.enabled,
@@ -918,7 +1151,13 @@ export const teamApprovalSettingsMutationOptions = (queryClient: QueryClient) =>
     mutationFn: setTeamApprovalSettings,
     ...settingsWrite(
       queryClient,
-      (data, input: Parameters<typeof setTeamApprovalSettings>[0]) =>
+      (
+        data,
+        {
+          defaultMode,
+          ...input
+        }: Parameters<typeof setTeamApprovalSettings>[0],
+      ) =>
         data.team
           ? {
               ...data,
@@ -929,6 +1168,16 @@ export const teamApprovalSettingsMutationOptions = (queryClient: QueryClient) =>
                   ...data.team.actionKinds,
                   ...input.actionKinds,
                 },
+                ...(input.skipApprovalsAvailable === undefined
+                  ? {}
+                  : { skipApprovalsAvailableSet: true }),
+                // Null goes back to OpenBot's own default, which the next read names.
+                ...(defaultMode === undefined
+                  ? {}
+                  : {
+                      defaultMode: defaultMode ?? "manual",
+                      defaultModeSet: defaultMode !== null,
+                    }),
               },
             }
           : data,
@@ -1068,6 +1317,187 @@ export const dismissPersonQuestionMutationOptions = (
         queryClient.invalidateQueries({ queryKey: taskKeys.all }),
       );
     },
+  });
+
+/** What a person set for one app action, for every one of their Bots. */
+export type ToolLevel = ToolPermissionLevel;
+/** An app action's level by its ref (`app/action`). An action not in it is `needs_approval`. */
+export type ToolLevels = Readonly<Record<string, ToolLevel>>;
+const TOOL_LEVELS: readonly ToolLevel[] = [
+  "always_allow",
+  "needs_approval",
+  "always_ask",
+  "blocked",
+];
+/** A level as the server answers it: one this app doesn't know is `needs_approval`, as the spec says. */
+export const toolLevelOf = (level: string | undefined): ToolLevel =>
+  TOOL_LEVELS.find((known) => known === level) ?? "needs_approval";
+
+/**
+ * The person's tool permissions, kept apart from `["approvals"]`: they change only when the person
+ * changes one, never when a Bot asks something.
+ */
+export const toolPermissionKeys = {
+  all: ["tool-permissions"] as const,
+};
+
+/**
+ * Every app action the person set to anything but needs approval, by its ref. Few, since the
+ * default is never stored, so every page is read. Read once and kept: only a change here changes it.
+ */
+export const toolPermissionsQueryOptions = () =>
+  queryOptions({
+    queryKey: toolPermissionKeys.all,
+    queryFn: async ({ signal }): Promise<ToolLevels> => {
+      const permissions = await everyPage<ToolPermission>(async (cursor) => {
+        const answer = await listToolPermissions(
+          organizationId(),
+          ME,
+          page(cursor),
+          { signal, fallback: "Your tool permissions could not be loaded." },
+        );
+        return {
+          items: answer.toolPermissions,
+          nextCursor: answer.nextCursor,
+        };
+      });
+      return Object.fromEntries(
+        permissions.map((permission) => [
+          permission.toolRef,
+          toolLevelOf(permission.level),
+        ]),
+      );
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/** One app action's level, named the way the app's page lists it. */
+export type ToolLevelChange = {
+  appId: string;
+  toolName: string;
+  level: ToolLevel;
+};
+const refOf = ({
+  appId,
+  toolName,
+}: Pick<ToolLevelChange, "appId" | "toolName">) => `${appId}/${toolName}`;
+const withLevel = (levels: ToolLevels, change: ToolLevelChange): ToolLevels => {
+  const { [refOf(change)]: _was, ...rest } = levels;
+  return change.level === "needs_approval"
+    ? rest
+    : { ...rest, [refOf(change)]: change.level };
+};
+
+/**
+ * Set what one app action does for every one of the person's Bots. The select shows the new level
+ * at once and goes back with the server's reason when it refuses (`optimistically`).
+ */
+export const setToolPermissionMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationFn: (change: ToolLevelChange) =>
+      setToolPermission(
+        organizationId(),
+        ME,
+        change.appId,
+        change.toolName,
+        { level: change.level },
+        once(),
+        { fallback: "Couldn't change what this action does. Try again." },
+      ),
+    ...optimistically<ToolLevelChange, ToolLevels>(queryClient, {
+      mutationKey: [...toolPermissionKeys.all, "write"],
+      queryKey: toolPermissionKeys.all,
+      apply: withLevel,
+    }),
+  });
+
+/**
+ * What an admin set one app action to for everybody. `members_choose` (the default, never stored)
+ * leaves each person's own level to decide; Always ask and Blocked hold whatever a person set, unless
+ * their own is stricter. As Claude's connectors on Team and Enterprise plans, where an Owner limits
+ * the choices and can set Always ask or Blocked for the whole organization.
+ */
+export type TeamToolLevel = OrganizationToolPermissionLevel;
+export type TeamToolLevels = Readonly<Record<string, TeamToolLevel>>;
+const TEAM_TOOL_LEVELS: readonly TeamToolLevel[] = [
+  "members_choose",
+  "always_ask",
+  "blocked",
+];
+/** A level as the server answers it: one this app doesn't know is `members_choose`, as the spec says. */
+export const teamToolLevelOf = (level: string | undefined): TeamToolLevel =>
+  TEAM_TOOL_LEVELS.find((known) => known === level) ?? "members_choose";
+
+export const teamToolPermissionKeys = {
+  all: ["organization-tool-permissions"] as const,
+};
+
+/** Every app action an admin set for everybody, by its ref. Few, so every page is read. */
+export const teamToolPermissionsQueryOptions = () =>
+  queryOptions({
+    queryKey: teamToolPermissionKeys.all,
+    queryFn: async ({ signal }): Promise<TeamToolLevels> => {
+      const permissions = await everyPage<OrganizationToolPermission>(
+        async (cursor) => {
+          const answer = await listOrganizationToolPermissions(
+            organizationId(),
+            page(cursor),
+            {
+              signal,
+              fallback:
+                "What your admin set for connector actions could not be loaded.",
+            },
+          );
+          return {
+            items: answer.toolPermissions,
+            nextCursor: answer.nextCursor,
+          };
+        },
+      );
+      return Object.fromEntries(
+        permissions.map((permission) => [
+          permission.toolRef,
+          teamToolLevelOf(permission.level),
+        ]),
+      );
+    },
+    staleTime: 60_000,
+  });
+
+export type TeamToolLevelChange = {
+  appId: string;
+  toolName: string;
+  level: TeamToolLevel;
+};
+const withTeamLevel = (
+  levels: TeamToolLevels,
+  change: TeamToolLevelChange,
+): TeamToolLevels => {
+  const { [refOf(change)]: _was, ...rest } = levels;
+  return change.level === "members_choose"
+    ? rest
+    : { ...rest, [refOf(change)]: change.level };
+};
+
+/** An admin sets one app action for everybody. Shown at once; back with the server's reason if refused. */
+export const setTeamToolPermissionMutationOptions = (
+  queryClient: QueryClient,
+) =>
+  mutationOptions({
+    mutationFn: (change: TeamToolLevelChange) =>
+      setOrganizationToolPermission(
+        organizationId(),
+        change.appId,
+        change.toolName,
+        { level: change.level },
+        once(),
+        { fallback: "Couldn't change what this action does. Try again." },
+      ),
+    ...optimistically<TeamToolLevelChange, TeamToolLevels>(queryClient, {
+      mutationKey: [...teamToolPermissionKeys.all, "write"],
+      queryKey: teamToolPermissionKeys.all,
+      apply: withTeamLevel,
+    }),
   });
 
 /**

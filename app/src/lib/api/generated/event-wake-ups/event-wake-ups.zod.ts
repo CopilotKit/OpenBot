@@ -7,26 +7,30 @@ import * as zod from "zod";
  * Return the events that wake one of the caller's check-ins, oldest first, each with its condition, where its sender sends to, and when an event last arrived and last woke the Bot. A check-in has at most 20, so one page holds them all unless `limit` is smaller.
  * @summary List a check-in's event wake-ups
  */
+export const listEventWakeUpsPathOrganizationIdMin = 1;
 
+export const listEventWakeUpsPathCheckInIdMin = 1;
 export const listEventWakeUpsPathCheckInIdMax = 128;
 
 export const ListEventWakeUpsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listEventWakeUpsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   checkInId: zod
     .string()
-    .min(1)
+    .min(listEventWakeUpsPathCheckInIdMin)
     .max(listEventWakeUpsPathCheckInIdMax)
     .describe("The check-in's id."),
 });
 
 export const listEventWakeUpsQueryLimitDefault = 50;
+export const listEventWakeUpsQueryLimitMin = 1;
 export const listEventWakeUpsQueryLimitMax = 100;
 
+export const listEventWakeUpsQueryCursorMin = 1;
 export const listEventWakeUpsQueryCursorMax = 4096;
 
 export const listEventWakeUpsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -34,13 +38,13 @@ export const listEventWakeUpsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 export const ListEventWakeUpsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listEventWakeUpsQueryLimitMin)
     .max(listEventWakeUpsQueryLimitMax)
     .default(listEventWakeUpsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listEventWakeUpsQueryCursorMin)
     .max(listEventWakeUpsQueryCursorMax)
     .regex(listEventWakeUpsQueryCursorRegExp)
     .optional()
@@ -59,6 +63,7 @@ export const listEventWakeUpsResponseEventWakeUpsItemSettingsSlackChannelsItemRe
   new RegExp("^[CDG][A-Z0-9]{2,32}$");
 export const listEventWakeUpsResponseEventWakeUpsItemSettingsSlackChannelsMax = 50;
 
+export const listEventWakeUpsResponseEventWakeUpsItemSettingsSlackPhrasesItemMin = 1;
 export const listEventWakeUpsResponseEventWakeUpsItemSettingsSlackPhrasesItemMax = 200;
 
 export const listEventWakeUpsResponseEventWakeUpsItemSettingsSlackPhrasesMax = 20;
@@ -67,6 +72,7 @@ export const listEventWakeUpsResponseEventWakeUpsItemSettingsSlackReactionsItemR
   new RegExp("^[a-z0-9_+'-]{1,100}$");
 export const listEventWakeUpsResponseEventWakeUpsItemSettingsSlackReactionsMax = 20;
 
+export const listEventWakeUpsResponseEventWakeUpsItemSettingsAllowedSendersItemMin = 1;
 export const listEventWakeUpsResponseEventWakeUpsItemSettingsAllowedSendersItemMax = 254;
 
 export const listEventWakeUpsResponseEventWakeUpsItemSettingsAllowedSendersMax = 20;
@@ -169,7 +175,9 @@ export const ListEventWakeUpsResponse = zod.object({
                 .array(
                   zod
                     .string()
-                    .min(1)
+                    .min(
+                      listEventWakeUpsResponseEventWakeUpsItemSettingsSlackPhrasesItemMin,
+                    )
                     .max(
                       listEventWakeUpsResponseEventWakeUpsItemSettingsSlackPhrasesItemMax,
                     ),
@@ -200,7 +208,9 @@ export const ListEventWakeUpsResponse = zod.object({
                 .array(
                   zod
                     .string()
-                    .min(1)
+                    .min(
+                      listEventWakeUpsResponseEventWakeUpsItemSettingsAllowedSendersItemMin,
+                    )
                     .max(
                       listEventWakeUpsResponseEventWakeUpsItemSettingsAllowedSendersItemMax,
                     ),
@@ -242,39 +252,45 @@ export const ListEventWakeUpsResponse = zod.object({
  * Have an event from an app wake one of the caller's check-ins, with an optional condition in plain words. For an app the caller connected under Apps (`source` app), the event is listened for on the caller's own connected account. For GitHub, a generic webhook, Linear, Sentry or PagerDuty, the answer gives the address to paste into the sender, and for GitHub and a generic webhook the signing secret, once. Linear, Sentry and PagerDuty make their own secret: paste it here as `secret`, now or later with updateEventWakeUp. Refused for a source listEventWakeUpSources says is not available, and past 20 on one check-in. A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Wake a check-in on an event
  */
+export const createEventWakeUpPathOrganizationIdMin = 1;
 
+export const createEventWakeUpPathCheckInIdMin = 1;
 export const createEventWakeUpPathCheckInIdMax = 128;
 
 export const CreateEventWakeUpParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(createEventWakeUpPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   checkInId: zod
     .string()
-    .min(1)
+    .min(createEventWakeUpPathCheckInIdMin)
     .max(createEventWakeUpPathCheckInIdMax)
     .describe("The check-in's id."),
 });
 
+export const createEventWakeUpHeaderIdempotencyKeyMin = 1;
 export const createEventWakeUpHeaderIdempotencyKeyMax = 128;
 
 export const CreateEventWakeUpHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(createEventWakeUpHeaderIdempotencyKeyMin)
     .max(createEventWakeUpHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const createEventWakeUpBodyAppMin = 1;
 export const createEventWakeUpBodyAppMax = 128;
 
+export const createEventWakeUpBodyEventTypeMin = 1;
 export const createEventWakeUpBodyEventTypeMax = 128;
 
+export const createEventWakeUpBodyConditionMin = 1;
 export const createEventWakeUpBodyConditionMax = 500;
 
 export const createEventWakeUpBodySettingsRepositoryMax = 256;
@@ -290,6 +306,7 @@ export const createEventWakeUpBodySettingsSlackChannelsItemRegExp = new RegExp(
 );
 export const createEventWakeUpBodySettingsSlackChannelsMax = 50;
 
+export const createEventWakeUpBodySettingsSlackPhrasesItemMin = 1;
 export const createEventWakeUpBodySettingsSlackPhrasesItemMax = 200;
 
 export const createEventWakeUpBodySettingsSlackPhrasesMax = 20;
@@ -299,10 +316,12 @@ export const createEventWakeUpBodySettingsSlackReactionsItemRegExp = new RegExp(
 );
 export const createEventWakeUpBodySettingsSlackReactionsMax = 20;
 
+export const createEventWakeUpBodySettingsAllowedSendersItemMin = 1;
 export const createEventWakeUpBodySettingsAllowedSendersItemMax = 254;
 
 export const createEventWakeUpBodySettingsAllowedSendersMax = 20;
 
+export const createEventWakeUpBodySecretMin = 1;
 export const createEventWakeUpBodySecretMax = 4096;
 
 export const CreateEventWakeUpBody = zod.object({
@@ -322,7 +341,7 @@ export const CreateEventWakeUpBody = zod.object({
     ),
   app: zod
     .string()
-    .min(1)
+    .min(createEventWakeUpBodyAppMin)
     .max(createEventWakeUpBodyAppMax)
     .optional()
     .describe(
@@ -330,7 +349,7 @@ export const CreateEventWakeUpBody = zod.object({
     ),
   eventType: zod
     .string()
-    .min(1)
+    .min(createEventWakeUpBodyEventTypeMin)
     .max(createEventWakeUpBodyEventTypeMax)
     .optional()
     .describe(
@@ -338,7 +357,7 @@ export const CreateEventWakeUpBody = zod.object({
     ),
   condition: zod
     .string()
-    .min(1)
+    .min(createEventWakeUpBodyConditionMin)
     .max(createEventWakeUpBodyConditionMax)
     .optional()
     .describe(
@@ -378,7 +397,7 @@ export const CreateEventWakeUpBody = zod.object({
         .array(
           zod
             .string()
-            .min(1)
+            .min(createEventWakeUpBodySettingsSlackPhrasesItemMin)
             .max(createEventWakeUpBodySettingsSlackPhrasesItemMax),
         )
         .max(createEventWakeUpBodySettingsSlackPhrasesMax)
@@ -399,7 +418,7 @@ export const CreateEventWakeUpBody = zod.object({
         .array(
           zod
             .string()
-            .min(1)
+            .min(createEventWakeUpBodySettingsAllowedSendersItemMin)
             .max(createEventWakeUpBodySettingsAllowedSendersItemMax),
         )
         .max(createEventWakeUpBodySettingsAllowedSendersMax)
@@ -414,7 +433,7 @@ export const CreateEventWakeUpBody = zod.object({
     ),
   secret: zod
     .string()
-    .min(1)
+    .min(createEventWakeUpBodySecretMin)
     .max(createEventWakeUpBodySecretMax)
     .optional()
     .describe(
@@ -432,6 +451,7 @@ export const createEventWakeUpResponseEventWakeUpSettingsSlackChannelsItemRegExp
   new RegExp("^[CDG][A-Z0-9]{2,32}$");
 export const createEventWakeUpResponseEventWakeUpSettingsSlackChannelsMax = 50;
 
+export const createEventWakeUpResponseEventWakeUpSettingsSlackPhrasesItemMin = 1;
 export const createEventWakeUpResponseEventWakeUpSettingsSlackPhrasesItemMax = 200;
 
 export const createEventWakeUpResponseEventWakeUpSettingsSlackPhrasesMax = 20;
@@ -440,6 +460,7 @@ export const createEventWakeUpResponseEventWakeUpSettingsSlackReactionsItemRegEx
   new RegExp("^[a-z0-9_+'-]{1,100}$");
 export const createEventWakeUpResponseEventWakeUpSettingsSlackReactionsMax = 20;
 
+export const createEventWakeUpResponseEventWakeUpSettingsAllowedSendersItemMin = 1;
 export const createEventWakeUpResponseEventWakeUpSettingsAllowedSendersItemMax = 254;
 
 export const createEventWakeUpResponseEventWakeUpSettingsAllowedSendersMax = 20;
@@ -532,7 +553,9 @@ export const CreateEventWakeUpResponse = zod.object({
             .array(
               zod
                 .string()
-                .min(1)
+                .min(
+                  createEventWakeUpResponseEventWakeUpSettingsSlackPhrasesItemMin,
+                )
                 .max(
                   createEventWakeUpResponseEventWakeUpSettingsSlackPhrasesItemMax,
                 ),
@@ -559,7 +582,9 @@ export const CreateEventWakeUpResponse = zod.object({
             .array(
               zod
                 .string()
-                .min(1)
+                .min(
+                  createEventWakeUpResponseEventWakeUpSettingsAllowedSendersItemMin,
+                )
                 .max(
                   createEventWakeUpResponseEventWakeUpSettingsAllowedSendersItemMax,
                 ),
@@ -599,50 +624,56 @@ export const CreateEventWakeUpResponse = zod.object({
  * Change one of the caller's event wake-ups: its condition (null for none, so every event of its type wakes the Bot), whether it is on, or the signing secret Linear, Sentry or PagerDuty made for it. Only the fields sent change.
  * @summary Change an event wake-up
  */
+export const updateEventWakeUpPathOrganizationIdMin = 1;
 
+export const updateEventWakeUpPathCheckInIdMin = 1;
 export const updateEventWakeUpPathCheckInIdMax = 128;
 
+export const updateEventWakeUpPathEventWakeUpIdMin = 1;
 export const updateEventWakeUpPathEventWakeUpIdMax = 128;
 
 export const UpdateEventWakeUpParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(updateEventWakeUpPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   checkInId: zod
     .string()
-    .min(1)
+    .min(updateEventWakeUpPathCheckInIdMin)
     .max(updateEventWakeUpPathCheckInIdMax)
     .describe("The check-in's id."),
   eventWakeUpId: zod
     .string()
-    .min(1)
+    .min(updateEventWakeUpPathEventWakeUpIdMin)
     .max(updateEventWakeUpPathEventWakeUpIdMax)
     .describe("The event wake-up's id."),
 });
 
+export const updateEventWakeUpHeaderIdempotencyKeyMin = 1;
 export const updateEventWakeUpHeaderIdempotencyKeyMax = 128;
 
 export const UpdateEventWakeUpHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(updateEventWakeUpHeaderIdempotencyKeyMin)
     .max(updateEventWakeUpHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const updateEventWakeUpBodyConditionMin = 1;
 export const updateEventWakeUpBodyConditionMax = 500;
 
+export const updateEventWakeUpBodySecretMin = 1;
 export const updateEventWakeUpBodySecretMax = 4096;
 
 export const UpdateEventWakeUpBody = zod.object({
   condition: zod
     .string()
-    .min(1)
+    .min(updateEventWakeUpBodyConditionMin)
     .max(updateEventWakeUpBodyConditionMax)
     .nullish()
     .describe("New words to match, or null for none."),
@@ -652,7 +683,7 @@ export const UpdateEventWakeUpBody = zod.object({
     .describe("False switches it off; true switches it back on."),
   secret: zod
     .string()
-    .min(1)
+    .min(updateEventWakeUpBodySecretMin)
     .max(updateEventWakeUpBodySecretMax)
     .optional()
     .describe(
@@ -670,6 +701,7 @@ export const updateEventWakeUpResponseEventWakeUpSettingsSlackChannelsItemRegExp
   new RegExp("^[CDG][A-Z0-9]{2,32}$");
 export const updateEventWakeUpResponseEventWakeUpSettingsSlackChannelsMax = 50;
 
+export const updateEventWakeUpResponseEventWakeUpSettingsSlackPhrasesItemMin = 1;
 export const updateEventWakeUpResponseEventWakeUpSettingsSlackPhrasesItemMax = 200;
 
 export const updateEventWakeUpResponseEventWakeUpSettingsSlackPhrasesMax = 20;
@@ -678,6 +710,7 @@ export const updateEventWakeUpResponseEventWakeUpSettingsSlackReactionsItemRegEx
   new RegExp("^[a-z0-9_+'-]{1,100}$");
 export const updateEventWakeUpResponseEventWakeUpSettingsSlackReactionsMax = 20;
 
+export const updateEventWakeUpResponseEventWakeUpSettingsAllowedSendersItemMin = 1;
 export const updateEventWakeUpResponseEventWakeUpSettingsAllowedSendersItemMax = 254;
 
 export const updateEventWakeUpResponseEventWakeUpSettingsAllowedSendersMax = 20;
@@ -770,7 +803,9 @@ export const UpdateEventWakeUpResponse = zod.object({
             .array(
               zod
                 .string()
-                .min(1)
+                .min(
+                  updateEventWakeUpResponseEventWakeUpSettingsSlackPhrasesItemMin,
+                )
                 .max(
                   updateEventWakeUpResponseEventWakeUpSettingsSlackPhrasesItemMax,
                 ),
@@ -797,7 +832,9 @@ export const UpdateEventWakeUpResponse = zod.object({
             .array(
               zod
                 .string()
-                .min(1)
+                .min(
+                  updateEventWakeUpResponseEventWakeUpSettingsAllowedSendersItemMin,
+                )
                 .max(
                   updateEventWakeUpResponseEventWakeUpSettingsAllowedSendersItemMax,
                 ),
@@ -837,36 +874,40 @@ export const UpdateEventWakeUpResponse = zod.object({
  * Stop an event waking the check-in. Its sender's address stops answering, and for an app connected under Apps OpenBot stops listening on the caller's account unless something else of theirs still waits on that event. What it already woke stays in the check-in's history.
  * @summary Remove an event wake-up
  */
+export const deleteEventWakeUpPathOrganizationIdMin = 1;
 
+export const deleteEventWakeUpPathCheckInIdMin = 1;
 export const deleteEventWakeUpPathCheckInIdMax = 128;
 
+export const deleteEventWakeUpPathEventWakeUpIdMin = 1;
 export const deleteEventWakeUpPathEventWakeUpIdMax = 128;
 
 export const DeleteEventWakeUpParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(deleteEventWakeUpPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   checkInId: zod
     .string()
-    .min(1)
+    .min(deleteEventWakeUpPathCheckInIdMin)
     .max(deleteEventWakeUpPathCheckInIdMax)
     .describe("The check-in's id."),
   eventWakeUpId: zod
     .string()
-    .min(1)
+    .min(deleteEventWakeUpPathEventWakeUpIdMin)
     .max(deleteEventWakeUpPathEventWakeUpIdMax)
     .describe("The event wake-up's id."),
 });
 
+export const deleteEventWakeUpHeaderIdempotencyKeyMin = 1;
 export const deleteEventWakeUpHeaderIdempotencyKeyMax = 128;
 
 export const DeleteEventWakeUpHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(deleteEventWakeUpHeaderIdempotencyKeyMin)
     .max(deleteEventWakeUpHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -879,39 +920,45 @@ export const DeleteEventWakeUpResponse = zod.void();
  * Try a draft event and condition against the last few real events of that kind that reached OpenBot for the caller, up to five, newest first, and say which of them would have woken the Bot and why. When none has reached OpenBot yet, the last few real items of that kind are read just now from the caller's own connected account instead (their latest mail, Slack messages, calendar events, issues or pull requests), with reads only, and `readFrom` names the app. The same check runs as for a saved wake-up, so each event with a condition costs one small model call and no look. With no condition, every event of the type would wake it. Saves nothing and keeps nothing it read. When there is nothing to test against, such as for a plain webhook, `events` is empty and `note` says why and how to send a test event.
  * @summary Test an event wake-up before saving it
  */
+export const testEventWakeUpPathOrganizationIdMin = 1;
 
+export const testEventWakeUpPathCheckInIdMin = 1;
 export const testEventWakeUpPathCheckInIdMax = 128;
 
 export const TestEventWakeUpParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(testEventWakeUpPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   checkInId: zod
     .string()
-    .min(1)
+    .min(testEventWakeUpPathCheckInIdMin)
     .max(testEventWakeUpPathCheckInIdMax)
     .describe("The check-in's id."),
 });
 
+export const testEventWakeUpHeaderIdempotencyKeyMin = 1;
 export const testEventWakeUpHeaderIdempotencyKeyMax = 128;
 
 export const TestEventWakeUpHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(testEventWakeUpHeaderIdempotencyKeyMin)
     .max(testEventWakeUpHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const testEventWakeUpBodyAppMin = 1;
 export const testEventWakeUpBodyAppMax = 128;
 
+export const testEventWakeUpBodyEventTypeMin = 1;
 export const testEventWakeUpBodyEventTypeMax = 128;
 
+export const testEventWakeUpBodyConditionMin = 1;
 export const testEventWakeUpBodyConditionMax = 500;
 
 export const TestEventWakeUpBody = zod.object({
@@ -931,19 +978,19 @@ export const TestEventWakeUpBody = zod.object({
     ),
   app: zod
     .string()
-    .min(1)
+    .min(testEventWakeUpBodyAppMin)
     .max(testEventWakeUpBodyAppMax)
     .optional()
     .describe("For source app, the connected app's id."),
   eventType: zod
     .string()
-    .min(1)
+    .min(testEventWakeUpBodyEventTypeMin)
     .max(testEventWakeUpBodyEventTypeMax)
     .optional()
     .describe("Which event, as for createEventWakeUp."),
   condition: zod
     .string()
-    .min(1)
+    .min(testEventWakeUpBodyConditionMin)
     .max(testEventWakeUpBodyConditionMax)
     .optional()
     .describe(
@@ -1002,11 +1049,12 @@ export const TestEventWakeUpResponse = zod.object({
  * Return every source the caller can pick an event from, and only those: each of OpenBot's own senders, with whether it works here and why not, and each app the caller connected under Apps that sends events, with its events and whether they arrive in real time or are polled. A screen offers only what this lists, so it never offers a source nothing sends.
  * @summary List what can wake a check-in
  */
+export const listEventWakeUpSourcesPathOrganizationIdMin = 1;
 
 export const ListEventWakeUpSourcesParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listEventWakeUpSourcesPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -1082,21 +1130,25 @@ export const ListEventWakeUpSourcesResponse = zod.object({
  * Return one page of the events that reached the caller's check-ins, newest first, each with what was decided: it woke the Bot, it joined a look another event had already woken, it didn't match the condition, the hourly or daily event limit was reached, the check-in was off, or the check failed. Each says what it cost in looks: one for an event that started a look, none for the rest. The activity log reads these to show an event checked and not woken.
  * @summary List the events checked for the caller's check-ins
  */
+export const listEventWakeUpChecksPathOrganizationIdMin = 1;
 
 export const ListEventWakeUpChecksParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listEventWakeUpChecksPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const listEventWakeUpChecksQueryCheckInIdMin = 1;
 export const listEventWakeUpChecksQueryCheckInIdMax = 128;
 
 export const listEventWakeUpChecksQueryLimitDefault = 50;
+export const listEventWakeUpChecksQueryLimitMin = 1;
 export const listEventWakeUpChecksQueryLimitMax = 100;
 
+export const listEventWakeUpChecksQueryCursorMin = 1;
 export const listEventWakeUpChecksQueryCursorMax = 4096;
 
 export const listEventWakeUpChecksQueryCursorRegExp = new RegExp(
@@ -1106,19 +1158,19 @@ export const listEventWakeUpChecksQueryCursorRegExp = new RegExp(
 export const ListEventWakeUpChecksQueryParams = zod.object({
   checkInId: zod
     .string()
-    .min(1)
+    .min(listEventWakeUpChecksQueryCheckInIdMin)
     .max(listEventWakeUpChecksQueryCheckInIdMax)
     .optional()
     .describe("Only this check-in's events."),
   limit: zod
     .int()
-    .min(1)
+    .min(listEventWakeUpChecksQueryLimitMin)
     .max(listEventWakeUpChecksQueryLimitMax)
     .default(listEventWakeUpChecksQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listEventWakeUpChecksQueryCursorMin)
     .max(listEventWakeUpChecksQueryCursorMax)
     .regex(listEventWakeUpChecksQueryCursorRegExp)
     .optional()

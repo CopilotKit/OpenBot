@@ -1,0 +1,22 @@
+{
+  "kind": "openbot-native-part",
+  "version": 1,
+  "part": "guest",
+  "sequence": 7,
+  "minimum_eligible_sequence": 5,
+  "channel": "stable",
+  "host_target": "aarch64-apple-darwin",
+  "compatibility": {
+    "minimum_launcher": 1,
+    "firmware": "edk2-aarch64-2024.11",
+    "boot_policy": "direct-kernel-v1",
+    "data_layout": "split-data-v1"
+  },
+  "asset": {
+    "byte_length": 1234567890,
+    "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+    "uri": "https://downloads.example.com/native/guest/aarch64-apple-darwin/objects/3333333333333333333333333333333333333333333333333333333333333333.qcow2",
+    "format": "qcow2"
+  },
+  "guest_target": "aarch64-unknown-linux-gnu"
+}

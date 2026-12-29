@@ -25,15 +25,24 @@ permissions:
 # requests from forks share one group, one run at a time.
 concurrency:
   group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'desktop-forks' || format('desktop-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref) }}
-  # Marking a draft ready changes no code: that run waits for the one in progress on the same head
-  # instead of cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'ready_for_review' }}
+  # Only a newer push ends a pull request's run in progress. Marking ready, a reopen or a re-run on
+  # the same commit waits for it, and skips what it passed (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.action == 'synchronize' && github.run_attempt == '1' }}
 
 # Match the source publisher's exact repository/distribution identity in official and fork builds.
 env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
   OPENBOT_DISTRIBUTION_ID: ${{ vars.OPENBOT_DISTRIBUTION_ID || github.repository }}
   OPENBOT_RELEASE_REPOSITORY: ${{ github.repository }}
   OPENBOT_RELEASE_CHANNEL: ${{ vars.OPENBOT_RELEASE_CHANNEL || 'stable' }}
+
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
 
 jobs:
   # What this push has to run (scripts/ci-changes.ts), as in CI: on a pull request, a job whose
@@ -46,7 +55,7 @@ jobs:
     # A standard runner: it reads the API for a few seconds, and every other job waits on it,
     # so it must not queue behind the 16-core pool's backlog.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
-    timeout-minutes: 5 # usually under half a minute
+    timeout-minutes: 11 # usually under half a minute
     permissions:
       contents: read
       # To read which jobs passed on earlier commits, and to cancel this run at its first failure
@@ -62,22 +71,69 @@ jobs:
       # liveDraft): the jobs a draft leaves out read it.
       draft: ${{ steps.decide.outputs.draft }}
     steps:
-      # A pull request's history, without file contents; a push's commit and its parent, to tell a
-      # release commit (only the release files' versions) from any other.
+      # A pull request's history, whole; a push's commit and its parent, to tell a release commit
+      # (only the release files' versions) from any other. Never a partial clone
+      # (scripts/no-partial-clones.test.ts).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &changes-checkout
           persist-credentials: false
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || github.event_name == 'push' && '2' || '1' }}
-          filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: &clear-first-try |
+          # A step stopped at its limit leaves its git running: GitHub's runner signals the action, not the
+          # git it started, and that git would check out over the second try. So the first try's git, known
+          # by the folder it works in, is stopped before its .git goes.
+          [ -d "${FIRST_TRY:?}" ] || exit 0
+          folder="$(cd "$FIRST_TRY" && pwd -P)"
+          working_folders() {
+            if [ -d /proc/self ]; then
+              find /proc/[0-9]*/cwd -maxdepth 0 -printf '%h %l\n' 2>/dev/null | sed 's|^/proc/||'
+            else
+              lsof -a -u "$(id -u)" -d cwd -Fpn 2>/dev/null | sed -n 's/^p//p; s/^n//p' | paste -d ' ' - -
+            fi || true
+          }
+          first_git() {
+            working_folders | while read -r pid at; do
+              case "$at/" in "$folder"/*) ;; *) continue ;; esac
+              if ps -o args= -p "$pid" | grep -E '^([^ ]*/)?git(-[^ ]*)?( |$)|^[^ ]*sh [^ ]*/git-[^ ]*( |$)' >/dev/null; then
+                echo "$pid"
+              fi
+            done
+          }
+          for _ in $(seq 200); do
+            left="$(first_git)"
+            if [ -z "$left" ]; then break; fi
+            echo "Stopping the first try's git: $(tr '\n' ' ' <<<"$left")"
+            xargs kill -9 <<<"$left" 2>/dev/null || true
+          done
+          if [ -n "$left" ]; then echo "::error::The first try's git is still running: $left"; exit 1; fi
+          rm -rf "$FIRST_TRY/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *changes-checkout
       # The start check, which costs no API request outside CI: CI's own start stops the pull
       # request's older heads' runs, in every workflow, with one listing (.github/actions/stop-on-failure).
       - uses: $/.github/actions/stop-on-failure
         with:
           at: start
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - id: decide
         name: Decide what runs
         env:
@@ -110,9 +166,29 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &core-checkout
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *core-checkout
       # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
       # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
       - name: Rust stable
@@ -180,9 +256,29 @@ jobs:
         suite: [images, engines]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &live-checkout
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *live-checkout
       # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
       # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
       - name: Rust stable
@@ -217,10 +313,7 @@ jobs:
       # Each live list runs under scripts/flaky-tests.ts (`--rerun cargo`), as desktop-build.yml's
       # Rust tests: a failed test runs once more by name in the same binary, a fail-then-pass is
       # noted as flaky, and a test set aside does not fail the job. Bun runs the wrapper.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-          no-cache: true
+      - uses: $/.github/actions/setup-bun
       # The tests set aside, read once for this leg with the run's token: one request. A read that
       # fails sets nothing aside, and every failure counts.
       - name: The tests set aside
@@ -309,18 +402,39 @@ jobs:
     needs: app
     if: failure() && needs.app.result == 'failure'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
-    timeout-minutes: 5
+    timeout-minutes: 11
     permissions:
       contents: read
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &app-failed-checkout
           persist-credentials: false
           sparse-checkout: |
             .github/actions/stop-on-failure
             scripts/gh.sh
           sparse-checkout-cone-mode: false
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *app-failed-checkout
       - if: "!cancelled()"
         uses: $/.github/actions/stop-on-failure
         with:

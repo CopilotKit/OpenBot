@@ -1,6 +1,8 @@
 /** Section `<grounding>`: decide from the content itself, and write only what was read. */
 
 import { asParagraphs } from "./format";
+import { DEFAULT_PROMPT_FORM } from "./forms/default";
+import type { PromptForm } from "./prompt-form";
 
 /**
  * Decide from the content itself, and write only what was read: the grounding section, said to every
@@ -70,40 +72,13 @@ import { asParagraphs } from "./format";
  * each result; it cannot hold a draft against everything the turn read, and Claude's own products
  * run no grader on a person's turn. A check that could would be a second model rereading every
  * source on every turn.
+ *
+ * The decide-from-content half is said in the form's words (`PromptForm.decideFromContent`: the
+ * default form in forms/default.ts, GPT's in forms/gpt.ts); writing only what was read is the same
+ * for every model.
  */
-const DECIDE_FROM_CONTENT_LINES = [
-  "Decide from the content itself. When what you do with an item turns on what is in it (who spoke,",
-  "what was asked, whether it is settled), open it and read that part. A title, invite list, sender,",
-  "preview, label, status or someone's summary says which items to open first, never the answer",
-  "either way: people join calls uninvited, labels go stale, summaries leave things out. Before",
-  "answering, open every source the request names and every item you found that could qualify, never",
-  "a subset; skip only what could not, whatever it says inside, such as a receipt. When an item",
-];
-
-/**
- * The same rule said to GPT (`gathersOnce`, context-gathering.ts): an item whose content decides the
- * answer is still opened, and a proxy (a title, an invite list, a preview) still never answers what
- * is inside it; a field a query returned for a record is that record's own value. FOUND IN THE
- * PARITY RUNS (PX-53, GPT-6.1 Sol, 12 Dec 2026): told a status is "never the answer" and to open
- * "every item ... never a subset", GPT opened 35 roadmap rows one by one to read the status and date
- * the query had already returned for each. OpenAI's 5.6 guide: decision rules for when to look, and
- * another call "only when a required fact ... is missing".
- */
-const GPT_DECIDE_FROM_CONTENT_LINES = [
-  "Decide from the content itself. When what you do with an item turns on what is in it (who spoke,",
-  "what was asked, whether it is settled), open it and read that part. A title, invite list, sender,",
-  "preview or someone's summary says which items to open, not what is in them: people join calls",
-  "uninvited, summaries leave things out. A field a query returned for a record (its status, date or",
-  "owner) is that record's own value: use it, and open the record only when the request turns on",
-  "something the field does not hold. Open the sources the request names, and each item whose",
-  "content decides the answer that your results have not already settled. When an item",
-];
-
-function groundingLines(gpt: boolean): string[] {
-  return [
-    ...(gpt ? GPT_DECIDE_FROM_CONTENT_LINES : DECIDE_FROM_CONTENT_LINES),
-    ...WRITE_ONLY_WHAT_YOU_READ_LINES,
-  ];
+function groundingLines(form: PromptForm): string[] {
+  return [...form.decideFromContent, ...WRITE_ONLY_WHAT_YOU_READ_LINES];
 }
 
 const WRITE_ONLY_WHAT_YOU_READ_LINES = [
@@ -120,9 +95,9 @@ const WRITE_ONLY_WHAT_YOU_READ_LINES = [
   "out any fact nothing supports.",
 ];
 
-export function groundingGuidance(options: { gpt?: boolean } = {}): string {
-  return asParagraphs(groundingLines(options.gpt === true));
+export function groundingGuidance(options: { form?: PromptForm } = {}): string {
+  return asParagraphs(groundingLines(options.form ?? DEFAULT_PROMPT_FORM));
 }
 
-/** The rule as every model but GPT is told it (`groundingGuidance`). */
+/** The rule in the default form (`groundingGuidance`). */
 export const GROUNDING_GUIDANCE = groundingGuidance();

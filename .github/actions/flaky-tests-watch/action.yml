@@ -37,10 +37,28 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+    # Bun, as .github/actions/setup-bun puts it on every job: the pinned zip from the Actions cache,
+    # downloaded only on a miss (setup-bun/bun.sh, through cached-tool's tool.sh). Spelled out here,
+    # since an action another repository runs can't use this repository's actions by path.
+    - id: bun-cache
+      shell: bash
+      env:
+        BUN_SH: ${{ github.action_path }}/../setup-bun/bun.sh
+      run: bash "$BUN_SH" where
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        bun-version: 1.4.5
-        no-cache: true
+        path: ${{ steps.bun-cache.outputs.cache_dir }}
+        key: ${{ steps.bun-cache.outputs.key }}
+    - id: bun
+      shell: bash
+      env:
+        BUN_SH: ${{ github.action_path }}/../setup-bun/bun.sh
+      run: bash "$BUN_SH" install
+    - if: steps.bun.outputs.downloaded == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.bun-cache.outputs.cache_dir }}
+        key: ${{ steps.bun-cache.outputs.key }}
     - name: Flaky tests
       shell: bash
       env:

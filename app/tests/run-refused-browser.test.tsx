@@ -18,6 +18,7 @@ import { still } from "./page-still";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A first message the backend refuses says what happened, in a real browser: never that OpenBot
@@ -249,7 +250,7 @@ async function answer(request: Request): Promise<Response | undefined> {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "run-ended-unheard.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

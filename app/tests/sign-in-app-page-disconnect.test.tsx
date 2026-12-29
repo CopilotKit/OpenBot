@@ -256,7 +256,7 @@ describe("Disconnect on the page of an app OpenBot signs you in to", () => {
       expect(row.textContent).toContain(
         edition === "personal"
           ? "so your Bots can use it."
-          : "Connect your own account to try this app.",
+          : "Connect your own account to try this connector.",
       );
       // Nothing refused. (The team edition's page reads more than this file serves, so the
       // whole page's alerts would also name those.)
@@ -306,7 +306,7 @@ describe("Disconnect on the page of an app OpenBot signs you in to", () => {
     const { view, user } = draw("fireflies", "personal");
     const row = await accountRow(view);
     await within(row).findByText(
-      "Your Fireflies.ai connection needs reconnecting.",
+      "Your Fireflies.ai account needs reconnecting.",
     );
     expect(within(row).getByRole("button", { name: "Reconnect" })).toBeTruthy();
     await user.click(within(row).getByRole("button", { name: "Disconnect" }));

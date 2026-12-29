@@ -1,0 +1,783 @@
+# Bot admin folders: the Org library an organization's admins curate, each person's own My bots,
+# the folders inside both, and where each Bot sits.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+#
+# Part of Bot admin, which is offered only where getDeployment says botAdmin: every operation here
+# answers 403 BOT_ADMIN_OFF anywhere else. Folders only organize Bots. A folder never shares a Bot
+# with anybody, and moving a Bot never changes who can see or use it.
+paths:
+  /api/v2/organizations/{organizationId}/bot-folders:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Bot folders]
+      operationId: listBotFolders
+      summary: List the Bot folders the caller can see
+      description: >-
+        Return one page of the folders in the Org library, which every member
+        of the organization sees, and the caller's own folders in My bots,
+        which nobody else sees. Library folders come first, then the caller's,
+        each in the order they were created. Each folder says how many Bots
+        the caller can see in it and in every folder under it, and whether
+        the caller may change it. A missing cursor starts at the first page
+        and nextCursor null ends the list. Outside Bot admin (getDeployment's
+        botAdmin) it answers 403 BOT_ADMIN_OFF.
+      security:
+        - webSession: []
+        - appOAuth: [bots:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of folders.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotFolderPage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/BotFolderPageLast'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotFolderForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    post:
+      tags: [Bot folders]
+      operationId: createBotFolder
+      summary: Create a Bot folder
+      description: >-
+        Create a folder in the Org library or in the caller's own My bots, at
+        the top of it or inside another folder of the same place. Only an
+        admin of the organization adds to the Org library; anybody makes
+        folders in their own My bots. A folder sits at most 8 deep. Names
+        need not be unique. A repeated request with the same Idempotency-Key
+        and body returns the first result. Outside Bot admin it answers 403
+        BOT_ADMIN_OFF.
+      security:
+        - webSession: []
+        - appOAuth: [bots:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBotFolderRequest'
+            examples:
+              library:
+                summary: A folder inside another folder of the Org library.
+                value:
+                  name: Sales
+                  space: library
+                  parentId: bfd_8Qm2Lx4Vn7Rc1Wt5Yz9Kp3Hs
+              mine:
+                summary: A folder at the top of the caller's My bots.
+                value:
+                  name: Side projects
+                  space: mine
+      responses:
+        '201':
+          description: The folder was created.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            Location:
+              description: The new folder.
+              schema:
+                type: string
+              example: /api/v2/organizations/default/bot-folders/bfd_3Tn6Wq1Zp8Lc4Vx7Hm2Rk5Ys
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotFolderResponse'
+              examples:
+                created:
+                  $ref: '#/components/examples/CreatedBotFolder'
+        '400':
+          $ref: '#/components/responses/InvalidBotFolder'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotFolderForbidden'
+        '404':
+          $ref: '#/components/responses/BotFolderNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bot-folders/{folderId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotFolderId'
+    patch:
+      tags: [Bot folders]
+      operationId: updateBotFolder
+      summary: Rename or move a Bot folder
+      description: >-
+        Rename a folder, move it into another folder of the same place, or
+        move it to the top of its place with a null parentId. A field that is
+        absent stays as it is. A folder can't move into itself, into a folder
+        under it, or to the other place: a library folder stays in the Org
+        library and a My bots folder in My bots. Only an admin of the
+        organization changes a library folder; only its owner changes a My
+        bots folder, and anybody else's is not found. Outside Bot admin it
+        answers 403 BOT_ADMIN_OFF.
+      security:
+        - webSession: []
+        - appOAuth: [bots:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBotFolderRequest'
+            examples:
+              renamed:
+                value:
+                  name: Sales EMEA
+              moved:
+                value:
+                  parentId: null
+      responses:
+        '200':
+          description: The folder as it now is.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotFolderResponse'
+              examples:
+                changed:
+                  $ref: '#/components/examples/CreatedBotFolder'
+        '400':
+          $ref: '#/components/responses/InvalidBotFolder'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotFolderForbidden'
+        '404':
+          $ref: '#/components/responses/BotFolderNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    delete:
+      tags: [Bot folders]
+      operationId: deleteBotFolder
+      summary: Delete a Bot folder
+      description: >-
+        Delete a folder. Nothing in it is deleted: its Bots and the folders
+        inside it move up into its parent, or to the top of its place when it
+        has none. Only an admin of the organization deletes a library folder;
+        only its owner deletes a My bots folder, and anybody else's is not
+        found. Deleting a folder that is not there changes nothing. Outside
+        Bot admin it answers 403 BOT_ADMIN_OFF.
+      security:
+        - webSession: []
+        - appOAuth: [bots:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The folder is gone, and what it held moved up.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotFolderForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bot-places:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Bot folders]
+      operationId: listBotPlaces
+      summary: List where the caller's Bots sit
+      description: >-
+        Return one page of the places of the Bots the caller can see that
+        sit in the Org library, and of the caller's own Bots that sit in one
+        of their My bots folders, in the order of the Bots' ids. A Bot the
+        caller owns that is listed nowhere here sits at the top of their My
+        bots. A Bot the caller can use that is neither theirs nor in the Org
+        library is listed nowhere here either: a client shows it as shared
+        with them. A missing cursor starts at the first page and nextCursor
+        null ends the list. Outside Bot admin it answers 403 BOT_ADMIN_OFF.
+      security:
+        - webSession: []
+        - appOAuth: [bots:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of places.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotPlacePage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/BotPlacePageLast'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotFolderForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bot-places/{botId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './bots.yaml#/components/parameters/BotId'
+    put:
+      tags: [Bot folders]
+      operationId: placeBot
+      summary: Move a Bot to a folder
+      description: >-
+        Put a Bot the caller can see in the Org library, at its top or in one
+        of its folders, or in My bots. Only an admin of the organization puts
+        a Bot in the Org library, moves it inside it or takes it out. In My
+        bots a Bot sits in its owner's My bots: its owner puts it at the top
+        or in one of their own folders, and an admin who takes somebody
+        else's Bot out of the Org library puts it back at the top of its
+        owner's My bots (folderId null). A Bot nobody owns, such as one
+        OpenBot made for everyone, only sits in the Org library. Moving a Bot
+        never changes who can see or use it. Putting a Bot where it already
+        is changes nothing. Outside Bot admin it answers 403 BOT_ADMIN_OFF.
+      security:
+        - webSession: []
+        - appOAuth: [bots:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceBotRequest'
+            examples:
+              library:
+                summary: Into a folder of the Org library.
+                value:
+                  space: library
+                  folderId: bfd_3Tn6Wq1Zp8Lc4Vx7Hm2Rk5Ys
+              mine:
+                summary: Back to the top of its owner's My bots.
+                value:
+                  space: mine
+                  folderId: null
+      responses:
+        '200':
+          description: Where the Bot now sits.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotPlaceResponse'
+              examples:
+                placed:
+                  $ref: '#/components/examples/PlacedBot'
+        '400':
+          $ref: '#/components/responses/InvalidBotPlace'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotFolderForbidden'
+        '404':
+          $ref: '#/components/responses/BotOrFolderNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  parameters:
+    BotFolderId:
+      name: folderId
+      in: path
+      required: true
+      description: The folder's id. Opaque.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: ^[A-Za-z0-9_-]+$
+      example: bfd_3Tn6Wq1Zp8Lc4Vx7Hm2Rk5Ys
+  schemas:
+    BotFolderSpace:
+      type: string
+      description: >-
+        Where a folder or a Bot sits. library is the Org library, which an
+        organization's admins curate and every member sees. mine is the
+        caller's own My bots, private to them until they share a Bot.
+      enum: [library, mine]
+    BotFolderSpaceAnswer:
+      type: string
+      description: >-
+        Where a folder or a Bot sits, as the server answers it: library, the
+        Org library; mine, My bots. A value a client doesn't know reads as
+        somewhere it doesn't show.
+      x-extensible-enum: [library, mine]
+    BotFolder:
+      type: object
+      description: >-
+        One folder, as the caller sees it. botCount and canEdit are the
+        server's verdicts for the caller; a client shows them and never
+        recomputes them.
+      required:
+        - id
+        - space
+        - parentId
+        - name
+        - botCount
+        - canEdit
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: The folder's id. Opaque.
+        space:
+          $ref: '#/components/schemas/BotFolderSpaceAnswer'
+        parentId:
+          type: [string, 'null']
+          description: >-
+            The folder this one sits in, always of the same place. Null at the
+            top of its place.
+        name:
+          type: string
+          description: What it is called.
+        botCount:
+          type: integer
+          minimum: 0
+          description: >-
+            How many Bots the caller can see in this folder and in every
+            folder under it.
+        canEdit:
+          type: boolean
+          description: >-
+            Whether the caller may rename, move and delete it, and add Bots and
+            folders in it: an admin of the organization for a library folder,
+            and its owner for a My bots folder.
+        createdAt:
+          type: string
+          format: date-time
+          description: When it was made.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When it was last renamed or moved.
+    BotFolderPage:
+      type: object
+      required: [folders, canAddToLibrary, nextCursor]
+      properties:
+        folders:
+          type: array
+          description: Library folders first, then the caller's, each oldest first.
+          items:
+            $ref: '#/components/schemas/BotFolder'
+        canAddToLibrary:
+          type: boolean
+          description: >-
+            Whether the caller may add folders and Bots to the Org library: an
+            admin of the organization. The same on every page.
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
+    BotFolderResponse:
+      type: object
+      required: [folder]
+      properties:
+        folder:
+          $ref: '#/components/schemas/BotFolder'
+    BotFolderName:
+      type: string
+      minLength: 1
+      maxLength: 100
+      pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+      description: What it is called. Leading and trailing spaces are dropped.
+    CreateBotFolderRequest:
+      type: object
+      additionalProperties: false
+      required: [name, space]
+      properties:
+        name:
+          $ref: '#/components/schemas/BotFolderName'
+        space:
+          $ref: '#/components/schemas/BotFolderSpace'
+        parentId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            A folder of the same place to put it in. Absent, it goes at the top
+            of its place.
+    UpdateBotFolderRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name:
+          $ref: '#/components/schemas/BotFolderName'
+        parentId:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 200
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            A folder of the same place to move it into. Null moves it to the
+            top of its place.
+    BotPlace:
+      type: object
+      description: Where one Bot sits, as the caller sees it.
+      required: [botId, name, avatarSeed, space, folderId]
+      properties:
+        botId:
+          type: string
+          description: The Bot's id.
+        name:
+          type: string
+          description: What the Bot is called, so a client can show it in its folder.
+        avatarSeed:
+          type: string
+          description: The seed the Bot's avatar is drawn from.
+        space:
+          $ref: '#/components/schemas/BotFolderSpaceAnswer'
+        folderId:
+          type: [string, 'null']
+          description: The folder it sits in. Null at the top of its place.
+    BotPlacePage:
+      type: object
+      required: [places, nextCursor]
+      properties:
+        places:
+          type: array
+          description: In the order of the Bots' ids.
+          items:
+            $ref: '#/components/schemas/BotPlace'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
+    BotPlaceResponse:
+      type: object
+      required: [place]
+      properties:
+        place:
+          $ref: '#/components/schemas/BotPlace'
+    PlaceBotRequest:
+      type: object
+      additionalProperties: false
+      required: [space, folderId]
+      properties:
+        space:
+          $ref: '#/components/schemas/BotFolderSpace'
+        folderId:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 200
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            A folder of that place to put it in. Null puts it at the top of the
+            place.
+  responses:
+    InvalidBotFolder:
+      description: >-
+        The name, the place or the parent is missing or malformed, the parent
+        is in the other place, the folder would sit in itself or a folder
+        under it, or more than 8 deep. Or the Idempotency-Key is malformed.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            name:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: A name of 1 to 100 characters is required.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            parent:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: A folder can't go inside itself or a folder inside it.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    InvalidBotPlace:
+      description: >-
+        The place or the folder is missing or malformed, the folder is in the
+        other place, or a Bot nobody owns was put in My bots. Or the
+        Idempotency-Key is malformed.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            ownerless:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: Nobody owns this Bot, so it can only sit in the Org library.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotFolderForbidden:
+      description: >-
+        Bot admin isn't offered to the caller (BOT_ADMIN_OFF). Or only an
+        admin of the organization adds to the Org library or changes it
+        (PERMISSION_DENIED). Or the caller holds no role here, as Forbidden
+        says.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            off:
+              value:
+                type: https://open.bot/errors/bot-admin-off
+                title: Bot Admin isn't available.
+                status: 403
+                detail: Bot Admin isn't available to you.
+                code: BOT_ADMIN_OFF
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            library:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only an admin of this organization can change the Org library.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotFolderNotFound:
+      description: >-
+        The organization or the parent folder does not exist or is not
+        visible to the caller.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            folder:
+              value:
+                type: https://open.bot/errors/bot-folder-not-found
+                title: Folder not found.
+                status: 404
+                detail: Couldn't find that folder.
+                code: BOT_FOLDER_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotOrFolderNotFound:
+      description: >-
+        The organization, the Bot or the folder does not exist or is not
+        visible to the caller.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            bot:
+              value:
+                type: https://open.bot/errors/bot-not-found
+                title: Bot not found.
+                status: 404
+                detail: Couldn't find that Bot.
+                code: BOT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            folder:
+              value:
+                type: https://open.bot/errors/bot-folder-not-found
+                title: Folder not found.
+                status: 404
+                detail: Couldn't find that folder.
+                code: BOT_FOLDER_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    BotFolderPageLast:
+      summary: The Org library's folders and the caller's own, on one page.
+      value:
+        folders:
+          - id: bfd_8Qm2Lx4Vn7Rc1Wt5Yz9Kp3Hs
+            space: library
+            parentId: null
+            name: Company
+            botCount: 3
+            canEdit: true
+            createdAt: '2026-12-16T09:12:40.000Z'
+            updatedAt: '2026-12-16T09:12:40.000Z'
+          - id: bfd_3Tn6Wq1Zp8Lc4Vx7Hm2Rk5Ys
+            space: library
+            parentId: bfd_8Qm2Lx4Vn7Rc1Wt5Yz9Kp3Hs
+            name: Sales
+            botCount: 2
+            canEdit: true
+            createdAt: '2026-12-16T09:13:02.000Z'
+            updatedAt: '2026-12-16T09:13:02.000Z'
+          - id: bfd_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr
+            space: mine
+            parentId: null
+            name: Side projects
+            botCount: 1
+            canEdit: true
+            createdAt: '2026-12-16T10:01:15.000Z'
+            updatedAt: '2026-12-16T10:01:15.000Z'
+        canAddToLibrary: true
+        nextCursor: null
+    CreatedBotFolder:
+      summary: A folder in the Org library.
+      value:
+        folder:
+          id: bfd_3Tn6Wq1Zp8Lc4Vx7Hm2Rk5Ys
+          space: library
+          parentId: bfd_8Qm2Lx4Vn7Rc1Wt5Yz9Kp3Hs
+          name: Sales
+          botCount: 0
+          canEdit: true
+          createdAt: '2026-12-16T09:13:02.000Z'
+          updatedAt: '2026-12-16T09:13:02.000Z'
+    BotPlacePageLast:
+      summary: Where the caller's Bots sit, on one page.
+      value:
+        places:
+          - botId: agent_2c7d1e4f-8a9b-4c3d-9e1f-5a6b7c8d9e0f
+            name: Deal Desk
+            avatarSeed: deal-desk
+            space: library
+            folderId: bfd_3Tn6Wq1Zp8Lc4Vx7Hm2Rk5Ys
+          - botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            name: Inbox Triage
+            avatarSeed: inbox-triage
+            space: mine
+            folderId: bfd_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr
+        nextCursor: null
+    PlacedBot:
+      summary: A Bot now in a folder of the Org library.
+      value:
+        place:
+          botId: agent_2c7d1e4f-8a9b-4c3d-9e1f-5a6b7c8d9e0f
+          name: Deal Desk
+          avatarSeed: deal-desk
+          space: library
+          folderId: bfd_3Tn6Wq1Zp8Lc4Vx7Hm2Rk5Ys

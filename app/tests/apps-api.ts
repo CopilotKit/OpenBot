@@ -114,6 +114,22 @@ export type TodayDirectoryApp = {
   keyVersion?: DirectoryKeyVersion;
 };
 
+/** The sign-in entries returned for the Apps step's popular Cloud searches. */
+export const popularCloudApps: TodayDirectoryApp[] = (
+  [
+    ["gmail", "Gmail"],
+    ["googlecalendar", "Google Calendar"],
+    ["slack", "Slack"],
+    ["notion", "Notion"],
+    ["googledrive", "Google Drive"],
+    ["outlook", "Outlook"],
+    ["microsoft_teams", "Microsoft Teams"],
+    ["linear", "Linear"],
+    ["github", "GitHub"],
+    ["hubspot", "HubSpot"],
+  ] as const
+).map(([slug, name]) => ({ slug, name, connection: { kind: "consent" } }));
+
 /** A deployment, described as today's routes answered it. */
 export type AppsFixture = {
   servers?: readonly TodayServer[];

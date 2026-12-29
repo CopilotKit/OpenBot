@@ -173,7 +173,7 @@ function section(view: ReturnType<typeof draw>, heading: string) {
 
 test("your written and learned skills are one list, each marked with how it was made", async () => {
   const view = draw("team");
-  await view.findByRole("heading", { name: "Skills" });
+  await view.findByRole("heading", { name: "Plugins" });
   const yours = section(view, "Your skills");
   const written = within(yours).getByText("Weekly report");
   expect(written.textContent).toContain("Written");
@@ -183,11 +183,20 @@ test("your written and learned skills are one list, each marked with how it was 
   expect(within(yours).queryByText("Onboarding")).toBeNull();
   const workspace = section(view, "Organization skills");
   expect(within(workspace).getByText("Onboarding")).toBeTruthy();
+
+  const user = userEvent.setup({ document });
+  const search = view.getByRole("searchbox", { name: "Search skills" });
+  await user.type(search, "refund");
+  expect(within(yours).getByText("Refund order")).toBeTruthy();
+  expect(within(yours).queryByText("Weekly report")).toBeNull();
+  expect(view.queryByText("Onboarding")).toBeNull();
+  await user.type(search, "{Backspace>6/}");
+  expect(within(yours).getByText("Weekly report")).toBeTruthy();
 });
 
 test("in the personal edition, the skills written for every Bot are yours too, and open their own page", async () => {
   const view = draw("personal");
-  await view.findByRole("heading", { name: "Skills" });
+  await view.findByRole("heading", { name: "Plugins" });
   const yours = section(view, "Your skills");
   const everyBot = within(yours).getByText("Onboarding");
   expect(everyBot.textContent).toContain("Written");
@@ -201,10 +210,13 @@ test("in the personal edition, the skills written for every Bot are yours too, a
 
 test("New skill opens the side panel, and Teach a Bot is a row where a browser can run", async () => {
   const view = draw("team", { browser: true });
-  await view.findByRole("heading", { name: "Skills" });
-  expect(view.getByText("New skill").closest("a")?.getAttribute("href")).toBe(
-    "/skills?new=true",
-  );
+  await view.findByRole("heading", { name: "Plugins" });
+  await userEvent
+    .setup({ document })
+    .click(view.getByRole("button", { name: "Add skill" }));
+  expect(
+    view.getByRole("menuitem", { name: "New skill" }).getAttribute("href"),
+  ).toBe("/skills?new=true");
   expect(
     view.getByRole("link", { name: /Record a task/ }).getAttribute("href"),
   ).toBe("/browser");
@@ -212,15 +224,18 @@ test("New skill opens the side panel, and Teach a Bot is a row where a browser c
 
 test("in the personal edition, New skill opens the form whose skill has a switch per Bot", async () => {
   const view = draw("personal");
-  await view.findByRole("heading", { name: "Skills" });
-  expect(view.getByText("New skill").closest("a")?.getAttribute("href")).toBe(
-    "/skills/new",
-  );
+  await view.findByRole("heading", { name: "Plugins" });
+  await userEvent
+    .setup({ document })
+    .click(view.getByRole("button", { name: "Add skill" }));
+  expect(
+    view.getByRole("menuitem", { name: "New skill" }).getAttribute("href"),
+  ).toBe("/skills/new");
 });
 
 test("when recording is unavailable, existing recordings can still be analyzed", async () => {
   const view = draw("team");
-  await view.findByRole("heading", { name: "Skills" });
+  await view.findByRole("heading", { name: "Plugins" });
   expect(view.queryByRole("link", { name: /Record a task/ })).toBeNull();
   expect(
     view.getByRole("button", { name: /^Learn from saved recordings/ }),
@@ -229,26 +244,32 @@ test("when recording is unavailable, existing recordings can still be analyzed",
 
 test("the skills you wrote and New skill stay when Learning can't be read", async () => {
   const view = draw("team", { learning: false });
-  await view.findByRole("heading", { name: "Skills" });
+  await view.findByRole("heading", { name: "Plugins" });
   await view.findByText(
     "Couldn't load your Learning settings. Try again in a moment.",
   );
   const yours = section(view, "Your skills");
   expect(within(yours).getByText("Weekly report")).toBeTruthy();
-  expect(view.getByText("New skill")).toBeTruthy();
+  await userEvent
+    .setup({ document })
+    .click(view.getByRole("button", { name: "Add skill" }));
+  expect(view.getByRole("menuitem", { name: "New skill" })).toBeTruthy();
   expect(view.queryByText(/No skills yet/)).toBeNull();
 });
 
 test("in the personal edition too, the skills you wrote and New skill stay when Learning can't be read", async () => {
   const view = draw("personal", { learning: false });
-  await view.findByRole("heading", { name: "Skills" });
+  await view.findByRole("heading", { name: "Plugins" });
   await view.findByText(
     "Couldn't load your Learning settings. Try again in a moment.",
   );
   const yours = section(view, "Your skills");
   expect(within(yours).getByText("Weekly report")).toBeTruthy();
   expect(within(yours).getByText("Onboarding")).toBeTruthy();
-  expect(view.getByText("New skill")).toBeTruthy();
+  await userEvent
+    .setup({ document })
+    .click(view.getByRole("button", { name: "Add skill" }));
+  expect(view.getByRole("menuitem", { name: "New skill" })).toBeTruthy();
   expect(view.queryByText(/No skills yet/)).toBeNull();
 });
 
@@ -428,7 +449,7 @@ test("uploading a skill says what became of each one, and the list shows the new
       ]),
   );
   const view = draw("team", { serve });
-  await view.findByRole("heading", { name: "Skills" });
+  await view.findByRole("heading", { name: "Plugins" });
   // Nothing is said until a file is picked.
   expect(view.container.querySelector("[data-slot=skill-upload]")).toBeNull();
 
@@ -495,7 +516,7 @@ test("an upload the server refuses says why in its words, and one over 30 MB is 
     () => skillsResponse([]),
   );
   const view = draw("personal", { serve });
-  await view.findByRole("heading", { name: "Skills" });
+  await view.findByRole("heading", { name: "Plugins" });
 
   await userEvent
     .setup({ document })

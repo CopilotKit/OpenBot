@@ -1,3 +1,9 @@
+import {
+  ASK_BEFORE_TITLE,
+  AUTO_REVIEW_TITLE,
+  HOST_COMMANDS_TITLE,
+  MODE_TITLE,
+} from "@openbot/shared/approval-settings-words";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import {
@@ -115,10 +121,12 @@ const PREFERENCE_TITLE: Record<string, string> = {
   narration: "Narration",
 };
 
+/** Settings → Approvals' own row titles (shared/approval-settings-words.ts). */
 const APPROVAL_TITLE: Record<string, string> = {
-  enabled: "Extra vigilant",
-  autoReview: "Auto-review",
-  hostCommands: "Commands on your computer",
+  enabled: ASK_BEFORE_TITLE,
+  autoReview: AUTO_REVIEW_TITLE,
+  hostCommands: HOST_COMMANDS_TITLE,
+  mode: MODE_TITLE,
 };
 
 const keysOf = (value: unknown) =>

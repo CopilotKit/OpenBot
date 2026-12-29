@@ -38,6 +38,7 @@ import {
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { reviewerGuidanceQueryOptions } from "@/lib/reviewer-guidance/queries";
 import { queryClient } from "@/query-client";
+import { MODE_LABELS } from "./ask-first-copy";
 import {
   HOST_LABELS,
   LabelSelect,
@@ -116,6 +117,101 @@ export function TeamApprovalSettings() {
       {settings ? (
         <PageSection title="Organization settings">
           <PageRows>
+            {settings.autoModeAvailable === undefined ? null : (
+              <>
+                <Item size="sm">
+                  <ItemContent>
+                    <ItemTitle id="auto-mode-available-title">
+                      Let members use Auto mode
+                    </ItemTitle>
+                    <ItemDescription
+                      className="line-clamp-none"
+                      id="auto-mode-available-description"
+                    >
+                      In Auto, OpenBot's safety check answers instead of the
+                      member for sending, posting, and routine edits. Deleting,
+                      sharing, paying, and sign-in details still ask them. Off
+                      keeps everyone on Manual.
+                    </ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    <Switch
+                      aria-describedby="auto-mode-available-description"
+                      aria-labelledby="auto-mode-available-title"
+                      checked={settings.autoModeAvailable}
+                      disabled={team.isPending}
+                      onCheckedChange={(autoModeAvailable) =>
+                        team.mutate({ autoModeAvailable })
+                      }
+                    />
+                  </ItemActions>
+                </Item>
+                <Separator />
+                {settings.skipApprovalsAvailable === undefined ? null : (
+                  <>
+                    <Item size="sm">
+                      <ItemContent>
+                        <ItemTitle id="skip-approvals-available-title">
+                          Let members use Skip approvals
+                        </ItemTitle>
+                        <ItemDescription
+                          className="line-clamp-none"
+                          id="skip-approvals-available-description"
+                        >
+                          For one conversation or one Bot, Bots send, post,
+                          share, and change things without asking, and nothing
+                          checks them first. Deleting, paying, sign-in details,
+                          and security settings still ask. Turning this off
+                          stops it everywhere right away.
+                          {settings.skipApprovalsAvailableSet === false &&
+                          !settings.skipApprovalsAvailable
+                            ? " It's off until you turn it on."
+                            : ""}
+                        </ItemDescription>
+                      </ItemContent>
+                      <ItemActions>
+                        <Switch
+                          aria-describedby="skip-approvals-available-description"
+                          aria-labelledby="skip-approvals-available-title"
+                          checked={settings.skipApprovalsAvailable}
+                          disabled={team.isPending}
+                          onCheckedChange={(skipApprovalsAvailable) =>
+                            team.mutate({ skipApprovalsAvailable })
+                          }
+                        />
+                      </ItemActions>
+                    </Item>
+                    <Separator />
+                  </>
+                )}
+                <Item size="sm">
+                  <ItemContent>
+                    <ItemTitle>Default mode for members</ItemTitle>
+                    <ItemDescription className="line-clamp-none">
+                      {!settings.autoModeAvailable
+                        ? "Members work in Manual while Auto is off."
+                        : settings.defaultModeSet === false
+                          ? "Members who haven't chosen a mode work in this one. Until you choose, it's OpenBot's default for your plan: Auto, or Manual on an enterprise plan."
+                          : "Members who haven't chosen a mode work in this one."}
+                    </ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    <LabelSelect
+                      disabled={team.isPending || !settings.autoModeAvailable}
+                      label="Default mode for members"
+                      labels={MODE_LABELS}
+                      onChange={(defaultMode) => team.mutate({ defaultMode })}
+                      value={
+                        settings.autoModeAvailable
+                          ? (settings.defaultMode ?? "manual")
+                          : "manual"
+                      }
+                    />
+                  </ItemActions>
+                </Item>
+                <Separator />
+              </>
+            )}
             <Item size="sm">
               <ItemContent>
                 <ItemTitle id="enforce-auto-review-title">

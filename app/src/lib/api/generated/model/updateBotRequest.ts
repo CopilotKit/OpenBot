@@ -15,7 +15,7 @@ import type { BotVisibility } from "./botVisibility";
 /**
  * What changes about a Bot: only the fields to change. A field left out keeps the value it has, so a change to one field never writes another back as an app last read it. Sending every field, as apps did before, still works and changes what it says. A server older than this needed name, title, roleDescription and visibility on every change; getDeployment says partialBotChanges where they may be left out.
  */
-export interface UpdateBotRequest {
+export type UpdateBotRequest = {
   name?: BotName;
   title?: BotTitle;
   roleDescription?: BotRoleDescription;
@@ -27,4 +27,15 @@ export interface UpdateBotRequest {
   instructions?: BotInstructions;
   /** A model from the connected provider and its thinking level. Null resets to the deployment default. Omit to keep the current setting. */
   defaultModel?: BotDefaultModelInput | null;
-}
+} & (
+  | { name: BotName }
+  | { title: BotTitle }
+  | { roleDescription: BotRoleDescription }
+  | { visibility: BotVisibility }
+  | { endpoint: BotEndpoint }
+  | { auth: BotKey }
+  | { isolated: BotIsolated }
+  | { computer: BotComputer }
+  | { instructions: BotInstructions }
+  | { defaultModel: BotDefaultModelInput | null }
+);

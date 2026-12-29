@@ -1,0 +1,49 @@
+name: Set up Bun
+description: >-
+  Puts the pinned Bun (and bunx) on the PATH, through .github/actions/cached-tool: from the Actions
+  cache, keyed by version, runner and the zip's SHA-256, and downloaded from Bun's release only on a
+  miss, with a stalled download given up and tried again. The pin is in bun.sh.
+
+# Every job that runs Bun installs it here (scripts/ci-tool-cache.test.ts holds .github/ to it).
+# On 18 Dec 2026 oven-sh/setup-bun, run with no-cache, downloaded bun-linux-x64.zip from GitHub
+# Releases in every job; on Depot runners the download sat at 0 bytes for about 5 minutes until the
+# job's time limit cancelled it, three runs in 30 minutes. setup-bun's download has no time limit
+# of its own (it calls @actions/tool-cache's downloadTool, which retries a failed request but never
+# a stalled one), and a composite action's step takes no timeout-minutes.
+
+inputs:
+  cache:
+    description: >-
+      "false" downloads every time and caches nothing, for a job that must build only from the
+      tree (a release: see desktop-build.yml's cache rule). Windows never uses the cache: a cached
+      file is kept relative to the workspace, which moves between drives there.
+    required: false
+    default: "true"
+
+outputs:
+  path:
+    description: The bun executable, an absolute path.
+    value: ${{ steps.bun.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - id: pin
+      shell: bash
+      env:
+        BUN_SH: ${{ github.action_path }}/bun.sh
+      run: bash "$BUN_SH" pin
+    - id: bun
+      uses: $/.github/actions/cached-tool
+      with:
+        name: bun
+        version: ${{ steps.pin.outputs.version }}
+        url: ${{ steps.pin.outputs.url }}
+        sha256: ${{ steps.pin.outputs.sha256 }}
+        extract: ${{ steps.pin.outputs.extract }}
+        cache: ${{ inputs.cache == 'true' && runner.os != 'Windows' }}
+    - shell: bash
+      env:
+        BUN_SH: ${{ github.action_path }}/bun.sh
+        DIR: ${{ steps.bun.outputs.dir }}
+      run: bash "$BUN_SH" link "$DIR"

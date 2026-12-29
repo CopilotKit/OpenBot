@@ -20,13 +20,13 @@ Regenerate it with `bun run diagram` after changing anything it shows.
 | `agent-langgraph-ts`     | 4215                       | The TypeScript LangGraph engine new Bots run on, started in every edition.                                                                 |
 | `agent-harness`          | 4202                       | The Bot framework harness chosen during setup, one of the `agent-<framework>` images, behind the `harness` compose profile.                 |
 | `supervisor`             | 4500 host / 4300 container | Creates, stops, resets, and lists per-Bot computer containers.                                                                              |
-| PostgreSQL               | 5432                       | Product data, audit rows, credentials, policy, grants, channels, components, and the work queue.                                           |
+| PostgreSQL               | none on the host           | Product data, audit rows, credentials, policy, grants, channels, components, and the work queue.                                           |
 | `object-storage`         | none on the host           | The S3-compatible store artifacts are kept in, with versioning on, so every save is a version. Only `server` reads and writes it.           |
 | CopilotKit Intelligence  | external                   | Durable threads, memory, Learning, and realtime gateway. OpenBot Desktop runs a local one through its bundled CopilotKit CLI, on k3d.      |
 
 `scripts/start.sh` starts PostgreSQL, `object-storage`, `agent-computer`, `agent-langgraph-ts`, the managed Bot `agent-langgraph-agui` (not for the personal edition, whose Bot runs inside the server) and the supervisor (unless `OPENBOT_ONE_COMPUTER_EACH=false`) through Docker Compose. It then starts `server` as a Compose service, and `app` on the host. The server applies its own migrations when it starts and does the scheduled work itself: firing routines, cleaning up unsent attachments and suspending idle computers. The server, the computer and the supervisor run from the published OpenBot images, at the tag in `backend-images.env`; the Bots and `app` run from the checkout.
 
-`server` and `agent-computer` run from one image, the OpenBot image, each as a container of its own started with the command for its part: `/app/bin/openbot server` and `/app/bin/openbot-computer`. The computer's container is given none of the server's settings, so a Bot's shell there reads no key, no licence and no database address, and the server's executable in that image does not start from it. Every computer the supervisor makes runs from that image the same way. `server` is behind the `openbot` profile, so a plain `docker compose up` starts what it always did and `start.sh` names it. OpenBot Desktop runs it with PostgreSQL and one `agent-computer` (and `agent-harness` when a harness was picked), and starts no supervisor and none of the bundled Bots. A Compose file whose server does that work says so on one top-level line, `x-openbot-scheduled-work: server`. This release's file still defines a one-shot `migrate` and a `worker` behind the same profile, which nothing starts: they are there for one release, so an OpenBot Desktop app from the release before reads the file as current. The Compose file of a release up to 1.0.3 has no such line and uses both; Desktop reads the installed file and runs such an installation as that file requires, which is the state during an update and after one that rolled back.
+`server` and `agent-computer` run from one image, the OpenBot image, each as a container of its own started with the command for its part: `/app/bin/openbot server` and `/app/bin/openbot-computer`. The computer's container is given none of the server's settings, so a Bot's shell there reads no key, no license and no database address, and the server's executable in that image does not start from it. Every computer the supervisor makes runs from that image the same way. `server` is behind the `openbot` profile, so a plain `docker compose up` starts what it always did and `start.sh` names it. OpenBot Desktop runs it with PostgreSQL and one `agent-computer` (and `agent-harness` when a harness was picked), and starts no supervisor and none of the bundled Bots. A Compose file whose server does that work says so on one top-level line, `x-openbot-scheduled-work: server`. This release's file still defines a one-shot `migrate` and a `worker` behind the same profile, which nothing starts: they are there for one release, so an OpenBot Desktop app from the release before reads the file as current. The Compose file of a release up to 1.0.3 has no such line and uses both; Desktop reads the installed file and runs such an installation as that file requires, which is the state during an update and after one that rolled back.
 
 Several API replicas can share one database. What one changes reaches the others through PostgreSQL `LISTEN`/`NOTIFY`: `channel_activity` (a conversation's new message or name, for the people watching it), `action_policy_changed` (a saved action policy), `enterprise_settings_changed` (the enterprise controls), `openbot_work_offered` (work was queued, so a sweep starts now instead of at its next poll), `openbot_data_changed` (something a person sees outside their conversations changed, so their app reads it again), and `openbot_artifact_activity` and `openbot_artifact_access` (an artifact's threads, viewers and who may open it). A notification is never the record: the listener re-reads the row or the queue, and a missed one is covered by a re-read on reconnect or the next poll.
 
@@ -236,6 +236,8 @@ Secret entry is separate from chat content. The audit trail records that a secre
 
 The Computer panel beside the conversation has two tabs. **Screen** is the live browser, proxied over a websocket (`/api/v2/organizations/{organizationId}/computers/{botId}/screen`) and gated on the same question as every other route about that Bot. **Terminal** is the Bot's one live shell on its computer: each command is typed into the same bash, so `cd` and the environment carry over, and its output streams as it runs. It is proxied the same way (`.../computers/{botId}/terminal`), and whoever may watch the screen may watch it. Both sockets are described in `api/asyncapi.yaml`. **Take control** gives a person its keyboard as it does the browser's. The Activity list is what the Bot did away from the browser: every command with its output and exit code, every file read, write and listing, newest first.
 
+A command runs for up to 2 minutes unless the Bot passes a longer `timeout`, up to 10 minutes. A command that runs past its timeout is not stopped. It carries on in the background, and the Bot is told where its output goes: a log under `.background/` in its workspace, which the Bot reads with its file tool. The Bot can also start a command in the background on purpose (`run_in_background`), such as a dev server or a long build. A background command runs for 30 minutes, or for the time the Bot asks for, up to 2 hours. The Bot stops one by stopping everything on the terminal its answer names, so a list or a loop stops whole. The next command's answer says which background commands have ended. A command that opens by sleeping 2 seconds or more is refused, with the way to wait instead. In one step, the Bot's file reads and listings go to the computer together, and a read that fails stops nothing else. A command or browser action that fails stops the rest of the step, and each call after it is answered as not run. This works the same for every Bot, connected ones included.
+
 Activity is read from the conversation's own tool results, so reopening the conversation shows it again, and it keeps no copy of its own. It is a window rather than a record; the record is the audit trail, which is server-side, survives restarts, and is what an investigation reads. A saved file contributes its path and size and never its contents, matching the write route, which declines to echo them because a Bot may be saving something it was told in confidence.
 
 ## Coworkers and channels
@@ -248,12 +250,46 @@ A coworker is a durable Bot profile:
 
 A channel is a conversation with one coworker and a CopilotKit Intelligence thread mapping. Starting a new channel creates a new thread.
 
-For a message with no named Bot, the intent router chooses from the person's roster. If it cannot
-choose confidently, a unique app holder may receive the message instead of the default Bot. When
-different named apps point to different unique holders, that fallback is ambiguous and the default
-stays selected; roster order does not decide which Bot owns the conversation.
+A message with no named Bot goes to the person's default Bot: their own General Assistant (the one
+OpenBot makes every member), or in the personal edition its everyday Bot (the Bot picked at setup,
+else the Personal Assistant), whichever Bot they talked to last. A person with neither (they
+deleted theirs, or the deployment makes nobody their own) gets the Bot they last talked to, else
+their first own Bot, and only then the organization's (`newConversationBot` in the app,
+`defaultRoutingProfile` on the server). No model picks it: the app decides before the conversation
+is made, with no request. A skill picked with `/` that the default Bot lacks sends the message to
+the first Bot in that order that has it, and skills no one Bot has together are refused with the
+message kept. Naming a Bot is explicit: `@`, To:, a Bot's own page or
+a link. `POST .../conversations/route` answers the same way for released apps that still ask it.
 
 A group conversation holds several Bots. An Intelligence thread admits exactly one agent, so each Bot gets a thread of its own in the group (`group_bot_threads`), and what the people in it read is a shared transcript (`group_messages`) with every reply attributed to its speaker. A Bot that names a peer as `@Name` hands the conversation to it under the same grant, caps and audit rows as any other hop.
+
+A shared conversation (`shared` on the conversation) holds people and one or more Bots that work
+for the conversation, not for whoever asks. Each Bot has one thread there, shared by every member,
+which belongs to the conversation in Intelligence rather than to a person; the person who asked a
+turn stays its actor. A run there reaches nothing that belongs to one person (their connected
+accounts, memory, saved logins, their own conversations), so every member reads every reply as it
+is written. Only the Bots a message names with `@` answer, side by side, one turn per Bot at a time;
+a message naming no Bot is for the people and no Bot answers it, as in Slack and Microsoft Teams. Only
+the person who asked a turn can stop it, answer its question or decide its approval
+(`CONVERSATION_ONLY_ASKER`); a wait says whom it is waiting on (`askedFor`). Shared conversations are
+offered per person (`getDeployment.sharedConversations`), an admin can turn them off for the
+organization (`/settings/shared-conversations`), and an app that does not name the
+`shared-conversations` capability is never shown one. Adding people to a plain group or to a
+conversation with one Bot makes a separate shared conversation (`startedFrom`); the source is left as it
+is and none of it is copied.
+
+Every member who has a shared conversation open sees it live. The conversation events socket sends
+three frames there, only to a socket that reads `shared-conversations` and never with a `channelId`:
+a Bot's turn changing state (`conversationTurn`), who has it open (`conversationPresence`) and who is
+typing (`conversationTyping`). A turn frame reads the transcript again; while a line is running, the
+app asks a join token for that Bot (`createConversationJoinToken` with `botId`) and follows that one
+run on the gateway from its line's `runId` (`app/src/lib/live/run-stream.ts`), at most four at once.
+The gateway replays a run from its start on every join, compacted, so after a drop the app joins
+again with a new token and builds that connection's reply from nothing, drawing it once it has caught
+up. A line it does not follow, or whose connection is down, grows by the transcript's 1.5-second
+refresh, as before; after three joins in a row that hear nothing it stops asking. Presence is said on open and every 20 seconds and
+dropped on close (`joinConversationPresence`, `leaveConversationPresence`), behind the same switch as
+artifact presence; typing is said at most every 3 seconds and shown for 6.
 
 Who may reach one is decided by membership: every channel route resolves the caller in
 `channel_memberships` and refuses without a row. `channels.allowed_groups` is declared in the
@@ -403,7 +439,7 @@ A catalogue entry says whose credential a Bot reaches it with, which is a differ
 
 Every MCP call checks the grant first, then evaluates the same action policy engine with MCP context, then audits the result.
 
-Whether a person can use an app through a Bot is answered once, on the server, from those same facts (the app's row, the Bot's grants, the person's own connection, a Shared app's team account) as one of eight states: `ready`, `not_connected`, `reconnect`, `shared_not_connected`, `shared_not_approved`, `disabled`, `not_granted` or `owner_grantable`. `shared_not_connected`, `disabled` and `not_granted` are an administrator's to fix, so a person can file a request (`app_access_requests`) for exactly what the state is missing; under `shared_not_approved` the shared-use gate files the administrator's request itself, and `owner_grantable` is the Bot owner's to do. Approving a filed request performs it (switching the app on, or granting it to the Bot) through the same code paths the admin screens use. See [Composio](plugins/composio.md#what-an-app-is-for-one-person-on-one-bot).
+Whether a person can use an app through a Bot is answered once, on the server, from those same facts (the app's row, the Bot's grants, the person's own connection, a Shared app's team account) as one of eight states: `ready`, `not_connected`, `reconnect`, `shared_not_connected`, `shared_not_approved`, `disabled`, `not_granted` or `owner_grantable`. `shared_not_connected`, `disabled` and `not_granted` are an administrator's to fix, so a person can file a request (`app_access_requests`) for exactly what the state is missing; under `shared_not_approved` the shared-use gate files the administrator's request itself, and `owner_grantable` is the Bot owner's to do. Approving a filed request performs it (switching the app on, or granting it to the Bot) through the same code paths the admin screens use. See [Composio](plugins/composio.md#what-a-connector-is-for-one-person-on-one-bot).
 
 ### Writing a skill in a conversation
 
@@ -428,11 +464,11 @@ This narrows the offer. It is not a boundary, and it never substitutes for one. 
 
 ### Holding more tools than one request carries
 
-Offered is not always sent. One app approval can grant a Bot hundreds of tools (Shopify brought 239), and every tool sent on every step costs context and worsens the model's choice; Chat Completions refuses a request with more than 128, and the Responses API caps the compiled size of the strict schemas in one request. So past fifty tools, an app's offered tools wait behind one ordinary tool, `search_tools`, unless a chosen skill asked for them or they find sources on the web. The Bot's own tools stay in front of the model on every step.
+Offered is not always sent. One app approval can grant a Bot hundreds of tools (Shopify brought 239), and every tool sent on every step costs context and worsens the model's choice; Chat Completions refuses a request with more than 128, and the Responses API caps the compiled size of the strict schemas in one request. So past fifty tools, an app's offered tools wait behind one ordinary tool, `search_tools`, unless a chosen skill asked for them or they find sources on the web. OpenBot's own most-used tools (the search, the plan, the guides, the clock, reading a web page, loading a skill, asking the person, making an artifact, the computer's shell and files, the browser and the cards) stay in front of the model on every step; the rest of its own are named in the Bot's instructions and load by name, as Claude Code's deferred tools do.
 
 The model searches in a few words, and the tools a search names are sent from its next step on, under their real names, for the next few turns. Which tools those are is read back from the search answers in the conversation itself, so nothing is held between steps or on any one replica. The runtime fixes a run's tools when it starts, so this is done by wrapping the model: every step passes through it, and it decides which tool definitions go up.
 
-Like narrowing, this is not a boundary. Every granted tool stays registered with the runtime and executes through the plugin store's `callTool`, so a waiting tool is checked, evaluated and audited exactly as a shown one is, and a search ranks only what the Bot was granted. Where a route's row of the provider table (`shared/model-call-policy.json`, `tools.search_tool`) names the provider's own tool search (Anthropic's on Claude, OpenAI's `tool_search` on GPT from 5.4, on the API and a ChatGPT plan), an engine that loads deferred tools itself sends every waiting tool marked `defer_loading`, the provider's search finds and loads them inside the model's own response, and OpenBot's search is offered only for what the Bot could add. Everywhere else OpenBot's own search answers, as above.
+Like narrowing, this is not a boundary. Every granted tool stays registered with the runtime and executes through the plugin store's `callTool`, so a waiting tool is checked, evaluated and audited exactly as a shown one is, and a search ranks only what the Bot was granted. A run whose model calls go through OpenBot's model gateway, or whose Bot loads deferred tools itself (`openbot.deferredTools`), is sent its tools the way Claude Code sends its own: the tools it needs on every step whole, one small deferred placeholder from the first step, and every other tool by name only, in the Bot's instructions. OpenBot's `search_tools` finds them on every route. A tool a search loads joins the end of the tool list from the next step on, marked deferred, and stays for the rest of the conversation, so the start of every request stays the same and the provider's cache holds. A Bot that declares nothing gets the mark (`x-openbot-deferred`) in each deferred tool's own JSON Schema; the engine hands the schema to its model unread, and the gateway turns the mark into the route's own form: Anthropic's `defer_loading` with the search's answer as a `tool_reference`, OpenAI's `additional_tools` item after the answer, or, on a route with neither, the tool called through `call_found_tool`. A call by name to a tool not loaded yet runs when its arguments fit, and is told the tool's parameters and how to load it when they don't. The provider's own tool search (`tools.search_tool` in `shared/model-call-policy.json`) is kept only for a conversation that already used it, because it needs every waiting tool sent whole on every step.
 
 Before the model call, a run is counted, without what waits. A run that would still send more than Chat Completions accepts, or more than search allows, is refused with a sentence, and the audit trail records `agent.tool_limit_refused`.
 

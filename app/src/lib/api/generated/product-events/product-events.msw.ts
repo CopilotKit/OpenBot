@@ -11,7 +11,9 @@ import type {
 import type {
   AppError,
   DesktopInstallation,
+  FirstTouchReport,
   NudgeEvent,
+  OnboardingEvent,
   ProductEvent,
 } from "../model";
 
@@ -51,6 +53,29 @@ export const getRecordAppOpenMockHandler = (
   return http.post(
     "*/api/v2/people/me/app-opens",
     async (info: Parameters<HttpResponseResolver>[0]) => {
+      if (typeof overrideResponse === "function") {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getRecordFirstTouchMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, FirstTouchReport>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, FirstTouchReport>(
+    "*/api/v2/attribution/first-touch",
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, FirstTouchReport>>[0],
+    ) => {
       if (typeof overrideResponse === "function") {
         await overrideResponse(info);
       }
@@ -162,11 +187,40 @@ export const getRecordNudgeEventMockHandler = (
     options,
   );
 };
+
+export const getRecordOnboardingEventMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, OnboardingEvent>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string }, OnboardingEvent>(
+    "*/api/v2/organizations/:organizationId/onboarding-events",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, OnboardingEvent>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === "function") {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
 export const getProductEventsMock = () => [
   getRecordDesktopInstallationMockHandler(),
   getRecordAppOpenMockHandler(),
+  getRecordFirstTouchMockHandler(),
   getRecordProductEventMockHandler(),
   getRecordAppErrorMockHandler(),
   getRecordSignedOutAppErrorMockHandler(),
   getRecordNudgeEventMockHandler(),
+  getRecordOnboardingEventMockHandler(),
 ];

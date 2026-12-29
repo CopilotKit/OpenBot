@@ -5,7 +5,7 @@
 /**
  * What to change. Only the fields sent change, and at least one must be sent.
  */
-export interface UpdateRoutineRequest {
+export type UpdateRoutineRequest = {
   /**
    * A new name, at most 100 characters. Empty takes the name away, and the routine is called by what it does.
    * @maxLength 100
@@ -32,4 +32,9 @@ export interface UpdateRoutineRequest {
    * @pattern \S
    */
   timezone?: string;
-}
+} & (
+  | { title: string }
+  | { instruction: string }
+  | { cron: string }
+  | { timezone: string }
+);

@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, normalize, sep } from "node:path";
 import type { Browser, Route } from "playwright-core";
+import { appVite } from "./app-vite";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
@@ -38,7 +39,6 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   | "chromium"
   | "webkit"
 )[];
-const APP = join(import.meta.dir, "..");
 
 const LIVE = {
   icon: "/favicon.ico",
@@ -85,19 +85,9 @@ beforeAll(async () => {
   if (!dist) {
     made = mkdtempSync(join(tmpdir(), "openbot-staging-icon-"));
     dist = made;
-    const build = Bun.spawn(
-      [
-        "bun",
-        "--bun",
-        "node_modules/vite/bin/vite.js",
-        "build",
-        "--outDir",
-        dist,
-        "--emptyOutDir",
-        "--logLevel",
-        "error",
-      ],
-      { cwd: APP, stdout: "inherit", stderr: "inherit" },
+    const build = appVite(
+      ["build", "--outDir", dist, "--emptyOutDir", "--logLevel", "error"],
+      { stdout: "inherit", stderr: "inherit" },
     );
     if ((await build.exited) !== 0) throw new Error("vite build failed");
   }

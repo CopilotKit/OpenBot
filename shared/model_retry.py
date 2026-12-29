@@ -37,6 +37,9 @@ MODES: tuple[str, ...] = ("attended", "unattended")
 _PATTERNS: tuple[str, ...] = (
     "silent",
     "spent",
+    "spentKinds",
+    "setup",
+    "setupKinds",
     "notSpent",
     "tooLarge",
     "wrongKey",
@@ -87,6 +90,23 @@ def _load() -> dict[str, Any]:
         codes = policy.get(key)
         if not isinstance(codes, list) or not all(isinstance(code, str) for code in codes):
             raise RuntimeError(f"{_WHERE}: {key} must be a list of strings.")
+    statuses = policy.get("unreachedStatuses")
+    if not isinstance(statuses, list) or not all(
+        isinstance(status, int) and not isinstance(status, bool) for status in statuses
+    ):
+        raise RuntimeError(f"{_WHERE}: unreachedStatuses must be a list of HTTP statuses.")
+    overload = policy.get("overload")
+    if not isinstance(overload, dict):
+        raise RuntimeError(f"{_WHERE}: overload must be an object.")
+    overload_statuses = overload.get("statuses")
+    if not isinstance(overload_statuses, list) or not all(
+        isinstance(status, int) and not isinstance(status, bool) for status in overload_statuses
+    ):
+        raise RuntimeError(f"{_WHERE}: overload.statuses must be a list of numbers.")
+    if not isinstance(overload.get("words"), str) or not overload["words"]:
+        raise RuntimeError(f"{_WHERE}: overload.words must be a non-empty string.")
+    for key in ("backgroundRetries", "inARowBeforeFallback"):
+        _number(overload.get(key), f"overload.{key}")
     return policy
 
 
@@ -102,6 +122,9 @@ def _pattern(name: str) -> re.Pattern[str]:
 
 SILENT = _pattern("silent")
 SPENT = _pattern("spent")
+SPENT_KINDS = _pattern("spentKinds")
+SETUP = _pattern("setup")
+SETUP_KINDS = _pattern("setupKinds")
 NOT_SPENT = _pattern("notSpent")
 TOO_LARGE = _pattern("tooLarge")
 WRONG_KEY = _pattern("wrongKey")
@@ -112,7 +135,14 @@ GOOGLE_QUOTA = _pattern("googleQuota")
 GOOGLE_NO_QUOTA = _pattern("googleNoQuota")
 BROKEN_WORDS = _pattern("brokenWords")
 BROKEN_CODES = frozenset(RETRY_POLICY["brokenCodes"])
+UNREACHED_STATUSES = frozenset(RETRY_POLICY["unreachedStatuses"])
 UNREACHED_CODES = frozenset(RETRY_POLICY["unreachedCodes"])
+
+
+def is_unreached_status(status: int | None) -> bool:
+    """Whether a status is a proxy in front of the model's address saying nothing is there
+    (Cloudflare's 521, 522, 523 and 530): the address is down or gone."""
+    return status is not None and status in UNREACHED_STATUSES
 
 
 @dataclass(frozen=True)
@@ -271,10 +301,30 @@ def quota_of(text: str, kinds: str = "") -> str | None:
         if DAILY.search(text):
             return "daily_quota"
         return None
-    if re.search(r"insufficient_quota|billing|enforced_spend_limit", kinds) or SPENT.search(text):
+    if SPENT_KINDS.search(kinds) or SPENT.search(text):
         return "spend"
     if DAILY.search(text):
         return "daily_quota"
+    return None
+
+
+def is_setup_problem(text: str, kinds: str = "") -> bool:
+    """Whether the provider says it is not set up to serve this model for this account (a router
+    with no provider key for it, a plan or region it needs). Why, with the Cloud answer: model-retry.ts."""
+    return bool(SETUP.search(text) or SETUP_KINDS.search(kinds))
+
+
+def person_must_fix(text: str, kinds: str = "") -> str | None:
+    """THE ONE RULE for an answer whose status looks temporary (408, 409, 429, 5xx, or an error
+    part way through a stream): words that say only the person can fix it decide before the status.
+    The same order as `personMustFix` in model-retry.ts."""
+    quota = quota_of(text, kinds)
+    if quota:
+        return quota
+    if WRONG_KEY.search(text) or WRONG_KEY.search(kinds):
+        return "key"
+    if is_setup_problem(text, kinds):
+        return "setup"
     return None
 
 
@@ -296,9 +346,9 @@ def sort_provider_answer(
     if status is None:
         return OTHER
     if status == 429:
-        quota = quota_of(text, kinds)
-        if quota:
-            return _needs_person(quota)
+        must_fix = person_must_fix(text, kinds)
+        if must_fix:
+            return _needs_person(must_fix)
         # A request too large for the limit itself: the same request gets the same answer.
         if told_not_to or TOO_LARGE.search(text):
             return OTHER
@@ -312,9 +362,20 @@ def sort_provider_answer(
         # A key the provider won't take: a 401 or 403, or a 400 that says so (Gemini, xAI).
         if status in (401, 403) or WRONG_KEY.search(text) or WRONG_KEY.search(kinds):
             return _needs_person("key")
+        if is_setup_problem(text, kinds):
+            return _needs_person("setup")
+        # Every other 4xx: the same request is refused again. Never asked again, whatever it says.
         return OTHER
+    # A 408, a 409 or a 5xx: what it says decides before its status. OpenAI's ChatGPT plan answers
+    # its usage limit with a 500 (OpenBot Cloud, 2026-12-14). Why, with sources: model-retry.ts.
+    must_fix = person_must_fix(text, kinds)
+    if must_fix:
+        return _needs_person(must_fix)
     if told_not_to:
         return OTHER
+    # A proxy in front of the model's address saying nothing is there (Cloudflare's 530).
+    if is_unreached_status(status):
+        return _temporary("unreached")
     if status in (408, 409) or status >= 500:
         return _temporary("server", asked_wait_ms(headers, text, now))
     return OTHER
@@ -417,6 +478,40 @@ def _kinds(link: BaseException) -> str:
     return " ".join(kinds).lower()
 
 
+def _code_status(value: Any) -> int | None:
+    """An HTTP status written as an error's `code`: a number, or its three digits."""
+    if isinstance(value, str) and re.fullmatch(r"[45]\d\d", value):
+        value = int(value)
+    if isinstance(value, int) and not isinstance(value, bool) and 400 <= value <= 599:
+        return value
+    return None
+
+
+def _body_status(link: BaseException) -> int | None:
+    """The HTTP status a provider's error sent inside a stream gives as its `code` (Google's
+    `{"code": 503, …}`, OpenRouter's `{"code": 502, …}`, LiteLLM's `"code": "500"`), as
+    `bodyStatusOf` in model-retry.ts reads it."""
+    for name in ("body", "details"):
+        value = _attribute(link, name)
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                continue
+        if isinstance(value, list):
+            value = value[0] if value else None
+        level = value if isinstance(value, dict) else None
+        depth = 0
+        while level is not None and depth < 4:
+            status = _code_status(level.get("code"))
+            if status is not None:
+                return status
+            nested = level.get("error")
+            level = nested if isinstance(nested, dict) else None
+            depth += 1
+    return None
+
+
 def _class_names(link: BaseException) -> set[str]:
     return {cls.__name__ for cls in type(link).__mro__}
 
@@ -458,17 +553,22 @@ def sort_model_failure(error: BaseException, now: Callable[[], float] = time.tim
             headers = next((h for h in map(_headers, chain) if h is not None), None)
         # Every link's words: an SDK's wrapper can carry what its cause's body said.
         return sort_provider_answer(status, headers, text, _kinds(link), now)
-    # A provider's error part way through a stream that began with a 200 (Anthropic's
-    # `overloaded_error` event, OpenAI's `server_error`): its kind says.
+    # A provider's error part way through a stream that began with a 200, with its status as its code.
+    for link in chain:
+        status = _body_status(link)
+        if status is not None:
+            return sort_provider_answer(status, _headers(link), text, _kinds(link), now)
+    # Else (Anthropic's `overloaded_error` event, OpenAI's `server_error`) its kind says.
     for link in chain:
         kinds = _kinds(link)
         if not kinds:
             continue
+        # Words before kind, as for an answer with a status: a usage limit sent as a `server_error`.
+        must_fix = person_must_fix(text, kinds)
+        if must_fix:
+            return _needs_person(must_fix)
         if THROTTLE_KINDS.search(kinds):
-            quota = quota_of(text, kinds)
-            return _needs_person(quota) if quota else _temporary("throttled")
-        if re.search(r"billing|insufficient_quota", kinds):
-            return _needs_person("spend")
+            return _temporary("throttled")
         if re.search(r"authentication|permission|invalid_api_key", kinds):
             return _needs_person("key")
         if SERVER_KINDS.search(kinds):
@@ -512,6 +612,72 @@ def passing_failure(error: BaseException, now: Callable[[], float] = time.time) 
     if sorted_answer.cls != "temporary" or sorted_answer.kind is None:
         return None
     return Passing(sorted_answer.kind, sorted_answer.asked_ms)
+
+
+# ------------------------------------------------------------------------------------------------
+# A provider at capacity: the twin of `shared/model-overload.ts`, from the policy's `overload` table.
+# ------------------------------------------------------------------------------------------------
+
+OVERLOAD: dict[str, Any] = RETRY_POLICY["overload"]
+_OVERLOAD_STATUSES = frozenset(OVERLOAD["statuses"])
+_OVERLOAD_WORDS = re.compile(OVERLOAD["words"], re.IGNORECASE)
+_STREAM_ERROR = re.compile(r'^event:\s*error\b|"type"\s*:\s*"error"|"error"\s*:\s*\{', re.MULTILINE)
+
+# The header a caller of OpenBot's model gateway sends with a call nobody waits on: "background".
+CALL_HEADER = "x-openbot-call"
+# `openbot.model-fallback`'s category when a turn moved because its model was at capacity.
+OVERLOADED_CATEGORY = "overloaded"
+# How many overloads in a row move a call a person waits on to the fallback model: Claude Code's 3.
+OVERLOADS_BEFORE_FALLBACK: int = OVERLOAD["inARowBeforeFallback"]
+
+
+def is_overloaded_answer(status: int | None, text: str) -> bool:
+    """Whether a provider's error answer says it is at capacity: a 529, or a server error that says
+    so. Never a 429 or another 4xx, whatever its words."""
+    if status is None:
+        return False
+    if status in _OVERLOAD_STATUSES:
+        return True
+    return status >= 500 and bool(_OVERLOAD_WORDS.search(text))
+
+
+def is_overloaded_stream_error(text: str) -> bool:
+    """Whether a stream's opening bytes are a provider's error event saying it is at capacity."""
+    return bool(_STREAM_ERROR.search(text)) and bool(_OVERLOAD_WORDS.search(text))
+
+
+def is_overloaded_failure(error: BaseException) -> bool:
+    """Whether a thrown model-call failure is an overload, in any Python SDK's shape: a passing
+    server failure with a 529 or an overload's words."""
+    sorted_answer = sort_model_failure(error)
+    if sorted_answer.cls != "temporary" or sorted_answer.kind != "server":
+        return False
+    chain = links(error)
+    if any(status_of(link) in _OVERLOAD_STATUSES for link in chain):
+        return True
+    return bool(_OVERLOAD_WORDS.search(" ".join(_said(link) for link in chain)))
+
+
+def asks_again_on_overload(priority: str, retries_so_far: int = 0) -> bool:
+    """Whether a call is asked again after an overload: the person's ("foreground") always, a
+    "background" one only up to the policy's `backgroundRetries` (none)."""
+    return priority == "foreground" or retries_so_far < OVERLOAD["backgroundRetries"]
+
+
+class OverloadStreak:
+    """Overloads in a row on the person's calls: `saw` each answer, `due` after
+    `OVERLOADS_BEFORE_FALLBACK` with none between."""
+
+    def __init__(self) -> None:
+        self.count = 0
+
+    def saw(self, overloaded: bool) -> bool:
+        self.count = self.count + 1 if overloaded else 0
+        return self.due
+
+    @property
+    def due(self) -> bool:
+        return self.count >= OVERLOADS_BEFORE_FALLBACK
 
 
 # ------------------------------------------------------------------------------------------------

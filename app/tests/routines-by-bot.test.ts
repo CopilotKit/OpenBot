@@ -11,6 +11,7 @@ import {
 } from "../src/lib/routines/by-bot";
 import type { MergedRoutine } from "../src/lib/routines/merged";
 import type { RoutineRecord } from "../src/lib/routines/queries";
+import { scheduleWords } from "../src/lib/routines/words";
 
 const routine = (
   id: string,
@@ -459,5 +460,45 @@ describe("nextRunWords", () => {
 
   test("a goal nothing schedules says nothing", () => {
     expect(nextRunWords(goalRow("g1"), now)).toBeNull();
+  });
+
+  /*
+   * A routine an app event starts keeps a next run in the year 9999 on the server, so no sweep ever
+   * fires it. It has no next run to say: never "Next run in 7973 years", on its own or in a goal, and
+   * it sorts with the rows nothing schedules.
+   */
+  test("a routine an event starts never says a next run, alone or in a goal", () => {
+    const event = {
+      startsOn: "event" as const,
+      nextRunAt: "9999-12-31T00:00:00.000Z",
+    };
+    expect(nextRunWords(routineRow("r1", event), now)).toBeNull();
+    const row = goalRow("g1", [
+      routine("r1", event),
+      routine("r2", { nextRunAt: inThreeHours }),
+    ]);
+    expect(nextRunWords(row, now)).toBe("Next run in 3 hours");
+    expect(nextRunWords(goalRow("g2", [routine("r3", event)]), now)).toBeNull();
+  });
+
+  /*
+   * Its schedule is its event, in words, on no clock: never "Gmail sends a new email · Central
+   * European Time", wherever the person reads it from (its row, its page, the Bot's activity).
+   */
+  test("a routine an event starts says its event with no time zone, read from anywhere", () => {
+    const event = routine("r1", {
+      startsOn: "event",
+      schedule: "Gmail sends a new email",
+      timezone: "Europe/Madrid",
+      nextRunAt: "9999-12-31T00:00:00.000Z",
+    });
+    expect(scheduleWords(event, "America/New_York")).toBe(
+      "Gmail sends a new email",
+    );
+    expect(rowFact(routineRow("r1", event), null).text).not.toContain("·");
+    // One on a schedule still names its clock where the device keeps another.
+    expect(
+      scheduleWords(routine("r2", { timezone: "Europe/Madrid" }), "UTC"),
+    ).toContain("·");
   });
 });

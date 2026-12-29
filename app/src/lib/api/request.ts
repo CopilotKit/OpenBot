@@ -44,10 +44,11 @@ export type ApiRequestOptions = RequestInit & {
 /**
  * The answers the spec declares that are not JSON, read as text: the audit trail's CSV export, and a
  * page artifact's model answer, streamed as server-sent events (askArtifactPageModel), which its
- * caller reads as it arrives through `onResponse` (lib/artifacts/page-permissions/page-model.ts). Any
- * other success that is not JSON is still a failed request.
+ * caller reads as it arrives through `onResponse` (lib/artifacts/page-permissions/page-model.ts), and
+ * a run's trace as a readable transcript (exportBotRunTrace, text/plain). Any other success that is
+ * not JSON is still a failed request.
  */
-const TEXT_ANSWERS = ["text/csv", "text/event-stream"];
+const TEXT_ANSWERS = ["text/csv", "text/event-stream", "text/plain"];
 
 /**
  * The organization a request is addressed to: the one the person is working in

@@ -6,4 +6,4 @@ import type { SwitchValue } from "./switchValue";
 export type UpdateCapabilityRequestRoles = {
   admin?: SwitchValue | null;
   member?: SwitchValue | null;
-};
+} & ({ admin: SwitchValue | null } | { member: SwitchValue | null });

@@ -28,7 +28,14 @@ import {
 import { BusinessBooker } from "./BusinessBooker";
 import { cloudAddress, cloudHost, cloudWebAddress } from "./CloudSignIn";
 import { ExternalLink } from "./ExternalLink";
-import { asProblem, type Problem } from "./Problem";
+import {
+  MoveConfirm,
+  moveEnded,
+  moveWaitingNow,
+  NO_MOVE_WAITING,
+  type ToConfirm,
+} from "./MoveConfirm";
+import { asProblem, InlineFailure, type Problem } from "./Problem";
 import {
   type Progress,
   SetupProgress,
@@ -116,6 +123,11 @@ export type Moved = {
    * organization's name. Null (or absent, from an older shell) when it couldn't be asked.
    */
   account?: MovedAccount | null;
+  /**
+   * The removal of OpenBot on this computer waits for the person: the notes to read first, and the
+   * key of this exact move. Absent (from an older shell) or null: it doesn't wait.
+   */
+  toConfirm?: ToConfirm | null;
 };
 
 /** The OpenBot Cloud account and organization a move went into (`Moved.account`). */
@@ -238,14 +250,14 @@ export const SIGN_INS_AFTER_AI =
   "Sign-ins can't move. Once your AI is connected, you'll reconnect each one from a list in OpenBot Cloud.";
 
 /** Over the apps connected with a key, on the preview. */
-export const CARRIED_HEADING = "These apps come across connected";
+export const CARRIED_HEADING = "These connectors stay connected";
 
 /** Why they can: said in the voice of the AI key's own line. */
 export const CARRIED_SEALED =
   "Their keys are sealed so only your OpenBot Cloud account can read them.";
 
 /** Over the apps that came across connected, on the result. */
-export const CARRIED_DONE_HEADING = "These apps came across connected";
+export const CARRIED_DONE_HEADING = "These connectors stayed connected";
 
 /** What that means for the person's Bots. */
 export const CARRIED_DONE_SAID =
@@ -352,16 +364,19 @@ export function moveOffered(offer: MoveOffer | null): offer is MoveOffer {
 }
 
 type StageState = "pending" | "running" | "done" | "failed";
-type Stages = Record<MoveStage, { state: StageState; progress?: number }>;
+export type Stages = Record<
+  MoveStage,
+  { state: StageState; progress?: number }
+>;
 
-function freshStages(): Stages {
+export function freshStages(): Stages {
   return Object.fromEntries(
     MOVE_STAGES.map(({ stage }) => [stage, { state: "pending" }]),
   ) as Stages;
 }
 
 /** One event applied: a stage that runs or is done means every stage before it is done. */
-function advance(stages: Stages, event: MoveProgress): Stages {
+export function advance(stages: Stages, event: MoveProgress): Stages {
   const at = MOVE_STAGES.findIndex(({ stage }) => stage === event.stage);
   if (at === -1) return stages;
   const next = { ...stages };
@@ -376,7 +391,7 @@ function advance(stages: Stages, event: MoveProgress): Stages {
 }
 
 /** Where a failed move stopped: the stage running then, or the first one not done. */
-function stopped(stages: Stages): Stages {
+export function stopped(stages: Stages): Stages {
   const running = MOVE_STAGES.find(
     ({ stage }) => stages[stage].state === "running",
   );
@@ -387,8 +402,12 @@ function stopped(stages: Stages): Stages {
   return { ...stages, [first.stage]: { state: "failed" } };
 }
 
-function stageRows(stages: Stages): Progress[] {
-  return MOVE_STAGES.map(({ stage, label }) => {
+/** The rows for `stages`, labelled and listed as `labels` gives them. */
+export function stageRows(
+  stages: Stages,
+  labels: readonly { stage: MoveStage; label: string }[] = MOVE_STAGES,
+): Progress[] {
+  return labels.map(({ stage, label }) => {
     const { state, progress } = stages[stage];
     const share =
       state === "running" && progress != null
@@ -433,6 +452,8 @@ type Screen =
   | { at: "moving" }
   | { at: "where"; destinations: MoveDestination[] }
   | { at: "failed"; problem: Problem }
+  /** The move was cut off before it finished, and its record holds it (`move_waiting_now`). */
+  | { at: "waiting" }
   | { at: "done"; moved: Moved };
 
 /**
@@ -612,6 +633,14 @@ export function MoveToCloud({
       }
       // Refused before anything was packed up: no step of the move failed, none had begun.
       if (problem.kind !== "move-not-allowed") setStages((now) => stopped(now));
+      // Cut off once its record held it (a check or `confirmed` with no answer): it waits to
+      // finish, and OpenBot here stays stopped until it does.
+      const waiting = await moveWaitingNow({ cloud: true }).catch(() => null);
+      if (!alive.current) return;
+      if (waiting) {
+        setScreen({ at: "waiting" });
+        return;
+      }
       setScreen({ at: "failed", problem });
     } finally {
       stop?.();
@@ -690,6 +719,11 @@ export function MoveToCloud({
         }}
       />
     );
+  // A finish that ended the move, with nothing removed: what happened, Try again and Keep.
+  const ended = (problem: Problem) => {
+    if (alive.current) setScreen({ at: "failed", problem });
+  };
+  if (screen.at === "waiting") return <WaitingToFinish onEnded={ended} />;
   if (screen.at === "failed") {
     const { problem } = screen;
     return (
@@ -747,7 +781,7 @@ export function MoveToCloud({
       </Sheet>
     );
   }
-  return <Done moved={screen.moved} />;
+  return <DoneOnceConfirmed moved={screen.moved} onEnded={ended} />;
 }
 
 /**
@@ -1038,7 +1072,7 @@ function Confirm({
               aria-labelledby="move-apps-heading"
             >
               <h2 id="move-apps-heading">
-                You'll reconnect these apps in OpenBot Cloud
+                You'll reconnect these accounts in OpenBot Cloud
               </h2>
               <p>{SIGN_INS_CANT_MOVE}</p>
               <AppList apps={preview.apps} />
@@ -1074,7 +1108,7 @@ function Confirm({
             >
               <h2 id="move-carried-heading">{CARRIED_HEADING}</h2>
               <p>{CARRIED_SEALED}</p>
-              <AppList apps={carried} label="Apps that move connected" />
+              <AppList apps={carried} label="Connectors that stay connected" />
             </section>
           )}
         </>
@@ -1115,7 +1149,7 @@ function Confirm({
 function AppList({
   apps,
   action,
-  label = "Apps to reconnect",
+  label = "Accounts to reconnect",
 }: {
   apps: ReconnectApp[];
   action?: (app: ReconnectApp) => ReactNode;
@@ -1187,6 +1221,161 @@ export function reconnectPage(app: ReconnectApp): string {
     : RECONNECT_LIST;
 }
 
+/** What finishing a move that waited came to (`move_finish`). */
+type Finished = {
+  notes: string[];
+  leftBehind: string[];
+  removed: boolean;
+  toConfirm?: ToConfirm | null;
+};
+
+/**
+ * The move done. When the removal of OpenBot on this computer waits for the person, the notes come
+ * first, with one way on, to confirm (`MoveConfirm`); then `move_finish` checks again and removes
+ * it, and the result says what it did. Nothing about the removal is said before it happened. Only a
+ * removal (`removed`) finishes it; a finish that ended the move otherwise goes to `onEnded`.
+ */
+export function DoneOnceConfirmed({
+  moved: first,
+  onEnded,
+}: {
+  moved: Moved;
+  /** The move ended with nothing removed, and nothing of it on record: what happened. */
+  onEnded: (problem: Problem) => void;
+}) {
+  const [moved, setMoved] = useState(first);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  if (moved.toConfirm) {
+    const asked = moved.toConfirm;
+    const finish = () => {
+      setProblem(null);
+      invoke<Finished>("move_finish").then(
+        (finished) => {
+          if (finished.toConfirm) {
+            const again = finished.toConfirm;
+            setMoved((now) => ({ ...now, toConfirm: again }));
+          } else if (finished.removed) {
+            setMoved((now) => ({
+              ...now,
+              toConfirm: null,
+              notes: [...now.notes, ...finished.notes],
+              leftBehind: finished.leftBehind,
+            }));
+          } else onEnded({ said: NO_MOVE_WAITING });
+        },
+        async (error) => {
+          const failed = asProblem(error);
+          if (await moveEnded({ cloud: true })) onEnded(failed);
+          else setProblem(failed);
+        },
+      );
+    };
+    return (
+      <MoveConfirm toConfirm={asked} onConfirmed={finish} problem={problem} />
+    );
+  }
+  return <Done moved={moved} />;
+}
+
+/**
+ * The move cut off before it finished: its record holds it, and OpenBot on this computer stays
+ * stopped until it does. Finish asks OpenBot Cloud again (`move_finish`), signing in first if the
+ * app has no sign-in there; the person confirms first where the move needs them to. Only a removal
+ * (`removed`) finishes it; a finish that ended the move otherwise goes to `onEnded`, with no Finish.
+ */
+function WaitingToFinish({ onEnded }: { onEnded: (problem: Problem) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [toConfirm, setToConfirm] = useState<ToConfirm | null>(null);
+  const [finished, setFinished] = useState<string[] | null>(null);
+  const finish = () => {
+    setBusy(true);
+    setProblem(null);
+    invoke<Finished>("move_finish").then(
+      (done) => {
+        setBusy(false);
+        if (done.toConfirm) setToConfirm(done.toConfirm);
+        else if (done.removed) setFinished([...done.notes, ...done.leftBehind]);
+        else onEnded({ said: NO_MOVE_WAITING });
+      },
+      async (error) => {
+        const failed = asProblem(error);
+        const over = await moveEnded({ cloud: true });
+        setBusy(false);
+        if (over) onEnded(failed);
+        else setProblem(failed);
+      },
+    );
+  };
+  if (finished)
+    return (
+      <Sheet>
+        <h1>Your move is finished</h1>
+        <p className="lede">
+          {WHAT_MOVES} are in your OpenBot Cloud account now.
+        </p>
+        {finished.map((said) => (
+          <p key={said}>{said}</p>
+        ))}
+        <StepFooter>
+          <div className="row">
+            <button
+              type="button"
+              onClick={() =>
+                void invoke("open_moved_cloud", { path: "/" }).catch((error) =>
+                  setProblem(asProblem(error)),
+                )
+              }
+            >
+              Open OpenBot
+            </button>
+          </div>
+        </StepFooter>
+      </Sheet>
+    );
+  if (toConfirm)
+    return (
+      <MoveConfirm
+        toConfirm={toConfirm}
+        problem={problem}
+        onConfirmed={finish}
+      />
+    );
+  return (
+    <Sheet>
+      <h1>Your move is waiting to finish.</h1>
+      <p className="lede">
+        OpenBot on this computer stays stopped until the move finishes. Finish
+        checks with OpenBot Cloud again, and removes nothing unless everything
+        arrived.
+      </p>
+      <StepFooter>
+        {problem && <InlineFailure problem={problem} />}
+        <div className="row">
+          <button type="button" disabled={busy} onClick={finish}>
+            Finish the move
+          </button>
+        </div>
+      </StepFooter>
+    </Sheet>
+  );
+}
+
+/**
+ * What the finished move has to say: its notes, then what it couldn't remove from this computer
+ * (`leftBehind`). Nothing when there is nothing to say.
+ */
+export function MoveNotices({ said }: { said: string[] }) {
+  if (said.length === 0) return null;
+  return (
+    <div className="move-notice" role="status">
+      {said.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+    </div>
+  );
+}
+
 function Done({ moved }: { moved: Moved }) {
   const [opening, setOpening] = useState<string | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -1246,7 +1435,7 @@ function Done({ moved }: { moved: Moved }) {
       {moved.apps.length > 0 &&
         (aiFirst ? (
           <section className="move-then" aria-labelledby="moved-apps-heading">
-            <h2 id="moved-apps-heading">Then reconnect your apps</h2>
+            <h2 id="moved-apps-heading">Then reconnect your accounts</h2>
             <p>{SIGN_INS_AFTER_AI}</p>
             <AppList apps={moved.apps} />
           </section>
@@ -1256,7 +1445,7 @@ function Done({ moved }: { moved: Moved }) {
             aria-labelledby="moved-apps-heading"
           >
             <h2 id="moved-apps-heading">
-              Reconnect your apps in OpenBot Cloud
+              Reconnect your accounts in OpenBot Cloud
             </h2>
             <p>{SIGN_INS_DIDNT_MOVE}</p>
             <AppList
@@ -1265,7 +1454,7 @@ function Done({ moved }: { moved: Moved }) {
                 <button
                   type="button"
                   className="quiet move-app-action"
-                  aria-label={`Reconnect ${app.appName}`}
+                  aria-label={`Reconnect ${app.appName}${app.accountLabel ? `, ${app.accountLabel}` : ""}`}
                   disabled={opening !== null}
                   onClick={() => void open(reconnectPage(app))}
                 >
@@ -1280,16 +1469,10 @@ function Done({ moved }: { moved: Moved }) {
         <section className="move-then" aria-labelledby="moved-carried-heading">
           <h2 id="moved-carried-heading">{CARRIED_DONE_HEADING}</h2>
           <p>{CARRIED_DONE_SAID}</p>
-          <AppList apps={carried} label="Apps that came across connected" />
+          <AppList apps={carried} label="Connectors that stayed connected" />
         </section>
       )}
-      {notices.length > 0 && (
-        <div className="move-notice" role="status">
-          {notices.map((said) => (
-            <p key={said}>{said}</p>
-          ))}
-        </div>
-      )}
+      <MoveNotices said={notices} />
       {problem && (
         <div className="local-alert" role="alert">
           <p>{problem.said}</p>

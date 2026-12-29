@@ -18,6 +18,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A run the server says finished is never said to have stopped, however late its stored copy is;
@@ -31,7 +32,7 @@ import { expectSettled } from "../../tests/support/settled-read";
  * as it projects the run's events, and staging held 3,352 of the reply's 5,117 characters when the
  * run ended and all of it only nine seconds later. The page's four reads took six seconds, so the
  * stored copy was never whole, and a reply that was whole on screen ended "The Bot stopped before it
- * finished. What it saved is shown here." with Carry on, on a run the server said had succeeded.
+ * finished. What it saved is shown here." with Continue, on a run the server said had succeeded.
  *
  * Two ways, each a run that goes on while the page is hidden, its socket dropped, shown again with
  * no network, and the network back six seconds later (the soak's way):
@@ -535,7 +536,7 @@ async function answer(
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "run-ended-unheard.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -818,7 +819,7 @@ describe.concurrent.skipIf(!asked)(
     for (const engine of engines)
       for (const one of CASES)
         for (const viewport of WIDTHS)
-          test(`${one.stopsAt === null ? "reads whole with no notice" : "says the Bot stopped, with Carry on"}, ${one.name}, in ${engine} at ${viewport.width} px`, async () => {
+          test(`${one.stopsAt === null ? "reads whole with no notice" : "says the Bot stopped, with Continue"}, ${one.name}, in ${engine} at ${viewport.width} px`, async () => {
             const staged = stage(one);
             const { origin, scene } = staged;
             const browser = browsers.get(engine);
@@ -1021,12 +1022,14 @@ describe.concurrent.skipIf(!asked)(
                 expect(wholeMs).not.toBeNull();
                 expect(text.split(flat(WHOLE)).length - 1).toBe(1);
               } else {
-                // Stopped part way: it says so, with Carry on, under what was written.
+                // Stopped part way: it says so, with Continue, under what was written.
                 await expectSettled(() =>
                   page.getByText(RUN_ENDED_UNHEARD).count(),
                 ).toBe(1);
                 await expectSettled(() =>
-                  page.getByRole("button", { name: "Carry on" }).count(),
+                  page
+                    .getByRole("button", { name: "Continue", exact: true })
+                    .count(),
                 ).toBe(1);
                 expect(text).toContain(
                   flat(PIECES.slice(0, BEFORE_DROP).join("")),

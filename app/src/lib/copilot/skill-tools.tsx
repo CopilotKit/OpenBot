@@ -1,4 +1,5 @@
 import { useFrontendTool, useHumanInTheLoop } from "@copilotkit/react-core/v2";
+import { heldToolNamed, wrongDoorAnswer } from "@openbot/shared/right-call";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { ProposedSkillCard } from "@/components/skills/proposed-skill";
@@ -103,6 +104,22 @@ export function SkillTools() {
         (candidate) => candidate.slug === wanted,
       );
       if (!skill) {
+        /*
+         * An app's tool, not a skill: the tool and the call that reaches it, as every wrong door says
+         * it (`@openbot/shared/right-call`). Told only to list skills, a Bot that had the seed shop's
+         * tool name in hand listed skills and asked the person again instead of searching.
+         */
+        const apps = await queryClient
+          .ensureQueryData(appsQueryOptions())
+          .catch(() => []);
+        const tool = heldToolNamed(
+          wanted,
+          apps.flatMap((server) =>
+            server.tools.map((one) => `mcp__${one.ref.replace("/", "__")}`),
+          ),
+        );
+        if (tool)
+          return wrongDoorAnswer({ asked: wanted, tool, door: "a skill" });
         return `There is no skill called ${wanted} that this person can see. Call list_skills for the ones there are.`;
       }
       return describeSkill(skill);

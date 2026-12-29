@@ -9,6 +9,7 @@ import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The heads-ups before the free Bot runs are used up, and the Plan and Pricing rows in Settings,
@@ -42,7 +43,7 @@ const PRICING = "https://open.bot/pricing";
 const assets = new Map<string, Buffer>();
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "free-runs-heads-up-layout.fixture.tsx"),
     ],

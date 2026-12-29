@@ -28,6 +28,8 @@ import type {
   ExportInput,
   ExportNotFoundResponse,
   ExportNotReadyResponse,
+  GetImportHeaders,
+  GetImportVerificationHeaders,
   IdempotencyConflictResponse,
   Import,
   ImportBundleRefusedResponse,
@@ -52,11 +54,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -95,7 +131,18 @@ export const getExportEstimate = async (
 };
 
 export const getGetExportEstimateQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/export-estimate`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/export-estimate`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getExportEstimate>>,
+    | UnauthenticatedResponse
+    | MoveUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetExportEstimateQueryOptions = <
@@ -138,7 +185,13 @@ export const getGetExportEstimateQueryOptions = <
     Awaited<ReturnType<typeof getExportEstimate>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getExportEstimate>>,
+      TError
+    >;
+  };
 };
 
 export type GetExportEstimateQueryResult = NonNullable<
@@ -151,6 +204,10 @@ export type GetExportEstimateQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Count what an export would hold, without making one: the caller's Bots, their skills, conversations and messages, memories, routines, goals and check-ins, files and settings, and, when the caller is an administrator, the organization's own skills. Also says roughly how big the bundle will be, how much space this OpenBot holds for it on disk (what the move frees once the local OpenBot is removed), which apps the person will need to connect again on OpenBot Cloud, and whether a model key could come along. Served only by an OpenBot that runs on the person's own computer; elsewhere it answers 404 with the code MOVE_UNAVAILABLE.
+ * @summary Read what moving to OpenBot Cloud would take
+ */
 export function useGetExportEstimate<
   TData = Awaited<ReturnType<typeof getExportEstimate>>,
   TError =
@@ -181,8 +238,16 @@ export function useGetExportEstimate<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getExportEstimate>>,
+    TError
+  >;
 };
+/**
+ * Count what an export would hold, without making one: the caller's Bots, their skills, conversations and messages, memories, routines, goals and check-ins, files and settings, and, when the caller is an administrator, the organization's own skills. Also says roughly how big the bundle will be, how much space this OpenBot holds for it on disk (what the move frees once the local OpenBot is removed), which apps the person will need to connect again on OpenBot Cloud, and whether a model key could come along. Served only by an OpenBot that runs on the person's own computer; elsewhere it answers 404 with the code MOVE_UNAVAILABLE.
+ * @summary Read what moving to OpenBot Cloud would take
+ */
 export function useGetExportEstimate<
   TData = Awaited<ReturnType<typeof getExportEstimate>>,
   TError =
@@ -213,36 +278,16 @@ export function useGetExportEstimate<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetExportEstimate<
-  TData = Awaited<ReturnType<typeof getExportEstimate>>,
-  TError =
-    | UnauthenticatedResponse
-    | MoveUnavailableResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getExportEstimate>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getExportEstimate>>,
+    TError
+  >;
 };
 /**
+ * Count what an export would hold, without making one: the caller's Bots, their skills, conversations and messages, memories, routines, goals and check-ins, files and settings, and, when the caller is an administrator, the organization's own skills. Also says roughly how big the bundle will be, how much space this OpenBot holds for it on disk (what the move frees once the local OpenBot is removed), which apps the person will need to connect again on OpenBot Cloud, and whether a model key could come along. Served only by an OpenBot that runs on the person's own computer; elsewhere it answers 404 with the code MOVE_UNAVAILABLE.
  * @summary Read what moving to OpenBot Cloud would take
  */
-
 export function useGetExportEstimate<
   TData = Awaited<ReturnType<typeof getExportEstimate>>,
   TError =
@@ -265,7 +310,43 @@ export function useGetExportEstimate<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getExportEstimate>>,
+    TError
+  >;
+};
+/**
+ * Count what an export would hold, without making one: the caller's Bots, their skills, conversations and messages, memories, routines, goals and check-ins, files and settings, and, when the caller is an administrator, the organization's own skills. Also says roughly how big the bundle will be, how much space this OpenBot holds for it on disk (what the move frees once the local OpenBot is removed), which apps the person will need to connect again on OpenBot Cloud, and whether a model key could come along. Served only by an OpenBot that runs on the person's own computer; elsewhere it answers 404 with the code MOVE_UNAVAILABLE.
+ * @summary Read what moving to OpenBot Cloud would take
+ */
+export function useGetExportEstimate<
+  TData = Awaited<ReturnType<typeof getExportEstimate>>,
+  TError =
+    | UnauthenticatedResponse
+    | MoveUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getExportEstimate>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getExportEstimate>>,
+    TError
+  >;
 } {
   const queryOptions = getGetExportEstimateQueryOptions(
     organizationId,
@@ -275,7 +356,13 @@ export function useGetExportEstimate<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getExportEstimate>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -296,35 +383,14 @@ export const createExport = async (
   headers: CreateExportHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Export> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Export>(getCreateExportUrl(organizationId), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(exportInput),
   });
 };
@@ -395,6 +461,9 @@ export type CreateExportMutationVariables = {
 };
 
 /**
+ * Start writing a bundle of everything the caller has in this organization, to move it to OpenBot Cloud: their Bots (settings, instructions and skills), conversations with every message, memories, routines, goals and check-ins, files, standing instructions and preferences, and, when the caller is an administrator, the organization's own skills. A connection to an app the person signed in to travels as its app and account name only: no token or password ever leaves, and it is listed in reconnect so the person signs in again on Cloud. A connection made with a key this OpenBot holds travels connected when recipientKey is given: its key is sealed to recipientKey, the app is listed in carried, and the import connects it on Cloud with that key. Without recipientKey it is listed in reconnect like any other. A model key travels only when includeModelKeys is true, and then only sealed to recipientKey, the key the import on Cloud gave (createImport). The bundle never holds a key readable.
+ *
+ * The bundle is written in the background; read getExport until status is ready. It is cut into parts of at most 32 MiB, each with its size and SHA-256, so a dropped download resumes where it stopped. One export is kept for each person: starting another removes the one before. An export is removed 7 days after it was made, or with deleteExport. Served only by an OpenBot that runs on the person's own computer; elsewhere it answers 404 with the code MOVE_UNAVAILABLE.
  * @summary Start exporting what the caller has here
  */
 export const useCreateExport = <
@@ -449,9 +518,18 @@ export const getGetExportQueryKey = (
   organizationId: string,
   exportId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/exports/${exportId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getExport>>,
+    | UnauthenticatedResponse
+    | ExportNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetExportQueryOptions = <
@@ -491,7 +569,7 @@ export const getGetExportQueryOptions = <
       exportId !== undefined,
     ...queryOptions,
   } as UseQueryOptions<Awaited<ReturnType<typeof getExport>>, TError, TData> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExport>>, TError>;
   };
 };
 
@@ -505,6 +583,10 @@ export type GetExportQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return where the caller's export stands. Once ready it lists the bundle's parts with their sizes and SHA-256, its total size, and the count of everything in it by kind, which are the counts getImportVerification is compared with. Only the person who made it reads it; anybody else is answered 404.
+ * @summary Read an export
+ */
 export function useGetExport<
   TData = Awaited<ReturnType<typeof getExport>>,
   TError =
@@ -532,8 +614,12 @@ export function useGetExport<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExport>>, TError>;
 };
+/**
+ * Return where the caller's export stands. Once ready it lists the bundle's parts with their sizes and SHA-256, its total size, and the count of everything in it by kind, which are the counts getImportVerification is compared with. Only the person who made it reads it; anybody else is answered 404.
+ * @summary Read an export
+ */
 export function useGetExport<
   TData = Awaited<ReturnType<typeof getExport>>,
   TError =
@@ -561,33 +647,12 @@ export function useGetExport<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetExport<
-  TData = Awaited<ReturnType<typeof getExport>>,
-  TError =
-    | UnauthenticatedResponse
-    | ExportNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  exportId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getExport>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExport>>, TError>;
 };
 /**
+ * Return where the caller's export stands. Once ready it lists the bundle's parts with their sizes and SHA-256, its total size, and the count of everything in it by kind, which are the counts getImportVerification is compared with. Only the person who made it reads it; anybody else is answered 404.
  * @summary Read an export
  */
-
 export function useGetExport<
   TData = Awaited<ReturnType<typeof getExport>>,
   TError =
@@ -607,7 +672,32 @@ export function useGetExport<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExport>>, TError>;
+};
+/**
+ * Return where the caller's export stands. Once ready it lists the bundle's parts with their sizes and SHA-256, its total size, and the count of everything in it by kind, which are the counts getImportVerification is compared with. Only the person who made it reads it; anybody else is answered 404.
+ * @summary Read an export
+ */
+export function useGetExport<
+  TData = Awaited<ReturnType<typeof getExport>>,
+  TError =
+    | UnauthenticatedResponse
+    | ExportNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  exportId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getExport>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExport>>, TError>;
 } {
   const queryOptions = getGetExportQueryOptions(
     organizationId,
@@ -618,7 +708,9 @@ export function useGetExport<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExport>>, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -640,31 +732,10 @@ export const deleteExport = async (
   headers: DeleteExportHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getDeleteExportUrl(organizationId, exportId), {
     ...options,
     method: "DELETE",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -732,6 +803,7 @@ export type DeleteExportMutationVariables = {
 };
 
 /**
+ * Remove the caller's export and its bundle from disk. Nothing it was made from changes. One already gone answers 204 too.
  * @summary Remove an export
  */
 export const useDeleteExport = <
@@ -781,33 +853,12 @@ export const downloadExportPart = async (
   headers?: DownloadExportPartHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Blob> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Blob>(
     getDownloadExportPartUrl(organizationId, exportId, partNumber),
     {
       ...options,
       method: "GET",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -817,9 +868,20 @@ export const getDownloadExportPartQueryKey = (
   exportId: string,
   partNumber: number,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/exports/${exportId}/parts/${partNumber}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof downloadExportPart>>,
+    | UnauthenticatedResponse
+    | ExportNotFoundResponse
+    | ExportNotReadyResponse
+    | RangeNotSatisfiableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getDownloadExportPartQueryOptions = <
@@ -877,7 +939,13 @@ export const getDownloadExportPartQueryOptions = <
     Awaited<ReturnType<typeof downloadExportPart>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof downloadExportPart>>,
+      TError
+    >;
+  };
 };
 
 export type DownloadExportPartQueryResult = NonNullable<
@@ -892,6 +960,10 @@ export type DownloadExportPartQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one part of a ready export's bundle, as bytes to hand to uploadImportPart unchanged. A Range header of one byte range (bytes=N- or bytes=N-M) answers 206 with that range, so a dropped download resumes where it stopped. The SHA-256 of the whole part is in the export's parts and in the ETag. Only the person who made the export downloads it.
+ * @summary Download one part of an export's bundle
+ */
 export function useDownloadExportPart<
   TData = Awaited<ReturnType<typeof downloadExportPart>>,
   TError =
@@ -927,8 +999,16 @@ export function useDownloadExportPart<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadExportPart>>,
+    TError
+  >;
 };
+/**
+ * Return one part of a ready export's bundle, as bytes to hand to uploadImportPart unchanged. A Range header of one byte range (bytes=N- or bytes=N-M) answers 206 with that range, so a dropped download resumes where it stopped. The SHA-256 of the whole part is in the export's parts and in the ETag. Only the person who made the export downloads it.
+ * @summary Download one part of an export's bundle
+ */
 export function useDownloadExportPart<
   TData = Awaited<ReturnType<typeof downloadExportPart>>,
   TError =
@@ -964,41 +1044,16 @@ export function useDownloadExportPart<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useDownloadExportPart<
-  TData = Awaited<ReturnType<typeof downloadExportPart>>,
-  TError =
-    | UnauthenticatedResponse
-    | ExportNotFoundResponse
-    | ExportNotReadyResponse
-    | RangeNotSatisfiableResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  exportId: string,
-  partNumber: number,
-  headers?: DownloadExportPartHeaders,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof downloadExportPart>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadExportPart>>,
+    TError
+  >;
 };
 /**
+ * Return one part of a ready export's bundle, as bytes to hand to uploadImportPart unchanged. A Range header of one byte range (bytes=N- or bytes=N-M) answers 206 with that range, so a dropped download resumes where it stopped. The SHA-256 of the whole part is in the export's parts and in the ETag. Only the person who made the export downloads it.
  * @summary Download one part of an export's bundle
  */
-
 export function useDownloadExportPart<
   TData = Awaited<ReturnType<typeof downloadExportPart>>,
   TError =
@@ -1026,7 +1081,48 @@ export function useDownloadExportPart<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadExportPart>>,
+    TError
+  >;
+};
+/**
+ * Return one part of a ready export's bundle, as bytes to hand to uploadImportPart unchanged. A Range header of one byte range (bytes=N- or bytes=N-M) answers 206 with that range, so a dropped download resumes where it stopped. The SHA-256 of the whole part is in the export's parts and in the ETag. Only the person who made the export downloads it.
+ * @summary Download one part of an export's bundle
+ */
+export function useDownloadExportPart<
+  TData = Awaited<ReturnType<typeof downloadExportPart>>,
+  TError =
+    | UnauthenticatedResponse
+    | ExportNotFoundResponse
+    | ExportNotReadyResponse
+    | RangeNotSatisfiableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  exportId: string,
+  partNumber: number,
+  headers?: DownloadExportPartHeaders,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof downloadExportPart>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadExportPart>>,
+    TError
+  >;
 } {
   const queryOptions = getDownloadExportPartQueryOptions(
     organizationId,
@@ -1039,7 +1135,13 @@ export function useDownloadExportPart<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof downloadExportPart>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1064,35 +1166,14 @@ export const createImport = async (
   importInput?: ImportInput,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Import> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Import>(getCreateImportUrl(organizationId), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(importInput),
   });
 };
@@ -1165,6 +1246,13 @@ export type CreateImportMutationVariables = {
 };
 
 /**
+ * Start an import of what the caller is moving from an OpenBot on their own computer into this organization, the caller's own organization by default. Everything imported belongs to the caller, in this organization only. The answer carries recipientKey, a public key made for this import alone: pass it to createExport, and a model key in the bundle is sealed to it, readable only by this import. The answer also says how big a bundle and a part may be. Then upload the export's parts with uploadImportPart and apply them with applyImport.
+ *
+ * Importing is safe to repeat: an import of the same OpenBot into the same organization (an export made again, or a new import after a dropped one) adds only what isn't here yet and duplicates nothing. Served only by OpenBot Cloud; elsewhere it answers 404 with the code MOVE_UNAVAILABLE. A person starts at most 10 imports a day.
+ *
+ * With fromOrganizationId, the import moves what the caller has in another of their organizations into this one, and OpenBot Cloud packs it up there itself: no part is uploaded, the import answers ready, and applyImport starts it. See ImportInput.
+ *
+ * Moving in follows this organization's own rules: a caller it doesn't let use Bots is answered 403 with the code MOVE_NOT_ALLOWED before anything moves. The caller's list of organizations says this ahead of time (Organization.canMoveIn).
  * @summary Start importing a bundle into this organization
  */
 export const useCreateImport = <
@@ -1235,10 +1323,20 @@ export const getListImportsQueryKey = (
   organizationId: string,
   params?: ListImportsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/imports`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listImports>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | MoveUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListImportsQueryOptions = <
@@ -1278,7 +1376,13 @@ export const getListImportsQueryOptions = <
     Awaited<ReturnType<typeof listImports>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listImports>>,
+      TError
+    >;
+  };
 };
 
 export type ListImportsQueryResult = NonNullable<
@@ -1292,6 +1396,10 @@ export type ListImportsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * List the imports the caller started in this organization, newest first, so an app that lost track of one after a drop finds it again. Only the caller's own. Served only by OpenBot Cloud.
+ * @summary List the caller's imports into this organization
+ */
 export function useListImports<
   TData = Awaited<ReturnType<typeof listImports>>,
   TError =
@@ -1320,8 +1428,12 @@ export function useListImports<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listImports>>, TError>;
 };
+/**
+ * List the imports the caller started in this organization, newest first, so an app that lost track of one after a drop finds it again. Only the caller's own. Served only by OpenBot Cloud.
+ * @summary List the caller's imports into this organization
+ */
 export function useListImports<
   TData = Awaited<ReturnType<typeof listImports>>,
   TError =
@@ -1350,34 +1462,12 @@ export function useListImports<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListImports<
-  TData = Awaited<ReturnType<typeof listImports>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | MoveUnavailableResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListImportsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listImports>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listImports>>, TError>;
 };
 /**
+ * List the imports the caller started in this organization, newest first, so an app that lost track of one after a drop finds it again. Only the caller's own. Served only by OpenBot Cloud.
  * @summary List the caller's imports into this organization
  */
-
 export function useListImports<
   TData = Awaited<ReturnType<typeof listImports>>,
   TError =
@@ -1398,7 +1488,33 @@ export function useListImports<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listImports>>, TError>;
+};
+/**
+ * List the imports the caller started in this organization, newest first, so an app that lost track of one after a drop finds it again. Only the caller's own. Served only by OpenBot Cloud.
+ * @summary List the caller's imports into this organization
+ */
+export function useListImports<
+  TData = Awaited<ReturnType<typeof listImports>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | MoveUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListImportsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listImports>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listImports>>, TError>;
 } {
   const queryOptions = getListImportsQueryOptions(
     organizationId,
@@ -1409,7 +1525,13 @@ export function useListImports<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listImports>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1425,11 +1547,13 @@ export const getGetImportUrl = (organizationId: string, importId: string) => {
 export const getImport = async (
   organizationId: string,
   importId: string,
+  headers?: GetImportHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Import> => {
   return apiRequest<Import>(getGetImportUrl(organizationId, importId), {
     ...options,
     method: "GET",
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -1437,9 +1561,18 @@ export const getGetImportQueryKey = (
   organizationId: string,
   importId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/imports/${importId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getImport>>,
+    | UnauthenticatedResponse
+    | ImportNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetImportQueryOptions = <
@@ -1453,6 +1586,7 @@ export const getGetImportQueryOptions = <
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>
@@ -1467,7 +1601,8 @@ export const getGetImportQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getImport>>> = ({
     signal,
-  }) => getImport(organizationId, importId, { signal, ...requestOptions });
+  }) =>
+    getImport(organizationId, importId, headers, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -1479,7 +1614,7 @@ export const getGetImportQueryOptions = <
       importId !== undefined,
     ...queryOptions,
   } as UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError>;
   };
 };
 
@@ -1493,6 +1628,10 @@ export type GetImportQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return where the caller's import stands: which parts have arrived, how far applying them has got by kind, and once imported, the summary: what was imported, what was imported differently or left out on OpenBot Cloud and why (notes), and which apps to connect again (reconnect). Only the person who started it reads it.
+ * @summary Read an import
+ */
 export function useGetImport<
   TData = Awaited<ReturnType<typeof getImport>>,
   TError =
@@ -1504,6 +1643,7 @@ export function useGetImport<
 >(
   organizationId: string,
   importId: string,
+  headers: undefined | GetImportHeaders,
   options: {
     query: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>
@@ -1520,8 +1660,12 @@ export function useGetImport<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError>;
 };
+/**
+ * Return where the caller's import stands: which parts have arrived, how far applying them has got by kind, and once imported, the summary: what was imported, what was imported differently or left out on OpenBot Cloud and why (notes), and which apps to connect again (reconnect). Only the person who started it reads it.
+ * @summary Read an import
+ */
 export function useGetImport<
   TData = Awaited<ReturnType<typeof getImport>>,
   TError =
@@ -1533,6 +1677,7 @@ export function useGetImport<
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>
@@ -1549,33 +1694,12 @@ export function useGetImport<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetImport<
-  TData = Awaited<ReturnType<typeof getImport>>,
-  TError =
-    | UnauthenticatedResponse
-    | ImportNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  importId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError>;
 };
 /**
+ * Return where the caller's import stands: which parts have arrived, how far applying them has got by kind, and once imported, the summary: what was imported, what was imported differently or left out on OpenBot Cloud and why (notes), and which apps to connect again (reconnect). Only the person who started it reads it.
  * @summary Read an import
  */
-
 export function useGetImport<
   TData = Awaited<ReturnType<typeof getImport>>,
   TError =
@@ -1587,6 +1711,7 @@ export function useGetImport<
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>
@@ -1595,18 +1720,47 @@ export function useGetImport<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError>;
+};
+/**
+ * Return where the caller's import stands: which parts have arrived, how far applying them has got by kind, and once imported, the summary: what was imported, what was imported differently or left out on OpenBot Cloud and why (notes), and which apps to connect again (reconnect). Only the person who started it reads it.
+ * @summary Read an import
+ */
+export function useGetImport<
+  TData = Awaited<ReturnType<typeof getImport>>,
+  TError =
+    | UnauthenticatedResponse
+    | ImportNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  importId: string,
+  headers?: GetImportHeaders,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError>;
 } {
   const queryOptions = getGetImportQueryOptions(
     organizationId,
     importId,
+    headers,
     options,
   );
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1631,37 +1785,16 @@ export const uploadImportPart = async (
   headers: UploadImportPartHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Import> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Import>(
     getUploadImportPartUrl(organizationId, importId, partNumber),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/octet-stream",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/octet-stream" },
+        headers,
+        options?.headers,
+      ),
       body: uploadImportPartBody,
     },
   );
@@ -1747,6 +1880,7 @@ export type UploadImportPartMutationVariables = {
 };
 
 /**
+ * Upload one part of the export's bundle, exactly as downloadExportPart gave it. Part 1 carries the bundle's manifest, so it is uploaded first; after it the parts go in any order, and the import's expectedParts says how many there are and the SHA-256 of each. A part whose bytes don't match the manifest is refused (IMPORT_PART_MISMATCH) and can be uploaded again. Uploading a part that already arrived changes nothing and answers 200 again, so after a drop an app sends whatever receivedParts doesn't list. A part is at most 32 MiB, and a bundle at most maxBundleBytes. At most 120 parts a minute for each person.
  * @summary Upload one part of the bundle
  */
 export const useUploadImportPart = <
@@ -1798,31 +1932,10 @@ export const applyImport = async (
   headers: ApplyImportHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Import> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Import>(getApplyImportUrl(organizationId, importId), {
     ...options,
     method: "POST",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -1890,6 +2003,11 @@ export type ApplyImportMutationVariables = {
 };
 
 /**
+ * Once every part has arrived, import the bundle into this organization in the background: every id is given a new one here, everything is owned by the caller, and nothing reaches another organization. Every file is stored where a file uploaded here is, in this organization's own place in OpenBot's file store, and the uploaded parts are removed once the import is done. Read getImport until status is imported or failed. Applying again while it runs, or after it finished, changes nothing and answers where it stands; applying a failed import tries again from where it stopped, and nothing already imported is imported twice. A missing part answers 409 with IMPORT_INCOMPLETE.
+ *
+ * What OpenBot Cloud doesn't have comes in differently, and the summary says so in notes: a Bot that ran on its own isolated computer comes in as an ordinary Bot; a feature that needs the Business plan, in an organization that isn't on it, is left out. A model key in the bundle becomes the caller's own AI connection, unless they have one here already, which is kept.
+ *
+ * For a move from another organization (fromOrganizationId), applying packs up what the caller has there, imports it here and checks it here as getImportVerification does. Only once that check says everything arrived is it removed from the other organization, and only then is the import imported. A check that doesn't match leaves the other organization as it was, and the import failed: applying again goes on from there and adds nothing twice.
  * @summary Import the uploaded bundle
  */
 export const useApplyImport = <
@@ -1928,12 +2046,13 @@ export const getGetImportVerificationUrl = (
 };
 
 /**
- * Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. OpenBot Desktop removes nothing on the person's computer until it does. Also lists the apps to connect again.
+ * Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. Without the OpenBot-Move-Notes header, a second try of a move from a computer never matches, and a first try does not match while any note names something not carried over, different, not compared or needing action. A note of a kind not known here counts as naming something. A first try with nothing changed and no notes still matches. For every move from a computer, a match with before-remove leaves the moved routines off until this call is made again with confirmed and matches. This call is safe to repeat. Without that second call the routines stay off. Moves between organizations are not affected. OpenBot Desktop removes nothing on the person's computer until it matches. Also lists the apps to connect again.
  * @summary Check that everything arrived
  */
 export const getImportVerification = async (
   organizationId: string,
   importId: string,
+  headers?: GetImportVerificationHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ImportVerification> => {
   return apiRequest<ImportVerification>(
@@ -1941,6 +2060,7 @@ export const getImportVerification = async (
     {
       ...options,
       method: "GET",
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1949,9 +2069,19 @@ export const getGetImportVerificationQueryKey = (
   organizationId: string,
   importId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/imports/${importId}/verification`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getImportVerification>>,
+    | UnauthenticatedResponse
+    | ImportNotFoundResponse
+    | ImportConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetImportVerificationQueryOptions = <
@@ -1966,6 +2096,7 @@ export const getGetImportVerificationQueryOptions = <
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportVerificationHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -1986,7 +2117,7 @@ export const getGetImportVerificationQueryOptions = <
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getImportVerification>>
   > = ({ signal }) =>
-    getImportVerification(organizationId, importId, {
+    getImportVerification(organizationId, importId, headers, {
       signal,
       ...requestOptions,
     });
@@ -2004,7 +2135,13 @@ export const getGetImportVerificationQueryOptions = <
     Awaited<ReturnType<typeof getImportVerification>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getImportVerification>>,
+      TError
+    >;
+  };
 };
 
 export type GetImportVerificationQueryResult = NonNullable<
@@ -2018,6 +2155,10 @@ export type GetImportVerificationQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. Without the OpenBot-Move-Notes header, a second try of a move from a computer never matches, and a first try does not match while any note names something not carried over, different, not compared or needing action. A note of a kind not known here counts as naming something. A first try with nothing changed and no notes still matches. For every move from a computer, a match with before-remove leaves the moved routines off until this call is made again with confirmed and matches. This call is safe to repeat. Without that second call the routines stay off. Moves between organizations are not affected. OpenBot Desktop removes nothing on the person's computer until it matches. Also lists the apps to connect again.
+ * @summary Check that everything arrived
+ */
 export function useGetImportVerification<
   TData = Awaited<ReturnType<typeof getImportVerification>>,
   TError =
@@ -2030,6 +2171,7 @@ export function useGetImportVerification<
 >(
   organizationId: string,
   importId: string,
+  headers: undefined | GetImportVerificationHeaders,
   options: {
     query: Partial<
       UseQueryOptions<
@@ -2050,8 +2192,16 @@ export function useGetImportVerification<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getImportVerification>>,
+    TError
+  >;
 };
+/**
+ * Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. Without the OpenBot-Move-Notes header, a second try of a move from a computer never matches, and a first try does not match while any note names something not carried over, different, not compared or needing action. A note of a kind not known here counts as naming something. A first try with nothing changed and no notes still matches. For every move from a computer, a match with before-remove leaves the moved routines off until this call is made again with confirmed and matches. This call is safe to repeat. Without that second call the routines stay off. Moves between organizations are not affected. OpenBot Desktop removes nothing on the person's computer until it matches. Also lists the apps to connect again.
+ * @summary Check that everything arrived
+ */
 export function useGetImportVerification<
   TData = Awaited<ReturnType<typeof getImportVerification>>,
   TError =
@@ -2064,6 +2214,7 @@ export function useGetImportVerification<
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportVerificationHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -2084,38 +2235,16 @@ export function useGetImportVerification<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetImportVerification<
-  TData = Awaited<ReturnType<typeof getImportVerification>>,
-  TError =
-    | UnauthenticatedResponse
-    | ImportNotFoundResponse
-    | ImportConflictResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  importId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getImportVerification>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getImportVerification>>,
+    TError
+  >;
 };
 /**
+ * Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. Without the OpenBot-Move-Notes header, a second try of a move from a computer never matches, and a first try does not match while any note names something not carried over, different, not compared or needing action. A note of a kind not known here counts as naming something. A first try with nothing changed and no notes still matches. For every move from a computer, a match with before-remove leaves the moved routines off until this call is made again with confirmed and matches. This call is safe to repeat. Without that second call the routines stay off. Moves between organizations are not affected. OpenBot Desktop removes nothing on the person's computer until it matches. Also lists the apps to connect again.
  * @summary Check that everything arrived
  */
-
 export function useGetImportVerification<
   TData = Awaited<ReturnType<typeof getImportVerification>>,
   TError =
@@ -2128,6 +2257,7 @@ export function useGetImportVerification<
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportVerificationHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -2140,18 +2270,64 @@ export function useGetImportVerification<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getImportVerification>>,
+    TError
+  >;
+};
+/**
+ * Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. Without the OpenBot-Move-Notes header, a second try of a move from a computer never matches, and a first try does not match while any note names something not carried over, different, not compared or needing action. A note of a kind not known here counts as naming something. A first try with nothing changed and no notes still matches. For every move from a computer, a match with before-remove leaves the moved routines off until this call is made again with confirmed and matches. This call is safe to repeat. Without that second call the routines stay off. Moves between organizations are not affected. OpenBot Desktop removes nothing on the person's computer until it matches. Also lists the apps to connect again.
+ * @summary Check that everything arrived
+ */
+export function useGetImportVerification<
+  TData = Awaited<ReturnType<typeof getImportVerification>>,
+  TError =
+    | UnauthenticatedResponse
+    | ImportNotFoundResponse
+    | ImportConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  importId: string,
+  headers?: GetImportVerificationHeaders,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getImportVerification>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getImportVerification>>,
+    TError
+  >;
 } {
   const queryOptions = getGetImportVerificationQueryOptions(
     organizationId,
     importId,
+    headers,
     options,
   );
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getImportVerification>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

@@ -31,6 +31,7 @@
  */
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { GH } from "./gh";
+import { byNewest, isNewer, newest } from "./run-order";
 import {
   type Annotation,
   type ListedJob,
@@ -99,7 +100,7 @@ export function decide(run: Run, mainRuns: Run[]): Decision {
     (other) =>
       onMain(other) &&
       other.workflow_id === run.workflow_id &&
-      other.created_at > run.created_at &&
+      isNewer(other, run) &&
       other.conclusion === "success",
   );
   if (greenSince)
@@ -120,15 +121,53 @@ export function decide(run: Run, mainRuns: Run[]): Decision {
 
 /** The last push run on main of the workflow that passed, before the red one. */
 export function greenBase(red: Run, mainRuns: Run[]): Run | undefined {
-  return mainRuns
-    .filter(
+  return newest(
+    mainRuns.filter(
       (run) =>
         onMain(run) &&
         run.workflow_id === red.workflow_id &&
-        run.created_at < red.created_at &&
+        isNewer(red, run) &&
         run.conclusion === "success",
-    )
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+    ),
+  );
+}
+
+/**
+ * Main's own commits among a range's, oldest first: from the range's tip (the one commit that is no
+ * other's parent), each commit's first parent, as `git log --first-parent` walks. A pull request
+ * lands as a merge commit, so GitHub's compare also lists its branch's own commits.
+ */
+export function firstParentLine(commits: Commit[]): Commit[] {
+  const bySha = new Map(commits.map((commit) => [commit.sha, commit]));
+  const parents = new Set(commits.flatMap((c) => c.parents.map((p) => p.sha)));
+  const line: Commit[] = [];
+  let at = commits.findLast((commit) => !parents.has(commit.sha));
+  while (at) {
+    line.push(at);
+    at = bySha.get(at.parents[0]?.sha ?? "");
+  }
+  return line.reverse();
+}
+
+/**
+ * Every commit of GitHub's compare of two commits. One answer holds at most 250, the oldest, and the
+ * tip only on the last page
+ * (https://docs.github.com/en/rest/commits/commits#compare-two-commits).
+ */
+export function comparedCommits(
+  get: (path: string) => { ahead_by: number; commits: Commit[] },
+  compare: string,
+): Commit[] {
+  const commits: Commit[] = [];
+  for (let page = 1; ; page++) {
+    const answer = get(`${compare}?per_page=100&page=${page}`);
+    commits.push(...answer.commits);
+    if (commits.length >= answer.ahead_by) return commits;
+    if (answer.commits.length === 0)
+      throw new Error(
+        `${compare} gave ${commits.length} of its ${answer.ahead_by} commits`,
+      );
+  }
 }
 
 export type Culprit =
@@ -141,6 +180,10 @@ export type Culprit =
  * up to and including the red run's commit) and each commit's runs of the workflow. A commit with a
  * passing run starts the search again after it; one with no finished verdict (no run, cancelled,
  * superseded, still going) is a suspect; the first red one ends it. One suspect is the culprit.
+ *
+ * Only main's own commits count (`firstParentLine`). A merge commit brings its branch's commits into
+ * the compare, and none of them has a push run on main: each would be one more suspect, and no merged
+ * pull request would ever be pinned.
  *
  * A run in `timedOut` is red: its job hit its time limit, which GitHub concludes `cancelled`
  * (scripts/timed-out.ts; found 12 December 2026, when this read such a commit as untested).
@@ -174,7 +217,7 @@ export function findCulprit(
     return "untested";
   };
   let suspects: string[] = [];
-  for (const commit of commits) {
+  for (const commit of firstParentLine(commits)) {
     const state = verdict(commit.sha);
     if (state === "green") {
       suspects = [];
@@ -214,14 +257,16 @@ export function timedOutBetween(
     annotations: (checkRun: string) => Annotation[];
   },
 ): Set<number> {
-  const runs = mainRuns
-    .filter((run) => onMain(run) && run.workflow_id === red.workflow_id)
-    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const runs = byNewest(
+    mainRuns.filter(
+      (run) => onMain(run) && run.workflow_id === red.workflow_id,
+    ),
+  );
   const between = runs
     .filter(
       (run) =>
-        run.created_at < red.created_at &&
-        (!green || run.created_at > green.created_at) &&
+        isNewer(red, run) &&
+        (!green || isNewer(run, green)) &&
         run.status === "completed" &&
         run.conclusion === "cancelled" &&
         // Replaced while it waited: it never started, so it has no jobs to read.
@@ -409,9 +454,10 @@ async function main() {
 
   const green = greenBase(red, mainRuns);
   const commits = green
-    ? api<{ commits: Commit[] }>(
+    ? comparedCommits(
+        (path) => api<{ ahead_by: number; commits: Commit[] }>(path),
         `${repo}/compare/${green.head_sha}...${red.head_sha}`,
-      ).commits
+      )
     : [];
   // A cancelled run between the two may have hit its time limit: red, not untested.
   const timedOut = green
@@ -525,7 +571,19 @@ async function main() {
           "user.email",
           "41898282+github-actions[bot]@users.noreply.github.com",
         ]);
-        git(["fetch", "--quiet", "--depth=100", "origin", "main"]);
+        // Through scripts/retry.sh: one stalled connection to github.com must not cost the revert.
+        const fetched = run([
+          "bash",
+          `${import.meta.dir}/retry.sh`,
+          "git",
+          "fetch",
+          "--quiet",
+          "--depth=100",
+          "origin",
+          "main",
+        ]);
+        if (!fetched.ok)
+          throw new Error(`Could not fetch origin/main: ${fetched.out}`);
         git(["checkout", "--quiet", "-B", branch, "origin/main"]);
         git([
           "revert",
@@ -579,7 +637,8 @@ async function main() {
             "--repo",
             repository,
             "--auto",
-            "--squash",
+            // The repository allows merge commits only.
+            "--merge",
           ]);
       } catch (error) {
         revertProblem = `the revert did not apply or push (${error instanceof Error ? error.message.split("\n")[0] : String(error)})`;

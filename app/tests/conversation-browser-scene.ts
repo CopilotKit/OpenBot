@@ -7,6 +7,7 @@ import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { still } from "./page-still";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A real conversation and Home's box, in a real browser, against a server on this machine that
@@ -53,6 +54,10 @@ export type Scene = {
   /** The name of each file uploaded, in the order it arrived. */
   uploads: string[];
   removals: string[];
+  /** Each run posted to the runtime's run address, whole, as it arrived. */
+  posted: Record<string, unknown>[];
+  /** Each conversation made, as the app asked for it. */
+  created: Record<string, unknown>[];
 };
 
 const freshScene = (): Scene => ({
@@ -64,6 +69,8 @@ const freshScene = (): Scene => ({
   files: new Map(),
   uploads: [],
   removals: [],
+  posted: [],
+  created: [],
 });
 
 export type ConversationServer = {
@@ -71,18 +78,44 @@ export type ConversationServer = {
   /** What the server has seen since the last `reset`. */
   scene: () => Scene;
   reset: () => void;
+  /** Whether a new conversation's first run may go with the request that makes it, from here on. */
+  firstRunInCreate: (on: boolean) => void;
+  /**
+   * From here on, the runtime streams each run on its own request (`mode: "sse"`, as OpenBot run
+   * on this computer serves it), each run started at once and its first words held until
+   * `firstWords` settles, so a test says when the Bot speaks rather than guessing at a clock; or,
+   * with `null`, it hands out join tokens for the thread's gateway again (Intelligence mode).
+   */
+  streamed: (firstWords: Promise<void> | null) => void;
+  /** Whether this OpenBot has a license of its own (`licenceStatus`), from here on. No to begin with. */
+  ownLicence: (on: boolean) => void;
+  /** Whether a run stays under way once it has begun, so Stop stays on screen, from here on. */
+  holdsRuns: (on: boolean) => void;
   stop: () => Promise<void>;
 };
 
 /**
  * The server, started. Every run answers at once with `answer`. Uploads are kept whole, by the type
- * the browser gave them, and served back the same way.
+ * the browser gave them, and served back the same way. A conversation made (`createConversation`)
+ * is always `CONVERSATION`; where the deployment says `firstRunInCreate`, a run sent with it starts
+ * as the runtime starts one, and its answer is the runtime's. `fixture` is the page, a file beside
+ * this one (`composer-long-paste.fixture.tsx` unless named).
  */
 export async function startConversationServer({
   answer: answered,
+  fixture = "composer-long-paste.fixture.tsx",
+  also,
 }: {
   answer: string;
+  fixture?: string;
+  /** What this test's server answers itself, asked first: undefined leaves it to the scene. */
+  also?: (request: Request) => Promise<Response | undefined>;
 }): Promise<ConversationServer> {
+  let firstRunInCreate = false;
+  /** What a streamed run's first words wait on; null while runs go through the gateway. */
+  let streamedAfter: Promise<void> | null = null;
+  let licenceStatus = false;
+  let holdsRuns = false;
   let scene = freshScene();
   let origin = "";
   let minted = 0;
@@ -136,6 +169,7 @@ export async function startConversationServer({
       emit(run, { type: "RUN_STARTED" });
       emit(run, { type: "TEXT_MESSAGE_START", messageId, role: "assistant" });
       emit(run, { type: "TEXT_MESSAGE_CONTENT", messageId, delta: answered });
+      if (holdsRuns) return;
       emit(run, { type: "TEXT_MESSAGE_END", messageId });
       emit(run, { type: "RUN_FINISHED" });
       run.over = true;
@@ -143,6 +177,47 @@ export async function startConversationServer({
         send("stream_idle", { latestEventId: `event-${seq}` });
       scene.listeners.clear();
     }, 150);
+  }
+
+  /**
+   * A run streamed on its own request, as the runtime streams it in `sse` mode: started at once,
+   * its first words once `firstWords` settles, then finished.
+   */
+  function streamedRun(
+    input: {
+      runId: string;
+      threadId?: string;
+      messages: { id: string; role: string; content?: unknown }[];
+    },
+    firstWords: Promise<void>,
+  ): Response {
+    const person = input.messages.filter((message) => message.role === "user");
+    scene.runs.push(person.at(-1)?.content);
+    const messageId = `reply-${input.runId}`;
+    scene.stored = [
+      ...person.slice(-1),
+      { id: messageId, role: "assistant", content: answered },
+    ];
+    const ids = { threadId: input.threadId ?? THREAD, runId: input.runId };
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const send = (event: Record<string, unknown>) =>
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify({ ...event, ...ids })}\n\n`),
+          );
+        send({ type: "RUN_STARTED" });
+        await firstWords;
+        send({ type: "TEXT_MESSAGE_START", messageId, role: "assistant" });
+        send({ type: "TEXT_MESSAGE_CONTENT", messageId, delta: answered });
+        send({ type: "TEXT_MESSAGE_END", messageId });
+        send({ type: "RUN_FINISHED" });
+        controller.close();
+      },
+    });
+    return new Response(body, {
+      headers: { "content-type": "text/event-stream" },
+    });
   }
 
   function joined(send: Send, params: Record<string, unknown>) {
@@ -171,13 +246,19 @@ export async function startConversationServer({
 
   /** What the server answers at the API's and the runtime's addresses. */
   async function answer(request: Request): Promise<Response | undefined> {
+    const own = await also?.(request.clone());
+    if (own) return own;
     const path = new URL(request.url).pathname;
     if (path === "/api/copilotkit/info")
       return json({
         version: "fixture",
         agents: { [BOT_ID]: { description: "Fixture", capabilities: {} } },
-        mode: "intelligence",
-        intelligence: { wsUrl: `${origin.replace("http", "ws")}/client` },
+        ...(streamedAfter === null
+          ? {
+              mode: "intelligence",
+              intelligence: { wsUrl: `${origin.replace("http", "ws")}/client` },
+            }
+          : { mode: "sse" }),
         telemetryDisabled: true,
       });
     if (path.endsWith("/connect")) {
@@ -185,8 +266,47 @@ export async function startConversationServer({
       return json(credentials());
     }
     if (path.endsWith("/run")) {
-      start(await request.json());
+      const run = await request.json();
+      scene.posted.push(run);
+      if (streamedAfter !== null) return streamedRun(run, streamedAfter);
+      start(run);
       return json(credentials());
+    }
+    if (path === `${ORGANIZATION}/conversations` && request.method === "POST") {
+      const asked = (await request.json()) as Record<string, unknown>;
+      scene.created.push(asked);
+      const conversation = {
+        id: CONVERSATION,
+        name: BOT.name,
+        botIds: [BOT_ID],
+        threadId: THREAD,
+        active: true,
+        lastMessageAt: new Date().toISOString(),
+        work: [],
+      };
+      if (!asked.run) return json({ conversation }, 201);
+      // An older server refuses a field it doesn't know: its body is strict.
+      if (!firstRunInCreate)
+        return json({ detail: "Unknown field: run." }, 400);
+      /*
+       * In `sse` mode the server's first run (its `api/first-run.ts`) reads the
+       * runtime's answer whole: the run's stream, to its end, handed back as `{ error: text }`.
+       */
+      if (streamedAfter !== null) {
+        const text = await streamedRun(
+          { ...(asked.run as Parameters<typeof start>[0]), threadId: THREAD },
+          streamedAfter,
+        ).text();
+        return json(
+          { conversation, run: { status: 200, body: { error: text } } },
+          201,
+        );
+      }
+      start(asked.run as Parameters<typeof start>[0]);
+      return json(
+        { conversation, run: { status: 200, body: credentials() } },
+        201,
+      );
     }
     const upload = path.match(/\/conversations\/([^/]+)\/attachments$/);
     if (upload && request.method === "POST") {
@@ -241,6 +361,8 @@ export async function startConversationServer({
         selfHostBanner: false,
         localEvaluation: false,
         edition: "team",
+        firstRunInCreate,
+        licenceStatus,
         authProviders: [],
         ssoConfigured: false,
         ssoRequired: false,
@@ -278,7 +400,7 @@ export async function startConversationServer({
     return undefined;
   }
 
-  const script = await bundle();
+  const script = await bundle(fixture);
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   // The server and the thread's gateway in one: the page, the API, the runtime, and Phoenix's JSON.
   const server = Bun.serve<{ open: boolean }>({
@@ -345,14 +467,28 @@ export async function startConversationServer({
     reset: () => {
       scene = freshScene();
     },
+    firstRunInCreate: (on) => {
+      firstRunInCreate = on;
+    },
+    streamed: (firstWords) => {
+      streamedAfter = firstWords;
+    },
+    ownLicence: (on) => {
+      licenceStatus = on;
+    },
+    holdsRuns: (on) => {
+      holdsRuns = on;
+    },
     stop: () => server.stop(true),
   };
 }
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
-async function bundle(): Promise<string> {
-  const built = await Bun.build({
-    entrypoints: [join(import.meta.dir, "composer-long-paste.fixture.tsx")],
+async function bundle(fixture: string): Promise<string> {
+  const built = await browserBuild({
+    entrypoints: [join(import.meta.dir, fixture)],
+    // Imported by the SDK only when a map is drawn, and OpenBot ships none (lib/copilot/a2ui.ts).
+    external: ["maplibre-gl"],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
@@ -421,9 +557,8 @@ async function stylesheet(classes: string[]): Promise<string> {
   return compiler.build(classes);
 }
 
-/** The page as it looks, styled as the app's build styles it, saved as `<dir>/<name>.png`. */
-export async function shoot(page: Page, dir: string | undefined, name: string) {
-  if (!dir) return;
+/** Apply the app's styles for the elements currently drawn in the page. */
+export async function styleConversation(page: Page) {
   const classes = await page.evaluate(() =>
     [...document.querySelectorAll("[class]")].flatMap((element) => [
       ...element.classList,
@@ -431,6 +566,12 @@ export async function shoot(page: Page, dir: string | undefined, name: string) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await still(page);
+}
+
+/** The page as it looks, styled as the app's build styles it, saved as `<dir>/<name>.png`. */
+export async function shoot(page: Page, dir: string | undefined, name: string) {
+  if (!dir) return;
+  await styleConversation(page);
   mkdirSync(dir, { recursive: true });
   await page.screenshot({ path: join(dir, `${name}.png`) });
 }

@@ -1,0 +1,911 @@
+# Bot Admin: making a routine for a Bot from a description, where it posts, testing it, and changing it.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md. A drafted routine is
+# switched on with resumeBotRoutineOrTrigger (bot-admin-routines.yaml).
+paths:
+  /api/v2/organizations/{organizationId}/bots/{botId}/routines/drafts:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: ./bots.yaml#/components/parameters/BotId
+    post:
+      tags:
+        - Bot routine drafts
+      operationId: draftBotRoutine
+      summary: Draft a routine for a Bot from a description
+      description: "Bot Admin. Read a description in plain words, such as \"Every
+        weekday at 9, summarize deals that changed overnight\", and make it a
+        routine of this Bot, paused, so it can be tested before it is switched
+        on (resumeBotRoutineOrTrigger). The routine is the caller's: it runs as
+        them, with their own accounts, and its runs post in a conversation of
+        theirs with the Bot, begun at its first run. When the description leaves
+        out something a routine needs, such as the hour, nothing is made and the
+        answer says what is missing. Only this Bot's owner, a Bot admin of it or
+        an administrator of the organization may ask, and only where Bot Admin
+        is on (BOT_ADMIN_OFF otherwise). A repeated request with the same
+        Idempotency-Key and body returns the first answer without reading the
+        description again."
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:write
+        - apiKey: []
+      parameters:
+        - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BotRoutineDraftRequest"
+            examples:
+              request:
+                value:
+                  description: Every weekday at 9, summarize deals that changed overnight.
+                  timezone: America/Los_Angeles
+      responses:
+        "200":
+          description: The routine, drafted and paused, or what the description is missing.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotRoutineDraftReading"
+              examples:
+                drafted:
+                  $ref: "#/components/examples/BotRoutineDraftedExample"
+                needsMore:
+                  value:
+                    outcome: needsMore
+                    routine: null
+                    detail: Say what time it should run, such as "at 9am".
+        "400":
+          $ref: ./common.yaml#/components/responses/InvalidRequest
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./bot-admin-routines.yaml#/components/responses/BotRoutinesForbidden
+        "404":
+          $ref: ./bot-admin-routines.yaml#/components/responses/BotRoutinesBotNotFound
+        "409":
+          $ref: ./common.yaml#/components/responses/IdempotencyConflict
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        "502":
+          $ref: ./common.yaml#/components/responses/ModelFailed
+        "503":
+          $ref: ./common.yaml#/components/responses/ModelNotConfigured
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+  /api/v2/organizations/{organizationId}/bots/{botId}/routines/{routineId}:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: ./bots.yaml#/components/parameters/BotId
+      - $ref: "#/components/parameters/BotRoutineId"
+    get:
+      tags:
+        - Bot routine drafts
+      operationId: getBotRoutine
+      summary: Get one of a Bot's routines in full
+      description: "Bot Admin. One routine of this Bot, whoever set it up, with what
+        it does, its schedule, where its runs post, whether it is a draft never
+        switched on, and the caller's own newest test of it. A conversation is
+        named only for the person who set the routine up. The same people as
+        listBotRoutinesAndTriggers may ask."
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:read
+        - apiKey: []
+      responses:
+        "200":
+          description: The routine.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotRoutineDetailResponse"
+              examples:
+                answer:
+                  $ref: "#/components/examples/BotRoutineDetailExample"
+        "400":
+          $ref: ./common.yaml#/components/responses/InvalidRequest
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./bot-admin-routines.yaml#/components/responses/BotRoutinesForbidden
+        "404":
+          $ref: ./bot-admin-routines.yaml#/components/responses/BotRoutineItemNotFound
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+    patch:
+      tags:
+        - Bot routine drafts
+      operationId: updateBotRoutine
+      summary: Change one of a Bot's routines
+      description: "Bot Admin. Change a routine of this Bot, whoever set it up: its
+        name, what the Bot does, its schedule, its time zone, where its runs
+        post (the same conversation every run, a new conversation each run with
+        a title made from a template, or one conversation per event key), or for
+        a routine an app event starts its Only if condition (onlyIf). Only
+        the fields sent change. The routine stays the person's who set it up and
+        still runs as them, whoever changes it. A new schedule follows the same
+        rules as a new routine's. Recorded on the audit trail with who changed
+        it, before and after. The same people as listBotRoutinesAndTriggers may
+        ask. A repeated request with the same Idempotency-Key and body returns
+        the first result."
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:write
+        - apiKey: []
+      parameters:
+        - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateBotRoutineRequest"
+            examples:
+              newThread:
+                value:
+                  destination:
+                    mode: new_each_run
+                    titleTemplate: "Stalled deals · {date}"
+              onlyIf:
+                value:
+                  onlyIf:
+                    checkedBy: rule
+                    rules:
+                      - field: subject
+                        operator: contains
+                        value: redline
+      responses:
+        "200":
+          description: The routine, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotRoutineDetailResponse"
+              examples:
+                answer:
+                  $ref: "#/components/examples/BotRoutineDetailExample"
+        "400":
+          $ref: "#/components/responses/InvalidBotRoutineChange"
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./bot-admin-routines.yaml#/components/responses/BotRoutinesForbidden
+        "404":
+          $ref: ./bot-admin-routines.yaml#/components/responses/BotRoutineItemNotFound
+        "409":
+          $ref: ./common.yaml#/components/responses/IdempotencyConflict
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+  /api/v2/organizations/{organizationId}/bots/{botId}/routines/{routineId}/tests:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: ./bots.yaml#/components/parameters/BotId
+      - $ref: "#/components/parameters/BotRoutineId"
+    post:
+      tags:
+        - Bot routine drafts
+      operationId: testBotRoutine
+      summary: Test one of a Bot's routines now
+      description: "Bot Admin. Run the routine once, now, for real, with its output
+        going only to the caller: the Bot carries out its instruction as the
+        caller, with the caller's own accounts and role, in a new conversation
+        of the caller's with the Bot, and nothing goes where the routine posts.
+        Paused and drafted routines can be tested. Anything the run writes to an
+        app really happens unless writes is simulated, when each change to an
+        app counts as done for the test and is never sent; the caller chooses
+        one after being warned, so writes has no default. Accepted, not
+        finished: getBotRoutineTest follows it, and the answer says the input it
+        used and the answer of its Only if condition. Not the routine's run:
+        its history, its failure count and its last run are left as they were.
+        Refused while another test of it by the caller is still going. Recorded
+        on the audit trail. The same people as listBotRoutinesAndTriggers may
+        ask."
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:write
+        - apiKey: []
+      parameters:
+        - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BotRoutineTestRequest"
+            examples:
+              simulated:
+                value:
+                  writes: simulated
+      responses:
+        "202":
+          description: The test was accepted.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotRoutineTestResponse"
+              examples:
+                started:
+                  $ref: "#/components/examples/BotRoutineTestRunningExample"
+        "400":
+          $ref: "#/components/responses/InvalidBotRoutineChange"
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./bot-admin-routines.yaml#/components/responses/BotRoutinesForbidden
+        "404":
+          $ref: ./bot-admin-routines.yaml#/components/responses/BotRoutineItemNotFound
+        "409":
+          $ref: ./common.yaml#/components/responses/IdempotencyConflict
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+  /api/v2/organizations/{organizationId}/bots/{botId}/routines/{routineId}/tests/{testId}:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: ./bots.yaml#/components/parameters/BotId
+      - $ref: "#/components/parameters/BotRoutineId"
+      - $ref: "#/components/parameters/BotRoutineTestId"
+    get:
+      tags:
+        - Bot routine drafts
+      operationId: getBotRoutineTest
+      summary: Get a test of one of a Bot's routines
+      description: "Bot Admin. One test of the routine, as it stands now: running,
+        waiting on the tester, or how it ended, with the input it used, the
+        answer of its Only if condition, whether writes were simulated and how
+        many, and the tester's conversation where the Bot answered. Only the
+        person who ran the test may read it; for anybody else it is not found."
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:read
+        - apiKey: []
+      responses:
+        "200":
+          description: The test.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotRoutineTestResponse"
+              examples:
+                finished:
+                  $ref: "#/components/examples/BotRoutineTestFinishedExample"
+        "400":
+          $ref: ./common.yaml#/components/responses/InvalidRequest
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./bot-admin-routines.yaml#/components/responses/BotRoutinesForbidden
+        "404":
+          $ref: ./bot-admin-routines.yaml#/components/responses/BotRoutineItemNotFound
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+components:
+  parameters:
+    BotRoutineId:
+      name: routineId
+      in: path
+      required: true
+      description: The routine's id, as listBotRoutinesAndTriggers or draftBotRoutine gives it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+    BotRoutineTestId:
+      name: testId
+      in: path
+      required: true
+      description: The test's id, as testBotRoutine gives it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+  schemas:
+    BotRoutineDraftRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - description
+      properties:
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          pattern: \S
+          description: What the routine does and when, in plain words.
+        timezone:
+          $ref: ./common.yaml#/components/schemas/TimeZoneName
+    BotRoutineDraftReading:
+      type: object
+      required:
+        - outcome
+        - routine
+        - detail
+      properties:
+        outcome:
+          type: string
+          x-extensible-enum:
+            - drafted
+            - needsMore
+            - refused
+            - notRoutine
+          description: "drafted: the routine was made, paused, and is in routine.
+            needsMore: the description leaves out something a routine needs,
+            said in detail. refused: it asks for something a routine can't do,
+            said in detail. notRoutine: it isn't something for the Bot to do on
+            a schedule. Nothing is made unless it is drafted. An app reads a
+            value it doesn't know as refused, and shows detail."
+        routine:
+          oneOf:
+            - $ref: "#/components/schemas/BotRoutineDetail"
+            - type: "null"
+          description: The drafted routine, or null when nothing was made.
+        detail:
+          type:
+            - string
+            - "null"
+          description: For needsMore and refused, what to change, in one sentence for the person. Null otherwise.
+    BotRoutineDetail:
+      type: object
+      description: "One routine of a Bot in full, as Bot Admin shows it when it is
+        opened. Never what anybody said in a conversation."
+      required:
+        - item
+        - draft
+        - instruction
+        - cron
+        - timezone
+        - destination
+        - lastTest
+      properties:
+        item:
+          $ref: ./bot-admin-routines.yaml#/components/schemas/BotRoutineOrTrigger
+        draft:
+          type: boolean
+          description: True for a routine drafted from a description that was never switched on. It shows "Test it, then turn it on."
+        instruction:
+          type: string
+          description: What the Bot does on each run, in the words it is given.
+        cron:
+          type: string
+          description: The schedule as five cron fields, read in timezone. item.when says it in words. Empty for a routine an app event starts (startedBy), which has no schedule.
+        timezone:
+          $ref: ./common.yaml#/components/schemas/TimeZoneName
+        destination:
+          $ref: "#/components/schemas/BotRoutineDestination"
+        lastTest:
+          oneOf:
+            - $ref: "#/components/schemas/BotRoutineTest"
+            - type: "null"
+          description: The caller's own newest test of this routine, or null when they have not tested it.
+        startedBy:
+          oneOf:
+            - $ref: ./bot-admin-routine-events.yaml#/components/schemas/BotRoutineEventTrigger
+            - type: "null"
+          description: The app event that starts this routine, each time it happens, in place of a schedule (createBotRoutineTrigger). Absent or null for a routine on a schedule.
+        onlyIf:
+          oneOf:
+            - $ref: "#/components/schemas/BotRoutineOnlyIf"
+            - type: "null"
+          description: "The routine's Only if condition in full: its words, how it is
+            checked and its rules. Null when it has none, so every event runs it.
+            Absent from a server from before Only if, read as none. item.onlyIf
+            says the same words."
+    BotRoutineOnlyIf:
+      type: object
+      description: "A routine's Only if condition. It is checked before each run
+        starts, against the event that started it. When the answer is no, the
+        run is skipped, says why on the run list, and costs no run of the Bot. A
+        check that can't answer fails the run, never runs it."
+      required:
+        - words
+        - checkedBy
+        - checkedByWords
+        - rules
+      properties:
+        words:
+          type: string
+          description: The condition in words, as Bot Admin shows it, such as "The subject contains redline". The person's own words, or words made from its rules.
+        checkedBy:
+          type: string
+          x-extensible-enum:
+            - rule
+            - bot
+          description: "rule: its rules are checked on the event, all of them must
+            match, and nothing else is asked. bot: the Bot decides, with one quick
+            yes or no that reads only the words and the event, within 5 seconds,
+            before the run and apart from it. An app reads a value it doesn't know
+            as rule."
+        checkedByWords:
+          type: string
+          description: How it is checked, in words, as the Only if row says under the condition, such as "Checked by a rule. Exact, and costs nothing."
+        rules:
+          type: array
+          maxItems: 10
+          description: For rule, the rules, all of which must match. Empty for bot.
+          items:
+            $ref: "#/components/schemas/BotRoutineOnlyIfRuleAnswer"
+    BotRoutineOnlyIfRuleAnswer:
+      type: object
+      description: One rule of an Only if condition, as an answer carries it.
+      required:
+        - field
+        - operator
+        - value
+      properties:
+        field:
+          type: string
+          description: The event's field, with a dot for a field inside another, such as "subject" or "sender.email".
+        operator:
+          type: string
+          x-extensible-enum:
+            - equals
+            - not_equals
+            - contains
+            - not_contains
+            - starts_with
+            - is_one_of
+            - is_not_one_of
+            - exists
+            - not_exists
+          description: How the field is compared with value, ignoring case. An app reads a value it doesn't know as equals.
+        value:
+          type: string
+          description: What the field is compared with. For is_one_of and is_not_one_of, the choices separated by commas. Empty for exists and not_exists.
+    BotRoutineOnlyIfRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - checkedBy
+      description: "An Only if condition to set. rule needs rules, and words are made
+        from them when none are given. bot needs words."
+      properties:
+        words:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: \S
+          description: The condition in words. Required for bot.
+        checkedBy:
+          type: string
+          enum:
+            - rule
+            - bot
+          description: As BotRoutineOnlyIf's checkedBy.
+        rules:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: Required for rule. All of them must match.
+          items:
+            $ref: "#/components/schemas/BotRoutineOnlyIfRule"
+    BotRoutineOnlyIfRule:
+      type: object
+      additionalProperties: false
+      required:
+        - field
+        - operator
+      properties:
+        field:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: ^[A-Za-z0-9_$-]+(\.[A-Za-z0-9_$-]+)*$
+          description: As BotRoutineOnlyIfRuleAnswer's field.
+        operator:
+          type: string
+          enum:
+            - equals
+            - not_equals
+            - contains
+            - not_contains
+            - starts_with
+            - is_one_of
+            - is_not_one_of
+            - exists
+            - not_exists
+          description: As BotRoutineOnlyIfRuleAnswer's operator.
+        value:
+          type: string
+          maxLength: 500
+          description: As BotRoutineOnlyIfRuleAnswer's value. Required for every operator but exists and not_exists.
+    BotRoutineDestination:
+      type: object
+      description: Where each run of a routine posts.
+      required:
+        - mode
+        - conversationTitle
+        - titleTemplate
+        - eventKey
+        - words
+      properties:
+        mode:
+          type: string
+          x-extensible-enum:
+            - conversation
+            - new_each_run
+            - per_event
+          description: "conversation: every run posts in the same conversation of
+            the person who set it up with the Bot. new_each_run: each run posts
+            in a new conversation, titled from titleTemplate. per_event: each
+            run posts in the conversation kept for its event key (eventKey
+            filled in from what started it), begun with a title from
+            titleTemplate the first time that key is seen. An app reads a value
+            it doesn't know as conversation."
+        conversationTitle:
+          type:
+            - string
+            - "null"
+          description: For conversation, its title as the sidebar shows it, only for the person who set the routine up. Null otherwise, and before its first run begins it.
+        titleTemplate:
+          type:
+            - string
+            - "null"
+          maxLength: 200
+          description: "For new_each_run and per_event, the new conversation's title,
+            with {date} for the run's date, {routine} for the routine's name,
+            {event} for the event that started it in a line, and {field} or
+            {field.inner} for a field of that event, such as \"Deal:
+            {deal.name}\". A field the event doesn't have is left empty. Null
+            for conversation."
+        eventKey:
+          type:
+            - string
+            - "null"
+          maxLength: 200
+          description: For per_event, the template whose value picks the conversation, such as "{deal.id}". Null otherwise.
+        words:
+          type: string
+          description: Where it posts, in words, as Bot Admin shows it, such as "Posts in Weekly pipeline review" or "New thread each run".
+    BotRoutineDestinationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - mode
+      properties:
+        mode:
+          type: string
+          enum:
+            - conversation
+            - new_each_run
+            - per_event
+          description: As BotRoutineDestination's mode. conversation keeps the conversation it has.
+        titleTemplate:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: For new_each_run and per_event, as BotRoutineDestination's. Left out, "{routine} · {date}".
+        eventKey:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \{[^{}]+\}
+          description: Required for per_event, as BotRoutineDestination's, with at least one {field}.
+    UpdateBotRoutineRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: \S
+        instruction:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          pattern: \S
+        cron:
+          type: string
+          minLength: 9
+          maxLength: 120
+          description: Five cron fields, at most every 15 minutes. Refused for a routine an app event starts, which has no schedule.
+        timezone:
+          $ref: ./common.yaml#/components/schemas/TimeZoneName
+        destination:
+          $ref: "#/components/schemas/BotRoutineDestinationRequest"
+        onlyIf:
+          oneOf:
+            - $ref: "#/components/schemas/BotRoutineOnlyIfRequest"
+            - type: "null"
+          description: "Its Only if condition, checked before each run against the
+            event that started it. Null takes the condition away, so every event
+            runs it. Only for a routine an app event starts (startedBy): refused for
+            a routine on a schedule, which runs every time it is due."
+    BotRoutineDetailResponse:
+      type: object
+      required:
+        - routine
+      properties:
+        routine:
+          $ref: "#/components/schemas/BotRoutineDetail"
+    BotRoutineTestRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - writes
+      properties:
+        writes:
+          type: string
+          enum:
+            - real
+            - simulated
+          description: "real: anything the run writes to an app really happens, as in
+            a real run. simulated: each change to an app counts as done for the
+            test and is never sent; reads are real. Chosen by the person after
+            the warning that a test runs for real, so there is no default."
+        event:
+          type: object
+          additionalProperties: true
+          maxProperties: 200
+          description: "For a routine an app event starts (startedBy), the sample event
+            to run it with, as the app sends it. Left out, the test uses the newest
+            real item of that kind from the caller's own account of the app, and
+            says so in input; where none can be read, it is refused with what to
+            do. Ignored for a routine on a schedule."
+    BotRoutineTest:
+      type: object
+      description: One test of a routine, as only its tester reads it.
+      required:
+        - id
+        - status
+        - startedAt
+        - finishedAt
+        - why
+        - ranAs
+        - writes
+        - simulatedWrites
+        - input
+        - gate
+        - conversationId
+        - wouldHavePostedIn
+      properties:
+        id:
+          type: string
+        status:
+          $ref: ./bot-admin-routines.yaml#/components/schemas/BotRoutineRunStatus
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When it ended, or null while it runs or waits.
+        why:
+          type:
+            - string
+            - "null"
+          description: Why it failed, waits or was stopped, in one sentence for the person, or null.
+        ranAs:
+          type: object
+          description: Whose accounts and role it ran with, always the tester's.
+          required:
+            - id
+            - name
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+        writes:
+          type: string
+          x-extensible-enum:
+            - real
+            - simulated
+          description: As it was asked. An app reads a value it doesn't know as real.
+        simulatedWrites:
+          type: integer
+          minimum: 0
+          description: How many changes to an app counted as done without being sent. 0 when writes is real.
+        input:
+          type: string
+          description: "What the run started with, in words, such as \"Ran as if it
+            were Tuesday, Dec 16, 9:00 AM in America/Los_Angeles. Nothing else
+            starts this routine.\" or, for a routine an app event starts, \"Used
+            your newest Gmail item: Email from Jane Doe: Q3 pricing.\""
+        gate:
+          type: object
+          description: The routine's Only if condition and its answer for this test.
+          required:
+            - condition
+            - answer
+            - words
+          properties:
+            condition:
+              type:
+                - string
+                - "null"
+              description: The condition, in the person's words, or null when the routine has none.
+            answer:
+              type: string
+              x-extensible-enum:
+                - "yes"
+                - "no"
+                - none
+                - failed
+              description: "yes or no, or none when there is no condition, so it always
+                runs. failed when the check couldn't answer, so the test didn't run,
+                as a real run wouldn't. On no the test stops there, as a real run is
+                skipped, with status skipped. An app reads a value it doesn't know
+                as none."
+            words:
+              type: string
+              description: 'The answer in words, such as "Only if: none set, so it ran." or "Only if: no, so a real run would stop here. The subject doesn''t contain redline."'
+        conversationId:
+          type:
+            - string
+            - "null"
+          description: The tester's conversation the Bot answered in, or null before it begins.
+        wouldHavePostedIn:
+          type: string
+          description: Where a real run posts, in words, which this test left alone, such as "Weekly pipeline review" or "a new thread".
+    BotRoutineTestResponse:
+      type: object
+      required:
+        - test
+      properties:
+        test:
+          $ref: "#/components/schemas/BotRoutineTest"
+  responses:
+    InvalidBotRoutineChange:
+      description: "The change or the test can't be made: a schedule more often than
+        every 15 minutes or not five cron fields, a time zone OpenBot doesn't
+        know, a per-event destination with no event key, a test already going,
+        or a malformed field."
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: ./common.yaml#/components/schemas/Problem
+          examples:
+            testGoing:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: Your last test of this routine is still going. Wait for it to finish.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    BotRoutineDetailExample:
+      summary: A routine drafted from a description, paused, posting in a new thread each run.
+      value:
+        routine: &detail
+          item:
+            id: routine_3c1f9a52-7e2d-4b8a-9f10-6d5e4c3b2a19
+            kind: routine
+            name: Overnight deal changes
+            state: paused
+            source: null
+            when: Weekdays at 09:00
+            onlyIf: null
+            does: Summarize the deals that changed overnight, grouped by owner.
+            partOf: null
+            createdBy:
+              id: user_7b2c
+              name: Maya Chen
+            postsIn:
+              conversationId: null
+              title: null
+              newEachRun: true
+            lastRun: null
+            nextRunAt: null
+            canResume: true
+          draft: true
+          instruction: Summarize the deals that changed overnight, grouped by owner.
+          cron: 0 9 * * 1-5
+          timezone: America/Los_Angeles
+          destination:
+            mode: new_each_run
+            conversationTitle: null
+            titleTemplate: "{routine} · {date}"
+            eventKey: null
+            words: New thread each run
+          lastTest: null
+    BotRoutineDraftedExample:
+      summary: A routine drafted from a description.
+      value:
+        outcome: drafted
+        routine: *detail
+        detail: null
+    BotRoutineTestRunningExample:
+      summary: A test just started, with writes simulated.
+      value:
+        test:
+          id: routine_run_9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b
+          status: running
+          startedAt: 2026-12-16T17:00:02.000Z
+          finishedAt: null
+          why: null
+          ranAs:
+            id: user_7b2c
+            name: Maya Chen
+          writes: simulated
+          simulatedWrites: 0
+          input: Ran as if it were Wednesday, Dec 16, 9:00 AM in America/Los_Angeles. Nothing else starts this routine.
+          gate:
+            condition: null
+            answer: none
+            words: "Only if: none set, so it ran."
+          conversationId: null
+          wouldHavePostedIn: a new thread
+    BotRoutineTestFinishedExample:
+      summary: A finished test that simulated two writes.
+      value:
+        test:
+          id: routine_run_9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b
+          status: succeeded
+          startedAt: 2026-12-16T17:00:02.000Z
+          finishedAt: 2026-12-16T17:00:41.000Z
+          why: null
+          ranAs:
+            id: user_7b2c
+            name: Maya Chen
+          writes: simulated
+          simulatedWrites: 2
+          input: Ran as if it were Wednesday, Dec 16, 9:00 AM in America/Los_Angeles. Nothing else starts this routine.
+          gate:
+            condition: null
+            answer: none
+            words: "Only if: none set, so it ran."
+          conversationId: 7d6c5b4a-3f2e-4d1c-9b8a-7f6e5d4c3b2a
+          wouldHavePostedIn: a new thread

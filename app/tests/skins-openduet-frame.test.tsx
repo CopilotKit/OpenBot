@@ -27,7 +27,7 @@ import userEvent from "@testing-library/user-event";
 import { PageShell } from "@/components/layout/page-shell";
 import type { BotAttention } from "@/lib/bot-lifecycle/queries";
 import { appConfig } from "@/lib/generated/application-config";
-import { navigationFor } from "@/lib/navigation";
+import { navigationFor, sidebarNavigation } from "@/lib/navigation";
 import { SKINS } from "@/skins/registry";
 import { ME_PATH, meBody, PREFERENCES_PATH } from "./accounts-api";
 import { DEPLOYMENT_PATH } from "./admin-settings-api";
@@ -374,7 +374,7 @@ async function openMenu(view: ReturnType<typeof render>) {
 }
 
 describe("the frame reaches every OpenBot surface", () => {
-  test("Chat, each conversation, and every page OpenBot's sidebar reached are one menu away", async () => {
+  test("Chat, each conversation, and the shared sidebar destinations are one menu away", async () => {
     api("admin");
     const view = renderApp("/");
     await openMenu(view);
@@ -386,7 +386,7 @@ describe("the frame reaches every OpenBot surface", () => {
       "/channel/new",
       "/s/tasks",
       "/bots",
-      "/connections",
+      "/skills",
       "/admin",
       "/settings",
     ])
@@ -397,7 +397,7 @@ describe("the frame reaches every OpenBot surface", () => {
    * Found in review: the menu kept its own list of destinations beside OpenBot's sidebar. It draws
    * OpenBot's one navigation list now, so a destination added there reaches this menu too.
    */
-  test("the menu's destinations are exactly OpenBot's navigation list, for admins and for everyone else", async () => {
+  test("the menu matches the shared sidebar destinations, for admins and for everyone else", async () => {
     for (const role of ["admin", "user"] as const) {
       api(role);
       const view = renderApp("/");
@@ -411,7 +411,7 @@ describe("the frame reaches every OpenBot surface", () => {
       );
       const settings = within(menu).getByRole("link", { name: "Settings" });
       expect([...drawn, settings.textContent?.trim()]).toEqual(
-        navigationFor(role).map((item) => item.label),
+        sidebarNavigation(navigationFor(role)).map((item) => item.label),
       );
       view.unmount();
     }

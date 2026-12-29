@@ -21,14 +21,26 @@ import type { RefusedTurn } from "./queries";
  * - a message the thread already holds (the live turn, before a reload) is not drawn twice.
  * - the refusal, by the id of the message it answers (`refusals`), drawn under that message. A
  *   turn with no message has its notice under the message it came after.
+ * - but not the refusal of a message sent again since, as itself (`askAgain`), once that send
+ *   started (`sentAgain`, here) or was answered (anywhere): it is over. A turn that had run before it
+ *   was refused (`ranFirst`) keeps its notice: what follows its message is what it got done, not an
+ *   answer to a later send.
  */
 export function withRefusedTurns(
   messages: readonly Message[],
   turns: readonly RefusedTurn[],
+  /** The messages this page sent again as themselves. */
+  sentAgain: ReadonlySet<string> = new Set(),
 ): { messages: Message[]; refusals: Map<string, string> } {
   const refusals = new Map<string, string>();
   if (turns.length === 0) return { messages: [...messages], refusals };
   const held = new Set(messages.map((message) => message.id));
+  const answered = new Set(
+    messages.flatMap((message, at) => {
+      const next = messages[at + 1];
+      return isPersons(message) && next && !isPersons(next) ? [message.id] : [];
+    }),
+  );
   /** The messages to draw after each message, by its id; `null` for after the last. */
   const after = new Map<string | null, Message[]>();
   const oldestFirst = [...turns].sort((a, b) =>
@@ -53,7 +65,8 @@ export function withRefusedTurns(
       after.set(anchor, [...(after.get(anchor) ?? []), drawn]);
       held.add(id);
     }
-    refusals.set(id, turn.detail);
+    if (ranFirst(turn) || !(answered.has(id) || sentAgain.has(id)))
+      refusals.set(id, turn.detail);
   }
   const shown: Message[] = [];
   const emit = (message: Message) => {
@@ -66,6 +79,27 @@ export function withRefusedTurns(
 }
 
 const isPersons = (message: Message) => message.role === "user";
+
+/** The refusal's code for a turn that was running when it was cut off. */
+const RUN_CUT_OFF = "RUN_CUT_OFF";
+
+/**
+ * Whether a refused turn had already run, so the thread may hold its message and part of an answer.
+ *
+ * MOST REFUSED TURNS NEVER RAN, BUT NOT ALL. A turn whose server went away while it answered, and
+ * that can't safely be made again, is kept as refused too; so is one refused as it was carried on
+ * after a step or an approval. Taken for a message sent again and answered, such a turn lost its
+ * notice, and half an answer read as a whole one.
+ *
+ * The server says which it was: `afterMessageIds` names the message each run started before the
+ * refusal was answering. This turn's own message among them means a run had taken it by then. A
+ * message sent again was refused first and ran after, so its refusal doesn't name it.
+ */
+function ranFirst(turn: RefusedTurn): boolean {
+  if (turn.code === RUN_CUT_OFF) return true;
+  const id = turn.message?.id;
+  return !!id && !!turn.afterMessageIds?.includes(id);
+}
 
 /**
  * The message a refused turn is drawn after, or null for after the thread's messages.

@@ -240,7 +240,7 @@ test("Windows signing that finishes after Mac signing makes the release Latest, 
     -1,
   );
   const promote = calls.indexOf(
-    "gh release edit v0.3.0 -R CopilotKit/OpenBot --latest",
+    "gh release edit v0.3.0 -R CopilotKit/OpenBot --draft=false --latest",
   );
   expect(feedUpload).toBeGreaterThan(0);
   expect(promote).toBeGreaterThan(feedUpload);

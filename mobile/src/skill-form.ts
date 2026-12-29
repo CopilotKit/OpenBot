@@ -106,7 +106,7 @@ export function skillRequest(
   if (!instructions)
     return { error: "Write the instructions. They are what the Bot follows." };
   if (!creating && partial && opened) {
-    const change: SkillChange = {};
+    const change = {} as SkillChange;
     if (title !== opened.title.trim()) change.title = title;
     if (summary !== opened.summary.trim()) change.summary = summary;
     if (instructions !== opened.instructions.trim())

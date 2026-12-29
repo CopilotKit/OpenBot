@@ -25,7 +25,7 @@ export interface ConversationJoinToken {
    * @nullable
    */
   runId: string | null;
-  /** The Bot's most recent run in the thread, and how it ended, as getConversationRun says it: the run in progress, while one is (its outcome null), and otherwise the last one. Null when this server keeps no record of a run in the thread. Absent from a server before it said this. A client that opens the conversation without replaying its runs to the end reads here whether the last one failed, so it can say so and offer to carry on, as it would had it heard the run's RUN_ERROR. */
+  /** The Bot's most recent run in the thread, and how it ended, as getConversationRun says it: the run in progress, while one is (its outcome null), and otherwise the last one. Null when this server keeps no record of a run in the thread. Absent from a server before it said this. A client that opens the conversation without replaying its runs to the end reads here whether the last one failed, so it can say so, as it would had it heard the run's RUN_ERROR; getConversationRun says why it failed. */
   lastRun?: ConversationRun | null;
   /** Where to use the token. */
   realtime: ConversationJoinTokenRealtime;

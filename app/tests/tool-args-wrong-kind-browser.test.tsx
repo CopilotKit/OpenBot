@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A question whose decisions the model wrote as a JSON string, drawn in a real browser.
@@ -38,7 +39,7 @@ const APP_ERRORS = /^\/api\/v2\/organizations\/[^/]+\/app-errors$/;
 const PART = "Apple colour: Which colour of apple do you prefer? (Red, Green)";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "tool-args-wrong-kind.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

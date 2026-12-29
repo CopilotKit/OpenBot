@@ -168,6 +168,95 @@ test("Told to stop part way through a run, the engine finishes the run, then lea
   }
 });
 
+/*
+ * A RUN STILL BEING SENT WHEN THE ENGINE IS TOLD TO STOP IS READ WHOLE AND ANSWERED. Counted only
+ * once its body was read, a run still uploading was invisible to the drain, which found nothing under
+ * way and closed every connection: the upload reset with nothing answered, which a server reads as an
+ * engine that died on the run, and doesn't send again (a big run, past 4 MiB). A rolling deploy must
+ * never look like that.
+ */
+test("Told to stop while a run is still being sent, the engine reads it whole, answers it, then leaves", async () => {
+  const model = await slowModel();
+  model.open();
+  const { server, leaving, base } = await engineOn(model.base);
+  const exits: number[] = [];
+  let exited: () => void = () => {};
+  const gone = new Promise<void>((resolve) => {
+    exited = resolve;
+  });
+  const leave = leaver(
+    server,
+    leaving,
+    { keepServingMs: 0, drainMs: 10_000 },
+    {
+      exit: (code) => {
+        exits.push(code);
+        exited();
+      },
+      log: () => {},
+    },
+  );
+  try {
+    const body = Buffer.from(JSON.stringify(conversation()));
+    const half = Math.floor(body.length / 2);
+    const arrived = new Promise<void>((resolve) =>
+      server.once("request", () => resolve()),
+    );
+    const answered = new Promise<{ status: number; text: string }>(
+      (resolve, reject) => {
+        const sending = httpRequest(
+          `${base}/`,
+          {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "content-length": String(body.length),
+              accept: "text/event-stream",
+              "x-openbot-agent-token": TOKEN,
+            },
+          },
+          (answer) => {
+            let text = "";
+            answer.on("data", (chunk) => {
+              text += String(chunk);
+            });
+            answer.on("end", () =>
+              resolve({ status: answer.statusCode ?? 0, text }),
+            );
+            answer.on("error", reject);
+          },
+        );
+        sending.on("error", reject);
+        sending.write(body.subarray(0, half));
+        // The rest only once the engine has been told to stop.
+        void arrived.then(() => {
+          try {
+            assert.equal(leaving.runs, 1, "a run still uploading is counted");
+          } catch (error) {
+            sending.destroy();
+            reject(error);
+            return;
+          }
+          leave();
+          sending.end(body.subarray(half));
+        });
+      },
+    );
+    const result = await answered;
+    await gone;
+    assert.equal(result.status, 200);
+    const said = events(result.text);
+    assert.equal(said.at(-1)?.type, "RUN_FINISHED");
+    assert.equal(words(said), ANSWER);
+    assert.deepEqual(exits, [0]);
+    assert.equal(leaving.runs, 0);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await model.close();
+  }
+});
+
 /**
  * The port the engine says it holds once it listens. It is started on PORT=0 and binds a port the
  * system gives it: a port picked before it starts is free only until something else takes it, and on

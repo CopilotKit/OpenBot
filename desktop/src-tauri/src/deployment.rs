@@ -26,6 +26,23 @@ const STAMP: &str = ".openbot-deployment";
 /// as an authentication problem and is not one.
 const IMAGES: &str = "container-images.json";
 
+/// How every failed download here begins, so a failure can say whether the network is to blame.
+const FETCH_FAILED: &str = "could not fetch";
+
+/// What the person is told when laying a release out failed with `error`.
+///
+/// Only a download that failed is an internet problem. A release whose image list is incomplete,
+/// a folder that can't be written, or an archive that tries to write elsewhere is not, and telling
+/// the person to check their connection sends them after the wrong thing.
+pub fn lay_out_said(error: &str) -> &'static str {
+    if error.starts_with(FETCH_FAILED) {
+        "OpenBot could not download its new version. Check the internet connection and try again."
+    } else {
+        "OpenBot could not set up its new version, so it did not update. Get setup help and show \
+         the technical details below."
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Installed {
     pub version: String,
@@ -109,6 +126,23 @@ pub fn release_of(manifest: &Images) -> Vec<(String, String)> {
     said
 }
 
+/// [`release_of`] for the release this build was pinned to ([`pinned`]): what native's server is
+/// told it runs as. It runs from the runtime part, not from the release's images, so no image list
+/// is laid down for it; the list compiled into the build names the same version and commit. The
+/// commit is the pin's where the list names none. An unpinned build says nothing.
+pub fn pinned_release(pin: Option<&Pin>) -> Vec<(String, String)> {
+    let Some(pin) = pin else {
+        return Vec::new();
+    };
+    let Ok(mut manifest) = serde_json::from_str::<Images>(pin.images) else {
+        return Vec::new();
+    };
+    if manifest.commit.is_none() {
+        manifest.commit = Some(pin.commit.clone());
+    }
+    release_of(&manifest)
+}
+
 /// The Compose variable each published image answers to.
 ///
 /// A published name on the left, a Compose variable on the right, because the two vocabularies are
@@ -124,8 +158,8 @@ pub const IMAGE_VARIABLES: [(&str, &str); 3] = [
 
 /// Images pinned when the manifest names them, and left out when it does not.
 ///
-/// The ChatGPT plan's model service (`crate::plan::CHATGPT_PLAN_SERVICE`), which only a ChatGPT-plan
-/// installation starts. Pinned whenever the release publishes it, because unpinned its Compose
+/// The LangGraph Python image (`agent-langgraph-agui`), a service of the Compose file that Desktop
+/// never names on `up`. Pinned whenever the release publishes it, because unpinned its Compose
 /// default is a name built on this machine, and a start that raised it would have nothing to run.
 /// Not required: a release laid out by an older app, or a test manifest, need not name it, and an
 /// installation that never starts the service never reads the variable.
@@ -451,7 +485,7 @@ pub fn fetch_with(root: &Path, version: &str, get: Download) -> Result<(), Strin
         policy.repository
     );
     let body = get(&source_url).map_err(|error| {
-        format!("could not fetch {version}: {error}. Is that a released version?")
+        format!("{FETCH_FAILED} {version}: {error}. Is that a released version?")
     })?;
 
     std::fs::create_dir_all(root)
@@ -494,7 +528,7 @@ fn fetch_pinned_with(
     self::pin(&manifest)?;
 
     let body = get(&commit_tarball_url(&pin.commit))
-        .map_err(|error| format!("could not fetch {} ({}): {error}", pin.version, pin.commit))?;
+        .map_err(|error| format!("{FETCH_FAILED} {} ({}): {error}", pin.version, pin.commit))?;
 
     std::fs::create_dir_all(root)
         .map_err(|error| format!("could not make {}: {error}", root.display()))?;
@@ -599,7 +633,7 @@ fn fetch_images(root: &Path, version: &str, get: Download) -> Result<(), String>
         policy.repository
     );
     let body = get(&url)
-        .map_err(|error| format!("could not fetch the image list for {version}: {error}"))?;
+        .map_err(|error| format!("{FETCH_FAILED} the image list for {version}: {error}"))?;
     let manifest: Images = serde_json::from_slice(&body)
         .map_err(|error| format!("the image list for {version} is not readable: {error}"))?;
     pin(&manifest)?;
@@ -822,7 +856,10 @@ fn get_waiting(url: &str, stall: std::time::Duration) -> Result<Vec<u8>, Failed>
             Failed::ForNow(if timed_out(&error) && !error.is_connect() {
                 format!("{url} sent nothing for {}", said(stall))
             } else {
-                format!("could not reach {url}: {error}")
+                format!(
+                    "could not reach {url}: {}",
+                    crate::setup_cause::with_causes(&error)
+                )
             })
         })?;
     let status = response.status();
@@ -845,7 +882,10 @@ fn get_waiting(url: &str, stall: std::time::Duration) -> Result<Vec<u8>, Failed>
                 body.len()
             )
         } else {
-            format!("the download did not finish: {error}")
+            format!(
+                "the download did not finish: {}",
+                crate::setup_cause::with_causes(&error)
+            )
         })
     })?;
     Ok(body)
@@ -1313,6 +1353,27 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /// A pinned build tells native's server the version and commit its compiled list names, so it
+    /// reports the release the app ships (telemetry, `/release`); the pin's commit where the list
+    /// names none.
+    #[test]
+    fn a_pinned_build_tells_the_native_server_its_release_and_commit() {
+        const COMMIT: &str = "f15f665db14355fe5126f048a3c16e1d60ec8462";
+        let said = |images: &'static str| pinned_release(Some(&pin_from(images, COMMIT).unwrap()));
+        let both = vec![
+            ("OPENBOT_BUILD_VERSION".to_string(), "v1.3.3".to_string()),
+            ("OPENBOT_BUILD_COMMIT".to_string(), COMMIT.to_string()),
+        ];
+        assert_eq!(said(r#"{ "version": "1.3.3", "images": {} }"#), both);
+        assert_eq!(
+            said(
+                r#"{ "version": "v1.3.3", "commit": "f15f665db14355fe5126f048a3c16e1d60ec8462", "images": {} }"#
+            ),
+            both
+        );
+        assert!(pinned_release(None).is_empty(), "unpinned, nothing said");
+    }
+
     fn manifest(names: &[&str]) -> Images {
         Images {
             version: "v0.0.7".into(),
@@ -1633,6 +1694,39 @@ mod tests {
         let missing = pin(&manifest(&["server", "supervisor"]));
         let error = missing.expect_err("an incomplete manifest is not a deployment");
         assert!(error.contains("agent-computer"), "{error}");
+    }
+
+    #[test]
+    fn only_a_failed_download_is_said_to_be_an_internet_problem() {
+        let root =
+            std::env::temp_dir().join(format!("openbot-lay-out-said-{}", std::process::id()));
+        // An internal build's pin that names no server image, as the 10:44 PM box4 run had.
+        let images: &'static str = Box::leak(
+            serde_json::to_string(&manifest(&["agent-crewai"]))
+                .unwrap()
+                .into_boxed_str(),
+        );
+        let pin = Pin {
+            version: "1.3.2".into(),
+            commit: "0".repeat(40),
+            images,
+        };
+        let offline = |_: &str| -> Result<Vec<u8>, String> { Err("connection refused".into()) };
+        let incomplete = fetch_pinned_with(&root, &pin, offline).expect_err("no server image");
+        assert!(incomplete.contains("names no server image"), "{incomplete}");
+        let said = lay_out_said(&incomplete);
+        assert!(!said.contains("internet"), "{said}");
+
+        let complete: Vec<&str> = IMAGE_VARIABLES.iter().map(|(name, _)| *name).collect();
+        let images: &'static str = Box::leak(
+            serde_json::to_string(&manifest(&complete))
+                .unwrap()
+                .into_boxed_str(),
+        );
+        let pin = Pin { images, ..pin };
+        let unreached = fetch_pinned_with(&root, &pin, offline).expect_err("offline");
+        assert!(lay_out_said(&unreached).contains("internet"), "{unreached}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

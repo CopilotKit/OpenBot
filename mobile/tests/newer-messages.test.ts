@@ -31,6 +31,25 @@ test("what is new is asked for after the newest message that stands as it will s
   expect(newestSettled([])).toBeUndefined();
 });
 
+test("a reply still being written under newer messages is read again with them", () => {
+  // A shared conversation: one Bot works while people go on talking under it.
+  expect(
+    newestSettled([
+      message("m4"),
+      message("m3", "queued"),
+      message("m2", "running"),
+      message("m1"),
+    ]),
+  ).toBe("m1");
+  expect(
+    newestSettled([message("m3"), message("m2", "waiting"), message("m1")]),
+  ).toBe("m1");
+  // Nothing settled below the oldest open one: the newest page whole.
+  expect(newestSettled([message("m2"), message("m1", "running")])).toBe(
+    undefined,
+  );
+});
+
 test("an answer of only what is new goes in front of what was held, in order", () => {
   const held = [message("m3"), message("m2"), message("m1")];
   const merged = withNewer(held, "m3", {

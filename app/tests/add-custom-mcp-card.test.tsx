@@ -158,7 +158,7 @@ test("the approval asks to add the app by its name, and shows the server, its ad
     args: { url: URL_ASKED },
     target,
   });
-  expect(phrase).toBe("add Sandbar as an app");
+  expect(phrase).toBe("add Sandbar as a connector");
   // Never the tool's own name, nor the settings app's.
   expect(phrase).not.toContain("custom mcp");
   expect(phrase).not.toContain("OpenBot settings");
@@ -167,13 +167,13 @@ test("the approval asks to add the app by its name, and shows the server, its ad
       toolRef: "openbot-settings/add_custom_mcp",
       scope: "openbot-settings",
     }),
-  ).toBe("add an MCP server as an app");
+  ).toBe("add an MCP server as a connector");
   expect(
     ruleTitle({
       toolRef: "openbot-settings/add_custom_mcp",
       scope: "openbot-settings",
     }).title,
-  ).toBe("Add an MCP server as an app");
+  ).toBe("Add an MCP server as a connector");
 
   const own = settingsApprovalBodyFor("openbot-settings/add_custom_mcp");
   const change = settingsChangeOf(target.change);
@@ -203,6 +203,33 @@ test("the approval asks to add the app by its name, and shows the server, its ad
   expect(text).toContain("Everyone in your organization can connect it.");
 });
 
+test.each(["App", "Connector"])(
+  "the approval reads the server name and personal scope from a %s preview",
+  (label) => {
+    const own = settingsApprovalBodyFor("openbot-settings/add_custom_mcp");
+    const change = settingsChangeOf({
+      summary: "Add Sandbar Workspace as a connector.",
+      changes: [
+        { label, before: null, after: "Sandbar Workspace" },
+        { label: "Address", before: null, after: URL_ASKED },
+      ],
+      affected: "Only you can use this connector.",
+    });
+    if (!own || !change) throw new Error("no approval body for add_custom_mcp");
+    const { container, getByText } = render(
+      <own.Body args={{ url: URL_ASKED }} change={change} tool={own.tool} />,
+    );
+    expect(container.querySelector("[data-app]")?.textContent).toContain(
+      "Sandbar Workspace",
+    );
+    expect(container.querySelector("[data-address]")?.textContent).toBe(
+      URL_ASKED,
+    );
+    expect(container.querySelector("[data-setting]")).toBeNull();
+    expect(getByText("Only you can use this connector.")).toBeTruthy();
+  },
+);
+
 test("added: the server and its address, and the app's live state for this Bot with Connect, the same after a reload", async () => {
   const asked = serving(
     appAccess({
@@ -228,7 +255,7 @@ test("added: the server and its address, and the app's live state for this Bot w
       return found as HTMLElement;
     });
     expect(card.getAttribute("data-state")).toBe("done");
-    expect(card.textContent).toContain("Add custom MCP");
+    expect(card.textContent).toContain("Add custom MCP connector");
     expect(card.textContent).toContain("Added");
     expect(card.querySelector('[data-app="Sandbar"]')).toBeTruthy();
     expect(card.querySelector("[data-address]")?.textContent).toBe(URL_ASKED);
@@ -243,7 +270,9 @@ test("added: the server and its address, and the app's live state for this Bot w
       await view.findByRole("button", { name: "Connect Sandbar" }),
     ).toBeTruthy();
     expect(
-      view.getByRole("link", { name: "Open in Apps" }).getAttribute("href"),
+      view
+        .getByRole("link", { name: "Open in Connectors" })
+        .getAttribute("href"),
     ).toBe("/connections/sandbar");
     cleanup();
   }
@@ -306,7 +335,9 @@ test("refused for an admin: a server that needs a key, and the form where she ty
   const { view, card } = await refusedCard(reason);
   expect(card.getAttribute("data-state")).toBe("refused");
   expect(card.textContent).toContain(reason);
-  const link = await view.findByRole("link", { name: "Open Add custom MCP" });
+  const link = await view.findByRole("link", {
+    name: "Open Add custom MCP connector",
+  });
   expect(link.getAttribute("href")).toBe("/connections/new");
 });
 
@@ -323,7 +354,9 @@ test("refused for a member where apps are locked down: who can add it, and no wa
   expect(card.textContent).toContain(reason);
   await settleReactWork();
   await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(view.queryByRole("link", { name: "Open Add custom MCP" })).toBeNull();
+  expect(
+    view.queryByRole("link", { name: "Open Add custom MCP connector" }),
+  ).toBeNull();
 });
 
 test("refused: the server's reason, nothing drawn as added", async () => {

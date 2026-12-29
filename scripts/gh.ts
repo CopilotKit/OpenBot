@@ -22,4 +22,4 @@ export const RATE_LIMITED = 75;
  * runs gh in a retry loop of its own (scripts/ci-downloads.test.ts holds this copy to its words).
  */
 export const GH_TRANSIENT =
-  /HTTP (5[0-9][0-9]|408|429)|rate limit|abuse detection|error connecting to|connection (reset|refused)|i\/o timeout|TLS handshake timeout|no such host|unexpected EOF|context deadline exceeded|timed out|server error/i;
+  /HTTP (5[0-9][0-9]|408|429)|rate limit|abuse detection|error connecting to|connection (reset|refused)|i\/o timeout|TLS handshake timeout|no such host|unexpected EOF|unexpected end of JSON input|looking for beginning of value|context deadline exceeded|timed out|server error/i;

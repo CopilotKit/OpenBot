@@ -54,6 +54,10 @@ const DESCRIPTION =
 /** The switches that take access away from people, and so ask before they are turned off. */
 type Guarded = "publicLinks" | "outsideInvites";
 
+/** The change that turns one guarded setting on or off. */
+const guardedChange = (setting: Guarded, on: boolean): ArtifactPolicyChange =>
+  setting === "publicLinks" ? { publicLinks: on } : { outsideInvites: on };
+
 const CONFIRM: Record<
   Guarded,
   { title: string; description: string; keep: string; turnOff: string }
@@ -108,7 +112,7 @@ function PolicySections({ policy }: { policy: ArtifactPolicy }) {
   const save = (change: ArtifactPolicyChange, onSuccess?: () => void) =>
     update.mutate(change, onSuccess ? { onSuccess } : undefined);
   const turn = (setting: Guarded, on: boolean) => {
-    if (on) save({ [setting]: true });
+    if (on) save(guardedChange(setting, true));
     else setConfirming(setting);
   };
   const publicOn = policy.publicLinksAvailable && policy.publicLinks;
@@ -168,16 +172,16 @@ function PolicySections({ policy }: { policy: ArtifactPolicy }) {
           <Separator />
           <Item size="sm">
             <ItemContent>
-              <ItemTitle>Connected apps in artifacts</ItemTitle>
+              <ItemTitle>Connectors in artifacts</ItemTitle>
               <ItemDescription className="line-clamp-none">
                 {policy.connectedApps
-                  ? "An artifact's page can use the viewer's connected apps, after asking them."
-                  : "Off. Artifact pages can't use anybody's apps."}
+                  ? "An artifact's page can use the viewer's connectors, after asking them."
+                  : "Off. Artifact pages can't use anybody's connectors."}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
               <Switch
-                aria-label="Connected apps in artifacts"
+                aria-label="Connectors in artifacts"
                 checked={policy.connectedApps}
                 disabled={update.isPending}
                 onCheckedChange={(checked) => save({ connectedApps: checked })}
@@ -230,7 +234,7 @@ function PolicySections({ policy }: { policy: ArtifactPolicy }) {
                 <Button
                   disabled={update.isPending}
                   onClick={() => {
-                    if (confirming) save({ [confirming]: false });
+                    if (confirming) save(guardedChange(confirming, false));
                     setConfirming(null);
                   }}
                   size="sm"

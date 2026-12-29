@@ -5,6 +5,7 @@ import {
   sentByReference,
 } from "@openbot/shared/run-parts";
 import type { QueryClient } from "@tanstack/react-query";
+import { takeFirstRunAnswer } from "@/lib/copilot/first-run";
 import { afterCutResults, hasSettled } from "@/lib/copilot/live-window";
 import {
   HISTORY_READ_CEILING_MS,
@@ -248,6 +249,26 @@ export function partsByReference(send: Fetch, queries: QueryClient): Fetch {
      * last one, and the server puts every stored message before it back in front, whole.
      */
     const asked = runOf(url, init);
+    /*
+     * A CONVERSATION'S FIRST RUN, ALREADY STARTED WITH THE CONVERSATION (`first-run.ts`): answered
+     * with what the server answered it, once, so the SDK joins the run going. A part the server
+     * didn't hold, or a form it refused, goes on as any run so refused does: sent again, whole.
+     */
+    const first =
+      asked && typeof url === "string" && RUN_ONLY.test(pathOf(url))
+        ? takeFirstRunAnswer(asked)
+        : undefined;
+    if (first) {
+      const answered = answerOf(first);
+      if (answered.ok) {
+        for (const hash of first.carried) held.add(hash);
+        return answered;
+      }
+      const refused = await refusalOf(answered);
+      if (refused === "needed") held.clear();
+      else if (refused === "form") formRefused = true;
+      else return answered;
+    }
     const fromCut = withoutCutResults(url, asked);
     const run = fromCut?.run ?? asked;
     const request: RequestInit | undefined = fromCut
@@ -333,6 +354,40 @@ export function partsByReference(send: Fetch, queries: QueryClient): Fetch {
   wrapped.add(sending);
   wrappers.set(send, sending);
   return sending;
+}
+
+function pathOf(url: string): string {
+  return new URL(url, "http://openbot.invalid").pathname;
+}
+
+/** The runtime's answer to a run, as the server handed it back with the conversation. */
+function answerOf(first: { status: number; body: unknown }): Response {
+  return new Response(JSON.stringify(first.body ?? null), {
+    status: first.status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+/**
+ * A conversation's first run in the form its run request would carry it (`first-run.ts`): its parts
+ * by reference where the server takes them, and whole otherwise, with the hashes it carries.
+ */
+export async function firstRunBody(
+  run: Record<string, unknown>,
+  queries: QueryClient,
+): Promise<{ body: Record<string, unknown>; carried: string[] }> {
+  const capabilities = queries.getQueryData<DeploymentCapabilities>(
+    deploymentKeys.capabilities(),
+  );
+  if (capabilities?.runPartsByReference !== true || formRefused)
+    return { body: run, carried: [] };
+  const { body, carried } = await byReference(run, (hash) => held.has(hash), {
+    whole: false,
+    ...(capabilities.runStateByReference === true
+      ? { stateHeld: () => true }
+      : {}),
+  });
+  return { body, carried: [...carried] };
 }
 
 /** The agents already given this. */

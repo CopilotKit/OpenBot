@@ -492,6 +492,12 @@ type Props = {
    * (`driveComputer`: a sign-in they took over). Only one view of a computer answers that, so only the panel's.
    */
   opensToDrive?: boolean;
+  /**
+   * Drawn inside the conversation's card for the Bot needing the person (`BrowserWaitCard`), which says what the Bot
+   * needs and offers Cancel request itself: the tile leaves out its own line and link for them, and keeps the screen
+   * with Take control on it.
+   */
+  inCard?: boolean;
 };
 
 export function ComputerView({
@@ -507,6 +513,7 @@ export function ComputerView({
   toolCallId,
   startupGraceMs = STARTUP_GRACE_MS,
   opensToDrive = false,
+  inCard = false,
 }: Props) {
   const [shot, setShot] = useState<Screenshot | null>(null);
   /**
@@ -1289,7 +1296,7 @@ export function ComputerView({
     ) : null
   ) : someoneElse ? (
     <span className="text-muted-foreground">Someone else has control.</span>
-  ) : control?.requested ? (
+  ) : control?.requested && !inCard ? (
     <span className="text-muted-foreground">
       <strong className="font-medium text-foreground">
         The Bot needs you.
@@ -1516,7 +1523,7 @@ export function ComputerView({
         )}
 
         {/* The request reason appears above the always-available ownership controls. */}
-        {!driving && !settled && control?.requested ? (
+        {!inCard && !driving && !settled && control?.requested ? (
           <div
             className={`flex items-start justify-between gap-3 border-t px-3 py-2 text-sm ${statusFill.warning}`}
           >
@@ -1527,7 +1534,7 @@ export function ComputerView({
           </div>
         ) : null}
 
-        {!settled && control?.requested ? (
+        {!inCard && !settled && control?.requested ? (
           <div className="px-3 pb-2 text-sm">
             <button
               type="button"

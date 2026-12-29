@@ -44,6 +44,7 @@ import { linkCompanyAccount, onCompanyLinked } from "../../../src/link-company";
 import { shownConversation } from "../../../src/on-screen";
 import { openInPane } from "../../../src/open-conversation";
 import { onOrganizationGone } from "../../../src/organization-gone";
+import { PushRow, usePushSwitch } from "../../../src/push-switch";
 import { KINDS, queries } from "../../../src/queries";
 import {
   readAgain,
@@ -55,6 +56,7 @@ import {
   onRenewed,
   renewOnce,
 } from "../../../src/renewal";
+import { unseen } from "../../../src/shared-copy/unread";
 import { useLoad } from "../../../src/use-load";
 import { useLoadPages } from "../../../src/use-load-pages";
 import { useNewestPages } from "../../../src/use-newest-pages";
@@ -84,6 +86,7 @@ export default function Conversations() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
+  const push = usePushSwitch(setError);
   // The conversation picked to read beside the list on a big screen.
   const [picked, setPicked] = useState<string | null>(null);
   // iPhone Duo open: the list and a conversation side by side.
@@ -320,32 +323,39 @@ export default function Conversations() {
         <Refresh refreshing={pull.refreshing} onRefresh={pull.onRefresh} />
       }
       ListHeaderComponent={
-        problem || renewal ? (
-          <View className="gap-2 px-4 pt-2 pb-2">
-            <Notice message={problem} />
-            {renewal ? (
-              <Notice
-                tone="warning"
-                message="Your sign-in needs renewing before you can do that."
-                action={
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    isDisabled={busy}
-                    className="self-start"
-                    onPress={() => {
-                      void act(async () => {
-                        await renewOnce(() => renewHostedSignIn(renewal));
-                        setRenewal(null);
-                        // Everything a read was refused meanwhile; refused again, it offers this again.
-                        readAllAgain();
-                      });
-                    }}
-                  >
-                    Sign in again
-                  </Button>
-                }
-              />
+        problem || renewal || push.again ? (
+          <View>
+            {problem || renewal ? (
+              <View className="gap-2 px-4 pt-2 pb-2">
+                <Notice message={problem} />
+                {renewal ? (
+                  <Notice
+                    tone="warning"
+                    message="Your sign-in needs renewing before you can do that."
+                    action={
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        isDisabled={busy}
+                        className="self-start"
+                        onPress={() => {
+                          void act(async () => {
+                            await renewOnce(() => renewHostedSignIn(renewal));
+                            setRenewal(null);
+                            // Everything a read was refused meanwhile; refused again, it offers this again.
+                            readAllAgain();
+                          });
+                        }}
+                      >
+                        Sign in again
+                      </Button>
+                    }
+                  />
+                ) : null}
+              </View>
+            ) : null}
+            {push.again ? (
+              <PushRow title="Turn notifications on again" push={push} />
             ) : null}
           </View>
         ) : undefined
@@ -359,10 +369,8 @@ export default function Conversations() {
             seed: bot?.avatarSeed ?? id,
           };
         });
-        const unread =
-          Boolean(item.lastMessageAt) &&
-          (!item.lastReadAt ||
-            (item.lastMessageAt ?? "") > (item.lastReadAt ?? ""));
+        // The one rule every app keeps (shared-copy/unread.ts); the conversation open beside the list never is.
+        const unread = !(wide && item.id === open) && unseen(item);
         return (
           <ConversationRow
             name={item.name}

@@ -212,7 +212,9 @@ def test_each_providers_own_row_by_its_own_published_rules():
     claude = MODEL_CALL_ROUTES["openrouter-claude"]["cache"]["marks"]
     assert claude["places"] == ["tools", "system", "previous_step", "moving_end"]
     assert {**claude, "automatic_top_level": False} == MODEL_CALL_ROUTES["compat-claude"]["cache"]["marks"]
-    assert MODEL_CALL_ROUTES["openrouter-gemini"]["cache"]["marks"]["places"] == ["moving_end"]
+    for route_id in ("openrouter-gemini", "compat-gemini"):
+        cache = MODEL_CALL_ROUTES[route_id]["cache"]
+        assert (cache["mode"], cache["marks"]) == ("automatic", None), route_id
     azure = MODEL_CALL_ROUTES["azure-openai"]["cache"]
     assert azure["never_send"] == ["prompt_cache_options", "prompt_cache_breakpoint"]
     assert azure["marks"] is None
@@ -438,4 +440,4 @@ def test_every_family_has_a_verified_window():
             assert row["family"] in verified, row["id"]
     for family in MODEL_CALL_ROUTES["bedrock-other"]["model_families"]:
         assert family["family"] in named, family["family"]
-    assert table_window("google/gemini-3.6-flash") is None, "an entry not verified is unknown"
+    assert table_window("google/gemini-3.7-flash") is None, "an entry not verified is unknown"

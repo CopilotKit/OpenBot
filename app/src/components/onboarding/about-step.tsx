@@ -19,31 +19,39 @@ import {
   useCurrentOrganizationName,
 } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
-import { BusinessCard } from "./business-card";
-import { Part, Reveal, Stage, useSequence } from "./stage";
+import { useSetup } from "./setup-context";
+import { Stage } from "./stage";
+import {
+  StepActions,
+  StepContinue,
+  StepHeading,
+  StepReveal,
+} from "./step-content";
 import type { StepProps } from "./step-props";
-import { TextEffect } from "./text-effect";
+import { WorkspacePreview } from "./workspace-preview";
+import { trackOnboarding } from "@/lib/onboarding/telemetry";
 
 /**
- * About you: the person sees themselves on a business card, filled in as they type.
+ * About you: draft changes are visible in the workspace preview.
  *
  * - The name, filled in from the person's own unless it is still to be given or is their email.
  *   Saved on Continue, only when it changed. Required.
  * - The organization's name, in the team edition only. An owner or admin can change it, saved on
  *   Continue when it changed; anybody else sees it locked, with who they are joining.
  */
-export function AboutStep({ next }: StepProps) {
+export function AboutStep({ next, back }: StepProps) {
+  const setup = useSetup();
   const me = useQuery(currentUserQueryOptions());
   const deployment = useQuery(deploymentCapabilitiesQueryOptions());
   const team = deployment.data?.edition !== "personal";
   const user = me.data ?? undefined;
-  const editable = user?.role === "owner" || user?.role === "admin";
+  const role = user?.role;
+  const editable = role === "owner" || role === "admin";
 
-  const [knownName] = React.useState(() =>
+  const knownName =
     user && !user.needsName && user.name && user.name !== user.email
       ? user.name
-      : "",
-  );
+      : "";
   const [name, setName] = React.useState(knownName);
 
   const listed = useQuery({ ...ownOrganizationsQueryOptions(), enabled: team });
@@ -67,45 +75,57 @@ export function AboutStep({ next }: StepProps) {
 
   const save = async () => {
     setFailed(null);
+    // Whether each was changed, for onboarding's analytics: never the name itself.
+    const nameChanged = typedName !== knownName;
+    const renamed =
+      team &&
+      editable &&
+      Boolean(currentId) &&
+      currentName !== undefined &&
+      typedOrganization !== currentName;
     try {
-      if (typedName !== knownName) await saveName.mutateAsync(typedName);
-      if (
-        team &&
-        editable &&
-        currentId &&
-        currentName !== undefined &&
-        typedOrganization !== currentName
-      ) {
+      if (nameChanged) await saveName.mutateAsync(typedName);
+      if (renamed && currentId) {
         await rename.mutateAsync({
           organizationId: currentId,
           name: typedOrganization,
         });
       }
+      void trackOnboarding("about", "saved", {
+        nameChanged,
+        organizationRenamed: renamed,
+      });
       next();
     } catch (error) {
+      void trackOnboarding("about", "failed", { reason: "save_failed" });
       setFailed(failureOf(error, "Couldn't save that. Try again.").message);
     }
   };
 
-  const { shown, next: then } = useSequence(4);
   return (
-    <Stage>
-      <div className="flex flex-col gap-8">
-        <TextEffect
-          as="h1"
-          className="text-xl font-medium"
-          onStarted={then}
-          text="Tell us about yourself"
+    <Stage
+      panel={
+        <WorkspacePreview
+          identity={{
+            name,
+            organization: team ? organization : undefined,
+            avatarUrl: user?.image,
+          }}
+          rows={setup?.rows}
         />
-        <Part shown={shown(1)}>
-          <Reveal onShown={then}>
-            <BusinessCard
-              email={user?.email ?? ""}
-              name={name}
-              organization={team ? (organization ?? "") : undefined}
-            />
-          </Reveal>
-        </Part>
+      }
+    >
+      <div className="flex flex-col gap-6">
+        <StepHeading
+          lead={
+            !team
+              ? "Choose the name your Bots will use."
+              : editable
+                ? undefined
+                : "Choose the name your Bots will use in this organization."
+          }
+          title="Tell us about yourself."
+        />
         <form
           className="contents"
           onSubmit={(event) => {
@@ -113,60 +133,66 @@ export function AboutStep({ next }: StepProps) {
             if (ready && !saving) void save();
           }}
         >
-          <Part shown={shown(2)}>
-            <Reveal after={400} onShown={then}>
-              {/*
-               * Two columns, as in the prototype: the name, then the organization. With no
-               * organization (the personal edition) the name keeps its one column.
-               */}
-              <FieldGroup className="grid items-start gap-3 sm:grid-cols-2">
+          {/*
+           * Two columns, as in the prototype: the name, then the organization. With no
+           * organization (the personal edition) the name keeps its one column.
+           */}
+          <StepReveal delay={0.12}>
+            <FieldGroup
+              className={
+                team
+                  ? "grid items-start gap-3 sm:grid-cols-2"
+                  : "grid items-start gap-3"
+              }
+            >
+              <Field>
+                <FieldLabel htmlFor="onboarding-name">Your name</FieldLabel>
+                <Input
+                  autoComplete="name"
+                  id="onboarding-name"
+                  onChange={(event) => setName(event.target.value)}
+                  required
+                  value={name}
+                />
+              </Field>
+              {team ? (
                 <Field>
-                  <FieldLabel htmlFor="onboarding-name">Your name</FieldLabel>
+                  <FieldLabel htmlFor="onboarding-organization">
+                    Organization
+                  </FieldLabel>
                   <Input
-                    autoComplete="name"
-                    id="onboarding-name"
-                    onChange={(event) => setName(event.target.value)}
-                    required
-                    value={name}
+                    autoComplete="organization"
+                    id="onboarding-organization"
+                    onChange={(event) => setOrganization(event.target.value)}
+                    readOnly={!editable}
+                    required={editable}
+                    value={organization ?? ""}
                   />
+                  {!editable && organization ? (
+                    <FieldDescription>
+                      You're joining {organization}.
+                    </FieldDescription>
+                  ) : null}
                 </Field>
-                {team ? (
-                  <Field>
-                    <FieldLabel htmlFor="onboarding-organization">
-                      Organization
-                    </FieldLabel>
-                    <Input
-                      autoComplete="organization"
-                      id="onboarding-organization"
-                      onChange={(event) => setOrganization(event.target.value)}
-                      readOnly={!editable}
-                      required={editable}
-                      value={organization ?? ""}
-                    />
-                    {!editable && organization ? (
-                      <FieldDescription>
-                        You're joining {organization}.
-                      </FieldDescription>
-                    ) : null}
-                  </Field>
-                ) : null}
-              </FieldGroup>
-            </Reveal>
-          </Part>
-          <Part shown={shown(3)}>
-            <Reveal className="flex flex-col gap-6">
-              {failed ? (
-                <p className="text-sm text-destructive" role="alert">
-                  {failed}
-                </p>
               ) : null}
-              <div className="flex justify-end">
-                <Button disabled={!ready || saving} type="submit">
-                  Continue
-                </Button>
-              </div>
-            </Reveal>
-          </Part>
+            </FieldGroup>
+          </StepReveal>
+
+          {failed ? (
+            <p className="text-sm text-destructive" role="alert">
+              {failed}
+            </p>
+          ) : null}
+          <StepActions>
+            <StepContinue disabled={!ready || saving} type="submit">
+              Continue
+            </StepContinue>
+            {back && (
+              <Button onClick={back} type="button" variant="ghost">
+                Back
+              </Button>
+            )}
+          </StepActions>
         </form>
       </div>
     </Stage>

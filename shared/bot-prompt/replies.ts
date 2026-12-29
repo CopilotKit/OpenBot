@@ -177,9 +177,9 @@ const CLEAN_OUTPUT_LINES = [
  * says whatever the work runs on (apps, the web, the computer, subagents), so no one kind of tool is
  * read as the trigger. It is instruction text in the reply rules, sent the same way to every Bot,
  * whatever runs it. Measured live, the rule alone was not enough everywhere (Claude Sonnet 5.5 on
- * LangGraph TypeScript wrote one line on a 30-step job), so an engine whose model still goes quiet
- * also adds Anthropic's harness reminder after five silent steps, in what the model is sent only
- * (agent-langgraph-ts/src/progress-reminder.ts). A run nobody is watching is told to write none
+ * LangGraph TypeScript wrote one line on a 30-step job), so OpenBot's server also adds Anthropic's
+ * harness reminder after five silent steps, in the person's turn, for every Bot it runs over AG-UI;
+ * no engine adds a copy of its own. A run nobody is watching is told to write none
  * (`runModeGuidance`), and the reminder defers to that. The last message still stands on its own,
  * because it may be the only one read.
  *
@@ -190,9 +190,9 @@ const CLEAN_OUTPUT_LINES = [
  * is noise"; it speaks "when a draft is ready, a direction changes, or a limitation comes up that
  * changes what the person will get". Anthropic's Opus 5 guide gives the same shape ("a brief update
  * only when you find something important or change direction"), and its Opus 5.5 guide leaves silence
- * to the harness reminder after about five quiet steps, which the engines here send. So the line
+ * to the harness reminder after about five quiet steps, which OpenBot's server sends. So the line
  * before the first step stays, a line after it is for a draft or a finding that changes the result,
- * and a long silence still gets a word, for a connected Bot whose framework sends no reminder. A
+ * and a long silence still gets a word. A
  * change of approach is not news (R13's rule in `CLEAN_OUTPUT_LINES`).
  *
  * A finished job is shown the same way, by a worked example on apps no test uses. Told "one or two

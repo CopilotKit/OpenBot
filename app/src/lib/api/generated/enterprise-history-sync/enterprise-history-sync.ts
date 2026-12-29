@@ -41,11 +41,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -106,10 +140,20 @@ export const getListImportSyncsQueryKey = (
   organizationId: string,
   params?: ListImportSyncsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/import-syncs`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listImportSyncs>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListImportSyncsQueryOptions = <
@@ -154,7 +198,13 @@ export const getListImportSyncsQueryOptions = <
     Awaited<ReturnType<typeof listImportSyncs>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listImportSyncs>>,
+      TError
+    >;
+  };
 };
 
 export type ListImportSyncsQueryResult = NonNullable<
@@ -168,6 +218,10 @@ export type ListImportSyncsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * The organization's connected history syncs, one for each source an admin connected (Claude Enterprise, ChatGPT Enterprise), with when each last ran, what it brought, and why it failed if it did. The key an admin gave is never in an answer: only its last four characters, as both vendors show a key. Only an admin of the organization reads them. A source that isn't connected isn't listed.
+ * @summary List the organization's history syncs
+ */
 export function useListImportSyncs<
   TData = Awaited<ReturnType<typeof listImportSyncs>>,
   TError =
@@ -200,8 +254,16 @@ export function useListImportSyncs<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listImportSyncs>>,
+    TError
+  >;
 };
+/**
+ * The organization's connected history syncs, one for each source an admin connected (Claude Enterprise, ChatGPT Enterprise), with when each last ran, what it brought, and why it failed if it did. The key an admin gave is never in an answer: only its last four characters, as both vendors show a key. Only an admin of the organization reads them. A source that isn't connected isn't listed.
+ * @summary List the organization's history syncs
+ */
 export function useListImportSyncs<
   TData = Awaited<ReturnType<typeof listImportSyncs>>,
   TError =
@@ -234,38 +296,16 @@ export function useListImportSyncs<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListImportSyncs<
-  TData = Awaited<ReturnType<typeof listImportSyncs>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListImportSyncsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listImportSyncs>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listImportSyncs>>,
+    TError
+  >;
 };
 /**
+ * The organization's connected history syncs, one for each source an admin connected (Claude Enterprise, ChatGPT Enterprise), with when each last ran, what it brought, and why it failed if it did. The key an admin gave is never in an answer: only its last four characters, as both vendors show a key. Only an admin of the organization reads them. A source that isn't connected isn't listed.
  * @summary List the organization's history syncs
  */
-
 export function useListImportSyncs<
   TData = Awaited<ReturnType<typeof listImportSyncs>>,
   TError =
@@ -290,7 +330,45 @@ export function useListImportSyncs<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listImportSyncs>>,
+    TError
+  >;
+};
+/**
+ * The organization's connected history syncs, one for each source an admin connected (Claude Enterprise, ChatGPT Enterprise), with when each last ran, what it brought, and why it failed if it did. The key an admin gave is never in an answer: only its last four characters, as both vendors show a key. Only an admin of the organization reads them. A source that isn't connected isn't listed.
+ * @summary List the organization's history syncs
+ */
+export function useListImportSyncs<
+  TData = Awaited<ReturnType<typeof listImportSyncs>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListImportSyncsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listImportSyncs>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listImportSyncs>>,
+    TError
+  >;
 } {
   const queryOptions = getListImportSyncsQueryOptions(
     organizationId,
@@ -301,7 +379,13 @@ export function useListImportSyncs<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listImportSyncs>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -332,9 +416,19 @@ export const getGetImportSyncQueryKey = (
   organizationId: string,
   source: "claude-enterprise" | "chatgpt-enterprise",
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/import-syncs/${source}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getImportSync>>,
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | ImportSyncNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetImportSyncQueryOptions = <
@@ -378,7 +472,13 @@ export const getGetImportSyncQueryOptions = <
     Awaited<ReturnType<typeof getImportSync>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getImportSync>>,
+      TError
+    >;
+  };
 };
 
 export type GetImportSyncQueryResult = NonNullable<
@@ -392,6 +492,10 @@ export type GetImportSyncQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * One source's history sync, as listImportSyncs answers it. A source that isn't connected answers 404 with the code IMPORT_SYNC_NOT_FOUND.
+ * @summary Read one history sync
+ */
 export function useGetImportSync<
   TData = Awaited<ReturnType<typeof getImportSync>>,
   TError =
@@ -420,8 +524,16 @@ export function useGetImportSync<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getImportSync>>,
+    TError
+  >;
 };
+/**
+ * One source's history sync, as listImportSyncs answers it. A source that isn't connected answers 404 with the code IMPORT_SYNC_NOT_FOUND.
+ * @summary Read one history sync
+ */
 export function useGetImportSync<
   TData = Awaited<ReturnType<typeof getImportSync>>,
   TError =
@@ -450,34 +562,16 @@ export function useGetImportSync<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetImportSync<
-  TData = Awaited<ReturnType<typeof getImportSync>>,
-  TError =
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | ImportSyncNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  source: "claude-enterprise" | "chatgpt-enterprise",
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getImportSync>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getImportSync>>,
+    TError
+  >;
 };
 /**
+ * One source's history sync, as listImportSyncs answers it. A source that isn't connected answers 404 with the code IMPORT_SYNC_NOT_FOUND.
  * @summary Read one history sync
  */
-
 export function useGetImportSync<
   TData = Awaited<ReturnType<typeof getImportSync>>,
   TError =
@@ -498,7 +592,41 @@ export function useGetImportSync<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getImportSync>>,
+    TError
+  >;
+};
+/**
+ * One source's history sync, as listImportSyncs answers it. A source that isn't connected answers 404 with the code IMPORT_SYNC_NOT_FOUND.
+ * @summary Read one history sync
+ */
+export function useGetImportSync<
+  TData = Awaited<ReturnType<typeof getImportSync>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | ImportSyncNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  source: "claude-enterprise" | "chatgpt-enterprise",
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getImportSync>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getImportSync>>,
+    TError
+  >;
 } {
   const queryOptions = getGetImportSyncQueryOptions(
     organizationId,
@@ -509,7 +637,13 @@ export function useGetImportSync<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getImportSync>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -532,37 +666,16 @@ export const connectImportSync = async (
   headers: ConnectImportSyncHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ImportSync> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ImportSync>(
     getConnectImportSyncUrl(organizationId, source),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(importSyncInput),
     },
   );
@@ -644,6 +757,7 @@ export type ConnectImportSyncMutationVariables = {
 };
 
 /**
+ * Connect the organization's Claude Enterprise or ChatGPT Enterprise history with an admin's key. OpenBot first asks the source with the key, and a key it refuses is not kept: the answer is 409 with the code IMPORT_SYNC_KEY_REFUSED and a sentence saying what to fix. A key it accepts is kept in the organization's vault, encrypted, and is never sent back. The first sync starts at once and then runs every hour: each member's conversations are matched to the person in OpenBot with the same verified email, and members without an OpenBot account are skipped and counted. Projects become Bots. Running a sync again never makes anything twice. Connecting a source that is already connected replaces its key and keeps where it had got to. For Claude Enterprise, apiKey is the Primary Owner's Compliance Access Key with the scope read:compliance_user_data. For ChatGPT Enterprise or Edu, apiKey is a Compliance API key with access to conversation logs, and workspaceId is the ChatGPT workspace id (or an `org-` organization id); ChatGPT keeps its logs for 30 days, so the first sync reaches back that far.
  * @summary Connect a history sync, or give it a new key
  */
 export const useConnectImportSync = <
@@ -693,31 +807,10 @@ export const disconnectImportSync = async (
   headers: DisconnectImportSyncHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getDisconnectImportSyncUrl(organizationId, source), {
     ...options,
     method: "DELETE",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -791,6 +884,7 @@ export type DisconnectImportSyncMutationVariables = {
 };
 
 /**
+ * Stop syncing this source and revoke the key in the vault. What it already brought stays: each person's conversations and Bots are theirs. A source that isn't connected answers 204 too.
  * @summary Disconnect a history sync
  */
 export const useDisconnectImportSync = <
@@ -841,31 +935,10 @@ export const pauseImportSync = async (
   headers: PauseImportSyncHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ImportSync> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ImportSync>(getPauseImportSyncUrl(organizationId, source), {
     ...options,
     method: "POST",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -935,6 +1008,7 @@ export type PauseImportSyncMutationVariables = {
 };
 
 /**
+ * Stop the hourly sync without forgetting the key or where it had got to. A sync running now finishes. Paused already, it changes nothing.
  * @summary Pause a history sync
  */
 export const usePauseImportSync = <
@@ -983,33 +1057,12 @@ export const resumeImportSync = async (
   headers: ResumeImportSyncHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ImportSync> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ImportSync>(
     getResumeImportSyncUrl(organizationId, source),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1081,6 +1134,7 @@ export type ResumeImportSyncMutationVariables = {
 };
 
 /**
+ * Start the hourly sync again from where it had got to. The next sync starts at once. Not paused, it changes nothing.
  * @summary Resume a paused history sync
  */
 export const useResumeImportSync = <
@@ -1129,31 +1183,10 @@ export const runImportSync = async (
   headers: RunImportSyncHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ImportSync> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ImportSync>(getRunImportSyncUrl(organizationId, source), {
     ...options,
     method: "POST",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -1225,6 +1258,7 @@ export type RunImportSyncMutationVariables = {
 };
 
 /**
+ * Start a sync now instead of at the next hour. The answer comes at once; read getImportSync to follow it. A sync already running is left to finish. Paused, it answers 409 with the code IMPORT_SYNC_PAUSED.
  * @summary Sync now
  */
 export const useRunImportSync = <

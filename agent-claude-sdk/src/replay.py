@@ -65,7 +65,17 @@ from context_window import (  # noqa: E402, F401  Read from here by the adapter 
     context_window_of,
     price_cliff_tokens,
 )
-from model_call_policy import CONTEXT_ROOM, route_policy  # noqa: E402
+from model_call_policy import (  # noqa: E402
+    CONTEXT_ROOM,
+    WORST_CHARS_PER_TOKEN,
+    route_policy,
+)
+from app_note import (  # noqa: E402
+    app_note_metadata,
+    app_note_text,
+    is_app_note,
+    is_person_message,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -113,12 +123,12 @@ REPLAY_BUDGET_TOKENS = 100_000
 # numbers 1.7, a CSV of row numbers 1.2, base64 1.05. At 2.5 a thread of CSV results that fitted the
 # budget was over 200,000 tokens, and the provider refused it as too long. At 1.5 a full budget is
 # under 145,000 tokens for everything measured, which leaves the rest of a 200K window for the
-# instructions, the tools and the turn's own work. Not the room's 3.4 (`chars_per_token_fallback` in
-# shared/model-call-policy.json): that is the average of the parity runs' results, for a count the
-# provider corrects on its next answer; the replay is one prompt Claude Code counts on its own,
+# instructions, the tools and the turn's own work. Not the room's rule's rate: that is for a count
+# the provider corrects on its next answer; the replay is one prompt Claude Code counts on its own,
 # with no provider count to correct it and a turn refused as too long when it is under-counted, so
-# it is bounded at the worst ratio measured.
-CHARS_PER_TOKEN = 1.5
+# it is bounded at the worst ratio measured, kept with the table (`chars_per_token_worst`), never
+# a rate of this file's own (shared/one-token-rate.ts).
+CHARS_PER_TOKEN = WORST_CHARS_PER_TOKEN
 # The most real tokens one estimated token was, of everything measured above: 145,000 for 100,000.
 WORST_TOKENS_PER_ESTIMATE = 1.45
 
@@ -371,10 +381,13 @@ def with_room(messages, room, recall):
                 len(kept),
             )
         )
+        # An app note, marked all three ways (`shared/app_note.py`): its id, its metadata, and its
+        # words in the tags the model reads as the app's, not the person's.
         note = UserMessage(
             id=LEFT_OUT_ID,
             role="user",
-            content=left_out_note(plan.left_out_steps, recall),
+            content=app_note_text(left_out_note(plan.left_out_steps, recall)),
+            metadata=app_note_metadata("left-out"),
         )
         kept.insert(at, note)
     return kept
@@ -635,6 +648,9 @@ def condensed(messages):
         for call in getattr(message, "tool_calls", None) or []:
             calls.append(call.function.name)
         words = _words(message)
+        # Not a note OpenBot added in the person's role: the digest is what the person said.
+        if is_app_note(message):
+            continue
         if words and message.role in ("user", "assistant", "system"):
             flush()
             lines.append(
@@ -747,8 +763,10 @@ def estimated_tokens(blocks):
 
 
 def _is_request(message):
-    """A message the person wrote: not the room's note on steps left out, which stands after one."""
-    return message.role == "user" and message.id != LEFT_OUT_ID
+    """A message the person wrote: not a note OpenBot added in their role (`shared/app_note.py`),
+    such as the room's note on steps left out, which stands after one, or a reminder mid-turn. Read
+    as the person's, a reminder started a new turn at itself."""
+    return is_person_message(message)
 
 
 def _first_request(messages):

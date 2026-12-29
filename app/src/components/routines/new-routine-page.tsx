@@ -130,7 +130,7 @@ const STARTS_LABEL: Record<Starts, string> = {
 const EVENT_SOURCE_LABEL: Record<RoutineEventSource, string> = {
   github: "GitHub",
   slack: "Slack",
-  connector: "Connected app",
+  connector: "Connector",
 };
 
 /** The Routines list a page came from: one Bot's, or every Bot's. */
@@ -741,7 +741,8 @@ export function NewRoutinePage({
                     {starts === "event" && eventSource === "github" ? (
                       <FieldDescription>
                         Events come from the repositories you connected in{" "}
-                        <Link to="/connections">Apps</Link>.
+                        <Link to="/connections">Connectors in the sidebar</Link>
+                        .
                       </FieldDescription>
                     ) : null}
                     {starts === "event" ? (
@@ -826,7 +827,7 @@ export function NewRoutinePage({
                     }
                   </form.Subscribe>
 
-                  <div className="grid gap-5 sm:grid-cols-2 sm:gap-4">
+                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-4">
                     <form.Subscribe selector={(state) => state.values.agentId}>
                       {(agentId) => {
                         const shared = conversationsWith(

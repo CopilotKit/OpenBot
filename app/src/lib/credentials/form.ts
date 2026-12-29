@@ -1,23 +1,13 @@
 import { z } from "zod";
 
 /**
- * A model key asks only which provider it is for: the server files it under the name the Bots
- * read. A connector key still names itself, so its key ID is required.
+ * A key saved in the Vault is a model key, asked only which provider it is for: the server files it
+ * under the name the Bots read. There is no connector key to choose: nothing read one, and an app's
+ * key goes with the app (its own tile, or Add custom MCP).
  */
-export const credentialFormSchema = z
-  .object({
-    kind: z.enum(["model", "connector"]),
-    provider: z.string().trim().min(1, "Provider is required."),
-    keyId: z.string().trim(),
-    plaintext: z.string().min(1, "Secret is required."),
-  })
-  .superRefine((value, context) => {
-    if (value.kind === "connector" && !value.keyId)
-      context.addIssue({
-        code: "custom",
-        path: ["keyId"],
-        message: "Key ID is required.",
-      });
-  });
+export const credentialFormSchema = z.object({
+  provider: z.string().trim().min(1, "Provider is required."),
+  plaintext: z.string().min(1, "Secret is required."),
+});
 
 export type CredentialFormValues = z.infer<typeof credentialFormSchema>;

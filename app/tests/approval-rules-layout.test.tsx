@@ -5,13 +5,14 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import type { Bot } from "@/lib/api/generated/model";
 import type { RuleBehaviour } from "@/lib/approvals";
-import { ME_PATH, meResponse } from "./accounts-api";
+import { answerAccountMenu, ME_PATH, meResponse } from "./accounts-api";
 import {
   DEPLOYMENT_PATH,
   deploymentResponse,
   SETUP_CHECKLIST_PATH,
   setupChecklistResponse,
 } from "./admin-settings-api";
+import { APPS_PATH, appBody } from "./apps-api";
 import { approvalInboxResponse, type TestInbox } from "./approvals-api";
 import {
   APP_ACCESS_REQUESTS_PATH,
@@ -21,6 +22,7 @@ import { answerBotsList, BOTS_PATH, botResponse } from "./bots-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Every list of approval rules in a real browser: Admin → Approvals' organization rules, Settings →
@@ -183,6 +185,22 @@ function answer(method: string, url: URL): Response | undefined {
   if (path === `${ORGANIZATION}/shared-use-requests`)
     return json({ sharedUseRequests: [], nextCursor: null });
   if (path === APP_ACCESS_REQUESTS_PATH) return appAccessRequestsResponse([]);
+  // The deployment's apps, which a rule naming an app reads its name from (OpenBot's own Firecrawl
+  // keeps its own name whatever the list says).
+  if (path === APPS_PATH)
+    return json({
+      apps: [
+        appBody({
+          id: "firecrawl",
+          title:
+            "Firecrawl web scraping for the Northwind finance research desk",
+          url: "https://mcp.firecrawl.example/mcp",
+          provenance: "custom",
+          tools: [{ name: "firecrawl_scrape" }],
+        }),
+      ],
+      nextCursor: null,
+    });
   // Settings' sidebar: Setup with nothing left to do, and the one organization.
   if (path === SETUP_CHECKLIST_PATH)
     return setupChecklistResponse({ audience: "admin", rows: [] });
@@ -224,12 +242,13 @@ function answer(method: string, url: URL): Response | undefined {
   if (path === `${BOTS_PATH}/expenses`) return botResponse(expenses);
   return (
     approvalInboxResponse(url.href, INBOX) ??
-    answerBotsList(url.href, { method }, { visible: BOTS, hidden: [] })
+    answerBotsList(url.href, { method }, { visible: BOTS, hidden: [] }) ??
+    answerAccountMenu(method, path)
   );
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "approval-rules-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

@@ -18,7 +18,8 @@ setDefaultTimeout(15_000);
  * Read are the sentences of the desktop window (string literals, template text and JSX text with a
  * space in them, so identifiers and command names are not) and the native side's sentences that
  * reach it: a `Problem`'s headline, a setup row's line (`StepLine`), and the sentences
- * `explain_machine_error`, `missing_compose` and `said_about` choose. Not read: comments, tests,
+ * `explain_machine_error`, `missing_compose` and `said_about` choose, and every sentence a setup
+ * failure's cause says (`setup_cause.rs`, its constants and `said`). Not read: comments, tests,
  * log calls, Copy diagnostics (`SUPPORT`), a `Problem`'s detail and a `StepLine`'s `logged`
  * detail, which are the log's.
  */
@@ -40,6 +41,8 @@ const TECHNICAL: RegExp[] = [
   /\bcontainers?\b/i,
   /\brootful\b/,
   /\bcluster\b/i,
+  // The CopilotKit service OpenBot runs on is the Platform on screen, never Intelligence.
+  /\bIntelligence\b/,
 ];
 
 /**
@@ -56,11 +59,6 @@ const ALLOWED: { file: string; word: RegExp; why: string }[] = [
     file: "desktop/src-tauri/src/windows.rs",
     word: /\bWSL\b|Windows Subsystem for Linux/,
     why: "the Windows blocker's own failures, about the feature the person turns on",
-  },
-  {
-    file: "desktop/src-tauri/src/main.rs",
-    word: /\bWSL\b|Windows Subsystem for Linux/,
-    why: "the Windows blocker's fix failing, with the commands the person can run instead",
   },
   {
     file: "desktop/src/CopilotKitAccount.tsx",
@@ -113,7 +111,7 @@ const ALLOWED: { file: string; word: RegExp; why: string }[] = [
     why: "the last resort: the person installs Compose v2 themselves",
   },
   {
-    file: "desktop/src-tauri/src/acquire.rs",
+    file: "desktop/src-tauri/src/setup_cause.rs",
     word: /Windows Subsystem for Linux/,
     why: "a Windows admin turns on the services Windows names Windows Subsystem for Linux",
   },
@@ -213,6 +211,9 @@ function windowSentences(path: string): Said[] {
 
 const LITERAL = String.raw`"(?:\\[\s\S]|[^"\\])*"`;
 
+/** Where a setup failure's cause, and the sentence the person reads for it, are chosen. */
+const CAUSES = /setup_cause\.rs$/;
+
 /** A Rust literal as the person reads it: line continuations joined, escapes undone. */
 function unquote(literal: string): string {
   return literal
@@ -247,6 +248,7 @@ function nativeSentences(path: string): Said[] {
     "explain_machine_error",
     "missing_compose",
     "said_about",
+    ...(CAUSES.test(path) ? ["said", "said_on_machine"] : []),
   ]) {
     const start = text.search(new RegExp(String.raw`fn ${chooser}\(`));
     if (start === -1) continue;
@@ -262,6 +264,30 @@ function nativeSentences(path: string): Said[] {
           text: unquote(match[0]),
         });
   }
+  // Native Start's steps, named once in the shell and listed by the window as they are sent
+  // (`native_part_progress::START_STEPS`).
+  for (const match of text.matchAll(
+    new RegExp(String.raw`listed\(\s*Step::\w+,\s*(${LITERAL})`, "g"),
+  ))
+    found.push({
+      file: relative(REPO, path),
+      line: at(match.index),
+      text: unquote(match[1]),
+    });
+  // What a cause says, kept as constants beside it: the sentences the choosers above return.
+  if (CAUSES.test(path))
+    for (const match of text.matchAll(
+      new RegExp(
+        String.raw`^(?:pub(?:\(crate\))? )?const \w+: &str =\s*(${LITERAL})`,
+        "gm",
+      ),
+    ))
+      if (/^"[A-Z{]/.test(match[1]))
+        found.push({
+          file: relative(REPO, path),
+          line: at(match.index),
+          text: unquote(match[1]),
+        });
   return found;
 }
 
@@ -327,4 +353,54 @@ test("every word kept for the person to act in is still needed", () => {
         (said) => said.file === allowed.file && allowed.word.test(said.text),
       ),
     }).toEqual({ file: allowed.file, used: true });
+});
+
+test("native Start's step names, which the shell sends the window, are among those read", () => {
+  const read = sentences()
+    .filter(
+      (said) => said.file === "desktop/src-tauri/src/native_part_progress.rs",
+    )
+    .map((said) => said.text);
+  expect(read).toContain("Starting the Agent Computer");
+  expect(read.length).toBe(8);
+});
+
+/**
+ * The OpenBot Desktop docs a person reads call the CopilotKit service the Platform, as the window
+ * does. A file name, a command or a setting in backticks keeps its own spelling.
+ */
+const DESKTOP_DOCS = [
+  "docs/desktop-install.md",
+  "docs/desktop-updates.md",
+  "docs/using-openbot.md",
+  "docs/personal-edition.md",
+];
+
+test("the OpenBot Desktop docs say the Platform, never Intelligence", () => {
+  const found: string[] = [];
+  for (const doc of DESKTOP_DOCS)
+    readFileSync(join(REPO, doc), "utf8")
+      .split("\n")
+      .forEach((line, index) => {
+        if (/\bIntelligence\b/.test(line.replace(/`[^`]*`/g, "")))
+          found.push(`${doc}:${index + 1}  ${line.trim()}`);
+      });
+  expect(found).toEqual([]);
+});
+
+/**
+ * The sentences a setup failure's cause chooses moved out of `acquire.rs` and `problem.rs` into
+ * `setup_cause.rs`, and for a while this test read none of them. It reads them all.
+ */
+test("the sentences a setup failure's cause says are among those read", () => {
+  const read = sentences()
+    .filter((said) => said.file === "desktop/src-tauri/src/setup_cause.rs")
+    .map((said) => said.text);
+  expect(read).toContain(
+    "OpenBot couldn't prepare this computer to run it. Try again.",
+  );
+  expect(read).toContain(
+    "Something went wrong while setting OpenBot up. The details below are worth sending to whoever set this up.",
+  );
+  expect(read.length).toBeGreaterThan(15);
 });

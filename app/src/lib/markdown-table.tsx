@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { saveFile } from "@/lib/downloads";
 import {
   type ControlsConfig,
   type CSVSeparator,
@@ -220,19 +221,12 @@ function filename(controls: ControlsConfig): string {
     : "table";
 }
 
-/** Hands the browser a file to save, as Streamdown does: CSV with a byte-order mark for Excel. */
+/** Hands the person a file, as every download is (`saveFile`): CSV with a byte-order mark for Excel. */
 function save(name: string, content: string, type: string) {
   const blob = new Blob([type === "text/csv" ? `\uFEFF${content}` : content], {
     type,
   });
-  const address = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = address;
-  link.download = name;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(address);
+  saveFile({ name, blob });
 }
 
 /** The table a control belongs to: the one in its wrapper, drawn inline or full screen. */

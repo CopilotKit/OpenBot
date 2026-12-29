@@ -18,6 +18,7 @@ import {
   waitingRequests,
 } from "./settings-tool-cards-governance.calls";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The governance tools' cards hold their layout in a conversation, and read as the screens they come
@@ -316,7 +317,7 @@ async function overview(path: string): Promise<unknown> {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "settings-tool-cards-governance.fixture.tsx"),
     ],
@@ -409,6 +410,7 @@ const WAITING: Record<string, { title: string; protection: string }[]> = {
       protection: "tightens",
     },
   ],
+  skip: [{ title: "Turn on Skip approvals", protection: "loosens" }],
   boundaries: [
     { title: "Add a boundary", protection: "tightens" },
     { title: "Turn on trial mode for boundaries", protection: "loosens" },
@@ -432,6 +434,7 @@ const scene = (name: string, ready: string): Screen => ({
 const SCREENS: Screen[] = [
   scene("approvals", "Make shared Bots ask again before they use your apps."),
   scene("allows", "Allowed in your conversations"),
+  scene("skip", "And have Scout ask me again."),
   scene(
     "boundaries",
     "It would have stopped 3 of the last 240 recorded actions.",

@@ -197,7 +197,7 @@ export function shippedPins(root: string): Pin[] {
 if (import.meta.main) {
   const root = process.cwd();
   const pins = shippedPins(root);
-  // `--list`: the pins as JSON, for the daily check that each is current with its upstream
+  // `--list`: the pins as JSON, for the monthly check that each is current with its upstream
   // (scripts/behind-upstream.ts), so that check reads pins the way this one does.
   if (process.argv.includes("--list")) {
     console.log(JSON.stringify(pins, null, 2));

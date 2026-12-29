@@ -67,7 +67,9 @@ import {
   type RunTone,
   runStatusWords,
   scheduleWords,
+  startsOnEvent,
   viewerTimeZone,
+  WHEN_AN_EVENT_ARRIVES,
 } from "@/lib/routines/words";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -88,6 +90,7 @@ function nextRunWords(routine: RoutineRecord): {
   className?: string;
 } {
   if (!routine.enabled) return { text: "Paused" };
+  if (startsOnEvent(routine)) return { text: WHEN_AN_EVENT_ARRIVES };
   if (new Date(routine.nextRunAt).getTime() <= Date.now())
     return { text: "Due", className: "text-warning" };
   return { text: relativeTime(routine.nextRunAt) };
@@ -370,9 +373,13 @@ export function RoutinePage({
             <ItemContent>
               <ItemTitle>On</ItemTitle>
               <ItemDescription>
-                {routine.enabled
-                  ? "It runs on its schedule."
-                  : "Paused. It won't run on its schedule."}
+                {startsOnEvent(routine)
+                  ? routine.enabled
+                    ? "It runs when its event arrives."
+                    : "Paused. It won't run when its event arrives."
+                  : routine.enabled
+                    ? "It runs on its schedule."
+                    : "Paused. It won't run on its schedule."}
               </ItemDescription>
             </ItemContent>
             <ItemActions>

@@ -5,12 +5,14 @@
 //! (`GATEWAY_TOKEN`), so no engine holds a provider key and a key changed in the app reaches every
 //! Bot on its next request. What this app still does:
 //!
-//! - the plans, whose credentials it keeps: each runs on an engine of its own (`Plan`), a Compose
-//!   service behind its own profile, started alone when somebody signs in to it in the app
-//!   (`prepare`) and stopped alone when it is no longer the connection (`settle`), while the server,
-//!   the database and every other Bot keep running;
-//! - the picked Bot, which `settle` points at another engine, and restarts alone, when the new
-//!   connection is one its engine cannot speak, as the setup window's Start would have picked it;
+//! - the plans, whose credentials it keeps (`Plan`). Neither picks the Bot, and neither runs
+//!   anything of its own: every Bot runs on the engine the person picked, OpenBot's own unless they
+//!   chose otherwise, and the server carries a plan's model calls through its model gateway, on the
+//!   sign-in this app hands it in a file (`CHATGPT_SIGN_IN_FILE_ENV`, `CLAUDE_SIGN_IN_FILE_ENV`).
+//!   Written at every Start and when somebody signs in in the app (`prepare`), and emptied when the
+//!   plan is no longer the connection (`settle`), so no restart is needed;
+//! - the picked Bot, which `settle` restarts alone when the new connection changes the wire it
+//!   speaks;
 //! - two non-secret settings the server imports from: which connection the setup window chose
 //!   (`CONNECTION_ENV`) and when (`CHOSEN_AT_ENV`), so a newer choice made there wins over the one
 //!   OpenBot keeps and an older one does not.
@@ -24,7 +26,6 @@ use std::path::Path;
 
 use crate::engine::Address;
 use crate::env::{ModelCredential, PickedHarness};
-use crate::harness::HarnessChoice;
 use crate::problem::Problem;
 use crate::saved_intent::{ModelIntent, SavedIntent};
 use crate::stack::{Alone, Secrets};
@@ -50,7 +51,44 @@ const GATEWAY: &str = "http://server:3001/api/model-provider";
 /// The Claude plan's token, in the credential store.
 const CLAUDE_PLAN_TOKEN: &str = "CLAUDE_CODE_OAUTH_TOKEN";
 
-/// The gateway's addresses and the two plan engines', which never change, for every Start.
+/**
+Settings an earlier release wrote for a ChatGPT plan's own engine, which no release runs now: where
+the server reached it, its image, and the plan store the managed Bot read. Every Start and every
+change of connection writes them empty, so an installation updated from one of those releases
+reaches nothing that is gone.
+*/
+pub const RETIRED_CHATGPT_PLAN_SETTINGS: [&str; 3] = [
+    "CHATGPT_PLAN_HARNESS_URL",
+    "CHATGPT_PLAN_IMAGE",
+    "CHATGPT_AUTH_FILE",
+];
+
+/**
+Settings an earlier release wrote for a Claude plan's own model service
+(`crate::plan::RETIRED_CLAUDE_PLAN_SERVICE`), which no release runs now: where the server and the
+Bots reached it, and its image. Every Start and every change of connection writes them empty.
+*/
+pub const RETIRED_CLAUDE_PLAN_SETTINGS: [&str; 2] =
+    ["CLAUDE_PLAN_HARNESS_URL", "CLAUDE_PLAN_IMAGE"];
+
+/// Where the server reads a ChatGPT plan's Sign in with ChatGPT record, as `.env` names it.
+pub const CHATGPT_SIGN_IN_FILE_ENV: &str = "OPENBOT_CHATGPT_SIGN_IN_FILE";
+
+/// Where the server reads a Claude plan's sign-in, as `.env` names it.
+pub const CLAUDE_SIGN_IN_FILE_ENV: &str = "OPENBOT_CLAUDE_SIGN_IN_FILE";
+
+/**
+A Claude plan's sign-in, as this app hands it to the server: `{"version":1,"accessToken":"…"}`, in
+the sign-in folder Compose mounts into the server at `/openbot`, readable by the person alone. `{}`
+when the connection is not a Claude plan, so no token is left on disk for a later conversation to pick up.
+
+The token is the one `claude setup-token` issues, which the credential store keeps; this file is
+only how the server, in its container, is handed it. It is read on every model call, so a sign-in
+made in the app reaches the server with no restart.
+*/
+pub const CLAUDE_SIGN_IN_FILE: &str = ".openbot/claude-plan-sign-in.json";
+
+/// The gateway's addresses, which never change, for every Start.
 pub fn gateway_settings() -> BTreeMap<String, String> {
     BTreeMap::from([
         ("OPENBOT_MODEL_GATEWAY_URL".to_string(), GATEWAY.to_string()),
@@ -62,18 +100,74 @@ pub fn gateway_settings() -> BTreeMap<String, String> {
             "MODEL_GATEWAY_ANTHROPIC_URL".to_string(),
             format!("{GATEWAY}/anthropic"),
         ),
-        (
-            "CLAUDE_PLAN_HARNESS_URL".to_string(),
-            Plan::Claude.address(),
-        ),
-        (
-            "CHATGPT_PLAN_HARNESS_URL".to_string(),
-            Plan::ChatGpt.address(),
-        ),
     ])
 }
 
-/// A plan, and the engine of its own it runs on.
+/**
+Hand the server a Claude plan's sign-in: `token` where the connection is a Claude plan, else
+nothing (`{}`). See [`CLAUDE_SIGN_IN_FILE`].
+*/
+pub fn hand_over_claude_sign_in(root: &Path, token: Option<&str>) -> Result<(), Problem> {
+    let failed = |error: std::io::Error| {
+        Problem::with(
+            "OpenBot couldn't save your Claude plan sign-in. Try again.",
+            error.to_string(),
+        )
+    };
+    let record = match token.map(str::trim).filter(|token| !token.is_empty()) {
+        Some(token) => serde_json::json!({ "version": 1, "accessToken": token }),
+        None => serde_json::json!({}),
+    };
+    let path = root.join(CLAUDE_SIGN_IN_FILE);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(failed)?;
+    }
+    crate::env::write_private_file(&path, format!("{record}\n").as_bytes()).map_err(failed)
+}
+
+/**
+A Claude plan signed in to in the app: kept in the credential store, and, where the connection is
+already the Claude plan (a sign-in again, after the plan refused the last one), handed to the server
+at once, so its next model call uses it with no restart. Otherwise `prepare` hands it over when the
+person connects the plan.
+
+True when the connection is the Claude plan. A server that reads no hand-over file (native's, which
+holds the sign-in in its own environment) must then be started again on the new token.
+*/
+pub fn signed_in_to_claude(root: &Path, token: &str) -> Result<bool, Problem> {
+    crate::vault::remember(root, CLAUDE_PLAN_TOKEN, token)?;
+    let current = SavedIntent::read(root).model == Some(ModelIntent::ClaudePlan);
+    if current {
+        hand_over_claude_sign_in(root, Some(token))?;
+    }
+    Ok(current)
+}
+
+/**
+At Start: hand the server the sign-in of the connection Start runs on, where that is a Claude plan,
+and nothing otherwise.
+
+And keep the token in the vault, its one home now. An install from before the vault kept it only in
+`.env`, which Start no longer writes it to and empties (`crate::env`, `compose`): without this, the
+Start that empties `.env` would be the last one that could find the sign-in.
+*/
+pub fn hand_over_claude_sign_in_at_start(
+    root: &Path,
+    credential: &ModelCredential,
+) -> Result<(), Problem> {
+    let token = match credential {
+        ModelCredential::ClaudePlan { token } => Some(token.as_str()),
+        _ => None,
+    };
+    if let Some(token) = token {
+        if !crate::vault::stored(root, CLAUDE_PLAN_TOKEN) {
+            crate::vault::remember(root, CLAUDE_PLAN_TOKEN, token)?;
+        }
+    }
+    hand_over_claude_sign_in(root, token)
+}
+
+/// A plan, signed in to in this app.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 pub enum Plan {
     #[serde(rename = "claude")]
@@ -85,127 +179,12 @@ pub enum Plan {
 impl Plan {
     pub const ALL: [Plan; 2] = [Plan::Claude, Plan::ChatGpt];
 
-    /// The Compose service and its profile.
-    pub fn alone(self) -> Alone {
-        match self {
-            Plan::Claude => Alone {
-                profile: "claude-plan",
-                service: "agent-claude-plan",
-            },
-            Plan::ChatGpt => Alone {
-                profile: "chatgpt-plan",
-                service: crate::plan::CHATGPT_PLAN_SERVICE,
-            },
-        }
-    }
-
-    /// The port the engine's image listens on, fixed by its own Dockerfile.
-    pub fn port(self) -> u16 {
-        match self {
-            Plan::Claude => 4212,
-            Plan::ChatGpt => 4216,
-        }
-    }
-
-    /// Where the server reaches it: by name, on the Bots' network.
-    pub fn address(self) -> String {
-        format!("http://{}:{}", self.alone().service, self.port())
-    }
-
-    /// The published image the engine runs: the one its sign-in already runs in.
-    pub fn published_image(self) -> &'static str {
-        match self {
-            Plan::Claude => crate::plan::SIGN_IN_IMAGE,
-            Plan::ChatGpt => crate::plan::CHATGPT_SIGN_IN_IMAGE,
-        }
-    }
-
-    /// The setting `docker-compose.yml` reads the engine's image from.
-    pub fn image_variable(self) -> &'static str {
-        match self {
-            Plan::Claude => "CLAUDE_PLAN_IMAGE",
-            Plan::ChatGpt => "CHATGPT_PLAN_IMAGE",
-        }
-    }
-
-    /// The vendor whose plan this is, as the harness catalogue names it (`harness::speaking_for`).
-    fn vendor(self) -> &'static str {
-        match self {
-            Plan::Claude => "anthropic",
-            Plan::ChatGpt => "openai",
-        }
-    }
-
     pub fn of(intent: ModelIntent) -> Option<Plan> {
         match intent {
             ModelIntent::ClaudePlan => Some(Plan::Claude),
             ModelIntent::ChatGptPlan => Some(Plan::ChatGpt),
             _ => None,
         }
-    }
-
-    pub fn of_credential(credential: &ModelCredential) -> Option<Plan> {
-        match credential {
-            ModelCredential::ClaudePlan { .. } => Some(Plan::Claude),
-            ModelCredential::ChatGptPlan { .. } => Some(Plan::ChatGpt),
-            _ => None,
-        }
-    }
-
-    /// The plan whose own engine is the picked Bot: the plan's, when the Bot picked for it is the
-    /// one its engine runs (which a plan always picks, `harness_for`).
-    pub fn serving(credential: &ModelCredential, harness: Option<&PickedHarness>) -> Option<Plan> {
-        Self::serving_plan(Self::of_credential(credential), harness)
-    }
-
-    pub fn serving_plan(plan: Option<Plan>, harness: Option<&PickedHarness>) -> Option<Plan> {
-        let plan = plan?;
-        match harness? {
-            PickedHarness::Installed { image, port, .. }
-                if *port == plan.port() && image.contains(plan.published_image()) =>
-            {
-                Some(plan)
-            }
-            _ => None,
-        }
-    }
-
-    /// The picked Bot's address, as the plan's own engine: the server dials it by name, and no
-    /// host port is published for it.
-    pub fn picked_harness_settings(
-        self,
-        harness: Option<&PickedHarness>,
-    ) -> BTreeMap<String, String> {
-        let run_path = match harness {
-            Some(PickedHarness::Installed { run_path, .. }) => {
-                let run_path = run_path.trim();
-                if run_path.is_empty() || run_path.starts_with('/') {
-                    run_path.to_string()
-                } else {
-                    format!("/{run_path}")
-                }
-            }
-            _ => String::new(),
-        };
-        let address = format!("{}{run_path}", self.address());
-        BTreeMap::from([
-            ("PICKED_HARNESS_URL".to_string(), address.clone()),
-            ("PICKED_HARNESS_CONTAINER_URL".to_string(), address),
-        ])
-    }
-}
-
-/**
-The Bot a connection runs, as Start picks it: a plan picks the Bot that can spend it, and anything
-else keeps the one the person chose. See `harness::speaking_for` for why a plan decides.
-*/
-pub fn harness_for(plan: Option<Plan>, requested: Option<HarnessChoice>) -> Option<HarnessChoice> {
-    match plan {
-        Some(plan) => crate::harness::speaking_for(plan.vendor()).map(|id| HarnessChoice {
-            id: id.into(),
-            agent_url: None,
-        }),
-        None => requested,
     }
 }
 
@@ -242,7 +221,12 @@ pub fn connection_setting(credential: &ModelCredential) -> Option<String> {
         },
         ModelCredential::Compatible { base_url, .. } => (endpoint_provider(base_url), "endpoint"),
     };
-    Some(serde_json::json!({ "provider": provider, "login": login }).to_string())
+    Some(named(provider, login))
+}
+
+/// A connection as [`CONNECTION_ENV`] names it, `{"provider":"anthropic","login":"plan"}`.
+pub fn named(provider: &str, login: &str) -> String {
+    serde_json::json!({ "provider": provider, "login": login }).to_string()
 }
 
 /// The named provider an address is, by its host, as the setup window's rows give them; any other
@@ -271,6 +255,24 @@ pub fn record_chosen_at(root: &Path) -> std::io::Result<()> {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
     }
+}
+
+/**
+Whether a choice the setup window sends resumes the endpoint last set in the app ([`Settled`]):
+saved, an endpoint, no address. That is the app's own choice, which the server keeps, so nothing new
+was chosen and `record_chosen_at` must not run: it would drop the [`Settled`] Start resumes it by.
+*/
+pub fn resumes_kept_endpoint(
+    root: &Path,
+    provider: &str,
+    login: &str,
+    base_url: Option<&str>,
+    saved: bool,
+) -> bool {
+    saved
+        && login == "endpoint"
+        && base_url.is_none_or(|address| address.trim().is_empty())
+        && Settled::read(root).is_some_and(|kept| kept.names(provider, login))
 }
 
 /// When the setup window's AI screen last saved a choice, if it ever did.
@@ -330,42 +332,62 @@ impl Settled {
 }
 
 /**
-The settings Start writes that depend on the installation folder: the plan engines' images, from the
-release's manifest; when the setup window's AI screen last saved a choice; and the files the server
-reads, at the paths the Compose file mounts.
+The settings Start writes that depend on the installation folder: when the setup window's AI screen
+last saved a choice, and the files the server reads, at the paths the Compose file mounts.
 
-`OPENBOT_MODEL_OAUTH_FILE` names where an xAI or Cloudflare sign-in is kept whether or not one is the
-connection now, so one made in the app reaches the server with no restart.
+`OPENBOT_MODEL_OAUTH_FILE` names where an xAI or Cloudflare sign-in is kept,
+`OPENBOT_CHATGPT_SIGN_IN_FILE` where a ChatGPT plan's Sign in with ChatGPT record is, and
+`OPENBOT_CLAUDE_SIGN_IN_FILE` where a Claude plan's sign-in is, whether or not one is the connection
+now, so one made in the app reaches the server with no restart. Off its plan each holds nothing
+(`crate::env::write_plan_store`, [`hand_over_claude_sign_in`]), and the server reads each only while
+the connection is that plan.
+
+The settings an earlier release wrote for a plan's own engine are written empty
+(`RETIRED_CHATGPT_PLAN_SETTINGS`, `RETIRED_CLAUDE_PLAN_SETTINGS`).
 */
 pub fn start_settings(root: &Path) -> BTreeMap<String, String> {
-    let mut settings = plan_images(root);
-    settings.insert(CHOSEN_AT_ENV.into(), chosen_at(root).unwrap_or_default());
+    let mut settings = connection_settings(root);
+    for retired in RETIRED_CHATGPT_PLAN_SETTINGS
+        .into_iter()
+        .chain(RETIRED_CLAUDE_PLAN_SETTINGS)
+    {
+        settings.insert(retired.into(), String::new());
+    }
+    settings.insert(
+        CHATGPT_SIGN_IN_FILE_ENV.into(),
+        crate::env::CHATGPT_STORE_FILE.into(),
+    );
+    settings.insert(
+        CLAUDE_SIGN_IN_FILE_ENV.into(),
+        root.join(CLAUDE_SIGN_IN_FILE)
+            .to_string_lossy()
+            .into_owned(),
+    );
     settings.insert(
         PICKED_HARNESS_FILE_ENV.into(),
         root.join(PICKED_HARNESS_FILE)
             .to_string_lossy()
             .into_owned(),
     );
-    settings.insert(
-        "OPENBOT_MODEL_OAUTH_FILE".into(),
-        root.join(crate::provider_oauth::FILE)
-            .to_string_lossy()
-            .into_owned(),
-    );
     settings
 }
 
-/// Each plan engine's image, from the release's manifest. One the release does not carry is left
-/// out, and Compose's stand-in applies: that plan cannot start, and says so when asked.
-fn plan_images(root: &Path) -> BTreeMap<String, String> {
-    Plan::ALL
-        .into_iter()
-        .filter_map(|plan| {
-            crate::deployment::reference(root, plan.published_image())
-                .ok()
-                .map(|image| (plan.image_variable().to_string(), image))
-        })
-        .collect()
+/**
+The settings every server Desktop starts is given, wherever it runs: when the setup window's AI
+screen last saved a choice (so the server imports a newer one over the connection it keeps), and
+where an xAI or Cloudflare sign-in is kept, so one made in the app reaches the server. Regular adds
+the files only a container reads ([`start_settings`]).
+*/
+pub fn connection_settings(root: &Path) -> BTreeMap<String, String> {
+    BTreeMap::from([
+        (CHOSEN_AT_ENV.into(), chosen_at(root).unwrap_or_default()),
+        (
+            "OPENBOT_MODEL_OAUTH_FILE".into(),
+            root.join(crate::provider_oauth::FILE)
+                .to_string_lossy()
+                .into_owned(),
+        ),
+    ])
 }
 
 /// The picked harness as the server reads it per run, from `settings` as `.env` has them.
@@ -410,55 +432,104 @@ pub fn write_picked_harness_file(
     crate::env::write_private_file(&path, &bytes).map_err(|error| failed(error.to_string()))
 }
 
-/// The secrets the engines this changes are started with, from the credential store.
+/**
+The Bot engine picked, as native Self-Contained's start reads it from its own folder
+([`native_picked_harness`]): which engine, and where it came from. Nothing that names a place (an
+image, an address): Regular's name containers and ports native doesn't have, and native finds its
+own.
+*/
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativePickedHarness {
+    /// The engine's name as this release's list has it (`harness::catalogue`), e.g. "CrewAI".
+    pub name: String,
+    /// Always "installed": an engine this release publishes. A Bot somebody brought themselves
+    /// ("byo") names an address, which this carries none of.
+    pub source: String,
+}
+
+impl NativePickedHarness {
+    /// `file`, when it names an engine this release installs; nothing for anything else.
+    pub fn known(file: &PickedHarnessFile) -> Option<Self> {
+        if file.source != "installed" {
+            return None;
+        }
+        crate::harness::catalogue()
+            .into_iter()
+            .find(|row| row.image.is_some() && row.name == file.name)
+            .map(|row| Self {
+                name: row.name,
+                source: "installed".into(),
+            })
+    }
+
+    /// The settings the server is started with: the engine's name and its source, nothing more.
+    pub fn settings(&self) -> BTreeMap<String, String> {
+        BTreeMap::from([
+            ("PICKED_HARNESS_NAME".into(), self.name.clone()),
+            ("PICKED_HARNESS_SOURCE".into(), self.source.clone()),
+        ])
+    }
+}
+
+/// The Bot engine picked in `root` ([`PICKED_HARNESS_FILE`]), when the file is there, reads, and
+/// names an engine this release installs.
+pub fn native_picked_harness(root: &Path) -> Option<NativePickedHarness> {
+    let bytes = std::fs::read(root.join(PICKED_HARNESS_FILE)).ok()?;
+    let file: PickedHarnessFile = serde_json::from_slice(&bytes).ok()?;
+    NativePickedHarness::known(&file)
+}
+
+/// The secrets the engines this changes are started with, from the credential store. No plan's
+/// token: no engine holds one, the server carries a plan's model calls.
 fn engine_secrets(root: &Path) -> Result<Secrets, Problem> {
-    let mut keys: Vec<&str> = crate::env::MINTED.to_vec();
-    keys.push(CLAUDE_PLAN_TOKEN);
-    crate::vault::already_given_no_ui(root, &root.join(".env"), &keys)
+    crate::vault::already_given_no_ui(root, &root.join(".env"), &crate::env::MINTED)
 }
 
 /**
-Get the connection's own engine ready, for a plan: start that plan's engine alone, or recreate it
-with a new token, and wait until it answers. Nothing else is started, stopped or touched. A
-connection with no plan has no engine of its own and is ready as it is.
+Get the connection ready, for a plan: hand the server the plan's sign-in. Nothing is started,
+stopped or touched: the server carries a plan's model calls itself. A ChatGPT plan's record is
+already where the server reads it (the sign-in wrote it); a Claude plan's token is handed over here,
+from the credential store. A connection with no plan is ready as it is.
 
 Refused, with the step to take, when the plan was not signed in to on this computer.
+
+Then what runs OpenBot here gets ready for the server to take the connection
+([`Installation::ready_for`]).
 */
-pub fn prepare(engine: &Address, root: &Path, provider: &str, login: &str) -> Result<(), Problem> {
+pub fn prepare(
+    installation: &(impl Installation + ?Sized),
+    root: &Path,
+    provider: &str,
+    login: &str,
+) -> Result<(), Problem> {
     let intent = intent_for(provider, login)
         .ok_or_else(|| Problem::plain("OpenBot can't connect that way."))?;
-    let Some(plan) = Plan::of(intent) else {
-        return Ok(());
-    };
-    let mut secrets = engine_secrets(root)?;
-    match plan {
-        Plan::Claude => {
-            if secrets
-                .get(CLAUDE_PLAN_TOKEN)
-                .is_none_or(|token| token.trim().is_empty())
-            {
-                return Err(Problem::plain("Sign in to your Claude plan first."));
-            }
-        }
-        Plan::ChatGpt => {
+    hand_over_plan(root, intent)?;
+    installation.ready_for(root, provider, login)
+}
+
+/// A plan's sign-in, where the server reads it; nothing for a connection with no plan.
+fn hand_over_plan(root: &Path, intent: ModelIntent) -> Result<(), Problem> {
+    match Plan::of(intent) {
+        None => Ok(()),
+        Some(Plan::ChatGpt) => {
             if crate::env::chatgpt_sign_in_changed(root) {
                 return Err(Problem::plain(crate::env::CHATGPT_SIGN_IN_CHANGED));
             }
             if !crate::env::saved_chatgpt_plan_store(root) {
                 return Err(Problem::plain("Sign in to your ChatGPT plan first."));
             }
-            // Never handed to the ChatGPT engine, which the Compose file gives no such setting.
-            secrets.remove(CLAUDE_PLAN_TOKEN);
+            Ok(())
+        }
+        Some(Plan::Claude) => {
+            let token =
+                crate::vault::already_given_no_ui(root, &root.join(".env"), &[CLAUDE_PLAN_TOKEN])?
+                    .remove(CLAUDE_PLAN_TOKEN)
+                    .filter(|token| !token.trim().is_empty())
+                    .ok_or_else(|| Problem::plain("Sign in to your Claude plan first."))?;
+            hand_over_claude_sign_in(root, Some(&token))
         }
     }
-    // The engine's image, for an installation whose last Start predates it.
-    let images = plan_images(root);
-    if !images.is_empty() {
-        crate::env::write(&root.join(".env"), &images, &BTreeMap::new()).map_err(|error| {
-            Problem::with("OpenBot couldn't save its settings.", error.to_string())
-        })?;
-    }
-    crate::stack::start_alone(engine, root, plan.alone(), &secrets)
 }
 
 /// What the page settles on: the connection now in use, as the page names it.
@@ -476,12 +547,92 @@ pub struct Change {
 /// What `settle` did to the engines, for the log and for tests.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Settlement {
-    /// Plan engines stopped because their plan is no longer the connection.
-    pub stopped: Vec<&'static str>,
     /// The picked Bot was restarted (or started) to speak the new connection.
     pub restarted_harness: bool,
-    /// The picked Bot's own container was stopped: a plan's engine is the Bot now, or none is.
+    /// The picked Bot's own container was stopped: no Bot runs here.
     pub stopped_harness: bool,
+    /// OpenBot's server was started again on the connection, its database and front kept: a
+    /// server that holds a plan's sign-in in its own environment (native) learns no other way.
+    pub restarted_server: bool,
+}
+
+/**
+What runs OpenBot on this computer, as an in-app change of connection reaches it: Regular's
+containers ([`Containers`]) or the native server. The rest of the change (the checks, the sign-in
+handed over, the record for the next Start) is the same whichever runs, and stays here.
+*/
+pub trait Installation {
+    /// Ready for the server to take the connection `provider` by `login`, before it is asked to.
+    fn ready_for(&self, root: &Path, provider: &str, login: &str) -> Result<(), Problem>;
+    /// Run on the connection the server now has, recorded already as `intent`.
+    fn settled_on(
+        &self,
+        root: &Path,
+        change: &Change,
+        intent: ModelIntent,
+    ) -> Result<Settlement, Problem>;
+}
+
+/**
+The credential an in-app change runs on, from what this computer keeps: a plan's sign-in, an xAI or
+Cloudflare sign-in, and for a key or an address nothing at all, because OpenBot's server keeps
+those and this app never sees them. `model` is the one the page named, if any.
+*/
+pub fn kept_credential(
+    root: &Path,
+    provider: &str,
+    login: &str,
+    model: Option<&str>,
+) -> Result<ModelCredential, Problem> {
+    let intent = intent_for(provider, login)
+        .ok_or_else(|| Problem::plain("OpenBot can't connect that way."))?;
+    let model = model.map(str::trim).unwrap_or_default().to_string();
+    Ok(match intent {
+        ModelIntent::OpenAiApiKey => ModelCredential::OpenAi {
+            api_key: String::new(),
+        },
+        ModelIntent::AnthropicApiKey => ModelCredential::Anthropic {
+            api_key: String::new(),
+        },
+        ModelIntent::CompatibleEndpoint => ModelCredential::Compatible {
+            base_url: String::new(),
+            container_base_url: None,
+            api_key: String::new(),
+            model,
+        },
+        ModelIntent::ClaudePlan => ModelCredential::ClaudePlan {
+            token: crate::vault::already_given_no_ui(
+                root,
+                &root.join(".env"),
+                &[CLAUDE_PLAN_TOKEN],
+            )?
+            .remove(CLAUDE_PLAN_TOKEN)
+            .filter(|token| !token.trim().is_empty())
+            .ok_or_else(|| Problem::plain("Sign in to your Claude plan first."))?,
+        },
+        ModelIntent::ChatGptPlan => ModelCredential::ChatGptPlan {
+            store: crate::env::read_plan_store(root)
+                .ok()
+                .flatten()
+                .filter(|store| !store.trim().is_empty())
+                .ok_or_else(|| Problem::plain("Sign in to your ChatGPT plan first."))?,
+        },
+        ModelIntent::XaiOauth | ModelIntent::CloudflareOauth => {
+            let saved = crate::provider_oauth::read(root, provider).map_err(Problem::plain)?;
+            ModelCredential::ProviderOAuth {
+                provider: provider.to_string(),
+                path: root
+                    .join(crate::provider_oauth::FILE)
+                    .to_string_lossy()
+                    .into_owned(),
+                proxy_token: saved.proxy_token,
+                model,
+            }
+        }
+        ModelIntent::GoogleOauth => {
+            return Err(Problem::plain(crate::provider_oauth::GOOGLE_SIGN_IN_ENDED))
+        }
+    })
 }
 
 /// The settings `settle` compares to decide whether the picked Bot must start again.
@@ -496,17 +647,27 @@ const HARNESS_KEYS: [&str; 6] = [
 
 /**
 Settle on the connection now in use, after the server took it (or, after a refusal, on the one it
-reports): record it for Desktop's next Start, stop a plan engine it no longer needs, and, when the
-picked Bot's engine cannot use it, point that Bot at the engine Start would pick and restart only
-that container. The server, the database and every other container keep running.
+reports): record it for Desktop's next Start, take back a Claude plan's sign-in it no longer uses
+(`hand_over_claude_sign_in`), then have what runs OpenBot here run on it
+([`Installation::settled_on`]).
 
 Never records when the setup window last chose (`CHOSEN_AT_FILE`): this choice was made in the app,
 and the server already keeps it.
 */
-pub fn settle(engine: &Address, root: &Path, change: &Change) -> Result<Settlement, Problem> {
+pub fn settle(
+    installation: &(impl Installation + ?Sized),
+    root: &Path,
+    change: &Change,
+) -> Result<Settlement, Problem> {
+    let intent = record(root, change)?;
+    installation.settled_on(root, change, intent)
+}
+
+/// The change, recorded for the next Start, and a Claude plan's sign-in taken back when the
+/// connection is no longer that plan.
+fn record(root: &Path, change: &Change) -> Result<ModelIntent, Problem> {
     let intent = intent_for(&change.provider, &change.login)
         .ok_or_else(|| Problem::plain("OpenBot can't connect that way."))?;
-    let plan = Plan::of(intent);
     Settled {
         provider: change.provider.clone(),
         login: change.login.clone(),
@@ -521,15 +682,52 @@ pub fn settle(engine: &Address, root: &Path, change: &Change) -> Result<Settleme
     }
     .write(root)?;
     crate::saved_intent::record_settled(root, intent)?;
+    // Off a Claude plan, its token leaves the folder the server reads (`prepare` handed it over),
+    // first, whatever happens to the Bot below.
+    if Plan::of(intent) != Some(Plan::Claude) {
+        hand_over_claude_sign_in(root, None)?;
+    }
+    Ok(intent)
+}
 
-    // The Bot as Start would pick it for this connection.
+/// Regular: OpenBot runs in containers on `engine`, its server reading the handed-over sign-ins.
+pub struct Containers<'a> {
+    pub engine: &'a Address,
+}
+
+impl Installation for Containers<'_> {
+    /// Nothing: the server reads the sign-in files `prepare` handed over, on its next model call.
+    fn ready_for(&self, _: &Path, _: &str, _: &str) -> Result<(), Problem> {
+        Ok(())
+    }
+
+    /// When the picked Bot starts differently on the connection (the wire it speaks), restart only
+    /// that container. The server, the database and every other container keep running. No
+    /// connection moves the Bot to another engine: a plan is spent through the server's model
+    /// gateway, whichever Bot the person picked.
+    fn settled_on(
+        &self,
+        root: &Path,
+        change: &Change,
+        intent: ModelIntent,
+    ) -> Result<Settlement, Problem> {
+        restart_picked_bot(self.engine, root, change, intent)
+    }
+}
+
+fn restart_picked_bot(
+    engine: &Address,
+    root: &Path,
+    change: &Change,
+    intent: ModelIntent,
+) -> Result<Settlement, Problem> {
+    // The Bot as Start picks it: the one the person chose, whatever the connection.
     let requested = crate::preparation::launch(root)
         .or_else(|| crate::preparation::installation(root))
         .and_then(|launch| launch.harness);
-    let effective = harness_for(plan, requested);
     // An image list that is missing or unreadable is an unfinished install, not a release without
     // the Bot: Install downloads the list again (`deployment::ReferenceError`).
-    let picked = crate::harness::pick(effective.as_ref(), root).map_err(|error| match error {
+    let picked = crate::harness::pick(requested.as_ref(), root).map_err(|error| match error {
         crate::harness::PickError::ImageList(detail) => crate::preparation::required(detail),
         crate::harness::PickError::Refused(detail) => Problem::with(
             "This version of OpenBot does not include the Bot that connection needs.",
@@ -539,11 +737,7 @@ pub fn settle(engine: &Address, root: &Path, change: &Change) -> Result<Settleme
     let ports = crate::env::Ports::read(root).map_err(|error| {
         Problem::with("OpenBot could not read its local ports.", error.to_string())
     })?;
-    let serving = Plan::serving_plan(plan, picked.as_ref());
     let mut settings = crate::env::harness_settings(picked.as_ref(), &ports);
-    if let Some(serving) = serving {
-        settings.extend(serving.picked_harness_settings(picked.as_ref()));
-    }
     settings.insert("BOT_PROVIDER".into(), bot_provider(intent).into());
     let mut purge = BTreeMap::new();
     match change
@@ -578,10 +772,15 @@ pub fn settle(engine: &Address, root: &Path, change: &Change) -> Result<Settleme
     }
     settings.insert(
         CONNECTION_ENV.into(),
-        serde_json::json!({ "provider": change.provider, "login": change.login }).to_string(),
+        named(&change.provider, &change.login),
     );
     settings.extend(gateway_settings());
-    settings.extend(plan_images(root));
+    for retired in RETIRED_CHATGPT_PLAN_SETTINGS
+        .into_iter()
+        .chain(RETIRED_CLAUDE_PLAN_SETTINGS)
+    {
+        settings.insert(retired.into(), String::new());
+    }
 
     let env_file = root.join(".env");
     let before = crate::env::read_already_set(&env_file, &HARNESS_KEYS)
@@ -591,11 +790,7 @@ pub fn settle(engine: &Address, root: &Path, change: &Change) -> Result<Settleme
     write_picked_harness_file(root, &settings)?;
 
     let mut settlement = Settlement::default();
-    for other in Plan::ALL.into_iter().filter(|other| Some(*other) != plan) {
-        crate::stack::remove_alone(engine, root, other.alone())?;
-        settlement.stopped.push(other.alone().service);
-    }
-    let installed = matches!(picked, Some(PickedHarness::Installed { .. })) && serving.is_none();
+    let installed = matches!(picked, Some(PickedHarness::Installed { .. }));
     if !installed {
         crate::stack::remove_alone(
             engine,
@@ -691,6 +886,7 @@ pub fn read(root: &Path) -> AiConnection {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::HarnessChoice;
 
     fn root(name: &str, intent: &str, env: &str) -> std::path::PathBuf {
         let root = std::env::temp_dir().join(format!(
@@ -784,14 +980,14 @@ mod tests {
         };
 
         // The list is there and names no such Bot: the release's answer.
-        let refused = settle(&engine, &root, &change).unwrap_err();
+        let refused = settle(&Containers { engine: &engine }, &root, &change).unwrap_err();
         assert_eq!(
             refused.said,
             "This version of OpenBot does not include the Bot that connection needs."
         );
 
         std::fs::remove_file(crate::deployment::images_path(&root)).unwrap();
-        let refused = settle(&engine, &root, &change).unwrap_err();
+        let refused = settle(&Containers { engine: &engine }, &root, &change).unwrap_err();
         assert!(!refused.said.contains("does not include"), "{refused:?}");
         assert_eq!(refused.said, crate::preparation::REQUIRED, "{refused:?}");
         assert_eq!(
@@ -899,9 +1095,15 @@ mod tests {
             model: Some("retired-model".into()),
             endpoint_host: Some("api.retired-ai.example".into()),
         };
-        let refused = settle(&engine, &root, &change).unwrap_err();
+        let refused = settle(&Containers { engine: &engine }, &root, &change).unwrap_err();
         assert_eq!(refused.said, "OpenBot can't connect that way.");
-        let refused = prepare(&engine, &root, "retired-ai", "endpoint").unwrap_err();
+        let refused = prepare(
+            &Containers { engine: &engine },
+            &root,
+            "retired-ai",
+            "endpoint",
+        )
+        .unwrap_err();
         assert_eq!(refused.said, "OpenBot can't connect that way.");
         // Nothing was written over what was recorded.
         assert_eq!(Settled::read(&root), Some(kept));
@@ -978,55 +1180,126 @@ mod tests {
         assert_eq!(connection_setting(&ModelCredential::None), None);
     }
 
-    /// A plan's own engine is the picked Bot only when the Bot picked for that plan is the one its
-    /// engine runs; a ChatGPT plan's TypeScript Bot keeps its own container and calls the engine.
+    /**
+    A Claude plan runs nothing of its own: its sign-in is handed to the server in the sign-in
+    folder, readable by the person alone, when somebody signs in in the app (`prepare`) and at every
+    Start on the plan, and taken back (`{}`) off it. Never before a sign-in: then `prepare` says to
+    sign in first and hands nothing over.
+    */
     #[test]
-    fn a_plan_serves_the_bot_only_when_its_engine_is_that_bot() {
-        let installed = |image: &str, port: u16| PickedHarness::Installed {
-            image: format!("ghcr.io/copilotkit/openbot-{image}@sha256:abc"),
-            port,
-            name: "Bot".into(),
-            mastra: false,
-            run_path: String::new(),
-            remote_agent_id: String::new(),
-        };
-        let claude_sdk = installed("agent-claude-sdk", 4212);
-        let typescript = installed("agent-langgraph-ts", 4215);
-        let claude = ModelCredential::ClaudePlan {
-            token: "sentinel".into(),
-        };
-        let chatgpt = ModelCredential::ChatGptPlan { store: "{}".into() };
-        assert_eq!(
-            Plan::serving(&claude, Some(&claude_sdk)),
-            Some(Plan::Claude)
+    fn a_claude_plan_kept_only_in_an_older_settings_file_survives_the_start_that_empties_it() {
+        // An install from before the vault: the token only in `.env`, as Start once wrote it.
+        let root = root(
+            "claude-legacy-token",
+            r#"{"version":1,"categories":["claude-plan"],"model":"claude-plan"}"#,
+            "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-synthetic-legacy\n",
         );
-        assert_eq!(Plan::serving(&claude, Some(&typescript)), None);
-        assert_eq!(Plan::serving(&chatgpt, Some(&typescript)), None);
+        assert!(!crate::vault::stored(&root, CLAUDE_PLAN_TOKEN));
+        let found =
+            crate::vault::already_given_no_ui(&root, &root.join(".env"), &[CLAUDE_PLAN_TOKEN])
+                .unwrap();
+        let token = found.get(CLAUDE_PLAN_TOKEN).cloned().unwrap();
+
+        // Start runs on it: handed over, and kept in the vault before `.env` is emptied.
+        hand_over_claude_sign_in_at_start(&root, &ModelCredential::ClaudePlan { token }).unwrap();
+        std::fs::write(root.join(".env"), "CLAUDE_CODE_OAUTH_TOKEN=\n").unwrap();
+
+        // The next Start still finds it.
+        let again =
+            crate::vault::already_given_no_ui(&root, &root.join(".env"), &[CLAUDE_PLAN_TOKEN])
+                .unwrap();
         assert_eq!(
-            Plan::serving(
-                &ModelCredential::Anthropic {
-                    api_key: "sentinel".into()
-                },
-                Some(&claude_sdk)
-            ),
-            None
+            again.get(CLAUDE_PLAN_TOKEN).map(String::as_str),
+            Some("sk-ant-oat01-synthetic-legacy")
         );
-        let settings = Plan::Claude.picked_harness_settings(Some(&claude_sdk));
-        assert_eq!(
-            settings["PICKED_HARNESS_CONTAINER_URL"],
-            "http://agent-claude-plan:4212"
-        );
-        assert_eq!(
-            settings["PICKED_HARNESS_URL"],
-            "http://agent-claude-plan:4212"
-        );
-        assert_eq!(Plan::ChatGpt.address(), crate::plan::CHATGPT_PLAN_URL);
+        let _ = std::fs::remove_dir_all(root);
     }
 
-    /// Every Start writes the gateway and both plan engines' addresses, so a connection changed in
-    /// the app reaches them with no restart.
     #[test]
-    fn every_start_names_the_gateway_and_both_plan_engines() {
+    fn a_claude_plan_is_handed_to_the_server_and_taken_back_off_the_plan() {
+        let root = root(
+            "claude-hand-over",
+            r#"{"version":1,"categories":["claude-plan"],"model":"claude-plan"}"#,
+            "",
+        );
+        let engine = Address::new(crate::engine::Engine::Docker, None);
+        let file = root.join(CLAUDE_SIGN_IN_FILE);
+        let record = || -> serde_json::Value {
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap()
+        };
+
+        // Not signed in yet: said so, and nothing handed over.
+        let refused =
+            prepare(&Containers { engine: &engine }, &root, "anthropic", "plan").unwrap_err();
+        assert_eq!(refused.said, "Sign in to your Claude plan first.");
+        assert!(!file.exists());
+
+        // Signed in in the app: the token is handed over as the server reads it.
+        crate::vault::remember(&root, CLAUDE_PLAN_TOKEN, "sk-ant-oat01-synthetic-first").unwrap();
+        prepare(&Containers { engine: &engine }, &root, "anthropic", "plan").unwrap();
+        assert_eq!(
+            record(),
+            serde_json::json!({ "version": 1, "accessToken": "sk-ant-oat01-synthetic-first" })
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            // A regular file the person alone can read and write.
+            assert_eq!(
+                std::fs::metadata(&file).unwrap().permissions(),
+                std::fs::Permissions::from_mode(0o100600)
+            );
+        }
+
+        // Signed in again while on the plan: handed over at once, no restart.
+        signed_in_to_claude(&root, "sk-ant-oat01-synthetic-second").unwrap();
+        assert_eq!(record()["accessToken"], "sk-ant-oat01-synthetic-second");
+
+        // The next Start on the plan: its token.
+        let on_the_plan = ModelCredential::ClaudePlan {
+            token: "sk-ant-oat01-synthetic-third".into(),
+        };
+        hand_over_claude_sign_in_at_start(&root, &on_the_plan).unwrap();
+        assert_eq!(record()["accessToken"], "sk-ant-oat01-synthetic-third");
+
+        // Off the plan: taken back, at a change in the app and at a Start on another connection.
+        // Settling goes on to the Bot's container, through an engine connection that isn't there,
+        // so it fails there on every machine, with or without a container engine running (on Linux
+        // CI Docker runs, and removing a Bot that isn't there would succeed). The sign-in is taken
+        // back before that, whatever happens to the Bot.
+        let nowhere = Address::new(
+            crate::engine::Engine::Podman,
+            Some("openbot-test-no-such-connection".into()),
+        );
+        let to_a_key = Change {
+            provider: "anthropic".into(),
+            login: "api-key".into(),
+            model: None,
+            endpoint_host: None,
+        };
+        assert!(settle(&Containers { engine: &nowhere }, &root, &to_a_key).is_err());
+        assert_eq!(record(), serde_json::json!({}));
+        hand_over_claude_sign_in_at_start(&root, &on_the_plan).unwrap();
+        let on_a_key = ModelCredential::Anthropic {
+            api_key: "sk-ant-api-synthetic".into(),
+        };
+        hand_over_claude_sign_in_at_start(&root, &on_a_key).unwrap();
+        assert_eq!(record(), serde_json::json!({}));
+
+        // A key's change hands nothing of Claude's over, and nor does a sign-in to the plan made
+        // while the connection is something else: `prepare` does, when the plan is connected.
+        prepare(&Containers { engine: &engine }, &root, "openai", "api-key").unwrap();
+        signed_in_to_claude(&root, "sk-ant-oat01-synthetic-fourth").unwrap();
+        assert_eq!(record(), serde_json::json!({}));
+        crate::vault::forget(&root, CLAUDE_PLAN_TOKEN).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Every Start writes the gateway's addresses and where each plan's sign-in is, so a connection
+    /// changed in the app reaches the server with no restart. What an earlier release wrote for a
+    /// plan's own engine is written empty.
+    #[test]
+    fn every_start_names_the_gateway_and_where_each_plan_is_reached() {
         let settings = gateway_settings();
         assert_eq!(
             settings["OPENBOT_MODEL_GATEWAY_URL"],
@@ -1040,14 +1313,30 @@ mod tests {
             settings["MODEL_GATEWAY_ANTHROPIC_URL"],
             "http://server:3001/api/model-provider/anthropic"
         );
+        assert!(!settings.contains_key("CLAUDE_PLAN_HARNESS_URL"));
+        assert!(!settings.contains_key("CHATGPT_PLAN_HARNESS_URL"));
+        let root = crate::test_support::temp_root("ai-start-settings");
+        std::fs::create_dir_all(&root).unwrap();
+        let started = start_settings(&root);
         assert_eq!(
-            settings["CLAUDE_PLAN_HARNESS_URL"],
-            "http://agent-claude-plan:4212"
+            started[CHATGPT_SIGN_IN_FILE_ENV],
+            ".langchain/chatgpt-auth.json"
         );
         assert_eq!(
-            settings["CHATGPT_PLAN_HARNESS_URL"],
-            "http://agent-chatgpt-plan:4216"
+            started[CHATGPT_SIGN_IN_FILE_ENV],
+            crate::env::CHATGPT_STORE_FILE
         );
+        assert_eq!(
+            std::path::Path::new(&started[CLAUDE_SIGN_IN_FILE_ENV]),
+            root.join(".openbot/claude-plan-sign-in.json")
+        );
+        for retired in RETIRED_CHATGPT_PLAN_SETTINGS
+            .into_iter()
+            .chain(RETIRED_CLAUDE_PLAN_SETTINGS)
+        {
+            assert_eq!(started[retired], "", "{retired}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
         assert!(crate::env::MINTED.contains(&GATEWAY_TOKEN));
         assert!(crate::vault::is_secret(GATEWAY_TOKEN));
     }
@@ -1287,16 +1576,7 @@ mod tests {
     impl Drop for RealStack {
         fn drop(&mut self) {
             let _ = crate::stack::compose_command_for(&self.engine, &self.root, &Secrets::new())
-                .args([
-                    "--profile",
-                    "harness",
-                    "--profile",
-                    "claude-plan",
-                    "--profile",
-                    "chatgpt-plan",
-                    "down",
-                    "--volumes",
-                ])
+                .args(["--profile", "harness", "down", "--volumes"])
                 .output();
             let _ = std::fs::remove_dir_all(&self.root);
         }
@@ -1305,10 +1585,11 @@ mod tests {
     /**
     Changing the AI connection in the app leaves OpenBot running.
 
-    Signing in to a Claude plan starts the Claude plan's engine alone, healthy, while the database
-    and the picked Bot keep their containers; moving to an Anthropic key stops that engine alone and
-    leaves the Bot, which already speaks Anthropic's wire through the gateway, as it was; moving to
-    an OpenAI key restarts the Bot alone, to speak OpenAI's wire, and the database never stops.
+    Signing in to a Claude plan starts nothing: the plan's sign-in is handed to the server, and the
+    database and the picked Bot keep their containers. Moving to an Anthropic key takes the sign-in
+    back and leaves the Bot, which already speaks Anthropic's wire through the gateway, as it was;
+    moving to an OpenAI key restarts the Bot alone, to speak OpenAI's wire, and the database never
+    stops. No release's Claude plan model service is ever started.
     */
     #[test]
     #[ignore = "needs Docker"]
@@ -1321,28 +1602,24 @@ mod tests {
             "{at_start:?}"
         );
 
-        prepare(&stack.engine, &stack.root, "anthropic", "plan").unwrap();
-        let planned = stack.running();
-        assert!(
-            planned["agent-claude-plan"].ends_with(" healthy"),
-            "{planned:?}"
+        prepare(
+            &Containers {
+                engine: &stack.engine,
+            },
+            &stack.root,
+            "anthropic",
+            "plan",
+        )
+        .unwrap();
+        assert_eq!(
+            stack.running(),
+            at_start,
+            "a plan started or touched something"
         );
-        for service in ["postgres", "agent-harness"] {
-            assert_eq!(planned[service], at_start[service], "{service} was touched");
-        }
-        assert_eq!(planned.len(), 3, "{planned:?}");
-        // The plan's engine was handed the plan token and an empty key, and nothing else was.
-        let environment = stack
-            .engine
-            .command()
-            .args(["inspect", "--format", "{{json .Config.Env}}"])
-            .arg(format!("{}-agent-claude-plan-1", stack.project))
-            .output()
-            .unwrap();
-        let environment = String::from_utf8_lossy(&environment.stdout);
-        assert!(environment.contains("CLAUDE_CODE_OAUTH_TOKEN=real-engine-plan-token"));
-        assert!(environment.contains("\"ANTHROPIC_API_KEY=\""));
-        assert!(!environment.contains("real-engine-gateway-token"));
+        let handed: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(stack.root.join(CLAUDE_SIGN_IN_FILE)).unwrap())
+                .unwrap();
+        assert_eq!(handed["accessToken"], "real-engine-plan-token");
 
         let to_key = Change {
             provider: "anthropic".into(),
@@ -1350,15 +1627,23 @@ mod tests {
             model: None,
             endpoint_host: None,
         };
-        let settled = settle(&stack.engine, &stack.root, &to_key).unwrap();
+        let settled = settle(
+            &Containers {
+                engine: &stack.engine,
+            },
+            &stack.root,
+            &to_key,
+        )
+        .unwrap();
         assert!(
             !settled.restarted_harness && !settled.stopped_harness,
             "{settled:?}"
         );
-        let on_key = stack.running();
-        assert_eq!(on_key.get("agent-claude-plan"), None, "{on_key:?}");
-        assert_eq!(on_key["postgres"], at_start["postgres"]);
-        assert_eq!(on_key["agent-harness"], at_start["agent-harness"]);
+        assert_eq!(stack.running(), at_start);
+        let handed: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(stack.root.join(CLAUDE_SIGN_IN_FILE)).unwrap())
+                .unwrap();
+        assert_eq!(handed, serde_json::json!({}));
 
         let to_openai = Change {
             provider: "openai".into(),
@@ -1366,7 +1651,14 @@ mod tests {
             model: None,
             endpoint_host: None,
         };
-        let settled = settle(&stack.engine, &stack.root, &to_openai).unwrap();
+        let settled = settle(
+            &Containers {
+                engine: &stack.engine,
+            },
+            &stack.root,
+            &to_openai,
+        )
+        .unwrap();
         assert!(settled.restarted_harness, "{settled:?}");
         let on_openai = stack.running();
         assert_eq!(
@@ -1386,151 +1678,34 @@ mod tests {
         assert_eq!(picked.container_url, "http://agent-harness:4212");
     }
 
-    /// A registry on this computer, as ghcr.io is to an installation: what OpenBot pulls from.
-    struct Registry {
-        container: String,
-        host: String,
-        pushed: Vec<String>,
-    }
-
-    impl Registry {
-        fn start() -> Self {
-            let docker = |args: &[&str]| {
-                let output = std::process::Command::new("docker")
-                    .args(args)
-                    .output()
-                    .unwrap();
-                assert!(
-                    output.status.success(),
-                    "docker {args:?}: {}",
-                    String::from_utf8_lossy(&output.stderr)
-                );
-                String::from_utf8_lossy(&output.stdout).trim().to_string()
-            };
-            let container = docker(&[
-                "run",
-                "-d",
-                "-p",
-                "127.0.0.1::5000",
-                "docker.io/library/registry:2",
-            ]);
-            let port = docker(&["port", &container, "5000/tcp"]);
-            let host = port.lines().next().unwrap().to_string();
-            Self {
-                container,
-                host,
-                pushed: Vec::new(),
-            }
-        }
-
-        /// Push `image` as `repository:tag` and take that name off the engine again, as a release
-        /// the computer has not downloaded yet: published, and not here.
-        fn publish(&mut self, image: &str, repository: &str, tag: &str) -> String {
-            let reference = format!("{}/{repository}:{tag}", self.host);
-            self.pushed.push(reference.clone());
-            let run = |args: &[&str]| {
-                std::process::Command::new("docker")
-                    .args(args)
-                    .output()
-                    .unwrap()
-            };
-            assert!(run(&["tag", image, &reference]).status.success());
-            // The registry answers a moment after its container starts.
-            let mut pushed = run(&["push", &reference]);
-            for _ in 0..30 {
-                if pushed.status.success() {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_secs(1));
-                pushed = run(&["push", &reference]);
-            }
-            assert!(
-                pushed.status.success(),
-                "{}",
-                String::from_utf8_lossy(&pushed.stderr)
-            );
-            assert!(run(&["image", "rm", &reference]).status.success());
-            reference
-        }
-    }
-
-    impl Drop for Registry {
-        fn drop(&mut self) {
-            for reference in &self.pushed {
-                let _ = std::process::Command::new("docker")
-                    .args(["image", "rm", reference])
-                    .output();
-            }
-            let _ = std::process::Command::new("docker")
-                .args(["rm", "-f", "-v", &self.container])
-                .output();
-        }
-    }
-
-    /**
-    Connecting a plan after an update downloads the plan's engine the update did not, then starts it.
-
-    An update pulls a plan's engine only for an installation already on that plan, so after one the
-    computer can have the release before's engine and not this release's. Desktop 1.2.20 started the
-    engine with `--pull never` and stopped at "No such image". Here the engine has the old image, the
-    new release's image list names one published and not downloaded, and Connect starts the engine,
-    healthy, on the new image.
-    */
+    /// A Claude plan never signed in to starts nothing and says what to do, on a real engine; a key
+    /// needs nothing of its own either.
     #[test]
     #[ignore = "needs Docker"]
-    fn real_engine_connecting_a_plan_downloads_its_engine_when_an_update_did_not() {
-        // Made first so it goes last, after the containers that run its image.
-        let mut registry = Registry::start();
-        let stack = RealStack::new("update");
-        let old = claude_sdk_image();
-        let new = registry.publish(&old, "openbot-agent-claude-sdk", "next-release");
-        assert!(!crate::preparation::image_present(&stack.engine, &new).unwrap());
-        // The new release's image list, as an update lays it out.
-        std::fs::write(
-            crate::deployment::images_path(&stack.root),
-            serde_json::json!({
-                "version": "test-next",
-                "images": { "agent-claude-sdk": { "reference": new } }
-            })
-            .to_string(),
-        )
-        .unwrap();
-        let before = stack.running();
-
-        prepare(&stack.engine, &stack.root, "anthropic", "plan").unwrap();
-
-        assert!(crate::preparation::image_present(&stack.engine, &new).unwrap());
-        let planned = stack.running();
-        assert!(
-            planned["agent-claude-plan"].ends_with(" healthy"),
-            "{planned:?}"
-        );
-        let ran = stack
-            .engine
-            .command()
-            .args(["inspect", "--format", "{{.Config.Image}}"])
-            .arg(format!("{}-agent-claude-plan-1", stack.project))
-            .output()
-            .unwrap();
-        assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), new);
-        for service in ["postgres", "agent-harness"] {
-            assert_eq!(planned[service], before[service], "{service} was touched");
-        }
-    }
-
-    /// A plan's engine starts alone on a real engine, and a Claude plan never signed in to starts
-    /// nothing and says what to do.
-    #[test]
-    #[ignore = "needs Docker"]
-    fn real_engine_a_plan_engine_starts_alone_and_only_when_signed_in() {
+    fn real_engine_a_plan_starts_nothing_and_says_to_sign_in_first() {
         let stack = RealStack::new("alone");
         let before = stack.running();
         crate::vault::forget(&stack.root, CLAUDE_PLAN_TOKEN).unwrap();
-        let refused = prepare(&stack.engine, &stack.root, "anthropic", "plan").unwrap_err();
+        let refused = prepare(
+            &Containers {
+                engine: &stack.engine,
+            },
+            &stack.root,
+            "anthropic",
+            "plan",
+        )
+        .unwrap_err();
         assert_eq!(refused.said, "Sign in to your Claude plan first.");
         assert_eq!(stack.running(), before);
-        // A key needs no engine of its own: ready, and nothing started.
-        prepare(&stack.engine, &stack.root, "openai", "api-key").unwrap();
+        prepare(
+            &Containers {
+                engine: &stack.engine,
+            },
+            &stack.root,
+            "openai",
+            "api-key",
+        )
+        .unwrap();
         assert_eq!(stack.running(), before);
     }
 }

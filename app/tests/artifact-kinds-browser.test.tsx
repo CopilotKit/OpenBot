@@ -20,6 +20,7 @@ import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Every typed artifact kind, drawn by its renderer in a real browser, in light and in dark, in a
@@ -41,7 +42,7 @@ const WIDTHS = [390, 1200] as const;
 type Theme = (typeof THEMES)[number];
 
 async function bundle(): Promise<Map<string, { type: string; body: Blob }>> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "artifact-kinds-browser.fixture.tsx")],
     target: "browser",
     naming: { entry: "fixture.[ext]", asset: "[name].[ext]" },
@@ -83,9 +84,17 @@ function candidates(): string[] {
     for (const name of readdirSync(dir)) {
       const path = join(dir, name);
       if (statSync(path).isDirectory()) read(path);
-      else if (/\.tsx?$/.test(name))
-        for (const word of readFileSync(path, "utf8").split(/[\s"'`{}()]+/))
+      else if (/\.tsx?$/.test(name)) {
+        const source = readFileSync(path, "utf8");
+        for (const word of source.split(/[\s"'`{}()]+/))
           if (word) words.add(word);
+        /*
+         * And split only where a class list splits, so a class with brackets in it stays whole, as
+         * the app's own build reads it: `[&_:is(th,td):last-child]:pr-3` was cut at its brackets
+         * above, never drawn here, and a test of the room it gives passed without it.
+         */
+        for (const word of source.split(/[\s"'`]+/)) if (word) words.add(word);
+      }
     }
   };
   for (const dir of [
@@ -739,6 +748,49 @@ describe.concurrent.skipIf(!asked)("dashboard", () => {
       await page.close();
     }
   }, 60_000);
+
+  /*
+   * A dashboard's table scrolls within its own height, and its scrollbar sits on its right edge. On a
+   * Mac, and wherever scrollbars overlay the page, the scrollbar is drawn over the content while the
+   * rows scroll, so a last column flush to that edge had its figures covered (reported 2026-12-16).
+   * Its last column keeps room from the edge, in light and dark, wide and narrow, in Chromium and in
+   * Safari's engine (whose scrollbars overlay on a Mac).
+   */
+  for (const engine of ["chromium", "webkit"] as const)
+    for (const theme of THEMES)
+      for (const width of WIDTHS)
+        test(`a table that scrolls keeps its last column clear of the scrollbar (${engine}, ${theme}, ${width})`, async () => {
+          const { page } = await open(
+            "dashboard",
+            theme,
+            width,
+            READY.dashboard as string,
+            engine,
+          );
+          try {
+            const table = page.locator(
+              '[data-widget-id="reps_table"] [data-slot="artifact-table"]',
+            );
+            await expectSettled(() =>
+              table.evaluate((element) => element.style.maxHeight),
+            ).not.toBe("");
+            const room = (cell: string) =>
+              table
+                .locator(cell)
+                .first()
+                .evaluate((element) =>
+                  Number.parseFloat(getComputedStyle(element).paddingRight),
+                );
+            await expectSettled(() => room("thead th:last-child")).toBe(12);
+            await expectSettled(() => room("tbody td:last-child")).toBe(12);
+            await shoot(
+              page,
+              `kinds-dashboard-table-${engine}-${theme}-${width}`,
+            );
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
 
   test("narrow: figures two to a row, charts full width", async () => {
     const { page } = await open(

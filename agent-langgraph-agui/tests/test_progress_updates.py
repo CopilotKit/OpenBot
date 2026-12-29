@@ -200,6 +200,8 @@ def said(events):
         ("claude-opus-5-5", "xhigh"),
         ("claude-opus-5-5", None),
         ("claude-sonnet-5-5", "high"),
+        ("claude-opus-5-6", "high"),
+        ("claude-sonnet-5-6", None),
         ("claude-fable-5-2", None),
         ("claude-mythos-5-1", None),
         # A gateway's spellings of the same models.
@@ -287,3 +289,20 @@ async def test_thinking_is_left_as_it_was_where_updates_were_not_asked_for(monke
     assert requests[0]["body"].get("thinking", {}).get("display") != "updates"
     assert said(events) == ["The three crates weigh 42 kg."]
     assert "REASONING_START" in [event["type"] for event in events]
+
+
+def test_each_newer_claude_model_the_lock_offers_keeps_the_rules_the_one_before_it_has():
+    # Opus 5.6 and Sonnet 5.6 (21 Dec 2026) kept 5.5's progress updates and its thinking binding,
+    # and each rule named 5.5 alone: checked against every Claude model the shipped lock offers on
+    # this harness.
+    from claude_line_contract import claude_verified, newer_models_missed
+    from reasoning_carry import preserves_thinking
+    from src.progress_updates import writes_progress_updates
+
+    verified = claude_verified("agent-langgraph-agui")
+    assert "claude-opus-5-6" in verified
+    rules = {
+        "writes progress updates": writes_progress_updates,
+        "binds its thinking": preserves_thinking,
+    }
+    assert newer_models_missed(verified, rules) == []

@@ -60,11 +60,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -131,10 +165,22 @@ export const getListTasksQueryKey = (
   organizationId: string,
   params?: ListTasksParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/tasks`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listTasks>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListTasksQueryOptions = <
@@ -173,7 +219,7 @@ export const getListTasksQueryOptions = <
     enabled: organizationId !== null && organizationId !== undefined,
     ...queryOptions,
   } as UseQueryOptions<Awaited<ReturnType<typeof listTasks>>, TError, TData> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTasks>>, TError>;
   };
 };
 
@@ -190,6 +236,10 @@ export type ListTasksQueryError =
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the caller's tasks: the open ones, and the ones marked done in the last 7 days, newest first, every one a page at a time however many there are. Each says where it stands and what it needs from the person. With status, only the tasks that stand at one of those, so a screen of what waits on the person reads those and not every task. A server from before status reads every task, so a client keeps its own check on each task's status. A missing cursor starts at the first page and nextCursor null ends the list. How many tasks of each Bot's wait on the person, with no list, is listBotAttention.
+ * @summary List tasks
+ */
 export function useListTasks<
   TData = Awaited<ReturnType<typeof listTasks>>,
   TError =
@@ -220,8 +270,12 @@ export function useListTasks<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTasks>>, TError>;
 };
+/**
+ * Return one page of the caller's tasks: the open ones, and the ones marked done in the last 7 days, newest first, every one a page at a time however many there are. Each says where it stands and what it needs from the person. With status, only the tasks that stand at one of those, so a screen of what waits on the person reads those and not every task. A server from before status reads every task, so a client keeps its own check on each task's status. A missing cursor starts at the first page and nextCursor null ends the list. How many tasks of each Bot's wait on the person, with no list, is listBotAttention.
+ * @summary List tasks
+ */
 export function useListTasks<
   TData = Awaited<ReturnType<typeof listTasks>>,
   TError =
@@ -252,36 +306,12 @@ export function useListTasks<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListTasks<
-  TData = Awaited<ReturnType<typeof listTasks>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | ServiceUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListTasksParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listTasks>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTasks>>, TError>;
 };
 /**
+ * Return one page of the caller's tasks: the open ones, and the ones marked done in the last 7 days, newest first, every one a page at a time however many there are. Each says where it stands and what it needs from the person. With status, only the tasks that stand at one of those, so a screen of what waits on the person reads those and not every task. A server from before status reads every task, so a client keeps its own check on each task's status. A missing cursor starts at the first page and nextCursor null ends the list. How many tasks of each Bot's wait on the person, with no list, is listBotAttention.
  * @summary List tasks
  */
-
 export function useListTasks<
   TData = Awaited<ReturnType<typeof listTasks>>,
   TError =
@@ -304,7 +334,35 @@ export function useListTasks<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTasks>>, TError>;
+};
+/**
+ * Return one page of the caller's tasks: the open ones, and the ones marked done in the last 7 days, newest first, every one a page at a time however many there are. Each says where it stands and what it needs from the person. With status, only the tasks that stand at one of those, so a screen of what waits on the person reads those and not every task. A server from before status reads every task, so a client keeps its own check on each task's status. A missing cursor starts at the first page and nextCursor null ends the list. How many tasks of each Bot's wait on the person, with no list, is listBotAttention.
+ * @summary List tasks
+ */
+export function useListTasks<
+  TData = Awaited<ReturnType<typeof listTasks>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListTasksParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listTasks>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTasks>>, TError>;
 } {
   const queryOptions = getListTasksQueryOptions(
     organizationId,
@@ -315,7 +373,9 @@ export function useListTasks<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTasks>>, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -340,7 +400,21 @@ export const getTask = async (
 };
 
 export const getGetTaskQueryKey = (organizationId: string, taskId: string) => {
-  return [`/api/v2/organizations/${organizationId}/tasks/${taskId}`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/tasks/${taskId}`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getTask>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | TaskNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetTaskQueryOptions = <
@@ -383,7 +457,7 @@ export const getGetTaskQueryOptions = <
       taskId !== undefined,
     ...queryOptions,
   } as UseQueryOptions<Awaited<ReturnType<typeof getTask>>, TError, TData> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTask>>, TError>;
   };
 };
 
@@ -400,6 +474,10 @@ export type GetTaskQueryError =
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one of the caller's tasks as it stands now. Another person's task is not found.
+ * @summary Get a task
+ */
 export function useGetTask<
   TData = Awaited<ReturnType<typeof getTask>>,
   TError =
@@ -430,8 +508,12 @@ export function useGetTask<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTask>>, TError>;
 };
+/**
+ * Return one of the caller's tasks as it stands now. Another person's task is not found.
+ * @summary Get a task
+ */
 export function useGetTask<
   TData = Awaited<ReturnType<typeof getTask>>,
   TError =
@@ -462,36 +544,12 @@ export function useGetTask<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetTask<
-  TData = Awaited<ReturnType<typeof getTask>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | TaskNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | ServiceUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  taskId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getTask>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTask>>, TError>;
 };
 /**
+ * Return one of the caller's tasks as it stands now. Another person's task is not found.
  * @summary Get a task
  */
-
 export function useGetTask<
   TData = Awaited<ReturnType<typeof getTask>>,
   TError =
@@ -514,14 +572,44 @@ export function useGetTask<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTask>>, TError>;
+};
+/**
+ * Return one of the caller's tasks as it stands now. Another person's task is not found.
+ * @summary Get a task
+ */
+export function useGetTask<
+  TData = Awaited<ReturnType<typeof getTask>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | TaskNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  taskId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getTask>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTask>>, TError>;
 } {
   const queryOptions = getGetTaskQueryOptions(organizationId, taskId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTask>>, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -570,10 +658,22 @@ export const getListTaskTurnsQueryKey = (
   taskId: string,
   params?: ListTaskTurnsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/tasks/${taskId}/turns`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listTaskTurns>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | TaskNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListTaskTurnsQueryOptions = <
@@ -625,7 +725,13 @@ export const getListTaskTurnsQueryOptions = <
     Awaited<ReturnType<typeof listTaskTurns>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listTaskTurns>>,
+      TError
+    >;
+  };
 };
 
 export type ListTaskTurnsQueryResult = NonNullable<
@@ -641,6 +747,10 @@ export type ListTaskTurnsQueryError =
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the turns a task has finished, oldest first: each time its Bot worked on something it was asked in the task's conversation, the Bot's brief or a line the person said there. Each says how long the Bot worked on it, counting only the time its runs took, never the time it waited on the person, and which model answered. A turn still running is not listed until it ends. Another person's task is not found. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a task's turns
+ */
 export function useListTaskTurns<
   TData = Awaited<ReturnType<typeof listTaskTurns>>,
   TError =
@@ -672,8 +782,16 @@ export function useListTaskTurns<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listTaskTurns>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the turns a task has finished, oldest first: each time its Bot worked on something it was asked in the task's conversation, the Bot's brief or a line the person said there. Each says how long the Bot worked on it, counting only the time its runs took, never the time it waited on the person, and which model answered. A turn still running is not listed until it ends. Another person's task is not found. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a task's turns
+ */
 export function useListTaskTurns<
   TData = Awaited<ReturnType<typeof listTaskTurns>>,
   TError =
@@ -705,37 +823,16 @@ export function useListTaskTurns<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListTaskTurns<
-  TData = Awaited<ReturnType<typeof listTaskTurns>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | TaskNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | ServiceUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  taskId: string,
-  params?: ListTaskTurnsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listTaskTurns>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listTaskTurns>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the turns a task has finished, oldest first: each time its Bot worked on something it was asked in the task's conversation, the Bot's brief or a line the person said there. Each says how long the Bot worked on it, counting only the time its runs took, never the time it waited on the person, and which model answered. A turn still running is not listed until it ends. Another person's task is not found. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a task's turns
  */
-
 export function useListTaskTurns<
   TData = Awaited<ReturnType<typeof listTaskTurns>>,
   TError =
@@ -759,7 +856,44 @@ export function useListTaskTurns<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listTaskTurns>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the turns a task has finished, oldest first: each time its Bot worked on something it was asked in the task's conversation, the Bot's brief or a line the person said there. Each says how long the Bot worked on it, counting only the time its runs took, never the time it waited on the person, and which model answered. A turn still running is not listed until it ends. Another person's task is not found. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a task's turns
+ */
+export function useListTaskTurns<
+  TData = Awaited<ReturnType<typeof listTaskTurns>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | TaskNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  taskId: string,
+  params?: ListTaskTurnsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listTaskTurns>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listTaskTurns>>,
+    TError
+  >;
 } {
   const queryOptions = getListTaskTurnsQueryOptions(
     organizationId,
@@ -771,7 +905,13 @@ export function useListTaskTurns<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listTaskTurns>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -790,31 +930,10 @@ export const resolveTask = async (
   headers: ResolveTaskHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<TaskResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<TaskResponse>(getResolveTaskUrl(organizationId, taskId), {
     ...options,
     method: "POST",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -888,6 +1007,7 @@ export type ResolveTaskMutationVariables = {
 };
 
 /**
+ * Mark the task done. It stays in the list for 7 days, and a new turn in its conversation opens it again.
  * @summary Mark a task done
  */
 export const useResolveTask = <
@@ -935,31 +1055,10 @@ export const reopenTask = async (
   headers: ReopenTaskHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<TaskResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<TaskResponse>(getReopenTaskUrl(organizationId, taskId), {
     ...options,
     method: "POST",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -1033,6 +1132,7 @@ export type ReopenTaskMutationVariables = {
 };
 
 /**
+ * Take back that the task is done, so it stands where its conversation left it.
  * @summary Reopen a task
  */
 export const useReopenTask = <
@@ -1080,31 +1180,10 @@ export const retryTask = async (
   headers: RetryTaskHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<TaskResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<TaskResponse>(getRetryTaskUrl(organizationId, taskId), {
     ...options,
     method: "POST",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -1180,6 +1259,7 @@ export type RetryTaskMutationVariables = {
 };
 
 /**
+ * Run the task's failed turn once more, in the task's own conversation. Only a task that failed can be tried again. The answer is the task as it stands now, which is working.
  * @summary Try a failed task again
  */
 export const useRetryTask = <
@@ -1228,31 +1308,10 @@ export const stopTask = async (
   headers: StopTaskHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<TaskResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<TaskResponse>(getStopTaskUrl(organizationId, taskId), {
     ...options,
     method: "POST",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -1326,6 +1385,7 @@ export type StopTaskMutationVariables = {
 };
 
 /**
+ * Stop the task's work, as Stop in its conversation does. A step it is in the middle of is cut off; the steps it finished stay done, and its conversation and the one that asked for it say how far it got. What it waits on the person for is no longer asked. Only a task that is working or waiting on the person can be stopped. The answer is the task as it stands now, which is stopped.
  * @summary Stop a task
  */
 export const useStopTask = <
@@ -1412,10 +1472,21 @@ export const getListTaskListEntriesQueryKey = (
   personId: string,
   params?: ListTaskListEntriesParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/task-list`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listTaskListEntries>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListTaskListEntriesQueryOptions = <
@@ -1470,7 +1541,13 @@ export const getListTaskListEntriesQueryOptions = <
     Awaited<ReturnType<typeof listTaskListEntries>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listTaskListEntries>>,
+      TError
+    >;
+  };
 };
 
 export type ListTaskListEntriesQueryResult = NonNullable<
@@ -1485,6 +1562,10 @@ export type ListTaskListEntriesQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's Tasks list
+ */
 export function useListTaskListEntries<
   TData = Awaited<ReturnType<typeof listTaskListEntries>>,
   TError =
@@ -1519,8 +1600,16 @@ export function useListTaskListEntries<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listTaskListEntries>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's Tasks list
+ */
 export function useListTaskListEntries<
   TData = Awaited<ReturnType<typeof listTaskListEntries>>,
   TError =
@@ -1555,40 +1644,16 @@ export function useListTaskListEntries<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListTaskListEntries<
-  TData = Awaited<ReturnType<typeof listTaskListEntries>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListTaskListEntriesParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listTaskListEntries>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listTaskListEntries>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's Tasks list
  */
-
 export function useListTaskListEntries<
   TData = Awaited<ReturnType<typeof listTaskListEntries>>,
   TError =
@@ -1615,7 +1680,47 @@ export function useListTaskListEntries<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listTaskListEntries>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's Tasks list
+ */
+export function useListTaskListEntries<
+  TData = Awaited<ReturnType<typeof listTaskListEntries>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListTaskListEntriesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listTaskListEntries>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listTaskListEntries>>,
+    TError
+  >;
 } {
   const queryOptions = getListTaskListEntriesQueryOptions(
     organizationId,
@@ -1627,7 +1732,13 @@ export function useListTaskListEntries<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listTaskListEntries>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1646,31 +1757,10 @@ export const keepTaskOpen = async (
   headers: KeepTaskOpenHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<TaskListEntry> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<TaskListEntry>(getKeepTaskOpenUrl(organizationId, taskId), {
     ...options,
     method: "POST",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -1742,6 +1832,7 @@ export type KeepTaskOpenMutationVariables = {
 };
 
 /**
+ * The person's answer to a Bot that said the task looks finished: it isn't. The Bot's word is cleared and the task stays where it stands. Only the person marks a task done (resolveTask); a Bot can only say it looks finished. A task no Bot said looks finished is answered as it stands. Another person's task is not found.
  * @summary Say a task isn't done yet
  */
 export const useKeepTaskOpen = <
@@ -1792,37 +1883,16 @@ export const answerPausedRun = async (
   headers: AnswerPausedRunHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PausedRunAnswer> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PausedRunAnswer>(
     getAnswerPausedRunUrl(organizationId, pausedRunId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(answerPausedRunBody),
     },
   );
@@ -1905,6 +1975,7 @@ export type AnswerPausedRunMutationVariables = {
 };
 
 /**
+ * The person's answer to a run nobody was watching that paused at its step or spending limit to ask whether to go on: a scheduled check, a Chief of Staff's look, a routine, a goal or a task. Keep going gives it a fresh allowance and it carries on from where it stopped, to its own end. Stop here gives it one last step with no tools, to write its answer from what it has, and it ends as stopped short. Either way the run carries on on the server, whether or not any app stays open, and the entry leaves the Tasks list. It is the same answer as the one given on the run's card in its conversation, or from Slack or Teams: whichever comes first is the answer, and the rest are told it was answered. A paused run that is another person's is not found.
  * @summary Answer a run paused at its limit
  */
 export const useAnswerPausedRun = <
@@ -1967,9 +2038,20 @@ export const getGetMorningBriefSettingsQueryKey = (
   organizationId: string,
   personId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/morning-brief`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getMorningBriefSettings>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetMorningBriefSettingsQueryOptions = <
@@ -2023,7 +2105,13 @@ export const getGetMorningBriefSettingsQueryOptions = <
     Awaited<ReturnType<typeof getMorningBriefSettings>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getMorningBriefSettings>>,
+      TError
+    >;
+  };
 };
 
 export type GetMorningBriefSettingsQueryResult = NonNullable<
@@ -2038,6 +2126,10 @@ export type GetMorningBriefSettingsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Whether the person's Chief of Staff briefs them each workday, at what local time, when it next will and when it last did. On by default, at 8:00 in the person's time zone, Monday to Friday. The brief starts within half an hour after that time, at the same minute every day: a minute of the person's own, so briefs set for the same time don't all start at once. nextAt is that minute. The brief is the workday's first look: the Chief of Staff rebuilds the Tasks list and posts one summary in its conversation, with a push. It never emails.
+ * @summary Read a person's morning brief settings
+ */
 export function useGetMorningBriefSettings<
   TData = Awaited<ReturnType<typeof getMorningBriefSettings>>,
   TError =
@@ -2071,8 +2163,16 @@ export function useGetMorningBriefSettings<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getMorningBriefSettings>>,
+    TError
+  >;
 };
+/**
+ * Whether the person's Chief of Staff briefs them each workday, at what local time, when it next will and when it last did. On by default, at 8:00 in the person's time zone, Monday to Friday. The brief starts within half an hour after that time, at the same minute every day: a minute of the person's own, so briefs set for the same time don't all start at once. nextAt is that minute. The brief is the workday's first look: the Chief of Staff rebuilds the Tasks list and posts one summary in its conversation, with a push. It never emails.
+ * @summary Read a person's morning brief settings
+ */
 export function useGetMorningBriefSettings<
   TData = Awaited<ReturnType<typeof getMorningBriefSettings>>,
   TError =
@@ -2106,39 +2206,16 @@ export function useGetMorningBriefSettings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetMorningBriefSettings<
-  TData = Awaited<ReturnType<typeof getMorningBriefSettings>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getMorningBriefSettings>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getMorningBriefSettings>>,
+    TError
+  >;
 };
 /**
+ * Whether the person's Chief of Staff briefs them each workday, at what local time, when it next will and when it last did. On by default, at 8:00 in the person's time zone, Monday to Friday. The brief starts within half an hour after that time, at the same minute every day: a minute of the person's own, so briefs set for the same time don't all start at once. nextAt is that minute. The brief is the workday's first look: the Chief of Staff rebuilds the Tasks list and posts one summary in its conversation, with a push. It never emails.
  * @summary Read a person's morning brief settings
  */
-
 export function useGetMorningBriefSettings<
   TData = Awaited<ReturnType<typeof getMorningBriefSettings>>,
   TError =
@@ -2164,7 +2241,46 @@ export function useGetMorningBriefSettings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getMorningBriefSettings>>,
+    TError
+  >;
+};
+/**
+ * Whether the person's Chief of Staff briefs them each workday, at what local time, when it next will and when it last did. On by default, at 8:00 in the person's time zone, Monday to Friday. The brief starts within half an hour after that time, at the same minute every day: a minute of the person's own, so briefs set for the same time don't all start at once. nextAt is that minute. The brief is the workday's first look: the Chief of Staff rebuilds the Tasks list and posts one summary in its conversation, with a push. It never emails.
+ * @summary Read a person's morning brief settings
+ */
+export function useGetMorningBriefSettings<
+  TData = Awaited<ReturnType<typeof getMorningBriefSettings>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getMorningBriefSettings>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getMorningBriefSettings>>,
+    TError
+  >;
 } {
   const queryOptions = getGetMorningBriefSettingsQueryOptions(
     organizationId,
@@ -2175,7 +2291,13 @@ export function useGetMorningBriefSettings<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getMorningBriefSettings>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2198,37 +2320,16 @@ export const updateMorningBriefSettings = async (
   headers: UpdateMorningBriefSettingsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<MorningBriefSettings> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<MorningBriefSettings>(
     getUpdateMorningBriefSettingsUrl(organizationId, personId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateMorningBriefSettingsRequest),
     },
   );
@@ -2311,6 +2412,7 @@ export type UpdateMorningBriefSettingsMutationVariables = {
 };
 
 /**
+ * Turn the morning brief on or off, move it to another local time, or change the person's own time zone. Only the fields sent change. A new time takes effect from the next workday that hasn't had its brief yet: moving it later on a day that was already briefed doesn't brief again.
  * @summary Change a person's morning brief
  */
 export const useUpdateMorningBriefSettings = <
@@ -2378,9 +2480,20 @@ export const getGetMorningBriefQueryKey = (
   personId: string,
   morningBriefId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/morning-briefs/${morningBriefId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getMorningBrief>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | MorningBriefNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetMorningBriefQueryOptions = <
@@ -2437,7 +2550,13 @@ export const getGetMorningBriefQueryOptions = <
     Awaited<ReturnType<typeof getMorningBrief>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getMorningBrief>>,
+      TError
+    >;
+  };
 };
 
 export type GetMorningBriefQueryResult = NonNullable<
@@ -2452,6 +2571,10 @@ export type GetMorningBriefQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * One morning brief as it was posted, with each entry it named as that entry stands now, so the brief's card in the Chief of Staff's conversation shows what became of each one when it is opened again, on any device. Each entry's `current` is the entry on the list that stands for the same work now: the entry itself, or, while a task's run asks the person something, the approval or question it asks. An entry nothing on the list stands for any more (answered, hidden or cleared long ago) keeps its words and has `current` null.
+ * @summary Read one morning brief
+ */
 export function useGetMorningBrief<
   TData = Awaited<ReturnType<typeof getMorningBrief>>,
   TError =
@@ -2486,8 +2609,16 @@ export function useGetMorningBrief<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getMorningBrief>>,
+    TError
+  >;
 };
+/**
+ * One morning brief as it was posted, with each entry it named as that entry stands now, so the brief's card in the Chief of Staff's conversation shows what became of each one when it is opened again, on any device. Each entry's `current` is the entry on the list that stands for the same work now: the entry itself, or, while a task's run asks the person something, the approval or question it asks. An entry nothing on the list stands for any more (answered, hidden or cleared long ago) keeps its words and has `current` null.
+ * @summary Read one morning brief
+ */
 export function useGetMorningBrief<
   TData = Awaited<ReturnType<typeof getMorningBrief>>,
   TError =
@@ -2522,40 +2653,16 @@ export function useGetMorningBrief<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetMorningBrief<
-  TData = Awaited<ReturnType<typeof getMorningBrief>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | MorningBriefNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  morningBriefId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getMorningBrief>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getMorningBrief>>,
+    TError
+  >;
 };
 /**
+ * One morning brief as it was posted, with each entry it named as that entry stands now, so the brief's card in the Chief of Staff's conversation shows what became of each one when it is opened again, on any device. Each entry's `current` is the entry on the list that stands for the same work now: the entry itself, or, while a task's run asks the person something, the approval or question it asks. An entry nothing on the list stands for any more (answered, hidden or cleared long ago) keeps its words and has `current` null.
  * @summary Read one morning brief
  */
-
 export function useGetMorningBrief<
   TData = Awaited<ReturnType<typeof getMorningBrief>>,
   TError =
@@ -2582,7 +2689,47 @@ export function useGetMorningBrief<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getMorningBrief>>,
+    TError
+  >;
+};
+/**
+ * One morning brief as it was posted, with each entry it named as that entry stands now, so the brief's card in the Chief of Staff's conversation shows what became of each one when it is opened again, on any device. Each entry's `current` is the entry on the list that stands for the same work now: the entry itself, or, while a task's run asks the person something, the approval or question it asks. An entry nothing on the list stands for any more (answered, hidden or cleared long ago) keeps its words and has `current` null.
+ * @summary Read one morning brief
+ */
+export function useGetMorningBrief<
+  TData = Awaited<ReturnType<typeof getMorningBrief>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | MorningBriefNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  morningBriefId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getMorningBrief>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getMorningBrief>>,
+    TError
+  >;
 } {
   const queryOptions = getGetMorningBriefQueryOptions(
     organizationId,
@@ -2594,7 +2741,13 @@ export function useGetMorningBrief<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getMorningBrief>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

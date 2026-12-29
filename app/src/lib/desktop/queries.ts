@@ -29,6 +29,11 @@ export type DesktopStatus = {
   intelligenceContainers: DesktopPart[];
   /** "docker" or "podman", answering now; null when no container engine answers. */
   engine: "docker" | "podman" | null;
+  /**
+   * True in the Self-Contained build: OpenBot runs as processes the desktop app owns, on no
+   * container engine. Absent from a desktop app that runs it in containers, or one from before.
+   */
+  native?: boolean;
   root: string;
   appPort: number | null;
   version: string;
@@ -65,8 +70,9 @@ export type DesktopAppUpdate = {
     restarting: boolean;
   } | null;
   /**
-   * False on a build that never updates itself: an internal or candidate build, or one without the
-   * updater. Absent from a desktop app older than the field, which still answers a check.
+   * False on a build that never updates itself: an internal build, or one without the updater, as
+   * every candidate and beta signed before they carried it is (`DesktopDownloadBanner`). Absent
+   * from a desktop app older than the field, which still answers a check.
    */
   updatesItself?: boolean;
   /**
@@ -79,6 +85,12 @@ export type DesktopAppUpdate = {
    * dialog: it is open from its disk image. Absent from a desktop app older than the field.
    */
   movesFirst?: boolean;
+  /**
+   * True when the OpenBot running here has an update downloaded and ready, which its Restart
+   * applies (Self-Contained downloads its own updates in the background). Absent from a desktop
+   * app older than the field, and never true on one that runs OpenBot in containers.
+   */
+  restartToUpdate?: boolean;
 };
 
 /**
@@ -418,15 +430,20 @@ export function diagnostics(
   return [
     `OpenBot Desktop ${status.version} (${status.build})`,
     `Installed in ${status.root}${status.appPort ? `, app on port ${status.appPort}` : ""}`,
-    `Container engine: ${status.engine ?? "not answering"}`,
+    // Self-Contained runs on no container engine and keeps its backend in its own processes.
+    ...(status.native
+      ? []
+      : [`Container engine: ${status.engine ?? "not answering"}`]),
     `OpenBot: ${status.openbotRunning ? "running" : "stopped"}`,
     `  processes: ${parts(status.processes)}`,
     `  containers: ${parts(status.containers)}`,
-    status.intelligenceStack
-      ? `Backend: ${status.intelligenceStack}, ${readiness ?? "not checked"}`
-      : "Backend: not on this computer",
     ...(status.intelligenceStack
-      ? [`  containers: ${parts(status.intelligenceContainers)}`]
-      : []),
+      ? [
+          `Backend: ${status.intelligenceStack}, ${readiness ?? "not checked"}`,
+          `  containers: ${parts(status.intelligenceContainers)}`,
+        ]
+      : status.native
+        ? []
+        : ["Backend: not on this computer"]),
   ].join("\n");
 }

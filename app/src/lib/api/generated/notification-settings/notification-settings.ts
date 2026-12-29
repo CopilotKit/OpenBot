@@ -40,11 +40,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -93,9 +127,20 @@ export const getGetNotificationSettingsQueryKey = (
   organizationId: string,
   personId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/notification-settings`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getNotificationSettings>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetNotificationSettingsQueryOptions = <
@@ -149,7 +194,13 @@ export const getGetNotificationSettingsQueryOptions = <
     Awaited<ReturnType<typeof getNotificationSettings>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getNotificationSettings>>,
+      TError
+    >;
+  };
 };
 
 export type GetNotificationSettingsQueryResult = NonNullable<
@@ -164,6 +215,10 @@ export type GetNotificationSettingsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return which ways of reaching the person each kind of update may use, for every one of their Bots at once: progress, decisions, questions, and what their Bots' check-ins found. For an admin, also where they hear that someone asked for access to an app, and the ways this deployment can tell them. A kind the person never chose for goes every way they can be reached. Only the person themselves may read them.
+ * @summary Read where a person's updates go
+ */
 export function useGetNotificationSettings<
   TData = Awaited<ReturnType<typeof getNotificationSettings>>,
   TError =
@@ -197,8 +252,16 @@ export function useGetNotificationSettings<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getNotificationSettings>>,
+    TError
+  >;
 };
+/**
+ * Return which ways of reaching the person each kind of update may use, for every one of their Bots at once: progress, decisions, questions, and what their Bots' check-ins found. For an admin, also where they hear that someone asked for access to an app, and the ways this deployment can tell them. A kind the person never chose for goes every way they can be reached. Only the person themselves may read them.
+ * @summary Read where a person's updates go
+ */
 export function useGetNotificationSettings<
   TData = Awaited<ReturnType<typeof getNotificationSettings>>,
   TError =
@@ -232,39 +295,16 @@ export function useGetNotificationSettings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetNotificationSettings<
-  TData = Awaited<ReturnType<typeof getNotificationSettings>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getNotificationSettings>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getNotificationSettings>>,
+    TError
+  >;
 };
 /**
+ * Return which ways of reaching the person each kind of update may use, for every one of their Bots at once: progress, decisions, questions, and what their Bots' check-ins found. For an admin, also where they hear that someone asked for access to an app, and the ways this deployment can tell them. A kind the person never chose for goes every way they can be reached. Only the person themselves may read them.
  * @summary Read where a person's updates go
  */
-
 export function useGetNotificationSettings<
   TData = Awaited<ReturnType<typeof getNotificationSettings>>,
   TError =
@@ -290,7 +330,46 @@ export function useGetNotificationSettings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getNotificationSettings>>,
+    TError
+  >;
+};
+/**
+ * Return which ways of reaching the person each kind of update may use, for every one of their Bots at once: progress, decisions, questions, and what their Bots' check-ins found. For an admin, also where they hear that someone asked for access to an app, and the ways this deployment can tell them. A kind the person never chose for goes every way they can be reached. Only the person themselves may read them.
+ * @summary Read where a person's updates go
+ */
+export function useGetNotificationSettings<
+  TData = Awaited<ReturnType<typeof getNotificationSettings>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getNotificationSettings>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getNotificationSettings>>,
+    TError
+  >;
 } {
   const queryOptions = getGetNotificationSettingsQueryOptions(
     organizationId,
@@ -301,7 +380,13 @@ export function useGetNotificationSettings<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getNotificationSettings>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -324,37 +409,16 @@ export const updateNotificationSettings = async (
   headers: UpdateNotificationSettingsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<NotificationSettings> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<NotificationSettings>(
     getUpdateNotificationSettingsUrl(organizationId, personId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateNotificationSettingsRequest),
     },
   );
@@ -437,6 +501,7 @@ export type UpdateNotificationSettingsMutationVariables = {
 };
 
 /**
+ * Change where the kinds of update sent go and keep the rest, so two devices saving different kinds at once both keep theirs. At least one kind is required. Only the person themselves may change them.
  * @summary Change where a person's updates go
  */
 export const useUpdateNotificationSettings = <
@@ -504,9 +569,20 @@ export const getGetBotNotificationSettingsQueryKey = (
   personId: string,
   botId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/bot-notification-settings/${botId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotNotificationSettings>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotNotificationSettingsQueryOptions = <
@@ -563,7 +639,13 @@ export const getGetBotNotificationSettingsQueryOptions = <
     Awaited<ReturnType<typeof getBotNotificationSettings>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotNotificationSettings>>,
+      TError
+    >;
+  };
 };
 
 export type GetBotNotificationSettingsQueryResult = NonNullable<
@@ -578,6 +660,10 @@ export type GetBotNotificationSettingsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return how much one Bot may reach the person outside OpenBot: everything, only what needs them, or nothing. A Bot they never set may send everything. Badges in OpenBot always show. Only the person themselves may read it, about a Bot they can see.
+ * @summary Read how much one Bot may reach a person
+ */
 export function useGetBotNotificationSettings<
   TData = Awaited<ReturnType<typeof getBotNotificationSettings>>,
   TError =
@@ -612,8 +698,16 @@ export function useGetBotNotificationSettings<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotNotificationSettings>>,
+    TError
+  >;
 };
+/**
+ * Return how much one Bot may reach the person outside OpenBot: everything, only what needs them, or nothing. A Bot they never set may send everything. Badges in OpenBot always show. Only the person themselves may read it, about a Bot they can see.
+ * @summary Read how much one Bot may reach a person
+ */
 export function useGetBotNotificationSettings<
   TData = Awaited<ReturnType<typeof getBotNotificationSettings>>,
   TError =
@@ -648,40 +742,16 @@ export function useGetBotNotificationSettings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotNotificationSettings<
-  TData = Awaited<ReturnType<typeof getBotNotificationSettings>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | BotNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  botId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getBotNotificationSettings>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotNotificationSettings>>,
+    TError
+  >;
 };
 /**
+ * Return how much one Bot may reach the person outside OpenBot: everything, only what needs them, or nothing. A Bot they never set may send everything. Badges in OpenBot always show. Only the person themselves may read it, about a Bot they can see.
  * @summary Read how much one Bot may reach a person
  */
-
 export function useGetBotNotificationSettings<
   TData = Awaited<ReturnType<typeof getBotNotificationSettings>>,
   TError =
@@ -708,7 +778,47 @@ export function useGetBotNotificationSettings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotNotificationSettings>>,
+    TError
+  >;
+};
+/**
+ * Return how much one Bot may reach the person outside OpenBot: everything, only what needs them, or nothing. A Bot they never set may send everything. Badges in OpenBot always show. Only the person themselves may read it, about a Bot they can see.
+ * @summary Read how much one Bot may reach a person
+ */
+export function useGetBotNotificationSettings<
+  TData = Awaited<ReturnType<typeof getBotNotificationSettings>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotNotificationSettings>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotNotificationSettings>>,
+    TError
+  >;
 } {
   const queryOptions = getGetBotNotificationSettingsQueryOptions(
     organizationId,
@@ -720,7 +830,13 @@ export function useGetBotNotificationSettings<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotNotificationSettings>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -745,37 +861,16 @@ export const updateBotNotificationSettings = async (
   headers: UpdateBotNotificationSettingsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotNotificationSettings> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotNotificationSettings>(
     getUpdateBotNotificationSettingsUrl(organizationId, personId, botId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateBotNotificationSettingsRequest),
     },
   );
@@ -860,6 +955,7 @@ export type UpdateBotNotificationSettingsMutationVariables = {
 };
 
 /**
+ * Set how much one Bot may reach the person outside OpenBot. The audit trail records the change. Only the person themselves may change it, about a Bot they can see.
  * @summary Change how much one Bot may reach a person
  */
 export const useUpdateBotNotificationSettings = <
@@ -936,10 +1032,21 @@ export const getListNotificationTransportsQueryKey = (
   organizationId: string,
   params?: ListNotificationTransportsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/notification-transports`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listNotificationTransports>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListNotificationTransportsQueryOptions = <
@@ -989,7 +1096,13 @@ export const getListNotificationTransportsQueryOptions = <
     Awaited<ReturnType<typeof listNotificationTransports>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listNotificationTransports>>,
+      TError
+    >;
+  };
 };
 
 export type ListNotificationTransportsQueryResult = NonNullable<
@@ -1004,6 +1117,10 @@ export type ListNotificationTransportsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the ways this deployment can reach a person outside OpenBot. One appears only once it is set up where OpenBot runs: push is always there for browsers (web push, saveWebPushSubscription) and reaches phones once OpenBot Mobile's project is set up, Slack and Microsoft Teams need the OpenTag pairing, and text messages need Twilio. A person's settings keep their choice for one that is not, for when it is. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the ways OpenBot can reach people here
+ */
 export function useListNotificationTransports<
   TData = Awaited<ReturnType<typeof listNotificationTransports>>,
   TError =
@@ -1037,8 +1154,16 @@ export function useListNotificationTransports<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listNotificationTransports>>,
+    TError
+  >;
 };
+/**
+ * Return the ways this deployment can reach a person outside OpenBot. One appears only once it is set up where OpenBot runs: push is always there for browsers (web push, saveWebPushSubscription) and reaches phones once OpenBot Mobile's project is set up, Slack and Microsoft Teams need the OpenTag pairing, and text messages need Twilio. A person's settings keep their choice for one that is not, for when it is. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the ways OpenBot can reach people here
+ */
 export function useListNotificationTransports<
   TData = Awaited<ReturnType<typeof listNotificationTransports>>,
   TError =
@@ -1072,39 +1197,16 @@ export function useListNotificationTransports<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListNotificationTransports<
-  TData = Awaited<ReturnType<typeof listNotificationTransports>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListNotificationTransportsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listNotificationTransports>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listNotificationTransports>>,
+    TError
+  >;
 };
 /**
+ * Return the ways this deployment can reach a person outside OpenBot. One appears only once it is set up where OpenBot runs: push is always there for browsers (web push, saveWebPushSubscription) and reaches phones once OpenBot Mobile's project is set up, Slack and Microsoft Teams need the OpenTag pairing, and text messages need Twilio. A person's settings keep their choice for one that is not, for when it is. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the ways OpenBot can reach people here
  */
-
 export function useListNotificationTransports<
   TData = Awaited<ReturnType<typeof listNotificationTransports>>,
   TError =
@@ -1130,7 +1232,46 @@ export function useListNotificationTransports<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listNotificationTransports>>,
+    TError
+  >;
+};
+/**
+ * Return the ways this deployment can reach a person outside OpenBot. One appears only once it is set up where OpenBot runs: push is always there for browsers (web push, saveWebPushSubscription) and reaches phones once OpenBot Mobile's project is set up, Slack and Microsoft Teams need the OpenTag pairing, and text messages need Twilio. A person's settings keep their choice for one that is not, for when it is. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the ways OpenBot can reach people here
+ */
+export function useListNotificationTransports<
+  TData = Awaited<ReturnType<typeof listNotificationTransports>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListNotificationTransportsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listNotificationTransports>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listNotificationTransports>>,
+    TError
+  >;
 } {
   const queryOptions = getListNotificationTransportsQueryOptions(
     organizationId,
@@ -1141,7 +1282,13 @@ export function useListNotificationTransports<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listNotificationTransports>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

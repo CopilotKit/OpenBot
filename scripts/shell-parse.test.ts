@@ -13,6 +13,15 @@
  * plain word here.
  *
  * And none of them reads a failed command's exit status on a line `set -e` never reaches.
+ *
+ * And every one runs with pipefail. A step that names no shell, in a job and a workflow that name
+ * none, runs on Linux and macOS as `bash -e {0}`, without pipefail; only a step whose shell resolves
+ * to `bash` runs as `bash --noprofile --norc -eo pipefail {0}`
+ * (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell).
+ * So `cmd | tee log` in such a step passes whatever `cmd` exits with: on 17 Dec 2026 a typecheck piped
+ * into tee printed three type errors and the step went green, and a server check passed a change
+ * that broke the server's build. Every workflow names `shell: bash` in its top-level `defaults`, and a
+ * job that may run on Windows names its own shell per system.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -294,5 +303,139 @@ describe("what CI hands to bash parses", () => {
     ]);
     expect(parseError(asBash(runs[0]?.run ?? ""))).toContain("unexpected EOF");
     expect(parseError(asBash(runs[1]?.run ?? ""))).toBe("");
+  });
+});
+
+/**
+ * Each `run:` step that would run a pipeline without pipefail, or take a shell its runner doesn't
+ * expect, as `file › job › step: why`. No shell named anywhere is `bash -e`; a custom bash line must
+ * set pipefail itself; a job that may run on Windows names its shell on the job or the step, per
+ * system, never by the workflow's bash.
+ */
+function pipefailProblems(file: string, text: string): string[] {
+  const doc = parse(text) as Workflow | null;
+  if (!doc) return [];
+  const out: string[] = [];
+  const check = (
+    where: string,
+    shell: string | undefined,
+    windows: boolean,
+    fromWorkflow: boolean,
+  ) => {
+    if (shell === undefined)
+      out.push(
+        `${where}: names no shell, so it runs as \`bash -e {0}\`, without pipefail`,
+      );
+    else if (windows && fromWorkflow)
+      out.push(
+        `${where}: takes the workflow's bash in a job that may run on Windows`,
+      );
+    else if (/^bash\s/.test(shell) && !/\bpipefail\b/.test(shell))
+      out.push(`${where}: runs \`${shell}\`, without pipefail`);
+  };
+  for (const [name, job] of Object.entries(doc.jobs ?? {})) {
+    const windows = /windows/i.test(
+      JSON.stringify([
+        job["runs-on"] ?? "",
+        (job as { strategy?: { matrix?: unknown } }).strategy?.matrix ?? "",
+      ]),
+    );
+    for (const [index, step] of (job.steps ?? []).entries()) {
+      if (typeof step?.run !== "string") continue;
+      const own = step.shell ?? job.defaults?.run?.shell;
+      check(
+        `${file} › ${name} › ${step.name ?? `step ${index + 1}`}`,
+        own ?? doc.defaults?.run?.shell,
+        windows,
+        own === undefined && doc.defaults?.run?.shell !== undefined,
+      );
+    }
+  }
+  for (const [index, step] of (doc.runs?.steps ?? []).entries())
+    if (typeof step?.run === "string")
+      check(
+        `${file} › ${step.name ?? `step ${index + 1}`}`,
+        step.shell,
+        false,
+        false,
+      );
+  return out;
+}
+
+describe("every run: step in a workflow or action runs with pipefail", () => {
+  test("none names no shell, or a bash without pipefail", () => {
+    const yamls = files([
+      ".github/workflows/*.{yml,yaml}",
+      ".github/actions/**/action.{yml,yaml}",
+    ]);
+    expect(yamls.length).toBeGreaterThan(30);
+    const found = yamls.flatMap((file) =>
+      pipefailProblems(file, readFileSync(join(ROOT, file), "utf8")),
+    );
+    expect(
+      found,
+      "give the workflow `defaults: run: shell: bash` (a job that may run on Windows names its own, per system)",
+    ).toEqual([]);
+  });
+
+  test("the rule catches 17 Dec's step, and bash shows why it matters", () => {
+    const step = (defaults: string) =>
+      [
+        "on: workflow_dispatch",
+        defaults,
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - name: The types",
+        '        run: bun run typecheck 2>&1 | tee "$RUNNER_TEMP/types.log"',
+      ].join("\n");
+    expect(pipefailProblems("w.yml", step(""))).toEqual([
+      "w.yml › check › The types: names no shell, so it runs as `bash -e {0}`, without pipefail",
+    ]);
+    expect(
+      pipefailProblems("w.yml", step("defaults:\n  run:\n    shell: bash")),
+    ).toEqual([]);
+    // The step's pipeline as each shell runs it: a typecheck that fails, piped into tee.
+    const body =
+      'typecheck() { echo "error TS2322"; return 1; }\ntypecheck 2>&1 | tee /dev/null\n';
+    const unnamed = Bun.spawnSync(["bash", "-e", "-c", body], {
+      stdout: "pipe",
+    });
+    expect(unnamed.exitCode).toBe(0);
+    const named = Bun.spawnSync(
+      ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", body],
+      { stdout: "pipe" },
+    );
+    expect(named.stdout.toString()).toContain("error TS2322");
+    expect(named.exitCode).not.toBe(0);
+  });
+
+  test("a job that may run on Windows names its shell per system, never the workflow's bash", () => {
+    const job = (defaults: string) =>
+      [
+        "on: workflow_dispatch",
+        "defaults:\n  run:\n    shell: bash",
+        "jobs:",
+        "  app:",
+        `    runs-on: $${"{{"} matrix.os }}`,
+        defaults,
+        "    strategy:",
+        "      matrix:",
+        "        os: [macos-latest, windows-latest]",
+        "    steps:",
+        "      - run: bun install --frozen-lockfile",
+      ].join("\n");
+    expect(pipefailProblems("w.yml", job(""))).toEqual([
+      "w.yml › app › step 1: takes the workflow's bash in a job that may run on Windows",
+    ]);
+    expect(
+      pipefailProblems(
+        "w.yml",
+        job(
+          `    defaults:\n      run:\n        shell: $${"{{"} matrix.os == 'windows-latest' && 'pwsh' || 'bash' }}`,
+        ),
+      ),
+    ).toEqual([]);
   });
 });

@@ -454,6 +454,38 @@ def test_a_live_session_is_reused_rather_than_rebuilt(monkeypatch, tmp_path):
     )
 
 
+def test_a_note_the_server_never_keeps_does_not_cost_the_live_session(monkeypatch, tmp_path):
+    """OpenBot adds notes in the person's role that it never keeps in the conversation, such as its
+    check after a reply that said nothing (shared/app_note.py). The live session was sent the note;
+    the next run's thread no longer has it. That is the same conversation, not one the person no
+    longer has: read as the person's message gone missing, every such note threw the session away
+    and sent the whole thread again."""
+    first = conversation()
+    with fresh_bot(monkeypatch, tmp_path) as run:
+        run(first)
+        said = _said(run.events[0])
+        noted = json.loads(json.dumps(first))
+        noted["runId"] = "contract-run-2"
+        noted["messages"] += [
+            {"id": said, "role": "assistant", "content": "ok"},
+            {
+                "id": "openbot-silent-ending:contract-run-1",
+                "role": "user",
+                "content": "<system-reminder>\nSILENT_ENDING_NOTE_7f3a\n</system-reminder>",
+            },
+        ]
+        run(noted)
+        following = _next_turn(first, said)
+        following["messages"][-1:-1] = [
+            {"id": _said(run.events[1]), "role": "assistant", "content": "ok"}
+        ]
+        body = run(following)
+    assert "SILENT_ENDING_NOTE_7f3a" in json.dumps(body), (
+        "the session that was sent the note goes on; a rebuilt one, seeded from the thread, has none"
+    )
+    assert NEXT_QUESTION in json.dumps(body)
+
+
 def test_a_turn_answered_elsewhere_reaches_a_live_session(monkeypatch, tmp_path):
     """Another replica, or this one before a crash it survived, answered a turn this session missed."""
     first = conversation()

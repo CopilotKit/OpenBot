@@ -5,6 +5,7 @@ import {
   botAttentionQueryOptions,
   lastPingQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
+import { useBotAttention } from "@/lib/channels/unread";
 // Whether this browser, or OpenBot Desktop, lets OpenBot interrupt: the same answer the offer to
 // turn notifications on reads, so the two cannot disagree.
 import { notificationsAllowed } from "@/lib/notifications/permission";
@@ -330,12 +331,29 @@ export function NeedsYouCount({
   );
 }
 
-export function BotsNavBadge({ onIcon = false }: { onIcon?: boolean } = {}) {
+/**
+ * The browser's notices about what waits on the person, with nothing drawn: OpenBot's own sidebar
+ * shows one number, the Chief of Staff's (`ChiefOfStaffRow`), and no count on Bots, but its notices
+ * still go out once, from here. A skin that draws `BotsNavBadge` gets them from the badge instead.
+ */
+export function AttentionNotices() {
   const attention = useQuery(botAttentionQueryOptions());
   const lastPing = useQuery(lastPingQueryOptions());
   useAttentionNotifications(attention.data);
   usePingNotifications(lastPing.data, attention.data);
-  const bots = attention.data ?? [];
+  return null;
+}
+
+export function BotsNavBadge({ onIcon = false }: { onIcon?: boolean } = {}) {
+  /*
+   * Each Bot's unread as its row in the Bots panel draws it (`useBotAttention`): the dot goes the
+   * moment the last unread conversation is opened, from any list, and comes with a new answer.
+   */
+  const attention = useBotAttention();
+  const lastPing = useQuery(lastPingQueryOptions());
+  useAttentionNotifications(attention);
+  usePingNotifications(lastPing.data, attention);
+  const bots = attention ?? [];
   const waiting = waitingAcross(bots);
   if (waiting > 0) {
     return (

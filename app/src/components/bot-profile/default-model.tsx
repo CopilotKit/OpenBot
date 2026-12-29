@@ -1,5 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import {
+  allowedModelsSummary,
+  BotAllowedModels,
+} from "@/components/bot-admin/allowed-models";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { IconChevronRight } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
@@ -20,8 +24,12 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { Separator } from "@/components/ui/separator";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { canEditBot } from "@/lib/bot-admin/can-edit";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
+import { botModelsQueryOptions } from "@/lib/bot-models/queries";
 import {
   type Failure,
   failureOf,
@@ -43,22 +51,22 @@ import {
   modelCatalogueQueryOptions,
 } from "@/lib/models/queries";
 
-export function DefaultModelSection({
-  agent,
-  onSave,
-  saving,
-}: {
-  agent: AgentProfile;
-  /** What is saved: a model, its effort, and with several connections the kind it is on. */
-  onSave: (
-    defaultModel: {
-      model: string;
-      effort: string | null;
-      source?: string;
-    } | null,
-  ) => Promise<unknown>;
-  saving: boolean;
-}) {
+/** What is saved as a Bot's default model: a model, its effort, and with several connections the kind it is on. */
+export type DefaultModelChoice = {
+  model: string;
+  effort: string | null;
+  source?: string;
+} | null;
+
+/**
+ * A Bot's default model, and the choice being made for it: what its row says, and the state of the
+ * fields that change it. One editor for Setup's dialog and Bot Admin's Model popover, so the two
+ * save the same thing and say it in the same words.
+ */
+export function useDefaultModelEditor(
+  agent: AgentProfile,
+  onSave: (defaultModel: DefaultModelChoice) => Promise<unknown>,
+) {
   const eligible = useBotTakesModelChoice(agent);
   const models = useQuery({
     ...modelCatalogueQueryOptions(),
@@ -71,13 +79,11 @@ export function DefaultModelSection({
   );
   const deploymentPick = shownPick(null, catalogue);
   const savedModel = modelOf(catalogue, saved);
-  const sourceField = useId();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<ModelPick>();
   const [useDeploymentDefault, setUseDeploymentDefault] = useState(true);
   // A refused save is kept whole, not as its words, so a hold is drawn calmly (`failureSaid`).
   const [error, setError] = useState<Failure>();
-  if (!eligible) return null;
 
   const open = () => {
     setDraft(undefined);
@@ -122,6 +128,141 @@ export function DefaultModelSection({
         (deploymentSummary
           ? `OpenBot's default · ${deploymentSummary}`
           : "OpenBot's default"));
+  /** The model alone, for a row that has room for a value and not a sentence. */
+  const shortSummary = savedModel
+    ? modelSummary(savedModel, saved?.effort ?? null)
+    : agent.defaultModel && catalogue
+      ? "Not available"
+      : (agent.defaultModel?.model ?? "OpenBot's default");
+
+  return {
+    eligible,
+    models,
+    catalogue,
+    custom,
+    changed,
+    deploymentSummary,
+    summary,
+    shortSummary,
+    editing,
+    error,
+    open,
+    close: () => setEditing(false),
+    save,
+    useDeploymentDefault,
+    chooseDeploymentDefault: (yes: boolean) => {
+      setUseDeploymentDefault(yes);
+      setError(undefined);
+    },
+    pick: (pick: ModelPick) => {
+      setDraft({
+        ...pick,
+        effort:
+          modelOf(catalogue, pick)?.defaultEffort === pick.effort
+            ? null
+            : pick.effort,
+      });
+      setError(undefined);
+    },
+  };
+}
+
+export type DefaultModelEditor = ReturnType<typeof useDefaultModelEditor>;
+
+/** The two choices, OpenBot's default or a model of the Bot's own, and why a save was refused. */
+export function DefaultModelFields({
+  editor,
+  saving,
+}: {
+  editor: DefaultModelEditor;
+  saving: boolean;
+}) {
+  const sourceField = useId();
+  return (
+    <>
+      <fieldset
+        aria-label="Default model options"
+        className="grid gap-2"
+        disabled={saving}
+      >
+        <label className={optionClass}>
+          <input
+            checked={editor.useDeploymentDefault}
+            className={radioClass}
+            name={sourceField}
+            onChange={() => editor.chooseDeploymentDefault(true)}
+            type="radio"
+          />
+          <span className="grid gap-0.5">
+            <span className="font-medium">Use OpenBot's default</span>
+            {editor.deploymentSummary ? (
+              <span className="text-muted-foreground text-xs">
+                {editor.deploymentSummary}
+              </span>
+            ) : null}
+          </span>
+        </label>
+        <div className="grid gap-2 rounded-lg border border-border has-checked:bg-muted">
+          <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5">
+            <input
+              checked={!editor.useDeploymentDefault}
+              className={radioClass}
+              name={sourceField}
+              onChange={() => editor.chooseDeploymentDefault(false)}
+              type="radio"
+            />
+            <span className="font-medium">Choose a model for this Bot</span>
+          </label>
+          {!editor.useDeploymentDefault ? (
+            <div className="grid gap-1.5 px-3 pb-3">
+              <p className="text-muted-foreground text-xs">
+                Model and thinking level
+              </p>
+              <ModelPicker
+                allowSingle
+                catalogue={editor.catalogue}
+                disabled={saving}
+                // "Use OpenBot's default" above is how a Bot follows the default.
+                offerAuto={false}
+                onChange={editor.pick}
+                showValue
+                value={editor.custom}
+              />
+              {!editor.catalogue ? (
+                <p className="text-sm text-muted-foreground">
+                  {editor.models.isError
+                    ? loadFailure(
+                        editor.models.error,
+                        "Couldn't load the models.",
+                      )
+                    : "Loading models…"}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      </fieldset>
+      {editor.error ? (
+        <p role="alert" className="text-destructive text-sm">
+          {failureSaid(editor.error)}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+export function DefaultModelSection({
+  agent,
+  onSave,
+  saving,
+}: {
+  agent: AgentProfile;
+  /** What is saved: a model, its effort, and with several connections the kind it is on. */
+  onSave: (defaultModel: DefaultModelChoice) => Promise<unknown>;
+  saving: boolean;
+}) {
+  const editor = useDefaultModelEditor(agent, onSave);
+  if (!editor.eligible) return null;
 
   return (
     <PageSection title="Model">
@@ -130,13 +271,13 @@ export function DefaultModelSection({
           size="sm"
           render={
             agent.canManage ? (
-              <button type="button" onClick={open} />
+              <button type="button" onClick={editor.open} />
             ) : undefined
           }
         >
           <ItemContent>
             <ItemTitle>Default model</ItemTitle>
-            <ItemDescription>{summary}</ItemDescription>
+            <ItemDescription>{editor.summary}</ItemDescription>
           </ItemContent>
           {agent.canManage ? (
             <ItemActions>
@@ -144,11 +285,12 @@ export function DefaultModelSection({
             </ItemActions>
           ) : null}
         </Item>
+        {canEditBot(agent) ? <AllowedModelsRow botId={agent.id} /> : null}
       </PageRows>
-      {editing ? (
+      {editor.editing ? (
         <Dialog
           open
-          onOpenChange={(next) => !next && !saving && setEditing(false)}
+          onOpenChange={(next) => !next && !saving && editor.close()}
         >
           <DialogContent>
             <DialogHeader>
@@ -160,105 +302,21 @@ export function DefaultModelSection({
               </DialogDescription>
             </DialogHeader>
             <DialogBody className="mt-4 grid gap-3">
-              <fieldset
-                aria-label="Default model options"
-                className="grid gap-2"
-                disabled={saving}
-              >
-                <label className={optionClass}>
-                  <input
-                    checked={useDeploymentDefault}
-                    className={radioClass}
-                    name={sourceField}
-                    onChange={() => {
-                      setUseDeploymentDefault(true);
-                      setError(undefined);
-                    }}
-                    type="radio"
-                  />
-                  <span className="grid gap-0.5">
-                    <span className="font-medium">Use OpenBot's default</span>
-                    {deploymentSummary ? (
-                      <span className="text-muted-foreground text-xs">
-                        {deploymentSummary}
-                      </span>
-                    ) : null}
-                  </span>
-                </label>
-                <div className="grid gap-2 rounded-lg border border-border has-checked:bg-muted">
-                  <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5">
-                    <input
-                      checked={!useDeploymentDefault}
-                      className={radioClass}
-                      name={sourceField}
-                      onChange={() => {
-                        setUseDeploymentDefault(false);
-                        setError(undefined);
-                      }}
-                      type="radio"
-                    />
-                    <span className="font-medium">
-                      Choose a model for this Bot
-                    </span>
-                  </label>
-                  {!useDeploymentDefault ? (
-                    <div className="grid gap-1.5 px-3 pb-3">
-                      <p className="text-muted-foreground text-xs">
-                        Model and thinking level
-                      </p>
-                      <ModelPicker
-                        allowSingle
-                        catalogue={catalogue}
-                        disabled={saving}
-                        // "Use OpenBot's default" above is how a Bot follows the default.
-                        offerAuto={false}
-                        onChange={(pick) => {
-                          setDraft({
-                            ...pick,
-                            effort:
-                              modelOf(catalogue, pick)?.defaultEffort ===
-                              pick.effort
-                                ? null
-                                : pick.effort,
-                          });
-                          setError(undefined);
-                        }}
-                        showValue
-                        value={custom}
-                      />
-                      {!catalogue ? (
-                        <p className="text-sm text-muted-foreground">
-                          {models.isError
-                            ? loadFailure(
-                                models.error,
-                                "Couldn't load the models.",
-                              )
-                            : "Loading models…"}
-                        </p>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
-              </fieldset>
-              {error ? (
-                <p role="alert" className="text-destructive text-sm">
-                  {failureSaid(error)}
-                </p>
-              ) : null}
+              <DefaultModelFields editor={editor} saving={saving} />
             </DialogBody>
             <DialogFooter className="mt-4">
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => setEditing(false)}
+                onClick={editor.close}
                 disabled={saving}
               >
                 Cancel
               </Button>
               <Button
                 size="sm"
-                onClick={() => void save()}
-                disabled={saving || !changed}
+                onClick={() => void editor.save()}
+                disabled={saving || !editor.changed}
               >
                 {saving ? "Saving…" : "Save"}
               </Button>
@@ -267,6 +325,58 @@ export function DefaultModelSection({
         </Dialog>
       ) : null}
     </PageSection>
+  );
+}
+
+/**
+ * Allowed models, under Default model (Bot Admin only): a row with the Bot's choice that opens it,
+ * drawn the way Default model opens its own. Bot admin's Overview opens the same
+ * `BotAllowedModels` from its Model row. Nothing at all where Bot Admin isn't offered.
+ */
+function AllowedModelsRow({ botId }: { botId: string }) {
+  const botAdmin = useBotAdmin();
+  const models = useQuery({
+    ...botModelsQueryOptions(botId),
+    enabled: botAdmin,
+  });
+  const [open, setOpen] = useState(false);
+  if (!botAdmin || !models.data) return null;
+  return (
+    <>
+      <Separator />
+      <Item
+        render={<button type="button" onClick={() => setOpen(true)} />}
+        size="sm"
+      >
+        <ItemContent>
+          <ItemTitle>Allowed models</ItemTitle>
+          <ItemDescription>{allowedModelsSummary(models.data)}</ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          <IconChevronRight className="size-4 text-muted-foreground" />
+        </ItemActions>
+      </Item>
+      {open ? (
+        <Dialog open onOpenChange={(next) => !next && setOpen(false)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Allowed models</DialogTitle>
+              <DialogDescription>
+                What people can switch to in a conversation, within what your
+                organization and teams allow.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody className="mt-4 overflow-y-auto">
+              <BotAllowedModels
+                botId={botId}
+                heading={false}
+                onSaved={() => setOpen(false)}
+              />
+            </DialogBody>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+    </>
   );
 }
 

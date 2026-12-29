@@ -1,9 +1,17 @@
-import { describe, expect, test, setDefaultTimeout } from "bun:test";
+import { describe, expect } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { AGENT_ORB_CSS } from "../../shared/agent-orb";
 import { BOOKING_CALENDAR_ORIGIN } from "../../shared/openbot-for-business";
+import {
+  closedWithItsTest,
+  setDefaultTimeout,
+  test,
+} from "../../tests/support/browser-test";
+import { expectSettled } from "../../tests/support/settled-read";
 import { sharedChromium } from "../../tests/support/shared-browser";
+import { steadyBox } from "../../tests/support/steady-box";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import {
   asked,
   type Box,
@@ -22,9 +30,6 @@ import {
   toTheAiStep,
   withSetupWindow,
 } from "./setupLayout.browser.harness";
-import { expectSettled } from "../../tests/support/settled-read";
-import { steadyBox } from "../../tests/support/steady-box";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -2139,10 +2144,10 @@ describe.concurrent.skipIf(!asked)(
 );
 
 /*
- * A ChatGPT plan signed in to by an earlier version went through Codex's sign-in, which a ChatGPT
- * plan's engine (the OpenAI Agents SDK, on OpenAI's Sign in with ChatGPT) can't use. The AI step
- * says so above the one button that fixes it, and the saved sign-in is not offered. A saved sign-in
- * from Sign in with ChatGPT is, and the step names the Bot it runs on.
+ * A ChatGPT plan signed in to by an earlier version went through Codex's sign-in, which OpenBot
+ * can't use: it reaches the plan with OpenAI's Sign in with ChatGPT. The AI step says so above the
+ * one button that fixes it, and the saved sign-in is not offered. A saved sign-in from Sign in with
+ * ChatGPT is, and the step says nothing about the Bot, which the plan never changes.
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each, light and dark.
  */
 describe.concurrent.skipIf(!asked)("Connect your AI on a ChatGPT plan", () => {
@@ -2185,7 +2190,7 @@ describe.concurrent.skipIf(!asked)("Connect your AI on a ChatGPT plan", () => {
       }
     }, 30_000);
 
-    test(`a saved ChatGPT sign-in runs on the OpenAI Agents SDK (${colorScheme})`, async () => {
+    test(`a saved ChatGPT sign-in is offered and leaves the Bot as it is (${colorScheme})`, async () => {
       const page = await browser.newPage({
         viewport: { width: 1000, height: 800 },
         colorScheme,
@@ -2197,7 +2202,12 @@ describe.concurrent.skipIf(!asked)("Connect your AI on a ChatGPT plan", () => {
           await page.screenshot({
             path: `${shots}/chatgpt-saved-sign-in-${colorScheme}.png`,
           });
-        await page.getByText("Your Bot will use OpenAI Agents SDK.").waitFor();
+        await page
+          .getByText("will be checked when you start", { exact: false })
+          .waitFor();
+        await expectSettled(() =>
+          page.getByText("Your Bot will use", { exact: false }).count(),
+        ).toBe(0);
         await expectSettled(() =>
           page
             .getByText("ChatGPT's sign-in has changed", { exact: false })
@@ -2355,11 +2365,13 @@ describe.concurrent.skipIf(!asked)(
           engine === "webkit"
             ? browser
             : await sharedChromium(
-                () =>
-                  chromium.launch({
-                    channel: "chromium",
-                    args: ["--enable-blink-features=PasswordReveal"],
-                  }),
+                async () =>
+                  closedWithItsTest(
+                    await chromium.launch({
+                      channel: "chromium",
+                      args: ["--enable-blink-features=PasswordReveal"],
+                    }),
+                  ),
                 "chromium-password-reveal",
               );
         const page = await drawn.newPage({
@@ -2585,11 +2597,13 @@ describe.concurrent.skipIf(!asked)(
     test("at 1000x700, the background row and the providers hold still as the page's scrollbar comes and goes", async () => {
       // Its own browser for the scrollbars, launched once and never closed (see sharedChromium).
       const drawn = await sharedChromium(
-        () =>
-          chromium.launch({
-            channel: "chromium",
-            ignoreDefaultArgs: ["--hide-scrollbars"],
-          }),
+        async () =>
+          closedWithItsTest(
+            await chromium.launch({
+              channel: "chromium",
+              ignoreDefaultArgs: ["--hide-scrollbars"],
+            }),
+          ),
         "chromium-scrollbars",
       );
       const page = await drawn.newPage({

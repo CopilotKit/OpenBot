@@ -20,6 +20,18 @@
  *
  * Branches live in a fourth: `gh api repos/<repo>/git/matching-refs/heads/<prefix>` lists those that
  * start with the prefix, one ref a line, as its `--jq '.[].ref'` would.
+ *
+ * Whether the release is a draft lives in a fifth, and the fake treats a draft as GitHub does
+ * (docs.github.com/en/rest/releases/releases, and gh's own release lookup):
+ * - only a token with push access finds a draft by its tag (`gh release view`, `gh release
+ *   download`); any other gets gh's "release not found". GH_TOKEN `read-only` is such a token;
+ * - files upload to a draft as to any release;
+ * - `releases/latest` is never a draft: `gh release edit <tag> --latest` moves Latest only when
+ *   the release is published by then, in the same edit (`--draft=false`) or before;
+ * - `gh release edit <tag> --draft=false` publishes it, and `gh release view --json isDraft` says
+ *   which it is. Every publish is recorded with what the release held at that moment.
+ * Each latest.json upload is recorded the same way, with the asset names the release had just
+ * before it, so a test can say the feed never went up before what it names.
  */
 import {
   chmodSync,
@@ -84,9 +96,24 @@ if [ "$1 $2" = "release delete-asset" ]; then
     mv "$FAKE_STATE/releases.next" "$FAKE_STATE/releases.json"
   exit 0
 fi
+if [ "$1 $2" = "release view" ] || [ "$1 $2" = "release download" ]; then
+  if [ "$(cat "$FAKE_STATE/draft")" = true ] && [ "\${GH_TOKEN:-}" = read-only ]; then
+    echo "release not found" >&2
+    exit 1
+  fi
+fi
 if [ "$1 $2" = "release edit" ]; then
   for arg in "$@"; do
-    if [ "$arg" = --latest ]; then printf '%s' "$3" > "$FAKE_STATE/latest"; fi
+    if [ "$arg" = --draft=false ]; then
+      printf 'false' > "$FAKE_STATE/draft"
+      printf '%s\\n' "$3 $(sort -u "$FAKE_STATE/assets" | paste -sd, -)" >> "$FAKE_STATE/publishes"
+    fi
+  done
+  for arg in "$@"; do
+    # GitHub never makes a draft Latest: "Drafts and prereleases cannot be set as latest".
+    if [ "$arg" = --latest ] && [ "$(cat "$FAKE_STATE/draft")" = false ]; then
+      printf '%s' "$3" > "$FAKE_STATE/latest"
+    fi
   done
 fi
 if [ "$1 $2" = "release upload" ]; then
@@ -120,6 +147,11 @@ if [ "$1 $2" = "release upload" ]; then
     fi
   done
   for file in "\${files[@]}"; do
+    if [ "$(basename "$file")" = latest.json ]; then
+      printf '%s\\n' "$(sort -u "$FAKE_STATE/assets" | paste -sd, -)" >> "$FAKE_STATE/feed-uploads"
+    fi
+  done
+  for file in "\${files[@]}"; do
     basename "$file" >> "$FAKE_STATE/assets"
     cp "$file" "$FAKE_STATE/files/$(basename "$file")"
   done
@@ -143,6 +175,10 @@ if [ "$1 $2" = "release download" ]; then
 fi
 if [ "$1 $2" = "release view" ] && [[ " $* " == *" --json assets "* ]]; then
   sort -u "$FAKE_STATE/assets"
+fi
+if [ "$1 $2" = "release view" ] && [[ " $* " == *" --json isDraft "* ]]; then
+  cat "$FAKE_STATE/draft"
+  echo
 fi
 exit 0
 `;
@@ -198,8 +234,17 @@ export type FakeRepo = {
   failDeletes(): void;
   /** A branch in the repository, such as release-hold-latest/v0.4.0, that `git/matching-refs` lists. */
   branch(name: string): void;
+  /** The branch `name` deleted, as a person ends a hold. */
+  deleteBranch(name: string): void;
   /** Every `git/matching-refs` read fails, as a server error would fail it. */
   failRefs(): void;
+  /** Makes the release a draft, as publish-release.yml creates a stable one. */
+  draft(): void;
+  isDraft(): boolean;
+  /** Each publish (`--draft=false`), as "<tag> <asset names on it then, comma-separated>". */
+  publishes(): string[];
+  /** For each latest.json upload, the asset names the release had just before it. */
+  feedUploads(): string[][];
   cleanup(): void;
 };
 
@@ -220,6 +265,9 @@ export function fakeRepo(latest: string): FakeRepo {
   writeFileSync(join(state, "assets"), "");
   writeFileSync(join(state, "releases.json"), "[]");
   writeFileSync(join(state, "refs"), "");
+  writeFileSync(join(state, "draft"), "false");
+  writeFileSync(join(state, "publishes"), "");
+  writeFileSync(join(state, "feed-uploads"), "");
   const log = join(dir, "calls.log");
   writeFileSync(log, "");
   return {
@@ -274,7 +322,27 @@ export function fakeRepo(latest: string): FakeRepo {
         join(state, "refs"),
         `${readFileSync(join(state, "refs"), "utf8")}refs/heads/${name}\n`,
       ),
+    deleteBranch: (name) =>
+      writeFileSync(
+        join(state, "refs"),
+        readFileSync(join(state, "refs"), "utf8")
+          .split("\n")
+          .filter((ref) => ref !== "" && ref !== `refs/heads/${name}`)
+          .map((ref) => `${ref}\n`)
+          .join(""),
+      ),
     failRefs: () => writeFileSync(join(state, "fail-refs"), ""),
+    draft: () => writeFileSync(join(state, "draft"), "true"),
+    isDraft: () => readFileSync(join(state, "draft"), "utf8") === "true",
+    publishes: () =>
+      readFileSync(join(state, "publishes"), "utf8")
+        .split("\n")
+        .filter(Boolean),
+    feedUploads: () =>
+      readFileSync(join(state, "feed-uploads"), "utf8")
+        .split("\n")
+        .filter((line, index, all) => index < all.length - 1 || line !== "")
+        .map((line) => line.split(",").filter(Boolean)),
     cleanup: () => rmSync(dir, { recursive: true, force: true }),
   };
 }

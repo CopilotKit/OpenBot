@@ -183,7 +183,7 @@ test("a stable release becomes Latest only after its signed installers are attac
   // The feed last, once every file it names is on the release.
   expect(names(uploads[2] as string)).toEqual(["latest.json"]);
   const promote = calls.indexOf(
-    "gh release edit v0.3.0 -R CopilotKit/OpenBot --latest",
+    "gh release edit v0.3.0 -R CopilotKit/OpenBot --draft=false --latest",
   );
   expect(promote).toBeGreaterThan(calls.lastIndexOf(uploads[2] as string));
   expect(fake.latest()).toBe("v0.3.0");

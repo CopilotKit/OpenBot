@@ -41,11 +41,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -106,10 +140,22 @@ export const getListCredentialsQueryKey = (
   organizationId: string,
   params?: ListCredentialsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/credentials`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listCredentials>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | CredentialsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListCredentialsQueryOptions = <
@@ -156,7 +202,13 @@ export const getListCredentialsQueryOptions = <
     Awaited<ReturnType<typeof listCredentials>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listCredentials>>,
+      TError
+    >;
+  };
 };
 
 export type ListCredentialsQueryResult = NonNullable<
@@ -172,6 +224,10 @@ export type ListCredentialsQueryError =
   | CredentialsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the credentials the organization's vault keeps, live and revoked, oldest first. Each organization has its own vault, and another organization's credentials are never listed. A credential says what it is for and whether it is live, and never holds its secret: nothing in the API reads a secret back out. Only an administrator of the organization may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the credentials in the vault
+ */
 export function useListCredentials<
   TData = Awaited<ReturnType<typeof listCredentials>>,
   TError =
@@ -206,8 +262,16 @@ export function useListCredentials<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listCredentials>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the credentials the organization's vault keeps, live and revoked, oldest first. Each organization has its own vault, and another organization's credentials are never listed. A credential says what it is for and whether it is live, and never holds its secret: nothing in the API reads a secret back out. Only an administrator of the organization may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the credentials in the vault
+ */
 export function useListCredentials<
   TData = Awaited<ReturnType<typeof listCredentials>>,
   TError =
@@ -242,40 +306,16 @@ export function useListCredentials<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListCredentials<
-  TData = Awaited<ReturnType<typeof listCredentials>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | CredentialsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListCredentialsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listCredentials>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listCredentials>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the credentials the organization's vault keeps, live and revoked, oldest first. Each organization has its own vault, and another organization's credentials are never listed. A credential says what it is for and whether it is live, and never holds its secret: nothing in the API reads a secret back out. Only an administrator of the organization may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the credentials in the vault
  */
-
 export function useListCredentials<
   TData = Awaited<ReturnType<typeof listCredentials>>,
   TError =
@@ -302,7 +342,47 @@ export function useListCredentials<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listCredentials>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the credentials the organization's vault keeps, live and revoked, oldest first. Each organization has its own vault, and another organization's credentials are never listed. A credential says what it is for and whether it is live, and never holds its secret: nothing in the API reads a secret back out. Only an administrator of the organization may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the credentials in the vault
+ */
+export function useListCredentials<
+  TData = Awaited<ReturnType<typeof listCredentials>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | CredentialsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListCredentialsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listCredentials>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listCredentials>>,
+    TError
+  >;
 } {
   const queryOptions = getListCredentialsQueryOptions(
     organizationId,
@@ -313,7 +393,13 @@ export function useListCredentials<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listCredentials>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -332,35 +418,14 @@ export const createCredential = async (
   headers: CreateCredentialHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Credential> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Credential>(getCreateCredentialUrl(organizationId), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(credentialInput),
   });
 };
@@ -436,6 +501,7 @@ export type CreateCredentialMutationVariables = {
 };
 
 /**
+ * Encrypt a secret and keep it in the organization's vault under one key: a kind, a provider and a key id. A key holds one live credential, so adding one for a key that already has one replaces it, and the one it replaces is revoked in the same write. A model key sent without a key id is filed under the name OpenBot's own Bots read (getModelKey). The secret is write-only: no answer includes it, now or later. Recorded on the audit trail. Only an administrator of the organization may add one.
  * @summary Add a credential to the vault
  */
 export const useCreateCredential = <
@@ -486,33 +552,12 @@ export const revokeCredential = async (
   headers: RevokeCredentialHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Credential> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Credential>(
     getRevokeCredentialUrl(organizationId, credentialId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -593,6 +638,7 @@ export type RevokeCredentialMutationVariables = {
 };
 
 /**
+ * Stop a live credential being used, and keep its record. Nothing reads a revoked credential again. Recorded on the audit trail. Only an administrator of the organization may revoke one. One that does not exist, is in another organization's vault, or is revoked already, is not found.
  * @summary Revoke a credential
  */
 export const useRevokeCredential = <
@@ -645,7 +691,21 @@ export const getModelKey = async (
 };
 
 export const getGetModelKeyQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/model-key`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/model-key`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getModelKey>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | ModelKeyNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | CredentialsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetModelKeyQueryOptions = <
@@ -686,7 +746,13 @@ export const getGetModelKeyQueryOptions = <
     Awaited<ReturnType<typeof getModelKey>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getModelKey>>,
+      TError
+    >;
+  };
 };
 
 export type GetModelKeyQueryResult = NonNullable<
@@ -702,6 +768,10 @@ export type GetModelKeyQueryError =
   | CredentialsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the provider OpenBot's own Bots run on, the key id their model key is filed under in the organization's vault, and whether a live key is kept there. Never the key. A model key added without a key id is filed here. Only an administrator of the organization may read it.
+ * @summary Read where the Bots find their model key
+ */
 export function useGetModelKey<
   TData = Awaited<ReturnType<typeof getModelKey>>,
   TError =
@@ -731,8 +801,12 @@ export function useGetModelKey<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getModelKey>>, TError>;
 };
+/**
+ * Return the provider OpenBot's own Bots run on, the key id their model key is filed under in the organization's vault, and whether a live key is kept there. Never the key. A model key added without a key id is filed here. Only an administrator of the organization may read it.
+ * @summary Read where the Bots find their model key
+ */
 export function useGetModelKey<
   TData = Awaited<ReturnType<typeof getModelKey>>,
   TError =
@@ -762,35 +836,12 @@ export function useGetModelKey<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetModelKey<
-  TData = Awaited<ReturnType<typeof getModelKey>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | ModelKeyNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | CredentialsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getModelKey>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getModelKey>>, TError>;
 };
 /**
+ * Return the provider OpenBot's own Bots run on, the key id their model key is filed under in the organization's vault, and whether a live key is kept there. Never the key. A model key added without a key id is filed here. Only an administrator of the organization may read it.
  * @summary Read where the Bots find their model key
  */
-
 export function useGetModelKey<
   TData = Awaited<ReturnType<typeof getModelKey>>,
   TError =
@@ -812,14 +863,47 @@ export function useGetModelKey<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getModelKey>>, TError>;
+};
+/**
+ * Return the provider OpenBot's own Bots run on, the key id their model key is filed under in the organization's vault, and whether a live key is kept there. Never the key. A model key added without a key id is filed here. Only an administrator of the organization may read it.
+ * @summary Read where the Bots find their model key
+ */
+export function useGetModelKey<
+  TData = Awaited<ReturnType<typeof getModelKey>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | ModelKeyNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | CredentialsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getModelKey>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getModelKey>>, TError>;
 } {
   const queryOptions = getGetModelKeyQueryOptions(organizationId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getModelKey>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

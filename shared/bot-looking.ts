@@ -8,6 +8,10 @@
  * never says the Bot looks. Every reader now asks this rule, from the Bot's own switch, the switch for all
  * the person's Bots and the 14-day pause.
  *
+ * NEVER BESIDE ANOTHER SETTING'S SWITCH (dogfooding, 16 Dec 2026). The Chief of Staff's Bots rows showed
+ * this badge beside the switch for whether it covers the Bot, and a person read "Proactivity off" as what
+ * that switch did. Those rows now say only what their own switch is set to.
+ *
  * - `off`: none of its checks is on. Its own switch; nothing else matters until it is on.
  * - `off-for-all`: on, but the person's admin, or they themselves, turned proactivity off for all their
  *   Bots.

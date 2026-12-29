@@ -686,3 +686,65 @@ test("Keep leaves the zone and hides the notice for that device; a device on the
   expect(home.queryByRole("button", { name: "Update" })).toBeNull();
   expect(sent.filter((one) => one.method === "PATCH")).toEqual([]);
 });
+
+/*
+ * A Bot the person can no longer use (its share taken by the admin's script, found with a customer on
+ * 16 Dec 2026): the server leaves its items off the list and names it in `unavailable`. The Tasks tab
+ * says which Bot, how many items, why and who to ask, in place, and lists the rest as before.
+ */
+test("the Tasks tab names a Bot the person can no longer use, why and who to ask, and lists the rest", async () => {
+  const SENTENCE =
+    "Sales Bot isn't shared with you any more. Ask Ana Ruiz to share it with you again.";
+  serving({
+    list: {
+      entries: [entry({ id: "item:1", title: "Reply to Sam about the spec" })],
+      counts: { needsYou: 1, beingHandled: 0, done: 0, now: 0 },
+      nextCursor: null,
+      unavailable: [
+        {
+          botId: "sales",
+          botName: "Sales Bot",
+          ownerName: "Ana Ruiz",
+          reason: "unshared",
+          sentence: SENTENCE,
+          items: 2,
+        },
+      ],
+    },
+  });
+  const view = await draw(
+    <ChiefOfStaffTasks page={{ chiefOfStaff: null, off: null }} />,
+  );
+  // Named by its Bot, so a screen reader says which Bot it is about.
+  const card = await view.findByRole("status", {
+    name: "2 items from Sales Bot are off your list",
+  });
+  expect(card.getAttribute("data-reason")).toBe("unshared");
+  expect(within(card).getByText(SENTENCE)).toBeTruthy();
+  expect(view.getByText("Reply to Sam about the spec")).toBeTruthy();
+  // Never the old sentence for every case.
+  expect(
+    view.queryByText(
+      "This Bot or its conversation is no longer available to you.",
+    ),
+  ).toBeNull();
+  view.unmount();
+});
+
+test("a server from before it says nothing of Bots the person lost", async () => {
+  serving({
+    list: {
+      entries: [entry({ id: "item:1", title: "Reply to Sam about the spec" })],
+      counts: { needsYou: 1, beingHandled: 0, done: 0, now: 0 },
+      nextCursor: null,
+    },
+  });
+  const view = await draw(
+    <ChiefOfStaffTasks page={{ chiefOfStaff: null, off: null }} />,
+  );
+  await view.findByText("Reply to Sam about the spec");
+  expect(
+    view.container.querySelector("[data-slot=unavailable-bot]"),
+  ).toBeNull();
+  view.unmount();
+});

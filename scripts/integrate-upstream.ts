@@ -143,6 +143,8 @@ export function ciChecks(workflow: string): IntegrationCheck[] {
     const jobEnv = strings(job.env, `${id} env`);
     for (const [index, step] of job.steps.entries()) {
       if (step.uses !== undefined) continue;
+      // Part of the checkout, which the candidate already is: what clears a first try that failed.
+      if (step.if === "steps.checkout.outcome == 'failure'") continue;
       const where = `${id} step ${index + 1}`;
       if (typeof step.run !== "string")
         throw new Error(`ci.yml ${where} has neither uses nor run`);
@@ -218,6 +220,7 @@ export async function integrateUpstream(
 
   git(
     dirname(output),
+    // not a download: a clone of this checkout, on this runner
     "clone",
     "--no-hardlinks",
     "--no-checkout",
@@ -226,13 +229,22 @@ export async function integrateUpstream(
     output,
   );
   git(output, "checkout", "-b", options.branch, originalCommit);
-  git(
-    output,
-    "fetch",
-    "--no-tags",
-    "--",
-    options.upstreamRepository,
-    options.upstreamRef,
+  // The upstream tag over the network, through scripts/retry.sh: one stalled connection must not
+  // cost the integration.
+  execFileSync(
+    "bash",
+    [
+      resolve(import.meta.dir, "retry.sh"),
+      "git",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "fetch",
+      "--no-tags",
+      "--",
+      options.upstreamRepository,
+      options.upstreamRef,
+    ],
+    { cwd: output, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
   const fetched = git(output, "rev-parse", "FETCH_HEAD^{commit}");
   if (fetched !== options.upstreamCommit)
@@ -441,6 +453,7 @@ export function verifyCandidateBundle(
     throw new Error(`Bundle must carry exactly ${head}`);
   git(
     root,
+    // not a download: a bundle file on this runner
     "fetch",
     "--no-tags",
     "--no-write-fetch-head",

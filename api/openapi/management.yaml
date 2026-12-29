@@ -432,7 +432,7 @@ components:
                 type: https://open.bot/errors/management-refused
                 title: The managed updates service refused this OpenBot.
                 status: 409
-                detail: The licence in COPILOTKIT_LICENSE_TOKEN wasn't accepted. Check it, or contact OpenBot by CopilotKit.
+                detail: The license in COPILOTKIT_LICENSE_TOKEN wasn't accepted. Check it, or contact OpenBot by CopilotKit.
                 code: MANAGEMENT_REFUSED
                 category: conflict
                 retryable: false

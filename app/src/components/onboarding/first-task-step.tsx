@@ -10,6 +10,7 @@ import {
 import * as React from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { Composer, toAgentOptions } from "@/components/channels/composer";
+import { NAMED_CONTROL } from "@/components/channels/composer/frame";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import {
   ComposerColumn,
@@ -22,8 +23,12 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import { fallbackBot } from "@/lib/channels/start";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { type Failure, failureOf } from "@/lib/load-failure";
-import { modelCatalogueQueryOptions } from "@/lib/models/queries";
-import { usePickedBotModel } from "@/lib/models/run-model";
+import { usePickedBotModel, usePickerCatalogue } from "@/lib/models/run-model";
+import { newId } from "@/lib/new-id";
+import {
+  currentOnboardingAttempt,
+  ONBOARDING_VERSION,
+} from "@/lib/onboarding/attempt";
 import { firstTaskSuggestions } from "@/lib/onboarding/first-task";
 import {
   type Box,
@@ -31,14 +36,16 @@ import {
   type Place,
   WHO_SCALE,
 } from "@/lib/onboarding/first-task-move";
+import { asValue, trackOnboarding } from "@/lib/onboarding/telemetry";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 import { CONVERSATIONS } from "@/lib/sections";
 import { cn } from "@/lib/utils";
+import { ActivityRows } from "./activity-rows";
+import { useSetup } from "./setup-context";
 import { Part, Reveal, SETTLE_EASE } from "./stage";
 import type { StepProps } from "./step-props";
 import { TextEffect } from "./text-effect";
 
-const GREETING = "Welcome! Let's create your first task";
 /** The Bot fades in over this, in the middle. */
 const WHO_IN_S = 0.6;
 /** The greeting's bubble comes this long after the Bot, and its words 0.3s after that. */
@@ -112,9 +119,8 @@ function boxIn(element: HTMLElement, root: HTMLElement): Box {
 /**
  * Your first task, LAID OUT AS A CONVERSATION FROM THE FIRST FRAME. The starter Bot (the one home
  * offers its starter tasks to: General Assistant on a team OpenBot, the Personal Assistant on
- * OpenBot Desktop) at the top, introduced as a conversation introduces it; "Welcome! Let's create
- * your first task" under it where a message sits; up to three suggestions in one card; and the box
- * for something else at the foot, in the composer's column. No sidebar: that comes with the app.
+ * OpenBot Desktop) at the top, followed by a greeting, a setup recap, up to three suggestions
+ * in one card, and the composer at the foot. The sidebar appears after setup.
  *
  * Every part has its place from the start (`Part`), so nothing already on screen moves when the
  * next comes in, and a part not yet in can't be pressed or reached with Tab.
@@ -125,6 +131,9 @@ function boxIn(element: HTMLElement, root: HTMLElement): Box {
  * does nothing. A completion that fails says so here and leaves everything usable.
  */
 export function FirstTaskStep({ finish }: StepProps) {
+  const setup = useSetup();
+  const name = setup?.identity.name?.trim().split(/\s+/)[0];
+  const greetingText = name ? `You're all set, ${name}.` : "You're all set.";
   const reduce = useReducedMotionConfig() ?? false;
   const agents = useQuery(agentListQueryOptions());
   const bot = fallbackBot(agents.data);
@@ -155,6 +164,19 @@ export function FirstTaskStep({ finish }: StepProps) {
   const greetingRef = React.useRef<HTMLDivElement>(null);
   const who = usePlaced();
   const greeting = usePlaced();
+  /*
+   * THE BOT IN THE MIDDLE, DRAWN AT ITS SIZE THERE, NOT BLOWN UP. Scaled 2.5 times by a transform,
+   * the header's 22px orb and small name are a small picture stretched: a soft name and a blocky
+   * orb, worst in WebKit (OpenBot Desktop, Safari), which keeps a layer's pixels from before its
+   * scale. So while the pair waits in the middle a copy drawn larger (a zoom, which lays it out at
+   * that size) stands in the Bot's place, and the Bot itself, scaled and unseen under it, takes
+   * over only to travel. Where it sits in `root`, and how much larger; null until placed.
+   */
+  const [whoInMiddle, setWhoInMiddle] = React.useState<{
+    left: number;
+    top: number;
+    zoom: number;
+  } | null>(null);
   React.useLayoutEffect(() => {
     // Placed once the Bots list has answered, so the Bot, if there is one, is in the pair.
     if (phase !== 0 || !answered) return;
@@ -167,6 +189,7 @@ export function FirstTaskStep({ finish }: StepProps) {
        * unseen, so the pair is centered on what the person sees.
        */
       const page = pageOffset(stage);
+      const whoBox = whoRef.current ? boxIn(whoRef.current, stage) : null;
       const places = middlePlaces({
         stage: {
           left: -page.left,
@@ -174,12 +197,29 @@ export function FirstTaskStep({ finish }: StepProps) {
           width: window.innerWidth,
           height: window.innerHeight,
         },
-        who: whoRef.current ? boxIn(whoRef.current, stage) : null,
+        who: whoBox,
         greeting: boxIn(said, stage),
         whoScale: WHO_SCALE,
       });
       if (places.who) put(who, places.who);
       put(greeting, places.greeting);
+      const middle =
+        whoBox && places.who
+          ? {
+              left: whoBox.left + places.who.x,
+              top: whoBox.top + places.who.y,
+              zoom: places.who.scale,
+            }
+          : null;
+      setWhoInMiddle((was) =>
+        was &&
+        middle &&
+        was.left === middle.left &&
+        was.top === middle.top &&
+        was.zoom === middle.zoom
+          ? was
+          : middle,
+      );
     };
     place();
     /*
@@ -198,6 +238,8 @@ export function FirstTaskStep({ finish }: StepProps) {
       if (element) observer.observe(element);
     return () => observer.disconnect();
   }, [phase, answered, who, greeting]);
+
+  const middleCopy = phase === 0 ? whoInMiddle : null;
 
   const [said, setSaid] = React.useState(false);
   React.useEffect(() => {
@@ -232,14 +274,47 @@ export function FirstTaskStep({ finish }: StepProps) {
   const [busy, setBusy] = React.useState(false);
   const going = React.useRef(false);
   const [error, setError] = React.useState<Failure | null>(null);
-  const go = (text: string) => {
+  const go = (text: string, typed: boolean) => {
     const words = text.trim();
     if (going.current || words === "") return;
     going.current = true;
     setBusy(true);
     setError(null);
+    /*
+     * Onboarding's analytics: a suggestion, named by our own words for it (`triage_my_inbox`) and
+     * its place in the list, or something typed, of which only how many words it had is sent.
+     */
+    const picked = typed
+      ? -1
+      : suggestions.findIndex((task) => task.text === words);
+    const attempt = currentOnboardingAttempt();
+    const runId = newId();
+    void trackOnboarding("task", "sent", {
+      runId,
+      source: typed ? "typed" : "suggestion",
+      suggestionsOffered: Math.min(suggestions.length, 10),
+      ...(typed
+        ? { wordCount: Math.min(words.split(/\s+/).length, 10_000) }
+        : picked >= 0 && picked < 10
+          ? {
+              suggestion: asValue(suggestions[picked]?.text ?? ""),
+              suggestionIndex: picked,
+            }
+          : {}),
+    });
     finish(
-      () => void navigate({ to: "/", state: { firstTask: words } as never }),
+      () =>
+        void navigate({
+          to: "/",
+          state: {
+            firstTask: words,
+            firstTaskRun: {
+              runId,
+              onboardingAttemptId: attempt?.id,
+              onboardingVersion: ONBOARDING_VERSION,
+            },
+          } as never,
+        }),
       // Already drawn as the app: the app takes its place, with no fade to an empty page.
       { fade: false },
     ).catch((thrown: unknown) => {
@@ -249,7 +324,8 @@ export function FirstTaskStep({ finish }: StepProps) {
     });
   };
 
-  const models = useQuery(modelCatalogueQueryOptions());
+  // The first Bot's list: only the models it allows, where Bot Admin narrows it.
+  const models = usePickerCatalogue({ botId: bot?.id });
   const starter = bot ? toAgentOptions([bot])[0] : undefined;
   const model = usePickedBotModel(models.data, agents.data, bot);
 
@@ -259,13 +335,11 @@ export function FirstTaskStep({ finish }: StepProps) {
      * draws them while it loads (`FrameSkeleton`), unseen while the Bot and the greeting play in the
      * middle, and fading in as they travel to their places. When the first task is sent the real
      * frame takes the placeholder's place, so only its rows fill in.
-     *
-     * The dev server's preview bar lies over the top: room for it.
      */
     <FrameSkeleton
       busy={false}
       // Still, not pulsing: nothing here is loading, the frame only stands for the app.
-      className="in-data-[onboarding-preview]:pt-10 [&_[data-slot=skeleton]]:animate-none"
+      className="[&_[data-slot=skeleton]]:animate-none"
       insetClassName="overflow-visible"
       section={CONVERSATIONS}
     >
@@ -301,7 +375,12 @@ export function FirstTaskStep({ finish }: StepProps) {
               data-first-task-who=""
               initial={reduce ? false : { opacity: 0 }}
               ref={whoRef}
-              style={{ ...who, transformOrigin: "0 0" }}
+              style={{
+                ...who,
+                transformOrigin: "0 0",
+                // Unseen while its copy, drawn at the size, stands in its place in the middle.
+                visibility: middleCopy ? "hidden" : undefined,
+              }}
               transition={{ duration: WHO_IN_S, ease: "easeOut" }}
             >
               <span
@@ -314,6 +393,34 @@ export function FirstTaskStep({ finish }: StepProps) {
             </motion.div>
           ) : null}
         </div>
+        {bot && middleCopy ? (
+          <motion.div
+            animate={{ opacity: answered ? 1 : 0 }}
+            className="pointer-events-none absolute z-20"
+            data-first-task-who-middle=""
+            initial={{ opacity: 0 }}
+            style={{ left: middleCopy.left, top: middleCopy.top }}
+            transition={{ duration: WHO_IN_S, ease: "easeOut" }}
+          >
+            {/* Zoomed inside, so the zoom never scales the place above. */}
+            <div
+              className="flex min-w-0 items-center gap-1.5"
+              style={{ zoom: middleCopy.zoom }}
+            >
+              <span className="grid shrink-0 place-items-center">
+                <BotOrb
+                  drawnAt={22 * middleCopy.zoom}
+                  name={bot.name}
+                  seed={bot.avatarSeed}
+                  size={22}
+                />
+              </span>
+              <span className="min-w-0 whitespace-nowrap text-sm tracking-tight">
+                {bot.name}
+              </span>
+            </div>
+          </motion.div>
+        ) : null}
         {/* Not a scroll box while the greeting travels through it: it would scroll, or cut it. */}
         <div
           className={cn(
@@ -347,19 +454,25 @@ export function FirstTaskStep({ finish }: StepProps) {
                   className="font-normal text-base"
                   delay={reduce ? 0 : WORDS_AFTER_S}
                   onDone={() => setSaid(true)}
-                  text={GREETING}
+                  text={greetingText}
                 />
               </motion.div>
             </Part>
             {/* The suggestions, as the card a Bot asks a question with. */}
             <Part shown={phase >= 2}>
               <Reveal
-                className="w-full"
+                className="flex w-full flex-col gap-4"
                 onShown={() => setPhase((at) => Math.max(at, 3) as Phase)}
               >
+                <div className="flex flex-col gap-4" data-setup-recap="">
+                  {setup?.rows.length ? (
+                    <ActivityRows rows={setup.rows} />
+                  ) : null}
+                  <p>Give me a task and you can follow my work here.</p>
+                </div>
                 <div data-first-task="">
                   <DecisionCard
-                    caption="Or describe a new task below."
+                    caption="Or write a task of your own below."
                     // As wide as the conversation's column, as the message box under it is.
                     className="my-0 max-w-none"
                     error={error}
@@ -369,12 +482,12 @@ export function FirstTaskStep({ finish }: StepProps) {
                      * so the first row is the picked one.
                      */
                     key={suggestions.map((task) => task.text).join("\n")}
-                    onSubmit={(value) => go(value)}
+                    onSubmit={(value) => go(value, false)}
                     options={suggestions.map((task) => ({
                       value: task.text,
                       label: task.text,
                     }))}
-                    submitLabel="Continue"
+                    submitLabel="Start task"
                     submitting={busy}
                     title="Pick your first task"
                   />
@@ -403,7 +516,10 @@ export function FirstTaskStep({ finish }: StepProps) {
                        */}
                       {bot ? (
                         <Button
-                          className="h-8 min-w-0 shrink gap-1 px-2 font-normal text-muted-foreground"
+                          className={cn(
+                            NAMED_CONTROL,
+                            "h-8 gap-1 px-2 font-normal text-muted-foreground",
+                          )}
                           disabled
                           size="sm"
                           type="button"
@@ -431,8 +547,8 @@ export function FirstTaskStep({ finish }: StepProps) {
                       />
                     </>
                   }
-                  onSubmit={(draft) => go(draft.text)}
-                  placeholder="Describe a new task"
+                  onSubmit={(draft) => go(draft.text, true)}
+                  placeholder="What would you like me to do?"
                 />
               </div>
             </Reveal>

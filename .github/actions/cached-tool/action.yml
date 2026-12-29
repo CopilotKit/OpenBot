@@ -1,0 +1,102 @@
+name: Cached tool
+description: >-
+  Puts a pinned tool on the runner, and its folder on the PATH: from the Actions cache, keyed by the
+  tool's name, version, platform and SHA-256, and downloaded only when the cache has none, then saved
+  for the next run. The SHA-256 is checked every time, from the cache as from the network. With a
+  warm cache a run asks GitHub Releases (or any other host) for nothing.
+
+# Every pinned tool CI downloads comes through here (scripts/ci-tool-cache.test.ts holds .github/
+# to it). On 16 Dec 2026 two runs failed on a download alone: oasdiff from GitHub Releases answered
+# 504 and cancelled a pull request's checks, and in a run that shares these rules k3d sat 120 s at
+# 0 bytes and an end-to-end job died. Each
+# run downloaded the same pinned file again. GitHub's own advice is to cache what a run downloads
+# (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching); mise-action
+# and aqua cache their tools the same way, with actions/cache.
+
+inputs:
+  name:
+    description: The tool's name, and the file it is installed as (k3d, oasdiff). Part of the cache key.
+    required: true
+  version:
+    description: The pinned version. Part of the cache key.
+    required: true
+  url:
+    description: Where the pinned file is downloaded from on a cache miss (https).
+    required: true
+  sha256:
+    description: The pinned file's SHA-256, checked on every run. Part of the cache key.
+    required: true
+  extract:
+    description: >-
+      For an archive (.tar.gz, .tgz, .tar.xz, .zip), the path inside it of the tool, or of a folder
+      to put on the PATH (a toolchain). Empty when the downloaded file is the tool itself.
+    required: false
+    default: ""
+  bin:
+    description: >-
+      For a toolchain whose tools sit in a folder inside it (Go's go/bin), that folder, relative to
+      extract: it goes on the PATH, and the toolchain stays whole beside it (Go finds its own root
+      from where its binary is). Empty puts extract itself on the PATH.
+    required: false
+    default: ""
+  on-path:
+    description: >-
+      "false" leaves the PATH alone, for a second version beside the one already on it (Helm 3
+      beside Helm 4): use the path output.
+    required: false
+    default: "true"
+  cache:
+    description: >-
+      "false" downloads every time and caches nothing, for a job that must build only from the
+      tree (a release: see desktop-build.yml's cache rule).
+    required: false
+    default: "true"
+
+outputs:
+  path:
+    description: The installed tool (or folder), an absolute path.
+    value: ${{ steps.install.outputs.path }}
+  dir:
+    description: The tool's folder, put on the PATH unless on-path is "false".
+    value: ${{ steps.install.outputs.dir }}
+  downloaded:
+    description: '"true" when the cache had no copy and this run downloaded it.'
+    value: ${{ steps.install.outputs.downloaded }}
+
+runs:
+  using: composite
+  steps:
+    - id: where
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        VERSION: ${{ inputs.version }}
+        URL: ${{ inputs.url }}
+        SHA256: ${{ inputs.sha256 }}
+        EXTRACT: ${{ inputs.extract }}
+        TOOL_SH: ${{ github.action_path }}/tool.sh
+      run: bash "$TOOL_SH" where
+    - if: inputs.cache == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.where.outputs.cache_dir }}
+        key: cached-tool-${{ inputs.name }}-${{ inputs.version }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.sha256 }}
+    - id: install
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        VERSION: ${{ inputs.version }}
+        URL: ${{ inputs.url }}
+        SHA256: ${{ inputs.sha256 }}
+        EXTRACT: ${{ inputs.extract }}
+        BIN: ${{ inputs.bin }}
+        ON_PATH: ${{ inputs.on-path }}
+        TOOL_SH: ${{ github.action_path }}/tool.sh
+      run: bash "$TOOL_SH" install
+    # Saved at once, not in a post step, so a job that fails later still leaves the tool for the
+    # next run. A run on a pull request saves to its own branch; main's runs save for everyone.
+    - if: inputs.cache == 'true' && steps.install.outputs.downloaded == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.where.outputs.cache_dir }}
+        key: cached-tool-${{ inputs.name }}-${{ inputs.version }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.sha256 }}

@@ -6,6 +6,7 @@ import type {
   NotificationSettings,
   NotificationTransport,
   NotificationTransportOption,
+  UpdateNotificationSettingsRequestRouting,
   UpdateRoute,
 } from "../src/api/generated/model";
 import {
@@ -129,7 +130,7 @@ export default function NotificationSettingsScreen() {
       updateNotificationSettings(ORGANIZATION_ID, ME, {
         routing: {
           [kind]: next.length === EVERY_TRANSPORT.length ? "all" : next,
-        },
+        } as UpdateNotificationSettingsRequestRouting,
       }),
     );
   }
@@ -184,8 +185,9 @@ export default function NotificationSettingsScreen() {
           <ChiefOfStaffSection />
           {data.transports.length === 0 ? (
             <Text tone="muted" className="px-1 text-sm">
-              Updates stay in OpenBot until your admin sets up push, Slack,
-              Microsoft Teams or text messages.
+              {/* As the web app says it: none is available here, and nobody is sent to an admin for it. */}
+              Updates stay in OpenBot. Push, Slack, Microsoft Teams and text
+              messages aren't available on this OpenBot yet.
             </Text>
           ) : only ? (
             <Section title={`${only.title} notifications`}>

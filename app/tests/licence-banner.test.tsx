@@ -5,7 +5,8 @@
  * These tests stand in for exactly that object, answering the way the shell's `openbot-desktop`
  * plugin answers (`licence`, `renew_licence`, `licence_terms` and `licence_sign_in` in
  * desktop/src-tauri/src/desktop_page.rs, with `local_eval::Report`, `local_eval::Terms` and
- * `local_eval::AccountSignIn` as they serialize), and nothing else: the component, its query and
+ * `local_eval::AccountSignIn` as they serialize, a renewal's `licenceOrganization` and
+ * `signedInOrganization` included), and nothing else: the component, its query and
  * its mutation are the real ones.
  *
  * The license ran out on a dogfooding Mac with nobody told: the only warning was in the setup
@@ -112,9 +113,13 @@ async function shellInvoke(command: string, args?: Record<string, unknown>) {
   throw `command ${command} not found`;
 }
 
+/** What the window's IPC answers with: the shell, or a test's wrapper around it. */
+let shellAnswer: typeof shellInvoke = shellInvoke;
+
 function inDesktop() {
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
-    invoke: shellInvoke,
+    invoke: (command: string, args?: Record<string, unknown>) =>
+      shellAnswer(command, args),
     transformCallback: () => 0,
   };
 }
@@ -136,6 +141,7 @@ beforeEach(() => {
   renewWithout = report("completed", null);
   renewAccepted = report("completed", null);
   signedOut = false;
+  shellAnswer = shellInvoke;
   sessionStorage.clear();
 });
 afterEach(() => {
@@ -279,6 +285,144 @@ test("a renewal that fails says so and offers Renew again", async () => {
   fireEvent.click(await view.findByRole("button", { name: "Renew" }));
   expect(await view.findByRole("alert")).toBeTruthy();
   expect(view.getByRole("button", { name: "Renew" })).toBeTruthy();
+  expect(view.getByRole("complementary", banner)).toBeTruthy();
+});
+
+/**
+ * A Mac on 1.2.23: the CopilotKit sign-in was moved to another organization in a terminal, and the
+ * license service refused every renewal. Renew said "Couldn't renew your license. Try again." for
+ * days. The desktop app now names both organizations (`local_eval::renew_checked`), and the banner
+ * offers the sign-in to the license's own, which renews.
+ *
+ * Then a Mac on 1.2.24: Sign in to the license's organization pressed four times, and the banner
+ * stayed as it was. The CLI keeps a sign-in that still works (`login --json` answers
+ * `already_authenticated`, with no browser), and its approval page signs in to the organization the
+ * browser has open. This shell answers the same way: `licence_sign_in` keeps the sign-in it has unless
+ * `switchAccount` signs it out first, and then signs in to the browser's organization.
+ */
+test("a license for another organization than the sign-in: Switch organization, then a sign-in that asks before signing out, then renews", async () => {
+  inDesktop();
+  licence = {
+    licence: "expired",
+    expiresAt: new Date(NOW - DAY).toISOString(),
+  };
+  let signedInTo = "Acme";
+  /** The organization the browser has open, which the approval page signs in to. */
+  let browserOn = "Acme";
+  const blocked = () => ({
+    ...report("blocked", "other-organization"),
+    licenceOrganization: "Globex",
+    signedInOrganization: signedInTo,
+  });
+  renewWithout = blocked();
+  const answer = shellAnswer;
+  shellAnswer = async (command, args) => {
+    if (command.endsWith("|licence_sign_in")) {
+      calls.push({ command, args });
+      if (args?.switchAccount !== true)
+        return { signedIn: true, alreadySignedIn: true };
+      signedInTo = browserOn;
+      renewWithout =
+        signedInTo === "Globex" ? report("completed", null) : blocked();
+      return { signedIn: true, alreadySignedIn: false };
+    }
+    return answer(command, args);
+  };
+  const view = show();
+  fireEvent.click(await view.findByRole("button", { name: "Renew" }));
+  const signIn = await view.findByRole("button", { name: "Sign in to Globex" });
+  expect(view.queryByRole("button", { name: "Renew" })).toBeNull();
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(
+    view
+      .getByRole("link", { name: "Switch organization" })
+      .getAttribute("href"),
+  ).toBe("https://dashboard.operations.copilotkit.ai/org");
+
+  // Signing in signs this computer out first, so it asks, and Cancel leaves everything as it was.
+  fireEvent.click(signIn);
+  fireEvent.click(await view.findByRole("button", { name: "Cancel" }));
+  expect(commands()).not.toContain("plugin:openbot-desktop|licence_sign_in");
+
+  // Signed in again with the browser still on Acme: the banner says so, never the same banner.
+  fireEvent.click(
+    await view.findByRole("button", { name: "Sign in to Globex" }),
+  );
+  fireEvent.click(
+    await view.findByRole("button", { name: "Sign out and continue" }),
+  );
+  await waitFor(() =>
+    expect(
+      calls.find((call) => call.command.endsWith("|licence_sign_in"))?.args,
+    ).toEqual({ switchAccount: true }),
+  );
+  await view.findByRole("button", { name: "Sign in to Globex" });
+  expect(view.getByRole("status")).toBeTruthy();
+
+  // Switched to Globex at the dashboard: the sign-in lands there, and the license renews.
+  browserOn = "Globex";
+  fireEvent.click(view.getByRole("button", { name: "Sign in to Globex" }));
+  fireEvent.click(
+    await view.findByRole("button", { name: "Sign out and continue" }),
+  );
+  await waitFor(() =>
+    expect(view.queryByRole("complementary", banner)).toBeNull(),
+  );
+  const asked = commands();
+  expect(
+    asked.lastIndexOf("plugin:openbot-desktop|licence_sign_in"),
+  ).toBeLessThan(asked.lastIndexOf("plugin:openbot-desktop|renew_licence"));
+});
+
+test("a sign-in that couldn't sign out of the other organization says so, and offers Renew again", async () => {
+  inDesktop();
+  licence = {
+    licence: "expired",
+    expiresAt: new Date(NOW - DAY).toISOString(),
+  };
+  renewWithout = {
+    ...report("blocked", "other-organization"),
+    licenceOrganization: "Globex",
+    signedInOrganization: "Acme",
+  };
+  const answer = shellAnswer;
+  shellAnswer = async (command, args) => {
+    if (command.endsWith("|licence_sign_in")) {
+      calls.push({ command, args });
+      return { signedIn: true, alreadySignedIn: true };
+    }
+    return answer(command, args);
+  };
+  const view = show();
+  fireEvent.click(await view.findByRole("button", { name: "Renew" }));
+  fireEvent.click(
+    await view.findByRole("button", { name: "Sign in to Globex" }),
+  );
+  fireEvent.click(
+    await view.findByRole("button", { name: "Sign out and continue" }),
+  );
+  expect(await view.findByRole("alert")).toBeTruthy();
+  expect(view.getByRole("button", { name: "Renew" })).toBeTruthy();
+});
+
+test("a renewal the license service refused in the license's own organization says to get help, with no Renew", async () => {
+  inDesktop();
+  licence = {
+    licence: "expired",
+    expiresAt: new Date(NOW - DAY).toISOString(),
+  };
+  renewWithout = {
+    ...report("failed", "licence-unverified"),
+    licenceOrganization: "Acme",
+    signedInOrganization: "Acme",
+  };
+  const view = show();
+  fireEvent.click(await view.findByRole("button", { name: "Renew" }));
+  await waitFor(() =>
+    expect(view.queryByRole("button", { name: "Renew" })).toBeNull(),
+  );
+  expect(view.queryByRole("button", { name: /^Sign in/ })).toBeNull();
+  expect(view.queryByRole("alert")).toBeNull();
   expect(view.getByRole("complementary", banner)).toBeTruthy();
 });
 

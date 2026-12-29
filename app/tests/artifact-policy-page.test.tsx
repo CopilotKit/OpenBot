@@ -144,7 +144,7 @@ test("turning outside invitations off asks first too; connected apps saves at on
   await waitFor(() => expect(writes).toEqual([{ outsideInvites: false }]));
 
   await person.click(
-    view.getByRole("switch", { name: "Connected apps in artifacts" }),
+    view.getByRole("switch", { name: "Connectors in artifacts" }),
   );
   await waitFor(() => expect(writes).toHaveLength(2));
   expect(writes[1]).toEqual({ connectedApps: false });

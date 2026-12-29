@@ -11,8 +11,8 @@
  *
  * So here each dispatch is sent by the real `gh`, through scripts/gh.sh as CI sends it, to a
  * stand-in that answers the way GitHub's API does from the workflow files in this tree, read the
- * way GitHub reads them (scripts/github-api-stand-in.ts): the release's own step, run as its job
- * runs it, and every other dispatch found in .github/ and scripts/. And every workflow's triggers
+ * way GitHub reads them (scripts/github-api-stand-in.ts): every dispatch found in .github/ and
+ * scripts/. (Since 18 Dec 2026 main is never frozen, and the freeze dispatch is refused outright.) And every workflow's triggers
  * must read the same to GitHub as they do to us.
  */
 import {
@@ -24,7 +24,6 @@ import {
   test,
 } from "bun:test";
 import {
-  cpSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -94,75 +93,25 @@ async function bash(
   return { code, out, err };
 }
 
-function workflow(file: string): Workflow {
-  return Bun.YAML.parse(
-    readFileSync(join(WORKFLOWS, file), "utf8"),
-  ) as Workflow;
-}
-
-/** Create release PR's step that starts the freeze, as its job runs it: `bash -e` on the text. */
-function freezeStep(): string {
-  const step = (workflow("release.yml").jobs?.create?.steps ?? []).find(
-    (s) => s.name === "Freeze main for the release",
-  );
-  if (!step?.run)
-    throw new Error("release.yml has no step 'Freeze main for the release'");
-  const file = join(scratch, "freeze-step.sh");
-  writeFileSync(file, step.run);
-  return file;
-}
-
-describe("Create release PR starts the release freeze", () => {
-  test("its step's dispatch is one GitHub takes, with the version", async () => {
+// Main is never frozen (docs/releasing.md; scripts/release-never-main.test.ts): Release freeze takes
+// no `on`, and GitHub itself refuses the dispatch that would switch one on.
+describe("nothing can switch a freeze on through GitHub", () => {
+  test("Release freeze dispatched with action=on is refused by GitHub, as a value not in its list", async () => {
+    const file = join(scratch, "freeze-on.sh");
+    writeFileSync(
+      file,
+      'bash scripts/gh.sh workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main -f action=on\n',
+    );
     const before = standIn.requests.length;
-    const run = await bash(["-e", freezeStep()], {
-      GITHUB_REPOSITORY: REPOSITORY,
-      VERSION: "v1.2.17",
-    });
-    expect(run.err).toBe("");
-    expect(run.code).toBe(0);
+    const run = await bash(["-e", file], { GITHUB_REPOSITORY: REPOSITORY });
+    expect(run.code).not.toBe(0);
+    expect(run.err).toContain(
+      "Provided value 'on' for input 'action' not in the list of allowed values",
+    );
     const sent = standIn.requests
       .slice(before)
       .filter((r) => r.method === "POST" && r.path.endsWith("/dispatches"));
-    expect(sent).toHaveLength(1);
-    expect(sent[0]?.body).toMatchObject({
-      ref: "main",
-      inputs: { action: "on", version: "v1.2.17" },
-    });
-    expect(sent[0]?.status).toBe(200);
-    expect(sent[0]?.authorization).toBe("token stand-in-token");
-  });
-
-  test("the stand-in refuses it as GitHub did for 1.2.17, against that release's workflow", async () => {
-    // The tree as 1.2.17 had it: Release freeze's options unquoted.
-    const old = join(scratch, "v1.2.17");
-    cpSync(WORKFLOWS, join(old, ".github/workflows"), { recursive: true });
-    const file = join(old, ".github/workflows/release-freeze.yml");
-    writeFileSync(
-      file,
-      readFileSync(file, "utf8").replace(
-        /options: \["on", "off", sync, sweep, status\]/,
-        "options: [on, off, sync, sweep, status]",
-      ),
-    );
-    expect(readFileSync(file, "utf8")).toContain(
-      "options: [on, off, sync, sweep, status]",
-    );
-    const then = startGitHubStandIn(old, REPOSITORY, join(scratch, "gh"));
-    try {
-      const run = await bash(
-        ["-e", freezeStep()],
-        { GITHUB_REPOSITORY: REPOSITORY, VERSION: "v1.2.17" },
-        then,
-      );
-      expect(run.code).not.toBe(0);
-      // The line 1.2.17's run logged, but for the host.
-      expect(run.err).toContain(
-        "could not create workflow dispatch event: HTTP 422: Provided value 'on' for input 'action' not in the list of allowed values",
-      );
-    } finally {
-      then.stop();
-    }
+    expect(sent.map((r) => r.status)).toEqual([422]);
   });
 });
 

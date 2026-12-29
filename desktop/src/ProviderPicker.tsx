@@ -50,6 +50,8 @@ export type ModelChoice = {
 };
 
 export type SavedConfiguration = {
+  /** The host of a compatible endpoint last set in OpenBot's Settings, which the server keeps. */
+  keptEndpointHost?: string;
   model?:
     | "open-ai-api-key"
     | "anthropic-api-key"
@@ -202,6 +204,8 @@ export function ProviderPicker({
   onChoose,
   onInstallRequired,
   onBack,
+  revealKey = false,
+  connectionFailed = false,
   returning = false,
   busy: starting = false,
   status,
@@ -226,6 +230,18 @@ export function ProviderPicker({
   onInstallRequired?: (problem: Problem, choice: ModelChoice) => void;
   /** Without it there is no Back, as while local Intelligence sets up behind this screen. */
   onBack?: () => void;
+  /**
+   * Back from a Start that failed on this connection, as when its saved key was refused: the key
+   * field is brought into view and focused. Below the fold of the 1000x633 Mac window, an
+   * endpoint's key field looked absent.
+   */
+  revealKey?: boolean;
+  /**
+   * That Start failed on this AI connection: refused by the provider, or its saved credential
+   * couldn't be read, which the window can't tell apart. Said in OpenBot's own neutral words, never
+   * the provider's answer, which can hold part of the key.
+   */
+  connectionFailed?: boolean;
   returning?: boolean;
   busy?: boolean;
   /** One line about work running behind this screen. */
@@ -258,6 +274,9 @@ export function ProviderPicker({
       ? endpointProvider(initialChoice.baseUrl)
       : (initialChoice?.provider ?? null);
   const [open, setOpen] = useState<string | null>(initialOpen);
+  // The carried connection that failed is the one this screen opened on; its notice says
+  // nothing about any other provider the person opens instead.
+  const [failedRow] = useState(initialOpen);
   /*
    * The rows after the first six show once Show more is pressed, and from the start where the row
    * to open is one of them, so nothing the person chose before is behind it.
@@ -346,6 +365,17 @@ export function ProviderPicker({
     if (open === null)
       input?.closest(".tile")?.scrollIntoView({ block: "nearest" });
   }, [open]);
+  // Once, when the open row's key field is first drawn (the rows load after the screen does).
+  const keyRevealed = useRef(!revealKey);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs again as the rows and the way in arrive.
+  useEffect(() => {
+    if (keyRevealed.current) return;
+    const field = document.querySelector<HTMLInputElement>("#key, #ekey");
+    if (!field) return;
+    keyRevealed.current = true;
+    field.scrollIntoView?.({ block: "center" });
+    field.focus({ preventScroll: true });
+  }, [rows, open, login]);
   const openRef = useRef(open);
   const signInRunRef = useRef(0);
   // A sign-in that just finished on this screen moves on by itself once the screen is ready.
@@ -577,6 +607,20 @@ export function ProviderPicker({
     reuseEndpointKey &&
     held.saved?.modelApiKeys?.compatible === true &&
     baseUrl.trim() === held.OPENAI_BASE_URL?.trim();
+  /*
+   * The endpoint last set in OpenBot's Settings, which only the server holds: its address and key
+   * never reach this window, and Desktop's own earlier one is never offered in its place. Continue
+   * with the address left empty resumes it; an address typed here is a new endpoint.
+   */
+  const keptEndpointHost = held.saved?.keptEndpointHost;
+  const keptEndpoint =
+    login === "endpoint" &&
+    !fixedPreset &&
+    reuseEndpointKey &&
+    Boolean(keptEndpointHost) &&
+    held.saved?.modelApiKeys?.compatible === true &&
+    baseUrl.trim() === "" &&
+    apiKey.trim() === "";
   const containerBaseUrlIsValid =
     containerBaseUrl.trim().length === 0 || isHttpEndpointUrl(containerBaseUrl);
   /*
@@ -606,7 +650,7 @@ export function ProviderPicker({
      * is given.
      */
     (login === "endpoint" &&
-      isHttpEndpointUrl(baseUrl) &&
+      (isHttpEndpointUrl(baseUrl) || keptEndpoint) &&
       containerBaseUrlIsValid &&
       endpointModel.length > 0 &&
       (!fixedPreset || apiKey.trim().length > 0 || savedEndpointKey));
@@ -643,7 +687,8 @@ export function ProviderPicker({
       ...(login === "oauth" ? { saved: true } : {}),
       ...((login === "plan" && !trimmedToken && savedPlan) ||
       (login === "api-key" && !trimmedApiKey && savedApiKey) ||
-      (login === "endpoint" && !trimmedApiKey && savedEndpointKey)
+      (login === "endpoint" && !trimmedApiKey && savedEndpointKey) ||
+      keptEndpoint
         ? { saved: true }
         : {}),
       ...(login !== "oauth" && trimmedBaseUrl
@@ -991,21 +1036,6 @@ export function ProviderPicker({
                         Sign in again with {row.name}
                       </button>
                     )}
-                    {/*
-                     * Said here because it changes an answer the person already gave.
-                     *
-                     * A subscription only works through the one Bot that speaks that vendor's
-                     * sign-in, so choosing a plan re-points the Bot. Doing that silently would leave
-                     * somebody looking at a Bot they did not choose with no idea why; see
-                     * `harness::speaking_for` for the failure that came of not saying it at all.
-                     */}
-                    <p className="footnote">
-                      Your Bot will use{" "}
-                      {row.id === "anthropic"
-                        ? "Claude Agent SDK"
-                        : "OpenAI Agents SDK"}
-                      . It’s the one that can use this plan.
-                    </p>
                   </>
                 ) : signInUrl ? (
                   <>
@@ -1107,6 +1137,13 @@ export function ProviderPicker({
 
               {login === "endpoint" && (
                 <>
+                  {keptEndpoint && (
+                    <p className="lede">
+                      Using the endpoint at {keptEndpointHost}, set in OpenBot's
+                      Settings. OpenBot keeps its address and key. To use a
+                      different endpoint, enter its Base URL and key.
+                    </p>
+                  )}
                   {savedEndpointKey && !apiKey && (
                     <p className="lede">
                       A saved API key for this endpoint will be used.{" "}
@@ -1235,6 +1272,15 @@ export function ProviderPicker({
                     </p>
                   )}
                 </>
+              )}
+
+              {connectionFailed && open === failedRow && (
+                <div className="inline-failure" role="alert">
+                  <p className="caution">
+                    OpenBot couldn't use your saved AI connection. Check it,
+                    then try again.
+                  </p>
+                </div>
               )}
 
               {/* Said before it happens rather than diagnosed after the Bots stop answering. */}

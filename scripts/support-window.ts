@@ -30,6 +30,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parse } from "yaml";
+import { fetchRefs, gitIn } from "./git-file";
 import { DAY, inWindow, WINDOW_DAYS, windowStart } from "./support-window-days";
 
 export { WINDOW_DAYS };
@@ -319,17 +320,9 @@ function releaseSpec(root: string, tag: string): unknown | undefined {
       stdio: ["ignore", "pipe", "pipe"],
       maxBuffer: 256 * 1024 * 1024,
     });
-  try {
-    git("rev-parse", "--verify", "--quiet", `refs/tags/${tag}`);
-  } catch {
-    git(
-      "fetch",
-      "--no-tags",
-      "--depth=1",
-      "origin",
-      `refs/tags/${tag}:refs/tags/${tag}`,
-    );
-  }
+  // One retried fetch of a tag the checkout lacks (scripts/git-file.ts): on 18 Dec 2026 a single
+  // try of it met a stalled connection to github.com ("SSL connection timeout") and main went red.
+  fetchRefs([`refs/tags/${tag}`], gitIn(root));
   try {
     return parse(git("show", `${tag}:api/openapi.yaml`), { maxAliasCount: -1 });
   } catch {

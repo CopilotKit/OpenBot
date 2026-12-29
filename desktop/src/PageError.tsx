@@ -1,5 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
-import { Component, type ErrorInfo, type ReactNode } from "react";
+import {
+  Component,
+  type ErrorInfo,
+  type ReactNode,
+  useEffect,
+  useState,
+} from "react";
 import { Failure, type Problem } from "./Problem";
 
 /**
@@ -63,18 +69,31 @@ function described(thrown: unknown): { message: string; stack: string | null } {
   }
 }
 
+/** What `PageErrorNotice` hears: a press or a screen that failed where nothing caught it. */
+const noticeListeners = new Set<() => void>();
+
+function noticeError() {
+  for (const listener of noticeListeners) listener();
+}
+
 /**
- * Uncaught errors and unhandled rejections in this page, to the Desktop log. The function returned
- * stops listening.
+ * Uncaught errors and unhandled rejections in this page, to the Desktop log and its usage data
+ * (`page_error`), and said on screen (`PageErrorNotice`). The function returned stops listening.
+ *
+ * On a Mac on 1.2.24 a Sign in button did nothing visible, four times. A press whose promise fails
+ * with nothing to catch it looks the same, so it is said where the person pressed: a press acts or
+ * says it didn't.
  */
 export function watchPageErrors(target: Window = window): () => void {
   const onError = (event: ErrorEvent) => {
     const { message, stack } = described(event.error ?? event.message);
     reportPageError("uncaught error", message, stack);
+    noticeError();
   };
   const onRejection = (event: PromiseRejectionEvent) => {
     const { message, stack } = described(event.reason);
     reportPageError("unhandled rejection", message, stack);
+    noticeError();
   };
   target.addEventListener("error", onError);
   target.addEventListener("unhandledrejection", onRejection);
@@ -86,6 +105,35 @@ export function watchPageErrors(target: Window = window): () => void {
 
 function reload() {
   window.location.reload();
+}
+
+/** What the window says when something failed with nothing to catch it. */
+export const PAGE_ERROR_NOTICE_SAID =
+  "Something in this window didn't work. Try again. If it keeps happening, choose Get Troubleshooting Logs from the menu and get setup help.";
+
+/**
+ * The line that says an uncaught error or unhandled rejection happened (`watchPageErrors`), over
+ * every screen of the window, until the person closes it. Never the error itself: that is in the
+ * logs.
+ */
+export function PageErrorNotice() {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const show = () => setShown(true);
+    noticeListeners.add(show);
+    return () => {
+      noticeListeners.delete(show);
+    };
+  }, []);
+  if (!shown) return null;
+  return (
+    <div className="page-error-notice" role="alert">
+      <p>{PAGE_ERROR_NOTICE_SAID}</p>
+      <button type="button" className="quiet" onClick={() => setShown(false)}>
+        Close
+      </button>
+    </div>
+  );
 }
 
 /** What the person reads when a screen failed to draw. */

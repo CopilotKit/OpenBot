@@ -37,7 +37,11 @@
  * with a key whose catalogue could not be read (a blind check must not pass). A model the lock
  * verifies with a future date is listed as a warning: people may pick it until the date, and the
  * lock refresh refuses it (scripts/model-compat.ts `lock --lifecycle`) the day it is retired.
- * A deprecations page that can't be read or yields no rows fails too, as a catalogue does.
+ * A deprecations page that can't be read, or yields no rows or far fewer than it should
+ * (MIN_SCHEDULE_ROWS), fails too, as a catalogue does, naming the provider and the address. Each
+ * page is read by structure (parseSchedule: any table whose header cells name a model, a shutdown
+ * date and a replacement, as Markdown, HTML or Markdoc), so a renamed heading, a new column or
+ * a table in a new section still parses.
  *
  * THE REPLACEMENT. Where the provider names one (Anthropic's, OpenAI's and Google's deprecations
  * pages), the verdict's words end `replacement: \`<id>\``, so the lock's refused reason carries it
@@ -383,57 +387,210 @@ export type Scheduled = {
   replacement: string;
 };
 
+/** One table of a page: the heading it sits under, its header cells and its body rows. */
+export type PageTable = { heading: string; header: string[]; rows: string[][] };
+
 /**
- * The model tables of a deprecations page served as Markdown (OpenAI's and Anthropic's): every pipe
- * table with a shutdown or retirement date column, a model column and a replacement column, one
- * row per model ID in backticks. The first row naming an ID wins (both pages list newest first).
- * Endpoints (`/v1/edits`) and fine-tuning rows are not models.
+ * Markdoc's list table (`{% table %}`: a `* cell` per cell, `---` between rows, the first row the
+ * header), which Google served until 2026-12, as the HTML table it stands for. Other Markdoc tags
+ * (`{% callout %}`, a heading's `{% id="..." %}`) carry no schedule and are dropped.
  */
-export function parseDeprecationTables(page: string): Scheduled[] {
-  const rows: Scheduled[] = [];
+function markdocTablesToHtml(page: string): string {
+  return page
+    .replace(/\{%\s*table\s*%\}([\s\S]*?)\{%\s*\/table\s*%\}/g, (_, body) => {
+      const rows = String(body)
+        .split(/^\s*---\s*$/m)
+        .map((row) =>
+          row
+            .split(/^\s*\*\s?/m)
+            .slice(1)
+            .map((cell) => cell.replace(/\s+/g, " ").trim()),
+        )
+        .filter((cells) => cells.length);
+      const tr = (cells: string[]) =>
+        `<tr>${cells.map((cell) => `<td>\n\n${cell}\n\n</td>`).join("")}</tr>`;
+      return `\n<table>\n${rows.map(tr).join("\n")}\n</table>\n`;
+    })
+    .replace(/\{%[^%]*%\}/g, "");
+}
+
+const ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+};
+
+function decodeEntities(text: string): string {
+  return text.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (whole, name: string) => {
+    if (name[0] !== "#") return ENTITIES[name.toLowerCase()] ?? whole;
+    const code =
+      name[1] === "x" || name[1] === "X"
+        ? Number.parseInt(name.slice(2), 16)
+        : Number.parseInt(name.slice(1), 10);
+    return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
+  });
+}
+
+/**
+ * Every table on a page, whatever form the provider serves it in: GitHub-flavoured Markdown pipe
+ * tables, HTML tables written into the Markdown, or Markdoc list tables. The page is rendered to
+ * HTML by Bun's own Markdown parser (Bun.markdown, CommonMark and GFM tables) and walked with Bun's
+ * HTMLRewriter (Cloudflare's lol-html), so nothing here depends on line layout. The first row of a
+ * table is its header, `th` or `td`; a cell's code spans keep their backticks, which is how a page
+ * marks a model ID.
+ */
+export function pageTables(page: string): PageTable[] {
+  const html = Bun.markdown.html(markdocTablesToHtml(page));
+  const tables: PageTable[] = [];
+  let heading = "";
+  let headingText: string | undefined;
+  let table: { heading: string; rows: string[][] } | undefined;
+  let row: string[] | undefined;
+  let cell: string | undefined;
+  const append = (text: string) => {
+    if (cell !== undefined) cell += text;
+    else if (headingText !== undefined) headingText += text;
+  };
+  const tidy = (text: string) =>
+    decodeEntities(text).replace(/\s+/g, " ").trim();
+  new HTMLRewriter()
+    .on("h1, h2, h3, h4, h5, h6", {
+      element(element) {
+        if (table) return;
+        headingText = "";
+        element.onEndTag(() => {
+          heading = tidy(headingText ?? "");
+          headingText = undefined;
+        });
+      },
+    })
+    .on("table", {
+      element(element) {
+        const open = { heading, rows: [] as string[][] };
+        table = open;
+        element.onEndTag(() => {
+          const [header = [], ...rows] = open.rows;
+          if (header.length)
+            tables.push({ heading: open.heading, header, rows });
+          table = undefined;
+        });
+      },
+    })
+    .on("tr", {
+      element(element) {
+        const open: string[] = [];
+        row = open;
+        element.onEndTag(() => {
+          if (open.length) table?.rows.push(open);
+          row = undefined;
+        });
+      },
+    })
+    .on("th, td", {
+      element(element) {
+        cell = "";
+        element.onEndTag(() => {
+          row?.push(tidy(cell ?? ""));
+          cell = undefined;
+        });
+      },
+    })
+    .on("code", {
+      element(element) {
+        append("`");
+        element.onEndTag(() => append("`"));
+      },
+    })
+    .on("br, p, li", {
+      element() {
+        append(" ");
+      },
+    })
+    .onDocument({
+      text(chunk) {
+        append(chunk.text);
+      },
+    })
+    .transform(html);
+  return tables;
+}
+
+/**
+ * A header cell naming the model column: "Model", "Affected model", "Deprecated model", and
+ * Google's managed "Agent" table, which it schedules the same way.
+ */
+const MODEL_HEADER = /\b(models?|agents?)\b/i;
+/** The shutdown column: "Shutdown date", "Retirement date", "Sunset", "End of life". */
+const SHUTDOWN_HEADER =
+  /shut\s*-?\s*down|retire|sunset|end[\s-]of[\s-]life|discontinu|removal/i;
+/** The replacement column: "Recommended replacement", "Listed replacement", "Migrate to". */
+const REPLACEMENT_HEADER =
+  /replace|instead|alternative|successor|migrat|upgrade to/i;
+/** A model ID as the pages write it, in a code span. Endpoints (`/v1/edits`) are not models. */
+const MODEL_ID = /`([a-z0-9][a-z0-9.:-]*)`/gi;
+
+/** A table's model, shutdown and replacement columns, found by their header cells; undefined if it has none. */
+function scheduleColumns(
+  header: readonly string[],
+): { model: number; date: number; replacement: number } | undefined {
+  const replacement = header.findIndex((name) => REPLACEMENT_HEADER.test(name));
+  const date = header.findIndex(
+    (name, at) => at !== replacement && SHUTDOWN_HEADER.test(name),
+  );
+  const model = header.findIndex(
+    (name, at) => at !== replacement && at !== date && MODEL_HEADER.test(name),
+  );
+  return model < 0 || date < 0 || replacement < 0
+    ? undefined
+    : { model, date, replacement };
+}
+
+/** One model row of a deprecations page, with the heading its table sits under. */
+export type ScheduledRow = Scheduled & { section: string };
+
+/**
+ * The schedule on a provider's deprecations page, read by structure: every table whose header
+ * cells name a model column, a shutdown or retirement date column and a replacement column, in
+ * any order and among any other columns, under any heading. One row per model ID in a code span
+ * in the model cell. The first row naming an ID wins (the pages list newest first). Fine-tuning
+ * rows are not models. A table with no replacement column (Anthropic's model status table, whose
+ * dates are "Not sooner than") is not a schedule.
+ */
+export function parseSchedule(page: string): ScheduledRow[] {
+  const rows: ScheduledRow[] = [];
   const seen = new Set<string>();
-  const cellsOf = (line: string) =>
-    line
-      .trim()
-      .replace(/^\|/, "")
-      .replace(/\|$/, "")
-      .split("|")
-      .map((cell) => cell.trim());
-  const lines = page.split("\n");
-  for (let i = 0; i + 1 < lines.length; i++) {
-    const header = lines[i] ?? "";
-    if (!/^\s*\|/.test(header) || !/^\s*\|\s*:?-{3,}/.test(lines[i + 1] ?? ""))
-      continue;
-    const names = cellsOf(header);
-    const date = names.findIndex((name) =>
-      /shutdown date|retirement date/i.test(name),
-    );
-    const model = names.findIndex(
-      (name) => /model/i.test(name) && !/replacement/i.test(name),
-    );
-    const replacement = names.findIndex((name) => /replacement/i.test(name));
-    i += 1;
-    if (date < 0 || model < 0 || replacement < 0) continue;
-    while (i + 1 < lines.length && /^\s*\|/.test(lines[i + 1] ?? "")) {
-      i += 1;
-      const cells = cellsOf(lines[i] ?? "");
-      const modelCell = cells[model] ?? "";
+  for (const table of pageTables(page)) {
+    const columns = scheduleColumns(table.header);
+    if (!columns) continue;
+    for (const cells of table.rows) {
+      const modelCell = cells[columns.model] ?? "";
       if (/^fine-tuning/i.test(modelCell)) continue;
-      const shutdownSaid = (cells[date] ?? "").replace(/\*\*/g, "").trim();
+      const shutdownSaid = (cells[columns.date] ?? "")
+        .replace(/\*\*/g, "")
+        .trim();
       const shutdown = dayOf(shutdownSaid);
-      for (const [, id] of modelCell.matchAll(/`([a-z0-9][a-z0-9.:-]*)`/gi)) {
+      for (const [, id] of modelCell.matchAll(MODEL_ID)) {
         if (!id || seen.has(id)) continue;
         seen.add(id);
         rows.push({
           id,
           shutdownSaid,
           ...(shutdown ? { shutdown } : {}),
-          replacement: (cells[replacement] ?? "").trim(),
+          replacement: (cells[columns.replacement] ?? "").trim(),
+          section: table.heading,
         });
       }
     }
   }
   return rows;
+}
+
+/** OpenAI's and Anthropic's deprecations pages (parseSchedule). */
+export function parseDeprecationTables(page: string): Scheduled[] {
+  return parseSchedule(page).map(({ section: _, ...row }) => row);
 }
 
 /**
@@ -625,43 +782,15 @@ function dayOf(text: string): string | undefined {
 }
 
 /**
- * Google's deprecations page, as Google serves it (Markdown with Markdoc `{% table %}` blocks): one
- * row per model, four cells (model, release date, shutdown date, replacement).
+ * Google's deprecations page (parseSchedule): a table per model family, under headings; the
+ * models already shut down sit under a "Deprecated models" heading. Google served the tables as
+ * Markdoc list tables until 2026-12, and as HTML tables since.
  */
 export function parseGoogleDeprecations(page: string): GoogleSchedule[] {
-  const rows: GoogleSchedule[] = [];
-  let heading = "";
-  let inTable = false;
-  let cells: string[] = [];
-  const flush = () => {
-    const id = /^`([^`]+)`/.exec(cells[0] ?? "")?.[1];
-    if (id && cells.length >= 3) {
-      const shutdownSaid = (cells[2] ?? "").trim();
-      rows.push({
-        id,
-        shutdownSaid,
-        ...(dayOf(shutdownSaid) ? { shutdown: dayOf(shutdownSaid) } : {}),
-        replacement: (cells[3] ?? "").trim(),
-        inDeprecatedSection: /deprecated models/i.test(heading),
-      });
-    }
-    cells = [];
-  };
-  for (const line of page.split("\n")) {
-    if (/^#{1,6}\s/.test(line)) heading = line;
-    else if (/\{%\s*table\s*%\}/.test(line)) {
-      inTable = true;
-      cells = [];
-    } else if (/\{%\s*\/table\s*%\}/.test(line)) {
-      flush();
-      inTable = false;
-    } else if (inTable && /^\s*---\s*$/.test(line)) flush();
-    else if (inTable && /^\s*\*\s?/.test(line))
-      cells.push(line.replace(/^\s*\*\s?/, ""));
-    else if (inTable && cells.length && line.trim())
-      cells[cells.length - 1] += ` ${line.trim()}`;
-  }
-  return rows;
+  return parseSchedule(page).map(({ section, ...row }) => ({
+    ...row,
+    inDeprecatedSection: /deprecated|shut\s*-?\s*down|retired/i.test(section),
+  }));
 }
 
 /** What countTokens answered for one model: its status and error message. */
@@ -976,22 +1105,43 @@ async function pool<T, R>(
 }
 
 /**
- * A provider's deprecations page, parsed. A page that can't be read, or that yields no rows, is an
- * error: the replacement and the dates would be missing, and a blind check must not pass.
+ * The fewest schedule rows each provider's deprecations page can sensibly yield: about half of
+ * what it gave on 2026-12-16 (Anthropic 21, OpenAI 173, Google 100). Providers add rows and seldom
+ * remove them, so far fewer means the parse lost a table, not that the provider dropped models.
+ */
+export const MIN_SCHEDULE_ROWS = {
+  anthropic: 10,
+  openai: 80,
+  google: 50,
+} as const;
+
+/**
+ * A provider's deprecations page, parsed. A page that can't be read, that yields no rows, or that
+ * yields far fewer than it should (`minRows`), is an error naming the provider and the address:
+ * the replacements and the dates would be missing, and a blind check must not pass.
  */
 export async function readSchedule<T>(
   label: string,
   url: string,
   parse: (page: string) => T[],
   errors: string[],
+  minRows = 1,
 ): Promise<T[]> {
   try {
     const page = await fetchWithRetry(url);
     const text = await page.text();
-    const rows = page.ok ? parse(text) : [];
+    if (!page.ok) {
+      errors.push(`${label} (${url}): HTTP ${page.status}`);
+      return [];
+    }
+    const rows = parse(text);
     if (!rows.length)
       errors.push(
         `${label} (${url}): HTTP ${page.status}, no schedule rows found; its format may have changed`,
+      );
+    else if (rows.length < minRows)
+      errors.push(
+        `${label} (${url}): only ${rows.length} schedule rows found, fewer than the ${minRows} expected; its format may have changed`,
       );
     return rows;
   } catch (error) {
@@ -1150,6 +1300,7 @@ export async function run(options: {
       pages[provider],
       parseDeprecationTables,
       errors,
+      MIN_SCHEDULE_ROWS[provider],
     );
     const got = await source.list(provider);
     if (!got?.ok) {
@@ -1183,6 +1334,7 @@ export async function run(options: {
     pages.google,
     parseGoogleDeprecations,
     errors,
+    MIN_SCHEDULE_ROWS.google,
   );
   const listing = await source.google();
   if (!listing?.ok) {

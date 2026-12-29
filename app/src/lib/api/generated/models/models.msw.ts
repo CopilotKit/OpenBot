@@ -33,13 +33,13 @@ export const getGetModelCatalogueResponseMock = (): ModelCatalogue => ({
       defaultEffort: "medium",
     },
     {
-      id: "gpt-6.1-pro",
-      label: "GPT-6.1 Pro",
+      id: "gpt-6.2-sol",
+      label: "GPT-6.2 Sol",
       vendor: "openai",
       efforts: ["medium", "high", "xhigh"],
       defaultEffort: "high",
     },
-    { id: "gpt-6.1-mini", label: "GPT-6.1 Mini", vendor: "openai" },
+    { id: "gpt-6-luna", label: "GPT-6 Luna", vendor: "openai" },
   ],
   choosable: true,
   listed: true,
@@ -56,12 +56,12 @@ export const getGetModelCatalogueResponseMock = (): ModelCatalogue => ({
 });
 
 export const getGetModelChoiceResponseMock = (): ModelChoice => ({
-  model: "gpt-6.1-pro",
+  model: "gpt-6.2-sol",
   effort: "xhigh",
 });
 
 export const getReplaceModelChoiceResponseMock = (): ModelChoice => ({
-  model: "gpt-6.1-pro",
+  model: "gpt-6.2-sol",
   effort: "xhigh",
 });
 

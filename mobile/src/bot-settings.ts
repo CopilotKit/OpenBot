@@ -185,7 +185,7 @@ export function botUpdate(
     ...(patch.defaultModel !== undefined
       ? { defaultModel: patch.defaultModel }
       : {}),
-  };
+  } as UpdateBotRequest;
 }
 
 /**

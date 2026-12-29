@@ -9,10 +9,11 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import { ActiveBotProvider, useActiveBot } from "@/lib/copilot/active-bot";
 import { BotTools } from "@/lib/copilot/bot-tools";
 import { SkillTools } from "@/lib/copilot/skill-tools";
-import { skillListQueryOptions } from "@/lib/skills/queries";
 import { SKILL_CREATOR_SLUG } from "@/lib/skills/proposal";
+import { skillListQueryOptions } from "@/lib/skills/queries";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
+import { answerAppsApi } from "./apps-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList } from "./bots-api";
 import { settleReactWork } from "./settle-react-work";
@@ -107,6 +108,21 @@ function serving(grant: string) {
         await released;
         return skillsResponse([existingSkill]);
       }
+      const apps = answerAppsApi(input, init, {
+        servers: [
+          {
+            id: "fernhill-seed-shop",
+            title: "Fernhill Seed Shop",
+            tools: [
+              {
+                name: "look_up_seed_stock",
+                ref: "fernhill-seed-shop/look_up_seed_stock",
+              },
+            ],
+          },
+        ],
+      });
+      if (apps) return apps;
       if (path === "/api/plugins") {
         await released;
         return Response.json({
@@ -258,4 +274,29 @@ test("the skill reads tell the Bot about skills that loaded after the tools turn
     {},
   );
   expect(String(read)).toContain("List what moved this week.");
+});
+
+/*
+ * FOUND LIVE (stock Pydantic AI Bot, gpt-4o-mini): after the person answered its question, the Bot
+ * asked read_skill for the seed shop's tool by name. Told only "there is no skill called that, call
+ * list_skills", it listed skills and asked the person again (0 of 5 live replays); told the tool and
+ * the search that loads it, it searched with the exact select: (5 of 5).
+ */
+test("a skill read of an app's tool is told the tool and the call that reaches it", async () => {
+  const { kept } = await skillToolsLoaded();
+  const read = String(
+    await kept.handler("read_skill")?.(
+      { slug: "fernhill-seed-shop__look_up_seed_stock" },
+      {},
+    ),
+  );
+  expect(read).toContain(
+    'search_tools with "select:mcp__fernhill-seed-shop__look_up_seed_stock"',
+  );
+  expect(read).not.toContain("Call list_skills");
+  // A name no skill and no tool answers to still points at the list of skills.
+  const nothing = String(
+    await kept.handler("read_skill")?.({ slug: "no-such-thing" }, {}),
+  );
+  expect(nothing).toContain("Call list_skills");
 });

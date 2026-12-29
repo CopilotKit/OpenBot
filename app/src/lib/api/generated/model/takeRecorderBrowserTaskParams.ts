@@ -9,8 +9,6 @@ export type TakeRecorderBrowserTaskParams = {
    * @maximum 25
    */
   wait?: number;
-  /**
-   * Whether the person has turned on "Let your Bots use this browser" in this Recorder. Kept on the connection as last seen, so a Bot can be told the browser is connected but not allowed yet. Absent: not known.
-   */
+  /** Whether the person has turned on "Let your Bots use this browser" in this Recorder. Kept on the connection as last seen, so a Bot can be told the browser is connected but not allowed yet. Absent: not known. */
   consented?: boolean;
 };

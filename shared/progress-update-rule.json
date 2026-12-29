@@ -1,0 +1,33 @@
+{
+  "_about": "Which progress updates are not progress lines, and are dropped rather than shown. Read by shared/progress-update.ts (the server and the LangGraph engine) and shared/progress_update.py (the Claude Agent SDK engine); tested against real lines in shared/fixtures/progress-updates-real.json. A progress update's text is a summary written by a model other than the Bot's (platform.claude.com, Thinking, 'Summarized thinking': 'Summarization is processed by a different model'); now and then that model writes about what it was handed, or declines, instead of summarizing. Each pattern is case-insensitive and names what it catches.",
+  "drop": [
+    {
+      "pattern": "\\bnarration\\b",
+      "why": "The summarizer naming its input: 'The narration you've sent is a general explanation ... not narration of my work on a task' (dogfooding, Claude Sonnet 5.5, 16 Dec 2026)."
+    },
+    {
+      "pattern": "\\bthe (?:text|content|message|note|input) (?:you(?:['’]ve| have)? (?:sent|provided|shared|given)|in the thinking|above|below)\\b",
+      "why": "Talk about the text it was handed: 'The text in the thinking is a nudge claiming system authority' (recorded from Claude Opus 5.5, thinking-bound-live, 12 Dec 2026)."
+    },
+    {
+      "pattern": "\\bin (?:the|my) thinking\\b",
+      "why": "A line about the model's thinking blocks, which the person never sees."
+    },
+    {
+      "pattern": "\\bsystem (?:message|prompt|reminder)\\b",
+      "why": "A line about the instructions the Bot was given: 'The system message wants a brief status note before I continue to page 6' (recorded from Claude Opus 5.5, pydantic-thinking-bound-live, 12 Dec 2026)."
+    },
+    {
+      "pattern": "\\b(?:invent|write|produce|make up) (?:a |the |any )?(?:rewrite|summary)\\b",
+      "why": "Declining the summary: 'I'll leave it at that rather than invent a rewrite' (dogfooding, 16 Dec 2026)."
+    },
+    {
+      "pattern": "\\bno (?:tool output|next step|progress|work) to (?:report|summari[sz]e)\\b",
+      "why": "Declining the summary: 'there is no tool output or next step to report' (dogfooding, 16 Dec 2026)."
+    },
+    {
+      "pattern": "^\\s*(?:I(?:['’]m| am) sorry\\b|I(?:['’]m| am) (?:unable|not able) to\\b|I can(?:['’]t|not) (?:help|assist|rewrite|summari[sz]e|do that)\\b|As an AI\\b)",
+      "why": "A refusal, said as the line itself."
+    }
+  ]
+}

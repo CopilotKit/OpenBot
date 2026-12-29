@@ -47,13 +47,12 @@ _AGNO_INTERNAL_TOOL_KEYS = ("requires_confirmation", "external_execution", "appr
 
 @dataclass
 class _CleanToolsLiteLLM(LiteLLM):
-    """LiteLLM model that strips Agno-internal metadata from outgoing tool schemas, sends each step
-    with only the words the model said, and reminds the model to say a line after five silent tool
-    steps in a row (`sent.py`). Both are only in the messages each call sends; Agno's own run
-    messages never hold them."""
+    """LiteLLM model that strips Agno-internal metadata from outgoing tool schemas, and sends each
+    step with only the words the model said (`sent.py`), in the messages each call sends only; Agno's
+    own run messages never hold it."""
 
     def _format_messages(self, messages, compress_tool_results=False):
-        return as_sent(super()._format_messages(messages, compress_tool_results), self.id)
+        return as_sent(super()._format_messages(messages, compress_tool_results))
 
     def _format_tools(self, tools):
         formatted = super()._format_tools(tools)

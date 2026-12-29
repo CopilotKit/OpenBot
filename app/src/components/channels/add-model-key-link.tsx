@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { buttonVariants } from "@/components/ui/button";
+import { ADD_MODEL_KEY_PATH } from "@/lib/ai-connection/paths";
 import { hostedSignInAddress } from "@/lib/auth/hosted";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
@@ -34,7 +35,7 @@ export function connectYourAiHref(from: string): string {
 }
 
 /** Where an admin adds the key: a new credential in Admin, under Vault. */
-export const ADD_MODEL_KEY_PATH = "/admin/credentials/new";
+export { ADD_MODEL_KEY_PATH };
 
 /**
  * What the server says on OpenBot Cloud to an admin of an organization whose access was removed
@@ -56,6 +57,13 @@ export function signInAgainHref(from: string, organization?: string): string {
     organization ? { organizationId: organization } : undefined,
   );
 }
+
+/**
+ * The server's sentences for a conversation its provider won't take again (too long, or one it can't
+ * read) ask for a new one: sent again as it is, it is refused again. For one too long, Claude and
+ * ChatGPT ask for a new chat too.
+ */
+const ASKS_FOR_NEW_CONVERSATION = /\bstart a new conversation\b/i;
 
 /**
  * Add a model key, beside the sentence that says there is none: where the admin already is when
@@ -91,6 +99,16 @@ export function AddModelKeyLink({ reason }: { reason: string }) {
         href={connectYourAiHref(window.location.pathname)}
       >
         Connect your AI
+      </a>
+    );
+  if (ASKS_FOR_NEW_CONVERSATION.test(reason))
+    return (
+      <a
+        className={cn(buttonVariants({ size: "sm", variant: "outline" }))}
+        // Opens on the Bot last talked to: this one.
+        href="/channel/new"
+      >
+        New conversation
       </a>
     );
   if (reason !== NO_AI_CONNECTION || !isOrganizationAdmin(me?.role))

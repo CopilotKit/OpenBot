@@ -54,7 +54,13 @@ export type NeedsPersonReason =
   /** 402 Payment Required. */
   | "billing"
   /** 401 or 403: a key or a sign-in the provider would not take. */
-  | "key";
+  | "key"
+  /**
+   * The provider is not set up to serve this model for this account, whatever status it said it
+   * with: a router with no provider key for the model, a plan or region the model needs. Only the
+   * person (or their admin) fixes it, in the provider's account, or by choosing another model.
+   */
+  | "setup";
 
 export type SortedAnswer =
   | { class: "temporary"; kind: FailureKind; askedMs?: number }
@@ -75,6 +81,9 @@ type Policy = {
   patterns: Record<
     | "silent"
     | "spent"
+    | "spentKinds"
+    | "setup"
+    | "setupKinds"
     | "notSpent"
     | "tooLarge"
     | "wrongKey"
@@ -88,6 +97,7 @@ type Policy = {
     string
   >;
   brokenCodes: string[];
+  unreachedStatuses: number[];
   unreachedCodes: string[];
 };
 
@@ -100,6 +110,9 @@ const pattern = (name: keyof Policy["patterns"]) =>
   new RegExp(RETRY_POLICY.patterns[name], "i");
 const SILENT = pattern("silent");
 const SPENT = pattern("spent");
+const SPENT_KINDS = pattern("spentKinds");
+const SETUP = pattern("setup");
+const SETUP_KINDS = pattern("setupKinds");
 const NOT_SPENT = pattern("notSpent");
 const TOO_LARGE = pattern("tooLarge");
 const WRONG_KEY = pattern("wrongKey");
@@ -110,7 +123,16 @@ const GOOGLE_QUOTA = pattern("googleQuota");
 const GOOGLE_NO_QUOTA = pattern("googleNoQuota");
 const BROKEN_WORDS = pattern("brokenWords");
 const BROKEN_CODES = new Set(RETRY_POLICY.brokenCodes);
+const UNREACHED_STATUSES = new Set(RETRY_POLICY.unreachedStatuses);
 const UNREACHED_CODES = new Set(RETRY_POLICY.unreachedCodes);
+
+/**
+ * Whether a status is a proxy in front of the model's address saying nothing is there (Cloudflare's
+ * 521, 522, 523 and 530): the address is down or gone, not a provider having a moment.
+ */
+export function isUnreachedStatus(status: number | undefined): boolean {
+  return status !== undefined && UNREACHED_STATUSES.has(status);
+}
 
 /** The AG-UI CUSTOM event a run sends while it waits to ask its model again. */
 export const RECONNECTING = "openbot.reconnecting";
@@ -239,12 +261,38 @@ export function quotaOf(
     if (DAILY.test(text)) return "daily_quota";
     return undefined;
   }
-  if (
-    /insufficient_quota|billing|enforced_spend_limit/.test(kinds) ||
-    SPENT.test(text)
-  )
-    return "spend";
+  if (SPENT_KINDS.test(kinds) || SPENT.test(text)) return "spend";
   if (DAILY.test(text)) return "daily_quota";
+  return undefined;
+}
+
+/**
+ * Whether the provider says it is not set up to serve this model for this account: a router with no
+ * provider key for the model, a plan, subscription or region the model needs. FOUND ON OPENBOT CLOUD,
+ * 2026-12-15: a person's router answered `503 {"error":{"type":"service_unavailable","code":
+ * "no_providers_configured","message":"No provider key is set up for any provider that has this
+ * model. Add keys from more providers in Keys."}}`; read by its status it was an outage, asked again
+ * eleven times, and the run ended "the provider is overloaded".
+ */
+export function isSetupProblem(text: string, kinds = ""): boolean {
+  return SETUP.test(text) || SETUP_KINDS.test(kinds);
+}
+
+/**
+ * THE ONE RULE for an answer whose status looks temporary (a 408, 409, 429, 5xx, or an error part way
+ * through a stream): words that say only the person can fix it decide before the status. A limit or
+ * spend cap, a key, or a setup the provider lacks is never asked again, whatever status it came with
+ * (Claude Code ends the turn at once on a plan's limit and never retries what isn't a throttle or an
+ * outage; Google never retries FAILED_PRECONDITION; code.claude.com/docs/en/errors, aip.dev/194).
+ */
+export function personMustFix(
+  text: string,
+  kinds = "",
+): NeedsPersonReason | undefined {
+  const quota = quotaOf(text, kinds);
+  if (quota) return quota;
+  if (WRONG_KEY.test(text) || WRONG_KEY.test(kinds)) return "key";
+  if (isSetupProblem(text, kinds)) return "setup";
   return undefined;
 }
 
@@ -276,8 +324,8 @@ export function sortProviderAnswer(
   if (SILENT.test(text)) return { class: "temporary", kind: "stalled" };
   if (status === undefined) return { class: "other" };
   if (status === 429) {
-    const quota = quotaOf(text, kinds);
-    if (quota) return { class: "needs_person", reason: quota };
+    const mustFix = personMustFix(text, kinds);
+    if (mustFix) return { class: "needs_person", reason: mustFix };
     // Groq answers a request bigger than its per-minute token limit with a 429: never fits.
     if (toldNotTo || TOO_LARGE.test(text)) return { class: "other" };
     const askedMs = askedWaitMs(headers, text, now);
@@ -302,9 +350,34 @@ export function sortProviderAnswer(
       WRONG_KEY.test(kinds)
     )
       return { class: "needs_person", reason: "key" };
+    if (isSetupProblem(text, kinds))
+      return { class: "needs_person", reason: "setup" };
+    // Every other 4xx: the same request is refused again. Never asked again, whatever it says.
     return { class: "other" };
   }
+  /*
+   * A 408, a 409 or a 5xx: what it says decides before its status. FOUND ON OPENBOT CLOUD, 2026-12-14:
+   * OpenAI's ChatGPT plan answers its usage limit with a 500 (`{"error":{"message":"The usage limit
+   * has been reached", "type":"server_error"}}`, a 429 on 2026-12-09). Read by its status alone it
+   * was a server error, asked again ten times, and the run carried on twice more: 33 calls and eight
+   * to ten minutes, in 135 runs in six hours, to end "the provider is overloaded". A limit, a spend
+   * cap or a key needs the person whatever status it comes with: Claude Code ends the turn at once
+   * on a plan's limit ("You've hit your 5-hour limit · resets 3:10pm"), with no retries, measured from
+   * its own transcripts on 2026-12-14, and stops even its unattended watchdog on a spend limit
+   * (code.claude.com/docs/en/errors, "When the retry watchdog stops retrying").
+   */
+  const mustFix = personMustFix(text, kinds);
+  if (mustFix) return { class: "needs_person", reason: mustFix };
   if (toldNotTo) return { class: "other" };
+  /*
+   * A proxy in front of the model's address saying nothing is there: Cloudflare's 530 "Cloudflare
+   * Tunnel error" page for a person's own model address whose tunnel was down (OpenBot Cloud,
+   * 2026-12-14: asked again as a server error until the run's 15-minute stall check ended it). Asked
+   * again as briefly as a refused connection (`unreached`, two tries, as OpenAI's SDKs retry a
+   * connection error twice), then the person is told their model's address can't be reached.
+   */
+  if (isUnreachedStatus(status))
+    return { class: "temporary", kind: "unreached" };
   if (status === 408 || status === 409 || status >= 500) {
     const askedMs = askedWaitMs(headers, text, now);
     return {
@@ -376,9 +449,72 @@ function textOf(link: Link): string {
   return parts.join(" ");
 }
 
+/** An HTTP status written as an error's `code`, a number or its three digits. */
+function codeStatus(value: unknown): number | undefined {
+  const status =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && /^[45]\d\d$/.test(value)
+        ? Number(value)
+        : undefined;
+  return status !== undefined &&
+    Number.isInteger(status) &&
+    status >= 400 &&
+    status <= 599
+    ? status
+    : undefined;
+}
+
+/**
+ * The HTTP status a provider's error sent inside a stream gives as its `code`, where the stream
+ * itself began with a 200. Google's error object is `{"code": 503, "message": …, "status":
+ * "UNAVAILABLE"}`, its `code` "the HTTP status code" (google.aip.dev/193, read 18 Dec 2026);
+ * OpenRouter's is `{"code": <number>, "message": …}`, sent inside a chunk with `finish_reason:
+ * "error"` once the stream began (openrouter.ai/docs/api-reference/errors, read 18 Dec 2026); and
+ * LiteLLM's proxy sends `"type": "None"` beside the status as its code
+ * (github.com/BerriAI/litellm/issues/3253), a string in some versions. The AI SDK's OpenAI-compatible
+ * adapter keeps only `message`, `type`, `param` and `code`, so a Google 503 reached the policy as
+ * `{message, code: 503}` with no kind, and was never asked again.
+ */
+function bodyStatusOf(link: Link): number | undefined {
+  const fromCode = codeStatus(link.code);
+  if (fromCode !== undefined) return fromCode;
+  const bodies: unknown[] = [link.error, link.body, link.data];
+  // As the AI SDK's runtime throws it: `AI SDK stream error: {…}`.
+  if (typeof link.message === "string") {
+    const at = link.message.indexOf("{");
+    if (at >= 0 && /stream error/i.test(link.message.slice(0, at))) {
+      try {
+        bodies.push(JSON.parse(link.message.slice(at)));
+      } catch {
+        // Not JSON.
+      }
+    }
+  }
+  for (let body of bodies) {
+    if (Array.isArray(body)) body = body[0];
+    for (
+      let level = asRecord(body), depth = 0;
+      level && depth < 4;
+      depth += 1
+    ) {
+      const status = codeStatus(level.code);
+      if (status !== undefined) return status;
+      level = asRecord(level.error);
+    }
+  }
+  return undefined;
+}
+
 /** The kinds a link's error body names, from an object or a JSON string. */
 function kindsOf(link: Link): string {
   const bodies: unknown[] = [link.error, link.body, link.data];
+  /*
+   * A provider's own error event, handed on as it is: OpenAI's Responses API puts the code on the
+   * event (`{"type":"error","code":"server_error",…}`), and the AI SDK passes that event on as the
+   * error (seen 18 Dec 2026: read as no kind, never asked again).
+   */
+  if (link.type === "error") bodies.push(link);
   if (typeof link.responseBody === "string") {
     try {
       bodies.push(JSON.parse(link.responseBody));
@@ -427,7 +563,7 @@ function namesOf(link: Link): string {
 
 /** Names of a stop the caller asked for, or of an answer the same request would get again. */
 const NEVER_AGAIN =
-  /\b(?:AbortError|OpenBotContextRoomExhausted|AI_LoadAPIKeyError|ModelDeclinedError|MessageTooLongError|HarnessRunError)\b/;
+  /\b(?:AbortError|OpenBotContextRoomExhausted|AI_LoadAPIKeyError|ModelDeclinedError|MessageTooLongError|ContextTooLongError|HarnessRunError)\b/;
 
 /**
  * A thrown model-call failure, sorted: the first answer in it with a status decides, else a
@@ -463,18 +599,24 @@ export function sortModelFailure(
       now,
     );
   }
-  // A provider's error part way through a stream that began with a 200: its kind says.
+  // A provider's error part way through a stream that began with a 200, with its status as its code.
+  for (const link of chain) {
+    const status = bodyStatusOf(link);
+    if (status === undefined) continue;
+    return sortProviderAnswer(
+      { status, headers: headersOf(link), text, kinds: kindsOf(link) },
+      now,
+    );
+  }
+  // Else its kind says.
   for (const link of chain) {
     const kinds = kindsOf(link);
     if (!kinds) continue;
-    if (THROTTLE_KINDS.test(kinds)) {
-      const quota = quotaOf(text, kinds);
-      return quota
-        ? { class: "needs_person", reason: quota }
-        : { class: "temporary", kind: "throttled" };
-    }
-    if (/billing|insufficient_quota/.test(kinds))
-      return { class: "needs_person", reason: "spend" };
+    // Words before kind, as for an answer with a status: a usage limit sent as a `server_error`.
+    const mustFix = personMustFix(text, kinds);
+    if (mustFix) return { class: "needs_person", reason: mustFix };
+    if (THROTTLE_KINDS.test(kinds))
+      return { class: "temporary", kind: "throttled" };
     if (/authentication|permission|invalid_api_key/.test(kinds))
       return { class: "needs_person", reason: "key" };
     if (SERVER_KINDS.test(kinds)) return { class: "temporary", kind: "server" };

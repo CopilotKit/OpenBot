@@ -3,8 +3,8 @@
  */
 import type { ArtifactTitle } from "./artifactTitle";
 
-export interface UpdateArtifactRequest {
+export type UpdateArtifactRequest = {
   title?: ArtifactTitle;
   /** Pin it for the caller, or unpin it. */
   pinned?: boolean;
-}
+} & ({ title: ArtifactTitle } | { pinned: boolean });

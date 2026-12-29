@@ -8,6 +8,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { CONVERSATION_CALLS } from "./settings-tool-cards-conversations.calls";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * `manage_conversation`'s card holds its layout in a conversation, and reads as the conversation
@@ -43,7 +44,7 @@ type Theme = (typeof THEMES)[number];
 type Window = { width: number; height: number };
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "settings-tool-cards-conversations.fixture.tsx"),
     ],

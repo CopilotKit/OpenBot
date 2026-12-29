@@ -39,9 +39,12 @@ and the new, and this repository's change follows.
 - **The API description (a) lands with its server change.** Every server check that holds the server
   to the description runs against yours, as it would when the server next takes OpenBot's `main`.
   When the server doesn't serve your new operations yet, the check stays pending and names the check
-  that fails without the server change. Once that server change is pinned to your head, ready and
-  green, the check runs again with it and goes green: merge yours, and the server change lands right
-  after it. Merged alone, (a) would hold up every server change until its server half landed (13 Dec
+  that fails without the server change. That includes the server's own build: its types are checked
+  against the clients generated from your description, and a type error the server's `main` doesn't
+  have holds the check pending, naming the file and the error, until a server change that builds
+  with yours is ready. An addition the server already builds with passes at once. Once that server
+  change is pinned to your head, ready and green, the check runs again with it and goes green: merge
+  yours, and the server change lands right after it. Merged alone, (a) would hold up every server change until its server half landed (13 Dec
   2026). This is how Zuul gates a change that depends on one in another repository: tested together,
   never one merged ahead of what it needs
   ([Zuul, "Cross-project dependencies"](https://zuul-ci.org/docs/zuul/latest/gating.html)).
@@ -51,7 +54,8 @@ and the new, and this repository's change follows.
   server change has landed.
 - **From a fork,** the check is red until a maintainer has read the change and runs it.
 - **Never get around it** with an admin merge. App code the server doesn't serve breaks every server
-  change that follows until the server catches up.
+  change that follows until the server catches up. Nobody can: its ruleset has an empty bypass list,
+  admins included, and CI fails on `main` if that ever changes (`scripts/required-checks.ts`).
 
 ## The release note goes in the description, not in CHANGELOG.md
 
@@ -93,15 +97,20 @@ request merges, by editing its description before the release is prepared.
   check run only the test files that import what you changed (or name it), when that is quicker
   than running them all; a change to installs, configuration, stylesheets or CI itself runs
   everything.
-- **Its real-browser tests run in Chromium.** WebKit runs them on every push to `main` and on a pull
-  request labelled `webkit`, `full-ci` or `release`; `webkit` runs the whole cross-browser list in
+- **Its real-browser tests run in Chromium.** WebKit runs them on `main`'s batch runs (below) and on
+  a pull request labelled `webkit`, `full-ci` or `release`; `webkit` runs the whole cross-browser list in
   both engines even where the change reaches only a few of its files. Without a label, when the
   cross-browser list runs, a short WebKit smoke runs beside it: the two tests that only WebKit has
   failed on. A changed test that asks for WebKit still runs there, in `tests (changed files)`.
 - **It merges when its own run passes.** Once it is approved and CI's `verify` passes, a maintainer
   merges it. There is no merge queue: every push to `main` then runs everything, and nothing is
-  released, signed or published from a commit whose CI there is not green. You don't need to update
-  your branch from `main` for it to merge, unless it changes the database (below).
+  released, signed or published from a commit whose CI there is not green. The real-browser tests on
+  `main` run in batches, in Chromium and WebKit, normally once every 20 minutes, on the newest commit
+  pushed in that time: an older commit's run stops before its browser tests only once every browser
+  test job of that newest run passed (every other check of the older commit still runs, and
+  passed), and runs them itself if any did not pass or nothing is confirmed in time. A red batch
+  names every commit in it. You don't need to update your branch from `main` for it to merge,
+  unless it changes the database (below).
 - **A change to the database must be up to date with `main`.** A pull request that changes
   `compatibility.database` in `release-policy.json` also changes the one line of
   `.github/database-guard` (`bun scripts/database-guard.ts write`). Two such pull requests conflict

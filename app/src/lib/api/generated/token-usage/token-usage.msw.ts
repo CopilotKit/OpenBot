@@ -98,7 +98,7 @@ export const getGetTokenUsageResponseMock = (): TokenUsageReport => ({
 });
 
 export const getExportTokenUsageResponseMock = (): string =>
-  "periodStart,personId,personName,personEmail,teams,botId,botName,provider,model,requests,inputTokens,cacheReadTokens,cacheWriteTokens,outputTokens,reasoningTokens,totalTokens\n2026-12-01,user_8f2c,Ada Lovelace,ada@example.com,Research; Platform,research-assistant,Research Assistant,anthropic,claude-sonnet-4-5,42,18200,96000,4100,12650,0,130950\n";
+  "periodStart,personId,personName,personEmail,teams,botId,botName,provider,model,requests,inputTokens,cacheReadTokens,cacheWriteTokens,outputTokens,reasoningTokens,totalTokens\n2026-12-01,user_8f2c,Ada Lovelace,ada@example.com,Research; Platform,research-assistant,Research Assistant,anthropic,claude-sonnet-5-5,42,18200,96000,4100,12650,0,130950\n";
 
 export const getGetTokenUsageMockHandler = (
   overrideResponse?:

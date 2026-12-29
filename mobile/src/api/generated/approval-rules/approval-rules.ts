@@ -14,10 +14,62 @@ import type {
   ApprovalRulePage,
   ApprovalSettings,
   ListApprovalRulesParams,
+  ListOrganizationToolPermissionsParams,
+  OrganizationToolPermission,
+  OrganizationToolPermissionPage,
+  SetOrganizationToolPermissionRequest,
   UpdateApprovalSettingsRequest,
 } from "../model";
 
 import { apiRequest } from "../../request";
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
+
+const jsonRequestOptions = <Method extends string>(
+  method: Method,
+  body: unknown,
+  headers: globalThis.Parameters<typeof getHeaders>[number],
+) => ({
+  method,
+  headers: getHeaders({ "Content-Type": "application/json" }, headers),
+  body: JSON.stringify(body),
+});
 
 export const getGetApprovalSettingsUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/approval-settings`;
@@ -53,37 +105,84 @@ export const updateApprovalSettings = async (
   updateApprovalSettingsRequest: UpdateApprovalSettingsRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ApprovalSettings> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ApprovalSettings>(
     getUpdateApprovalSettingsUrl(organizationId),
     {
       ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(updateApprovalSettingsRequest),
+      ...jsonRequestOptions(
+        "PATCH",
+        updateApprovalSettingsRequest,
+        options?.headers,
+      ),
+    },
+  );
+};
+
+export const getListOrganizationToolPermissionsUrl = (
+  organizationId: string,
+  params?: ListOrganizationToolPermissionsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/tool-permissions?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/tool-permissions`;
+};
+
+/**
+ * Return one page of the app actions an administrator set for everybody in the organization, newest first: every one set to anything but members_choose. Each holds for every Bot of every person, and each person's own permission for that action applies only where it is stricter. Everybody in the organization may read them, because they decide what each person's own choices come to. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the organization's tool permissions
+ */
+export const listOrganizationToolPermissions = async (
+  organizationId: string,
+  params?: ListOrganizationToolPermissionsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationToolPermissionPage> => {
+  return apiRequest<OrganizationToolPermissionPage>(
+    getListOrganizationToolPermissionsUrl(organizationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getSetOrganizationToolPermissionUrl = (
+  organizationId: string,
+  appId: string,
+  toolName: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/tool-permissions/${encodeURIComponent(String(appId))}/${encodeURIComponent(String(toolName))}`;
+};
+
+/**
+ * Set what happens when any Bot of anyone in the organization uses one action of an app: members_choose, always_ask or blocked (see OrganizationToolPermissionLevel). members_choose removes what was set, and each person's own permission applies again. An action the app no longer offers may still be set, and holds if it comes back. Recorded on the audit trail. Only an administrator may set it.
+ * @summary Set one app action's permission for everybody
+ */
+export const setOrganizationToolPermission = async (
+  organizationId: string,
+  appId: string,
+  toolName: string,
+  setOrganizationToolPermissionRequest: SetOrganizationToolPermissionRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationToolPermission> => {
+  return apiRequest<OrganizationToolPermission>(
+    getSetOrganizationToolPermissionUrl(organizationId, appId, toolName),
+    {
+      ...options,
+      ...jsonRequestOptions(
+        "PUT",
+        setOrganizationToolPermissionRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -138,35 +237,9 @@ export const createApprovalRule = async (
   approvalRuleInput: ApprovalRuleInput,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ApprovalRule> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ApprovalRule>(getCreateApprovalRuleUrl(organizationId), {
     ...options,
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...getHeaders(options?.headers),
-    },
-    body: JSON.stringify(approvalRuleInput),
+    ...jsonRequestOptions("POST", approvalRuleInput, options?.headers),
   });
 };
 
@@ -187,37 +260,11 @@ export const updateApprovalRule = async (
   approvalRuleChange: ApprovalRuleChange,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ApprovalRule> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ApprovalRule>(
     getUpdateApprovalRuleUrl(organizationId, approvalRuleId),
     {
       ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(approvalRuleChange),
+      ...jsonRequestOptions("PATCH", approvalRuleChange, options?.headers),
     },
   );
 };
@@ -260,37 +307,15 @@ export const translateApprovalRules = async (
   approvalRuleDraftDescription: ApprovalRuleDraftDescription,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ApprovalRuleDraftTranslation> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ApprovalRuleDraftTranslation>(
     getTranslateApprovalRulesUrl(organizationId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(approvalRuleDraftDescription),
+      ...jsonRequestOptions(
+        "POST",
+        approvalRuleDraftDescription,
+        options?.headers,
+      ),
     },
   );
 };
@@ -308,37 +333,15 @@ export const replayApprovalRules = async (
   approvalRuleDraftReplayInput: ApprovalRuleDraftReplayInput,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ApprovalRuleDraftReplay> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ApprovalRuleDraftReplay>(
     getReplayApprovalRulesUrl(organizationId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(approvalRuleDraftReplayInput),
+      ...jsonRequestOptions(
+        "POST",
+        approvalRuleDraftReplayInput,
+        options?.headers,
+      ),
     },
   );
 };
@@ -356,37 +359,11 @@ export const batchCreateApprovalRules = async (
   approvalRuleDraftBatch: ApprovalRuleDraftBatch,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ApprovalRuleDraftSavedRules> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ApprovalRuleDraftSavedRules>(
     getBatchCreateApprovalRulesUrl(organizationId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(approvalRuleDraftBatch),
+      ...jsonRequestOptions("POST", approvalRuleDraftBatch, options?.headers),
     },
   );
 };

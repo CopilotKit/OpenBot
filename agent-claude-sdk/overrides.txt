@@ -1,0 +1,11 @@
+# Replaces what a package this Bot installs asks for, in both locks (scripts/python-locks.sh).
+#
+# ag-ui-claude-sdk pins claude-agent-sdk to one exact version (0.3.0 asks for ==0.2.170, which
+# bundles Claude Code 2.1.306). The SDK package decides which Claude Code this harness starts, and
+# Anthropic turns away a Claude Code too old for the model (tests/test_claude_code_version.py), so
+# the Claude Code version is this Bot's to choose, not the adapter's. The adapter's README gives the
+# exact pin's reason: its opt-in native child recovery (`native_child_recovery`) drives one Claude
+# Code version's files, which this Bot never turns on. The SDK only adds between these versions
+# (0.2.171 to 0.2.182: newer Claude Code, and HookMatcher's on_failure), and this Bot's tests run on
+# exactly the pair the lock holds.
+claude-agent-sdk==0.2.182

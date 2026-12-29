@@ -57,7 +57,7 @@ export type CardPlace = {
 const ALONE = new CarryOnGroup();
 
 /**
- * Carry on when this card's app becomes ready, or offer to.
+ * Continue when this card's app becomes ready, or offer to.
  *
  * `ready` is null until the card knows; only a known `false` counts as having seen the app blocked.
  * `blockedWhenAsked` says whether the app was out of reach when the Bot asked — what lets a card

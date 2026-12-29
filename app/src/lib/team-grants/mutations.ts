@@ -20,6 +20,7 @@ import {
   type TeamGrants,
   teamGrantKeys,
 } from "./queries";
+import type { TeamGrantsChange } from "@/lib/api/generated/model";
 
 const FALLBACK = "Couldn't save the teams it's given to. Try again.";
 
@@ -42,7 +43,7 @@ function body(change: ListChange<string>) {
   return {
     ...(change.add.length > 0 ? { addTeams: change.add } : {}),
     ...(change.remove.length > 0 ? { removeTeams: change.remove } : {}),
-  };
+  } as TeamGrantsChange;
 }
 
 /**

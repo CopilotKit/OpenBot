@@ -25,6 +25,7 @@ import {
 } from "./icons";
 import {
   feedbackLine,
+  itemConversationToOpen,
   itemOutcome,
   kindOf,
   offersFeedback,
@@ -46,9 +47,10 @@ import { webLink } from "./web-link";
  */
 
 /**
- * Work on an item and open the conversation the work goes on in. The server decides where: with task threads off, the
- * person's own conversation with the Bot that takes it on (the Bot it came from, or a Chief of Staff for what came from
- * several), where the server starts the Bot on it and nothing is sent in the person's name (David, 2026-12-08: the
+ * Work on an item and open the conversation the work goes on in. The server decides where: with task threads off, a
+ * conversation of the item's own with the Bot that takes it on (the Bot it came from, or a Chief of Staff for what came
+ * from several; a server from before used the person's one conversation with that Bot, shared by every item), where the
+ * server starts the Bot on it and nothing is sent in the person's name (David, 2026-12-08: the
  * conversation shows the item as the app's own line, then the Bot picking it up); with them on, a task's conversation
  * of its own. A server from before answers with the item as a message to send there as theirs, and it still is.
  * Already in that conversation (`here`), the screen stays.
@@ -239,18 +241,40 @@ function ItemActions({
   const said = feedbackLine(item.feedback);
   const feedback = offersFeedback(item);
   const useful = item.feedback?.verdict === "useful";
+  // Started in a conversation of its own: Open goes back there, never to another item's.
+  const own = itemConversationToOpen(item, here);
   return (
     <View className="gap-2">
       {outcome ? (
-        <View accessibilityRole="text" className="flex-row items-center gap-2">
-          <Icon
-            icon={outcome.done ? IconCheck : IconEyeOff}
-            size={16}
-            color={outcome.done ? "accent-success" : "accent-muted"}
-          />
-          <Text tone="muted" className="flex-1 text-sm leading-5">
-            {outcome.text}
-          </Text>
+        <View className="gap-2">
+          <View
+            accessibilityRole="text"
+            className="flex-row items-center gap-2"
+          >
+            <Icon
+              icon={outcome.done ? IconCheck : IconEyeOff}
+              size={16}
+              color={outcome.done ? "accent-success" : "accent-muted"}
+            />
+            <Text tone="muted" className="flex-1 text-sm leading-5">
+              {outcome.text}
+            </Text>
+          </View>
+          {own ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              accessibilityLabel={`Open: ${item.title}`}
+              onPress={() =>
+                router.push({
+                  pathname: "/conversation",
+                  params: { channelId: own },
+                })
+              }
+            >
+              Open
+            </Button>
+          ) : null}
         </View>
       ) : (
         <View className="flex-row gap-2">

@@ -1,7 +1,7 @@
 /**
  * THE CARDS THE PHONE DRAWS, SAID TO THE SERVER ON THE TURNS IT STARTS.
  *
- * The phone sends its messages and Carry on through the API, so the server starts the Bot's turn, and
+ * The phone sends its messages and Continue through the API, so the server starts the Bot's turn, and
  * a turn that names no cards is told no card is shown. The phone does draw two: an app the Bot couldn't
  * use, as its access card (./app-access.ts, `appPromptOf`, from the connect, another-account and
  * team-consent markers), and an item the Bot raised, as its card (./proactivity.ts, `suggestedItemOf`).

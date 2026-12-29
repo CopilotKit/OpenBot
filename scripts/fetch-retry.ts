@@ -6,10 +6,15 @@
  * A download in CI failed to connect once on 10 Dec 2026 and turned a main branch red. A request
  * that throws (refused, reset, timed out, DNS) or answers 408 or 5xx is tried again, five tries in
  * all, waiting a random time up to 1, 2, 4 and 8 seconds between them (full jitter, as the AWS
- * Builders' Library draws it); any other answer, good or bad, is returned as it
- * is for the caller to judge. After the last try the last error is thrown, or the last answer
- * returned, so a caller that needs the request still fails. scripts/ci-downloads.test.ts holds every
- * CI script to it.
+ * Builders' Library draws it). So is a good answer whose JSON body ends early or doesn't parse
+ * (readJson): its body is read here, so the caller's `.json()` gets a whole one. Any other answer,
+ * good or bad, is returned as it
+ * is for the caller to judge. After the last try the last error is thrown as it was, or the last
+ * answer returned, so a caller that needs the request still fails, on the error itself. Each retry
+ * says so on stderr (the request, why, the try, the wait), so a job's log shows a blip it rode out.
+ * scripts/ci-downloads.test.ts holds every CI script, and every github-script step, to it or to
+ * scripts/gh.sh: github-script's own client tries nothing again unless told to, and then without
+ * jitter or a rate limit's wait (Publish release's classify died on one connect timeout, 17 Dec 2026).
  *
  * A RATE LIMIT (a 429, or a 403 that says so) is waited out as GitHub documents it
  * (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api, read 11 Dec
@@ -43,7 +48,25 @@ export type RetryOptions = {
   nowSeconds?: () => number;
   /** A draw in [0, 1) for each wait. Default: Math.random. */
   random?: () => number;
+  /** Where each retry is said, a line at a time. Default: stderr, so it shows in a job's log. */
+  log?: (line: string) => void;
 };
+
+/**
+ * The request as a log line names it: its method, and its address without the query, which can
+ * carry a signed URL's credentials.
+ */
+function named(input: string | URL, init: RequestInit): string {
+  const method = (init.method ?? "GET").toUpperCase();
+  try {
+    const url = new URL(String(input));
+    return `${method} ${url.origin}${url.pathname}`;
+  } catch {
+    return `${method} ${String(input).split("?")[0]}`;
+  }
+}
+
+const inSeconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 
 const RETRIED = new Set([408, 500, 502, 503, 504, 522, 524]);
 
@@ -144,6 +167,57 @@ function headersOf(headers: Headers): Record<string, string> {
   return out;
 }
 
+/**
+ * A good answer whose body is JSON, read whole and parsed here, inside the retry, so one cut short
+ * is a blip tried again rather than a caller's `await response.json()` failing after the retry is
+ * over. GitHub's servers have closed connections before an answer ended (GraphQL, 26 Jul 2026:
+ * "Requests that failed generally succeeded when retried", githubstatus.com), and a Guards sweep
+ * that shares these rules died on one (gh's "unexpected end of JSON input", 17 Dec 2026). `whole` is the answer
+ * as it came, its body already read and known to parse; `why` says what was wrong with it.
+ */
+async function readJson(
+  response: Response,
+  init: RequestInit,
+): Promise<
+  { whole: Response; why?: undefined } | { whole?: undefined; why: string }
+> {
+  const type = response.headers.get("content-type") ?? "";
+  if (
+    !response.ok ||
+    response.status === 204 ||
+    response.status === 205 ||
+    (init.method ?? "GET").toUpperCase() === "HEAD" ||
+    !/[/+]json\b/i.test(type)
+  )
+    return { whole: response };
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    return {
+      why: `the answer ended before its body did (${error instanceof Error ? error.message : String(error)})`,
+    };
+  }
+  try {
+    JSON.parse(text);
+  } catch (error) {
+    return {
+      why: `the answer's JSON is cut short or broken, ${text.length} characters (${error instanceof Error ? error.message : String(error)})`,
+    };
+  }
+  // The body is decoded text now: its transfer headers no longer describe it.
+  const headers = new Headers(response.headers);
+  headers.delete("content-encoding");
+  headers.delete("content-length");
+  const whole = new Response(text, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+  Object.defineProperty(whole, "url", { value: response.url });
+  return { whole };
+}
+
 const defaultMaxWaitMs = () => {
   const seconds = Number(process.env.GH_RATE_LIMIT_MAX_WAIT);
   return Number.isFinite(seconds) && process.env.GH_RATE_LIMIT_MAX_WAIT !== ""
@@ -165,6 +239,8 @@ export async function fetchWithRetry(
   const maxWait = options.maxRateLimitWaitMs ?? defaultMaxWaitMs();
   const now = options.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
   const random = options.random ?? Math.random;
+  const log = options.log ?? ((line: string) => console.error(line));
+  const request = named(input, init);
   let limitedWaits = 0;
   let waitedMs = 0;
   for (let attempt = 1; ; attempt++) {
@@ -172,6 +248,7 @@ export async function fetchWithRetry(
     // doesn't ask again in the same second. Drawn here, not with shared/retry-wait.ts: workflows
     // check this file out on its own (images.yml, release-freeze.yml).
     let pause = Math.round(firstDelay * 2 ** (attempt - 1) * random());
+    let why: string;
     try {
       const signal = init.signal
         ? AbortSignal.any([init.signal, AbortSignal.timeout(timeout)])
@@ -184,7 +261,11 @@ export async function fetchWithRetry(
         !response.headers.has("retry-after") &&
         !response.headers.has("x-ratelimit-limit");
       if (bare429) {
-        if (attempt >= tries) return response;
+        if (attempt >= tries) {
+          log(`${request}: HTTP 429, ${tries} times in a row.`);
+          return response;
+        }
+        why = "HTTP 429";
         await response.body?.cancel();
       } else if (response.status === 403 || response.status === 429) {
         const body = await response
@@ -200,22 +281,47 @@ export async function fetchWithRetry(
           random(),
         );
         if (seconds === undefined) return response;
-        if (attempt >= tries || waitedMs + seconds * 1000 > maxWait)
+        if (attempt >= tries || waitedMs + seconds * 1000 > maxWait) {
+          log(
+            `${request}: HTTP ${response.status}, a rate limit, and waiting ${seconds}s more would pass this call's tries or its ${Math.round(maxWait / 1000)}s cap (waited ${Math.round(waitedMs / 1000)}s). Giving up.`,
+          );
           return response;
+        }
         limitedWaits++;
         pause = seconds * 1000;
         waitedMs += pause;
+        why = `HTTP ${response.status}, a rate limit; waiting as GitHub asks`;
         await response.body?.cancel();
+      } else if (!RETRIED.has(response.status)) {
+        const read = await readJson(response, init);
+        if (read.whole) return read.whole;
+        if (attempt >= tries) {
+          log(`${request}: ${read.why}, ${tries} times in a row.`);
+          throw new Error(
+            `${request}: the answer was cut short ${tries} times in a row: ${read.why}`,
+          );
+        }
+        why = read.why;
       } else {
-        if (!RETRIED.has(response.status) || attempt >= tries) return response;
+        if (attempt >= tries) {
+          log(`${request}: HTTP ${response.status}, ${tries} times in a row.`);
+          return response;
+        }
+        why = `HTTP ${response.status}`;
         await response.body?.cancel();
       }
     } catch (error) {
-      if (attempt >= tries)
-        throw new Error(
-          `${String(input)} failed: ${error instanceof Error ? error.message : String(error)}, ${tries} times in a row.`,
-        );
+      const message = error instanceof Error ? error.message : String(error);
+      if (attempt >= tries) {
+        // The caller gets the error itself, as the last try threw it.
+        log(`${request}: ${message}, ${tries} times in a row.`);
+        throw error;
+      }
+      why = message;
     }
+    log(
+      `${request}: ${why} (try ${attempt} of ${tries}). Trying again in ${inSeconds(pause)}.`,
+    );
     await wait(pause);
   }
 }

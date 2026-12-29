@@ -94,68 +94,86 @@ async function draw() {
 }
 
 const OPEN =
-  "People's connected apps are on for their own Bots, with every action. Turn this off to lock apps down.";
+  "People's Bots can use every action available through their owners' connected accounts.";
 const LOCKED =
-  "Locked down. An admin approves each request for an app, and one press gives only its read-only actions.";
+  "An admin approves each connector request. Approval gives the Bot only the read-only actions.";
 
 test("apps are open by default, and locking them down asks first and takes back nothing unless ticked", async () => {
   const { view, person } = await draw();
-  const toggle = await view.findByRole("switch", { name: "Open apps" });
+  const toggle = await view.findByRole("switch", {
+    name: "Give Bots access automatically",
+  });
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   expect(view.getByText(OPEN)).toBeTruthy();
 
   // Turning it off asks, and sends nothing until confirmed.
   await person.click(toggle);
-  const dialog = await view.findByRole("dialog", { name: "Lock apps down?" });
+  const dialog = await view.findByRole("dialog", {
+    name: "Require approval for connector access?",
+  });
   expect(dialog).toBeTruthy();
   const box = view.getByRole("checkbox", {
-    name: /Also take back what OpenBot gave Bots while apps were open/,
+    name: /Also take back access OpenBot gave automatically/,
   });
   expect(box.getAttribute("aria-checked")).toBe("false");
   expect(writes).toEqual([]);
 
   // Cancelling leaves apps open.
-  await person.click(view.getByRole("button", { name: "Keep apps open" }));
+  await person.click(
+    view.getByRole("button", { name: "Keep automatic access" }),
+  );
   await waitFor(() =>
-    expect(view.queryByRole("dialog", { name: "Lock apps down?" })).toBeNull(),
+    expect(
+      view.queryByRole("dialog", {
+        name: "Require approval for connector access?",
+      }),
+    ).toBeNull(),
   );
   expect(writes).toEqual([]);
   expect(
     view
-      .getByRole("switch", { name: "Open apps" })
+      .getByRole("switch", { name: "Give Bots access automatically" })
       .getAttribute("aria-checked"),
   ).toBe("true");
 
   // Confirmed without the box: locked down, nothing taken back.
-  await person.click(view.getByRole("switch", { name: "Open apps" }));
   await person.click(
-    await view.findByRole("button", { name: "Lock apps down" }),
+    view.getByRole("switch", { name: "Give Bots access automatically" }),
+  );
+  await person.click(
+    await view.findByRole("button", { name: "Require approval" }),
   );
   await waitFor(() => expect(writes).toHaveLength(1));
   expect(writes[0]).toEqual({ lockedDown: true, takeBackWhatOpenGave: false });
   await waitFor(() => expect(view.getByText(LOCKED)).toBeTruthy());
   expect(
     view
-      .getByRole("switch", { name: "Open apps" })
+      .getByRole("switch", { name: "Give Bots access automatically" })
       .getAttribute("aria-checked"),
   ).toBe("false");
 
   // Turning it back on opens apps at once, with no dialog.
-  await person.click(view.getByRole("switch", { name: "Open apps" }));
+  await person.click(
+    view.getByRole("switch", { name: "Give Bots access automatically" }),
+  );
   await waitFor(() => expect(writes).toHaveLength(2));
   expect(writes[1]).toEqual({ lockedDown: false });
   expect(view.queryByRole("dialog")).toBeNull();
   await waitFor(() => expect(view.getByText(OPEN)).toBeTruthy());
 
   // Locked down again, this time taking back what open gave.
-  await person.click(view.getByRole("switch", { name: "Open apps" }));
-  await view.findByRole("dialog", { name: "Lock apps down?" });
+  await person.click(
+    view.getByRole("switch", { name: "Give Bots access automatically" }),
+  );
+  await view.findByRole("dialog", {
+    name: "Require approval for connector access?",
+  });
   await person.click(
     view.getByRole("checkbox", {
-      name: /Also take back what OpenBot gave Bots while apps were open/,
+      name: /Also take back access OpenBot gave automatically/,
     }),
   );
-  await person.click(view.getByRole("button", { name: "Lock apps down" }));
+  await person.click(view.getByRole("button", { name: "Require approval" }));
   await waitFor(() => expect(writes).toHaveLength(3));
   expect(writes[2]).toEqual({ lockedDown: true, takeBackWhatOpenGave: true });
   await waitFor(() => expect(view.getByText(LOCKED)).toBeTruthy());

@@ -122,6 +122,16 @@ export function lastingSessionStore(): Storage | null {
 }
 
 /**
+ * Empties the storage held in memory, as a page just loaded has it. A page's memory goes when the
+ * page does, so the app never calls this; the test preload does before every test
+ * (tests/support/each-test-starts-clean.ts), because every test in a process is the same page, and
+ * what one test kept here was still there for the next (was-signed-in.test.ts, seed 215851512).
+ */
+export function forgetStorageHeldInMemory(): void {
+  for (const kept of Object.values(fallback)) kept?.clear();
+}
+
+/**
  * Gives `window.localStorage` and `window.sessionStorage` the memory storage wherever the browser
  * refuses its own, so code that is not ours (a library that reads `localStorage` itself) meets
  * working storage too. The app calls it first, before anything else is imported.

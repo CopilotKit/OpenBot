@@ -7,6 +7,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The markdown in a Table cell of an interface a Bot draws is drawn, links and all, never shown as
@@ -43,7 +44,7 @@ const STORY = "https://spectrum.ieee.org/claude-jailbreak";
 
 /** The fixture and what it imports, built for a browser. */
 async function bundle(): Promise<Map<string, { type: string; body: Blob }>> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "a2ui-table-links.fixture.tsx")],
     target: "browser",
     naming: { entry: "fixture.[ext]", asset: "[name].[ext]" },

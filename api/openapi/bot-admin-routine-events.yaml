@@ -1,0 +1,347 @@
+# Bot Admin: routines a Bot runs when something happens in one of its connected apps.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md. A routine an event
+# starts is a routine like any other: it is opened, changed and tested with the operations in
+# bot-admin-routine-drafts.yaml, switched on and off with bot-admin-routines.yaml, and its runs are
+# listed there too.
+paths:
+  /api/v2/organizations/{organizationId}/bots/{botId}/routine-events:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: ./bots.yaml#/components/parameters/BotId
+    get:
+      tags:
+        - Bot routine events
+      operationId: listBotRoutineEvents
+      x-openbot-singleton: true
+      summary: List the app events that can start one of a Bot's routines
+      description: "Bot Admin. The events each of this Bot's connected apps can send,
+        by app, for choosing what starts a routine. Only apps the Bot can use are
+        listed: an app that is not on the Bot, or whose every action is Off for
+        it, can't start anything. A routine started by an event listens on the
+        account of the person who sets it up, never anybody else's, so an app the
+        caller hasn't connected says so in its note. The same people as
+        listBotRoutinesAndTriggers may ask, only where Bot Admin is on
+        (BOT_ADMIN_OFF otherwise)."
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:read
+        - apiKey: []
+      responses:
+        "200":
+          description: The apps and their events.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotRoutineEventCatalogue"
+              examples:
+                answer:
+                  $ref: "#/components/examples/BotRoutineEventCatalogueExample"
+        "400":
+          $ref: ./common.yaml#/components/responses/InvalidRequest
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./bot-admin-routines.yaml#/components/responses/BotRoutinesForbidden
+        "404":
+          $ref: ./bot-admin-routines.yaml#/components/responses/BotRoutinesBotNotFound
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+  /api/v2/organizations/{organizationId}/bots/{botId}/routine-triggers:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: ./bots.yaml#/components/parameters/BotId
+    post:
+      tags:
+        - Bot routine events
+      operationId: createBotRoutineTrigger
+      summary: Make a routine of a Bot that an app event starts
+      description: "Bot Admin. Make a routine of this Bot that runs each time one of
+        its connected apps sends the event chosen (listBotRoutineEvents), paused,
+        so it can be tested before it is switched on (resumeBotRoutineOrTrigger).
+        The routine is the caller's: it listens on the caller's own account of
+        the app, never anybody else's, runs as them, and its runs post where
+        destination says, by default a new conversation for each event titled
+        from the event. Each event starts one run, and only events that arrive
+        after it is switched on: nothing from before. A repeat of the same event
+        never runs twice. A person's routines take at most 30 events an hour and
+        720 a day; one over that, or one that arrives when the app is no longer
+        on for the Bot, is a skipped run that says why. Refused when the app is
+        not on for the Bot, the caller hasn't connected it, or it doesn't send
+        that event. Only this Bot's owner, a Bot admin of it or an administrator
+        of the organization may ask. Recorded on the audit trail. A repeated
+        request with the same Idempotency-Key and body returns the first
+        answer."
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:write
+        - apiKey: []
+      parameters:
+        - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BotRoutineTriggerRequest"
+            examples:
+              request:
+                value:
+                  appId: gmail
+                  eventType: GMAIL_NEW_GMAIL_MESSAGE
+                  instruction: If the email is from a customer, summarize what they need and draft a reply.
+      responses:
+        "201":
+          description: The routine, made paused.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: ./bot-admin-routine-drafts.yaml#/components/schemas/BotRoutineDetailResponse
+              examples:
+                made:
+                  $ref: "#/components/examples/BotRoutineTriggerDetailExample"
+        "400":
+          $ref: "#/components/responses/InvalidBotRoutineTrigger"
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./bot-admin-routines.yaml#/components/responses/BotRoutinesForbidden
+        "404":
+          $ref: ./bot-admin-routines.yaml#/components/responses/BotRoutinesBotNotFound
+        "409":
+          $ref: ./common.yaml#/components/responses/IdempotencyConflict
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+components:
+  schemas:
+    BotRoutineEventCatalogue:
+      type: object
+      required:
+        - apps
+        - note
+      properties:
+        apps:
+          type: array
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/BotRoutineEventApp"
+        note:
+          type:
+            - string
+            - "null"
+          description: Why nothing can be listed, in one sentence for the person, such as "Connected apps aren't set up in this OpenBot." Null otherwise.
+    BotRoutineEventApp:
+      type: object
+      description: One of the Bot's connected apps, and the events it can send.
+      required:
+        - appId
+        - title
+        - logo
+        - events
+        - note
+      properties:
+        appId:
+          type: string
+          description: The app's id, as the Bot's Connectors tab names it.
+        title:
+          type: string
+        logo:
+          type:
+            - string
+            - "null"
+          description: The app's logo, an address the app can show, or null for none.
+        events:
+          type: array
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/BotRoutineEventType"
+        note:
+          type:
+            - string
+            - "null"
+          description: Why its events can't be chosen by the caller yet, such as "Connect Gmail under Apps to use its events.", or null when they can.
+    BotRoutineEventType:
+      type: object
+      required:
+        - type
+        - name
+        - description
+      properties:
+        type:
+          type: string
+          description: The event's type, as createBotRoutineTrigger takes it.
+        name:
+          type: string
+          description: The event in a few words, as the app names it, such as "New email".
+        description:
+          type: string
+          description: What the event is, in a sentence, or empty.
+    BotRoutineEventTrigger:
+      type: object
+      description: The app event that starts a routine.
+      required:
+        - appId
+        - appTitle
+        - logo
+        - eventType
+        - eventName
+      properties:
+        appId:
+          type: string
+        appTitle:
+          type: string
+        logo:
+          type:
+            - string
+            - "null"
+        eventType:
+          type: string
+        eventName:
+          type: string
+          description: The event in a few words, such as "New email".
+    BotRoutineTriggerRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - appId
+        - eventType
+      properties:
+        appId:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: ^[a-z0-9_-]+$
+          description: One of the apps listBotRoutineEvents lists.
+        eventType:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: ^[A-Z0-9_]+$
+          description: One of that app's events, as listBotRoutineEvents lists it.
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: \S
+          description: 'Its name. Left out, the app and the event, such as "Gmail: new email".'
+        instruction:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          pattern: \S
+          description: What the Bot does with each event. Left out, it summarizes the event and says what needs doing.
+        destination:
+          $ref: ./bot-admin-routine-drafts.yaml#/components/schemas/BotRoutineDestinationRequest
+        onlyIf:
+          $ref: ./bot-admin-routine-drafts.yaml#/components/schemas/BotRoutineOnlyIfRequest
+          description: Its Only if condition, checked on each event before its run starts. Left out, every event runs it.
+  responses:
+    InvalidBotRoutineTrigger:
+      description: "The routine can't be made: the app isn't on for the Bot or every
+        action of it is Off, the caller hasn't connected it, it doesn't send
+        that event, connected apps aren't set up here, or a malformed field."
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: ./common.yaml#/components/schemas/Problem
+          examples:
+            notConnected:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: Connect Gmail under Apps first. A routine listens on your own account, never anybody else's.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    BotRoutineEventCatalogueExample:
+      summary: A Bot with Gmail and HubSpot on, and HubSpot not connected by the caller.
+      value:
+        apps:
+          - appId: gmail
+            title: Gmail
+            logo: null
+            events:
+              - type: GMAIL_NEW_GMAIL_MESSAGE
+                name: New email
+                description: Runs when a new email arrives in your inbox.
+            note: null
+          - appId: hubspot
+            title: HubSpot
+            logo: null
+            events:
+              - type: HUBSPOT_DEAL_STAGE_UPDATED_TRIGGER
+                name: Deal stage changed
+                description: ""
+            note: Connect HubSpot under Apps to use its events.
+        note: null
+    BotRoutineTriggerDetailExample:
+      summary: A routine a new email starts, paused, a new conversation for each email.
+      value:
+        routine:
+          item:
+            id: routine_5d2e8a41-0c3b-4f7a-9e6d-1b2c3d4e5f60
+            kind: routine
+            name: "Gmail: new email"
+            state: paused
+            source:
+              id: gmail
+              name: Gmail
+            when: When Gmail sends New email
+            onlyIf: null
+            does: Summarize this event and say what, if anything, needs doing.
+            partOf: null
+            createdBy:
+              id: user_7b2c
+              name: Maya Chen
+            postsIn:
+              conversationId: null
+              title: null
+              newEachRun: true
+            lastRun: null
+            nextRunAt: null
+            canResume: true
+          draft: true
+          instruction: Summarize this event and say what, if anything, needs doing.
+          cron: ""
+          timezone: UTC
+          destination:
+            mode: new_each_run
+            conversationTitle: null
+            titleTemplate: "{event}"
+            eventKey: null
+            words: A new conversation for each event, titled from the event
+          lastTest: null
+          startedBy:
+            appId: gmail
+            appTitle: Gmail
+            logo: null
+            eventType: GMAIL_NEW_GMAIL_MESSAGE
+            eventName: New email

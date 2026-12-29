@@ -30,10 +30,10 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+    # No cache: this runs first in every job that releases, publishes or signs.
+    - uses: $/.github/actions/setup-bun
       with:
-        bun-version: 1.4.5
-        no-cache: true
+        cache: "false"
     - name: CI is green at this commit
       shell: bash
       env:

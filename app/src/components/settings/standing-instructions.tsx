@@ -19,6 +19,10 @@ import {
 } from "@/components/ui/item";
 import { Textarea } from "@/components/ui/textarea";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
+import {
+  organizationInstructionsQueryOptions,
+  useOrganizationInstructionsServed,
+} from "@/lib/organization-instructions/queries";
 import { saveInstructionsMutationOptions } from "@/lib/settings/mutations";
 import {
   INSTRUCTIONS_LIMIT,
@@ -73,12 +77,45 @@ export function StandingInstructionsRow() {
             <DialogTitle>Standing instructions</DialogTitle>
             <DialogDescription>{DESCRIPTION}</DialogDescription>
           </DialogHeader>
-          <DialogBody className="mt-4">
+          <DialogBody className="mt-4 overflow-y-auto">
             <StandingInstructionsEditor />
+            <FromYourOrganization />
           </DialogBody>
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+/**
+ * What the organization's admins tell every Bot, read-only, under the person's own box: every Bot
+ * they talk to is told these first, and follows them where the two disagree, so the person can see
+ * them. Only where the server keeps them, and only when there are some.
+ */
+function FromYourOrganization() {
+  const served = useOrganizationInstructionsServed();
+  const organization = useQuery({
+    ...organizationInstructionsQueryOptions(),
+    enabled: served,
+  });
+  const words = organization.data?.trim();
+  if (!served || !words) return null;
+  return (
+    <section
+      aria-labelledby="from-your-organization"
+      className="mt-5 flex flex-col gap-1.5"
+    >
+      <h3 className="font-medium text-sm" id="from-your-organization">
+        From your organization
+      </h3>
+      <p className="text-muted-foreground text-sm">
+        Your admins give every Bot these instructions too. Where they disagree
+        with yours, theirs come first.
+      </p>
+      <p className="whitespace-pre-wrap rounded-md bg-muted p-3 text-sm">
+        {words}
+      </p>
+    </section>
   );
 }
 

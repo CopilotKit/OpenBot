@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
+import { opensAsGroup } from "@/lib/channels/kind";
 import { untitledLine } from "@/lib/channels/label";
 import {
   type ChannelSummary,
@@ -136,6 +137,7 @@ type Result = {
   group: "Pages" | "Bots" | "Conversations";
   label: string;
   detail?: string;
+  searchAliases?: readonly string[];
   icon: ComponentType<{ className?: string }>;
   go: () => void;
 };
@@ -215,6 +217,7 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
       id: "new-conversation",
       group: "Pages" as const,
       label: "New conversation",
+      searchAliases: [],
       icon: IconPlus,
       go: go(() => void navigate({ to: "/channel/new" })),
     },
@@ -222,10 +225,16 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
       id: `page-${item.id}`,
       group: "Pages" as const,
       label: item.label,
+      searchAliases: item.searchAliases,
       icon: item.icon,
       go: go(() => void navigate({ to: item.to })),
     })),
-  ].filter((result) => !trimmed || matches(result.label, trimmed));
+  ].filter(
+    (result) =>
+      !trimmed ||
+      matches(result.label, trimmed) ||
+      result.searchAliases?.some((alias) => matches(alias, trimmed)),
+  );
 
   // The server's answer, or the last one narrowed to what is typed while the next is on its way.
   const botResults: Result[] = (bots.bots ?? []).map((bot) => ({
@@ -265,10 +274,9 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
       () =>
         void navigate({
           // Two or more Bots is a group conversation, as the sidebar opens it.
-          to:
-            channel.agentIds.length > 1
-              ? "/group/$channelId"
-              : "/channel/$channelId",
+          to: opensAsGroup(channel)
+            ? "/group/$channelId"
+            : "/channel/$channelId",
           params: { channelId: channel.id },
         }),
     ),

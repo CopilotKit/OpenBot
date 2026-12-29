@@ -249,10 +249,13 @@ async function expectMessageComposerDisabled(
   );
 }
 
+// The person's own General Assistant, as the server lists it to them: the default Bot.
 const GENERAL_ASSISTANT = agent({
   id: "general-assistant",
   name: "General Assistant",
   title: "Everyday work",
+  systemOwned: false,
+  packageBotId: "general-assistant",
 });
 /** A team's Bots: more than one, so there is somebody to choose between in To:. */
 const SEVERAL_BOTS = [
@@ -466,7 +469,7 @@ test("+ while composing a new conversation with a Bot picked starts a fresh one"
 
   // The URL names no Bot, so neither does the screen, and the half-written message is gone.
   expect(view.router.state.location.href).toBe("/channel/new");
-  // And the caret is in the new, empty message, with To: saying OpenBot picks.
+  // And the caret is in the new, empty message, with To: naming the default Bot.
   await expectFreshNewConversation(view);
   await waitFor(() =>
     expect(
@@ -479,7 +482,7 @@ test("+ while composing a new conversation with a Bot picked starts a fresh one"
   expect(
     (view.getByRole("combobox", { hidden: true }) as HTMLInputElement)
       .placeholder,
-  ).toBe(OPENBOT_PICKS);
+  ).toMatch(DEFAULT_BOT_ANSWERS);
 });
 
 test("picking and removing Bots keeps the conversation being written", async () => {
@@ -513,11 +516,14 @@ test("picking and removing Bots keeps the conversation being written", async () 
   ).toBe("for both of you");
 });
 
-/** What To: says while nobody is in it and there is a Bot for OpenBot to pick: home's own hint. */
-const OPENBOT_PICKS = "OpenBot picks the right Bot, or choose one…";
+/**
+ * What To: says while nobody is in it and there is a default Bot: home's own hint, naming the Bot a
+ * message with nobody in To: goes to.
+ */
+const DEFAULT_BOT_ANSWERS = /^.+ answers, or choose a Bot…$/;
 
 /**
- * What one + press gives: To: empty and closed, saying OpenBot picks, and the caret in an empty
+ * What one + press gives: To: empty and closed, naming the default Bot, and the caret in an empty
  * message, ready to type. Nobody is picked on the person's behalf.
  */
 async function expectFreshNewConversation(
@@ -527,7 +533,7 @@ async function expectFreshNewConversation(
   await waitFor(() => {
     const input = view.getByRole("combobox") as HTMLInputElement;
     expect(input.getAttribute("aria-expanded")).toBe("false");
-    expect(input.placeholder).toBe(OPENBOT_PICKS);
+    expect(input.placeholder).toMatch(DEFAULT_BOT_ANSWERS);
     expect(document.activeElement).toBe(editor);
   });
   expect(editor.textContent).toBe("");
@@ -645,16 +651,27 @@ test("Enter with no Bot at all keeps the message, says so, and opens To: to make
 
 /*
  * + opens To: empty and closed in either edition, however many Bots there are, and the message
- * goes to the Bot OpenBot picks (new-conversation-openbot-picks.test.tsx). Nobody is put in To: on
+ * goes to the default Bot (new-conversation-openbot-picks.test.tsx). Nobody is put in To: on
  * the person's behalf: a Bot picked there was one they had to notice and remove.
  */
 test("+ in the personal edition opens To: empty, and picks nobody for the person", async () => {
-  const errandHelper = agent({ id: "picked-harness", name: "Errand Helper" });
+  // The personal edition has no General Assistant: its everyday Bot is the one picked at setup.
+  const errandHelper = agent({
+    id: "picked-harness",
+    name: "Errand Helper",
+    mine: false,
+    packageBotId: "picked-harness",
+    instructions: "Help with errands.",
+  });
+  const research = agent({ id: "research", name: "Research Assistant" });
   const view = renderChannelNew(
-    queryClientWithEdition([GENERAL_ASSISTANT, errandHelper], "personal"),
+    queryClientWithEdition([research, errandHelper], "personal"),
   );
 
   await expectFreshNewConversation(view);
+  expect((view.getByRole("combobox") as HTMLInputElement).placeholder).toBe(
+    "Errand Helper answers, or choose a Bot…",
+  );
   expect(view.router.state.location.href).toBe("/channel/new");
 });
 

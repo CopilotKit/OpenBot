@@ -6,6 +6,7 @@ import {
   useGenerativeUIRuntime,
 } from "@copilotkit/react-core/v2/generative-ui";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { NATIVE_UI_HOW } from "@openbot/shared/native-ui-guidance";
 import { cleanup, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
@@ -17,7 +18,6 @@ import {
   OPENBOT_UI_THEME,
 } from "@/lib/copilot/a2ui";
 import { CHART_DESCRIPTION } from "@/lib/copilot/a2ui-chart";
-import { NATIVE_UI_HOW } from "@openbot/shared/native-ui-guidance";
 
 beforeAll(() => GlobalRegistrator.register());
 afterEach(cleanup);
@@ -157,9 +157,11 @@ test("a Card is the standard one but for its words, which say the conversation a
     ...theirs,
     description: undefined,
   });
-  expect(OPENBOT_UI.components.get("Card")?.component).toBe(
-    standardUI.components.get("Card")?.component,
-  );
+  // The standard Card itself, drawn without a colour that loads from another host (a2ui-media.tsx).
+  expect(
+    (OPENBOT_UI.components.get("Card")?.component as { wraps?: unknown })
+      ?.wraps,
+  ).toBe(standardUI.components.get("Card")?.component);
   expect(ours.description).toBe(CARD_DESCRIPTION);
   expect(CARD_DESCRIPTION).toContain(
     "The conversation already draws every interface inside a card of its own",

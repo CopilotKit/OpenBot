@@ -1026,7 +1026,16 @@ const PrismaticBurst = ({
       wake();
     };
 
-    const resizeObserver = new ResizeObserver(resize);
+    // Resizing the drawing buffer can invalidate layout in WebKit. Wait for the next
+    // frame so the observer finishes delivering notifications before the canvas changes.
+    let resizeFrame = 0;
+    const resizeObserver = new ResizeObserver(() => {
+      if (resizeFrame) return;
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = 0;
+        resize();
+      });
+    });
     resizeObserver.observe(container);
     const intersection = new IntersectionObserver((entries) => {
       visible = entries.some((entry) => entry.isIntersecting);
@@ -1056,6 +1065,7 @@ const PrismaticBurst = ({
 
     return () => {
       cancelAnimationFrame(raf);
+      cancelAnimationFrame(resizeFrame);
       wakeRef.current = null;
       canvas.removeEventListener("webglcontextlost", onContextLost);
       canvas.removeEventListener("webglcontextrestored", onContextRestored);

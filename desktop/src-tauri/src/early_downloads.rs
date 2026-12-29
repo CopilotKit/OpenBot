@@ -33,14 +33,14 @@ ONE DOWNLOAD PER FILE. Install and the early downloads ask for the same files. E
 so Install waits for a download already running rather than starting a second, and then finds the
 file verified.
 
-THE DISK IS CHECKED FIRST. The back end's CLI wants 40 GiB free (`local_eval::MIN_ENGINE_FREE_DISK_BYTES`),
-and on a Mac or Windows that space is taken from this computer's disk as the engine's virtual disk
-grows. k3s's own line (evicting under 5% free) is measured inside that virtual disk, not here. With
-less free than the back end needs and the downloads together, nothing starts, the window says so with
-the numbers, and the check runs again every few seconds until there is room. The window says the
-back end's 40 GiB and the downloads apart, in the same GB the account step's check says its 40 in,
-so the two screens never give two figures for one need: Windows F was told "about 44 GB" here and
-"40 GB" on the next screen. Install waits for room as well (`measured`).
+THE DISK IS CHECKED FIRST. The back end takes 15 GiB (`local_eval::STACK_DISK_BYTES`, the CLI's own
+figure), and on a Mac or Windows that space is taken from this computer's disk as the engine's
+virtual disk grows. k3s's own line (evicting under 5% free) is measured inside that virtual disk, not
+here. With less free than the back end needs and the downloads together, nothing starts, the window
+says so with the numbers, and the check runs again every few seconds until there is room. The window
+says the back end's 15 GiB and the downloads apart, in the same GB the account step's check says the
+drive's need in, so the two screens never give two figures for one need: Windows F was told "about
+44 GB" here and "40 GB" on the next screen. Install waits for room as well (`measured`).
 
 THEY HOLD WHILE THE DISK IS SHORT. When the account step's check finds too little free disk and asks
 the person to free some (`local_eval::engine_size_terms`), every download here and Install's image
@@ -177,6 +177,15 @@ pub struct Pinned {
 pub trait Progress: Sync {
     fn size(&self, _size: u64) {}
     fn bytes(&self, _bytes: u64) {}
+    /// A native part's later stage moved on: `done` of `total` bytes checked or installed
+    /// (`native_part_progress`). Downloads report through `size` and `bytes`.
+    fn stage(&self, _phase: crate::native_part_progress::Phase, _done: u64, _total: u64) {}
+    /// Whoever asked for the download no longer wants it (Stop or Quit during a Start). A guest
+    /// download then ends between pieces and keeps what arrived. The next Start resumes it when
+    /// the source gave one strong ETag, and otherwise downloads it again.
+    fn stopped(&self) -> bool {
+        false
+    }
 }
 
 impl Progress for () {}
@@ -204,7 +213,10 @@ fn hold(lock: &Mutex<()>) -> MutexGuard<'_, ()> {
 
 /// The SHA-256 of a file, read in pieces: a machine image is most of a gigabyte.
 pub fn file_sha256(path: &Path) -> std::io::Result<String> {
-    let mut file = File::open(path)?;
+    sha256_reader(File::open(path)?)
+}
+
+pub(crate) fn sha256_reader(mut file: impl Read) -> std::io::Result<String> {
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 1 << 20];
     loop {
@@ -293,20 +305,23 @@ struct Resumed {
 
 impl Resumed {
     fn open(partial: &Path) -> Result<Self, String> {
-        let mut file = std::fs::OpenOptions::new()
+        let file = std::fs::OpenOptions::new()
             .create(true)
             .truncate(false)
             .read(true)
             .write(true)
             .open(partial)
             .map_err(|error| format!("could not write {}: {error}", partial.display()))?;
+        Self::from_start(file)
+            .map_err(|error| format!("could not read {}: {error}", partial.display()))
+    }
+
+    fn from_start(mut file: File) -> std::io::Result<Self> {
         let mut hasher = Sha256::new();
         let mut bytes = 0u64;
         let mut buffer = vec![0u8; 1 << 20];
         loop {
-            let read = file
-                .read(&mut buffer)
-                .map_err(|error| format!("could not read {}: {error}", partial.display()))?;
+            let read = file.read(&mut buffer)?;
             if read == 0 {
                 break;
             }
@@ -330,6 +345,187 @@ impl Resumed {
         self.bytes = 0;
         Ok(())
     }
+}
+
+pub(crate) enum ImmutableTransferError {
+    Retryable(String),
+    Invalid(String),
+}
+
+/// The native parts' client: the early downloads' (`download_client`, so the same proxy), HTTPS
+/// only and with no redirects. The signed digest still decides what is kept.
+pub(crate) fn immutable_client() -> reqwest::blocking::ClientBuilder {
+    download_client()
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+}
+
+pub(crate) struct ImmutableAsset<'a> {
+    pub location: &'a reqwest::Url,
+    pub bytes: u64,
+    pub sha256: &'a str,
+}
+
+/// A strong entity tag can bind a saved partial to the entity returned by the next request.
+fn strong_etag(tag: &str) -> bool {
+    tag.strip_prefix('"')
+        .and_then(|tag| tag.strip_suffix('"'))
+        .is_some_and(|tag| {
+            tag.bytes()
+                .all(|byte| byte == 0x21 || (0x23..=0x7e).contains(&byte))
+        })
+}
+
+pub(crate) fn download_immutable(
+    client: &reqwest::blocking::Client,
+    asset: ImmutableAsset<'_>,
+    partial: File,
+    previous_tag: Option<&str>,
+    mut save_tag: impl FnMut(Option<&str>) -> std::io::Result<()>,
+    progress: &dyn Progress,
+) -> Result<(), ImmutableTransferError> {
+    use reqwest::header::{ACCEPT_ENCODING, CONTENT_RANGE, ETAG, IF_RANGE, RANGE};
+    use reqwest::StatusCode;
+    use ImmutableTransferError::{Invalid, Retryable};
+
+    let disk_error =
+        |error: std::io::Error| Invalid(format!("could not keep the guest download: {error}"));
+    let previous_tag = previous_tag.filter(|tag| strong_etag(tag));
+    let saved_bytes = partial.metadata().map_err(disk_error)?.len();
+    if saved_bytes > asset.bytes || (saved_bytes < asset.bytes && previous_tag.is_none()) {
+        partial.set_len(0).map_err(disk_error)?;
+    }
+    let mut have = Resumed::from_start(partial).map_err(disk_error)?;
+    progress.size(asset.bytes);
+    if have.bytes == asset.bytes && hex(&have.hasher.clone().finalize()) == asset.sha256 {
+        have.file.sync_all().map_err(disk_error)?;
+        progress.bytes(have.bytes);
+        return Ok(());
+    }
+    if have.bytes >= asset.bytes || previous_tag.is_none() {
+        have.restart().map_err(Invalid)?;
+    }
+    if progress.stopped() {
+        return Err(Retryable("the guest download was stopped".into()));
+    }
+    let mut request = client
+        .get(asset.location.clone())
+        .header(ACCEPT_ENCODING, "identity");
+    if have.bytes > 0 {
+        request = request
+            .header(RANGE, format!("bytes={}-", have.bytes))
+            .header(IF_RANGE, previous_tag.unwrap());
+    }
+    let mut response = request
+        .send()
+        .map_err(|error| Retryable(format!("could not reach the guest asset: {error}")))?;
+    let status = response.status();
+    if status == StatusCode::RANGE_NOT_SATISFIABLE {
+        have.restart().map_err(Invalid)?;
+        save_tag(None).map_err(disk_error)?;
+        return Err(Retryable(
+            "the guest source could not continue the partial file".into(),
+        ));
+    }
+    if status.is_server_error()
+        || status == StatusCode::TOO_MANY_REQUESTS
+        || status == StatusCode::NOT_FOUND
+    {
+        return Err(Retryable(format!("the guest source answered {status}")));
+    }
+    let headers = response.headers();
+    let tag = (headers.get_all(ETAG).iter().count() == 1)
+        .then(|| headers.get(ETAG).and_then(|tag| tag.to_str().ok()))
+        .flatten()
+        .filter(|tag| strong_etag(tag));
+    match status {
+        StatusCode::OK => have.restart().map_err(Invalid)?,
+        StatusCode::PARTIAL_CONTENT if have.bytes > 0 => {
+            let range = format!("bytes {}-{}/{}", have.bytes, asset.bytes - 1, asset.bytes);
+            if tag != previous_tag
+                || headers.get_all(CONTENT_RANGE).iter().count() != 1
+                || headers
+                    .get(CONTENT_RANGE)
+                    .and_then(|value| value.to_str().ok())
+                    != Some(range.as_str())
+            {
+                have.restart().map_err(Invalid)?;
+                save_tag(None).map_err(disk_error)?;
+                return Err(Retryable(
+                    "the guest source did not confirm the exact saved range".into(),
+                ));
+            }
+        }
+        _ => {
+            return Err(Invalid(format!(
+                "the guest source answered {status} instead of sending the guest"
+            )))
+        }
+    }
+    if response
+        .content_length()
+        .is_some_and(|length| length != asset.bytes - have.bytes)
+    {
+        have.restart().map_err(Invalid)?;
+        save_tag(None).map_err(disk_error)?;
+        return Err(Invalid(
+            "the guest source advertised a different length".into(),
+        ));
+    }
+    let tag = tag.map(str::to_owned);
+    save_tag(tag.as_deref()).map_err(disk_error)?;
+    progress.bytes(have.bytes);
+    let mut buffer = vec![0; 256 * 1024];
+    loop {
+        let result = response.read(&mut buffer);
+        let read = match result {
+            Ok(0) => break,
+            Ok(read) => read,
+            Err(error) => {
+                have.file.sync_data().map_err(disk_error)?;
+                return Err(Retryable(format!(
+                    "the guest download stopped after {} bytes: {error}",
+                    have.bytes
+                )));
+            }
+        };
+        if read as u64 > asset.bytes - have.bytes {
+            have.restart().map_err(Invalid)?;
+            save_tag(None).map_err(disk_error)?;
+            return Err(Invalid(
+                "the guest source sent more than the signed length".into(),
+            ));
+        }
+        have.file.write_all(&buffer[..read]).map_err(disk_error)?;
+        have.hasher.update(&buffer[..read]);
+        have.bytes += read as u64;
+        progress.bytes(have.bytes);
+        if progress.stopped() {
+            // Kept with its saved tag (if the source sent a strong one), so the next attempt can
+            // ask only for the rest.
+            have.file.sync_data().map_err(disk_error)?;
+            return Err(Retryable(format!(
+                "the guest download was stopped after {} bytes",
+                have.bytes
+            )));
+        }
+    }
+    if have.bytes != asset.bytes {
+        have.file.sync_data().map_err(disk_error)?;
+        return Err(Retryable(format!(
+            "the guest download stopped after {} bytes",
+            have.bytes
+        )));
+    }
+    if hex(&have.hasher.finalize()) != asset.sha256 {
+        have.file.set_len(0).map_err(disk_error)?;
+        save_tag(None).map_err(disk_error)?;
+        return Err(Invalid(
+            "downloaded guest bytes did not match the signed SHA-256".into(),
+        ));
+    }
+    have.file.sync_all().map_err(disk_error)?;
+    Ok(())
 }
 
 /// Why one attempt failed, and so whether another could succeed.
@@ -379,11 +575,17 @@ fn download_resuming(
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 
-fn client() -> Result<reqwest::blocking::Client, Failed> {
+/// Every download's client, early and native: the proxy the environment names (`HTTPS_PROXY`,
+/// `HTTP_PROXY`, `ALL_PROXY`, less `NO_PROXY`), as reqwest reads it by default.
+fn download_client() -> reqwest::blocking::ClientBuilder {
     reqwest::blocking::Client::builder()
         .user_agent("openbot-desktop")
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(STALL_TIMEOUT)
+}
+
+fn client() -> Result<reqwest::blocking::Client, Failed> {
+    download_client()
         .build()
         .map_err(|error| Failed::ForGood(format!("could not prepare the download: {error}")))
 }
@@ -405,9 +607,12 @@ fn attempt(
         if let Some(token) = &token {
             request = request.bearer_auth(token);
         }
-        let response = request
-            .send()
-            .map_err(|error| Failed::ForNow(format!("could not reach {source}: {error}")))?;
+        let response = request.send().map_err(|error| {
+            Failed::ForNow(format!(
+                "could not reach {source}: {}",
+                crate::setup_cause::with_causes(&error)
+            ))
+        })?;
         // A registry answers an anonymous download with the token to ask for (quay.io does).
         if response.status() == reqwest::StatusCode::UNAUTHORIZED && token.is_none() {
             token = Some(anonymous_token(&client, &response).ok_or_else(|| {
@@ -490,8 +695,9 @@ fn attempt(
             Err(error) => {
                 let _ = have.file.flush();
                 return Err(Failed::ForNow(format!(
-                    "the download stopped after {} bytes: {error}",
-                    have.bytes
+                    "the download stopped after {} bytes: {}",
+                    have.bytes,
+                    crate::setup_cause::with_causes(&error)
                 )));
             }
         };
@@ -573,7 +779,7 @@ pub struct Summary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bytes_per_second: Option<u64>,
     /// When the disk is short: free on the drive of the engine's disk (`disk_place`), what OpenBot
-    /// needs free to run (the back end's 40 GiB, the figure the account step's check says too), and
+    /// needs free to run (the back end's 15 GiB, the figure the account step's check says too), and
     /// what the downloads add to the disk on top of it (`Needed`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub free: Option<u64>,
@@ -754,8 +960,8 @@ pub fn held_for_room() -> bool {
     table().held
 }
 
-/// While downloads hold, wait for room: the free disk the account step's check counts, against the
-/// same 40 GiB, looked at every few seconds. `on_hold` is called once when this waits at all, and
+/// While downloads hold, wait for room: the free disk the account step's check counts, against what
+/// it needs there, looked at every few seconds. `on_hold` is called once when this waits at all, and
 /// it stops waiting once `wanted` says the download is no longer wanted. A disk that is not
 /// measured is not judged, as the account step does not judge it.
 pub fn wait_for_room(on_hold: &dyn Fn(), wanted: &dyn Fn() -> bool) {
@@ -771,8 +977,8 @@ pub fn wait_for_room(on_hold: &dyn Fn(), wanted: &dyn Fn() -> bool) {
         if !held_for_room() {
             break;
         }
-        match free_for_room() {
-            Some(free) if free < crate::local_eval::MIN_ENGINE_FREE_DISK_BYTES => {
+        match room_for_room() {
+            Some((free, needed)) if free < needed => {
                 // exact-wait: polls this machine's own free disk space.
                 std::thread::sleep(ROOM_RECHECK);
             }
@@ -793,16 +999,18 @@ const ROOM_RECHECK: Duration = Duration::from_millis(20);
 pub(crate) static FREE_FOR_TESTS: Mutex<Option<Box<dyn Fn() -> Option<u64> + Send>>> =
     Mutex::new(None);
 
-fn free_for_room() -> Option<u64> {
+/// The free disk the account step's check judges, beside what it needs there
+/// (`local_eval::engine_disk_room`), so the downloads hold for exactly as long as it says short.
+fn room_for_room() -> Option<(u64, u64)> {
     #[cfg(test)]
     if let Some(free) = FREE_FOR_TESTS
         .lock()
         .unwrap_or_else(|held| held.into_inner())
         .as_ref()
     {
-        return free();
+        return free().map(|free| (free, crate::local_eval::STACK_DISK_BYTES));
     }
-    crate::local_eval::engine_free_disk()
+    crate::local_eval::engine_disk_room().map(|room| (room.free, room.needed))
 }
 
 /// One download's progress, into the table.
@@ -1055,7 +1263,7 @@ pub fn start(root: PathBuf, hooks: Hooks) {
 /// How long between two looks at the free disk, while it is short.
 const DISK_RECHECK: Duration = Duration::from_secs(10);
 
-/// Where the space check looks. The back end's 40 GiB and the image downloads both go into the
+/// Where the space check looks. The back end's 15 GiB and the image downloads both go into the
 /// Podman machine's disk, and that disk can be on another drive than the download cache.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum DiskPlace {
@@ -1158,7 +1366,8 @@ fn move_offer(
 /// The free disk OpenBot needs before the downloads start, as two figures the window says apart.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Needed {
-    /// What the back end needs free to run: the 40 GiB the account step's check also asks for.
+    /// What the back end needs free to run: the 15 GiB the account step's check also asks of the
+    /// drive.
     pub back_end: u64,
     /// What the downloads add to the disk before that (`Plan::disk_bytes`).
     pub downloads: u64,
@@ -1170,10 +1379,10 @@ impl Needed {
     }
 }
 
-/// The free disk OpenBot needs for `plan`: the back end's 40 GiB, and the downloads themselves.
+/// The free disk OpenBot needs for `plan`: the back end's 15 GiB, and the downloads themselves.
 pub fn needed_for(plan: &Plan) -> Needed {
     Needed {
-        back_end: crate::local_eval::MIN_ENGINE_FREE_DISK_BYTES,
+        back_end: crate::local_eval::STACK_DISK_BYTES,
         downloads: plan.disk_bytes(),
     }
 }

@@ -3,7 +3,7 @@
  */
 import type { GoalSubscription } from "./goalSubscription";
 
-export interface UpdateGoalRequest {
+export type UpdateGoalRequest = {
   /**
    * What the goal is called.
    * @minLength 1
@@ -27,4 +27,11 @@ export interface UpdateGoalRequest {
   subscriptions?: GoalSubscription[];
   recurring?: boolean;
   endsWhenMet?: boolean;
-}
+} & (
+  | { title: string }
+  | { instruction: string }
+  | { successCriteria: string }
+  | { subscriptions: GoalSubscription[] }
+  | { recurring: boolean }
+  | { endsWhenMet: boolean }
+);

@@ -201,7 +201,7 @@ itself when the screen behind it changes something.
 2. `Button size="sm"` for a control inside a row or a dialog footer; `lg` for a page's own actions;
    `icon-sm` for a control floating over artwork.
    The page's main add action is one filled button, in the header or in the page's sticky toolbar
-   where one exists (Apps). In the header it is `PageAddButton` in `PageShell`'s `action`: a plus
+   where one exists (Connectors). In the header it is `PageAddButton` in `PageShell`'s `action`: a plus
    and a short label ("New Bot", "Add fact"). The same add in an empty state is `outline`. Row
    actions can still be filled.
 3. `Item variant` — pick **one for the whole screen**. `muted` is a fill with no border; `outline` is
@@ -238,6 +238,15 @@ Only where the request asks for a dialog (Screens, Not Dialogs).
    rounding to the artwork's corners. Pass `showCloseButton={false}` and supply a close button with
    its own backing — the built-in one is a ghost button in the foreground colour and disappears over
    a pale image.
+5. The title, and any heading that names a list under it, stay put; only the body scrolls. In a
+   dialog they go in `DialogHeader` above `DialogBody`. A sheet has no body part, so it takes
+   `SheetHeader`, then one `flex min-h-0 flex-1 flex-col overflow-y-auto` div, then `SheetFooter`, as
+   shadcn's scrollable dialog does. Never one scroller around the whole popup: a long list then takes
+   the title off the top (FOUND IN DOGFOODING, 15 Dec 2026: the New Bot sheet's list of agent
+   frameworks scrolled both its headings away). A sheet with steps keys its scroller by the step, so
+   each step opens at its top. Its layout test walks every step and every way in, not only the one
+   reported: the next question was "is this also the case for the new agent page?", and
+   `app/tests/new-bot-pinned-header-layout.test.tsx` now walks them all.
 
 ## Units
 
@@ -282,6 +291,7 @@ is actually on screen. The root was once 15px, and every constant taken from the
 | `width="wide"` or `"full"` on rows or a form | Prose width is the default for a reason; the others are for a grid of cards and a table | Leave `width` alone |
 | A `max-w-*`, `p-*` or text size invented for one screen | A fifth container width, which is what this layout exists to stop | Reach for the existing component |
 | Children on an element passed to `Item`'s `render` | They replace the row's own children; the row draws empty | Pass a childless element |
+| A dialog's or sheet's title inside the element that scrolls | A long list scrolls the title off the top | Title in the header, list in the body (Procedure 6) |
 | `bg-card` on a row inside a dialog | `--card` equals `--popover`; the row is invisible | `variant="muted"` |
 | `Item variant="outline"` and `variant="muted"` on one screen | Reads as two kinds of list and invites a distinction that is not there | One variant per screen |
 | A pixel constant matching a Tailwind rem token (672, 768, 1024) | Breaks the day a width or the root changes | Measure the element |

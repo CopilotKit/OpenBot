@@ -13,9 +13,7 @@ export type ListProactivityActivityParams = {
    * @pattern \S
    */
   botId?: string;
-  /**
-   * Only the looks this kind of wake-up started.
-   */
+  /** Only the looks this kind of wake-up started. */
   wake?: ProactivityWakeSourceFilter;
   /**
    * Most items in one page.

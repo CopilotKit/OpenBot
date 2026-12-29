@@ -84,13 +84,23 @@ export function modelNameOf(id: string, catalogue?: ModelCatalogue): string {
 export const RETIRED_CATEGORY = "retired";
 
 /**
+ * The `category` a run gives when the model it was on was at capacity (overloaded three times in a
+ * row), so the rest of the turn went on a fallback model. Claude Code says it "switched to X due to
+ * high demand" and goes back to the person's model on the next message
+ * (https://code.claude.com/docs/en/model-config, "Fallback model chains").
+ */
+export const OVERLOADED_CATEGORY = "overloaded";
+
+/**
  * The notice's words: why the model changed, and which answered instead; and, where the
  * conversation stays on it, until when (Claude Code: "the session continues on the fallback model",
  * and `/model` goes back; here the model picker does).
  *
  * A retired model is said as retired, by whoever retired it where its id says
  * ("OpenAI retired GPT-5 Mini, so GPT-6.1 Terra answered instead."), as ChatGPT moves a retired
- * model's conversations to a named successor. Every other switch is a turn the model declined.
+ * model's conversations to a named successor. A model at capacity is said as busy ("Claude Opus 5.5
+ * is in high demand right now, so Claude Sonnet 5.5 answered instead."). Every other switch is a turn
+ * the model declined.
  */
 export function modelFallbackLine(
   fallback: ModelFallback,
@@ -100,11 +110,13 @@ export function modelFallbackLine(
   const to = modelNameOf(fallback.to, catalogue);
   const maker = modelMaker(fallback.from);
   const why =
-    fallback.category !== RETIRED_CATEGORY
-      ? `${from} couldn't answer this`
-      : maker
-        ? `${maker} retired ${from}`
-        : `${from} has been retired`;
+    fallback.category === OVERLOADED_CATEGORY
+      ? `${from} is in high demand right now`
+      : fallback.category !== RETIRED_CATEGORY
+        ? `${from} couldn't answer this`
+        : maker
+          ? `${maker} retired ${from}`
+          : `${from} has been retired`;
   const switched = `${why}, so ${to} answered instead.`;
   return fallback.forConversation
     ? `${switched} This conversation stays on ${to} until you pick another model.`

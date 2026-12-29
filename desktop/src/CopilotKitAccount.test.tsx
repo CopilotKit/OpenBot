@@ -120,7 +120,7 @@ test("an engine short of disk says how to raise it, and Try again checks again",
     <CopilotKitAccount root="/tmp/account-engine" onDone={() => {}} />,
   );
   await screen.findByText(
-    "Docker Desktop doesn't have enough free disk space. OpenBot needs 40 GB free. Raise the disk limit in Docker Desktop > Settings > Resources, or free space in Docker, then Try again.",
+    "Docker Desktop doesn't have enough free disk space. OpenBot needs 15 GB free. Raise the disk limit in Docker Desktop > Settings > Resources, or free space in Docker, then Try again.",
   );
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() =>
@@ -158,7 +158,7 @@ test("a disk too short for OpenBot says what is free and what it needs", async (
     <CopilotKitAccount root="/tmp/account-windows-f" onDone={() => {}} />,
   );
   await screen.findByText(
-    "This computer has 13.2 GB of free space on drive C:, and OpenBot needs 40 GB. Free up some space, then Try again.",
+    "This computer has 13.2 GB of free space on drive C:, and OpenBot needs 15 GB. Free up some space, then Try again.",
   );
   expect(screen.queryByText(/out of disk space/)).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -614,7 +614,7 @@ test("the sign-in leads with OpenBot, while it waits and once stopped", async ()
   // conversations stay on this computer (the AI provider gets them).
   expect(
     screen.getByText(
-      "Signing in gets your free license key and sets up your apps. OpenBot keeps your conversations and files on this computer.",
+      "Signing in gets your free license key and sets up your connectors. OpenBot keeps your conversations and files on this computer.",
     ),
   ).toBeTruthy();
   expect(
@@ -685,7 +685,7 @@ test("the agreement groups its explanation, legal link and explicit Accept in th
 
 test("after Accept, the step says it is setting up your apps, not to sign in", async () => {
   // Seen on Windows: Accept was followed for two seconds by the sign-in heading and its
-  // sign-in lede, over "Connecting your apps…", for a person already signed in and agreed.
+  // sign-in lede, over "Preparing your connectors…", for a person already signed in and agreed.
   let connected!: () => void;
   invokeHandler = alreadySignedIn(async ({ command }) => {
     if (command === "local_eval_terms")
@@ -714,9 +714,9 @@ test("after Accept, the step says it is setting up your apps, not to sign in", a
   );
   await userEvent.click(await screen.findByRole("button", { name: "Accept" }));
   expect(
-    await screen.findByRole("heading", { name: "Setting up your apps" }),
+    await screen.findByRole("heading", { name: "Setting up your connectors" }),
   ).toBeTruthy();
-  expect(screen.getByText("Connecting your apps…")).toBeTruthy();
+  expect(screen.getByText("Preparing your connectors…")).toBeTruthy();
   expect(
     screen.queryByRole("heading", { name: "Get your free license key" }),
   ).toBeNull();

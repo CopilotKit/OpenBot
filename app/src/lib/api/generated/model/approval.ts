@@ -3,6 +3,7 @@
  */
 import type { ApprovalAction } from "./approvalAction";
 import type { ApprovalDecision } from "./approvalDecision";
+import type { ApprovalDecisionAnswer } from "./approvalDecisionAnswer";
 import type { ApprovalLeft } from "./approvalLeft";
 import type { ApprovalResult } from "./approvalResult";
 import type { ApprovalStatus } from "./approvalStatus";
@@ -27,4 +28,9 @@ export interface Approval {
   completedAt: string | null;
   left?: ApprovalLeft;
   action: ApprovalAction;
+  /**
+   * The answers decideApproval accepts on this approval from the person reading it, in the order a card offers them. A card offers exactly these and no others: any other answer is refused. allow_once and deny on most; allow_conversation and allow_always too where the action may be allowed beyond this once; handled and deny on an action handed to the person. A link the Bot found (action.policy.source link) never lists allow_always, and nor does any approval of a person without the customRules capability. Neither allow_conversation nor allow_always is listed where the organization has switched custom rules off (customRulesEnabled false), nor in a shared conversation, where an approval covers one action. A member who may only read the conversation it was asked in is listed deny alone, and a member it isn't theirs to answer (anyone but askedFor on a conversation wait) is listed none. Empty once it is decided. An app leaves off a value it doesn't know. Missing from a server from before it said; an app then works the answers out from action.policy, as it did before.
+   * @maxItems 16
+   */
+  allowedDecisions?: ApprovalDecisionAnswer[];
 }

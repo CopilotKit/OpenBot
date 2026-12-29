@@ -342,7 +342,7 @@ export function updateResponsibilityMutationOptions(queryClient: QueryClient) {
         instruction: string;
         successCriteria: string;
       }>;
-    }) => updateResponsibility(id, patch),
+    }) => updateResponsibility(id, patch as UpdateGoalRequest),
     onSuccess: (answer) => {
       if (answer?.goal) putGoal(queryClient, answer.goal);
       settleResponsibilities(queryClient);

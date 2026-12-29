@@ -41,7 +41,19 @@ export const MADE_EMPTY =
  * not "what was finished": beside Tasks, "finished" read as finished tasks and routine runs.
  */
 export function ChiefOfStaffMadeTab() {
-  return <ChiefOfStaffFrame tab="made">{() => <Made />}</ChiefOfStaffFrame>;
+  return (
+    <ChiefOfStaffFrame
+      description={
+        <>
+          Artifacts your Chief of Staff and the Bots it covers made for you,
+          newest first. <RoutineRunsAreOnRoutines />
+        </>
+      }
+      title="Made"
+    >
+      {() => <Made />}
+    </ChiefOfStaffFrame>
+  );
 }
 
 function Made() {
@@ -53,14 +65,8 @@ function Made() {
   const older = made.error instanceof ClientError && made.error.status === 404;
   return (
     <PageSection
-      count={made.data ? entries.length : undefined}
-      description={
-        <>
-          Artifacts your Chief of Staff and the Bots it covers made for you,
-          newest first. <RoutineRunsAreOnRoutines />
-        </>
-      }
-      title="Made"
+      // No heading of its own: the page's title says what the list is.
+      className="mt-0"
     >
       {made.isPending ? null : made.error && !older ? (
         <p className="mt-4 text-destructive text-sm" role="alert">

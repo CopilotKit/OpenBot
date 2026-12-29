@@ -19,6 +19,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { type MeasuredPage, measuredPage } from "./renderer-memory";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A CONVERSATION WITH ONE VERY LONG TURN OPENS AGAIN, IN A REAL BROWSER, WITHOUT THE TAB RUNNING OUT
@@ -873,7 +874,7 @@ function answer(
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "long-turn-reopen.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

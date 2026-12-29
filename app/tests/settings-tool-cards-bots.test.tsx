@@ -170,6 +170,45 @@ test("pinning asks with the Pinned switch before and after, then draws the switc
   expect(refused?.getByText("Not changed")).toBeTruthy();
 });
 
+/*
+ * A done card's switch and its line say the same, from one value. With no state in the result, the
+ * switch read from the action and the line from the missing state: a pinned Bot's card drew its
+ * switch on beside "Keep it at the top of your Bots list", and a paused one its switch off beside
+ * "Working for you." (found auditing every switch's words, 16 Dec 2026).
+ */
+test("pinned, hidden or paused with no state in the result, each card's line says what its switch shows", async () => {
+  const view = draw("manage-no-state");
+  await view.findByText(
+    "Under Hidden on your Bots list. Only your list changes.",
+  );
+  const [pinned, hidden, paused] = cardsOf(view.container).map((card) =>
+    within(card),
+  );
+  expect(
+    pinned
+      ?.getByRole("switch", { name: "Pinned" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  expect(
+    pinned?.getByText("At the top of your Bots list. Only your list changes."),
+  ).toBeTruthy();
+  expect(
+    hidden
+      ?.getByRole("switch", { name: "Hidden" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  expect(
+    paused
+      ?.getByRole("switch", { name: "Active" })
+      .getAttribute("aria-checked"),
+  ).toBe("false");
+  expect(
+    paused?.getByText(
+      "Paused. Nothing runs for you until you turn it back on.",
+    ),
+  ).toBeTruthy();
+});
+
 test("reset lists exactly what it deletes and delete who loses the Bot, each saying once that it can't be undone", async () => {
   const view = draw("reset");
   const regions = await view.findAllByRole("region", {
@@ -515,4 +554,60 @@ test("an approval for either tool is titled with what it does to the Bot, by its
   expect(asks("report_a_bug", { whatHappened: "It broke." })).toBe(
     "send a bug report to OpenBot by CopilotKit",
   );
+  expect(asks("manage_bot_model_gateway", { action: "turn_on" }, "Scout")).toBe(
+    "let Scout use this OpenBot's models",
+  );
+  expect(
+    asks("manage_bot_model_gateway", { action: "turn_off" }, "Scout"),
+  ).toBe("stop Scout using this OpenBot's models");
+});
+
+test("letting a connected Bot use this OpenBot's models asks every time with the protection it loosens, then draws the Setup switch as it stands", async () => {
+  const view = draw("model-gateway");
+  const region = await view.findByRole("region", {
+    name: "Waiting for your approval",
+  });
+  const waiting = within(region);
+  // Loosens protection, shown before and after, and never offered as a standing answer.
+  expect(region.querySelector('[data-protection="loosens"]')).not.toBeNull();
+  expect(waiting.getAllByTestId("before-after").length).toBe(1);
+  expect(
+    waiting.queryByRole("radio", {
+      name: APPROVAL_CHOICES.allow_always.label,
+    }),
+  ).toBeNull();
+
+  await view.findAllByText("Open Setup");
+  const cards = cardsOf(view.container);
+  expect(cards.map((card) => card.dataset.state)).toEqual([
+    "done",
+    "done",
+    "refused",
+    "done",
+  ]);
+  const [on, read, refused, off] = cards;
+  const switchOf = (card: HTMLElement | undefined) =>
+    within(card as HTMLElement).getByRole("switch", {
+      name: "Use this OpenBot's models",
+    });
+  // Turned on: the switch reads on, protection loosened, and the card opens the Bot's Setup.
+  expect(switchOf(on).getAttribute("aria-checked")).toBe("true");
+  expect(on?.querySelector('[data-protection="loosens"]')).not.toBeNull();
+  expect(
+    within(on as HTMLElement)
+      .getByRole("link", { name: /Open Setup/ })
+      .getAttribute("href"),
+  ).toBe("/bots/bot_scout/setup");
+  // A read changes nothing and says nothing about protection.
+  expect(switchOf(read).getAttribute("aria-checked")).toBe("false");
+  expect(read?.querySelector("[data-protection]")).toBeNull();
+  // A member is refused, and no switch is drawn as if it changed.
+  expect(
+    within(refused as HTMLElement).queryByRole("switch", {
+      name: "Use this OpenBot's models",
+    }),
+  ).toBeNull();
+  // Turned off again: off, and protection tightened.
+  expect(switchOf(off).getAttribute("aria-checked")).toBe("false");
+  expect(off?.querySelector('[data-protection="tightens"]')).not.toBeNull();
 });

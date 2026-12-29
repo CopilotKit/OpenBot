@@ -4,6 +4,7 @@ import { listAssistantImports } from "@/lib/api/generated/imports/imports";
 import type { AssistantImport, Import } from "@/lib/api/generated/model";
 import { listImports } from "@/lib/api/generated/moving-to-openbot-cloud/moving-to-openbot-cloud";
 import { organizationId } from "@/lib/api/request";
+import { asksOrganization } from "@/lib/auth/held-out";
 import { ClientError } from "@/lib/client";
 
 export const moveKeys = {
@@ -31,7 +32,10 @@ export function importedAppsQueryOptions() {
           const page = await listAssistantImports(
             organizationId(),
             { limit: 100, ...(cursor ? { cursor } : {}) },
-            { signal, fallback: "Couldn't load the apps from your imports." },
+            {
+              signal,
+              fallback: "Couldn't load the connectors from your imports.",
+            },
           );
           return { items: page.items, nextCursor: page.nextCursor ?? null };
         });
@@ -72,6 +76,7 @@ export function importListInQueryOptions(organizationId: string) {
   return queryOptions({
     queryKey: moveKeys.importsIn(organizationId),
     queryFn: ({ signal }) => everyImportIn(organizationId, signal),
+    ...asksOrganization(organizationId),
   });
 }
 

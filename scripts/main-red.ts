@@ -31,6 +31,7 @@
  * Env: GH_TOKEN, GITHUB_REPOSITORY.
  */
 import { GH } from "./gh";
+import { byNewest } from "./run-order";
 import {
   type Annotation,
   cancelledToRead,
@@ -98,7 +99,8 @@ export function verdicts(
   timedOut: Map<number, TimedOut> = new Map(),
 ): Record<string, Run> {
   const latest: Record<string, Run> = {};
-  for (const run of runs) {
+  // Sorted, not taken in the listing's order: runs created in one second come in no fixed order.
+  for (const run of byNewest(runs)) {
     if (run.event !== "schedule" || run.status !== "completed") continue;
     const hung = decisive(run) ? undefined : timedOut.get(run.id);
     if (!decisive(run) && !hung) continue;

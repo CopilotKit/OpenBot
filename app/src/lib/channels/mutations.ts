@@ -1,3 +1,4 @@
+import { readAt } from "@openbot/shared/unread";
 import {
   type InfiniteData,
   mutationOptions,
@@ -13,9 +14,14 @@ import {
   signalConversationBusy,
   updateConversation,
 } from "@/lib/api/generated/conversations/conversations";
+import type {
+  CreateConversationRequestRun,
+  FirstRunStart,
+} from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { drawnCardsHeaders } from "@/lib/copilot/drawn-cards";
+import { forgetKeptConversation } from "@/lib/copilot/kept-transcripts";
 import { inBackground } from "@/lib/in-background";
 import { modelKeys } from "@/lib/models/queries";
 import { settingsKeys } from "@/lib/settings/queries";
@@ -28,6 +34,7 @@ import {
   channelOf,
 } from "./queries";
 import { refreshConversations, refreshRoster } from "./roster-head";
+import { noteUnreadChange, rowUnread } from "./unread";
 
 /** A key for one write, so a retry of it is recognised as the same write. */
 const once = () => ({ "Idempotency-Key": idempotencyKey() });
@@ -62,8 +69,11 @@ function patchRows(
               ),
       })),
     };
+  const before = rowUnread(queryClient, channelId);
   for (const queryKey of ROW_LISTS)
     queryClient.setQueriesData<InfiniteData<ChannelPage>>({ queryKey }, patch);
+  // A deleted unread conversation is one fewer for each of its Bots (`lib/channels/unread.ts`).
+  if (before !== null) noteUnreadChange(queryClient, channelId, before);
 }
 
 /**
@@ -73,17 +83,26 @@ function patchRows(
  */
 export function createChannelMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (agentIds: string[]): Promise<AgentChannel> => {
+    mutationFn: async (
+      variables:
+        | string[]
+        | { agentIds: string[]; run?: CreateConversationRequestRun },
+    ): Promise<AgentChannel & { firstRun?: FirstRunStart }> => {
+      // With its first run, when the start flow built one to go with it (`lib/copilot/first-run.ts`).
+      const { agentIds, run } = Array.isArray(variables)
+        ? { agentIds: variables, run: undefined }
+        : variables;
       const made = await createConversation(
         organizationId(),
-        { botIds: agentIds },
+        { botIds: agentIds, ...(run ? { run } : {}) },
         once(),
         { fallback: "Couldn't start a conversation." },
       );
-      return channelOf(made.conversation);
+      const channel = channelOf(made.conversation);
+      return made.run ? { ...channel, firstRun: made.run } : channel;
     },
     // The conversation as the server made it, so its screen opens on it without asking again.
-    onSuccess: (channel) => {
+    onSuccess: ({ firstRun: _heldForItsScreen, ...channel }) => {
       queryClient.setQueryData(channelKeys.detail(channel.id), channel);
       inBackground(
         // The new conversation is at the top: the roster's first page is read, not every page.
@@ -153,7 +172,7 @@ export async function carryOnInConversation(
     {
       fallback: "Couldn't carry the Bot on.",
       // The cards this app draws, for the turn the server starts (lib/copilot/drawn-cards.ts).
-      headers: drawnCardsHeaders(),
+      headers: drawnCardsHeaders(queryClient),
     },
   );
   inBackground(
@@ -330,10 +349,11 @@ function markOf(read: MarkRead): { channelId: string; messageId?: string } {
  * Patched in onMutate rather than refetched on success: the dot must clear the instant the channel
  * opens, not a round-trip later. No rollback on failure and no roster invalidation — a mark-read
  * that did not land is a dot that returns on the next refetch, which is the truth reasserting
- * itself, and a roster refetch here would race the socket's own patches for nothing. The Bots
- * badge counts unread on the server, so once the mark lands its count is asked for again rather
- * than left lit until its next poll: behind the screen, since the mark is done when the server has
- * it and nothing waits on that count.
+ * itself, and a roster refetch here would race the socket's own patches for nothing. Each of its
+ * Bots' unread counts (a Bot's row, the Bots entry) is taken down with the row in the same tick
+ * (`lib/channels/unread.ts`), and once the mark lands the server's count is asked for again rather
+ * than left as patched until its next poll: behind the screen, since the mark is done when the
+ * server has it and nothing waits on that count.
  */
 export function markChannelReadMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -359,6 +379,8 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
       ),
     onMutate: (read) => {
       const { channelId, messageId } = markOf(read);
+      // Its Bots' unread counts move with the row, in the same tick (`noteUnreadChange`).
+      const before = rowUnread(queryClient, channelId);
       const now = new Date().toISOString();
       const markRead = (data: InfiniteData<ChannelPage> | undefined) =>
         data && {
@@ -370,14 +392,15 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
                 ? {
                     ...row,
                     /*
-                     * The later of now and the row's own lastMessageAt: lastMessageAt comes from
-                     * another clock, and a marker stamped "now" by a clock running behind it
-                     * would leave the row still reading as unseen — and the dot still lit.
+                     * The later of now and the row's own lastMessageAt (`shared/unread.ts`, as
+                     * the server and the phone write it): lastMessageAt comes from another clock,
+                     * and a marker stamped "now" by a clock running behind it would leave the row
+                     * still reading as unseen — and the dot still lit.
                      */
-                    lastReadAt:
-                      row.lastMessageAt && row.lastMessageAt > now
-                        ? row.lastMessageAt
-                        : now,
+                    lastReadAt: readAt(
+                      { lastMessageAt: row.lastMessageAt ?? null },
+                      now,
+                    ),
                     // As the server writes it: the message this read names, or none.
                     lastReadMessageId: messageId ?? null,
                   }
@@ -393,6 +416,8 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
       );
       // And under each of its Bots in the Bots panel.
       queryClient.setQueriesData({ queryKey: channelKeys.byBots() }, markRead);
+      // And each of its Bots, in the Bots panel and the Bots entry, at once rather than a read later.
+      if (before !== null) noteUnreadChange(queryClient, channelId, before);
     },
   });
 }
@@ -418,6 +443,8 @@ export function deleteChannelMutationOptions(
     // `lastConversationAt` orders the Bots panel and may have been this conversation's.
     onSuccess: (_done, channelId) => {
       patchRows(queryClient, channelId, null);
+      // Nothing of it is drawn again from what was kept, here or on this device.
+      forgetKeptConversation(channelId);
       inBackground(
         refreshRoster(queryClient),
         queryClient.invalidateQueries({ queryKey: channelKeys.searches() }),

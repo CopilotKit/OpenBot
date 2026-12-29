@@ -111,9 +111,7 @@ export type ListAuditEventsParams = {
    * @pattern ^[^\x00]*$
    */
   tool?: AuditToolsParameter;
-  /**
-   * Whether an app call only reads, or changes something.
-   */
+  /** Whether an app call only reads, or changes something. */
   effect?: AuditEffectParameter;
   /**
    * Text a filter on the audit trail matches. Blank is no filter. It never holds a NUL character, which no event can.
@@ -127,13 +125,9 @@ export type ListAuditEventsParams = {
    * @pattern ^[^\x00]*$
    */
   rule?: AuditRuleParameter;
-  /**
-   * Events after this moment.
-   */
+  /** Events after this moment. */
   from?: AuditFromParameter;
-  /**
-   * Events before this moment.
-   */
+  /** Events before this moment. */
   to?: AuditToParameter;
   /**
    * Events holding this text anywhere, ignoring case, matched as itself: the event's stored names and ids (its type, what it was about, who or what started it and how they signed in), the words OpenBot's apps say for what it did, every text its payload holds (an app, a tool, a page, a file, a command, a rule, a reason), its Bot's name, and the name or address of the person it ran for. `_`, `-`, `.` and `/` in a stored name also read as spaces, so send email finds GMAIL_SEND_EMAIL. Leading and trailing spaces are ignored, and blank is no filter. It narrows the whole trail, not only the page an app has loaded. A server older than it ignores it, so an app sends it only where getDeployment says auditSearch.
@@ -153,8 +147,6 @@ export type ListAuditEventsParams = {
    * @pattern ^[^\x00]*$
    */
   startedBy?: AuditStartedByParameter;
-  /**
-   * With true, also the events about no Bot: those that name no Bot that did it or that it was done to. With bot, an event matches either; alone, only the events about no Bot. False, or leaving it out, changes nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.
-   */
+  /** With true, also the events about no Bot: those that name no Bot that did it or that it was done to. With bot, an event matches either; alone, only the events about no Bot. False, or leaving it out, changes nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets. */
   noBot?: AuditNoBotParameter;
 };

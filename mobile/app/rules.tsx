@@ -19,6 +19,7 @@ import {
   updateApprovalPreferences,
   updatePersonApprovalRule,
 } from "../src/api/generated/approvals/approvals";
+import type { UpdateApprovalPreferencesRequest } from "../src/api/generated/model";
 import { ruleTitle } from "../src/approval-words";
 import { authClient } from "../src/auth";
 import {
@@ -33,6 +34,14 @@ import {
   Toggle,
 } from "../src/components";
 import { IconSelector } from "../src/icons";
+import {
+  isMoveHoldRule,
+  mayChangeBot,
+  ruleChoices,
+  ruleDescription,
+  ruleLabel,
+} from "../src/move-hold-rule";
+import { queries } from "../src/queries";
 import { useAction } from "../src/use-action";
 import { useFocusRefresh } from "../src/use-focus-refresh";
 import { useLoad } from "../src/use-load";
@@ -75,6 +84,8 @@ export default function RulesScreen() {
     { queryKey: ["approvalSettings"], queryFn: loadApprovalSettings },
     Boolean(session),
   );
+  // Who may change this Bot: only they can remove its move rule. Opened for every Bot, there is none.
+  const bot = useLoad(queries.bot(botId), Boolean(session) && botId !== "*");
   const pull = usePull(settings.refresh);
   // Rules change on the web app too, and no event says so: read again when the screen is back in view.
   useFocusRefresh(settings.refresh);
@@ -87,10 +98,15 @@ export default function RulesScreen() {
     (rule) => rule.botId === botId || rule.botId === "*",
   );
   const editable = data?.team?.customRulesEnabled !== false;
+  const mayChange = mayChangeBot(bot.data?.bot);
 
   const setPreference = (change: { enabled?: boolean; autoReview?: boolean }) =>
     action.run("preferences", async () => {
-      await updateApprovalPreferences(ORGANIZATION_ID, ME, change);
+      await updateApprovalPreferences(
+        ORGANIZATION_ID,
+        ME,
+        change as UpdateApprovalPreferencesRequest,
+      );
       await settings.refresh();
     });
   /** A rule's behaviour is edited in place, so it keeps its id and its audit history. */
@@ -191,17 +207,22 @@ export default function RulesScreen() {
           >
             <Rows iconless>
               {rules.map((rule) => {
+                const choices = ruleChoices(rule, { editable, mayChange });
                 const row = (
                   <Row
                     title={describe(rule)}
-                    description={[
-                      BEHAVIOUR_LABELS[rule.behaviour],
-                      rule.botId === "*" ? "Every Bot" : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
+                    description={ruleDescription(
+                      rule,
+                      [
+                        BEHAVIOUR_LABELS[rule.behaviour],
+                        rule.botId === "*" ? "Every Bot" : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · "),
+                    )}
+                    wholeDescription={isMoveHoldRule(rule)}
                     trailing={
-                      editable ? (
+                      choices !== "none" ? (
                         <Icon
                           icon={IconSelector}
                           size={16}
@@ -211,23 +232,30 @@ export default function RulesScreen() {
                     }
                   />
                 );
-                if (!editable || action.busy)
+                if (choices === "none" || action.busy)
                   return <View key={rule.id}>{row}</View>;
                 return (
                   <MenuView
                     key={rule.id}
                     title={describe(rule)}
                     actions={[
-                      {
-                        id: "behaviour",
-                        title: "What a Bot does with it",
-                        displayInline: true,
-                        subactions: BEHAVIOURS.map((option) => ({
-                          id: option.value,
-                          title: option.label,
-                          state: option.value === rule.behaviour ? "on" : "off",
-                        })),
-                      },
+                      ...(choices === "all"
+                        ? [
+                            {
+                              id: "behaviour",
+                              title: "What a Bot does with it",
+                              displayInline: true,
+                              subactions: BEHAVIOURS.map((option) => ({
+                                id: option.value,
+                                title: option.label,
+                                state:
+                                  option.value === rule.behaviour
+                                    ? ("on" as const)
+                                    : ("off" as const),
+                              })),
+                            },
+                          ]
+                        : []),
                       {
                         id: "remove",
                         title: "Remove rule",
@@ -249,8 +277,16 @@ export default function RulesScreen() {
                       style={rowWidth ? { width: rowWidth } : undefined}
                       accessible
                       accessibilityRole="button"
-                      accessibilityLabel={`${describe(rule)}, ${BEHAVIOUR_LABELS[rule.behaviour]}`}
-                      accessibilityHint="Change what a Bot does with it, or remove it"
+                      accessibilityLabel={ruleLabel(
+                        rule,
+                        describe(rule),
+                        BEHAVIOUR_LABELS[rule.behaviour],
+                      )}
+                      accessibilityHint={
+                        choices === "all"
+                          ? "Change what a Bot does with it, or remove it"
+                          : "Remove it"
+                      }
                     >
                       {row}
                     </View>
@@ -266,8 +302,8 @@ export default function RulesScreen() {
           <View className="gap-3">
             <TextField>
               <Input
-                accessibilityLabel="Tool or app"
-                placeholder="Tool or app: gmail/send_email, or * for any"
+                accessibilityLabel="Tool or connector"
+                placeholder="Tool or connector (gmail/send_email, or * for any)"
                 autoCapitalize="none"
                 autoCorrect={false}
                 value={toolRef}

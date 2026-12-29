@@ -80,7 +80,8 @@ test("no script or workflow under pipefail pipes into grep -q", async () => {
   const found: string[] = [];
   for (const file of files) {
     const text = await Bun.file(join(root, file)).text();
-    // GitHub Actions runs every bash step as `bash -eo pipefail`, so a workflow always counts.
+    // Every workflow's bash steps run as `bash -eo pipefail` (each names `shell: bash`;
+    // scripts/shell-parse.test.ts), so a workflow always counts.
     const workflow = file.startsWith(".github/");
     if (!workflow && !/\bpipefail\b/.test(text)) continue;
     for (const { line, code } of logicalLines(text)) {

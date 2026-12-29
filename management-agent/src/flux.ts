@@ -18,7 +18,7 @@
  */
 import type { AgentConfig } from "./config";
 import { HELM_RELEASE, OCI_REPOSITORY } from "./kinds";
-import type { Kube } from "./kube";
+import { CONFIG_MAP, type Kube } from "./kube";
 
 export const PLACEHOLDER_DIGEST = `sha256:${"0".repeat(64)}`;
 
@@ -30,7 +30,11 @@ interface Condition {
   observedGeneration?: number;
 }
 export interface HelmRelease {
-  metadata: { name: string; generation?: number };
+  metadata: {
+    name: string;
+    generation?: number;
+    annotations?: Record<string, string>;
+  };
   spec: { suspend?: boolean };
   status?: {
     observedGeneration?: number;
@@ -39,12 +43,19 @@ export interface HelmRelease {
     lastAttemptedRevisionDigest?: string;
     /** The last `reconcile.fluxcd.io/requestedAt` value helm-controller acted on. */
     lastHandledReconcileAt?: string;
+    /** The last `reconcile.fluxcd.io/resetAt` value helm-controller acted on. */
+    lastHandledResetAt?: string;
+    /** The digest of the values it last attempted. */
+    lastAttemptedConfigDigest?: string;
+    /** Newest first. `ociDigest` is the chart's, `configDigest` the values'. */
     history?: {
       chartName?: string;
       chartVersion?: string;
       appVersion?: string;
       digest?: string;
       status?: string;
+      ociDigest?: string;
+      configDigest?: string;
     }[];
   };
 }
@@ -63,6 +74,45 @@ export interface OCIRepository {
 export function ready(object: { status?: { conditions?: Condition[] } }) {
   return object.status?.conditions?.find(
     (condition) => condition.type === "Ready",
+  );
+}
+
+/** Flux has used up its tries and makes no more by itself. */
+export function stalled(release: HelmRelease) {
+  return (
+    release.status?.conditions?.some(
+      ({ type, status, reason }) =>
+        type === "Stalled" && status === "True" && reason === "RetriesExceeded",
+    ) === true
+  );
+}
+
+/**
+ * Flux has given up on `digest`: it tried that chart once, with the values it still has, applied it,
+ * and ran out of patience before the release was up (`RetriesExceeded`). It tries no more by itself,
+ * however healthy the release becomes, until it is asked to reset
+ * (https://fluxcd.io/flux/components/helm/helmreleases/#resetting-remediation-retries).
+ *
+ * Exactly one attempt in the history for this chart: a second one is another set of values, or a try
+ * somebody has asked for already, and neither is the failure this is about.
+ */
+export function gaveUpOn(release: HelmRelease, digest: string) {
+  const { status } = release;
+  const attempts = (status?.history ?? []).filter(
+    (attempt) => attempt.ociDigest === digest,
+  );
+  const [last] = status?.history ?? [];
+  return (
+    release.spec.suspend !== true &&
+    status?.observedGeneration === release.metadata.generation &&
+    status?.lastAttemptedRevisionDigest === digest &&
+    ready(release)?.status === "False" &&
+    stalled(release) &&
+    attempts.length === 1 &&
+    attempts[0] === last &&
+    last?.status === "failed" &&
+    last.configDigest !== undefined &&
+    last.configDigest === status.lastAttemptedConfigDigest
   );
 }
 
@@ -509,8 +559,6 @@ export class Flux {
   /** Writes the values the agent pins on top of the customer's: the image by digest and the
    * release's identity. The HelmRelease reads them last, so they win. */
   writePins(values: Record<string, unknown>) {
-    const nested =
-      this.config.product.chart === "bundle" ? { openbot: values } : values;
     return this.kube.apply({
       apiVersion: "v1",
       kind: "ConfigMap",
@@ -519,7 +567,9 @@ export class Flux {
         namespace: this.namespace,
         labels: { "app.kubernetes.io/part-of": "openbot-agent" },
       },
-      data: { "values.yaml": `${JSON.stringify(nested, null, 2)}\n` },
+      data: {
+        "values.yaml": `${JSON.stringify(this.nested(values), null, 2)}\n`,
+      },
     });
   }
 
@@ -571,6 +621,48 @@ export class Flux {
       },
     );
     return token;
+  }
+
+  /**
+   * Asks Flux to run the release it gave up on once more, as `flux reconcile helmrelease --reset`
+   * does: both annotations in one change, with one token. Nothing else about it changes.
+   */
+  resetRelease(token: string) {
+    return this.kube.annotate(
+      this.namespace,
+      HELM_RELEASE,
+      this.config.product.helmRelease,
+      {
+        "reconcile.fluxcd.io/requestedAt": token,
+        "reconcile.fluxcd.io/resetAt": token,
+      },
+    );
+  }
+
+  /** The pins as they stand, or undefined. */
+  async pins(): Promise<unknown> {
+    const map = await this.kube.get<{ data?: Record<string, string> }>(
+      this.namespace,
+      CONFIG_MAP,
+      this.config.product.pinsConfigMap,
+    );
+    const text = map?.data?.["values.yaml"];
+    return text === undefined ? undefined : JSON.parse(text);
+  }
+
+  /** `values` as `writePins` nests them for the product's chart. */
+  private nested(values: Record<string, unknown>) {
+    return this.config.product.chart === "bundle"
+      ? { openbot: values }
+      : values;
+  }
+
+  /** Whether the pins Flux reads are exactly `values`. */
+  async pinned(values: Record<string, unknown>) {
+    return same(
+      await this.pins(),
+      JSON.parse(JSON.stringify(this.nested(values))),
+    );
   }
 
   /**

@@ -204,7 +204,6 @@ describe("an organization the person has left, named by the desktop app", () => 
     expect(currentOrganizationId()).toBe(OWN.id);
     expect(named).toBeNull();
     expect(happened).toEqual([
-      "shell plugin:openbot-desktop|connection {}",
       "server /api/v2/organizations/default/deployment as org_kai",
       "server /api/v2/people/me/organizations as org_kai",
       'shell plugin:openbot-desktop|set_organization {"organizationId":null}',

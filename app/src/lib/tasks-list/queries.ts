@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import type {
+  LostBotItems,
   MorningBrief,
   MorningBriefSettings,
   TaskListCounts,
@@ -33,8 +34,16 @@ export const tasksListKeys = {
   brief: (id: string) => ["tasks-list", "morning-brief", id] as const,
 };
 
-/** The whole list, read to its end, with the server's counts of the whole of it. */
-export type TasksList = { entries: TaskListEntry[]; counts: TaskListCounts };
+/**
+ * The whole list, read to its end, with the server's counts of the whole of it, and the Bots whose
+ * items are off it because the person can no longer use them (said on the first page; empty from a
+ * server that predates it).
+ */
+export type TasksList = {
+  entries: TaskListEntry[];
+  counts: TaskListCounts;
+  unavailable: LostBotItems[];
+};
 
 export const tasksListQueryOptions = () =>
   queryOptions({
@@ -48,6 +57,7 @@ export const tasksListQueryOptions = () =>
         done: 0,
         now: 0,
       };
+      let unavailable: LostBotItems[] = [];
       let cursor: string | undefined;
       // Read to the end; a cursor handed back twice ends the list too.
       do {
@@ -59,10 +69,11 @@ export const tasksListQueryOptions = () =>
         );
         entries.push(...page.entries);
         counts = page.counts;
+        if (!cursor) unavailable = page.unavailable ?? [];
         if (cursor) seen.add(cursor);
         cursor = page.nextCursor ?? undefined;
       } while (cursor && !seen.has(cursor));
-      return { entries, counts };
+      return { entries, counts, unavailable };
     },
     staleTime: HINTED_STALE_MS,
     // Every change to what waits on the person is announced (`needsYou`): read again on that word.

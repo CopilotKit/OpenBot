@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -13,6 +13,7 @@ import { agentListQueryOptions } from "../src/lib/agents/queries";
 import { deploymentKeys } from "../src/lib/deployment/queries";
 import { ORB_PALETTES, orbPalette } from "../src/lib/orb-palette";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
 
 /**
  * A Bot's orb is one color wherever it is drawn: in the sidebar, at the top of its own page and at

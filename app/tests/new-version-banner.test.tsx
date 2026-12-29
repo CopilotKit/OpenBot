@@ -7,6 +7,7 @@ import { selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A page left open across a release says a new version of OpenBot is out, with Reload, and a page
@@ -45,7 +46,7 @@ const CHECK_MS = 5 * 60_000;
 const NEW_VERSION = { name: "New version of OpenBot" } as const;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "new-version-banner.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -221,6 +222,23 @@ async function answered(page: Page, after: number) {
   );
 }
 
+/** How long after a newer page is first served it is asked again (`NEW_VERSION_CONFIRM_MS`). */
+const CONFIRM_MS = 30_000;
+
+/** The confirming ask: half a minute on, and its answer in. */
+async function confirmed(page: Page) {
+  const before = await answers(page);
+  await page.clock.fastForward(CONFIRM_MS);
+  await answered(page, before);
+}
+
+/** Back after a minute away, and the answer to the ask that brings in. */
+async function backAndAnswered(page: Page) {
+  const before = await answers(page);
+  await backAfter(page, 61_000);
+  await answered(page, before);
+}
+
 /** The person comes back to the window after `ms`: it is focused again. */
 async function backAfter(page: Page, ms: number) {
   await page.clock.fastForward(ms);
@@ -282,10 +300,11 @@ describe.skipIf(!asked)("the new-version bar", () => {
         ).toBe(0);
         // A release while the tab stays open. Within the minute it isn't asked again.
         state.build = 2;
-        const before = await answers(page);
-        await backAfter(page, 61_000);
-        await answered(page, before);
+        await backAndAnswered(page);
         const bar = page.getByRole("complementary", NEW_VERSION);
+        // Not on the first answer naming it: a release rolling out serves both pages.
+        await expectSettled(() => bar.count()).toBe(0);
+        await confirmed(page);
         await bar.waitFor();
         // It never loads the page by itself.
         expect(state.loads).toBe(1);
@@ -316,7 +335,32 @@ describe.skipIf(!asked)("the new-version bar", () => {
         const before = await answers(page);
         await page.clock.fastForward(CHECK_MS);
         await answered(page, before);
+        await confirmed(page);
         await page.getByRole("complementary", NEW_VERSION).waitFor();
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+
+    test(`while a release rolls out, the old page and the new served in turn, no bar shows until the new one holds, in ${engine}`, async () => {
+      const state: Server = { build: 1, loads: 0 };
+      const page = await open(engine, state);
+      try {
+        await answered(page, 0);
+        const bar = page.getByRole("complementary", NEW_VERSION);
+        // A new server answers, then an old one, then a new one again.
+        state.build = 2;
+        await backAndAnswered(page);
+        state.build = 1;
+        await confirmed(page);
+        await expectSettled(() => bar.count()).toBe(0);
+        state.build = 2;
+        await backAndAnswered(page);
+        await expectSettled(() => bar.count()).toBe(0);
+        // The rollout done: the new page on the next ask too.
+        await confirmed(page);
+        await bar.waitFor();
+        expect(state.loads).toBe(1);
       } finally {
         await page.close();
       }
@@ -326,24 +370,23 @@ describe.skipIf(!asked)("the new-version bar", () => {
       const state: Server = { build: 1, loads: 0 };
       const page = await open(engine, state);
       try {
-        state.build = 2;
         await answered(page, 0);
-        // The first answer may have come before the release; ask again after a minute away.
-        await backAfter(page, 61_000);
+        state.build = 2;
+        await backAndAnswered(page);
+        await confirmed(page);
         const bar = page.getByRole("complementary", NEW_VERSION);
         await bar.waitFor();
         await bar.getByRole("button", { name: "Dismiss" }).click();
         await bar.waitFor({ state: "detached" });
         // The same build again, after a minute away: still closed.
-        let before = await answers(page);
+        const before = await answers(page);
         await backAfter(page, 61_000);
         await answered(page, before);
         await expectSettled(() => bar.count()).toBe(0);
         // Another release: the bar is back.
         state.build = 3;
-        before = await answers(page);
-        await backAfter(page, 61_000);
-        await answered(page, before);
+        await backAndAnswered(page);
+        await confirmed(page);
         await bar.waitFor();
         expect(state.loads).toBe(1);
       } finally {
@@ -379,9 +422,10 @@ describe.skipIf(!asked)("the new-version bar", () => {
       const state: Server = { build: 1, loads: 0 };
       const page = await open(engine, state, { desktop: null });
       try {
-        state.build = 2;
         await answered(page, 0);
-        await backAfter(page, 61_000);
+        state.build = 2;
+        await backAndAnswered(page);
+        await confirmed(page);
         await page.getByRole("complementary", NEW_VERSION).waitFor();
         await expectSettled(() => page.getByRole("complementary").count()).toBe(
           1,
@@ -402,7 +446,8 @@ describe.skipIf(!asked)("the new-version bar", () => {
             await ours.route(`${ORIGIN}/**`, (route) =>
               answer(route, { build: 2, loads: 0 }, theme),
             );
-            await backAfter(ours, 61_000);
+            await backAndAnswered(ours);
+            await confirmed(ours);
             await ours.getByRole("complementary", NEW_VERSION).waitFor();
             await shoot(ours, `new-version-banner-${engine}-${theme}.png`);
           } finally {

@@ -29,6 +29,7 @@ export { default as IconChevronLeft } from "@tabler/icons-react-native/IconChevr
 export { default as IconChevronRight } from "@tabler/icons-react-native/IconChevronRight";
 export { default as IconChevronUp } from "@tabler/icons-react-native/IconChevronUp";
 export { default as IconCircle } from "@tabler/icons-react-native/IconCircle";
+export { default as IconCircleCheck } from "@tabler/icons-react-native/IconCircleCheck";
 export { default as IconCircleCheckFilled } from "@tabler/icons-react-native/IconCircleCheckFilled";
 export { default as IconClock } from "@tabler/icons-react-native/IconClock";
 export { default as IconCopy } from "@tabler/icons-react-native/IconCopy";
@@ -76,6 +77,8 @@ export { default as IconRoute } from "@tabler/icons-react-native/IconRoute";
 export { default as IconSearch } from "@tabler/icons-react-native/IconSearch";
 export { default as IconSelector } from "@tabler/icons-react-native/IconSelector";
 export { default as IconSettings } from "@tabler/icons-react-native/IconSettings";
+export { default as IconShieldCheck } from "@tabler/icons-react-native/IconShieldCheck";
+export { default as IconShieldExclamation } from "@tabler/icons-react-native/IconShieldExclamation";
 export { default as IconSparkles } from "@tabler/icons-react-native/IconSparkles";
 export { default as IconSubtask } from "@tabler/icons-react-native/IconSubtask";
 export { default as IconSunrise } from "@tabler/icons-react-native/IconSunrise";
@@ -84,6 +87,7 @@ export { default as IconThumbDown } from "@tabler/icons-react-native/IconThumbDo
 export { default as IconThumbUp } from "@tabler/icons-react-native/IconThumbUp";
 export { default as IconTool } from "@tabler/icons-react-native/IconTool";
 export { default as IconTrash } from "@tabler/icons-react-native/IconTrash";
+export { default as IconUserPlus } from "@tabler/icons-react-native/IconUserPlus";
 export { default as IconUsersGroup } from "@tabler/icons-react-native/IconUsersGroup";
 export { default as IconWorld } from "@tabler/icons-react-native/IconWorld";
 export { default as IconX } from "@tabler/icons-react-native/IconX";

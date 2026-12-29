@@ -26,6 +26,11 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  * drawn inside its Bot's orb (`BotOrb`'s `startedBy`), so a routine's conversations read apart from
  * the person's own at a glance. Like the bold rim it needs a lone orb, and draws nothing elsewhere.
  *
+ * A conversation stopped on the person (`waiting`: "Answer: What project are you planning?", from the
+ * Needs you list) says so on a line of its own under its title, in the warning colour, and ends in
+ * an amber dot in the unread dot's place: the list shows which conversations wait on you without
+ * opening the Needs you panel. Its title is bold, as an unread one's is.
+ *
  * A conversation imported from another assistant has a small import mark before the pin, saying
  * where it came from on hover and to a screen reader ("Imported from ChatGPT").
  *
@@ -54,6 +59,7 @@ export function ChannelItemContent({
   view = "detailed",
   avatar = true,
   detail,
+  waiting,
 }: {
   participantIds: string[];
   name: string;
@@ -76,6 +82,8 @@ export function ChannelItemContent({
   avatar?: boolean;
   /** Compact only: a second, muted line under the title, for a search result (the Bots search). */
   detail?: string;
+  /** What the conversation waits on the person for ("Answer: …"): a warning line and an amber dot. */
+  waiting?: string | null;
 }) {
   // Whether the row's orb says it is unread: one Bot's orb, drawn (a compact row under its Bot has none).
   const oneOrb = useOneOrb(participantIds);
@@ -91,6 +99,26 @@ export function ChannelItemContent({
     ) : (
       <span aria-hidden="true" className="size-2 shrink-0" />
     );
+  // Waiting on the person, the amber dot takes the unread dot's place: the bold title still says unread.
+  const endDot = waiting ? (
+    <span
+      aria-hidden="true"
+      className="size-2 shrink-0 rounded-full bg-warning"
+      data-slot="waiting-dot"
+    />
+  ) : (
+    unreadDot
+  );
+  const bold = unread || Boolean(waiting);
+  const waitingLine = waiting ? (
+    <span
+      className="block min-w-0 truncate text-warning text-xs"
+      data-slot="conversation-waiting"
+      title={waiting}
+    >
+      {waiting}
+    </span>
+  ) : null;
   const pin = pinned ? (
     <IconPinFilled
       className="size-3 shrink-0 text-muted-foreground"
@@ -157,7 +185,7 @@ export function ChannelItemContent({
     return (
       // A search result's avatar sits beside its title, at the top of its lines.
       <div
-        className={`flex min-w-0 flex-1 gap-2 ${detail ? "items-start" : "items-center"}`}
+        className={`flex min-w-0 flex-1 gap-2 ${detail || waiting ? "items-start" : "items-center"}`}
       >
         {avatar ? (
           <div className="shrink-0">
@@ -178,7 +206,7 @@ export function ChannelItemContent({
         {avatar && !detail ? (
           <span className="sr-only" data-slot="bot-name">{`${name}, `}</span>
         ) : null}
-        {detail ? (
+        {detail || waiting ? (
           /*
            * A search result's lines under its title, the full width of the row: its Bot and where
            * the search was found in it, on up to two lines so the words found are in sight in a
@@ -188,7 +216,7 @@ export function ChannelItemContent({
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="flex min-w-0 items-center gap-2">
               <span
-                className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-normal"}`}
+                className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${bold ? "font-semibold" : "font-normal"}`}
                 title={title}
               >
                 {titleText}
@@ -196,15 +224,18 @@ export function ChannelItemContent({
               {time}
               {imported}
               {pin}
-              {unreadDot}
+              {endDot}
             </span>
-            <span
-              className="line-clamp-2 min-w-0 break-words text-xs text-muted-foreground"
-              data-slot="conversation-detail"
-              title={detail}
-            >
-              {detail}
-            </span>
+            {detail ? (
+              <span
+                className="line-clamp-2 min-w-0 break-words text-xs text-muted-foreground"
+                data-slot="conversation-detail"
+                title={detail}
+              >
+                {detail}
+              </span>
+            ) : null}
+            {waitingLine}
           </span>
         ) : (
           <>
@@ -217,14 +248,14 @@ export function ChannelItemContent({
             {time}
             {imported}
             {pin}
-            {unreadDot}
+            {endDot}
           </>
         )}
       </div>
     );
   }
 
-  const primaryText = `text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-medium"}`;
+  const primaryText = `text-sm leading-5 tracking-[-1%] ${bold ? "font-semibold" : "font-medium"}`;
   const secondaryText = "text-xs text-muted-foreground";
 
   return (
@@ -249,7 +280,7 @@ export function ChannelItemContent({
           {time}
           {imported}
           {pin}
-          {unreadDot}
+          {endDot}
         </div>
         <div
           className={`mt-px truncate ${emphasis === "thread" ? primaryText : secondaryText}`}
@@ -257,6 +288,7 @@ export function ChannelItemContent({
         >
           {titleText}
         </div>
+        {waitingLine}
       </div>
     </div>
   );

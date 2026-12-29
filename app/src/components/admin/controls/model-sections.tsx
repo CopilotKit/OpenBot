@@ -24,8 +24,9 @@ import {
   SEVERAL,
   SEVERAL_FOR_THE_ORGANIZATION,
 } from "@/components/settings/ai-connection-list";
+import { PersonalPlanNotice } from "@/components/settings/personal-plan-notice";
 import { teamPaths } from "@/components/teams/team-paths";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -149,6 +150,14 @@ export function ProviderSection() {
         }${listed && listed.connections.length > 1 ? ` ${cloud ? SEVERAL_FOR_THE_ORGANIZATION : SEVERAL}` : ""}`}
         title={cloud ? "Organization's AI" : "AI provider"}
       >
+        {list.data && connection.data ? (
+          <PersonalPlanNotice
+            editable={
+              connection.data.editable === true && support.data !== "older"
+            }
+            list={list.data}
+          />
+        ) : null}
         {connection.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {loadFailure(
@@ -205,17 +214,41 @@ function FixedConnectionRow({
     connection,
     organizationWide || !connection.editable ? "organization" : "you",
   );
+  /*
+   * Named by the configuration with no key anywhere: Bots can't run, and the key goes in the Vault.
+   * FOUND 15 DEC 2026: the row said "Uses your organization's OpenAI API key" with none set.
+   */
+  const noKey =
+    !connection.editable &&
+    !connection.ready &&
+    (connection.source === "none" ||
+      (connection.login === "api-key" && !connection.keySet));
   return (
     <Item size="sm">
       <ProviderTile provider={providerById(connection.provider)} />
       <ItemContent>
-        <ItemTitle>{described?.provider ?? "Not chosen yet"}</ItemTitle>
+        <ItemTitle>
+          {described?.provider ??
+            (noKey ? "No AI connected yet" : "Not chosen yet")}
+        </ItemTitle>
         <ItemDescription>
-          {connection.editable
-            ? `${described?.summary ?? "No AI provider yet."} Change it in Settings.`
-            : `${described?.summary ?? "No AI provider yet."} Set by whoever runs OpenBot.`}
+          {noKey
+            ? "No key yet, so Bots can't start work. Add the provider's key in the Vault."
+            : connection.editable
+              ? `${described?.summary ?? "No AI provider yet."} Change it in Settings.`
+              : `${described?.summary ?? "No AI provider yet."} Set by whoever runs OpenBot.`}
         </ItemDescription>
       </ItemContent>
+      {noKey ? (
+        <ItemActions>
+          <Link
+            className={buttonVariants({ size: "sm", variant: "outline" })}
+            to="/admin/credentials/new"
+          >
+            Add a model key
+          </Link>
+        </ItemActions>
+      ) : null}
     </Item>
   );
 }

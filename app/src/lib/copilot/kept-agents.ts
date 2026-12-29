@@ -9,6 +9,7 @@ import {
 import { LRUCache } from "lru-cache";
 import { useEffect, useRef, useState } from "react";
 import { type Observable, tap } from "rxjs";
+import { redrawFrom, watchRedraws } from "@/lib/copilot/redrawn-thread";
 import { rebuildsReplayedMessages } from "@/lib/copilot/replay-rebuilds";
 import { snapshotsKeepNewer } from "@/lib/copilot/snapshot-removed";
 import { followLastRun } from "@/lib/copilot/stopped-turn";
@@ -216,7 +217,8 @@ export function liveJoin(agent: AbstractAgent): boolean {
  * ONE KIND OF REPLAY IS DRAWN AGAIN FROM ITS START: a thread stored again under other ids (the store
  * rewrote it while the person was away). The first replayed event at a place the agent heard under
  * another id empties the agent there, and the replay builds the conversation again, as the thread
- * holds it now.
+ * holds it now. Off screen: the screen keeps what it showed until the agent has caught up with it
+ * (`redrawn-thread.ts`).
  */
 function resumesFromWhatItHas(agent: AbstractAgent): () => void {
   /** By run, each place heard and the id it was heard under (null when it had none). */
@@ -252,6 +254,8 @@ function resumesFromWhatItHas(agent: AbstractAgent): () => void {
         )
           return { stopPropagation: true };
         emptied = false;
+        // Drawn again off screen: the screen keeps what it shows until this catches up.
+        redrawFrom(agent, messages);
         return { messages: [], state: {} };
       }
       emptied = false;
@@ -264,6 +268,7 @@ function resumesFromWhatItHas(agent: AbstractAgent): () => void {
         // The thread stored again under other ids: drawn again from here, as the store holds it.
         heard.clear();
         heard.set(at.runId, new Map([[at.seq, at.id]]));
+        redrawFrom(agent, messages);
         return { messages: [], state: {} };
       }
       if (run) run.set(at.seq, at.id);
@@ -370,10 +375,13 @@ export function keptAgent(
   // And a snapshot older than the screen never takes away what came after it (`snapshotOver`).
   const stopOlderSnapshots = snapshotsKeepNewer(agent);
   const stopRebuilds = rebuildsReplayedMessages(agent);
+  // A thread drawn again from its replay is drawn off screen (`redrawn-thread.ts`).
+  const stopRedraws = watchRedraws(agent);
   const stopGuard = () => {
     stopFullReplay();
     stopOlderSnapshots();
     stopRebuilds();
+    stopRedraws();
   };
   kept.set(id, { core, agentId, agent, story, stopGuard, unregister });
   return agent;

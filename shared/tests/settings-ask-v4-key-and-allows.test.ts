@@ -26,3 +26,15 @@ test("each v4 change in slice G says what it does, not the tool's catch-all", ()
     expect(said).not.toBe(asks(tool, { action: "not_an_action" }));
   }
 });
+
+test("Skip approvals says which way it goes, on the card, in Slack and on the phone", () => {
+  const skip = (on?: boolean) =>
+    asks("manage_approval_rules", {
+      action: "skip_approvals",
+      ...(on === undefined ? {} : { skip: { on } }),
+    });
+  expect(skip(true)).toBe("turn on Skip approvals");
+  expect(skip(false)).toBe("turn off Skip approvals");
+  // A model that left out which way is never read as either.
+  expect(skip()).toBe("change Skip approvals");
+});

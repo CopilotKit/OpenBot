@@ -455,15 +455,16 @@ fn with_too_little_free_disk_nothing_downloads_until_there_is_room() {
         deployment: true,
         ..Plan::default()
     });
-    // 40 GiB for the back end, the figure the account step's check asks for, and the machine image.
+    // 15 GiB for the back end, the figure the account step's check asks for, and the machine image.
     assert_eq!(
         needed,
         Needed {
-            back_end: crate::local_eval::MIN_ENGINE_FREE_DISK_BYTES,
+            back_end: crate::local_eval::STACK_DISK_BYTES,
             downloads: 937_318_069,
         }
     );
-    assert_eq!(needed.back_end, 40 * 1024 * 1024 * 1024);
+    // The CLI's own figure since 19 November 2026, not its old 40 GiB.
+    assert_eq!(needed.back_end, 15 * 1024 * 1024 * 1024);
     run(
         vec![Job::file(
             "machine-image",
@@ -506,9 +507,10 @@ fn with_too_little_free_disk_nothing_downloads_until_there_is_room() {
 
 /**
 Windows F, filled to 15.0 GB free. The first screen said OpenBot "needs about 44 GB", and the
-account step after Install said "It needs 40 GB free". Both were the back end's 40 GiB: the first
-screen added the downloads and counted in billions of bytes, the account step counted in GiB. The
-window is told the two figures apart now, the back end's being the account step's own constant.
+account step after Install said "It needs 40 GB free". Both were the back end's 40 GiB then: the
+first screen added the downloads and counted in billions of bytes, the account step counted in GiB.
+The window is told the two figures apart now, the back end's being the account step's own figure,
+15 GiB on the drive since 1.2.24.
 */
 #[test]
 fn on_windows_f_the_first_screen_says_the_account_steps_40_and_the_download_apart() {
@@ -522,8 +524,9 @@ fn on_windows_f_the_first_screen_says_the_account_steps_40_and_the_download_apar
         offline_images: true,
         ..Plan::default()
     });
-    // "[early downloads] 16096509952 bytes free, 44436190301 needed: waiting for space"
-    assert_eq!(needed.total(), 44_436_190_301);
+    // "[early downloads] 16096509952 bytes free, 44436190301 needed: waiting for space", with the
+    // back end's 40 GiB then. With the CLI's 15 GiB it is 25 GiB less, and F was still short.
+    assert_eq!(needed.total(), 44_436_190_301 - 25 * 1024 * 1024 * 1024);
     let looks = AtomicUsize::new(0);
     let said = Mutex::new(Vec::<Summary>::new());
     run(
@@ -551,7 +554,7 @@ fn on_windows_f_the_first_screen_says_the_account_steps_40_and_the_download_apar
         Summary {
             state: State::Short,
             free: Some(16_096_509_952),
-            needed: Some(crate::local_eval::MIN_ENGINE_FREE_DISK_BYTES),
+            needed: Some(crate::local_eval::STACK_DISK_BYTES),
             download: Some(1_486_517_341),
             ..Summary::default()
         }
@@ -706,7 +709,7 @@ fn with_no_machine_home_the_user_profile_is_measured() {
     );
 }
 
-/// 40 GiB to run, and 1.5 GB of downloads: what the first screen asks for on Windows.
+/// 40 GiB to run, and 1.5 GB of downloads: what the first screen asked for on Windows F.
 const NEED: u64 = 44_436_190_301;
 
 /// The machine is on C:, the install folder is on F: with room, and this WSL can move a distro:
@@ -761,7 +764,7 @@ fn no_move_is_offered_when_there_is_no_machine() {
 fn a_short_disk_tells_the_window_the_drive_the_engine_can_move_to() {
     let _table = table_to_myself();
     let needed = Needed {
-        back_end: crate::local_eval::MIN_ENGINE_FREE_DISK_BYTES,
+        back_end: crate::local_eval::STACK_DISK_BYTES,
         downloads: 1_000,
     };
     let looks = AtomicUsize::new(0);
@@ -796,7 +799,7 @@ fn a_short_disk_tells_the_window_the_drive_the_engine_can_move_to() {
         serde_json::to_value(&said[0]).unwrap()["moveTo"],
         serde_json::json!("F:")
     );
-    assert_eq!(asked.into_inner().unwrap(), vec![42_949_673_960]);
+    assert_eq!(asked.into_inner().unwrap(), vec![needed.total()]);
     let last = said.last().unwrap();
     assert_eq!(last.state, State::Done, "{said:?}");
     assert_eq!(last.move_to, None);

@@ -97,6 +97,9 @@ function bot(id: string, name: string): AgentProfile {
     visibility: "public",
     id,
     runsOnOpenBotModel: true,
+    // Each is the person's own copy of its install-package Bot, so General Assistant is the one a
+    // message nobody was named for goes to.
+    packageBotId: id,
   };
 }
 queryClient.setQueryDefaults(agentKeys.list(false), { staleTime: Infinity });

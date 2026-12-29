@@ -2,6 +2,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Message } from "@ag-ui/core";
+import { BOT_ADMIN_SETTINGS_TOOLS } from "@openbot/shared/bot-admin-tools";
 import { toVisibleChatItems } from "@/components/channels/chat-messages";
 import { isLookupCard } from "@/components/channels/lookup-cards";
 import { groupToolSteps } from "@/components/channels/tool-activity";
@@ -12,6 +13,14 @@ import {
   drawnCards,
 } from "@/lib/copilot/drawn-cards";
 import { runProperties } from "@/lib/copilot/provider";
+
+/** The license's own tools, which the server offers only where OpenBot has a license of its own. */
+const LICENCE_CARDS = [
+  "openbot-settings/get_license",
+  "openbot-settings/ask_for_more_time",
+];
+const NOWHERE = { botAdmin: false, licence: false };
+const EVERYWHERE = { botAdmin: true, licence: true };
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
@@ -71,13 +80,67 @@ test("every card the app registers is one it declares", () => {
 });
 
 test("every run declares the cards, the app-access card and the settings cards among them", () => {
-  const props = runProperties("Europe/London");
-  const declared = props[DRAWN_CARDS_PROP] as ReturnType<typeof drawnCards>;
-  expect(declared.appAccess).toBe(true);
-  expect(declared.tools).toContain("openbot-settings/add_custom_mcp");
-  expect(declared.tools).toContain("show_app_access");
-  // And without a time zone too.
-  expect(runProperties(undefined)[DRAWN_CARDS_PROP]).toEqual(declared);
+  for (const offered of [NOWHERE, EVERYWHERE]) {
+    const props = runProperties("Europe/London", offered);
+    const declared = props[DRAWN_CARDS_PROP] as ReturnType<typeof drawnCards>;
+    expect(declared.appAccess).toBe(true);
+    expect(declared.tools).toContain("openbot-settings/add_custom_mcp");
+    expect(declared.tools).toContain("show_app_access");
+    // And without a time zone too.
+    expect(runProperties(undefined, offered)[DRAWN_CARDS_PROP]).toEqual(
+      declared,
+    );
+  }
+});
+
+/**
+ * WHERE NOTHING MORE IS OFFERED, A RUN CARRIES EXACTLY WHAT MAIN'S CARRIES.
+ *
+ * FOUND IN THE END-TO-END TEST (17 Dec 2026, a stock langchain agent in an organization without Bot
+ * Admin): every run declared Bot Admin's 20 cards too, and each message to the Bot grew by 788 bytes.
+ * And again on 22 Dec 2026, by 68, for the license's two cards on an OpenBot with no license of its own:
+ * this test had missed it, because the change that added the cards had added them to the recording too.
+ * NEVER ADD A CARD TO THE RECORDING IN THE CHANGE THAT ADDS THE CARD, unless its tool is offered to
+ * everyone: one that isn't goes in `ONLY_WHERE_OFFERED` (drawn-cards.ts), and this passes as it is.
+ * The fixture is what main's own code declared, recorded from it (`run-properties-main.json`), so any
+ * change to what a run carries where nothing more is offered fails here, byte for byte. Re-record it from
+ * main's `runProperties("UTC")` only for a change meant for everyone. On a branch built on another
+ * base (bot-admin-run, on harness-cc), it is recorded from that base's own code instead.
+ */
+test("with no Bot Admin and no license of its own, a run's forwardedProps are main's, byte for byte", () => {
+  const main = JSON.parse(
+    readFileSync(
+      join(import.meta.dir, "fixtures", "run-properties-main.json"),
+      "utf8",
+    ),
+  ) as Record<string, unknown>;
+  expect(JSON.stringify(runProperties("UTC", NOWHERE))).toBe(
+    JSON.stringify(main),
+  );
+});
+
+test("where Bot Admin is on, a run declares the card of every Bot Admin tool, and nowhere else", () => {
+  const on = drawnCards({ ...NOWHERE, botAdmin: true }).tools;
+  const off = drawnCards(NOWHERE).tools;
+  const botAdmin = BOT_ADMIN_SETTINGS_TOOLS.map(
+    (tool) => `openbot-settings/${tool}`,
+  );
+  // Every Bot Admin tool has a card here, so its result is never told no card is shown.
+  expect(botAdmin.filter((ref) => !on.includes(ref))).toEqual([]);
+  expect(off.filter((ref) => botAdmin.includes(ref))).toEqual([]);
+  // And nothing else differs: the rest, in the same order.
+  expect(on.filter((ref) => !botAdmin.includes(ref))).toEqual(off);
+});
+
+test("where OpenBot has a license of its own, a run declares both of its cards, and nowhere else", () => {
+  const props = runProperties("UTC", { ...NOWHERE, licence: true });
+  const on = (props[DRAWN_CARDS_PROP] as ReturnType<typeof drawnCards>).tools;
+  const off = drawnCards(NOWHERE).tools;
+  expect(on.filter((ref) => LICENCE_CARDS.includes(ref))).toEqual(
+    LICENCE_CARDS,
+  );
+  // And nothing else differs: the rest, in the same order.
+  expect(on.filter((ref) => !LICENCE_CARDS.includes(ref))).toEqual(off);
 });
 
 /** The name a call reaches the transcript under: a ref's server and tool, as an MCP tool's are. */
@@ -88,7 +151,7 @@ const callName = (declared: string) =>
 
 describe("a card the app declares", () => {
   const isDrawn = (name: string) => DRAWN_TOOL_CARDS.includes(name);
-  test.each(drawnCards().tools)(
+  test.each(drawnCards(EVERYWHERE).tools)(
     "%s stays in view once its turn has answered, or folds if it is a lookup",
     (declared) => {
       const turn: Message[] = [

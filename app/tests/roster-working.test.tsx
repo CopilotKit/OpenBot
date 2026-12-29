@@ -7,6 +7,7 @@ import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A conversation's row in the sidebar says Working for as long as its Bot works, subtasks and all,
@@ -90,7 +91,7 @@ function task(status: string, now: number) {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "roster-working.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -271,8 +272,8 @@ async function open(
   // Every Bot starts closed in the Bots panel: open this one, as a person would, for its list.
   if (screen === "bots")
     await page
-      .locator('[data-slot="bot-row"] button', {
-        hasText: "Personal Assistant",
+      .getByRole("button", {
+        name: "Show Personal Assistant's conversations",
       })
       .first()
       .click();

@@ -1,4 +1,3 @@
-import { OpenGenerativeUIActivityRenderer } from "@copilotkit/react-core/v2";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useId, useState } from "react";
@@ -34,6 +33,7 @@ import {
   isHeld,
   loadFailure,
 } from "@/lib/load-failure";
+import { SandboxedFrame } from "@/lib/copilot/sandboxed-frame";
 import { cn } from "@/lib/utils";
 
 /**
@@ -381,9 +381,7 @@ function PlaygroundPage() {
                     "Fix the JSON fields before previewing.")}
               </p>
             ) : (
-              <OpenGenerativeUIActivityRenderer
-                activityType="open-generative-ui"
-                agent={null}
+              <SandboxedFrame
                 content={{
                   css: draft.css,
                   cssComplete: true,
@@ -395,7 +393,6 @@ function PlaygroundPage() {
                   generating: false,
                 }}
                 key={`${draft.html}${draft.css}${draft.jsFunctions}${draft.sampleArguments}`}
-                message={null}
               />
             )}
           </div>

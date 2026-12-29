@@ -2,7 +2,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 import { useEffect, useRef, useState } from "react";
-import { ASK_FIRST_TITLE } from "@/components/approvals/ask-first-copy";
+import {
+  ASK_BEFORE_LABELS,
+  ASK_BEFORE_TITLE,
+} from "@/components/approvals/ask-first-copy";
 import { ConnectRefusedNotice } from "@/components/connections/connect-refused-notice";
 import {
   IconArrowUpRight,
@@ -533,11 +536,11 @@ export function PluginPage({
      * one. A catalogue app is listed there on or off, and its page, off, offers Connect. An app
      * added from a broker's directory, or by its address, is listed only while it is on, and is
      * added from the directory, which says what adding it means first. With its row gone this page
-     * had nothing left to draw and said "Not an app" about the app just turned off.
+     * had nothing left to draw and said "Connector unavailable" about the app just turned off.
      *
      * Asked of the catalogue as it stood when the switch was pressed. Awaited, because the
      * mutation runs its own `onSettled` refetch only after this returns: started any sooner, the
-     * refetch landed before the navigation and the page drew "Not an app" on its way out.
+     * refetch landed before the navigation and the page drew "Connector unavailable" on its way out.
      */
     onSuccess: async (_data, serverId) => {
       const listed = queryClient
@@ -578,7 +581,7 @@ export function PluginPage({
         consent.drop();
         setError({
           message:
-            "Couldn't start connecting, so nothing was connected. Try again, or check this app's setup if it keeps happening.",
+            "Couldn't start connecting, so nothing was connected. Try again, or check this connector's setup if it keeps happening.",
         });
         return;
       }
@@ -920,7 +923,7 @@ export function PluginPage({
    * connected this". The personal screen had the identical gap; see its own note.
    */
   if (plugins.isPending || catalogue.isPending || connections.isPending) {
-    return <PageShell title="App">{null}</PageShell>;
+    return <PageShell title="Connector">{null}</PageShell>;
   }
   /*
    * Gated on the plugin list having ARRIVED, the guard the per-Bot grant screen already keeps
@@ -940,8 +943,8 @@ export function PluginPage({
           {loadFailure(
             [plugins.error, catalogue.error],
             personal
-              ? "Couldn't load your apps. Try again in a moment."
-              : "Couldn't load apps. Try again in a moment.",
+              ? "Couldn't load your connectors. Try again in a moment."
+              : "Couldn't load connectors. Try again in a moment.",
           )}
         </p>
       </PageShell>
@@ -953,12 +956,12 @@ export function PluginPage({
         backButton={{ label: paths.pluginsLabel, linkProps: paths.plugins() }}
         description={
           personal
-            ? "There is no app with that name."
-            : "There is no app with that name, here or in the catalogue."
+            ? "There is no connector with that name."
+            : "There is no connector with that name, here or in the catalogue."
         }
-        title="Not an app"
+        title="Connector unavailable"
       >
-        <PageEmpty icon={IconPuzzle} title="App not found">
+        <PageEmpty icon={IconPuzzle} title="Connector not found">
           Nothing to configure.
         </PageEmpty>
       </PageShell>
@@ -1618,7 +1621,7 @@ export function PluginPage({
                     disconnectedDescription={
                       personal
                         ? `Connect your ${vendorNameOf(title)} account so your Bots can use it.`
-                        : `Connect your own account to try this app. ${reassurance}`
+                        : `Connect your own account to try this connector. ${reassurance}`
                     }
                     /* The half of the line above that is true whichever way this app connects.
                        An app whose key somebody types gets a different first sentence from the
@@ -1649,7 +1652,7 @@ export function PluginPage({
                           clamp would cut. */}
                       <ItemDescription className="line-clamp-none">
                         {withdrawn
-                          ? `Your ${title} connection needs reconnecting.`
+                          ? `Your ${title} account needs reconnecting.`
                           : !youConnected &&
                               disconnectSelf.data?.revocationRequested === false
                             ? disconnectedHere(title, entry?.vendor ?? title)
@@ -1659,7 +1662,7 @@ export function PluginPage({
                                 : `Connect your ${vendorNameOf(title)} account so your Bots can use it.`
                               : youConnected
                                 ? `Connected. A Bot with these tools uses your ${vendorNameOf(title)} as you. Everybody else connects their own.`
-                                : `Connect your own account to try this app. ${reassurance}`}
+                                : `Connect your own account to try this connector. ${reassurance}`}
                       </ItemDescription>
                     </ItemContent>
                     <ItemActions>
@@ -1924,7 +1927,7 @@ export function PluginPage({
           description={
             personal
               ? // The setting by the name Settings > Approvals gives it, so a person can find it there.
-                `Every Bot can use these. While ${ASK_FIRST_TITLE} is on, a Bot asks you before it uses one that makes changes.`
+                `Every Bot can use these. While ${ASK_BEFORE_TITLE} is set to ${ASK_BEFORE_LABELS.every}, a Bot asks you before it uses one that makes changes.`
               : "A Bot only sees the tools it has been given. Each call is checked when it happens, so removing access applies from the next call."
           }
           title="Tools"
@@ -2003,8 +2006,8 @@ export function PluginPage({
                     more={more}
                     row={(bot) => ({
                       note: bot.hidden
-                        ? "Hidden from your roster. Turn this app's actions on or off one at a time."
-                        : "Turn this app's actions on or off one at a time.",
+                        ? "Hidden from your roster. Turn this connector's actions on or off one at a time."
+                        : "Turn this connector's actions on or off one at a time.",
                       // A real link with no children: children passed to `render` replace the row's own.
                       render: <Link {...paths.pluginBot(key, bot.id)} />,
                       action: (

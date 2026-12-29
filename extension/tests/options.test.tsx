@@ -271,7 +271,15 @@ test("Your Bots in this browser: off until the person turns it on, and Stop ends
     if (message.type === "page.browser.allow") allowed = message.on;
     if (message.type === "page.browser.stop") sessions = [];
     if (message.type === "page.browser")
-      return { ok: true, browser: { allowed, sessions } };
+      return {
+        ok: true,
+        browser: {
+          connection: "c-1",
+          openbot: "https://openbot.example",
+          allowed,
+          sessions,
+        },
+      };
     return { ok: true };
   };
   const { findByRole, queryByRole } = render(
@@ -283,7 +291,11 @@ test("Your Bots in this browser: off until the person turns it on, and Stop ends
   expect(toggle.getAttribute("aria-checked")).toBe("false");
   fireEvent.click(toggle);
   await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
-  expect(sent).toContainEqual({ type: "page.browser.allow", on: true });
+  expect(sent).toContainEqual({
+    type: "page.browser.allow",
+    on: true,
+    connection: "c-1",
+  });
 
   fireEvent.click(await findByRole("button", { name: "Stop Research Bot" }));
   await waitFor(() =>

@@ -14,7 +14,12 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { Route as ChannelNewRoute } from "@/routes/_authed/_app/channel/new";
-import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
+import {
+  BOT_GRANTS_READ_PATH,
+  botGrantsPath,
+  botGrantsReadResponse,
+  botGrantsResponse,
+} from "./bot-grants-api";
 import {
   CONVERSATIONS_PATH,
   conversationOf,
@@ -24,19 +29,23 @@ import {
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * A NEW CONVERSATION FROM + WORKS LIKE HOME: TYPE, SEND, AND OPENBOT PICKS THE BOT.
+ * A NEW CONVERSATION FROM + WORKS LIKE HOME: TYPE, SEND, AND THE DEFAULT BOT ANSWERS.
  *
  * Reported in dogfooding: choosing a Bot every time + was pressed was a chore, and usually not
  * needed. + opened with To: empty, its menu open and the caret in it, and Send with nobody in To:
- * said "Choose a Bot first." and refused. Home already let a person just type, and OpenBot picked.
+ * said "Choose a Bot first." and refused. Home already let a person just type.
  *
- * Now nobody in To: means OpenBot picks, through home's own path: the message is routed
- * (`POST /conversations/route`), and the conversation starts with the Bot the server named, or with
- * the default Bot when routing could not run. To: still takes one Bot or several, and a link that
- * names a Bot still has it picked.
+ * NO MODEL PICKS THE BOT (harness round, 16 Dec 2026). Nobody in To: used to mean the message was
+ * sent to the server first (`POST /conversations/route`), where a small model chose a Bot: 0.7 to
+ * 1.8 s locally and about 2.4 s on Cloud, in front of the run. Claude Code makes no model call
+ * before a run, and ChatGPT, Teams and Slack take an explicit `@` and otherwise answer with the
+ * default. So now nobody in To: means the default Bot, picked in the browser with no request at
+ * all; a `/` skill only another Bot has goes to that Bot, still with no request. To: still takes
+ * one Bot or several, and a link that names a Bot still has it picked.
  *
  * Everything above `fetch` is real: the `/channel/new` route, its To: field and composer, the start
- * sequence in lib/channels/start.ts and the generated client. `fetch` answers as the server does.
+ * sequence in lib/channels/start.ts and the generated client. `fetch` answers as the server does,
+ * and its router would still pick Research Assistant, so a request to it would show.
  */
 
 const NativeResponse = globalThis.Response;
@@ -67,7 +76,12 @@ function bot(id: string, name: string): AgentProfile {
   };
 }
 
-const GENERAL = bot("general-assistant", "General Assistant");
+// The person's own General Assistant, as the server lists it to them: the default Bot.
+const GENERAL: AgentProfile = {
+  ...bot("general-assistant", "General Assistant"),
+  systemOwned: false,
+  packageBotId: "general-assistant",
+};
 const RESEARCH = bot("research-assistant", "Research Assistant");
 const ROSTER = [GENERAL, RESEARCH];
 
@@ -78,8 +92,23 @@ let created: Record<string, unknown>[] = [];
 let routeAnswer: () => Response;
 let originalFetch: typeof fetch;
 
+/** Only Research Assistant holds the citations skill. */
+function heldBy(botId: string) {
+  return botId === RESEARCH.id
+    ? { tools: [], skills: [{ slug: "cite", title: "Cite sources" }] }
+    : { tools: [], skills: [] };
+}
+
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
+  /*
+   * The `/` menu opens at the caret: prompt-area measures the caret's range and draws no menu for a
+   * range with no box. happy-dom lays nothing out, so every range measures empty; a browser's caret
+   * is a line tall. This is that line, and nothing else about layout is assumed.
+   */
+  const caret = { x: 8, y: 8, top: 8, left: 8, width: 1, height: 16 };
+  Range.prototype.getBoundingClientRect = () =>
+    ({ ...caret, right: 9, bottom: 24, toJSON: () => caret }) as DOMRect;
   originalFetch = globalThis.fetch;
   globalThis.fetch = (async (
     input: Parameters<typeof fetch>[0],
@@ -120,7 +149,11 @@ beforeAll(() => {
     }
     for (const entry of ROSTER)
       if (url.pathname === botGrantsPath(entry.id))
-        return botGrantsResponse({ tools: [], skills: [] });
+        return botGrantsResponse(heldBy(entry.id));
+    if (url.pathname === BOT_GRANTS_READ_PATH && method === "POST")
+      return botGrantsReadResponse(new Request(url, init), (botId) =>
+        ROSTER.some((entry) => entry.id === botId) ? heldBy(botId) : undefined,
+      );
     return problem(404, "Not here.");
   }) as typeof fetch;
 });
@@ -231,45 +264,53 @@ async function send(view: ReturnType<typeof renderApp>, text: string) {
   await user.keyboard("{Enter}");
 }
 
-test("+ then type and send with nobody in To: starts the conversation with the Bot OpenBot picks", async () => {
+test("+ then type and send with nobody in To: goes to the default Bot, with no routing request first", async () => {
+  // The server's router would pick Research Assistant for a research ask. It is never asked.
   routeAnswer = routesTo(RESEARCH);
   const view = renderApp();
   await userEvent
     .setup({ document })
     .click(await view.findByLabelText("New conversation"));
 
-  // The caret is in the message, To: is closed, and it says OpenBot picks.
+  // The caret is in the message, To: is closed, and it names the default Bot.
   const editor = await messageBox(view);
   await waitFor(() => expect(document.activeElement).toBe(editor));
   const to = view.getByRole("combobox") as HTMLInputElement;
   expect(to.getAttribute("aria-expanded")).toBe("false");
-  expect(to.placeholder).toBe("OpenBot picks the right Bot, or choose one…");
+  expect(to.placeholder).toContain(GENERAL.name);
 
   await send(view, "Find three papers on tidal energy.");
 
   await waitFor(() =>
     expect(view.router.state.location.pathname).toBe(
-      "/channel/research-assistant-conversation",
-    ),
-  );
-  // Asked of the server's router, with nobody named, as home asks.
-  expect(routed).toEqual([{ text: "Find three papers on tidal energy." }]);
-  expect(created).toEqual([{ botIds: [RESEARCH.id] }]);
-  expect(view.queryByText("Choose a Bot first.")).toBeNull();
-});
-
-test("with nobody in To: and the router down, the message goes to the default Bot, as on home", async () => {
-  routeAnswer = () => problem(502, "Couldn't pick a Bot.");
-  const view = renderApp("/channel/new");
-
-  await send(view, "What's on my calendar today?");
-
-  await waitFor(() => expect(created).toEqual([{ botIds: [GENERAL.id] }]));
-  await waitFor(() =>
-    expect(view.router.state.location.pathname).toBe(
       "/channel/general-assistant-conversation",
     ),
   );
+  expect(created).toEqual([{ botIds: [GENERAL.id] }]);
+  // Nothing asked the server which Bot: no request, so no model call, before the conversation.
+  expect(routed).toEqual([]);
+  expect(view.queryByText("Choose a Bot first.")).toBeNull();
+});
+
+test("a / skill only another Bot has goes to that Bot, still with no routing request", async () => {
+  routeAnswer = routesTo(GENERAL);
+  const view = renderApp("/channel/new");
+  const user = userEvent.setup({ document });
+  const editor = await messageBox(view);
+
+  await user.click(editor);
+  await user.keyboard("/cite");
+  await user.click(await view.findByRole("option", { name: /cite/i }));
+  await user.keyboard(" the tidal energy papers");
+  await user.keyboard("{Enter}");
+
+  await waitFor(() => expect(created).toEqual([{ botIds: [RESEARCH.id] }]));
+  await waitFor(() =>
+    expect(view.router.state.location.pathname).toBe(
+      "/channel/research-assistant-conversation",
+    ),
+  );
+  expect(routed).toEqual([]);
 });
 
 test("a Bot picked in To: still gets the message, and nobody else is picked for it", async () => {

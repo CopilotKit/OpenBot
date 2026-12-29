@@ -57,9 +57,24 @@ const showing = new Set<NewestPages<unknown>>();
  * the newest page no longer has would be kept as pushed down.
  */
 export function takeOut(prefix: QueryKey, id: string): void {
+  patchShowing(prefix, (items, idOf) =>
+    items.filter((item) => idOf(item) !== id),
+  );
+}
+
+/**
+ * Change the items of every list shown now whose key starts with `prefix`, the older pages read by hand included
+ * (`patch`): what the person did that the server says nothing about on the socket, such as reading a conversation.
+ */
+export function patchShowing(
+  prefix: QueryKey,
+  change: (
+    items: readonly unknown[],
+    idOf: (item: unknown) => string,
+  ) => unknown[],
+): void {
   for (const list of showing)
-    if (list.under(prefix))
-      list.patch((items) => items.filter((item) => list.idOf(item) !== id));
+    if (list.under(prefix)) list.patch((items) => change(items, list.idOf));
 }
 
 export class NewestPages<T> {

@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The sites a person signed a Bot's browser in to, on the Bot's Computer page, in a real browser and
@@ -37,7 +38,7 @@ const WIDTHS = {
 const REFUSED = "This Bot's computer isn't answering. Try again in a moment.";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "bot-browser-sign-ins-layout.fixture.tsx"),
     ],

@@ -12,6 +12,44 @@ import type {
 
 import { apiRequest } from "../../request";
 
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
+
 export const getListSharedUseRequestsUrl = (
   organizationId: string,
   params?: ListSharedUseRequestsParams,
@@ -62,36 +100,15 @@ export const createSharedUseRequest = async (
   createSharedUseRequestRequest: CreateSharedUseRequestRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SharedUseRequestFiled> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SharedUseRequestFiled>(
     getCreateSharedUseRequestUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        options?.headers,
+      ),
       body: JSON.stringify(createSharedUseRequestRequest),
     },
   );
@@ -105,7 +122,7 @@ export const getApproveSharedUseRequestUrl = (
 };
 
 /**
- * Approve a waiting request, so the Bot may use the shared app's account for exactly the audience the request names. Recorded on the audit trail. Only an administrator may approve one. A request that is not waiting, because it was answered, replaced or never filed, is refused as already decided.
+ * Approve a waiting request, so the Bot may use the shared app's account for exactly the audience the request names. Recorded on the audit trail. Only an administrator may approve one. A request that is not waiting, because it was answered or replaced, is refused as already decided. An id that names no request, never filed or not written as one can be, is not found.
  * @summary Approve a request to use a shared app account
  */
 export const approveSharedUseRequest = async (
@@ -130,7 +147,7 @@ export const getDeclineSharedUseRequestUrl = (
 };
 
 /**
- * Decline a waiting request, leaving what the Bot is approved for as it is. Recorded on the audit trail. Only an administrator may decline one. A request that is not waiting, because it was answered, replaced or never filed, is refused as already decided.
+ * Decline a waiting request, leaving what the Bot is approved for as it is. Recorded on the audit trail. Only an administrator may decline one. A request that is not waiting, because it was answered or replaced, is refused as already decided. An id that names no request, never filed or not written as one can be, is not found.
  * @summary Decline a request to use a shared app account
  */
 export const declineSharedUseRequest = async (

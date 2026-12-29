@@ -1,6 +1,6 @@
 # Automatic learning
 
-Open **Admin → Automatic learning** to choose which Bots contribute completed conversations to a CopilotKit Intelligence Learning container and receive its published skills. Learning is there only where the deployment's licence includes it and, where the deployment names the organizations that have it (`OPENBOT_LEARNING_ORGANIZATION_IDS`), only for those. In the self-hosted bundle automatic learning is off by default; a saved off setting is preserved. Collection and delivery require an existing, assigned container. OpenBot still starts and chats without one.
+Open **Admin → Automatic learning** to choose which Bots contribute completed conversations to a CopilotKit Intelligence Learning container and receive its published skills. Learning is there only where the deployment's license includes it and, where the deployment names the organizations that have it (`OPENBOT_LEARNING_ORGANIZATION_IDS`), only for those. In the self-hosted bundle automatic learning is off by default; a saved off setting is preserved. Collection and delivery require an existing, assigned container. OpenBot still starts and chats without one.
 
 Out of the box, OpenBot assigns that container itself: when nothing is saved in Admin and no container is named in the environment, the server makes its Intelligence project's `openbot` container the default as soon as that container exists. See [Automatic assignment](#automatic-assignment).
 
@@ -79,6 +79,18 @@ Skills learned from a person's recordings are reviewed in OpenBot, so nobody has
 - **Learn now.** Where people approve their own skills, and in the personal edition, **Learn from saved recordings** and **Learn from finished conversations** on Skills start an analysis at once, as **Learn now** on Teach a Bot does after a recording. A person can also ask any of their Bots for it ("look for skills in my finished chats now"). It runs once they approve its card, asks every time, never runs from a routine, a goal or another Bot, and what it finds still waits for review. In the personal edition, **Approve new skills automatically** is on by default. It approves what is waiting when Skills opens, every 15 minutes, and when it is switched on.
 - **Analysis runs and published skills.** **Analysis runs** and **Published skills** on the Automatic learning page show what Intelligence has analysed and what Bots can now use.
 - **Still in the dashboard.** Schedules and insights stay in the Intelligence dashboard.
+
+## A Bot's learned/ folder
+
+Where Bot admin is on, a Bot's **Instructions & skills** tab shows what the Bot has learned as a folder of its own, **learned/**, beside the instructions and skills people wrote for it. What is in it runs right away: there is no approval step here.
+
+- **learned/global/** holds the skills the Bot learned for everyone who uses it, one folder per skill. Anyone who may change the Bot sees it; anyone else sees no global/ folder at all.
+- **learned/per-user/** holds one folder: yours, with the skills the Bot learned only for you. Nobody sees another person's, admins included.
+- **Where a file came from.** Opening a file shows its scope (**Learned · shared with everyone** or **Learned · only for this person**), its revision, who approved it and when, and who last edited it and when.
+- **Edit** changes one file's text and saves it at once. The Bot uses the new text from its next conversation. SKILL.md can't be saved empty: forget the skill instead.
+- **Forget** removes the whole skill, all its files, after you confirm in place. The Bot stops using it from its next conversation. It can't be undone.
+- **Move to determined/** (on a global skill) turns what the Bot learned into a skill people own: it leaves learned/ and appears under determined/, where it is edited like any other written skill.
+- **Ask your Bot.** "Edit the learned skill Score deal risk so it says above 50", "forget my learned Preferences skill" or "move Score deal risk to determined/" works too. The Bot shows the change on an approval card first: each file's text before and after for an edit, and for a move the folder it leaves and the one it goes to. Forgetting, moving and editing a skill the Bot learned for everyone ask every time, with only Allow once and Deny.
 
 ## Credentials and permissions
 

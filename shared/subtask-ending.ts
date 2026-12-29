@@ -26,9 +26,10 @@
  */
 import {
   ALREADY_WAITING,
-  DECLINED_BY_PERSON,
+  declinedByPerson,
   HANDLED_BY_PERSON,
   OUTCOME_UNKNOWN,
+  skippedForPerson,
 } from "./approval-outcomes";
 import { readSubagentResult } from "./subagent";
 
@@ -176,7 +177,11 @@ function endingOf(text: string): SubtaskEnding {
   }
   if (REFUSED.test(text))
     return refusedOrNotStarted(text.replace(REFUSED, "").trim());
-  if (text === DECLINED_BY_PERSON || text === ALREADY_WAITING)
+  if (
+    declinedByPerson(text) ||
+    skippedForPerson(text) ||
+    text === ALREADY_WAITING
+  )
     return { kind: "refused", reason: text };
   if (text === HANDLED_BY_PERSON) return { kind: "finished" };
   if (text.startsWith(CUT_OFF_PREFIX) || text === OUTCOME_UNKNOWN)

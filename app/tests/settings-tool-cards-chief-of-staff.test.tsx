@@ -146,7 +146,7 @@ test("its status, what it closed and its instructions read as its pages do", asy
     "Its Bot",
     "Instructions",
     "Bots it covers",
-    "Apps it reads",
+    "Connectors it reads",
   ]);
   const page = within(status);
   // Not paused, OpenBot's own, as its page's Pause switch and Bot chooser say.
@@ -159,7 +159,7 @@ test("its status, what it closed and its instructions read as its pages do", asy
     )?.textContent,
   ).toBe("OpenBot's own");
   // The apps it reads: each on or off, and a cut-off connection says where to reconnect.
-  const apps = status.querySelector('[data-section="Apps it reads"]');
+  const apps = status.querySelector('[data-section="Connectors it reads"]');
   expect(
     [...(apps?.querySelectorAll("[data-own]") ?? [])].map((row) => [
       row.getAttribute("data-own"),
@@ -171,18 +171,22 @@ test("its status, what it closed and its instructions read as its pages do", asy
     ["slack", "Needs reconnecting"],
   ]);
   expect(apps?.querySelector('[data-own="slack"]')?.textContent).toContain(
-    "Reconnect it in Apps.",
+    "Reconnect Slack in Connectors in the sidebar.",
   );
   page.getByText("Checked 2 hours ago. Found 3 things for you.");
   page.getByText(/^Tomorrow at /);
   // How often it looks, as the page's Schedule section picks it (its Select's own words).
   page.getByText("Every 4 hours");
   page.getByText("Your version 3");
-  // A Bot switched off says so; one that reaches the person directly says that.
+  // A Bot switched off says so; one that reaches the person directly says that. Each in its
+  // Settings row's words, and never the Bot's own Proactivity beside it (dogfooding, Dec 2026).
   const finance = status.querySelector('[data-own="finance"]');
-  expect(finance?.textContent).toContain("Not covered");
+  expect(finance?.textContent).toContain(
+    "Your Chief of Staff doesn't hear from it",
+  );
   const recruiting = status.querySelector('[data-own="recruiting"]');
-  expect(recruiting?.textContent).toContain("Reaches me directly");
+  expect(recruiting?.textContent).toContain("Reaches you directly");
+  expect(status.querySelectorAll("[data-own] [data-looking]")).toHaveLength(0);
   expect(linksIn(status)).toEqual([
     ["Open Chief of Staff", "/settings/chief-of-staff"],
     ["Open its conversation", "/channel/conv_cos"],
@@ -243,9 +247,9 @@ test("a change waits on the person with the lines that change, and each says wha
     ),
   ).toEqual([
     "Chief of Staff",
-    "Reports to Chief of Staff",
+    "Reports to your Chief of Staff",
     "Reaches you directly",
-    "Not covered",
+    "Doesn't hear from",
   ]);
   expect(linksIn(setUp)).toContainEqual([
     "Open its conversation",
@@ -253,8 +257,8 @@ test("a change waits on the person with the lines that change, and each says wha
   ]);
   // Coverage: each Bot's before and after, in its row's words.
   const support = coverage.querySelector('[data-setting="Support"]');
-  expect(support?.textContent).toContain("Covered · Reports to Chief of Staff");
-  expect(support?.textContent).toContain("Covered · Reaches you directly");
+  expect(support?.textContent).toContain("Reports to your Chief of Staff");
+  expect(support?.textContent).toContain("Reaches you directly");
   // Saved instructions: the same lines, and the Instructions screen to open.
   within(saved).getByText("Saved");
   expect(saved.querySelector("[data-slot=instructions-diff]")).not.toBeNull();
@@ -272,7 +276,7 @@ test("a change waits on the person with the lines that change, and each says wha
   if (!apps || !chosen || !paused || !resumed)
     throw new Error("missing a card");
   for (const [card, title, done] of [
-    [apps, "Change which apps your Chief of Staff reads", "Changed"],
+    [apps, "Change which connectors your Chief of Staff reads", "Changed"],
     [chosen, "Choose which Bot is your Chief of Staff", "Changed"],
     [paused, "Pause your Chief of Staff", "Paused"],
     [resumed, "Start your Chief of Staff again", "Started again"],

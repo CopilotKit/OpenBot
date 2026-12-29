@@ -14,6 +14,7 @@ import {
 } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A message written on several lines keeps its line breaks, as it was written, in the message box,
@@ -71,10 +72,12 @@ const BOT = {
   hidden: false,
   visibility: "private" as const,
   runsOnOpenBotModel: false,
-  packageBotId: null,
+  // The person's own General Assistant: where a message nobody was named for goes.
+  packageBotId: "general-assistant" as string | null,
 };
 const OTHER_BOT = {
   ...BOT,
+  packageBotId: null,
   id: "moon-bot",
   name: "Moon Reader",
   title: "Almanac keeper",
@@ -325,7 +328,7 @@ async function answer(request: Request, path: string): Promise<Response> {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "first-message-thinking.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

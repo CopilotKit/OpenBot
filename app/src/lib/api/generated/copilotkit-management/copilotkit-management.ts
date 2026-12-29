@@ -34,11 +34,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -80,7 +114,19 @@ export const getManagementEnrollment = async (
 };
 
 export const getGetManagementEnrollmentQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/management`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/management`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getManagementEnrollment>>,
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | ManagementUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetManagementEnrollmentQueryOptions = <
@@ -125,7 +171,13 @@ export const getGetManagementEnrollmentQueryOptions = <
     Awaited<ReturnType<typeof getManagementEnrollment>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getManagementEnrollment>>,
+      TError
+    >;
+  };
 };
 
 export type GetManagementEnrollmentQueryResult = NonNullable<
@@ -139,6 +191,10 @@ export type GetManagementEnrollmentQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return where connecting this OpenBot to CopilotKit's management service stands: not connected; waiting for somebody at CopilotKit's page to approve the code; connecting by itself, once approved, with the management agent OpenBot's own chart installed; waiting for the management agent to be installed in the cluster with the Helm command given; connected, with the agent's last heartbeat and version; or opted out, after an administrator disconnected it or declined its code. A team OpenBot whose chart installs the management agent asks to connect by itself when it starts, with a code an administrator of the licence's organization approves at CopilotKit's page, and asks again every hour until it is connected, unless an administrator disconnected it or the chart turned management off (`management.enabled: false`). Management is for the whole OpenBot, so it is answered only in the organization `default`, and only to its administrators. It applies only to the team edition that a company runs itself: on the personal edition, on OpenBot Cloud, and in any other organization it answers 404 with the code MANAGEMENT_UNAVAILABLE, which a client reads as nothing to show.
+ * @summary Read whether this OpenBot is connected to CopilotKit management
+ */
 export function useGetManagementEnrollment<
   TData = Awaited<ReturnType<typeof getManagementEnrollment>>,
   TError =
@@ -170,8 +226,16 @@ export function useGetManagementEnrollment<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getManagementEnrollment>>,
+    TError
+  >;
 };
+/**
+ * Return where connecting this OpenBot to CopilotKit's management service stands: not connected; waiting for somebody at CopilotKit's page to approve the code; connecting by itself, once approved, with the management agent OpenBot's own chart installed; waiting for the management agent to be installed in the cluster with the Helm command given; connected, with the agent's last heartbeat and version; or opted out, after an administrator disconnected it or declined its code. A team OpenBot whose chart installs the management agent asks to connect by itself when it starts, with a code an administrator of the licence's organization approves at CopilotKit's page, and asks again every hour until it is connected, unless an administrator disconnected it or the chart turned management off (`management.enabled: false`). Management is for the whole OpenBot, so it is answered only in the organization `default`, and only to its administrators. It applies only to the team edition that a company runs itself: on the personal edition, on OpenBot Cloud, and in any other organization it answers 404 with the code MANAGEMENT_UNAVAILABLE, which a client reads as nothing to show.
+ * @summary Read whether this OpenBot is connected to CopilotKit management
+ */
 export function useGetManagementEnrollment<
   TData = Awaited<ReturnType<typeof getManagementEnrollment>>,
   TError =
@@ -203,37 +267,16 @@ export function useGetManagementEnrollment<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetManagementEnrollment<
-  TData = Awaited<ReturnType<typeof getManagementEnrollment>>,
-  TError =
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | ManagementUnavailableResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getManagementEnrollment>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getManagementEnrollment>>,
+    TError
+  >;
 };
 /**
+ * Return where connecting this OpenBot to CopilotKit's management service stands: not connected; waiting for somebody at CopilotKit's page to approve the code; connecting by itself, once approved, with the management agent OpenBot's own chart installed; waiting for the management agent to be installed in the cluster with the Helm command given; connected, with the agent's last heartbeat and version; or opted out, after an administrator disconnected it or declined its code. A team OpenBot whose chart installs the management agent asks to connect by itself when it starts, with a code an administrator of the licence's organization approves at CopilotKit's page, and asks again every hour until it is connected, unless an administrator disconnected it or the chart turned management off (`management.enabled: false`). Management is for the whole OpenBot, so it is answered only in the organization `default`, and only to its administrators. It applies only to the team edition that a company runs itself: on the personal edition, on OpenBot Cloud, and in any other organization it answers 404 with the code MANAGEMENT_UNAVAILABLE, which a client reads as nothing to show.
  * @summary Read whether this OpenBot is connected to CopilotKit management
  */
-
 export function useGetManagementEnrollment<
   TData = Awaited<ReturnType<typeof getManagementEnrollment>>,
   TError =
@@ -257,7 +300,44 @@ export function useGetManagementEnrollment<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getManagementEnrollment>>,
+    TError
+  >;
+};
+/**
+ * Return where connecting this OpenBot to CopilotKit's management service stands: not connected; waiting for somebody at CopilotKit's page to approve the code; connecting by itself, once approved, with the management agent OpenBot's own chart installed; waiting for the management agent to be installed in the cluster with the Helm command given; connected, with the agent's last heartbeat and version; or opted out, after an administrator disconnected it or declined its code. A team OpenBot whose chart installs the management agent asks to connect by itself when it starts, with a code an administrator of the licence's organization approves at CopilotKit's page, and asks again every hour until it is connected, unless an administrator disconnected it or the chart turned management off (`management.enabled: false`). Management is for the whole OpenBot, so it is answered only in the organization `default`, and only to its administrators. It applies only to the team edition that a company runs itself: on the personal edition, on OpenBot Cloud, and in any other organization it answers 404 with the code MANAGEMENT_UNAVAILABLE, which a client reads as nothing to show.
+ * @summary Read whether this OpenBot is connected to CopilotKit management
+ */
+export function useGetManagementEnrollment<
+  TData = Awaited<ReturnType<typeof getManagementEnrollment>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | ManagementUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getManagementEnrollment>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getManagementEnrollment>>,
+    TError
+  >;
 } {
   const queryOptions = getGetManagementEnrollmentQueryOptions(
     organizationId,
@@ -267,7 +347,13 @@ export function useGetManagementEnrollment<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getManagementEnrollment>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -285,33 +371,12 @@ export const startManagementEnrollment = async (
   headers: StartManagementEnrollmentHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ManagementEnrollment> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ManagementEnrollment>(
     getStartManagementEnrollmentUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -386,6 +451,7 @@ export type StartManagementEnrollmentMutationVariables = {
 };
 
 /**
+ * Ask CopilotKit's management service to connect this OpenBot. OpenBot sends its CopilotKit licence and its name. Where OpenBot's own chart installs the management agent (agentInstalledByChart true), it connects by licence: the answer is waiting for approval with a short code, as below, and once the code is approved OpenBot collects the install's one-time token on its own, the agent picks it up, and the state is connecting, with no Helm command. A licence alone never approves anything. This also ends an opt-out: after an administrator disconnected OpenBot, this is how managed updates are turned back on, and OpenBot asks by itself again from then on. Where the chart turned the agent off, it is the approval flow: OpenBot gets back a short code and the page where somebody signed in to CopilotKit, as an admin of the organization the licence names, approves it (the OAuth device authorization grant, RFC 8628); OpenBot then waits for the approval on its own, and once approved the answer carries the Helm command that installs the agent, with nothing secret in it. Read getManagementEnrollment to follow either. A licence the service refuses answers 409 with the service's sentence, and the state keeps lastErrorCode. Started again while it is already under way, it changes nothing and answers where it stands. Already connected answers 409. Only an administrator of the organization `default` may start it, and only where getManagementEnrollment applies.
  * @summary Start connecting this OpenBot to CopilotKit management
  */
 export const useStartManagementEnrollment = <
@@ -435,31 +501,10 @@ export const cancelManagementEnrollment = async (
   headers: CancelManagementEnrollmentHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getCancelManagementEnrollmentUrl(organizationId), {
     ...options,
     method: "DELETE",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -533,6 +578,7 @@ export type CancelManagementEnrollmentMutationVariables = {
 };
 
 /**
+ * Stop a connection that is under way, or disconnect a connected one, and record that an administrator opted out, so OpenBot doesn't connect itself again (opted-out) until somebody starts it again with startManagementEnrollment. Stopping forgets the code and the one-time token, so the agent can no longer collect it. CopilotKit's management service is told: a code nobody approved yet is withdrawn, so its approval page refuses it, and an install it already made is retired. Nothing is changed in the cluster. Not connected answers 204 too, and records the opt-out. Connected with the agent OpenBot's chart installed (agentInstalledByChart true), it retires the install at the service at once, which stops the agent's managed updates though it keeps running, and answers 204. The same goes for an agent the chart installed before management was turned off with Helm (agentRemovedWithChart true): that upgrade already removed it. Connected with an agent installed as its own Helm release, it finishes disconnecting after that agent is uninstalled with Helm: while the service still hears from the agent it answers 409, and once the agent hasn't reported in for more than five minutes it retires the install at the service, forgets the connection and answers 204, so OpenBot can be connected again later. Telling the service is best effort: out of reach, OpenBot stops anyway and lastError says the service wasn't told. Connected with the service out of reach, the last heartbeat OpenBot saw decides, and a recent one answers 502. Only an administrator of the organization `default` may stop it, and only where getManagementEnrollment applies.
  * @summary Stop connecting this OpenBot to CopilotKit management
  */
 export const useCancelManagementEnrollment = <

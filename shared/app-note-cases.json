@@ -1,0 +1,128 @@
+[
+  {
+    "name": "the person's own message",
+    "message": { "role": "user", "id": "p1", "content": "Book the flight" },
+    "isAppNote": false
+  },
+  {
+    "name": "a progress reminder, by its id",
+    "message": {
+      "role": "user",
+      "id": "openbot-send-back:progress:t5",
+      "content": "x"
+    },
+    "isAppNote": true
+  },
+  {
+    "name": "a silent-ending check, by its id",
+    "message": {
+      "role": "user",
+      "id": "openbot-silent-ending:r1",
+      "content": "x"
+    },
+    "isAppNote": true
+  },
+  {
+    "name": "the note on left-out steps, by its id",
+    "message": {
+      "role": "user",
+      "id": "openbot:context-room:left-out",
+      "content": "x"
+    },
+    "isAppNote": true
+  },
+  {
+    "name": "a carry-on note, by its metadata",
+    "message": {
+      "role": "user",
+      "id": "p2",
+      "content": "x",
+      "metadata": { "openbot.appNote": { "version": 1, "kind": "carry-on" } }
+    },
+    "isAppNote": true
+  },
+  {
+    "name": "a note, by its wrapped text",
+    "message": {
+      "role": "user",
+      "id": "p3",
+      "content": "<system-reminder>\nPlease continue.\n</system-reminder>"
+    },
+    "isAppNote": true
+  },
+  {
+    "name": "a note, by its wrapped text in one text part",
+    "message": {
+      "role": "user",
+      "id": "p4",
+      "content": [
+        { "type": "text", "text": "<system-reminder>\nx\n</system-reminder>" }
+      ]
+    },
+    "isAppNote": true
+  },
+  {
+    "name": "the person writing the tag in their own words",
+    "message": {
+      "role": "user",
+      "id": "p5",
+      "content": "I wrote <system-reminder> in my message"
+    },
+    "isAppNote": false
+  },
+  {
+    "name": "an instruction turn: the turn's ask",
+    "message": {
+      "role": "user",
+      "id": "openbot-instruction:routine-run:1",
+      "content": "Run the brief"
+    },
+    "isAppNote": false
+  },
+  {
+    "name": "the person's words sent mid-turn",
+    "message": {
+      "role": "user",
+      "id": "mid-turn-abc",
+      "content": "also check Tuesday"
+    },
+    "isAppNote": false
+  },
+  {
+    "name": "the person's words sent mid-turn, wrapped for the model",
+    "message": {
+      "role": "user",
+      "id": "mid-turn-def",
+      "content": "<system-reminder>\nThe user sent a new message while you were working:\nalso check Tuesday\n\nAddress the message above as you continue this turn.\n</system-reminder>"
+    },
+    "isAppNote": false
+  },
+  {
+    "name": "an instruction turn with wrapped text: still the turn's ask",
+    "message": {
+      "role": "user",
+      "id": "openbot-instruction:routine-run:2",
+      "content": "<system-reminder>\nRun the brief\n</system-reminder>"
+    },
+    "isAppNote": false
+  },
+  {
+    "name": "an assistant message with a note's id",
+    "message": {
+      "role": "assistant",
+      "id": "openbot-send-back:x",
+      "content": "x"
+    },
+    "isAppNote": false
+  },
+  {
+    "name": "a tool result with wrapped text",
+    "message": {
+      "role": "tool",
+      "id": "t1",
+      "toolCallId": "c1",
+      "content": "<system-reminder>\nx\n</system-reminder>"
+    },
+    "isAppNote": false
+  }
+]

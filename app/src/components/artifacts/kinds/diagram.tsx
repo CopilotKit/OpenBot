@@ -1,9 +1,18 @@
 import type { DiagramContent } from "@openbot/shared/artifacts/kinds";
-import { IconAlertTriangle } from "@/components/icons";
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { IconAlertTriangle, IconPhoto } from "@/components/icons";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { mermaidWithoutOutsideLoads } from "@/lib/web-resources";
 import { useArtifactMedium, usePrintFailure, usePrintHold } from "./medium";
-import { sanitizeMermaidSvg, sanitizeSvg } from "./sanitize";
+import { sanitizeMermaidSvgHolding, sanitizeSvgHolding } from "./sanitize";
 import { selfContained } from "./svg-file";
 import { useDarkMode } from "./theme";
 
@@ -128,8 +137,29 @@ export function mermaidTheme(element: Element) {
 
 type Drawn =
   | { state: "drawing" }
+  /** Mermaid's SVG as it drew it, made safe when it is shown (`sanitizeMermaidSvgHolding`). */
   | { state: "drawn"; svg: string }
   | { state: "failed"; message: string };
+
+/**
+ * Under a diagram whose pictures come from another host: they are not drawn until the person asks
+ * (lib/web-resources.ts), and Show images draws them. Outside the diagram's `img` role, so the
+ * button is one a screen reader reaches.
+ */
+function HeldPictures({ onShow }: { onShow: () => void }) {
+  return (
+    <div
+      className="mt-2 flex flex-wrap items-center justify-center gap-2 text-xs text-muted-foreground"
+      data-slot="held-web-media"
+    >
+      <IconPhoto aria-hidden="true" className="size-4" />
+      <span>Pictures from the web are hidden.</span>
+      <Button onClick={onShow} size="xs" type="button" variant="outline">
+        Show images
+      </Button>
+    </div>
+  );
+}
 
 /** `width`: as wide as the room, as tall as that makes it. `contain`: all of it in the room's box. */
 const FIT = {
@@ -137,6 +167,19 @@ const FIT = {
   contain: "h-full [&_svg]:h-full [&_svg]:max-w-full",
 } as const;
 type Fit = keyof typeof FIT;
+
+/**
+ * The box a diagram's `<svg>` is drawn in, which its own styles can't leave.
+ *
+ * The diagram's stylesheet can style its `<svg>` (sanitize.ts), and an `<svg>` is a CSS box: `position:
+ * fixed`, a `z-index`, a negative margin, a `transform` or a shadow would draw it over the app, where
+ * it could look like the app or take its clicks. Layout and paint containment make this box the
+ * containing block for anything positioned inside it, fixed included, give it its own stacking
+ * context, and clip everything drawn inside it to it, whatever the property. So no property needs
+ * listing, and none added to CSS later gets past it. It is set here, on the element, because the
+ * diagram's rules match only its `<svg>` and what is inside, never this box.
+ */
+const CONTAINED: CSSProperties = { contain: "layout paint" };
 
 export function MermaidDiagram({
   source,
@@ -162,6 +205,11 @@ export function MermaidDiagram({
   const host = useRef<HTMLDivElement>(null);
   const [drawn, setDrawn] = useState<Drawn>({ state: "drawing" });
   usePrintHold(drawn.state === "drawing");
+  // Show images: drawn from the source as written. Until then, and always on paper, from a source
+  // with every address on another host taken out, since Mermaid lays it out in the live page.
+  const [web, setWeb] = useState(false);
+  const prepared = useMemo(() => mermaidWithoutOutsideLoads(source), [source]);
+  const drawnFrom = web && !onPaper ? source : prepared.source;
 
   useEffect(() => {
     let current = true;
@@ -184,18 +232,13 @@ export function MermaidDiagram({
           flowchart: { useMaxWidth: !onPaper },
           ...(onPaper ? { suppressErrorRendering: true } : {}),
         });
-        await mermaid.parse(source);
+        await mermaid.parse(drawnFrom);
         // Named for the mode too: a switch between light and dark draws a new diagram.
         const { svg } = await mermaid.render(
           `artifact-mermaid-${id}-${dark ? "dark" : "light"}`,
-          source,
+          drawnFrom,
         );
-        const clean = sanitizeMermaidSvg(svg);
-        if (current)
-          setDrawn({
-            state: "drawn",
-            svg: onPaper ? (selfContained(clean) ?? clean) : clean,
-          });
+        if (current) setDrawn({ state: "drawn", svg });
       } catch (error) {
         // Mermaid leaves its error drawing in the page; it isn't ours to show.
         document
@@ -214,34 +257,50 @@ export function MermaidDiagram({
     return () => {
       current = false;
     };
-  }, [source, id, dark, onPaper, failExport, failPrint]);
+  }, [drawnFrom, id, dark, onPaper, failExport, failPrint]);
+
+  const raw = drawn.state === "drawn" ? drawn.svg : "";
+  const clean = useMemo(() => {
+    if (!raw) return { svg: "", held: 0 };
+    const made = sanitizeMermaidSvgHolding(raw, { offline: onPaper, web });
+    return {
+      svg: onPaper ? (selfContained(made.svg) ?? made.svg) : made.svg,
+      held: made.held + (web ? 0 : prepared.held),
+    };
+  }, [raw, onPaper, web, prepared.held]);
 
   return (
-    <div
-      aria-busy={drawn.state === "drawing"}
-      aria-label={label ?? "Diagram"}
-      className={cn("w-full", className)}
-      data-slot="artifact-diagram"
-      data-state={drawn.state}
-      ref={host}
-      role="img"
-    >
-      {drawn.state === "drawn" ? (
-        <div
-          className={cn("flex justify-center", FIT[fit])}
-          // Where the export reads the diagram's SVG file (artifact-print/contract.ts).
-          data-print-diagram={onPaper ? "mermaid" : undefined}
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: Mermaid's SVG, drawn in strict mode and sanitised again with DOMPurify.
-          dangerouslySetInnerHTML={{ __html: drawn.svg }}
-        />
-      ) : drawn.state === "failed" ? (
-        <DiagramError message={drawn.message} source={source} />
-      ) : (
-        <p className="py-10 text-center text-sm text-muted-foreground">
-          <span className="tool-line-running">Drawing the diagram…</span>
-        </p>
-      )}
-    </div>
+    <>
+      <div
+        aria-busy={drawn.state === "drawing"}
+        aria-label={label ?? "Diagram"}
+        className={cn("w-full", className)}
+        data-slot="artifact-diagram"
+        data-state={drawn.state}
+        ref={host}
+        role="img"
+      >
+        {drawn.state === "drawn" ? (
+          <div
+            className={cn("flex justify-center", FIT[fit])}
+            // Where the export reads the diagram's SVG file (artifact-print/contract.ts).
+            data-print-diagram={onPaper ? "mermaid" : undefined}
+            // biome-ignore lint/security/noDangerouslySetInnerHtml: Mermaid's SVG, drawn in strict mode and sanitised again with DOMPurify.
+            dangerouslySetInnerHTML={{ __html: clean.svg }}
+            style={CONTAINED}
+          />
+        ) : drawn.state === "failed" ? (
+          <DiagramError message={drawn.message} source={source} />
+        ) : (
+          <p className="py-10 text-center text-sm text-muted-foreground">
+            <span className="tool-line-running">Drawing the diagram…</span>
+          </p>
+        )}
+      </div>
+      {clean.held > 0 && !web && !onPaper ? (
+        <HeldPictures onShow={() => setWeb(true)} />
+      ) : null}
+    </>
   );
 }
 
@@ -282,7 +341,11 @@ export function SvgDiagram({
 }) {
   const onPaper = useArtifactMedium() === "print";
   const failPrint = usePrintFailure();
-  const sanitized = sanitizeSvg(source, { offline: onPaper });
+  const [web, setWeb] = useState(false);
+  const { svg: sanitized, held } = useMemo(
+    () => sanitizeSvgHolding(source, { offline: onPaper, web }),
+    [source, onPaper, web],
+  );
   // On paper, a file of its own: sized, with nothing tying it to the page (svg-file.ts).
   const clean = onPaper ? selfContained(sanitized) : sanitized;
   const empty = !clean || !/<svg[\s>]/i.test(clean);
@@ -291,21 +354,27 @@ export function SvgDiagram({
       failPrint("This SVG diagram has nothing to draw.");
   }, [onPaper, failExport, empty, failPrint]);
   return (
-    <div
-      aria-label={label ?? "Diagram"}
-      className={cn(
-        "flex w-full justify-center text-foreground",
-        FIT[fit],
-        className,
-      )}
-      // Where the export reads the diagram's SVG file (artifact-print/contract.ts).
-      data-print-diagram={onPaper ? "svg" : undefined}
-      data-slot="artifact-diagram"
-      data-state="drawn"
-      // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised with DOMPurify's SVG profile.
-      dangerouslySetInnerHTML={{ __html: clean ?? "" }}
-      role="img"
-    />
+    <>
+      <div
+        aria-label={label ?? "Diagram"}
+        className={cn(
+          "flex w-full justify-center text-foreground",
+          FIT[fit],
+          className,
+        )}
+        // Where the export reads the diagram's SVG file (artifact-print/contract.ts).
+        data-print-diagram={onPaper ? "svg" : undefined}
+        data-slot="artifact-diagram"
+        data-state="drawn"
+        // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised with DOMPurify's SVG profile.
+        dangerouslySetInnerHTML={{ __html: clean ?? "" }}
+        role="img"
+        style={CONTAINED}
+      />
+      {held > 0 && !web && !onPaper ? (
+        <HeldPictures onShow={() => setWeb(true)} />
+      ) : null}
+    </>
   );
 }
 

@@ -27,7 +27,7 @@ setDefaultTimeout(15_000);
 /*
  * ONE FILLED ADD BUTTON ON A LIST PAGE, DRAWN ONCE. A list page's main add action is
  * `PageAddButton` in `PageShell`'s `action`: filled, the page-action size, a plus and a short label.
- * Before it, Bots, Skills, Memory, Vault and the rest each drew that button by hand, as ghost,
+ * Before it, Bots, Memory, Vault and the rest each drew that button by hand, as ghost,
  * outline, large or down in a section, so no two pages matched.
  *
  * Two parts: what `PageAddButton` draws, and a read of every page's header action under app/src,
@@ -150,14 +150,13 @@ describe("every page's header", () => {
     .map(({ file }) => file);
 
   test("draws its add button with PageAddButton, not by hand", () => {
-    // Apps keeps its add in the page's own toolbar, not in the header (#2646).
     expect(handDrawn).toEqual([]);
   });
 
   test("the list pages each put PageAddButton, or a button made from it, in their header", () => {
+    // Skills and Apps put their add menus in the Plugins toolbar (apps-page-name.test.tsx).
     const LIST_PAGES: Record<string, RegExp> = {
       "routes/_authed/_app/bots.index.tsx": /<PageAddButton/,
-      "components/skills/skills-settings-page.tsx": /<PageAddButton/,
       "components/manage/skills-page.tsx": /<PageAddButton/,
       "routes/_authed/_app/memory.tsx": /<RememberFact \/>/,
       "components/vault/vault-page.tsx": /<PageAddButton/,

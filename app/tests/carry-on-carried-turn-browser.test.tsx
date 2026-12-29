@@ -16,14 +16,15 @@ import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
- * Carry on while the server carries a turn on, in a real browser.
+ * Continue while the server carries a turn on, in a real browser.
  *
  * FOUND ON OPENBOT CLOUD (Travis, dogfooding): the server running a turn went away, the page said
- * "The Bot stopped before it finished because OpenBot's backend stopped answering", with Carry on,
+ * "The Bot stopped before it finished because OpenBot's backend stopped answering", with Continue,
  * and another server took the turn up. The notice stayed over a conversation the server was still
- * working in, and Carry on did nothing: refused because the Bot had the turn, and dropped.
+ * working in, and Continue did nothing: refused because the Bot had the turn, and dropped.
  *
  * Two scenes, each the real conversation in the app's frame (carried-turn.fixture.tsx) against a
  * real HTTP server on this machine that answers at the API's and the runtime's addresses, and says
@@ -35,7 +36,7 @@ import { expectSettled } from "../../tests/support/settled-read";
  *   server's queue still holds the turn, and the socket says nothing more. It reads as working with
  *   no notice while the conversation's own read lists the turn, follows the run another server
  *   carries it on in to its answer, and says it was interrupted only once the server lets it go.
- * - Carry on pressed while the server still has the turn (carrying the conversation on after an
+ * - Continue pressed while the server still has the turn (carrying the conversation on after an
  *   approval): it waits, drawn as queued, and goes once, when the turn is over.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/carry-on-carried-turn-browser.test.tsx
@@ -427,7 +428,7 @@ async function answer(
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "carried-turn.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -587,7 +588,7 @@ async function shoot(page: Page, name: string) {
 /**
  * WHETHER THE NOTICE OR A CARRY ON WAS EVER ON THE PAGE, at any moment from this call on, as the
  * person could have seen and pressed it. A look now and then misses a flash between two looks: the
- * two-server kill journey caught one, in WebKit, 50 ms of "stopped" and Carry on between the run's
+ * two-server kill journey caught one, in WebKit, 50 ms of "stopped" and Continue between the run's
  * cut-off and the page's first read that the server held the turn, which every look here missed.
  * Every change to the page is looked at as it happens.
  */
@@ -599,7 +600,7 @@ async function watchForNotice(page: Page): Promise<() => Promise<boolean>> {
       if (
         document.querySelector('[data-testid="transcript-stopped"]') ||
         [...document.querySelectorAll("button")].some(
-          (button) => button.textContent?.trim() === "Carry on",
+          (button) => button.textContent?.trim() === "Continue",
         )
       )
         flag.noticeSeen = true;
@@ -632,7 +633,7 @@ const windows = [
 ];
 
 describe.concurrent.skipIf(!asked)(
-  "Carry on while the server carries a turn on",
+  "Continue while the server carries a turn on",
   () => {
     endWaitsAfterAll();
     for (const engine of engines)
@@ -678,7 +679,7 @@ describe.concurrent.skipIf(!asked)(
                 stopped.getByRole("alert").textContent(),
               ).toBe(TURN_CUT_OFF);
               await stopped
-                .getByRole("button", { name: "Carry on", exact: true })
+                .getByRole("button", { name: "Continue", exact: true })
                 .waitFor();
               await fits(page);
 
@@ -699,7 +700,7 @@ describe.concurrent.skipIf(!asked)(
               ).toBe(0);
               await expectSettled(() =>
                 page
-                  .getByRole("button", { name: "Carry on", exact: true })
+                  .getByRole("button", { name: "Continue", exact: true })
                   .count(),
               ).toBe(0);
               await expectSettled(() =>
@@ -745,7 +746,7 @@ describe.concurrent.skipIf(!asked)(
               ).toBe(0);
               await expectSettled(() =>
                 page
-                  .getByRole("button", { name: "Carry on", exact: true })
+                  .getByRole("button", { name: "Continue", exact: true })
                   .count(),
               ).toBe(0);
               // Nothing asked of the Bot again from here.
@@ -762,7 +763,7 @@ describe.concurrent.skipIf(!asked)(
            * server's queue still holds the turn, but no run is going until another server sees the
            * first is gone and takes it up, and the server that died says nothing more over the socket.
            * The page used to ask once whether a run was going, hear none, and say the turn was
-           * interrupted, with Carry on, over a turn the server went on to answer.
+           * interrupted, with Continue, over a turn the server went on to answer.
            */
           test(`a turn whose server died reads as working while the server holds it, then follows the run that carries it on to its answer, in ${engine}, ${theme}, ${window.width}px`, async () => {
             const { origin, scene, stop } = serve();
@@ -805,7 +806,7 @@ describe.concurrent.skipIf(!asked)(
               ).toBe(0);
               await expectSettled(() =>
                 page
-                  .getByRole("button", { name: "Carry on", exact: true })
+                  .getByRole("button", { name: "Continue", exact: true })
                   .count(),
               ).toBe(0);
               await expectSettled(() =>
@@ -829,7 +830,7 @@ describe.concurrent.skipIf(!asked)(
               ).toBe(0);
               await expectSettled(() =>
                 page
-                  .getByRole("button", { name: "Carry on", exact: true })
+                  .getByRole("button", { name: "Continue", exact: true })
                   .count(),
               ).toBe(0);
               // Not for a moment either: not between the cut-off and the page's first read.
@@ -871,7 +872,7 @@ describe.concurrent.skipIf(!asked)(
                 stopped.getByRole("alert").textContent(),
               ).toBe(TURN_INTERRUPTED);
               await stopped
-                .getByRole("button", { name: "Carry on", exact: true })
+                .getByRole("button", { name: "Continue", exact: true })
                 .waitFor();
               await fits(page);
             } finally {
@@ -945,7 +946,7 @@ describe.concurrent.skipIf(!asked)(
               );
               await expectSettled(() =>
                 page
-                  .getByRole("button", { name: "Carry on", exact: true })
+                  .getByRole("button", { name: "Continue", exact: true })
                   .count(),
               ).toBe(0);
               expect(await noticeEverShown()).toBe(false);
@@ -991,7 +992,7 @@ describe.concurrent.skipIf(!asked)(
               ).toBe(0);
               await expectSettled(() =>
                 page
-                  .getByRole("button", { name: "Carry on", exact: true })
+                  .getByRole("button", { name: "Continue", exact: true })
                   .count(),
               ).toBe(0);
               await expectSettled(() => page.getByText(DIED_PART).count()).toBe(
@@ -1006,7 +1007,7 @@ describe.concurrent.skipIf(!asked)(
             }
           }, 90_000);
 
-          test(`Carry on pressed while the server has the turn waits as queued and goes once, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          test(`Continue pressed while the server has the turn waits as queued and goes once, in ${engine}, ${theme}, ${window.width}px`, async () => {
             const { origin, scene, stop } = serve();
             scene.status = "pending";
             scene.stored = [
@@ -1055,10 +1056,10 @@ describe.concurrent.skipIf(!asked)(
                 .first()
                 .waitFor({ timeout: 15_000 });
 
-              // Carry on, pressed now, waits as a queued message.
+              // Continue, pressed now, waits as a queued message.
               await page
                 .getByTestId("transcript-stopped")
-                .getByRole("button", { name: "Carry on", exact: true })
+                .getByRole("button", { name: "Continue", exact: true })
                 .click();
               const waiting = page.getByRole("button", {
                 name: `Remove queued message: ${CARRY_ON}`,
@@ -1069,13 +1070,13 @@ describe.concurrent.skipIf(!asked)(
               await expectSettled(() => waiting.count()).toBe(1);
               await expectSettled(() =>
                 page
-                  .getByRole("button", { name: "Carry on", exact: true })
+                  .getByRole("button", { name: "Continue", exact: true })
                   .count(),
               ).toBe(0);
               expect(scene.runs).toHaveLength(0);
               await fits(page);
 
-              // The server finishes carrying the conversation on: the waiting Carry on goes, once.
+              // The server finishes carrying the conversation on: the waiting Continue goes, once.
               scene.stored = [
                 ...scene.stored,
                 {

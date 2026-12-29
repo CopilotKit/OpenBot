@@ -17,10 +17,27 @@ export interface SendConversationMessageRequest {
    */
   text: string;
   /**
-   * The one Bot to answer. Needed in a conversation that is not a group; in a group, leave it out for every Bot or the ones the message names.
+   * The one Bot to answer. Needed in a conversation that is not a group; in a group, leave it out for every Bot or the ones the message names. In a shared conversation, send botIds instead.
    * @minLength 1
    * @maxLength 200
    * @nullable
    */
   botId?: string | null;
+  /**
+   * In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it. Not read in any other conversation.
+   * @minItems 1
+   * @maxItems 20
+   * @items.minLength 1
+   * @items.maxLength 200
+   * @items.pattern \S
+   */
+  botIds?: string[];
+  /**
+   * In a shared conversation, the people the message mentions, by their person ids. Each one in the conversation and offered shared conversations gets a notice, as their own notification settings say; the sender never does. Anyone else named is skipped, with no error. Ignored in any other conversation, and the answer is the same either way.
+   * @maxItems 20
+   * @items.minLength 1
+   * @items.maxLength 256
+   * @items.pattern \S
+   */
+  mentions?: string[];
 }

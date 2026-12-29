@@ -17,12 +17,12 @@
  * (reasoning.ts). test/append-only.test.ts holds the recorded conversation to that. So a request is
  * sent with no control at all.
  *
- * THE CONTROL ONLY WHERE THIS ENGINE ITSELF EDITS WHAT IT SENT, and as Anthropic says to recover:
+ * THE CONTROL ONLY WHERE WHAT IS SENT WAS EDITED, and as Anthropic says to recover:
  * `thinking.block_binding.prefix_mismatch_behavior: "drop_block"` with the beta
  * `thinking-binding-controls-2026-08-01`, so a block whose prefix changed is dropped rather than the
  * request refused.
- *  - A harder stage of making room (context-room.ts) cuts or summarizes earlier messages in what is
- *    sent, and clearing done here (where Anthropic's own isn't taken) rewrites old results.
+ *  - Where the host's room cleared, left out or cut harder what it sent this run (its forwarded room
+ *    says so, run.ts `editedBefore`): this engine edits nothing of its own (context-room.ts).
  *  - After a 400 that names a block "bound to a different conversation", for that conversation's
  *    later requests ("After a 400 error, send "drop_block" on that conversation's later requests to
  *    recover"), remembered for the most recent conversations.
@@ -43,12 +43,13 @@ export const BLOCK_BINDING = {
 
 /**
  * The Claude models with preserved thinking, as Anthropic lists them: Fable 5.1 and 5.2, Mythos 5.1
- * and 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5. Matched by id after a `provider:` or `anthropic/`
- * prefix, in a gateway's dotted spelling, with a date or version after it, but never a later minor
- * version.
+ * and 5.2, Opus 5.5 and 5.6, Sonnet 5.5 and 5.6, and Haiku 5.5 (Opus and Sonnet 5.6: "Editing
+ * earlier turns returns an error by default", platform.claude.com/docs/en/models/opus-5-6/whats-new-
+ * opus-5-6, read 2026-12-21). Matched by id after a `provider:` or `anthropic/` prefix, in a
+ * gateway's dotted spelling, with a date or version after it, but never a later minor version.
  */
 const PRESERVES_THINKING =
-  /(?:^|[^a-z0-9])claude-(?:fable-5-[12]|mythos-5-[12]|opus-5-5|sonnet-5-5|haiku-5-5)(?!-\d{1,2}(?:\D|$))(?![a-z0-9.])/;
+  /(?:^|[^a-z0-9])claude-(?:fable-5-[12]|mythos-5-[12]|opus-5-[56]|sonnet-5-[56]|haiku-5-5)(?!-\d{1,2}(?:\D|$))(?![a-z0-9.])/;
 
 /** Whether this Claude model checks each thinking block sent back against what came before it. */
 export function preservesThinking(model: string): boolean {

@@ -1049,19 +1049,20 @@ test("an admin who opens Teams from Admin's sidebar stays in Admin through the l
   // Admin's sidebar reads whether Managed updates applies; here it does not.
   queryClient.setQueryData(managementKeys.status(), { applies: false });
   const { view, router, person } = openBothFrames("/admin");
-  const backToApp = () => view.queryByRole("link", { name: "Back to app" });
+  const adminSettings = () =>
+    view.queryByRole("link", { name: "Admin settings" });
   const adminTeams = () =>
     view
       .getAllByRole("link", { name: "Teams" })
       .find((link) => link.closest('[data-slot="sidebar"]'));
   const inAdmin = (path: string) => {
     expect(router.state.location.pathname).toBe(path);
-    expect(backToApp()).toBeTruthy();
+    expect(adminSettings()).toBeTruthy();
     // Teams is the sidebar's current entry, on the list and on every page under it.
     expect(adminTeams()?.getAttribute("data-status")).toBe("active");
   };
 
-  await view.findByRole("link", { name: "Back to app" });
+  await view.findByRole("link", { name: "Admin settings" });
   const entry = adminTeams();
   expect(entry?.getAttribute("href")).toBe("/admin/teams");
   await person.click(entry as HTMLElement);

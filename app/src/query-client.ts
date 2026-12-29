@@ -17,17 +17,24 @@ import {
   showBeingDeleted,
 } from "@/lib/account-deletion/being-deleted";
 import {
+  askedElsewhere,
   HELD_OUT_NOW,
   heldOutBySso,
   holdOut,
   releaseHold,
+  SUSPENDED_NOW,
+  suspendedHere,
 } from "@/lib/auth/held-out";
-import { askWhetherOpenBotAnswers } from "@/lib/deployment/queries";
+import {
+  askWhetherOpenBotAnswers,
+  deploymentKeys,
+} from "@/lib/deployment/queries";
 import {
   holdReadsWhileConnectionLost,
   queryRetryDelayMs,
   retryWhileConnectionLost,
 } from "@/lib/desktop/connection-lost";
+import { withCancellationNoted } from "@/lib/cancelled-reads";
 import { askAgainAfterMs, tooManyRequests } from "@/lib/load-failure";
 import {
   currentOrganizationId,
@@ -242,8 +249,16 @@ class OpenBotQueryClient extends QueryClient {
       queryHash === undefined
         ? undefined
         : (cache.get(queryHash) as AnyQuery | undefined);
+    const queryFn = resolved.queryFn;
     return {
       ...resolved,
+      // A read cancelled on purpose is never reported as an error (`lib/cancelled-reads.ts`).
+      ...(typeof queryFn === "function"
+        ? {
+            queryFn: (context: Parameters<typeof queryFn>[0]) =>
+              queryFn(withCancellationNoted(context)),
+          }
+        : {}),
       ...retryWhileConnectionLost<TError>(
         this,
         (failureCount, error) => {
@@ -259,6 +274,7 @@ class OpenBotQueryClient extends QueryClient {
           if (
             inNoOrganization(error) ||
             heldOutBySso(error) ||
+            suspendedHere(error) ||
             beingDeletedRefusal(error) ||
             refusedInOrganization(error) ||
             askAgainAfterMs(error) !== undefined
@@ -350,10 +366,17 @@ function answeredOrRefusedTooMany(
 }
 
 /**
- * A refusal for being held out, from any read or write while the app is open: the hold began since the page loaded,
- * and the app gives way to the held page at once (lib/auth/held-out.ts). In the server's own sentence.
+ * A refusal for being held out or suspended, from any read or write while the app is open: it began since the page
+ * loaded, and the app gives way to the held page at once (lib/auth/held-out.ts). In the server's own sentence.
  */
 function holdOutWhenRefusedForIt(error: unknown): void {
+  if (suspendedHere(error)) {
+    holdOut(
+      error instanceof Error ? error.message : SUSPENDED_NOW,
+      "suspended",
+    );
+    return;
+  }
   if (!heldOutBySso(error)) return;
   holdOut(error instanceof Error ? error.message : HELD_OUT_NOW);
 }
@@ -418,13 +441,38 @@ function askWhetherStillMemberWhenRefused(
   void askWhetherStillMember(queryClient);
 }
 
+/**
+ * A refusal saying Bot admin isn't offered here (403 `BOT_ADMIN_OFF`), from any Bot admin read or
+ * write: the server switched it off while the tab stayed open. Whether it is offered is read again, so
+ * every Bot admin screen and link hides at once rather than at the next minute's read. Known by the
+ * refusal's code, never its sentence. Not for that read itself, which never answers with it.
+ */
+function askAgainWhetherBotAdminWhenRefused(
+  error: unknown,
+  queryKey: QueryKey | undefined,
+): void {
+  if (
+    typeof error !== "object" ||
+    error === null ||
+    (error as { code?: unknown }).code !== "BOT_ADMIN_OFF" ||
+    (queryKey?.[0] === "deployment" && queryKey[1] === "bot-admin")
+  )
+    return;
+  void queryClient.invalidateQueries({
+    queryKey: deploymentKeys.botAdmin(currentOrganizationId()),
+  });
+}
+
 export const queryClient = new OpenBotQueryClient({
   queryCache: new QueryCache({
     onError: (error, query) => {
-      holdOutWhenRefusedForIt(error);
+      // A hold is the organization's that refused: another one's leaves the app open in this one.
+      if (!askedElsewhere(query.meta, currentOrganizationId()))
+        holdOutWhenRefusedForIt(error);
       showBeingDeletedWhenRefusedForIt(error);
       askAgainWhenTold(error, query);
       askWhetherStillMemberWhenRefused(error, query.queryKey);
+      askAgainWhetherBotAdminWhenRefused(error, query.queryKey);
     },
     // Answered: a later 429 starts a new run of refusals, waited from its own Retry-After.
     onSuccess: (_data, query) => {
@@ -436,6 +484,7 @@ export const queryClient = new OpenBotQueryClient({
       holdOutWhenRefusedForIt(error);
       showBeingDeletedWhenRefusedForIt(error);
       askWhetherStillMemberWhenRefused(error, undefined);
+      askAgainWhetherBotAdminWhenRefused(error, undefined);
     },
   }),
   defaultOptions: {

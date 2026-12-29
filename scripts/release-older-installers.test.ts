@@ -234,7 +234,7 @@ test("making a stable release Latest removes the installers of every older relea
   const calls = repo.calls();
   // After the release is Latest and the sync is started, never before.
   const edit = calls.indexOf(
-    "gh release edit v1.1.0 -R CopilotKit/OpenBot --latest",
+    "gh release edit v1.1.0 -R CopilotKit/OpenBot --draft=false --latest",
   );
   const firstDelete = calls.findIndex((call) =>
     call.startsWith("gh release delete-asset"),

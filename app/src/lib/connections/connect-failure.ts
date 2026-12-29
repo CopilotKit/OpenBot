@@ -78,7 +78,7 @@ const STEPS: ReadonlyMap<string, Words> = new Map([
   [
     "wrong-issuer",
     (app) =>
-      `${app}'s sign-in came back from a different sign-in service than the one OpenBot sent you to, so OpenBot didn't trust it. Ask an admin to check the app.`,
+      `${app}'s sign-in came back from a different sign-in service than the one OpenBot sent you to, so OpenBot didn't trust it. Ask an admin to check the connector.`,
   ],
   [
     "not-set-up",
@@ -110,12 +110,12 @@ const PERSONAL_STEPS: ReadonlyMap<string, Words> = new Map([
   [
     "wrong-issuer",
     (app) =>
-      `${app}'s sign-in came back from a different sign-in service than the one OpenBot sent you to, so OpenBot didn't trust it. Check the app's address on its page.`,
+      `${app}'s sign-in came back from a different sign-in service than the one OpenBot sent you to, so OpenBot didn't trust it. Check the connector's address on its page.`,
   ],
   [
     "not-set-up",
     (app) =>
-      `${app} isn't set up for signing in here, so nothing was saved. Set it up on the app's page.`,
+      `${app} isn't set up for signing in here, so nothing was saved. Set it up on the connector's page.`,
   ],
   [
     "not-recorded",
@@ -168,7 +168,7 @@ export function connectFailureNotice(
   app: string | null | undefined,
   edition: "team" | "personal" = "team",
 ): ConnectFailureNotice {
-  const name = app?.trim() || "the app";
+  const name = app?.trim() || "the connector";
   const code = read.code && CODE.test(read.code) ? read.code : undefined;
   const ref = read.ref && REF.test(read.ref) ? read.ref : undefined;
   const words =

@@ -35,7 +35,7 @@
   --border: oklch(0.179 0.0108 272 / 10%);
   --input: oklch(0.179 0.0108 272 / 10%);
   --ring: oklch(0.567 0.1585 275.2);
-  --sidebar: oklch(0.911 0.006 272);
+  --sidebar: oklch(0.96 0.004 272);
   --sidebar-accent: oklch(0.767 0.0951 275.2 / 30%);
   /* end of tokens/src/scheme.ts */
   --radius: 0.625rem;
@@ -1816,6 +1816,56 @@ a:hover {
   margin-top: 0.9rem;
 }
 
+/* Something failed with nothing on the screen to catch it (`PageErrorNotice`): the update offer's
+   box, pinned to the window's foot so it covers no heading and stays in view while a screen
+   scrolls. */
+.page-error-notice {
+  position: fixed;
+  z-index: 2;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  border: 1px solid var(--hair);
+  border-radius: var(--r-row);
+  background: var(--raised);
+  padding: 0.9rem 1rem;
+  width: min(36rem, calc(100% - 48px));
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
+}
+
+.page-error-notice p {
+  margin: 0;
+  flex: 1;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+/* A licence of another organization: what to do, in order (`LicenceElsewhere`). */
+.licence-steps {
+  margin: 0;
+  padding-left: 1.25rem;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+.licence-steps li + li {
+  margin-top: 6px;
+}
+
+/* Asked before the sign-in signs this computer out of an organization (`confirmSwitch`). */
+.local-confirm {
+  margin-top: 16px;
+}
+
+.local-confirm p {
+  margin: 0 0 12px;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
 .setup-help {
   display: inline-block;
   margin-top: 10px;
@@ -2412,6 +2462,32 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
   font-family: var(--mono);
 }
 
+/* An item the move asks the person to look at, or one the removal goes without: a long name with no
+   spaces wraps inside the list. */
+.move-note-items li,
+.remove-without-items li {
+  overflow-wrap: anywhere;
+}
+
+/* The earlier OpenBot's text under an item the move asks the person to look at: their own words,
+   so the body face, kept as they wrote it. */
+.earlier-text {
+  margin: 6px 0 10px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--muted) 70%, var(--card));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 12rem;
+  overflow-y: auto;
+  color: var(--text-primary);
+  user-select: text;
+}
+
 /* The tick beside "Signed in", for the moment before the screen moves on by itself. */
 .signed-in-mark {
   color: var(--good);
@@ -2454,6 +2530,73 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
   display: grid;
   gap: 6px;
   margin-top: 8px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * A native part coming in (`NativePartProgress`): its steps, the current one in words, and the
+ * download bar's track and type under it.
+ */
+.native-part {
+  display: grid;
+  gap: 8px;
+}
+
+.native-part-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+.native-part-steps li[aria-current="step"] {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.native-part-steps li.done::before {
+  content: "✓ ";
+}
+
+.native-part-label {
+  margin: 0;
+  color: var(--text-primary);
+}
+
+/*
+ * Native Start's steps (`NativeStartSteps`): the rows the other setup steps draw, with a part's
+ * download, check and install, and its bar, under its row's name (`Progress.more`).
+ */
+.native-start .steps {
+  margin-top: 12px;
+}
+
+.step-more {
+  grid-column: 2 / -1;
+  margin-top: 4px;
+}
+
+.step-more .native-part-label {
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+.step-more .native-part .downloads {
+  grid-column: auto;
+  margin-top: 0;
+}
+
+.native-part .downloads {
+  display: grid;
+  gap: 6px;
   color: var(--text-secondary);
   font-size: var(--text-sm);
   line-height: 20px;

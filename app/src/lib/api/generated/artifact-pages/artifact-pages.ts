@@ -39,8 +39,6 @@ import type {
   InvalidRequestResponse,
   ListArtifactPageAppActionsParams,
   ListArtifactPageDocumentsParams,
-  ModelFailedResponse,
-  ModelNotConfiguredResponse,
   PutArtifactPageDocumentHeaders,
   PutArtifactPageDocumentRequest,
   ResetArtifactPagePermissionHeaders,
@@ -54,11 +52,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -107,9 +139,19 @@ export const getGetArtifactPagePermissionsQueryKey = (
   organizationId: string,
   artifactId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/artifacts/${artifactId}/page/permissions`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getArtifactPagePermissions>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetArtifactPagePermissionsQueryOptions = <
@@ -162,7 +204,13 @@ export const getGetArtifactPagePermissionsQueryOptions = <
     Awaited<ReturnType<typeof getArtifactPagePermissions>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactPagePermissions>>,
+      TError
+    >;
+  };
 };
 
 export type GetArtifactPagePermissionsQueryResult = NonNullable<
@@ -176,6 +224,10 @@ export type GetArtifactPagePermissionsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return each capability a page can ask for: whether it is available to the caller here, and what the caller answered when the page first asked (null until they do). Anybody signed in who may view the artifact may read their own.
+ * @summary Read what a page may use
+ */
 export function useGetArtifactPagePermissions<
   TData = Awaited<ReturnType<typeof getArtifactPagePermissions>>,
   TError =
@@ -208,8 +260,16 @@ export function useGetArtifactPagePermissions<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactPagePermissions>>,
+    TError
+  >;
 };
+/**
+ * Return each capability a page can ask for: whether it is available to the caller here, and what the caller answered when the page first asked (null until they do). Anybody signed in who may view the artifact may read their own.
+ * @summary Read what a page may use
+ */
 export function useGetArtifactPagePermissions<
   TData = Awaited<ReturnType<typeof getArtifactPagePermissions>>,
   TError =
@@ -242,38 +302,16 @@ export function useGetArtifactPagePermissions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetArtifactPagePermissions<
-  TData = Awaited<ReturnType<typeof getArtifactPagePermissions>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ArtifactPageNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  artifactId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getArtifactPagePermissions>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactPagePermissions>>,
+    TError
+  >;
 };
 /**
+ * Return each capability a page can ask for: whether it is available to the caller here, and what the caller answered when the page first asked (null until they do). Anybody signed in who may view the artifact may read their own.
  * @summary Read what a page may use
  */
-
 export function useGetArtifactPagePermissions<
   TData = Awaited<ReturnType<typeof getArtifactPagePermissions>>,
   TError =
@@ -298,7 +336,45 @@ export function useGetArtifactPagePermissions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactPagePermissions>>,
+    TError
+  >;
+};
+/**
+ * Return each capability a page can ask for: whether it is available to the caller here, and what the caller answered when the page first asked (null until they do). Anybody signed in who may view the artifact may read their own.
+ * @summary Read what a page may use
+ */
+export function useGetArtifactPagePermissions<
+  TData = Awaited<ReturnType<typeof getArtifactPagePermissions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  artifactId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactPagePermissions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactPagePermissions>>,
+    TError
+  >;
 } {
   const queryOptions = getGetArtifactPagePermissionsQueryOptions(
     organizationId,
@@ -309,7 +385,13 @@ export function useGetArtifactPagePermissions<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactPagePermissions>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -334,37 +416,16 @@ export const setArtifactPagePermission = async (
   headers: SetArtifactPagePermissionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactPagePermissions> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactPagePermissions>(
     getSetArtifactPagePermissionUrl(organizationId, artifactId, capability),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(setArtifactPagePermissionRequest),
     },
   );
@@ -448,6 +509,7 @@ export type SetArtifactPagePermissionMutationVariables = {
 };
 
 /**
+ * Keep the caller's answer when the page asked for a capability: allow or deny. For apps, botId names which of the caller's Bots the page acts through, and so whose apps it may use; it must be a Bot they may use. A capability that isn't available here can't be allowed. The answer is recorded on the audit trail.
  * @summary Allow or refuse a page a capability
  */
 export const useSetArtifactPagePermission = <
@@ -501,33 +563,12 @@ export const resetArtifactPagePermission = async (
   headers: ResetArtifactPagePermissionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getResetArtifactPagePermissionUrl(organizationId, artifactId, capability),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -606,6 +647,7 @@ export type ResetArtifactPagePermissionMutationVariables = {
 };
 
 /**
+ * Forget the caller's answer, so the page asks again next time it wants the capability. Forgetting one never given changes nothing.
  * @summary Forget the answer about a capability
  */
 export const useResetArtifactPagePermission = <
@@ -687,10 +729,21 @@ export const getListArtifactPageDocumentsQueryKey = (
   scope: "mine" | "shared",
   params?: ListArtifactPageDocumentsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/artifacts/${artifactId}/page/data/${scope}`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listArtifactPageDocuments>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactPagePermissionRequiredResponse
+    | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListArtifactPageDocumentsQueryOptions = <
@@ -753,7 +806,13 @@ export const getListArtifactPageDocumentsQueryOptions = <
     Awaited<ReturnType<typeof listArtifactPageDocuments>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listArtifactPageDocuments>>,
+      TError
+    >;
+  };
 };
 
 export type ListArtifactPageDocumentsQueryResult = NonNullable<
@@ -768,6 +827,10 @@ export type ListArtifactPageDocumentsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the page's documents in one place, by key: the caller's own (mine) or everybody's (shared). prefix keeps the keys that start with it. Needs the caller's yes to storage. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a page's documents
+ */
 export function useListArtifactPageDocuments<
   TData = Awaited<ReturnType<typeof listArtifactPageDocuments>>,
   TError =
@@ -803,8 +866,16 @@ export function useListArtifactPageDocuments<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactPageDocuments>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the page's documents in one place, by key: the caller's own (mine) or everybody's (shared). prefix keeps the keys that start with it. Needs the caller's yes to storage. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a page's documents
+ */
 export function useListArtifactPageDocuments<
   TData = Awaited<ReturnType<typeof listArtifactPageDocuments>>,
   TError =
@@ -840,41 +911,16 @@ export function useListArtifactPageDocuments<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListArtifactPageDocuments<
-  TData = Awaited<ReturnType<typeof listArtifactPageDocuments>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ArtifactPagePermissionRequiredResponse
-    | ArtifactPageNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  artifactId: string,
-  scope: "mine" | "shared",
-  params?: ListArtifactPageDocumentsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listArtifactPageDocuments>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactPageDocuments>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the page's documents in one place, by key: the caller's own (mine) or everybody's (shared). prefix keeps the keys that start with it. Needs the caller's yes to storage. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a page's documents
  */
-
 export function useListArtifactPageDocuments<
   TData = Awaited<ReturnType<typeof listArtifactPageDocuments>>,
   TError =
@@ -902,7 +948,48 @@ export function useListArtifactPageDocuments<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactPageDocuments>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the page's documents in one place, by key: the caller's own (mine) or everybody's (shared). prefix keeps the keys that start with it. Needs the caller's yes to storage. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a page's documents
+ */
+export function useListArtifactPageDocuments<
+  TData = Awaited<ReturnType<typeof listArtifactPageDocuments>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactPagePermissionRequiredResponse
+    | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  artifactId: string,
+  scope: "mine" | "shared",
+  params?: ListArtifactPageDocumentsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listArtifactPageDocuments>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactPageDocuments>>,
+    TError
+  >;
 } {
   const queryOptions = getListArtifactPageDocumentsQueryOptions(
     organizationId,
@@ -915,7 +1002,13 @@ export function useListArtifactPageDocuments<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listArtifactPageDocuments>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -955,9 +1048,20 @@ export const getGetArtifactPageDocumentQueryKey = (
   scope: "mine" | "shared",
   key: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/artifacts/${artifactId}/page/data/${scope}/${key}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getArtifactPageDocument>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactPagePermissionRequiredResponse
+    | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetArtifactPageDocumentQueryOptions = <
@@ -1017,7 +1121,13 @@ export const getGetArtifactPageDocumentQueryOptions = <
     Awaited<ReturnType<typeof getArtifactPageDocument>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactPageDocument>>,
+      TError
+    >;
+  };
 };
 
 export type GetArtifactPageDocumentQueryResult = NonNullable<
@@ -1032,6 +1142,10 @@ export type GetArtifactPageDocumentQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one document by its key. Needs the caller's yes to storage.
+ * @summary Read one of a page's documents
+ */
 export function useGetArtifactPageDocument<
   TData = Awaited<ReturnType<typeof getArtifactPageDocument>>,
   TError =
@@ -1067,8 +1181,16 @@ export function useGetArtifactPageDocument<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactPageDocument>>,
+    TError
+  >;
 };
+/**
+ * Return one document by its key. Needs the caller's yes to storage.
+ * @summary Read one of a page's documents
+ */
 export function useGetArtifactPageDocument<
   TData = Awaited<ReturnType<typeof getArtifactPageDocument>>,
   TError =
@@ -1104,41 +1226,16 @@ export function useGetArtifactPageDocument<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetArtifactPageDocument<
-  TData = Awaited<ReturnType<typeof getArtifactPageDocument>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ArtifactPagePermissionRequiredResponse
-    | ArtifactPageNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  artifactId: string,
-  scope: "mine" | "shared",
-  key: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getArtifactPageDocument>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactPageDocument>>,
+    TError
+  >;
 };
 /**
+ * Return one document by its key. Needs the caller's yes to storage.
  * @summary Read one of a page's documents
  */
-
 export function useGetArtifactPageDocument<
   TData = Awaited<ReturnType<typeof getArtifactPageDocument>>,
   TError =
@@ -1166,7 +1263,48 @@ export function useGetArtifactPageDocument<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactPageDocument>>,
+    TError
+  >;
+};
+/**
+ * Return one document by its key. Needs the caller's yes to storage.
+ * @summary Read one of a page's documents
+ */
+export function useGetArtifactPageDocument<
+  TData = Awaited<ReturnType<typeof getArtifactPageDocument>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactPagePermissionRequiredResponse
+    | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  artifactId: string,
+  scope: "mine" | "shared",
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactPageDocument>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactPageDocument>>,
+    TError
+  >;
 } {
   const queryOptions = getGetArtifactPageDocumentQueryOptions(
     organizationId,
@@ -1179,7 +1317,13 @@ export function useGetArtifactPageDocument<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactPageDocument>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1206,37 +1350,16 @@ export const putArtifactPageDocument = async (
   headers: PutArtifactPageDocumentHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactPageDocument> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactPageDocument>(
     getPutArtifactPageDocumentUrl(organizationId, artifactId, scope, key),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(putArtifactPageDocumentRequest),
     },
   );
@@ -1324,6 +1447,7 @@ export type PutArtifactPageDocumentMutationVariables = {
 };
 
 /**
+ * Write a document whole, making it if it is new. With ifVersion, the write happens only if the document is still at that version (0 for one that must not exist yet), and otherwise answers 409 ARTIFACT_PAGE_DOCUMENT_CHANGED with nothing written, so two viewers never overwrite each other unseen. A shared write tells everybody with the artifact open, over artifactActivity. Needs the caller's yes to storage.
  * @summary Write one of a page's documents
  */
 export const usePutArtifactPageDocument = <
@@ -1394,27 +1518,6 @@ export const deleteArtifactPageDocument = async (
   params?: DeleteArtifactPageDocumentParams,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDeleteArtifactPageDocumentUrl(
       organizationId,
@@ -1426,7 +1529,7 @@ export const deleteArtifactPageDocument = async (
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1512,6 +1615,7 @@ export type DeleteArtifactPageDocumentMutationVariables = {
 };
 
 /**
+ * Delete a document. With ifVersion, only if it is still at that version. Deleting one that doesn't exist changes nothing. Needs the caller's yes to storage.
  * @summary Delete one of a page's documents
  */
 export const useDeleteArtifactPageDocument = <
@@ -1558,166 +1662,28 @@ export const getAskArtifactPageModelUrl = (
  * Ask the organization's model, as the caller and on their model connection, and stream the answer as server-sent events: one `delta` event per piece of text ({"text": "..."}), then one `done` event ({"stopReason": "..."}), or one `error` event ({"detail": "..."}) if the model fails partway. A refusal before the first piece is answered as a problem, never as a broken stream. The organization's model rules apply as to any use of theirs. Needs the caller's yes to model.
  * @summary Ask the model for a page
  */
-export const askArtifactPageModel = async (
+export const askArtifactPageModel = (
   organizationId: string,
   artifactId: string,
   askArtifactPageModelRequest: AskArtifactPageModelRequest,
   headers: AskArtifactPageModelHeaders,
   options?: Parameters<typeof apiRequest>[1],
-): Promise<string> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
+) => {
   return apiRequest<string>(
     getAskArtifactPageModelUrl(organizationId, artifactId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(askArtifactPageModelRequest),
     },
   );
 };
 
-export const getAskArtifactPageModelMutationKey = () =>
-  ["askArtifactPageModel"] as const;
-
-export const getAskArtifactPageModelMutationOptions = <
-  TError =
-    | InvalidArtifactPageRequestResponse
-    | UnauthenticatedResponse
-    | ArtifactPagePermissionRequiredResponse
-    | ArtifactPageNotFoundResponse
-    | IdempotencyConflictResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | ModelFailedResponse
-    | ModelNotConfiguredResponse
-    | UnexpectedErrorResponse,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof askArtifactPageModel>>,
-    TError,
-    AskArtifactPageModelMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof apiRequest>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof askArtifactPageModel>>,
-  TError,
-  AskArtifactPageModelMutationVariables,
-  TContext
-> => {
-  const mutationKey = getAskArtifactPageModelMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation &&
-      "mutationKey" in options.mutation &&
-      options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof askArtifactPageModel>>,
-    AskArtifactPageModelMutationVariables
-  > = (props) => {
-    const { organizationId, artifactId, data, headers } = props ?? {};
-
-    return askArtifactPageModel(
-      organizationId,
-      artifactId,
-      data,
-      headers,
-      requestOptions,
-    );
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type AskArtifactPageModelMutationResult = NonNullable<
-  Awaited<ReturnType<typeof askArtifactPageModel>>
->;
-export type AskArtifactPageModelMutationBody = AskArtifactPageModelRequest;
-export type AskArtifactPageModelMutationError =
-  | InvalidArtifactPageRequestResponse
-  | UnauthenticatedResponse
-  | ArtifactPagePermissionRequiredResponse
-  | ArtifactPageNotFoundResponse
-  | IdempotencyConflictResponse
-  | TooManyRequestsResponse
-  | ServerErrorResponse
-  | ModelFailedResponse
-  | ModelNotConfiguredResponse
-  | UnexpectedErrorResponse;
-export type AskArtifactPageModelMutationVariables = {
-  organizationId: string;
-  artifactId: string;
-  data: AskArtifactPageModelRequest;
-  headers: AskArtifactPageModelHeaders;
-};
-
-/**
- * @summary Ask the model for a page
- */
-export const useAskArtifactPageModel = <
-  TError =
-    | InvalidArtifactPageRequestResponse
-    | UnauthenticatedResponse
-    | ArtifactPagePermissionRequiredResponse
-    | ArtifactPageNotFoundResponse
-    | IdempotencyConflictResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | ModelFailedResponse
-    | ModelNotConfiguredResponse
-    | UnexpectedErrorResponse,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof askArtifactPageModel>>,
-      TError,
-      AskArtifactPageModelMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof askArtifactPageModel>>,
-  TError,
-  AskArtifactPageModelMutationVariables,
-  TContext
-> => {
-  return useMutation(
-    getAskArtifactPageModelMutationOptions(options),
-    queryClient,
-  );
-};
 export const getListArtifactPageAppActionsUrl = (
   organizationId: string,
   artifactId: string,
@@ -1762,10 +1728,22 @@ export const getListArtifactPageAppActionsQueryKey = (
   artifactId: string,
   params?: ListArtifactPageAppActionsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/artifacts/${artifactId}/page/apps`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listArtifactPageAppActions>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactPagePermissionRequiredResponse
+    | ArtifactPageNotFoundResponse
+    | ArtifactPageCapabilityUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListArtifactPageAppActionsQueryOptions = <
@@ -1821,7 +1799,13 @@ export const getListArtifactPageAppActionsQueryOptions = <
     Awaited<ReturnType<typeof listArtifactPageAppActions>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listArtifactPageAppActions>>,
+      TError
+    >;
+  };
 };
 
 export type ListArtifactPageAppActionsQueryResult = NonNullable<
@@ -1837,6 +1821,10 @@ export type ListArtifactPageAppActionsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the app actions the page may run for the caller: those of the Bot they chose when they allowed apps, as that Bot may use them for them now. Needs the caller's yes to apps, and the organization's switch for apps in pages on.
+ * @summary List the app actions a page may run
+ */
 export function useListArtifactPageAppActions<
   TData = Awaited<ReturnType<typeof listArtifactPageAppActions>>,
   TError =
@@ -1872,8 +1860,16 @@ export function useListArtifactPageAppActions<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactPageAppActions>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the app actions the page may run for the caller: those of the Bot they chose when they allowed apps, as that Bot may use them for them now. Needs the caller's yes to apps, and the organization's switch for apps in pages on.
+ * @summary List the app actions a page may run
+ */
 export function useListArtifactPageAppActions<
   TData = Awaited<ReturnType<typeof listArtifactPageAppActions>>,
   TError =
@@ -1909,41 +1905,16 @@ export function useListArtifactPageAppActions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListArtifactPageAppActions<
-  TData = Awaited<ReturnType<typeof listArtifactPageAppActions>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ArtifactPagePermissionRequiredResponse
-    | ArtifactPageNotFoundResponse
-    | ArtifactPageCapabilityUnavailableResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  artifactId: string,
-  params?: ListArtifactPageAppActionsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listArtifactPageAppActions>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactPageAppActions>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the app actions the page may run for the caller: those of the Bot they chose when they allowed apps, as that Bot may use them for them now. Needs the caller's yes to apps, and the organization's switch for apps in pages on.
  * @summary List the app actions a page may run
  */
-
 export function useListArtifactPageAppActions<
   TData = Awaited<ReturnType<typeof listArtifactPageAppActions>>,
   TError =
@@ -1971,7 +1942,48 @@ export function useListArtifactPageAppActions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactPageAppActions>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the app actions the page may run for the caller: those of the Bot they chose when they allowed apps, as that Bot may use them for them now. Needs the caller's yes to apps, and the organization's switch for apps in pages on.
+ * @summary List the app actions a page may run
+ */
+export function useListArtifactPageAppActions<
+  TData = Awaited<ReturnType<typeof listArtifactPageAppActions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactPagePermissionRequiredResponse
+    | ArtifactPageNotFoundResponse
+    | ArtifactPageCapabilityUnavailableResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  artifactId: string,
+  params?: ListArtifactPageAppActionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listArtifactPageAppActions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactPageAppActions>>,
+    TError
+  >;
 } {
   const queryOptions = getListArtifactPageAppActionsQueryOptions(
     organizationId,
@@ -1983,7 +1995,13 @@ export function useListArtifactPageAppActions<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listArtifactPageAppActions>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2006,37 +2024,16 @@ export const callArtifactPageAppAction = async (
   headers: CallArtifactPageAppActionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactPageAppActionResult> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactPageAppActionResult>(
     getCallArtifactPageAppActionUrl(organizationId, artifactId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(callArtifactPageAppActionRequest),
     },
   );
@@ -2119,6 +2116,7 @@ export type CallArtifactPageAppActionMutationVariables = {
 };
 
 /**
+ * Run one of the app actions listArtifactPageAppActions lists, as the caller through the Bot they chose: the Bot's apps, the organization's boundaries and approval rules decide as for any of the Bot's actions, and the call is on the audit trail. An action the rules would ask the caller about is refused here, since a page can't ask; its refusal says so. A refusal is an answer (refused true), not an error. Needs the caller's yes to apps, and the organization's switch for apps in pages on.
  * @summary Run an app action for a page
  */
 export const useCallArtifactPageAppAction = <
@@ -2183,9 +2181,20 @@ export const getGetArtifactPageUserQueryKey = (
   organizationId: string,
   artifactId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/artifacts/${artifactId}/page/user`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getArtifactPageUser>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactPagePermissionRequiredResponse
+    | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetArtifactPageUserQueryOptions = <
@@ -2239,7 +2248,13 @@ export const getGetArtifactPageUserQueryOptions = <
     Awaited<ReturnType<typeof getArtifactPageUser>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactPageUser>>,
+      TError
+    >;
+  };
 };
 
 export type GetArtifactPageUserQueryResult = NonNullable<
@@ -2254,6 +2269,10 @@ export type GetArtifactPageUserQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return who the caller is, as a page may know them: their id, name and picture, never their email. Needs the caller's yes to user.
+ * @summary Read who is viewing, for a page
+ */
 export function useGetArtifactPageUser<
   TData = Awaited<ReturnType<typeof getArtifactPageUser>>,
   TError =
@@ -2287,8 +2306,16 @@ export function useGetArtifactPageUser<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactPageUser>>,
+    TError
+  >;
 };
+/**
+ * Return who the caller is, as a page may know them: their id, name and picture, never their email. Needs the caller's yes to user.
+ * @summary Read who is viewing, for a page
+ */
 export function useGetArtifactPageUser<
   TData = Awaited<ReturnType<typeof getArtifactPageUser>>,
   TError =
@@ -2322,39 +2349,16 @@ export function useGetArtifactPageUser<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetArtifactPageUser<
-  TData = Awaited<ReturnType<typeof getArtifactPageUser>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ArtifactPagePermissionRequiredResponse
-    | ArtifactPageNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  artifactId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getArtifactPageUser>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactPageUser>>,
+    TError
+  >;
 };
 /**
+ * Return who the caller is, as a page may know them: their id, name and picture, never their email. Needs the caller's yes to user.
  * @summary Read who is viewing, for a page
  */
-
 export function useGetArtifactPageUser<
   TData = Awaited<ReturnType<typeof getArtifactPageUser>>,
   TError =
@@ -2380,7 +2384,46 @@ export function useGetArtifactPageUser<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactPageUser>>,
+    TError
+  >;
+};
+/**
+ * Return who the caller is, as a page may know them: their id, name and picture, never their email. Needs the caller's yes to user.
+ * @summary Read who is viewing, for a page
+ */
+export function useGetArtifactPageUser<
+  TData = Awaited<ReturnType<typeof getArtifactPageUser>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactPagePermissionRequiredResponse
+    | ArtifactPageNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  artifactId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactPageUser>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactPageUser>>,
+    TError
+  >;
 } {
   const queryOptions = getGetArtifactPageUserQueryOptions(
     organizationId,
@@ -2391,7 +2434,13 @@ export function useGetArtifactPageUser<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactPageUser>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

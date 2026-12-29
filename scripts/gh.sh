@@ -27,9 +27,14 @@
 #   without calling, so the checks people wait on keep the rest. Percent of the reported limit, so a
 #   bigger plan scales. The count is read from `rate_limit` at most every 30 seconds per job
 #   (a file in RUNNER_TEMP) and counted down by each call in between.
-# - A 5xx, a 408 or a request that never got an answer is tried again GH_ATTEMPTS times in all (4),
+# - A 5xx, a 408, a request that never got an answer, or an answer whose JSON is cut short (gh's
+#   "unexpected end of JSON input", or a body that opens as JSON and doesn't parse) is tried again GH_ATTEMPTS times in all (4),
 #   after a random wait of up to GH_FIRST_DELAY seconds (5), doubling (full jitter). Anything else (a 404 a caller reads as "absent", a
 #   401, a 422) fails at once, with gh's own status and words.
+# - Each try has a time limit, GH_TRY_SECONDS: a minute (a good call takes seconds), or 10 for what
+#   moves files (a release's or a run's files, a job's logs). One stopped at it counts as a request
+#   that never got an answer, above. gh has no limit of its own, and a call that stalls never fails.
+#   A machine with no timeout command runs without one.
 # Output is held until the last try, so a half-read page never reaches the caller twice.
 #
 # Usage: scripts/gh.sh <gh arguments...>   (gh's own exit status, or 75 for the quota)
@@ -71,6 +76,52 @@ case "${1:-}" in
 esac
 if [ -z "$resource" ]; then exec "$real" "$@"; fi
 
+case " $* " in
+  *" release list "* | *" release view "* | *" release edit "*) usual=60 ;;
+  # Any other release command may move files.
+  *" release "* | *" run download "* | *"/zip "* | *"/logs "*) usual=600 ;;
+  *) usual=60 ;;
+esac
+try_seconds="${GH_TRY_SECONDS:-$usual}"
+
+# One try, stopped after $try_seconds (0: never) with everything it started. The same lines in
+# scripts/gh.sh and scripts/retry.sh, held to each other by scripts/ci-downloads.test.ts: a job that checks
+# out only one of them still has them.
+stopper=()
+for each in timeout gtimeout; do
+  # Asked, not looked up: Windows has a timeout of its own that only waits.
+  if "$each" --kill-after=1s 5s true >/dev/null 2>&1; then
+    stopper=("$each" --kill-after=10s)
+    break
+  fi
+done
+running=""
+took=0
+trap '[ -z "$running" ] || kill -TERM "$running" 2>/dev/null; exit 143' TERM
+trap '[ -z "$running" ] || kill -TERM "$running" 2>/dev/null; exit 130' INT
+one_try() {
+  if [ "${#stopper[@]}" = 0 ] || [ "$try_seconds" = 0 ]; then
+    "$@"
+    return
+  fi
+  local began=$SECONDS
+  # In the background and waited for, so a signal to this script reaches the command at once.
+  "${stopper[@]}" "${try_seconds}s" "$@" <&0 &
+  running=$!
+  wait "$running"
+  local ended=$?
+  running=""
+  took=$((SECONDS - began))
+  return "$ended"
+}
+# Whether that try ended at its limit (124, or 137 when it had to be killed), and not by a command's
+# own 124 or something else's kill, which came sooner.
+at_limit() {
+  [ "${#stopper[@]}" != 0 ] && [ "$try_seconds" != 0 ] && ((took + 1 >= try_seconds)) &&
+    { [ "$1" = 124 ] || [ "$1" = 137 ]; }
+}
+# (one try ends)
+
 # The token's count for this budget: "<remaining> <limit> <reset>", from a file kept per job and per
 # token, read again from GitHub when older than 30 seconds (or `fresh`). Empty when unreadable.
 key="$(printf '%s' "${GH_TOKEN:-}${GITHUB_TOKEN:-}" | cksum | cut -d' ' -f1)"
@@ -84,7 +135,7 @@ quota() {
     return 0
   fi
   local read_out
-  read_out="$("$real" api rate_limit --jq ".resources.$resource | \"\(.remaining) \(.limit) \(.reset)\"" 2>/dev/null)" || return 1
+  read_out="$(one_try "$real" api rate_limit --jq ".resources.$resource | \"\(.remaining) \(.limit) \(.reset)\"" 2>/dev/null)" || return 1
   read -r remaining limit reset <<<"$read_out"
   [[ "${remaining:-}" =~ ^[0-9]+$ && "${limit:-}" =~ ^[0-9]+$ && "${reset:-}" =~ ^[0-9]+$ ]] || return 1
   echo "$now $remaining $limit $reset" >"$cache" 2>/dev/null || true
@@ -130,8 +181,36 @@ done
 
 # A blip: gh's words when GitHub's API failed for a moment. scripts/gh.ts, and the steps that cannot
 # run this script, keep copies of exactly these words (scripts/ci-downloads.test.ts).
+# An answer cut short is one too: GitHub's server closed the connection before the body ended, and
+# gh, reading it as JSON (always for `api graphql`, and for --jq), says "unexpected end of JSON
+# input", or "invalid character ... looking for beginning of value" for a proxy's HTML page. GitHub's
+# status page on such a cut (GraphQL, 26 Jul 2026): "Requests that failed generally succeeded when
+# retried". A Guards sweep that shares these rules died on the first of those words, unretried, on
+# 17 Dec 2026.
 transient() {
-  grep -qiE 'HTTP (5[0-9][0-9]|408|429)|rate limit|abuse detection|error connecting to|connection (reset|refused)|i/o timeout|TLS handshake timeout|no such host|unexpected EOF|context deadline exceeded|timed out|server error' "$err"
+  grep -qiE 'HTTP (5[0-9][0-9]|408|429)|rate limit|abuse detection|error connecting to|connection (reset|refused)|i/o timeout|TLS handshake timeout|no such host|unexpected EOF|unexpected end of JSON input|looking for beginning of value|context deadline exceeded|timed out|server error' "$err"
+}
+# Whether a call gh answered without an error printed a body that opens as JSON and is cut short.
+# gh passes a REST body through as it came, so this is the one place that can see it. Only for
+# `gh api` with no --jq, --template or --include (gh parses those itself, or prints headers first),
+# no Accept header asking for something other than JSON, and jq on the machine (every runner has it).
+cut_short() {
+  [ "${1:-}" = api ] && command -v jq >/dev/null 2>&1 || return 1
+  local arg previous=""
+  for arg in "$@"; do
+    case "$arg" in
+      --jq | --jq=* | -q | --template | --template=* | -t | --include | -i | --silent) return 1 ;;
+    esac
+    if [ "$previous" = -H ] || [ "$previous" = --header ]; then
+      if [[ "$arg" =~ ^[Aa]ccept: ]] && [[ "$arg" != *json* ]]; then return 1; fi
+    fi
+    previous="$arg"
+  done
+  case "$(LC_ALL=C tr -d ' \t\r\n' <"$out" | head -c 1)" in
+    "{" | "[") ;;
+    *) return 1 ;;
+  esac
+  ! jq empty <"$out" >/dev/null 2>&1
 }
 # Of those, a rate limit, checked first: it is waited out, not tried again a few seconds later.
 rate_limited() { grep -qiE 'rate limit|HTTP 429|abuse detection' "$err"; }
@@ -144,9 +223,14 @@ finish() {
 waited=0
 secondary="$limited"
 for ((attempt = 1; ; attempt++)); do
-  if [ -n "$held" ]; then "$real" "$@" <"$held" >"$out" 2>"$err"; else "$real" "$@" >"$out" 2>"$err"; fi
+  if [ -n "$held" ]; then one_try "$real" "$@" <"$held" >"$out" 2>"$err"; else one_try "$real" "$@" >"$out" 2>"$err"; fi
   status=$?
+  if at_limit "$status"; then echo "gh $1: timed out, no answer in ${try_seconds} s" >>"$err"; fi
   spent
+  if [ "$status" = 0 ] && cut_short "$@"; then
+    echo "gh $1: GitHub's answer ended before its JSON did (unexpected end of JSON input), $(wc -c <"$out" | tr -d ' ') bytes, ending: $(tail -c 80 "$out" | tr '\n' ' ')" >>"$err"
+    status=1
+  fi
   [ "$status" = 0 ] && finish 0
   if rate_limited; then
     wait=""

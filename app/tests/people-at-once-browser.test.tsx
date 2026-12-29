@@ -16,10 +16,17 @@ import {
 } from "@/lib/api/generated/people/people.zod";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { ME_PATH, meBody, PEOPLE_PATH, personBody } from "./accounts-api";
+import {
+  DEPLOYMENT_PATH,
+  deploymentBody,
+  SHARED_CONVERSATIONS_SETTING_PATH,
+  sharedConversationsSettingBody,
+} from "./admin-settings-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A person's role and membership answer the press, not the network: Admin's People and Organization
@@ -58,7 +65,7 @@ const MEMBERS_PATH = `${ORGANIZATION}/members`;
 const THEMES = ["light", "dark"] as const;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "people-at-once-browser.fixture.tsx")],
     target: "browser",
     external: ["maplibre-gl"],
@@ -383,6 +390,12 @@ async function open(
           nextCursor: null,
         }),
       );
+    // People reads what this OpenBot offers and the shared conversations switch, for its Working
+    // together row: not offered here, so the row stays away and the page is the one under test.
+    if (method === "GET" && path === DEPLOYMENT_PATH)
+      return json(deploymentBody({ edition: "team" }));
+    if (method === "GET" && path === SHARED_CONVERSATIONS_SETTING_PATH)
+      return json(sharedConversationsSettingBody());
     if (method === "GET" && path === PEOPLE_PATH) return json(state.list());
     if (method === "GET" && path === MEMBERS_PATH) return json(state.members());
     if (method === "GET" && path === `${ORGANIZATION}/invitations`)

@@ -3,6 +3,7 @@
  */
 import type { CheckInRunLook } from "./checkInRunLook";
 import type { CheckInSkipReason } from "./checkInSkipReason";
+import type { LostBot } from "./lostBot";
 
 /**
  * What Run now did: queued, or skipped at once with the reason and its sentence.
@@ -14,4 +15,6 @@ export interface CheckInRunAnswer {
   /** Why none was queued, in one sentence for the person. Present when skipped, and with `look`. */
   why?: string;
   look?: CheckInRunLook;
+  /** The Bot the person can no longer use, when that is why it was skipped. Its sentence is `why`. */
+  unavailable?: LostBot;
 }

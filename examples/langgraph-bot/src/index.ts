@@ -297,7 +297,7 @@ async function runAgent(input: RunAgentInput): Promise<Response> {
 serve({
   port: PORT,
   idleTimeout: 120,
-  async fetch(request) {
+  async fetch(request, server) {
     const url = new URL(request.url);
     if (url.pathname === "/health") {
       return Response.json({ status: "ok", framework: "langgraph" });
@@ -314,6 +314,9 @@ serve({
     }
 
     if (url.pathname === "/ag-ui" && request.method === "POST") {
+      // A run's stream is quiet while the model thinks, which can be minutes. Bun's idle timeout
+      // would hang up on it, so this one request has none (Bun's own advice for a stream).
+      server.timeout(request, 0);
       const input = (await request.json()) as RunAgentInput;
       return runAgent(input);
     }

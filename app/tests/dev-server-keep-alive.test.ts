@@ -13,9 +13,9 @@
 // wire and when it closed, not what a client library retried.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { connect, type Socket } from "node:net";
-import { join } from "node:path";
 import { reservePort } from "../../tests/support/reserved-port";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
+import { appVite } from "./app-vite";
 
 /** Past the 6 s after which the dev server closed an idle connection, with room for its timer. */
 const PAST_THE_OLD_CLOSE_MS = 9_000;
@@ -34,16 +34,7 @@ beforeAll(async () => {
       return Response.json({ path: new URL(request.url).pathname });
     },
   });
-  vite = Bun.spawn({
-    cmd: [
-      process.execPath,
-      "--bun",
-      "node_modules/vite/bin/vite.js",
-      "--port",
-      String(appPort),
-      "--strictPort",
-    ],
-    cwd: join(import.meta.dir, ".."),
+  vite = appVite(["--port", String(appPort), "--strictPort"], {
     env: {
       ...process.env,
       APP_PORT: String(appPort),

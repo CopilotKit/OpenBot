@@ -9,6 +9,8 @@
  * - `dataChanged` reads again the kinds it names: approvals, needsYou, routines, bots (only that Bot's, and the
  *   lists, when it names one), activity, what a Bot is doing for the person (only that Bot's, when it names one), and
  *   computers (only that Bot's, when it names one). A kind this app doesn't know is ignored.
+ * - A shared conversation's frames go to the screen that has it open (./shared-conversation/live.ts); a Bot's turn
+ *   changing state reads its lines and what it waits on again.
  * - The socket opening, and a resync, read again everything the screens show: nothing was said meanwhile.
  * - The person working in another organization drops everything held, and opens the socket in the new one.
  */
@@ -19,7 +21,7 @@ import {
   organizationChoices,
 } from "./api";
 import { authClient, serverUrl } from "./auth";
-import { heardActivity } from "./conversation-activity";
+import { heardActivity, heardShared } from "./conversation-activity";
 import {
   EVENTS_PATH,
   type EventsSocket,
@@ -55,6 +57,7 @@ export function startLiveUpdates(): () => void {
         readAllAgain();
       },
       onActivity: heardActivity,
+      onShared: heardShared,
       onDataChanged({ changed, botId }) {
         for (const kind of changed) {
           if (kind === "bots" && botId)

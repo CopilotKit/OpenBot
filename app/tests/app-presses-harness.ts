@@ -14,6 +14,7 @@ import {
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { still } from "./page-still";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * What the app-presses browser tests share: the fixture's screens bundled and styled as the app's
@@ -140,7 +141,7 @@ function importsFrame(method: string, url: URL): Response | undefined {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "app-presses.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

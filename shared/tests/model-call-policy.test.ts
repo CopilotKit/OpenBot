@@ -13,6 +13,7 @@ import refusals from "../fixtures/model-refusals.json";
 import {
   CONTEXT_ROOM,
   carriedReasoning,
+  firstEventOf,
   MODEL_CALL_ROUTES,
   ROUTE_IDS,
   familyOf,
@@ -28,6 +29,9 @@ import {
   sameMaker,
   samplingTaken,
   samplingToDrop,
+  STALL_APIS,
+  type StallApi,
+  stallPolicyOf,
   type ReadShape,
   type RouteId,
   usageCounts,
@@ -278,6 +282,20 @@ describe("what every route says, once its extends are merged", () => {
     expect(anthropic.betas_accepted).toBeUndefined();
   });
 
+  test("only a Claude plan's main conversation asks the hour: an API key and every cloud stay at five minutes", () => {
+    // An hour re-writes the whole conversation at 2x base input, against 1.25x for five minutes, and
+    // Claude Code asks it only on a subscription within its plan (code.claude.com/docs/en/prompt-caching,
+    // "Which TTL each request gets"). Before 15 Dec 2026 the Anthropic and Bedrock rows also asked it
+    // ahead of a wait they expected to be long.
+    const askingTheHour = ROUTE_IDS.filter(
+      (id) => MODEL_CALL_ROUTES[id].cache.long_lifetime_when !== undefined,
+    );
+    expect(askingTheHour).toEqual(["claude-plan"]);
+    expect(MODEL_CALL_ROUTES["claude-plan"].cache.long_lifetime_when).toBe(
+      "main_thread_on_plan",
+    );
+  });
+
   test("a hint the gateway sends comes from the row: no row names a field it never sends", () => {
     for (const id of ROUTE_IDS) {
       const { cache } = MODEL_CALL_ROUTES[id];
@@ -310,6 +328,9 @@ describe("what every route says, once its extends are merged", () => {
     expect(MODEL_CALL_ROUTES["chatgpt-plan"].tools.off_step).toBe(
       "tool_choice_none",
     );
+    expect(MODEL_CALL_ROUTES["chatgpt-sign-in"].tools.off_step).toBe(
+      "tool_choice_none",
+    );
     for (const id of [
       "anthropic-api",
       "claude-plan",
@@ -335,6 +356,144 @@ describe("what every route says, once its extends are merged", () => {
     expect(continuation?.verified).toBe(true);
     // No named lanes on the Codex backend: lanes lost the socket on 2,448 of 3,226 staging calls.
     expect(continuation?.max_in_flight).toBe(1);
+  });
+
+  /**
+   * A REQUEST THAT NEVER STARTS ANSWERING, ON EVERY ROUTE. FOUND ON STAGING, 18 Dec 2026, on OpenAI:
+   * one GPT-6.2 request got nothing for 300 s, was sent once more, and the run failed. FOUND ON
+   * CLOUD, 25 Dec 2026, on Google: about one gemini-3.8-flash run in twelve waited the whole five
+   * minutes on a request that sent nothing, because only OpenAI's routes had a rule. Every route now
+   * abandons a request whose first byte hasn't come in its window and sends it once more on a fresh
+   * connection; the window is sized from the first byte measured on each API, so it never cuts a
+   * model that is still thinking, and it ends before the gateway's 295 s silence limit, so the one
+   * more try can happen.
+   */
+  test("every route abandons a request that never starts, in a window longer than any real first byte", () => {
+    const SILENCE_LIMIT_SECONDS = 295;
+    for (const id of ROUTE_IDS) {
+      const stall = stallPolicyOf(MODEL_CALL_ROUTES[id]);
+      expect(stall, id).toBeDefined();
+      expect(stall!.fresh_connection, id).toBe(true);
+      expect(stall!.retries, id).toBeGreaterThan(0);
+      for (const api of STALL_APIS) {
+        const first = firstEventOf(stall!, { api, model: "any-model" });
+        expect(first.seconds, `${id} ${api}`).toBeLessThan(
+          SILENCE_LIMIT_SECONDS,
+        );
+        expect(first.retries, `${id} ${api}`).toBeGreaterThan(0);
+      }
+    }
+    // The slowest first byte measured by hand on 25 Dec 2026, per route and API, and the least
+    // margin over it a window keeps.
+    const measured: [RouteId, StallApi, string, string | undefined, number][] =
+      [
+        // response.created comes before any reasoning (18 Dec 2026: 0.9 s at most).
+        ["openai-api", "responses", "gpt-6.2-sol", "xhigh", 0.9],
+        ["chatgpt-plan", "responses", "gpt-6.2-sol", "high", 0.9],
+        // Chat Completions sends nothing, headers included, until the model has reasoned.
+        ["openai-api", "chat_completions", "gpt-6.2-sol", "xhigh", 73.4],
+        // message_start comes before Claude's thinking.
+        ["anthropic-api", "messages", "claude-opus-5-6", "high", 1.4],
+        // With its thinking notes streamed, Gemini's first byte comes in seconds on a quiet key.
+        ["gemini-api", "generate_content", "gemini-4-carbon", "high", 9],
+        // On OpenBot Cloud, while Google is in high demand, the request waits in Google's queue
+        // first: slowest single try that answered, 30.4 s (26 Dec 2026). Measured on the traffic
+        // the window is for, never only on a quiet key.
+        ["gemini-api", "generate_content", "gemini-3.8-flash", undefined, 30.4],
+      ];
+    for (const [id, api, model, effort, seconds] of measured) {
+      const first = firstEventOf(stallPolicyOf(MODEL_CALL_ROUTES[id])!, {
+        api,
+        model,
+        effort,
+      });
+      expect(first.seconds, `${id} ${api} ${model}`).toBeGreaterThanOrEqual(
+        2 * seconds,
+      );
+    }
+    // Where the first byte is quick, the window is too, so a dead request is let go in seconds.
+    for (const id of ["openai-api", "chatgpt-plan", "chatgpt-sign-in"] as const)
+      expect(
+        firstEventOf(stallPolicyOf(MODEL_CALL_ROUTES[id])!, {
+          api: "responses",
+        }).seconds,
+      ).toBeLessThanOrEqual(60);
+    // Gemini's waits on Google's queue too, but a request that never starts is still let go in
+    // about a minute, never the five-minute silence the window replaced.
+    expect(
+      firstEventOf(stallPolicyOf(MODEL_CALL_ROUTES["gemini-api"])!, {
+        api: "generate_content",
+        model: "gemini-3.8-flash",
+      }).seconds,
+    ).toBeLessThanOrEqual(90);
+    // Gemini's window counts on its thinking notes: without them its first byte waited 139 s on
+    // gemini-3.8-flash and 309 s on gemini-4-carbon.
+    expect(MODEL_CALL_ROUTES["gemini-api"].reasoning.stream_thoughts).toBe(
+      true,
+    );
+  });
+
+  /**
+   * A BUSY PROVIDER'S QUEUE, ASKED AGAIN AT ONCE. FOUND ON CLOUD, 26 Dec 2026: Google held Gemini
+   * requests in its queue while it was in high demand; the 30 s window cut them and sent each again
+   * within half a second, to the back of the same queue, where 42 of 46 went silent again or were
+   * refused as busy. Where a row sets a longer window for the try after a stall, that try waits
+   * before it goes and gets at least the first try's window, and a call that never answers still ends
+   * well before the gateway's 295 s silence limit (never the five-minute waits the window was for).
+   */
+  test("a try after a stall waits first and gets a window no shorter than the first, ending before the silence limit", () => {
+    const SILENCE_LIMIT_SECONDS = 295;
+    for (const id of ROUTE_IDS) {
+      const stall = stallPolicyOf(MODEL_CALL_ROUTES[id]);
+      if (!stall || stall.retry_first_event_seconds === undefined) continue;
+      for (const api of STALL_APIS) {
+        const first = firstEventOf(stall, { api, model: "any-model" });
+        expect(first.retrySeconds, `${id} ${api}`).toBeGreaterThanOrEqual(
+          first.seconds,
+        );
+        const longest =
+          first.seconds +
+          (first.retryWaitSeconds ?? 0) +
+          first.retries * first.retrySeconds;
+        expect(longest, `${id} ${api}`).toBeLessThan(
+          SILENCE_LIMIT_SECONDS - 60,
+        );
+      }
+    }
+    const gemini = firstEventOf(
+      stallPolicyOf(MODEL_CALL_ROUTES["gemini-api"])!,
+      { api: "generate_content", model: "gemini-3.8-flash" },
+    );
+    expect(gemini.retrySeconds).toBeGreaterThan(gemini.seconds);
+    expect(gemini.retryWaitSeconds).toBeGreaterThanOrEqual(1);
+  });
+
+  /**
+   * SIGN IN WITH CHATGPT IS OPENAI'S OWN API, WITH WHAT IT LEAVES OUT. OpenBot Desktop's ChatGPT
+   * sign-in calls api.openai.com/v1/responses through the server's model gateway, on OpenBot's own
+   * engine. OpenAI's preview limitations: Responses tool_search is not supported, additional_tools
+   * items are; WebSocket continuation is per connection and unchecked here; temperature and top_p are
+   * to be omitted.
+   */
+  test("Sign in with ChatGPT loads found tools as additional_tools, sends no hosted search, no continuation, no sampling", () => {
+    const row = MODEL_CALL_ROUTES["chatgpt-sign-in"];
+    expect(row.wire).toBe("openai.responses");
+    expect(row.provider).toBe("openai");
+    expect(row.tools.on_demand).toBe("additional_tools_item");
+    expect(row.continuation).toBeNull();
+    expect(row.speed_tier).toBeNull();
+    expect(row.reasoning.store).toBe(false);
+    expect(
+      routeFor({ signIn: "chatgpt-sign-in", model: "gpt-6.1-sol" }).id,
+    ).toBe("chatgpt-sign-in");
+    // A key at OpenAI's address is still OpenAI's API, never the sign-in's row.
+    expect(
+      routeFor({ baseUrl: "https://api.openai.com/v1", model: "gpt-6.1-sol" })
+        .id,
+    ).toBe("openai-api");
+    expect(routeFor({ provider: "openai", model: "gpt-6.1-sol" }).id).toBe(
+      "openai-api",
+    );
   });
 
   test("every route that caches by explicit marks says where they go, four at most", () => {
@@ -371,7 +530,7 @@ describe("what every route says, once its extends are merged", () => {
     }
   });
 
-  test("Claude behind OpenRouter keeps Claude's four marks, Gemini its one at the moving end", () => {
+  test("Claude behind OpenRouter keeps Claude's four marks; Gemini behind any proxy is sent none", () => {
     const claude = MODEL_CALL_ROUTES["openrouter-claude"].cache.marks;
     const compat = MODEL_CALL_ROUTES["compat-claude"].cache.marks;
     expect(claude?.places).toEqual([
@@ -385,9 +544,13 @@ describe("what every route says, once its extends are merged", () => {
     expect(MODEL_CALL_ROUTES["openrouter-claude"].context.room_rule).toBe(
       "claude_code",
     );
-    const gemini = MODEL_CALL_ROUTES["openrouter-gemini"].cache.marks;
-    expect(gemini).toEqual(MODEL_CALL_ROUTES["compat-gemini"].cache.marks);
-    expect(gemini?.places).toEqual(["moving_end"]);
+    // A cache_control mark on Gemini makes OpenRouter (and LiteLLM) create a paid explicit cache:
+    // live on 14 Dec 2026 it cost 15.6% more on a conversation's first call and read nothing implicit
+    // caching didn't. Gemini behind a proxy caches implicitly, as Gemini direct does.
+    for (const id of ["openrouter-gemini", "compat-gemini"] as const) {
+      const { cache } = MODEL_CALL_ROUTES[id];
+      expect([id, cache.mode, cache.marks]).toEqual([id, "automatic", null]);
+    }
     expect(MODEL_CALL_ROUTES.openrouter.cache.marks).toBeNull();
   });
 

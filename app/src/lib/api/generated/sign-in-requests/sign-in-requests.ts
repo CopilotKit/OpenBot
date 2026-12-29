@@ -52,11 +52,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -120,10 +154,21 @@ export const getListSignInRequestsQueryKey = (
   personId: string,
   params?: ListSignInRequestsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/sign-in-requests`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listSignInRequests>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListSignInRequestsQueryOptions = <
@@ -178,7 +223,13 @@ export const getListSignInRequestsQueryOptions = <
     Awaited<ReturnType<typeof listSignInRequests>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listSignInRequests>>,
+      TError
+    >;
+  };
 };
 
 export type ListSignInRequestsQueryResult = NonNullable<
@@ -193,6 +244,10 @@ export type ListSignInRequestsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the sign-in requests a person's Bots are waiting on: the ones still open (pending, code_required, approval_required or taken_over) and not yet expired, newest first. Never a credential. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's open sign-in requests
+ */
 export function useListSignInRequests<
   TData = Awaited<ReturnType<typeof listSignInRequests>>,
   TError =
@@ -227,8 +282,16 @@ export function useListSignInRequests<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listSignInRequests>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the sign-in requests a person's Bots are waiting on: the ones still open (pending, code_required, approval_required or taken_over) and not yet expired, newest first. Never a credential. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's open sign-in requests
+ */
 export function useListSignInRequests<
   TData = Awaited<ReturnType<typeof listSignInRequests>>,
   TError =
@@ -263,40 +326,16 @@ export function useListSignInRequests<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListSignInRequests<
-  TData = Awaited<ReturnType<typeof listSignInRequests>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListSignInRequestsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listSignInRequests>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listSignInRequests>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the sign-in requests a person's Bots are waiting on: the ones still open (pending, code_required, approval_required or taken_over) and not yet expired, newest first. Never a credential. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's open sign-in requests
  */
-
 export function useListSignInRequests<
   TData = Awaited<ReturnType<typeof listSignInRequests>>,
   TError =
@@ -323,7 +362,47 @@ export function useListSignInRequests<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listSignInRequests>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the sign-in requests a person's Bots are waiting on: the ones still open (pending, code_required, approval_required or taken_over) and not yet expired, newest first. Never a credential. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's open sign-in requests
+ */
+export function useListSignInRequests<
+  TData = Awaited<ReturnType<typeof listSignInRequests>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListSignInRequestsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listSignInRequests>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listSignInRequests>>,
+    TError
+  >;
 } {
   const queryOptions = getListSignInRequestsQueryOptions(
     organizationId,
@@ -335,7 +414,13 @@ export function useListSignInRequests<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listSignInRequests>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -358,37 +443,16 @@ export const createSignInRequest = async (
   headers: CreateSignInRequestHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SignInRequestEnvelope> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SignInRequestEnvelope>(
     getCreateSignInRequestUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(createSignInRequestRequest),
     },
   );
@@ -472,6 +536,7 @@ export type CreateSignInRequestMutationVariables = {
 };
 
 /**
+ * Open a sign-in request: a Bot in the person's open conversation asking them to sign it in to one website. The person answers it on a private form, and what they type goes to the Bot's browser and nowhere else. The request names the site by its origin, and expires if it is not answered. Only the person themselves may open one, for a Bot whose computer they may use. On an OpenBot with no computers for Bots there is nowhere to sign a Bot in, and the answer is 503, as the computers answer there: nothing was opened. The deployment's botComputers says so beforehand.
  * @summary Ask a person to sign a Bot in to a website
  */
 export const useCreateSignInRequest = <
@@ -540,9 +605,20 @@ export const getGetSignInRequestQueryKey = (
   personId: string,
   signInRequestId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/sign-in-requests/${signInRequestId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getSignInRequest>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | SignInRequestNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetSignInRequestQueryOptions = <
@@ -599,7 +675,13 @@ export const getGetSignInRequestQueryOptions = <
     Awaited<ReturnType<typeof getSignInRequest>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getSignInRequest>>,
+      TError
+    >;
+  };
 };
 
 export type GetSignInRequestQueryResult = NonNullable<
@@ -614,6 +696,10 @@ export type GetSignInRequestQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one sign-in request as its private form shows it: where it has got to, the last thing that happened, and the usernames of the person's saved logins for that site while the password manager is on. Never a credential. Only the person it was opened for may read it; anybody else's is not found. A request belongs to the organization the Bot asked in, and is not found in any other, so the link a Bot hands the person (/sign-in/{signInRequestId}) opens only while they are working in that organization.
+ * @summary Read a sign-in request
+ */
 export function useGetSignInRequest<
   TData = Awaited<ReturnType<typeof getSignInRequest>>,
   TError =
@@ -648,8 +734,16 @@ export function useGetSignInRequest<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSignInRequest>>,
+    TError
+  >;
 };
+/**
+ * Return one sign-in request as its private form shows it: where it has got to, the last thing that happened, and the usernames of the person's saved logins for that site while the password manager is on. Never a credential. Only the person it was opened for may read it; anybody else's is not found. A request belongs to the organization the Bot asked in, and is not found in any other, so the link a Bot hands the person (/sign-in/{signInRequestId}) opens only while they are working in that organization.
+ * @summary Read a sign-in request
+ */
 export function useGetSignInRequest<
   TData = Awaited<ReturnType<typeof getSignInRequest>>,
   TError =
@@ -684,40 +778,16 @@ export function useGetSignInRequest<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetSignInRequest<
-  TData = Awaited<ReturnType<typeof getSignInRequest>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | SignInRequestNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  signInRequestId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getSignInRequest>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSignInRequest>>,
+    TError
+  >;
 };
 /**
+ * Return one sign-in request as its private form shows it: where it has got to, the last thing that happened, and the usernames of the person's saved logins for that site while the password manager is on. Never a credential. Only the person it was opened for may read it; anybody else's is not found. A request belongs to the organization the Bot asked in, and is not found in any other, so the link a Bot hands the person (/sign-in/{signInRequestId}) opens only while they are working in that organization.
  * @summary Read a sign-in request
  */
-
 export function useGetSignInRequest<
   TData = Awaited<ReturnType<typeof getSignInRequest>>,
   TError =
@@ -744,7 +814,47 @@ export function useGetSignInRequest<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSignInRequest>>,
+    TError
+  >;
+};
+/**
+ * Return one sign-in request as its private form shows it: where it has got to, the last thing that happened, and the usernames of the person's saved logins for that site while the password manager is on. Never a credential. Only the person it was opened for may read it; anybody else's is not found. A request belongs to the organization the Bot asked in, and is not found in any other, so the link a Bot hands the person (/sign-in/{signInRequestId}) opens only while they are working in that organization.
+ * @summary Read a sign-in request
+ */
+export function useGetSignInRequest<
+  TData = Awaited<ReturnType<typeof getSignInRequest>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | SignInRequestNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  signInRequestId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSignInRequest>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSignInRequest>>,
+    TError
+  >;
 } {
   const queryOptions = getGetSignInRequestQueryOptions(
     organizationId,
@@ -756,7 +866,13 @@ export function useGetSignInRequest<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getSignInRequest>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -781,37 +897,16 @@ export const submitSignIn = async (
   headers: SubmitSignInHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SignInRequestEnvelope> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SignInRequestEnvelope>(
     getSubmitSignInUrl(organizationId, personId, signInRequestId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(submitSignInRequest),
     },
   );
@@ -895,6 +990,7 @@ export type SubmitSignInMutationVariables = {
 };
 
 /**
+ * Type a username and password into the site in the Bot's browser. The credential goes to that browser and nowhere else: it is never written to the conversation, the audit trail, a log or the record of this write. The answer says whether the site took it: signed_in, code_required when the site then asked for a verification code, or pending again with why it did not work. With save, and the password manager on, a login the site accepted is kept for next time.
  * @summary Sign in with a typed login
  */
 export const useSubmitSignIn = <
@@ -947,37 +1043,16 @@ export const submitSignInCode = async (
   headers: SubmitSignInCodeHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SignInRequestEnvelope> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SignInRequestEnvelope>(
     getSubmitSignInCodeUrl(organizationId, personId, signInRequestId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(submitSignInCodeRequest),
     },
   );
@@ -1062,6 +1137,7 @@ export type SubmitSignInCodeMutationVariables = {
 };
 
 /**
+ * Type the verification code the site asked for, once the request is code_required. The code goes to the Bot's browser and nowhere else, and is never saved: a code is good once.
  * @summary Enter the verification code a site sent
  */
 export const useSubmitSignInCode = <
@@ -1114,37 +1190,16 @@ export const checkSignIn = async (
   checkSignInRequest?: CheckSignInRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SignInRequestEnvelope> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SignInRequestEnvelope>(
     getCheckSignInUrl(organizationId, personId, signInRequestId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(checkSignInRequest),
     },
   );
@@ -1228,6 +1283,7 @@ export type CheckSignInMutationVariables = {
 };
 
 /**
+ * Once the request is approval_required, read the Bot's page again: after the person approved the sign-in on their phone or opened the link the site emailed, the request moves on to signed_in, or to code_required if the site now asks for a code. With link, that link is opened in the Bot's browser first, only when it is on the site being signed in to. Still waiting leaves the request as it is.
  * @summary Look again at a sign-in waiting on the person
  */
 export const useCheckSignIn = <
@@ -1280,37 +1336,16 @@ export const useSavedLogin = async (
   headers: UseSavedLoginHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SignInRequestEnvelope> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SignInRequestEnvelope>(
     getUseSavedLoginUrl(organizationId, personId, signInRequestId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(useSavedLoginRequest),
     },
   );
@@ -1394,6 +1429,7 @@ export type UseSavedLoginMutationVariables = {
 };
 
 /**
+ * Sign in with one of the person's saved logins for exactly this site, which is the person's confirmation to use it this once. Refused while the password manager is off, and for a login saved for any other site.
  * @summary Sign in with a saved login
  */
 export const useUseSavedLogin = <
@@ -1445,33 +1481,12 @@ export const takeOverSignIn = async (
   headers: TakeOverSignInHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SignInRequestEnvelope> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SignInRequestEnvelope>(
     getTakeOverSignInUrl(organizationId, personId, signInRequestId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1551,6 +1566,7 @@ export type TakeOverSignInMutationVariables = {
 };
 
 /**
+ * Hand the person the Bot's browser so they sign in themselves, from a request that is pending, waiting on a verification code, or waiting on the person's approval. The request becomes taken_over and names the control request that hands the browser over.
  * @summary Sign in by hand instead
  */
 export const useTakeOverSignIn = <
@@ -1602,33 +1618,12 @@ export const finishSignIn = async (
   headers: FinishSignInHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SignInRequestEnvelope> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SignInRequestEnvelope>(
     getFinishSignInUrl(organizationId, personId, signInRequestId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1708,6 +1703,7 @@ export type FinishSignInMutationVariables = {
 };
 
 /**
+ * After taking the browser over, say the person is signed in, so the Bot carries on. Refused unless the request is taken_over.
  * @summary Say the sign-in by hand is done
  */
 export const useFinishSignIn = <
@@ -1759,33 +1755,12 @@ export const backToSignInForm = async (
   headers: BackToSignInFormHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SignInRequestEnvelope> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SignInRequestEnvelope>(
     getBackToSignInFormUrl(organizationId, personId, signInRequestId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1866,6 +1841,7 @@ export type BackToSignInFormMutationVariables = {
 };
 
 /**
+ * Leave a take-over and answer the request in the private sign-in form again. The request goes back to the step it was taken over from (pending, code_required or approval_required), with its full time again, and the Bot's browser is taken back from the person: released if they took control, withdrawn if they never did. The Bot keeps waiting on the same request. Refused unless the request is taken_over.
  * @summary Go back to the private sign-in
  */
 export const useBackToSignInForm = <
@@ -1917,33 +1893,12 @@ export const cancelSignIn = async (
   headers: CancelSignInHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SignInRequestEnvelope> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SignInRequestEnvelope>(
     getCancelSignInUrl(organizationId, personId, signInRequestId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -2023,6 +1978,7 @@ export type CancelSignInMutationVariables = {
 };
 
 /**
+ * Decline to sign the Bot in. The Bot is told the person chose not to, and not to ask for the login another way. Refused once the request is no longer open.
  * @summary Decline a sign-in request
  */
 export const useCancelSignIn = <

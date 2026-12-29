@@ -1,0 +1,15 @@
+[
+  {
+    "base": { "ref": "main" },
+    "head": {
+      "ref": "release/publish/v1.2.24",
+      "repo": { "full_name": "CopilotKit/OpenBot" }
+    },
+    "html_url": "https://github.com/CopilotKit/OpenBot/pull/4167",
+    "labels": [{ "name": "release" }],
+    "merge_commit_sha": "3675235d132f3f663eb6f918a3c7783613e68ac4",
+    "merged_at": "2026-12-16T19:04:40Z",
+    "number": 4167,
+    "state": "closed"
+  }
+]

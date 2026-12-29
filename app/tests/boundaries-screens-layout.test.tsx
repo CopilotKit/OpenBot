@@ -24,6 +24,7 @@ import { still } from "./page-still";
 // A WebKit renderer crash under CI's load runs the test again, as every WebKit test does (#2907).
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Boundaries after the move to Cedar, in a real browser.
@@ -484,7 +485,7 @@ class World {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "boundaries-screens.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

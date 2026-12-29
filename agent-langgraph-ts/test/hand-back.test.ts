@@ -3,7 +3,7 @@
  *  - its instructions are the system messages in `messages`, nothing private in `forwardedProps`;
  *  - every OpenBot tool it calls ends the run with the call unanswered (`RUN_FINISHED` whose success
  *    outcome names the pending calls), and the next run brings each result back as a `tool` message;
- *  - the one tool it answers itself is its own `recall_earlier_results`;
+ *  - it answers no tool itself and adds none: `recall_earlier_results` is the host's;
  *  - it never calls OpenBot back. Each run is given the old callback's address and token, as a
  *    deployment from before the hand-back still sets them, and a server there counts every request.
  *
@@ -346,31 +346,22 @@ test("Parallel calls hand back together, in one run end, in the order the model 
   }
 });
 
-test("recall_earlier_results is answered here; in a mixed step the recall is answered and the rest handed back", async () => {
-  const provider = await fakeProvider((_request, index) =>
-    index === 0
-      ? {
-          calls: [
-            {
-              id: "recall_1",
-              name: "recall_earlier_results",
-              args: { call_id: "call_old" },
-            },
-          ],
-        }
-      : index === 1
-        ? {
-            calls: [
-              {
-                id: "recall_2",
-                name: "recall_earlier_results",
-                args: { call_id: "call_old" },
-              },
-              { id: "call_send", name: "send_message", args: { to: "Ana" } },
-            ],
-          }
-        : { text: "never" },
-  );
+/*
+ * ONE HOME FOR READING A RESULT BACK (harness round, 15 Dec 2026). The host clears what it sends every
+ * Bot and answers `recall_earlier_results` itself; this engine adds no tool of its own and answers no
+ * call, so a stock AG-UI Bot and this one get the same read-back from the same place.
+ */
+test("No tool is added or answered here, recall_earlier_results included: the model is offered the caller's tools, and every call is handed back", async () => {
+  const provider = await fakeProvider(() => ({
+    calls: [
+      {
+        id: "recall_1",
+        name: "recall_earlier_results",
+        args: { call_id: "call_old" },
+      },
+      { id: "call_send", name: "send_message", args: { to: "Ana" } },
+    ],
+  }));
   const wire = await tripwire();
   try {
     const env = { ...openAI(provider.base), ...oldCallbackEnv(wire) };
@@ -391,20 +382,21 @@ test("recall_earlier_results is answered here; in a mixed step the recall is ans
         }),
       ),
     );
-    assert.equal(provider.requests.length, 2, "a recall step, then the mix");
-    const recalled = sentMessages(provider.requests[1]!).find(
-      (message) => message.tool_call_id === "recall_1",
-    );
-    assert.ok(String(recalled?.content).includes("OLD_RESULT_MARKER"));
-    const results = result.events.filter(
-      (event) => event.type === "TOOL_CALL_RESULT",
-    );
+    assert.equal(provider.requests.length, 1, "one model call, then back");
     assert.deepEqual(
-      results.map((event) => event.toolCallId),
-      ["recall_1", "recall_2"],
-      "only the recalls are answered here",
+      (
+        (provider.requests[0]!.body.tools ?? []) as {
+          function: { name: string };
+        }[]
+      ).map((tool) => tool.function.name),
+      [LOOKUP.name, SEND.name],
+      "the caller's tools, and nothing added",
     );
-    assert.deepEqual(pendingOf(result.events), ["call_send"]);
+    assert.ok(
+      !types(result.events).includes("TOOL_CALL_RESULT"),
+      "nothing answered here",
+    );
+    assert.deepEqual(pendingOf(result.events), ["recall_1", "call_send"]);
     assert.equal(result.events.at(-1)!.type, "RUN_FINISHED");
     assert.deepEqual(wire.hits, []);
   } finally {

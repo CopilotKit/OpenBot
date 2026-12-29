@@ -21,6 +21,29 @@ import {
   authoringSettingsApprovalBodies,
   authoringSettingsToolCards,
 } from "./settings-tool-cards-authoring";
+import { botSpendSettingsToolCards } from "./settings-tool-cards-bot-spend";
+import { botAuditSettingsToolCards } from "./settings-tool-cards-bot-audit";
+import { botUsageSettingsToolCards } from "./settings-tool-cards-bot-usage";
+import {
+  botAppRequestSettingsApprovalBodies,
+  botAppRequestSettingsToolCards,
+} from "./settings-tool-cards-bot-app-requests";
+import {
+  botConnectorSettingsApprovalBodies,
+  botConnectorSettingsToolCards,
+} from "./settings-tool-cards-bot-connectors";
+import {
+  botDeterminedSettingsApprovalBodies,
+  botDeterminedSettingsToolCards,
+} from "./settings-tool-cards-bot-determined";
+import {
+  botFoldersSettingsApprovalBodies,
+  botFoldersSettingsToolCards,
+} from "./settings-tool-cards-bot-folders";
+import {
+  botRoutinesSettingsApprovalBodies,
+  botRoutinesSettingsToolCards,
+} from "./settings-tool-cards-bot-routines";
 import {
   botSettingsApprovalBodies,
   botSettingsToolCards,
@@ -29,6 +52,10 @@ import {
   bugSettingsApprovalBodies,
   bugSettingsToolCards,
 } from "./settings-tool-cards-bugs";
+import {
+  botSharingSettingsApprovalBodies,
+  botSharingSettingsToolCards,
+} from "./settings-tool-cards-bot-sharing";
 import {
   chiefOfStaffSettingsApprovalBodies,
   chiefOfStaffSettingsToolCards,
@@ -55,6 +82,14 @@ import {
   historySyncSettingsApprovalBodies,
   historySyncSettingsToolCards,
 } from "./settings-tool-cards-history-sync";
+import {
+  learnedSettingsApprovalBodies,
+  learnedSettingsToolCards,
+} from "./settings-tool-cards-learned";
+import {
+  licenceSettingsApprovalBodies,
+  licenceSettingsToolCards,
+} from "./settings-tool-cards-licence";
 import { mineSettingsToolCards } from "./settings-tool-cards-mine";
 import { modelSettingsToolCards } from "./settings-tool-cards-model";
 import {
@@ -81,6 +116,10 @@ import {
   tasksListSettingsApprovalBodies,
   tasksListSettingsToolCards,
 } from "./settings-tool-cards-tasks-list";
+import {
+  supportSettingsApprovalBodies,
+  supportSettingsToolCards,
+} from "./settings-tool-cards-support";
 import { usageSettingsToolCards } from "./settings-tool-cards-usage";
 
 /** Every settings card, by tool name. */
@@ -91,6 +130,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...organizationSettingsToolCards,
   ...modelSettingsToolCards,
   ...skillsSettingsToolCards,
+  ...learnedSettingsToolCards,
   ...docsSettingsToolCards,
   ...botSettingsToolCards,
   ...governanceSettingsToolCards,
@@ -99,6 +139,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...usageSettingsToolCards,
   ...historySyncSettingsToolCards,
   ...bugSettingsToolCards,
+  ...licenceSettingsToolCards,
   ...authoringSettingsToolCards,
   ...githubSettingsToolCards,
   ...proactivityActivitySettingsToolCards,
@@ -106,7 +147,22 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...tasksListSettingsToolCards,
   ...agentSettingsToolCards,
   ...eventWakeUpsSettingsToolCards,
+  ...botRoutinesSettingsToolCards,
+  ...botFoldersSettingsToolCards,
+  ...botDeterminedSettingsToolCards,
+  ...botSharingSettingsToolCards,
+  ...botConnectorSettingsToolCards,
+  ...botAppRequestSettingsToolCards,
+  ...botUsageSettingsToolCards,
+  ...botSpendSettingsToolCards,
+  ...botAuditSettingsToolCards,
+  ...supportSettingsToolCards,
 };
+
+/** The settings tools that ask on the approval card with a body of their own, for the test that holds each to a title. */
+export function settingsToolsWithApprovalBodies(): string[] {
+  return Object.keys(APPROVAL_BODIES);
+}
 
 /** Every tool's own approval body, by tool name. */
 const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
@@ -114,11 +170,13 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...adminSettingsApprovalBodies,
   ...organizationSettingsApprovalBodies,
   ...skillsSettingsApprovalBodies,
+  ...learnedSettingsApprovalBodies,
   ...botSettingsApprovalBodies,
   ...governanceSettingsApprovalBodies,
   ...chiefOfStaffSettingsApprovalBodies,
   ...historySyncSettingsApprovalBodies,
   ...bugSettingsApprovalBodies,
+  ...licenceSettingsApprovalBodies,
   ...authoringSettingsApprovalBodies,
   ...githubSettingsApprovalBodies,
   ...proactivityActivitySettingsApprovalBodies,
@@ -126,10 +184,17 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...tasksListSettingsApprovalBodies,
   ...agentSettingsApprovalBodies,
   ...eventWakeUpsSettingsApprovalBodies,
+  ...botRoutinesSettingsApprovalBodies,
+  ...botFoldersSettingsApprovalBodies,
+  ...botDeterminedSettingsApprovalBodies,
+  ...botSharingSettingsApprovalBodies,
+  ...botConnectorSettingsApprovalBodies,
+  ...botAppRequestSettingsApprovalBodies,
+  ...supportSettingsApprovalBodies,
 };
 
 /** The settings app's half of a tool's ref (`openbot-settings/<tool>`). */
-const SETTINGS_REF_PREFIX = "openbot-settings/";
+export const SETTINGS_REF_PREFIX = "openbot-settings/";
 /** The Routines app's half of a tool's ref (`routines/<tool>`). */
 const ROUTINES_REF_PREFIX = "routines/";
 

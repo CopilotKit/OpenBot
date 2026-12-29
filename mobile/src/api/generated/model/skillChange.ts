@@ -5,7 +5,7 @@
 /**
  * What changes about a skill: only the fields to change. A field left out keeps the value it has, so a change to one field never writes another back as an app last read it.
  */
-export interface SkillChange {
+export type SkillChange = {
   /**
    * Trimmed.
    * @minLength 1
@@ -34,4 +34,10 @@ export interface SkillChange {
    * @items.pattern \S
    */
   removeTools?: string[];
-}
+} & (
+  | { title: string }
+  | { summary: string }
+  | { instructions: string }
+  | { addTools: string[] }
+  | { removeTools: string[] }
+);

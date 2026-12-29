@@ -1,9 +1,3 @@
-import {
-  IconBuilding,
-  IconCloud,
-  IconDeviceLaptop,
-  IconServer2,
-} from "./icons";
 import { type ReactNode, useEffect, useState } from "react";
 import { BusinessBooker, type BusinessWay } from "./BusinessBooker";
 import { CloudMarks } from "./CloudMarks";
@@ -14,8 +8,15 @@ import {
   earlyDownloadsMeasured,
   useEarlyDownloads,
 } from "./EarlyDownloads";
+import {
+  IconBuilding,
+  IconCloud,
+  IconDeviceLaptop,
+  IconServer2,
+} from "./icons";
 import type { Problem } from "./Problem";
 import { SetupRail } from "./Sections";
+import { StatusLine } from "./SetupProgress";
 
 // The move screen draws the same marks on its OpenBot for Business row.
 export { CloudMarks };
@@ -65,16 +66,23 @@ const BUSINESS_CHOICES: readonly {
 /**
  * The least a computer needs to run every part of OpenBot itself.
  *
- * From the installer's own checks: the engine needs 4 CPUs and 40 GiB of free disk
- * (`local_eval::MIN_ENGINE_CPUS`, `MIN_ENGINE_FREE_DISK_BYTES`), and OpenBot's own machine takes 6 to
+ * From the installer's own checks: the engine needs 4 CPUs (`local_eval::MIN_ENGINE_CPUS`).
+ * OpenBot's own machine takes 6 to
  * 8 GiB of memory while 4 GiB is kept for the computer itself (`machine_size.rs`). Memory is said as
  * 16 GB, room for that plus the person's own apps, as decided with David on 13 Nov 2026.
+ *
+ * Disk is not in this list: it depends on the setup, so `SelfContained` adds it once known. Stock
+ * setups say 20 GB: the backend's 15 GiB plus the 5% of the engine's disk it keeps free, about
+ * 18 GiB on Docker Desktop's 64 GB disk, with OpenBot's own downloads beside it
+ * (`STACK_DISK_BYTES`, `needed_in_engine`); it was 40 GB, the CLI's figure until 19 November 2026.
+ * A native Mac's first setup says 10 GB, because its package no longer carries the Computer image
+ * (downloaded on first Start; about 1.84 GB in December 2026). An already-prepared native install
+ * shows the stock figure. The 10 GB comes from the bundled clean-setup peak.
  */
-export const SELF_CONTAINED_NEEDS = [
+const SELF_CONTAINED_NEEDS = [
   "A Mac or a 64-bit Windows PC",
   "16 GB of memory or more",
   "4 CPU cores or more",
-  "40 GB of free disk space",
 ] as const;
 
 /** Where OpenBot runs: on this computer, or at an address this app connects to. */
@@ -131,17 +139,38 @@ export function Welcome({
   onThisComputer,
   saved,
   resumes = false,
+  nativeMacFreshSetup = false,
   startDownloads,
   onInstall,
   failure,
+  switchesConnection = false,
+  onThisComputerPicked,
+  earlierOpenBot = false,
 }: {
+  /**
+   * An OpenBot from before Self-Contained is on this computer, and is moved here. Self-Contained is
+   * then the only choice, picked, with a line that says so: Cloud or Business would leave the
+   * earlier one running with nothing managing it.
+   */
+  earlierOpenBot?: boolean;
+  /** With `switchesConnection`: this computer's radio was picked, before its Continue. */
+  onThisComputerPicked?: () => void;
   hosting: Hosting;
+  /**
+   * Going back to this computer switches away from a saved connection (`use_this_computer`): it
+   * signs out there and starts a setup here. Its radio then only picks it, as every radio does, and
+   * Continue under what this computer needs does the switch. Without it, picking this computer is
+   * only a way back to its own screen, and goes there at once.
+   */
+  switchesConnection?: boolean;
   /**
    * OpenBot is already set up on this computer, and the person asked from Settings to choose where
    * it runs. Self-Contained's way on is Continue, which goes on with that setup; there is nothing to
    * install or download first.
    */
   resumes?: boolean;
+  /** Setup here would be native Mac's, which needs less disk. Null: not known yet, so no figure. */
+  nativeMacFreshSetup?: boolean | null;
   /** Connecting to the OpenBot a company already runs was picked. */
   onConnect: () => void;
   /** This computer was picked again. May fail, when a saved connection has to be switched first. */
@@ -181,18 +210,38 @@ export function Welcome({
   });
   // OpenBot Cloud or OpenBot for Business picked: shown whatever the app holds as the choice. With
   // Cloud on, Cloud is picked to begin with, unless setup on this computer failed and says so.
-  const firstPick = cloudOn && !failure ? "cloud" : null;
+  const firstPick = cloudOn && !failure && !earlierOpenBot ? "cloud" : null;
   const [picked, setPicked] = useState<"cloud" | "business" | null>(() =>
-    hosting === "connect" ? (savedIsCloud ? "cloud" : null) : firstPick,
+    earlierOpenBot
+      ? null
+      : hosting === "connect"
+        ? savedIsCloud
+          ? "cloud"
+          : null
+        : firstPick,
   );
+  // Away from a saved connection with an earlier OpenBot here: this computer is the only choice,
+  // picked to begin with, and its Continue switches.
+  const switchesHere =
+    earlierOpenBot && hosting === "connect" && switchesConnection;
   // With Cloud off, which of OpenBot for Business's two ways is picked: both book a demo.
   const [businessWay, setBusinessWay] = useState<BusinessChoice | null>(null);
   // Picked by the person, not opened on: Cloud's button takes the focus.
   const [pickedNow, setPickedNow] = useState(false);
-  const shown = picked ?? hosting;
+  // This computer picked while a saved connection is what runs (`switchesConnection`): shown, and
+  // switched to only by its Continue.
+  const [thisComputerPicked, setThisComputerPicked] = useState(switchesHere);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as the radio's own pick says it.
+  useEffect(() => {
+    if (switchesHere) onThisComputerPicked?.();
+  }, []);
+  // Its Continue was pressed: only then is a problem below it the switch's own, not the saved
+  // connection's.
+  const [switching, setSwitching] = useState(false);
+  const shown = picked ?? (thisComputerPicked ? "this-computer" : hosting);
   // While it checks an address or waits on the browser, Cancel is the way out.
   const held =
-    (shown === "connect" && connecting.busy) ||
+    ((shown === "connect" || shown === "this-computer") && connecting.busy) ||
     (shown === "cloud" && signingIn.busy);
   const rowClass = (chosen: boolean, base = "tile") =>
     chosen ? `${base} chosen` : held ? `${base} held` : base;
@@ -206,34 +255,48 @@ export function Welcome({
   const connectToIt = () => {
     setPicked(null);
     setBusinessWay(null);
+    setThisComputerPicked(false);
     setFocusField(true);
     if (hosting !== "connect") onConnect();
   };
   const pick = (choice: "cloud" | "business") => {
     setPicked(choice);
     setPickedNow(true);
+    setThisComputerPicked(false);
   };
   const pickBusinessWay = (way: BusinessChoice) => {
     setBusinessWay(way);
     setPicked("business");
+    setThisComputerPicked(false);
   };
   const pickThisComputer = () => {
     setPicked(null);
     setBusinessWay(null);
-    if (hosting === "connect") void connecting.leave();
+    if (hosting !== "connect") return;
+    // A radio only picks: the switch away from a saved connection waits for its Continue.
+    if (switchesConnection) {
+      setThisComputerPicked(true);
+      setSwitching(false);
+      onThisComputerPicked?.();
+    } else void connecting.leave();
   };
   // Back from the address: the choices again, with what the screen first picks picked.
   const back = () => {
     if (firstPick) {
       setPicked(firstPick);
       setBusinessWay(null);
+    } else if (hosting === "connect") {
+      // Back is a button: pressing it is the person's go, as Continue is.
+      setPicked(null);
+      setBusinessWay(null);
+      void connecting.leave();
     } else {
       pickThisComputer();
     }
   };
   // Under the rows and not one of them: somebody whose company already runs OpenBot connects this
   // app to it. Gone while the address shows, since that is where it leads.
-  const connectAside = shown !== "connect" && (
+  const connectAside = shown !== "connect" && !earlierOpenBot && (
     <p className="tile-aside">
       Already have OpenBot at work?{" "}
       <button
@@ -306,8 +369,8 @@ export function Welcome({
       >
         <fieldset className="picker hosting">
           <legend className="sr-only">Where OpenBot runs</legend>
-          {!cloudOn && localChoice}
-          {cloudOn ? (
+          {(earlierOpenBot || !cloudOn) && localChoice}
+          {earlierOpenBot ? null : cloudOn ? (
             <>
               <label className={rowClass(shown === "cloud")}>
                 <input
@@ -404,6 +467,11 @@ export function Welcome({
         className={`sheet welcome${shown === "cloud" || shown === "connect" || cloudOn ? " page-first" : ""}`}
       >
         {shown !== "business" && pageHead}
+        {earlierOpenBot && (
+          <p className="lede" role="note">
+            The earlier OpenBot on this computer will be brought over.
+          </p>
+        )}
         {shown === "connect" ? (
           <div className="welcome-task">
             <ConnectToOpenBot connecting={connecting} onBack={back} />
@@ -414,12 +482,48 @@ export function Welcome({
           </div>
         ) : shown === "business" ? (
           <BusinessBooker key={way} way={way} head={pageHead} place="welcome" />
+        ) : thisComputerPicked ? (
+          // Away from the saved connection: Continue switches, and says so if it couldn't.
+          <>
+            {
+              // Opened on this computer over an earlier OpenBot: why the saved connection didn't
+              // open still shows. Not a way to open it again: that would keep the earlier one.
+              switchesHere && saved?.problem && !switching && (
+                <div className="local-alert needs" role="alert">
+                  <p>{saved.problem.said}</p>
+                </div>
+              )
+            }
+            <SelfContained
+              onInstall={() => {
+                setSwitching(true);
+                void connecting.leave();
+              }}
+              busy={connecting.busy}
+              failure={
+                connecting.phase === "leaving" ? (
+                  // Signing out of that OpenBot first waits on it.
+                  <StatusLine>Signing out…</StatusLine>
+                ) : (
+                  switching &&
+                  connecting.trouble && (
+                    <div className="local-alert needs" role="alert">
+                      <p>{connecting.trouble.problem.said}</p>
+                    </div>
+                  )
+                )
+              }
+              resumes
+              nativeMacFreshSetup={nativeMacFreshSetup}
+            />
+          </>
         ) : (
           <SelfContained
             startDownloads={startDownloads}
             onInstall={onInstall}
             failure={failure}
             resumes={resumes}
+            nativeMacFreshSetup={nativeMacFreshSetup}
           />
         )}
       </div>
@@ -433,11 +537,16 @@ function SelfContained({
   onInstall,
   failure,
   resumes,
+  nativeMacFreshSetup = false,
+  busy = false,
 }: {
   startDownloads?: () => Promise<void>;
   onInstall: () => void;
   failure?: ReactNode;
   resumes: boolean;
+  nativeMacFreshSetup?: boolean | null;
+  /** Continue is under way: pressed once. */
+  busy?: boolean;
 }) {
   return (
     <>
@@ -452,11 +561,18 @@ function SelfContained({
           {SELF_CONTAINED_NEEDS.map((need) => (
             <li key={need}>{need}</li>
           ))}
+          {nativeMacFreshSetup !== null && (
+            <li>
+              {nativeMacFreshSetup
+                ? "10 GB of free disk space for setup"
+                : "20 GB of free disk space"}
+            </li>
+          )}
         </ul>
       </section>
       {resumes ? (
         <div className="row">
-          <button type="button" onClick={onInstall}>
+          <button type="button" disabled={busy} onClick={onInstall}>
             Continue
           </button>
         </div>

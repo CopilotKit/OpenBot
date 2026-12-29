@@ -1,7 +1,7 @@
-import { OpenGenerativeUIActivityRenderer } from "@copilotkit/react-core/v2";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { galleryComponent } from "@/lib/copilot/gallery-registry";
+import { SandboxedFrame } from "@/lib/copilot/sandboxed-frame";
 import {
   PLAYGROUND_KIND,
   type PlaygroundRecord,
@@ -85,13 +85,7 @@ export function ComponentPreview({
           className="w-full"
           title="Published component with saved sample arguments"
         >
-          <OpenGenerativeUIActivityRenderer
-            activityType="open-generative-ui"
-            agent={null}
-            content={content}
-            key={JSON.stringify(content)}
-            message={null}
-          />
+          <SandboxedFrame content={content} key={JSON.stringify(content)} />
         </div>
       </FittedPreview>
     );

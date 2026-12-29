@@ -7,6 +7,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A table of links a Bot writes, downloaded from the table's own controls in a real browser, keeps
@@ -96,7 +97,7 @@ const PLAN = "https://docs.google.com/document/d/q3-plan";
 
 /** The fixture and what it imports, built for a browser. */
 async function bundle(): Promise<Map<string, { type: string; body: Blob }>> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "table-export-browser.fixture.tsx")],
     target: "browser",
     naming: { entry: "fixture.[ext]", asset: "[name].[ext]" },

@@ -1,0 +1,530 @@
+openapi: 3.1.0
+info:
+  title: OpenBot API, Bot Admin learned files
+  version: 2.0.0
+paths:
+  /api/v2/organizations/{organizationId}/bots/{botId}/learned:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+    get:
+      tags: [Learning]
+      operationId: getBotLearned
+      summary: List what a Bot learned
+      description: >-
+        Return the skills a Bot learned, as the `learned/` folder of its
+        Instructions and skills: `global` holds the Bot's own learned skills,
+        shared with everyone who benefits from Learning, and `personal` holds
+        the caller's own learned skills, used only with them. Nobody is ever
+        given another person's personal skills, administrators included.
+        `global` is listed for whoever may change the Bot, and empty for
+        anybody else. Only in Bot Admin; answers 403 `BOT_ADMIN_OFF` outside
+        it.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [learning:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: What the Bot learned, without the files' text.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotLearned'
+              examples:
+                learned:
+                  $ref: '#/components/examples/BotLearnedExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './bot-admin-access.yaml#/components/responses/BotAdminRefused'
+        '404':
+          $ref: './common.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BotLearnedUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/learned/{learnedScope}/{skillName}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+      - $ref: '#/components/parameters/LearnedScope'
+      - $ref: '#/components/parameters/LearnedSkillName'
+    get:
+      tags: [Learning]
+      operationId: getBotLearnedSkill
+      summary: Read one learned skill with its files
+      description: >-
+        Return one learned skill of the Bot with the text of each file,
+        SKILL.md first, and where it came from. A `global` skill is read by
+        whoever may change the Bot; a `personal` one is always the caller's
+        own, and only they can read it. Only in Bot Admin.
+      security:
+        - webSession: []
+        - appOAuth: [learning:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The skill and its files.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotLearnedSkill'
+              examples:
+                skill:
+                  $ref: '#/components/examples/BotLearnedSkillExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './bot-admin-access.yaml#/components/responses/BotAdminRefused'
+        '404':
+          $ref: '#/components/responses/BotLearnedSkillNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BotLearnedUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Learning]
+      operationId: editBotLearnedSkill
+      summary: Edit a learned skill's files
+      description: >-
+        Replace the text of one or more of a learned skill's text files.
+        OpenBot keeps the edit and sends the edited files to the Bot from its
+        next conversation on; Learning's own copy is not changed. A `global`
+        skill is edited by whoever may change the Bot; a `personal` one only
+        by the person it belongs to. SKILL.md can't be emptied, and a binary
+        file can't be edited. Recorded on the audit trail, without the text.
+        Only in Bot Admin.
+      security:
+        - webSession: []
+        - appOAuth: [learning:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EditBotLearnedSkillRequest'
+            examples:
+              edit:
+                value:
+                  files:
+                    - path: SKILL.md
+                      text: "Use before a pipeline review.\n\nExplain the top 3 drivers for any deal above 60."
+      responses:
+        '200':
+          description: The skill as it now reaches the Bot.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotLearnedSkill'
+              examples:
+                skill:
+                  $ref: '#/components/examples/BotLearnedSkillExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './bot-admin-access.yaml#/components/responses/BotAdminRefused'
+        '404':
+          $ref: '#/components/responses/BotLearnedSkillNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BotLearnedUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    delete:
+      tags: [Learning]
+      operationId: forgetBotLearnedSkill
+      summary: Forget a learned skill
+      description: >-
+        Stop sending a learned skill to the Bot, from its next conversation
+        on, and take it out of `learned/`. A skill Learning publishes again
+        under the same name stays forgotten. A `global` skill is forgotten by
+        whoever may change the Bot; a `personal` one only by the person it
+        belongs to. Forgetting one already forgotten answers 204 again.
+        Recorded on the audit trail. Only in Bot Admin.
+      security:
+        - webSession: []
+        - appOAuth: [learning:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Forgotten.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './bot-admin-access.yaml#/components/responses/BotAdminRefused'
+        '404':
+          $ref: '#/components/responses/BotLearnedSkillNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BotLearnedUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/learned/global/{skillName}/move-to-determined:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+      - $ref: '#/components/parameters/LearnedSkillName'
+    post:
+      tags: [Learning]
+      operationId: moveBotLearnedSkill
+      summary: Move a learned skill to determined/
+      description: >-
+        Make one of the Bot's own learned skills a skill people wrote: it is
+        written into the Bot's `determined/` folder as it reaches the Bot now
+        (OpenBot's edits included), as a skill only this Bot has, and the
+        learned copy is forgotten, so the Bot gets it once. Both happen or
+        neither does. From the Bot's next conversation on. Only whoever may
+        change the Bot, and only a `global` skill. Recorded on the audit
+        trail. Only in Bot Admin.
+      security:
+        - webSession: []
+        - appOAuth: [learning:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Moved.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './bot-admin-access.yaml#/components/responses/BotAdminRefused'
+        '404':
+          $ref: '#/components/responses/BotLearnedSkillNotFound'
+        '409':
+          $ref: '#/components/responses/BotLearnedSkillNameTaken'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BotLearnedUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  parameters:
+    LearnedScope:
+      name: learnedScope
+      in: path
+      required: true
+      description: >-
+        Which part of `learned/`: `global`, the Bot's own learned skills, or
+        `personal`, the caller's own.
+      schema:
+        type: string
+        enum: [global, personal]
+      example: global
+    LearnedSkillName:
+      name: skillName
+      in: path
+      required: true
+      description: >-
+        A learned skill's name as Learning publishes it: 1 to 200
+        characters, no slash, backslash or control character, not . or ..,
+        and no space at either end.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: ^[^/\\\x00-\x1F\x7F]+$
+      example: Score deal risk
+  schemas:
+    BotLearned:
+      type: object
+      required: [global, personal, globalReadable]
+      properties:
+        global:
+          type: array
+          description: >-
+            The Bot's own learned skills, by name. Empty when the caller may
+            not change the Bot.
+          items:
+            $ref: '#/components/schemas/BotLearnedSkillSummary'
+        personal:
+          type: array
+          description: The caller's own learned skills, used only with them.
+          items:
+            $ref: '#/components/schemas/BotLearnedSkillSummary'
+        globalReadable:
+          type: boolean
+          description: Whether the caller may read and change `global`.
+    BotLearnedSkillSummary:
+      type: object
+      required: [name, description, scope, files, source]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        scope:
+          type: string
+          x-extensible-enum: [global, personal]
+        files:
+          type: array
+          description: Every file the skill holds, SKILL.md first.
+          items:
+            type: object
+            required: [path, binary]
+            properties:
+              path:
+                type: string
+              binary:
+                type: boolean
+                description: True for a file with no text, such as a PDF.
+        source:
+          $ref: '#/components/schemas/BotLearnedSource'
+    BotLearnedSkill:
+      type: object
+      required: [name, description, scope, files, source]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        scope:
+          type: string
+          x-extensible-enum: [global, personal]
+        files:
+          type: array
+          description: Every file the skill holds, SKILL.md first.
+          items:
+            type: object
+            required: [path, text]
+            properties:
+              path:
+                type: string
+              text:
+                type: [string, 'null']
+                description: The file's text, or null for a binary file.
+        source:
+          $ref: '#/components/schemas/BotLearnedSource'
+    BotLearnedSource:
+      type: object
+      description: Where a learned skill came from, as far as OpenBot knows.
+      required: [revision, approvedAt, approvedBy, editedAt, editedBy]
+      properties:
+        revision:
+          type: [string, 'null']
+          description: The revision of Learning's published skills it was read from.
+        approvedAt:
+          type: [string, 'null']
+          format: date-time
+          description: When a person in OpenBot approved it, where one did.
+        approvedBy:
+          oneOf:
+            - $ref: '#/components/schemas/BotLearnedPerson'
+            - type: 'null'
+        editedAt:
+          type: [string, 'null']
+          format: date-time
+          description: When it was last edited in OpenBot, or null when never.
+        editedBy:
+          oneOf:
+            - $ref: '#/components/schemas/BotLearnedPerson'
+            - type: 'null'
+    BotLearnedPerson:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+    EditBotLearnedSkillRequest:
+      type: object
+      additionalProperties: false
+      required: [files]
+      properties:
+        files:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: The files to replace, each by its path in the skill.
+          items:
+            type: object
+            additionalProperties: false
+            required: [path, text]
+            properties:
+              path:
+                type: string
+                minLength: 1
+                maxLength: 500
+              text:
+                type: string
+                maxLength: 262144
+  responses:
+    BotLearnedSkillNotFound:
+      description: The Bot has no learned skill by that name in that part of `learned/`.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/learned-skill-not-found
+                title: Skill not found.
+                status: 404
+                detail: This skill doesn't exist.
+                code: LEARNED_SKILL_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotLearnedSkillNameTaken:
+      description: >-
+        The Bot's `determined/` folder already has a skill by that name
+        (`DETERMINED_SKILL_EXISTS`), or the request's Idempotency-Key was used
+        for a different request (`IDEMPOTENCY_KEY_CONFLICT`), as
+        IdempotencyConflict says.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            taken:
+              value:
+                type: https://open.bot/errors/determined-skill-exists
+                title: A skill by that name exists.
+                status: 409
+                detail: This Bot already has a skill called Score deal risk in determined/. Rename one first.
+                code: DETERMINED_SKILL_EXISTS
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotLearnedUnavailable:
+      description: OpenBot couldn't read what the Bot learned just now. Asking again may work.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            unavailable:
+              value:
+                type: https://open.bot/errors/learning-unavailable
+                title: Learning is unavailable.
+                status: 503
+                detail: Couldn't read what this Bot learned just now. Try again.
+                code: LEARNING_UNAVAILABLE
+                category: dependency
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    BotLearnedExample:
+      value:
+        globalReadable: true
+        global:
+          - name: Score deal risk
+            description: Use before a pipeline review, or when someone asks which deals are at risk.
+            scope: global
+            files:
+              - path: SKILL.md
+                binary: false
+              - path: score_deal_risk.ts
+                binary: false
+            source:
+              revision: '17'
+              approvedAt: '2026-12-09T10:00:00.000Z'
+              approvedBy:
+                id: user_maya
+                name: Maya Chen
+              editedAt: null
+              editedBy: null
+        personal:
+          - name: Preferences
+            description: How Maya likes her answers.
+            scope: personal
+            files:
+              - path: SKILL.md
+                binary: false
+            source:
+              revision: '4'
+              approvedAt: null
+              approvedBy: null
+              editedAt: null
+              editedBy: null
+    BotLearnedSkillExample:
+      value:
+        name: Score deal risk
+        description: Use before a pipeline review, or when someone asks which deals are at risk.
+        scope: global
+        files:
+          - path: SKILL.md
+            text: "Use before a pipeline review, or when someone asks which deals are at risk.\n\nRun score_deal_risk on each open deal."
+          - path: score_deal_risk.ts
+            text: "export function scoreDealRisk(deal: Deal): number {\n  return 0;\n}"
+        source:
+          revision: '17'
+          approvedAt: '2026-12-09T10:00:00.000Z'
+          approvedBy:
+            id: user_maya
+            name: Maya Chen
+          editedAt: null
+          editedBy: null

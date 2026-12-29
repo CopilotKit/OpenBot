@@ -1,4 +1,5 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -23,6 +24,7 @@ import { queryClient } from "@/query-client";
 setCurrentOrganization("default");
 
 function Home() {
+  const [signedOut, setSignedOut] = useState(false);
   const models = useQuery(modelCatalogueQueryOptions());
   const agents = useQuery(agentListQueryOptions());
   const draft = usePickedBotModel(models.data, agents.data);
@@ -48,11 +50,15 @@ function Home() {
       </div>
       <button
         className="mt-6 text-muted-foreground text-sm underline"
-        onClick={() => forgetPersistedReads()}
+        // As the sign-out mutation does: the page moves on only once the copy is forgotten.
+        onClick={() =>
+          void forgetPersistedReads().then(() => setSignedOut(true))
+        }
         type="button"
       >
         Sign out
       </button>
+      {signedOut ? <p role="status">Signed out</p> : null}
     </div>
   );
 }

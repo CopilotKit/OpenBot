@@ -6,6 +6,6 @@ import type { BoundaryMode } from "./boundaryMode";
 /**
  * What to change about the boundaries as a whole. A field left out keeps its value. The rules are changed one at a time, never here.
  */
-export interface BoundariesChange {
+export type BoundariesChange = {
   mode?: BoundaryMode;
-}
+} & { mode: BoundaryMode };

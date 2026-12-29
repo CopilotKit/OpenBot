@@ -34,6 +34,7 @@ import type {
   SharedUseRequest,
   SharedUseRequestDecidedResponse,
   SharedUseRequestFiled,
+  SharedUseRequestNotFoundResponse,
   SharedUseRequestPage,
   TooManyRequestsResponse,
   UnauthenticatedResponse,
@@ -42,11 +43,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -107,10 +142,21 @@ export const getListSharedUseRequestsQueryKey = (
   organizationId: string,
   params?: ListSharedUseRequestsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/shared-use-requests`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listSharedUseRequests>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListSharedUseRequestsQueryOptions = <
@@ -160,7 +206,13 @@ export const getListSharedUseRequestsQueryOptions = <
     Awaited<ReturnType<typeof listSharedUseRequests>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listSharedUseRequests>>,
+      TError
+    >;
+  };
 };
 
 export type ListSharedUseRequestsQueryResult = NonNullable<
@@ -175,6 +227,10 @@ export type ListSharedUseRequestsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the requests still waiting for an answer: a Bot's owner asking that the Bot may use a shared app's one account for the people who can use the Bot now. Each carries what is asked for and what the Bot is approved for already. Newest first. Only an administrator may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the requests to use a shared app account
+ */
 export function useListSharedUseRequests<
   TData = Awaited<ReturnType<typeof listSharedUseRequests>>,
   TError =
@@ -208,8 +264,16 @@ export function useListSharedUseRequests<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listSharedUseRequests>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the requests still waiting for an answer: a Bot's owner asking that the Bot may use a shared app's one account for the people who can use the Bot now. Each carries what is asked for and what the Bot is approved for already. Newest first. Only an administrator may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the requests to use a shared app account
+ */
 export function useListSharedUseRequests<
   TData = Awaited<ReturnType<typeof listSharedUseRequests>>,
   TError =
@@ -243,39 +307,16 @@ export function useListSharedUseRequests<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListSharedUseRequests<
-  TData = Awaited<ReturnType<typeof listSharedUseRequests>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListSharedUseRequestsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listSharedUseRequests>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listSharedUseRequests>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the requests still waiting for an answer: a Bot's owner asking that the Bot may use a shared app's one account for the people who can use the Bot now. Each carries what is asked for and what the Bot is approved for already. Newest first. Only an administrator may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the requests to use a shared app account
  */
-
 export function useListSharedUseRequests<
   TData = Awaited<ReturnType<typeof listSharedUseRequests>>,
   TError =
@@ -301,7 +342,46 @@ export function useListSharedUseRequests<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listSharedUseRequests>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the requests still waiting for an answer: a Bot's owner asking that the Bot may use a shared app's one account for the people who can use the Bot now. Each carries what is asked for and what the Bot is approved for already. Newest first. Only an administrator may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the requests to use a shared app account
+ */
+export function useListSharedUseRequests<
+  TData = Awaited<ReturnType<typeof listSharedUseRequests>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListSharedUseRequestsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listSharedUseRequests>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listSharedUseRequests>>,
+    TError
+  >;
 } {
   const queryOptions = getListSharedUseRequestsQueryOptions(
     organizationId,
@@ -312,7 +392,13 @@ export function useListSharedUseRequests<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listSharedUseRequests>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -331,37 +417,16 @@ export const createSharedUseRequest = async (
   headers: CreateSharedUseRequestHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SharedUseRequestFiled> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SharedUseRequestFiled>(
     getCreateSharedUseRequestUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(createSharedUseRequestRequest),
     },
   );
@@ -441,6 +506,7 @@ export type CreateSharedUseRequestMutationVariables = {
 };
 
 /**
+ * Ask an administrator to approve a Bot's use of a shared app's one account. What is asked for is never sent: it is the Bot's audience as the server reads it now, so a request can't be worded wider than the Bot is. A request already waiting for the same audience is answered again rather than filed twice, and one waiting for a different audience is replaced. Recorded on the audit trail. Only the Bot's owner or an administrator may ask. Asking matters only where the organization's apps are locked down (getAppsSetting): while they're open, anybody who can use a Bot may use its shared accounts, and there is nothing to approve.
  * @summary Ask that a Bot may use a shared app account
  */
 export const useCreateSharedUseRequest = <
@@ -484,7 +550,7 @@ export const getApproveSharedUseRequestUrl = (
 };
 
 /**
- * Approve a waiting request, so the Bot may use the shared app's account for exactly the audience the request names. Recorded on the audit trail. Only an administrator may approve one. A request that is not waiting, because it was answered, replaced or never filed, is refused as already decided.
+ * Approve a waiting request, so the Bot may use the shared app's account for exactly the audience the request names. Recorded on the audit trail. Only an administrator may approve one. A request that is not waiting, because it was answered or replaced, is refused as already decided. An id that names no request, never filed or not written as one can be, is not found.
  * @summary Approve a request to use a shared app account
  */
 export const approveSharedUseRequest = async (
@@ -493,33 +559,12 @@ export const approveSharedUseRequest = async (
   headers: ApproveSharedUseRequestHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SharedUseRequest> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SharedUseRequest>(
     getApproveSharedUseRequestUrl(organizationId, sharedUseRequestId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -532,7 +577,7 @@ export const getApproveSharedUseRequestMutationOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
-    | OrganizationNotFoundResponse
+    | SharedUseRequestNotFoundResponse
     | SharedUseRequestDecidedResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
@@ -586,7 +631,7 @@ export type ApproveSharedUseRequestMutationError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | AdminOnlyResponse
-  | OrganizationNotFoundResponse
+  | SharedUseRequestNotFoundResponse
   | SharedUseRequestDecidedResponse
   | TooManyRequestsResponse
   | ServerErrorResponse
@@ -598,6 +643,7 @@ export type ApproveSharedUseRequestMutationVariables = {
 };
 
 /**
+ * Approve a waiting request, so the Bot may use the shared app's account for exactly the audience the request names. Recorded on the audit trail. Only an administrator may approve one. A request that is not waiting, because it was answered or replaced, is refused as already decided. An id that names no request, never filed or not written as one can be, is not found.
  * @summary Approve a request to use a shared app account
  */
 export const useApproveSharedUseRequest = <
@@ -605,7 +651,7 @@ export const useApproveSharedUseRequest = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
-    | OrganizationNotFoundResponse
+    | SharedUseRequestNotFoundResponse
     | SharedUseRequestDecidedResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
@@ -641,7 +687,7 @@ export const getDeclineSharedUseRequestUrl = (
 };
 
 /**
- * Decline a waiting request, leaving what the Bot is approved for as it is. Recorded on the audit trail. Only an administrator may decline one. A request that is not waiting, because it was answered, replaced or never filed, is refused as already decided.
+ * Decline a waiting request, leaving what the Bot is approved for as it is. Recorded on the audit trail. Only an administrator may decline one. A request that is not waiting, because it was answered or replaced, is refused as already decided. An id that names no request, never filed or not written as one can be, is not found.
  * @summary Decline a request to use a shared app account
  */
 export const declineSharedUseRequest = async (
@@ -650,33 +696,12 @@ export const declineSharedUseRequest = async (
   headers: DeclineSharedUseRequestHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SharedUseRequest> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SharedUseRequest>(
     getDeclineSharedUseRequestUrl(organizationId, sharedUseRequestId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -689,7 +714,7 @@ export const getDeclineSharedUseRequestMutationOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
-    | OrganizationNotFoundResponse
+    | SharedUseRequestNotFoundResponse
     | SharedUseRequestDecidedResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
@@ -743,7 +768,7 @@ export type DeclineSharedUseRequestMutationError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | AdminOnlyResponse
-  | OrganizationNotFoundResponse
+  | SharedUseRequestNotFoundResponse
   | SharedUseRequestDecidedResponse
   | TooManyRequestsResponse
   | ServerErrorResponse
@@ -755,6 +780,7 @@ export type DeclineSharedUseRequestMutationVariables = {
 };
 
 /**
+ * Decline a waiting request, leaving what the Bot is approved for as it is. Recorded on the audit trail. Only an administrator may decline one. A request that is not waiting, because it was answered or replaced, is refused as already decided. An id that names no request, never filed or not written as one can be, is not found.
  * @summary Decline a request to use a shared app account
  */
 export const useDeclineSharedUseRequest = <
@@ -762,7 +788,7 @@ export const useDeclineSharedUseRequest = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
-    | OrganizationNotFoundResponse
+    | SharedUseRequestNotFoundResponse
     | SharedUseRequestDecidedResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
@@ -819,9 +845,20 @@ export const getGetBotSharedUseQueryKey = (
   organizationId: string,
   botId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/shared-use`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotSharedUse>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedUseOwnerOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotSharedUseQueryOptions = <
@@ -870,7 +907,13 @@ export const getGetBotSharedUseQueryOptions = <
     Awaited<ReturnType<typeof getBotSharedUse>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotSharedUse>>,
+      TError
+    >;
+  };
 };
 
 export type GetBotSharedUseQueryResult = NonNullable<
@@ -885,6 +928,10 @@ export type GetBotSharedUseQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the shared apps a Bot holds, each with the audience it is approved for, the audience the Bot needs now, and whether the first covers the second, and the Bot's requests still waiting for an administrator. A Bot that holds no shared app answers with none. While the organization's apps are open (getAppsSetting), every shared app reads as covered. Only the Bot's owner or an administrator may read it.
+ * @summary Read a Bot's use of shared app accounts
+ */
 export function useGetBotSharedUse<
   TData = Awaited<ReturnType<typeof getBotSharedUse>>,
   TError =
@@ -918,8 +965,16 @@ export function useGetBotSharedUse<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotSharedUse>>,
+    TError
+  >;
 };
+/**
+ * Return the shared apps a Bot holds, each with the audience it is approved for, the audience the Bot needs now, and whether the first covers the second, and the Bot's requests still waiting for an administrator. A Bot that holds no shared app answers with none. While the organization's apps are open (getAppsSetting), every shared app reads as covered. Only the Bot's owner or an administrator may read it.
+ * @summary Read a Bot's use of shared app accounts
+ */
 export function useGetBotSharedUse<
   TData = Awaited<ReturnType<typeof getBotSharedUse>>,
   TError =
@@ -953,39 +1008,16 @@ export function useGetBotSharedUse<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotSharedUse<
-  TData = Awaited<ReturnType<typeof getBotSharedUse>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | SharedUseOwnerOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getBotSharedUse>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotSharedUse>>,
+    TError
+  >;
 };
 /**
+ * Return the shared apps a Bot holds, each with the audience it is approved for, the audience the Bot needs now, and whether the first covers the second, and the Bot's requests still waiting for an administrator. A Bot that holds no shared app answers with none. While the organization's apps are open (getAppsSetting), every shared app reads as covered. Only the Bot's owner or an administrator may read it.
  * @summary Read a Bot's use of shared app accounts
  */
-
 export function useGetBotSharedUse<
   TData = Awaited<ReturnType<typeof getBotSharedUse>>,
   TError =
@@ -1011,7 +1043,46 @@ export function useGetBotSharedUse<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotSharedUse>>,
+    TError
+  >;
+};
+/**
+ * Return the shared apps a Bot holds, each with the audience it is approved for, the audience the Bot needs now, and whether the first covers the second, and the Bot's requests still waiting for an administrator. A Bot that holds no shared app answers with none. While the organization's apps are open (getAppsSetting), every shared app reads as covered. Only the Bot's owner or an administrator may read it.
+ * @summary Read a Bot's use of shared app accounts
+ */
+export function useGetBotSharedUse<
+  TData = Awaited<ReturnType<typeof getBotSharedUse>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedUseOwnerOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotSharedUse>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotSharedUse>>,
+    TError
+  >;
 } {
   const queryOptions = getGetBotSharedUseQueryOptions(
     organizationId,
@@ -1022,7 +1093,13 @@ export function useGetBotSharedUse<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotSharedUse>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

@@ -1,5 +1,9 @@
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
-import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
@@ -17,6 +21,7 @@ import {
   type AgentChannel,
   type ChannelPage,
   channelKeys,
+  channelQueryOptions,
 } from "@/lib/channels/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -63,12 +68,25 @@ queryClient.setQueryData<InfiniteData<ChannelPage>>(channelKeys.list(), {
   pageParams: [""],
 });
 
+/*
+ * The conversation as the route reads it (`routes/_authed/_app/channel/$channelId.tsx`): through its
+ * query, opened with what the roster held, so a read again after a refused message draws what the
+ * server says of it now.
+ */
+queryClient.setQueryData(channelKeys.detail(CONVERSATION.id), CONVERSATION);
+function Conversation() {
+  const channel = useQuery(channelQueryOptions(CONVERSATION.id)).data;
+  return channel ? (
+    <ChannelChat channel={channel} runtimeAgentId="pipeline-bot" />
+  ) : null;
+}
+
 const rootRoute = createRootRoute({
   component: () => (
     <SidebarShell className="h-svh overflow-hidden">
       <AppSidebar />
       <SidebarInset className="min-h-0 overflow-hidden">
-        <ChannelChat channel={CONVERSATION} runtimeAgentId="pipeline-bot" />
+        <Conversation />
       </SidebarInset>
     </SidebarShell>
   ),

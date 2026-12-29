@@ -240,6 +240,7 @@ describe("the flaky tests watch, used from another repository, runs its own scri
       "flaky-tests.ts",
       "flaky-tests-watch.ts",
       "ci-tick.ts",
+      "exit-written.ts",
       "fetch-retry.ts",
     ])
       cpSync(join(ROOT, "scripts", script), join(copy, "scripts", script));
@@ -279,7 +280,8 @@ describe("the flaky tests watch, used from another repository, runs its own scri
     });
     try {
       const action = yaml<Action>(actionPath("flaky-tests-watch"));
-      const run = action.runs.steps.find((one) => one.run);
+      // The action's own step, after the steps that put Bun on the runner.
+      const run = action.runs.steps.findLast((one) => one.run);
       const env = stepEnv(run, {
         "inputs.token": "caller-token",
         "inputs.jobs": "^tests \\(",

@@ -296,7 +296,7 @@ export default function Connections() {
           mayAdd
             ? [
                 {
-                  label: "Add custom MCP",
+                  label: "Add custom MCP connector",
                   sf: "plus",
                   icon: IconPlus,
                   onPress: () => router.push("/add-server"),
@@ -309,7 +309,7 @@ export default function Connections() {
         <SearchField
           value={search}
           onChangeText={setSearch}
-          placeholder="Search apps"
+          placeholder="Search connectors"
         />
       ) : null}
       <Notice
@@ -317,7 +317,7 @@ export default function Connections() {
           action.error ||
           connections.error ||
           (found?.failed && found.term === query
-            ? "Couldn't load the apps you can connect. Try again in a moment."
+            ? "Couldn't load connectors. Try again in a moment."
             : undefined)
         }
       />
@@ -354,7 +354,7 @@ export default function Connections() {
         </Rows>
       ) : null}
       {connectAnApp ? (
-        <Section title="Connect an app">
+        <Section title="Add a connector">
           <Rows>
             {toAdd.map((app) => (
               <Row
@@ -398,11 +398,11 @@ export default function Connections() {
             {browse ? (
               <Row
                 icon={IconLayoutGrid}
-                title="Browse apps"
+                title="Browse connectors"
                 description={
                   mayAdd
-                    ? "More apps you can connect."
-                    : "Find more apps and ask an admin for them."
+                    ? "Find more connectors."
+                    : "Find connectors to request from an admin."
                 }
                 onPress={() => router.push("/browse-apps")}
               />
@@ -425,11 +425,11 @@ export default function Connections() {
       {nothing ? (
         <EmptyState
           icon={IconPlug}
-          title="No apps yet"
+          title="No connectors yet"
           description={
             data?.lockedDown
-              ? "Apps show up here once an admin adds them."
-              : "Add apps in OpenBot on your computer, then connect them here."
+              ? "Connectors show up here once an admin adds them."
+              : "Add connectors in OpenBot on your computer, then connect your accounts here."
           }
         />
       ) : null}

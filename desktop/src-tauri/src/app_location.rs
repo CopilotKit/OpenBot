@@ -363,34 +363,25 @@ pub fn disk_image_at(_volume: &Path) -> bool {
     false
 }
 
-/// The script that opens the moved app once this one has quit: it waits for `$1`'s process to
-/// end, ejects the disk image in `$3` when there is one, then opens `$2` with `$4`. The paths are
-/// arguments, never part of the script, so no name can change what it runs.
-const OPEN_AFTER_QUIT: &str = r#"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
-if [ -n "$3" ]; then /usr/bin/hdiutil detach -quiet "$3" || /usr/bin/hdiutil detach -quiet -force "$3"; fi
-exec "$4" "$2""#;
+/**
+Start what opens `moved` once the process `pid` has quit, with `opener` (`/usr/bin/open` for the
+app), ejecting the disk image it came on first: the relaunch every restart uses
+(`relaunch::open_once_exited_ejecting`).
 
-/// Start what opens `moved` once the process `pid` has quit (`OPEN_AFTER_QUIT`), with `opener`:
-/// `/usr/bin/open` for the app.
+Before, the move had a helper of its own. Signed 1.2.22, translocated from /Applications, logged the
+move and never opened again. The machine was gone before the cause was measured, and stand-in apps
+on another Mac reopened under both helpers. The old helper differed from the restart's in two ways,
+each a known way to lose the reopen. It opened the app as soon as the old process was gone, without
+waiting for LaunchServices to stop listing it, and `open` on an app LaunchServices still lists brings
+that one forward instead of starting it. And it shared OpenBot's process group. Every relaunch now
+goes through the one helper.
+*/
 pub fn open_after_quit(
     pid: u32,
     moved: &Moved,
     opener: &Path,
 ) -> std::io::Result<std::process::Child> {
-    std::process::Command::new("/bin/sh")
-        // Not on the disk image, which could then not be ejected.
-        .current_dir("/")
-        .arg("-c")
-        .arg(OPEN_AFTER_QUIT)
-        .arg("openbot-move")
-        .arg(pid.to_string())
-        .arg(&moved.app)
-        .arg(moved.eject.as_deref().unwrap_or(Path::new("")))
-        .arg(opener)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
+    crate::relaunch::open_once_exited_ejecting(pid, &moved.app, &[], moved.eject.as_deref(), opener)
 }
 
 /// The button that moves OpenBot, and the one that leaves it where it is.
@@ -783,6 +774,111 @@ mod tests {
         assert!(after.wait().unwrap().success());
         assert!(opened.exists());
         assert!(!disk_image_at(&image.volume), "the disk image is ejected");
+    }
+
+    /**
+    Move to Applications on a real Mac, through the real `/usr/bin/open` and LaunchServices: a test
+    app runs from one folder, a copy with the same bundle id is made in another (the moved app), the
+    first instance starts `open_after_quit` for the copy and exits, and the copy must then start.
+    1.2.22, run translocated from its disk image on a signed Mac, logged the move and never opened
+    again. Background-only, in a temporary folder, so nothing shows in the Dock.
+    */
+    #[test]
+    fn launchservices_opens_the_moved_copy_once_the_old_one_has_exited() {
+        use std::os::unix::fs::PermissionsExt as _;
+        use std::time::{Duration, Instant};
+        let scratch = Scratch::new("moved-reopens");
+        let id = format!("ai.copilotkit.openbot.move-test.{}", std::process::id());
+        let log = scratch.0.join("log");
+        let stop = scratch.0.join("stop");
+        let make = |folder: &Path| -> PathBuf {
+            let bundle = folder.join("Move Test.app");
+            let macos = bundle.join("Contents").join("MacOS");
+            std::fs::create_dir_all(&macos).unwrap();
+            std::fs::write(
+                bundle.join("Contents").join("Info.plist"),
+                format!(
+                    r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>{id}</string>
+<key>CFBundleExecutable</key><string>run</string>
+<key>CFBundleName</key><string>Move Test</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSBackgroundOnly</key><true/>
+</dict></plist>"#
+                ),
+            )
+            .unwrap();
+            // Each instance notes where it runs from, then runs until told to stop or until the
+            // test's folder is gone, so a failed test leaves nothing running.
+            std::fs::write(
+                macos.join("run"),
+                format!(
+                    "#!/bin/sh\necho \"start $$ $0\" >> '{log}'\nwhile [ ! -e '{stop}' ] && [ -d '{dir}' ]; do sleep 0.1; done\necho \"exit $$\" >> '{log}'\n",
+                    log = log.display(),
+                    stop = stop.display(),
+                    dir = scratch.0.display()
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(macos.join("run"), std::fs::Permissions::from_mode(0o755))
+                .unwrap();
+            bundle
+        };
+        let lines = || {
+            std::fs::read_to_string(&log)
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        let wait_for = |what: &str, done: &dyn Fn() -> bool| {
+            let until = Instant::now() + Duration::from_secs(20);
+            while !done() {
+                assert!(
+                    Instant::now() < until,
+                    "timed out waiting for {what}: {:?}",
+                    lines()
+                );
+                // exact-wait: a test polls its own test app's log.
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        };
+        let downloads = scratch.0.join("Downloads");
+        let applications = scratch.0.join("Applications");
+        let first_copy = make(&downloads);
+        let moved_copy = make(&applications);
+
+        assert!(std::process::Command::new("/usr/bin/open")
+            .arg(&first_copy)
+            .status()
+            .unwrap()
+            .success());
+        wait_for("the first instance", &|| lines().len() == 1);
+        let first: u32 = lines()[0].split(' ').nth(1).unwrap().parse().unwrap();
+
+        let moved = Moved {
+            app: moved_copy.clone(),
+            eject: None,
+        };
+        let mut after = open_after_quit(first, &moved, Path::new("/usr/bin/open")).unwrap();
+        std::fs::write(&stop, "").unwrap();
+        wait_for("the first instance to exit", &|| {
+            lines().iter().any(|l| l == &format!("exit {first}"))
+        });
+        std::fs::remove_file(&stop).unwrap();
+        let moved_started =
+            |l: &String| l.starts_with("start ") && l.contains(&*applications.to_string_lossy());
+        wait_for("the moved copy to start", &|| {
+            lines().iter().any(moved_started)
+        });
+        assert!(after.wait().unwrap().success());
+
+        std::fs::write(&stop, "").unwrap();
+        wait_for("the moved copy to exit", &|| {
+            lines().iter().filter(|l| l.starts_with("exit ")).count() == 2
+        });
     }
 
     /// The words, as `openbot-copy` has them.

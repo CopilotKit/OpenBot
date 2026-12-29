@@ -1,10 +1,4 @@
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  setDefaultTimeout,
-} from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
@@ -50,7 +44,7 @@ import {
   myConnectionPath,
 } from "./connections-api";
 import { still } from "./page-still";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
 
 // A card in each column, light and dark, in a real browser: 5x its slowest on a loaded runner.
 setDefaultTimeout(60_000);

@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { usageResultOf } from "@/components/settings-tools/usage-tool-results";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The card `get_usage` draws in a conversation, in a real browser: a person's own token usage and
@@ -65,7 +66,7 @@ describe("the answer the card reads", () => {
 });
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "settings-tool-cards-usage.fixture.tsx"),
     ],

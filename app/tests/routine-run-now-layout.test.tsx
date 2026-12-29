@@ -7,6 +7,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Run now on a routine's page, in a real browser, in light and dark, wide and on a phone. Before
@@ -42,7 +43,7 @@ const WINDOWS = [
 const RUN_BUTTON = "Run the routine scheduled Weekdays at 09:00 now";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "routine-run-now-layout.fixture.tsx")],
     target: "browser",
     external: ["maplibre-gl"],

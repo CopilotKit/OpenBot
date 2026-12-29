@@ -37,9 +37,12 @@ type Answer =
   | { ok: true; body: string }
   | { ok: false; status: number | null; message: string };
 
-function api(args: string[]): Answer {
+function api(args: string[], token?: string): Answer {
   const [bash, ...gh] = GH as [string, ...string[]];
-  const run = spawnSync(bash, [...gh, "api", ...args], { encoding: "utf8" });
+  const run = spawnSync(bash, [...gh, "api", ...args], {
+    encoding: "utf8",
+    env: token ? { ...process.env, GH_TOKEN: token } : process.env,
+  });
   if (run.status === 0) return { ok: true, body: run.stdout };
   const status = /\(HTTP (\d{3})\)/.exec(run.stderr ?? "");
   return {
@@ -95,7 +98,7 @@ function create(sha: string, refs: string[]) {
       fail(
         `${ref} already names ${target}, not ${sha}. A version is published from one commit.`,
       );
-    const answer = api([
+    const post = [
       "-X",
       "POST",
       `repos/${repository}/git/refs`,
@@ -103,10 +106,26 @@ function create(sha: string, refs: string[]) {
       `ref=${ref}`,
       "-f",
       `sha=${sha}`,
-    ]);
+    ];
+    const answer = api(post);
     if (answer.ok) {
       console.log(`Created ${ref} at ${sha}.`);
       continue;
+    }
+    // A release is published from its release branch while main stays open, so main's workflows
+    // may have moved on since the branch was cut. The CI App's token, which holds the workflows
+    // permission, may still create the ref (RELEASE_REFS_WORKFLOWS_TOKEN, publish-release.yml's
+    // `release refs`).
+    const workflowsToken = process.env.RELEASE_REFS_WORKFLOWS_TOKEN;
+    if (answer.status === 403 && workflowsToken) {
+      const again = api(post, workflowsToken);
+      if (again.ok) {
+        console.log(
+          `Created ${ref} at ${sha} with the CI App's token: this run's token was refused, as main's .github/workflows have moved on since the release branch was cut.`,
+        );
+        continue;
+      }
+      fail(`Could not create ${ref} with the CI App's token: ${again.message}`);
     }
     if (answer.status === 403) {
       const branch = defaultBranch();
@@ -127,16 +146,34 @@ function create(sha: string, refs: string[]) {
   }
 }
 
-const RELEASE_TITLE =
-  /^Release (v\d+\.\d+\.\d+(?:-(?:rc|beta)\.[1-9]\d*)?) \(#(\d+)\)$/;
+const VERSION = String.raw`v\d+\.\d+\.\d+(?:-(?:rc|beta)\.[1-9]\d*)?`;
+/**
+ * A release PR's commit, by its title: GitHub's for a merge commit, which names the PR's branch (the
+ * only way to merge since 24 Dec 2026), or the PR's own title, which a squash took.
+ */
+const RELEASE_TITLES = [
+  new RegExp(
+    `^Merge pull request #(?<number>\\d+) from [^/]+/release/publish/(?<version>${VERSION})$`,
+  ),
+  new RegExp(`^Release (?<version>${VERSION}) \\(#(?<number>\\d+)\\)$`),
+];
 
 /** A commit's title over git (a shallow fetch of that commit), or undefined. */
 function gitTitle(sha: string): string | undefined {
   if (process.env.RELEASE_REFS_GIT !== "1" || !/^[0-9a-f]{40}$/.test(sha))
     return undefined;
-  const git = (args: string[]) => spawnSync("git", args, { encoding: "utf8" });
+  const git = (args: string[]) =>
+    spawnSync("git", args, { encoding: "utf8", timeout: 60_000 });
   if (git(["cat-file", "-e", `${sha}^{commit}`]).status !== 0)
-    git(["fetch", "--quiet", "--no-tags", "--depth=1", "origin", sha]);
+    git([
+      // not a download: optional, with a limit of a minute; a commit out of reach is read from the API instead
+      "fetch",
+      "--quiet",
+      "--no-tags",
+      "--depth=1",
+      "origin",
+      sha,
+    ]);
   const log = git(["log", "-1", "--format=%s", sha]);
   return log.status === 0 ? log.stdout.trim() : undefined;
 }
@@ -150,12 +187,14 @@ async function freeze(base: string, head: string) {
       JSON.parse(commit.body) as { commit: { message: string } }
     ).commit.message.split("\n")[0];
   }
-  const match = RELEASE_TITLE.exec(title ?? "");
-  if (!match) {
+  const release = RELEASE_TITLES.map((form) => form.exec(title ?? "")).find(
+    Boolean,
+  )?.groups;
+  if (!release) {
     console.log("This merge is not behind a release.");
     return;
   }
-  const [, version, number] = match;
+  const { version, number } = release;
   // A title is something anybody can write; the release is the PR from its own branch, with the
   // label only a maintainer can add, as publish-release.yml's `classify` decides it.
   const pull = api([`repos/${repository}/pulls/${number}`]);

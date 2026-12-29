@@ -13,14 +13,16 @@ import { PageShell } from "@/components/layout/page-shell";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { followHistory } from "@/lib/history-trail";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { LastConversationProvider } from "@/lib/sections";
 import { queryClient } from "@/query-client";
+import { Route as BotAdminRoute } from "@/routes/_authed/_app/bot-admin";
 import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
 
 /**
  * Settings and Admin in their real frames, with their real sidebars, for
  * settings-admin-switch-browser.test.tsx to bundle and load in a browser. The router is a
- * browser-history router, followed as the app's is (`router.tsx`), so Back to app goes back through
+ * browser-history router, followed as the app's is (`router.tsx`), so Chats can return through
  * the browser's own history. The app's own pages are stand-ins that say their names: Conversations
  * (home) and one conversation, which opens Settings.
  *
@@ -29,7 +31,13 @@ import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
  */
 setCurrentOrganization("default");
 
-const rootRoute = createRootRoute({ component: () => <Outlet /> });
+const rootRoute = createRootRoute({
+  component: () => (
+    <LastConversationProvider>
+      <Outlet />
+    </LastConversationProvider>
+  ),
+});
 
 function Page({
   title,
@@ -66,6 +74,12 @@ const adminRoute = createRoute({
   component: AdminRoute.options.component,
 });
 
+const botAdminRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/bot-admin",
+  component: BotAdminRoute.options.component,
+});
+
 const router = createRouter({
   history: createBrowserHistory(),
   routeTree: rootRoute.addChildren([
@@ -99,6 +113,13 @@ const router = createRouter({
         getParentRoute: () => settingsRoute,
         path: "/notifications",
         component: framed("Notifications"),
+      }),
+    ]),
+    botAdminRoute.addChildren([
+      createRoute({
+        getParentRoute: () => botAdminRoute,
+        path: "/",
+        component: framed("Bot administration"),
       }),
     ]),
     adminRoute.addChildren([

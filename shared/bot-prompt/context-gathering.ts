@@ -4,7 +4,6 @@
  */
 
 import { familyOf } from "../model-call-policy";
-import { asParagraphs } from "./format";
 
 /**
  * Whether a run on this model is told the working rules in their GPT form: the `<context_gathering>`
@@ -53,17 +52,5 @@ export function gathersOnce(model: string | undefined): boolean {
   return familyOf(model) === "gpt";
 }
 
-const CONTEXT_GATHERING_LINES = [
-  "Get enough context fast, then act. Start broad: one search with a few telling words, or several",
-  "different searches together in one step, rather than many narrow variants one after another. Read",
-  "the top results, and stop looking as soon as you can answer: when they agree, or name the items",
-  "the request is about. Trust what a query returned about the records it found: a status, a date, an",
-  "owner or a total in its rows is that record's own value, so do not open each record again to read",
-  "it. Look again only when the answer still needs a fact, item, date, id or source you do not have;",
-  "the person asked for every item or a full comparison; an item's content, not its fields, decides",
-  "the answer; or a claim would otherwise rest on nothing. Never look again only to reword, add",
-  "examples or back a detail the answer does not need, and never repeat a call whose result you",
-  "already have. Use the fewest tool calls that give a correct, sourced answer, and never fewer.",
-];
-
-export const CONTEXT_GATHERING_GUIDANCE = asParagraphs(CONTEXT_GATHERING_LINES);
+/** OpenAI's own block for how GPT gathers context, said after how to work (forms/gpt.ts). */
+export { CONTEXT_GATHERING_GUIDANCE } from "./forms/gpt";

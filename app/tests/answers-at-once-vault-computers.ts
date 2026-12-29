@@ -7,7 +7,7 @@ import type { Bot } from "@/lib/api/generated/model";
 import * as computersContract from "../src/lib/api/generated/computers/computers.zod";
 import * as hostAccessContract from "../src/lib/api/generated/host-access/host-access.zod";
 import * as savedLoginsContract from "../src/lib/api/generated/saved-logins/saved-logins.zod";
-import { ME_PATH, meResponse } from "./accounts-api";
+import { answerAccountMenu, ME_PATH, meResponse } from "./accounts-api";
 import {
   DEPLOYMENT_PATH,
   deploymentResponse,
@@ -20,6 +20,7 @@ import {
 } from "./bot-grants-api";
 import { answerBotsList } from "./bots-api";
 import { still } from "./page-still";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The server behind Settings → Vault and Admin → Computers, for the browser tests that press their
@@ -288,7 +289,10 @@ async function answer(
         pending: [],
       });
     }
-    return answerBotsList(url.href, { method }, { visible: state.bots });
+    return (
+      answerBotsList(url.href, { method }, { visible: state.bots }) ??
+      answerAccountMenu(method, path)
+    );
   }
   state.writes.push(`${method} ${path}`);
   await state.write();
@@ -346,7 +350,7 @@ async function answer(
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "answers-at-once-vault-computers.fixture.tsx"),
     ],

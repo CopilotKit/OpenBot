@@ -47,7 +47,7 @@ async function untilFinished(here: string, move: Import): Promise<Import> {
   let now = move;
   while (now.status !== "imported" && now.status !== "failed") {
     await wait(READ_EVERY_MS);
-    now = await getImport(here, move.id, { fallback: FALLBACK });
+    now = await getImport(here, move.id, undefined, { fallback: FALLBACK });
   }
   return now;
 }
@@ -86,7 +86,7 @@ async function carryOut(here: string, importId: string): Promise<Import> {
     const done = await untilFinished(here, applied);
     if (done.status === "failed")
       throw new MoveStopped(done.error ?? FALLBACK, done.id);
-    const check = await getImportVerification(here, done.id, {
+    const check = await getImportVerification(here, done.id, undefined, {
       fallback: FALLBACK,
     });
     if (!check.matches) throw new MoveStopped(UNCHECKED, done.id);

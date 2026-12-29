@@ -1,5 +1,6 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import type { KeptPick } from "@/components/channels/composer/use-draft-picks";
 import { toast } from "@/components/ui/toast";
 import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
 import { takesNoModelChoice } from "@/lib/bot-agents/queries";
@@ -20,9 +21,24 @@ import {
   type ModelCatalogue,
   type ModelExposure,
   modelCatalogueQueryOptions,
+  type PickerFor,
 } from "./queries";
 
 const SAVE_FAILED_TOAST = "conversation-model-save";
+
+/**
+ * The models a picker offers, for its conversation or the Bot chosen before it exists: every
+ * picker of what a Bot runs on reads its list here (`modelCatalogueQueryOptions`), so Bot Admin's
+ * narrowing holds in each alike. While a newly chosen Bot's list is read, the picker keeps the list
+ * it had rather than vanishing.
+ */
+export function usePickerCatalogue(picker: PickerFor, enabled = true) {
+  return useQuery({
+    ...modelCatalogueQueryOptions(picker),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+}
 
 /**
  * What the composer says when the model a person picked for a conversation stopped being offered
@@ -141,7 +157,11 @@ export function useConversationModel(
     if (!before) return Promise.resolve();
     return (
       queryClient
-        .fetchQuery({ ...modelCatalogueQueryOptions(), staleTime: 0 })
+        // This conversation's list, as its picker reads it: a model its Bot stopped allowing is said.
+        .fetchQuery({
+          ...modelCatalogueQueryOptions({ conversationId: channelId }),
+          staleTime: 0,
+        })
         .then((fresh) => {
           if (everyModel(fresh).some((option) => option.id === before)) return;
           const defaultModel =
@@ -261,19 +281,26 @@ export function useConversationModel(
   };
 }
 
+const NOTHING_PICKED: ConversationModelInput = { model: null, effort: null };
+
+/** Whether a pick says anything: both halves null is the default, which needs no saving. */
+const says = (pick: ConversationModelInput) =>
+  pick.model !== null || pick.effort !== null;
+
 /**
- * The pick for a conversation that does not exist yet. Held here until the first message creates
- * the conversation, which saves it before that message runs (`lib/channels/start.ts`).
+ * The pick for a conversation that does not exist yet. Held until the first message creates the
+ * conversation, which saves it before that message runs (`lib/channels/start.ts`): in the page, or,
+ * for a box that keeps its unsent message, with that message (`kept`, `useDraftPicks`).
  */
 export function useDraftModel(
   catalogue: ModelCatalogue | undefined,
   botModel?: AgentProfile["defaultModel"],
+  kept?: KeptPick<ConversationModelInput>,
 ) {
   const botDefault = offeredBotDefault(botModel, catalogue);
-  const [picked, setPicked] = useState<ConversationModelInput>({
-    model: null,
-    effort: null,
-  });
+  const inPage = useState<ConversationModelInput>();
+  const [pick, setPicked] = kept ?? inPage;
+  const picked = pick ?? NOTHING_PICKED;
   const value = shownPick(picked, catalogue, botDefault);
   const requested = value ? requestFor(value, catalogue, botDefault) : null;
   return {
@@ -282,12 +309,38 @@ export function useDraftModel(
     defaultPick: botDefault,
     value,
     /** What to save with the new conversation: nothing, when both are the defaults. */
-    requested:
-      requested && (requested.model !== null || requested.effort !== null)
-        ? requested
-        : null,
-    choose: (pick: ModelPick) =>
-      setPicked(requestFor(pick, catalogue, botDefault)),
+    requested: requested && says(requested) ? requested : null,
+    /**
+     * `requested` and what the picker shows for it, as the message is sent, from the list its picker
+     * reads (`picker`). A pick kept from before a reload is there before that list is, and a message
+     * sent in between must still run on it, so the list is waited for. When it can't be read, the
+     * pick goes as it was made and the server decides. Null when there is nothing to save.
+     */
+    atSend: async (
+      picker: PickerFor,
+    ): Promise<{
+      request: ConversationModelInput;
+      shown?: ModelPick;
+      catalogue?: ModelCatalogue;
+    } | null> => {
+      if (!says(picked)) return null;
+      const list =
+        catalogue ??
+        (await queryClient
+          .fetchQuery(modelCatalogueQueryOptions(picker))
+          .catch(() => undefined));
+      if (!list) return { request: picked };
+      const own = offeredBotDefault(botModel, list);
+      const shown = shownPick(picked, list, own);
+      const request = shown && requestFor(shown, list, own);
+      return request && says(request)
+        ? { request, shown, catalogue: list }
+        : null;
+    },
+    choose: (next: ModelPick) => {
+      const request = requestFor(next, catalogue, botDefault);
+      setPicked(says(request) ? request : undefined);
+    },
   };
 }
 
@@ -306,7 +359,7 @@ function sayModelNotUsed(bot: AgentProfile) {
 }
 
 /**
- * The pick for a first message whose Bot is not known yet: OpenBot picks it when the message is
+ * The pick for a first message whose Bot is not chosen yet: the default Bot takes it when the message is
  * sent, or the person names one with `@`. Home and a new conversation with nobody in To: both
  * offer it, and both save it the same way.
  *
@@ -325,6 +378,8 @@ export function usePickedBotModel(
    * locked to (`/?bot=`), or one named with `@`. Undefined while OpenBot is still to pick.
    */
   addressed?: AgentProfile,
+  /** Where the box keeps the pick with its unsent message (`useDraftPicks`). */
+  kept?: KeptPick<ConversationModelInput>,
 ) {
   /*
    * THE ADDRESSED BOT'S OWN DEFAULT, BEFORE THE FIRST MESSAGE. With a Bot already in the box, the
@@ -334,13 +389,13 @@ export function usePickedBotModel(
    * box read GPT-6.2 Sol at Low), and a hand pick of the catalogue default was then saved as
    * "the default" and ran on the Bot's.
    */
-  const draft = useDraftModel(catalogue, addressed?.defaultModel);
+  const draft = useDraftModel(catalogue, addressed?.defaultModel, kept);
   const pickFor = async (
     agentId: string,
   ): Promise<{ pick: ConversationModelInput | null; notUsed?: () => void }> => {
     // On the default (untouched, Auto, or picked by hand), the pick follows the Bot's own default.
-    const shown = draft.value;
-    if (!draft.requested || !shown) return { pick: null };
+    const sending = await draft.atSend({ botId: addressed?.id });
+    if (!sending) return { pick: null };
     const bot =
       roster?.find((agent) => agent.id === agentId) ??
       (await queryClient
@@ -355,14 +410,13 @@ export function usePickedBotModel(
      * it in that conversation, in the run and in the picker. Against the Bot's default, the default
      * model is named outright (`pinModel`), and nothing is saved only for the Bot's default itself.
      */
+    if (!sending.shown) return { pick: sending.request };
     const request = requestFor(
-      shown,
-      catalogue,
-      offeredBotDefault(bot?.defaultModel, catalogue),
+      sending.shown,
+      sending.catalogue,
+      offeredBotDefault(bot?.defaultModel, sending.catalogue),
     );
-    return {
-      pick: request.model === null && request.effort === null ? null : request,
-    };
+    return { pick: says(request) ? request : null };
   };
   return { ...draft, pickFor };
 }

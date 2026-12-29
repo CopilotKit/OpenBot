@@ -83,7 +83,7 @@ export function importedLine(summary: ImportSummary): string {
 
 const STAGE_SAID: Record<string, string> = {
   skills: "Bringing in skills",
-  apps: "Bringing in apps",
+  apps: "Bringing in connectors",
   bots: "Bringing in Bots",
   memories: "Bringing in memory",
   conversations: "Bringing in conversations",

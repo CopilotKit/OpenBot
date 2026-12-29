@@ -10,6 +10,7 @@ import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import { HISTORY_CALLS as ORG_CALLS } from "./settings-tool-cards-history-sync.calls";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * `manage_enterprise_history`'s card holds its layout in a conversation, and reads as the screens it
@@ -45,7 +46,7 @@ type Theme = (typeof THEMES)[number];
 type Window = { width: number; height: number };
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "settings-tool-cards-history-sync.fixture.tsx"),
     ],

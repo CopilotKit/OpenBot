@@ -27,7 +27,13 @@ import {
   SystemMessage,
   ToolMessage,
 } from "@langchain/core/messages";
-import { DEFERRED_TOOLS_CONTEXT } from "./deferred-tools.ts";
+import {
+  APP_NOTE_KEY,
+  appNoteMetadata,
+  appNoteText,
+  isAppNote,
+  isPersonMessage,
+} from "../../shared/app-note.ts";
 import { withReasoning } from "./reasoning.ts";
 
 /**
@@ -73,7 +79,8 @@ function isSilent(message: AnyMessage): boolean {
  *  1. A call is answered by the first later result carrying its id before the next user message.
  *  2. An assistant message keeps only its answered calls; with none left and nothing said, it goes.
  *  3. A result survives only as THE answer to a surviving call.
- * Order is kept, ids are never changed, and an untouched message is the same object.
+ *  4. An app note between a call and its result goes after the result (`notesAfterResults`).
+ * Order is otherwise kept, ids are never changed, and an untouched message is the same object.
  */
 export function sanitizeHistory(
   history: readonly Message[],
@@ -89,7 +96,8 @@ export function sanitizeHistory(
     index -= 1
   ) {
     boundaryAfter[index] = next;
-    if (messages[index]?.role === "user") next = index;
+    // The person's next turn; a note OpenBot added in their role (shared/app-note.ts) is none.
+    if (isPersonMessage(messages[index] ?? {})) next = index;
   }
 
   const callAt = new Map<string, number>();
@@ -124,12 +132,56 @@ export function sanitizeHistory(
     return rest as AnyMessage;
   });
 
-  return kept.filter((message, index): message is AnyMessage => {
-    if (message === undefined) return false;
-    const id = message.toolCallId;
-    if (id === undefined) return true;
-    return surviving.has(id) && answerAt.get(id) === index;
-  }) as Message[];
+  return notesAfterResults(
+    kept.filter((message, index): message is AnyMessage => {
+      if (message === undefined) return false;
+      const id = message.toolCallId;
+      if (id === undefined) return true;
+      return surviving.has(id) && answerAt.get(id) === index;
+    }),
+  ) as Message[];
+}
+
+/**
+ * Every app note (shared/app-note.ts) that sits between a step's calls and their results, moved to
+ * right after the last of those results; the pair stays whole. Claude Code keeps its reminders after
+ * a step's results, and Anthropic and OpenAI refuse anything between a call and its result. A note
+ * waiting when something else comes (the person, another step) goes just before it. The same array
+ * when nothing moves.
+ */
+function notesAfterResults(messages: AnyMessage[]): AnyMessage[] {
+  const out: AnyMessage[] = [];
+  let open = new Set<string>();
+  let held: AnyMessage[] = [];
+  let moved = false;
+  const flush = () => {
+    out.push(...held);
+    held = [];
+    open = new Set();
+  };
+  for (const message of messages) {
+    if (open.size > 0 && isAppNote(message)) {
+      held.push(message);
+      continue;
+    }
+    if (
+      open.size > 0 &&
+      message.toolCallId !== undefined &&
+      open.has(message.toolCallId)
+    ) {
+      if (held.length > 0) moved = true;
+      out.push(message);
+      open.delete(message.toolCallId);
+      if (open.size === 0) flush();
+      continue;
+    }
+    flush();
+    out.push(message);
+    if (message.toolCalls?.length)
+      open = new Set(message.toolCalls.map((call) => call.id));
+  }
+  flush();
+  return moved ? out : messages;
 }
 
 function contentText(content: unknown): string {
@@ -250,9 +302,15 @@ function joined(first: HumanMessage, second: HumanMessage): HumanMessage {
     typeof first.content === "string" && typeof second.content === "string"
       ? `${first.content}\n\n${second.content}`
       : [...parts(first.content), ...parts(second.content)];
+  // Quoted rows carry no id or mark: the message they join keeps its own, a note's included.
+  const id = second.id ?? first.id;
   return new HumanMessage({
-    ...(second.id ? { id: second.id } : {}),
+    ...(id ? { id } : {}),
     content: content as never,
+    additional_kwargs: {
+      ...first.additional_kwargs,
+      ...second.additional_kwargs,
+    },
   });
 }
 
@@ -333,10 +391,16 @@ export function modelMessages(
       continue;
     }
     if (message.role === "user") {
+      // An app note's mark goes with it, where the room reads it (app-notes.ts); no provider sends it.
+      const mark = (message as { metadata?: Record<string, unknown> })
+        .metadata?.[APP_NOTE_KEY];
       say(
         new HumanMessage({
           id: message.id,
           content: userContent(message.content) as never,
+          ...(mark && typeof mark === "object"
+            ? { additional_kwargs: { [APP_NOTE_KEY]: mark } }
+            : {}),
         }),
       );
       continue;
@@ -384,14 +448,19 @@ export function modelMessages(
     const last = conversation.at(-1);
     if (last instanceof HumanMessage)
       conversation[conversation.length - 1] = joined(last, waiting);
-    else conversation.push(waiting);
+    // After a step's results: OpenBot's quoted rows, marked as its note, never the person's turn.
+    else
+      conversation.push(
+        new HumanMessage({
+          content: appNoteText(contentText(waiting.content)),
+          additional_kwargs: appNoteMetadata("quoted-row"),
+        }),
+      );
     waiting = undefined;
   }
 
   for (const entry of context) {
     if (DATA_CONTEXT.has(entry.description)) continue;
-    // Said to this engine, never to the model: the tools that wait (deferred-tools.ts).
-    if (entry.description === DEFERRED_TOOLS_CONTEXT) continue;
     if (rows.has(String(entry.value ?? "").trim())) continue;
     system.push(`${entry.description}\n${entry.value}`);
   }

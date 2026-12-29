@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { deploymentBody } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
@@ -14,6 +15,7 @@ import {
   chiefOfStaffWaitingRequests,
 } from "./settings-tool-cards-chief-of-staff.calls";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * `manage_chief_of_staff`'s cards hold their layout in a conversation and read as the screens they
@@ -55,9 +57,10 @@ function answer(path: string): unknown {
 }
 
 async function bundle(fixture: string): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, fixture)],
     target: "browser",
+    plugins: [marksPlugin],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
   });
   if (!built.success) throw new AggregateError(built.logs, "bundle failed");

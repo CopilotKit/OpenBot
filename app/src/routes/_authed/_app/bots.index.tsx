@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { z } from "zod";
 import { BotRoster, ROSTER_SECTIONS } from "@/components/bots/bot-roster";
 import { BotsNavigation } from "@/components/bots/bots-navigation";
 import { PageNewBotSheet } from "@/components/bots/page-new-bot-sheet";
@@ -19,6 +18,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { botsPageSearch } from "@/lib/agents/form";
 import { botPagesQueryOptions } from "@/lib/agents/queries";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
 import {
@@ -32,9 +32,12 @@ import {
 } from "@/lib/organizations/queries";
 import { loadFirstScreen } from "@/lib/route-data";
 
-/** Creating a Bot is a search-parameter state, so the roster stays mounted and Back closes it. */
+/**
+ * Creating a Bot is a search-parameter state, so the roster stays mounted and Back closes it. A link
+ * with an agent's address opens it to connect that agent (`botsPageSearch`).
+ */
 export const Route = createFileRoute("/_authed/_app/bots/")({
-  validateSearch: z.object({ new: z.boolean().optional() }),
+  validateSearch: botsPageSearch,
   loader: async ({ context }) => {
     // A router built without the app's context, as some tests build, has nothing to warm.
     if (!context.queryClient) return;
@@ -65,7 +68,7 @@ export const Route = createFileRoute("/_authed/_app/bots/")({
 });
 
 function BotsPage() {
-  const { new: creating } = Route.useSearch();
+  const { new: creating, agentAddress } = Route.useSearch();
   const navigate = Route.useNavigate();
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
@@ -89,8 +92,9 @@ function BotsPage() {
       <BotRoster />
       <WhatYourBotsLearn />
       <PageNewBotSheet
+        agentAddress={agentAddress}
         onClose={(replace) => void navigate({ replace, search: {} })}
-        open={creating === true}
+        open={creating === true || agentAddress !== undefined}
       />
     </PageShell>
   );

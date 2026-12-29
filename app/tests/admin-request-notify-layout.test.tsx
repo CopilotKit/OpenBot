@@ -6,10 +6,11 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The screens an admin hears about requests for apps on, in a real browser: Settings,
- * Notifications with its Requests for apps row, and Admin, Apps opened from a notice, with the
+ * Notifications with its Requests for connectors row, and Admin, Apps opened from a notice, with the
  * request marked and focused, the count on Apps in the sidebar, and the line for a request no longer
  * waiting. Nothing runs off its row or sideways at a desktop app's width or a phone's.
  * admin-request-notify.test.tsx and access-requests.test.tsx hold the behaviour.
@@ -37,7 +38,7 @@ const GONE =
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "admin-request-notify-layout.fixture.tsx"),
     ],
@@ -222,7 +223,7 @@ describe.skipIf(!asked)("telling an admin about requests for apps", () => {
           try {
             await page.getByText("Where updates go").waitFor();
             const push = page.getByRole("switch", {
-              name: "Someone asks for an app by Push",
+              name: "Someone requests a connector by Push",
             });
             // clock: a look for something that may not come, so it stops looking after this long.
             await push.waitFor({ timeout: 5_000 }).catch(() => undefined);
@@ -230,7 +231,7 @@ describe.skipIf(!asked)("telling an admin about requests for apps", () => {
             await shoot(page, `notifications-${where}`);
             const row = page
               .locator("[data-slot=item]")
-              .filter({ hasText: "Someone asks for an app" });
+              .filter({ hasText: "Someone requests a connector" });
             await expectSettled(() => row.count()).toBe(1);
             await expectSettled(() => push.getAttribute("aria-checked")).toBe(
               "true",
@@ -238,7 +239,7 @@ describe.skipIf(!asked)("telling an admin about requests for apps", () => {
             await expectSettled(() =>
               page
                 .getByRole("switch", {
-                  name: "Someone asks for an app by Email",
+                  name: "Someone requests a connector by Email",
                 })
                 .getAttribute("aria-checked"),
             ).toBe("false");
@@ -258,6 +259,9 @@ describe.skipIf(!asked)("telling an admin about requests for apps", () => {
           try {
             const row = page.locator('[data-request="req_notion"]');
             await row.waitFor({ timeout: 15_000 });
+            await page
+              .getByRole("heading", { name: "Connectors", level: 1 })
+              .waitFor();
             await style(page);
             await shoot(page, `apps-marked-${where}`);
             await expectSettled(() => row.getAttribute("data-marked")).toBe(
@@ -272,6 +276,24 @@ describe.skipIf(!asked)("telling an admin about requests for apps", () => {
             const box = await row.boundingBox();
             expect(box && box.y >= 0 && box.y < 900).toBe(true);
             expect(await fits(row)).toEqual({ inside: true, sideways: false });
+            const policy = page.locator("section", {
+              has: page.getByRole("heading", {
+                name: "Approved connectors",
+                exact: true,
+              }),
+            });
+            const allowlist = policy.getByRole("switch", {
+              name: "Only approved connectors",
+            });
+            await allowlist.scrollIntoViewIfNeeded();
+            await expectSettled(() =>
+              allowlist.getAttribute("aria-checked"),
+            ).toBe("false");
+            expect(await fits(policy)).toEqual({
+              inside: true,
+              sideways: false,
+            });
+            await shoot(page, `approved-connectors-${where}`);
           } finally {
             await page.close();
           }

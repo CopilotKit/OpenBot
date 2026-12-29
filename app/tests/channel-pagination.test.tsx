@@ -29,12 +29,13 @@ import { agentKeys } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { browserKeys } from "@/lib/browser/queries";
-import { tasksListKeys } from "@/lib/tasks-list/queries";
 import { type ChannelSummary, channelKeys } from "@/lib/channels/queries";
+import { chiefOfStaffKeys } from "@/lib/chief-of-staff/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { organizationKeys } from "@/lib/organizations/queries";
 import { CONVERSATION_VIEW_STORAGE_KEY } from "@/lib/settings/conversation-view";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
+import { tasksListKeys } from "@/lib/tasks-list/queries";
 import {
   CONVERSATIONS_PATH,
   conversationPage,
@@ -217,6 +218,9 @@ function renderSidebar(
     localEvaluation: false,
     edition: "team",
   });
+  // The sidebar's Bot admin entry reads whether the organization is offered Bot admin, once per page
+  // load in the app; answered here (not offered), so only channel requests are counted.
+  queryClient.setQueryData(deploymentKeys.botAdmin("default"), false);
   // Read by the sign-in gate before the sidebar is drawn: the one organization, nothing to switch to.
   queryClient.setQueryData(organizationKeys.mine(), {
     organizations: [],
@@ -240,6 +244,15 @@ function renderSidebar(
   queryClient.setQueryData(tasksListKeys.list, {
     entries: [],
     counts: { needsYou: 0, beingHandled: 0, done: 0, now: 0 },
+  });
+  // The Chief of Staff's row at the top of Conversations reads who it is; answered here, none yet.
+  queryClient.setQueryDefaults(chiefOfStaffKeys.state, {
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchInterval: false,
+  });
+  queryClient.setQueryData(chiefOfStaffKeys.state, {
+    chiefOfStaff: null,
+    off: null,
   });
   // The Browser button reads whether there is a browser once; answered here so only channel requests are counted.
   queryClient.setQueryData(browserKeys.state, {

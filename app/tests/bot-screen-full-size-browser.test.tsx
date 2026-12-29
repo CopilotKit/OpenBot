@@ -13,6 +13,7 @@ import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A Bot's screen opened full size, from the Computer beside a conversation, in the engines a person uses it in:
@@ -99,7 +100,7 @@ const BROWSER_STATE: BotBrowserApiState = {
 } as BotBrowserApiState;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "bot-screen-record-layout.fixture.tsx"),
     ],
@@ -493,9 +494,13 @@ describe.skipIf(!asked)("A Bot's screen opened full size", () => {
       await waitUntil(
         () =>
           sent.some(
-            (message) => message.type === "text" && message.text === copied,
+            (message) =>
+              message.type === "text" &&
+              message.text === copied &&
+              // As a paste, for the Bot's page to get a paste event of its own (a code split over one-character boxes).
+              message.paste === true,
           ),
-        "the pasted text to reach the Bot's page",
+        "the pasted text to reach the Bot's page, as a paste",
       );
       // Once, and as text: never as the V key, which would type a "v" into the password.
       expect(sent.filter((message) => message.type === "text")).toHaveLength(1);

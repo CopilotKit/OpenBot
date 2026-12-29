@@ -29,7 +29,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal, TypedDict
 
 from context_window import WINDOW_RESERVE_TOKENS, clear_trigger_for, context_window_of
-from model_call_policy import CONTEXT_ROOM, compact_points, room_rule_of
+from model_call_policy import CONTEXT_ROOM, chars_per_token_of, compact_points, room_rule_of
 
 # shared/recall-earlier-results.ts and shared/tool-search.ts.
 RECALL_EARLIER_RESULTS = "recall_earlier_results"
@@ -48,6 +48,7 @@ GUIDE_READS: tuple[str, ...] = (
     "read_ui_guide",
     "read_guide",
     "read_skill",
+    "openbot_load_skill",
     "copilotkit_load_skill",
     "copilotkit_read_skill_file",
     "mcp__openbot-settings__how_do_i",
@@ -196,7 +197,7 @@ def room_rule_for(
     which says why): "clear" past the trigger of `context_window.py`, as before; "compact" on the
     Claude and the OpenAI routes: nothing cleared below the hard cap, the gateway compacting at
     `compact_at` the route's way."""
-    policy = room_rule_of(route)
+    policy = room_rule_of(route, model)
     if policy["kind"] == "compact":
         tokens, compact_at, hard_cap = compact_points(policy, model, context_window_of(window))
         return replace(
@@ -248,7 +249,7 @@ def room_rule(
         # A whole band, as Anthropic's own clearing is told (see the TypeScript: candidate 2).
         clear_at_least=native_clear_at_least(trigger, table),
         preview_chars=table["preview_chars"],
-        chars_per_token=table["chars_per_token_fallback"],
+        chars_per_token=chars_per_token_of(),
         hold_boundary=table["hold_boundary"],
         clear_results=native != "clearing",
         recall=True,
@@ -301,6 +302,36 @@ def harder_rule(
         clear_at_least=clear_at_least,
         hold_boundary=False,
         keeps_turn_answers=False,
+    )
+
+
+def rule_at_level(
+    base: RoomRule, stage: int, trigger: float, table: dict[str, Any] | None = None
+) -> RoomRule:
+    """A route's rule at a turn's level after a refusal (`ruleAtLevel` in the TypeScript, which
+    says why): the rule itself at stage 0 and its own trigger; else cleared harder from the level's
+    trigger, never offering a read-back the route doesn't, counted in the route's own characters a
+    token, and never keeping a compaction's newest tokens on a harder stage."""
+    if stage <= 0 and trigger == base.trigger:
+        return base
+    rule = (
+        harder_rule(trigger, stage, table)
+        if stage > 0
+        else room_rule(trigger, table, None if base.clear_results else "clearing")
+    )
+    return replace(
+        rule,
+        recall=rule.recall and base.recall,
+        chars_per_token=base.chars_per_token,
+        kind=base.kind,
+        compact_at=base.compact_at,
+        window=base.window,
+        keep_recent=base.keep_recent if stage <= 0 else None,
+        refusal_trigger=base.refusal_trigger,
+        name=base.name,
+        route=base.route,
+        # A harder try after a refusal must fit: no waiting on the gateway there.
+        hard_cap=base.hard_cap if stage <= 0 else None,
     )
 
 
@@ -604,13 +635,9 @@ def sent_chars(text: str) -> int:
     return _units(json.dumps(text, ensure_ascii=False))
 
 
-def _entry_chars(entry: dict[str, Any], note: str | None) -> float:
-    # A picture, in the characters its tokens come to, so it counts as a picture does.
-    pictures = (
-        (entry.get("images") or 0)
-        * IMAGE_TOKENS
-        * CONTEXT_ROOM["chars_per_token_fallback"]
-    )
+def _entry_chars(chars_per_token: float, entry: dict[str, Any], note: str | None) -> float:
+    # A picture, in the characters its tokens come to at the rule's own rate, so it counts as one.
+    pictures = (entry.get("images") or 0) * IMAGE_TOKENS * chars_per_token
     if entry["kind"] == "other":
         return entry["chars"] + pictures
     return (
@@ -692,11 +719,11 @@ def plan_room(
             if note is not None:
                 notes[entry["callId"]] = note
                 boundary = max(boundary, at)
-            chars += _entry_chars(entry, note)
+            chars += _entry_chars(rule.chars_per_token, entry, note)
             continue
         if entry.get("callIds") and all(call in left_out for call in entry["callIds"]):
             continue
-        chars += _entry_chars(entry, None)
+        chars += _entry_chars(rule.chars_per_token, entry, None)
     last = (held or {}).get("last")
     usage = bool(last) and last["tokens"] > 0
     # Characters a token for what changed since the provider's last count: the table's, or fewer
@@ -752,10 +779,10 @@ def plan_room(
         if kept_whole(entry) and at > turn_from:
             holding.add(entry["callId"])
             continue
-        clearable += _entry_chars(entry, notes.get(entry["callId"]))
+        clearable += _entry_chars(rule.chars_per_token, entry, notes.get(entry["callId"]))
     for step in steps[:-2]:
         if not any(call in holding for call in step.calls):
-            clearable += _entry_chars(entries[step.at], None)
+            clearable += _entry_chars(rule.chars_per_token, entries[step.at], None)
     keeps_two = rule.keeps_turn_answers and tokens - clearable / cpt <= rule.ceiling
     recent_calls = two_steps if keeps_two else latest_calls
 
@@ -775,7 +802,7 @@ def plan_room(
                 continue
             if entry["tool"] in NEVER_CLEARED or entry["callId"] in notes:
                 continue
-            free += max(0, _entry_chars(entry, None) - PROVIDER_PLACEHOLDER_CHARS)
+            free += max(0, _entry_chars(rule.chars_per_token, entry, None) - PROVIDER_PLACEHOLDER_CHARS)
         free /= cpt
         if free < rule.native_least:
             return 0
@@ -795,7 +822,7 @@ def plan_room(
             entry = entries[at]
             if kept_whole(entry):
                 continue
-            size = _entry_chars(entry, None)
+            size = _entry_chars(rule.chars_per_token, entry, None)
             if used + size > budget and (kept or budget <= 0):
                 break
             kept.add(at)
@@ -836,7 +863,7 @@ def plan_room(
         if is_room_note(entry["text"]) or kept_whole(entry):
             continue
         note = preview_note(entry, rule.preview_chars, rule.recall)
-        gain = _entry_chars(entry, None) - sent_chars(note)
+        gain = _entry_chars(rule.chars_per_token, entry, None) - sent_chars(note)
         if gain <= 0:
             continue
         added.append({"callId": entry["callId"], "note": note})
@@ -861,7 +888,7 @@ def plan_room(
         if is_room_note(entry["text"]):
             continue
         note = preview_note(entry, rule.preview_chars, rule.recall)
-        gain = _entry_chars(entry, None) - sent_chars(note)
+        gain = _entry_chars(rule.chars_per_token, entry, None) - sent_chars(note)
         if gain <= 0:
             continue
         added.append({"callId": entry["callId"], "note": note})
@@ -905,7 +932,7 @@ def plan_room(
 
             if not all(eligible(at) for at in answers):
                 continue
-            own = _entry_chars(entries[step.at], None)
+            own = _entry_chars(rule.chars_per_token, entries[step.at], None)
             gain = own
             own_gain = own
             for at in answers:
@@ -915,7 +942,7 @@ def plan_room(
                 note = notes.get(entry["callId"])
                 if note is None:
                     note = new_notes.get(entry["callId"])
-                counted_chars = _entry_chars(entry, note)
+                counted_chars = _entry_chars(rule.chars_per_token, entry, note)
                 own_gain += counted_chars
                 gain += (
                     counted_chars
@@ -975,7 +1002,7 @@ def plan_room(
         if not kept_whole(entry):
             continue
         note = preview_note(entry, rule.preview_chars, rule.recall)
-        gain = _entry_chars(entry, None) - sent_chars(note)
+        gain = _entry_chars(rule.chars_per_token, entry, None) - sent_chars(note)
         if gain <= 0:
             continue
         added.append({"callId": entry["callId"], "note": note})

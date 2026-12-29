@@ -11,7 +11,7 @@ COPY agent-langgraph-agui/requirements.txt ./
 RUN pip install --no-cache-dir --require-hashes --no-deps -r requirements.txt
 
 COPY agent-langgraph-agui/src ./src
-COPY shared/model_call_log.py shared/model_call_policy.py shared/model-call-policy.json shared/model_providers.py shared/model-providers.json shared/run_model_key.py shared/reasoning_tags.py shared/reasoning-tags.json shared/progress_reminder.py shared/model_retry.py shared/model-retry.json shared/reasoning_carry.py /shared/
+COPY shared/model_call_log.py shared/model_call_policy.py shared/model-call-policy.json shared/model_providers.py shared/model-providers.json shared/run_model_key.py shared/reasoning_tags.py shared/reasoning-tags.json shared/model_retry.py shared/model-retry.json shared/output_limit.py shared/output-limit.json shared/reasoning_carry.py shared/app_note.py /shared/
 
 ENV PORT=4206
 EXPOSE 4206

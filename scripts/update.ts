@@ -18,12 +18,14 @@ import {
   applyLocalUpdate,
   assertLocalStartAllowed,
   type LocalUpdateOptions,
+  ownDatabasePassword,
   planLocalUpdate,
 } from "./update-local";
 
 const HELP = `Usage:
   bun scripts/update.ts local check|plan|apply [options]
   bun scripts/update.ts local status --root /installation
+  bun --no-env-file scripts/update.ts local database-password --root /installation
   bun scripts/update.ts kubernetes check|plan|apply|gitops [options]
 
 Common:
@@ -42,7 +44,9 @@ come from independently approved metadata, not a checksum computed solely from a
 download. This command does not establish publisher authenticity from a checksum alone.
 Local updates require a known accepted .openbot-release.json and a fetched clean Git baseline.
 Host updates require this installation's host services already stopped; unrelated processes
-are never killed. Kubernetes apply changes an existing Helm release; gitops only writes review
+are never killed. database-password gives the bundled database a password of its own, kept in .env,
+where it still has the one earlier releases shared; it is safe to run again.
+Kubernetes apply changes an existing Helm release; gitops only writes review
 artifacts and ordering instructions. No mode deletes database/profile/workspace volumes.
 `;
 
@@ -120,6 +124,7 @@ export async function main(args: string[]) {
       "status",
       "assert-start",
       "build-environment",
+      "database-password",
     ].includes(action ?? "")
   )
     throw new Error(HELP);
@@ -137,6 +142,10 @@ export async function main(args: string[]) {
     assertLocalStartAllowed(root, process.env.OPENBOT_UPDATE_OPERATION);
     return 0;
   }
+  if (mode === "local" && action === "database-password") {
+    console.log(await ownDatabasePassword({ root }));
+    return 0;
+  }
   if (mode === "local" && action === "status") {
     console.log(
       readFileSync(join(root, ".openbot-update-journal.json"), "utf8"),
@@ -145,7 +154,8 @@ export async function main(args: string[]) {
   }
   if (
     (mode === "local" && action === "gitops") ||
-    (mode === "kubernetes" && action === "status")
+    (mode === "kubernetes" &&
+      (action === "status" || action === "database-password"))
   )
     throw new Error("That action is not supported for this deployment mode");
   const candidate = trustedCandidate(

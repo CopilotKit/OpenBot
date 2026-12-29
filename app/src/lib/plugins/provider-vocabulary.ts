@@ -1,3 +1,4 @@
+import { notAvailableText } from "@openbot/shared/feature-gates";
 import type { AppSetup } from "@/lib/api/generated/model";
 import { vendorNameOf } from "@/lib/apps/vendor-name";
 
@@ -69,8 +70,8 @@ export type ProviderVocabulary = {
 };
 
 const VOCABULARY: Record<PluginsProvider, ProviderVocabulary> = {
-  composio: { directoryLabel: "Browse apps", envVar: "COMPOSIO_API_KEY" },
-  arcade: { directoryLabel: "Browse apps", envVar: "ARCADE_API_KEY" },
+  composio: { directoryLabel: "Browse connectors", envVar: "COMPOSIO_API_KEY" },
+  arcade: { directoryLabel: "Browse connectors", envVar: "ARCADE_API_KEY" },
 };
 
 /*
@@ -79,8 +80,8 @@ const VOCABULARY: Record<PluginsProvider, ProviderVocabulary> = {
  * sentence once said "a few hundred apps" while its directory listed over 1,600.
  */
 const DIRECTORY_DESCRIPTION: Record<Edition, string> = {
-  team: "Apps nobody here has reviewed. Each person connects their own account.",
-  personal: "More apps you can connect.",
+  team: "Connectors nobody here has reviewed. Each person connects their own account.",
+  personal: "More connectors you can connect.",
 };
 
 export function providerVocabulary(
@@ -96,7 +97,7 @@ export function providerVocabulary(
  * fallback once spelled a vendor on its own and printed Composio's name on an Arcade deployment.
  */
 export function directoryReadFailure(_provider: PluginsProvider): string {
-  return "Couldn't load the apps you can connect. Try again in a moment.";
+  return "Couldn't load the connectors you can connect. Try again in a moment.";
 }
 
 /**
@@ -113,26 +114,26 @@ export function directoryDescriptions(
   page: string;
   search: string;
 } {
-  const search = "Search by name. Nobody here has reviewed these apps.";
+  const search = "Search by name. Nobody here has reviewed these connectors.";
   switch (reader) {
     case "personal":
       return {
-        page: "Connect an app so your Bots can use it.",
-        search: "Search by name. OpenBot hasn't reviewed these apps.",
+        page: "Connect an account so your Bots can use the service.",
+        search: "Search by name. OpenBot hasn't reviewed these connectors.",
       };
     case "connect":
       return {
-        page: "Connect an app to use it yourself. Everyone in your organization can then connect their own account.",
+        page: "Connect your account to use the service. Everyone in your organization can then connect their own account.",
         search,
       };
     case "request":
       return {
-        page: "Find an app and ask an admin for it. Once it's ready, connect your own account.",
+        page: "Find a connector and ask an admin for it. Once it's ready, connect your own account.",
         search,
       };
     default:
       return {
-        page: "Connect an app to make its tools available to Bots. Each person still connects their own account before a Bot reads anything.",
+        page: "Add a connector to make its tools available to Bots. Each person still connects their own account before a Bot reads anything.",
         search,
       };
   }
@@ -143,7 +144,7 @@ export function directoryDescriptions(
  * apps under Connections, with the directory as one more tile ({@link moreAppsRow}).
  */
 export function moreAppsSectionDescription(_provider: PluginsProvider): string {
-  return "More apps people can connect through OpenBot. Nobody here has reviewed them.";
+  return "More connectors people can connect through OpenBot. Nobody here has reviewed them.";
 }
 
 /**
@@ -163,12 +164,6 @@ export type MoreAppsRow = {
 /** Where the personal edition's one person turns connecting apps on: Settings, Setup. */
 const PERSONAL_SET_UP = "Set it up in Settings under Setup.";
 
-/**
- * Who sets connecting apps up on a hosted OpenBot (`managePaths().hosted`), where an organization
- * admin holds no environment: OpenBot by CopilotKit, which runs it.
- */
-const HOSTED_SET_UP = "OpenBot by CopilotKit sets it up.";
-
 export function moreAppsRow(
   provider: PluginsProvider,
   configured: boolean,
@@ -183,8 +178,9 @@ export function moreAppsRow(
         edition === "personal"
           ? `Not set up yet. ${PERSONAL_SET_UP}`
           : hosted
-            ? `Not set up yet. ${HOSTED_SET_UP}`
-            : `Not set up. Set ${envVar} on this deployment to browse its apps.`,
+            ? // OpenBot Cloud (`managePaths().hosted`): its admins hold no environment, and nothing they do turns it on.
+              notAvailableText("appDirectory")
+            : `Not set up. Set ${envVar} on this deployment to browse its connectors.`,
       linked: false,
     };
   }
@@ -237,8 +233,8 @@ export function brokeredReach(
   if (!personal) {
     return {
       description: takesKey
-        ? "Each person connects their own account with a key from the app, and a Bot sees only what that person can see."
-        : `${hosted ? "OpenBot" : "This deployment"} holds one key for every app like this. Each person connects their own account, and a Bot sees only what that person can see. There is no token to paste.`,
+        ? "Each person connects their own account with a key from the connector, and a Bot sees only what that person can see."
+        : `${hosted ? "OpenBot" : "This deployment"} holds one key for every connector like this. Each person connects their own account, and a Bot sees only what that person can see. There is no token to paste.`,
       badge,
     };
   }
@@ -262,12 +258,14 @@ export function brokeredDisconnectNote(_provider: PluginsProvider): string {
 /**
  * What is said where the deployment has no key for the active broker.
  *
- * `reader` is who can act on it, in the team edition. An admin's page names the variable they set; a
- * person's own Connections page names neither the variable nor the vendor in it, and says who to
- * ask, in the server's words for the same state (`BrokerUnconfiguredError`'s person sentence).
+ * `reader` is who can act on it, in the team edition. An admin's page of an OpenBot they run names
+ * the variable they set. Anywhere else it is said by the one rule for a missing feature
+ * (shared/feature-gates.ts), as the server says it (`BrokerUnconfiguredError`'s person sentence):
+ * not available on this OpenBot, and nobody is sent to an admin, who has no switch that turns it on.
+ * On OpenBot Cloud nobody in the organization can set it up at all.
  *
- * The personal edition has no admin to ask and no grants to keep, whichever page it is: the one
- * person sets it up themselves, on Settings' Setup page, whose "More apps" row names what to set.
+ * The personal edition has no grants to keep, whichever page it is: the one person sets it up
+ * themselves, on Settings' Setup page, whose "More apps" row names what to set.
  */
 export function brokeredKeyMissing(
   provider: PluginsProvider,
@@ -275,13 +273,14 @@ export function brokeredKeyMissing(
   reader: "admin" | "person" = "admin",
   hosted = false,
 ): string {
+  const notHere = notAvailableText("appDirectory");
   if (edition === "personal")
-    return `Connecting apps isn't set up yet, so you can't connect or disconnect this account here. ${PERSONAL_SET_UP}`;
+    return `${notHere} You can't connect or disconnect this account here until it is. ${PERSONAL_SET_UP}`;
   if (reader === "person")
-    return "Connecting apps isn't set up yet, so this account can't be connected or disconnected here. Ask an admin to set it up.";
+    return `${notHere} This account can't be connected or disconnected here.`;
   if (hosted)
-    return `Connecting apps isn't set up yet, so this account can't be connected or disconnected here. ${HOSTED_SET_UP} The app stays turned on, and its tool grants still stand.`;
-  return `Set ${VOCABULARY[provider].envVar} on this deployment. Until then, this account can't be connected or disconnected here. The app stays turned on, and its tool grants still stand.`;
+    return `${notHere} This account can't be connected or disconnected here. The connector stays turned on, and its tool grants still stand.`;
+  return `Set ${VOCABULARY[provider].envVar} on this deployment. Until then, this account can't be connected or disconnected here. The connector stays turned on, and its tool grants still stand.`;
 }
 
 /**
@@ -310,8 +309,8 @@ export function disconnectSiblingsNotice(answer: {
   if (unanswered > 0) {
     parts.push(
       siblings.length > 0
-        ? `${unanswered} other ${unanswered === 1 ? "app" : "apps"} couldn't be checked and may be affected too.`
-        : `${unanswered} ${unanswered === 1 ? "app" : "apps"} on this connection couldn't be checked, so disconnecting may end ${unanswered === 1 ? "it" : "them"} too.`,
+        ? `${unanswered} other ${unanswered === 1 ? "connector" : "connectors"} couldn't be checked and may be affected too.`
+        : `${unanswered} ${unanswered === 1 ? "connector" : "connectors"} on this connection couldn't be checked, so disconnecting may end ${unanswered === 1 ? "it" : "them"} too.`,
     );
   }
   return parts.length > 0 ? parts.join(" ") : null;

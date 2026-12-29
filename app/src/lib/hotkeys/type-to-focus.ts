@@ -27,7 +27,8 @@ import { pressedKey } from "./hotkeys";
  *   input method's, and a page that cancels it breaks the word;
  * - a key pressed in anything editable, or in a menu, a list or a grid that has the focus, which
  *   finds its own items by their first letters;
- * - a key while a dialog, a menu, a popover or the command palette is open over the page;
+ * - a key while a dialog, a menu, a popover or the command palette is open over the page. Not a
+ *   toast: it sits over a corner of the page, which stays the person's to work in;
  * - a key something else on the page already took (`defaultPrevented`): a Bot's live screen, for
  *   one, takes every key while a person drives it.
  * Shift and a letter is a capital, and it is taken. So no app shortcut is Shift and a letter
@@ -48,9 +49,13 @@ const boxes: Take[] = [];
 const OWNS_KEYS =
   'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="menu"], [role="menubar"], [role="listbox"], [role="tree"], [role="treegrid"], [role="grid"], [role="slider"], [role="spinbutton"]';
 
-/** What opens over the page: Base UI's dialogs, sheets, alerts, menus and popovers say they are these. */
+/**
+ * What opens over the page: Base UI's dialogs, sheets, alerts, menus and popovers say they are these.
+ * So do its toasts, with `aria-modal="false"`: a layer that says the page under it is still in use
+ * takes no keys from it. Base UI's modal dialogs leave `aria-modal` out, so only a plain "false" counts.
+ */
 const OPEN_OVER_PAGE =
-  '[role="dialog"], [role="alertdialog"], [role="menu"], [aria-modal="true"]';
+  ':is([role="dialog"], [role="alertdialog"]):not([aria-modal="false"]), [role="menu"], [aria-modal="true"]';
 
 /**
  * The character a keydown would write where the caret is, or null when it would write none, or

@@ -1,10 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Message } from "@ag-ui/core";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
 
 /**
  * A reply stays where it was written. When a person sends a message, the transcript lifts it to the
@@ -45,7 +47,7 @@ function reply(text: string): Message {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "transcript-room.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -318,6 +320,61 @@ describe.skipIf(!asked)("the room a reply is written into", () => {
       await page.close();
     }
   }, 60_000);
+
+  /*
+   * THE ROOM IS THE TURN'S. Found in dogfooding (20 Dec 2026): while a Bot thought for minutes, the
+   * conversation above the turn was drawn again shorter, and the room held for the turn stayed as tall
+   * as before, past the end of the rows: the view, at the end, stood in empty room, and the whole
+   * message area was blank until the Bot answered.
+   */
+  for (const [what, above] of [
+    [
+      "shorter",
+      [1, 2, 3, 4].flatMap((turn): Message[] => [
+        {
+          id: `u${turn}`,
+          role: "user",
+          content: `Question number ${turn} about the numbers`,
+        },
+        { id: `a${turn}`, role: "assistant", content: "Done." },
+      ]),
+    ],
+    ["gone", []],
+  ] as const)
+    test(`the turn stays in view when the conversation above it is ${what} while the Bot works`, async () => {
+      const page = await open();
+      try {
+        await say(page, [QUESTION], true);
+        await say(page, [QUESTION, reply(SHORT)], true);
+        const writing = await whereIsTheReply(page);
+
+        await page.evaluate(
+          (messages) =>
+            (
+              window as unknown as { __history: (messages: unknown[]) => void }
+            ).__history(messages),
+          [...above],
+        );
+        await still(page);
+        const after = await whereIsTheReply(page);
+        const view = await page.evaluate(
+          () =>
+            document.querySelector('[data-slot="message-scroller-viewport"]')
+              ?.clientHeight ?? 0,
+        );
+
+        // The person's message and the reply are both in view, and the reply keeps its room.
+        expect(after.questionTop).toBeGreaterThanOrEqual(0);
+        expect(after.questionTop).toBeLessThan(view);
+        expect(after.aboveBottom).toBeGreaterThanOrEqual(0);
+        expect(after.aboveBottom).toBeLessThan(view);
+        expect(after.top - after.questionTop).toBe(
+          writing.top - writing.questionTop,
+        );
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 
   test("a reply longer than the view ends the column's padding above the composer, and stays", async () => {
     const page = await open();

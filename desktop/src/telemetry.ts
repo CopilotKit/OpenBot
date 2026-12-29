@@ -67,10 +67,48 @@ export type SetupEvent =
       // `completed` is the shell's own to say (`connect_to_openbot`), and refused from here.
       outcome: "started" | "failed" | "cancelled";
       duration_ms?: number;
+      /** For `failed` only: why, from a closed list (`connectFailure`). */
+      reason?: ConnectFailure;
     };
 
 /** The first screen's two ways to connect to an OpenBot that runs elsewhere. */
 export type ConnectScreen = "cloud" | "connect_openbot";
+
+/*
+ * Why a connection failed, by the kind of problem the shell gave (`connected::Kind`), as the shell's
+ * own list says it (`setup_finished::ConnectFailure`, which checks this list against its own). A
+ * kind not here is `other`. Never the address, the host or the sentence shown.
+ */
+const CONNECT_FAILURES = {
+  "address-invalid": "address_invalid",
+  unreachable: "unreachable",
+  busy: "busy",
+  "not-openbot": "not_openbot",
+  "single-person": "single_person",
+  "too-old": "server_too_old",
+  "app-too-old": "app_too_old",
+  "app-too-old-security": "app_too_old",
+  "sign-in-cancelled": "sign_in_cancelled",
+  "sign-in-failed": "sign_in_failed",
+  "sign-in-expired": "sign_in_expired",
+  "access-refused": "access_refused",
+  "session-ended": "session_ended",
+  "credential-store": "credential_store",
+} as const;
+
+export type ConnectFailure =
+  | (typeof CONNECT_FAILURES)[keyof typeof CONNECT_FAILURES]
+  | "other";
+
+/** The reason for a problem of `kind`, or `other` for a kind this list does not know, or none. */
+export function connectFailure(
+  kind: string | null | undefined,
+): ConnectFailure {
+  for (const [known, reason] of Object.entries(CONNECT_FAILURES)) {
+    if (kind === known) return reason;
+  }
+  return "other";
+}
 
 export function harnessChoiceEvent(id: string): SetupEvent | null {
   // Match values rather than indexing with an arbitrary string, including prototype keys.

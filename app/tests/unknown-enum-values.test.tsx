@@ -247,8 +247,23 @@ test("a task in a status the app doesn't know is listed, not crashed on, with no
   saysWhole(rowText);
   expect(rowText.startsWith("Ada · ")).toBe(true);
   const board = view.container.querySelector('[data-row="board"]');
-  const meta = board?.querySelector(".text-xs")?.textContent ?? "";
-  saysWhole(meta);
+  // The board row's facts as they read: each part's words, joined as MetaLine shows them. Its own
+  // separators sit in front of every part, the first one out of sight, so they aren't read here.
+  const parts = [
+    ...(board?.querySelectorAll("[data-meta-line] > div > span") ?? []),
+  ].map((part) =>
+    [...part.childNodes]
+      .filter(
+        (node) =>
+          !(node instanceof Element && node.matches("[data-meta-separator]")),
+      )
+      .map((node) => node.textContent ?? "")
+      .join("")
+      .trim(),
+  );
+  expect(parts.length).toBeGreaterThan(0);
+  expect(parts).not.toContain("");
+  saysWhole(parts.join(" · "));
   expect(board?.textContent).not.toContain("undefined");
 });
 

@@ -1,0 +1,751 @@
+paths:
+  /api/v2/organizations/{organizationId}/bots/{botId}/routines-and-triggers:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: ./bots.yaml#/components/parameters/BotId
+    get:
+      tags:
+        - Bot routines and triggers
+      operationId: listBotRoutinesAndTriggers
+      summary: List a Bot's routines and triggers
+      description: "Bot Admin. Return one page of everything that starts this Bot on
+        its own, whoever set it up: its routines, goals, check-ins, goal
+        triggers and event wake-ups, each with whether it is on, what it does in
+        words, its newest run and when it runs next. Only the Bot's owner, a Bot
+        admin of it, or an administrator of the organization may read it, and
+        only where Bot Admin is on for the organization (BOT_ADMIN_OFF
+        otherwise). Nothing anybody said in a conversation is here: a
+        conversation is named only for the person who set the item up."
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:read
+        - apiKey: []
+      parameters:
+        - $ref: ./common.yaml#/components/parameters/Limit
+        - $ref: ./common.yaml#/components/parameters/Cursor
+      responses:
+        "200":
+          description: One page of the Bot's routines and triggers.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotRoutineOrTriggerPage"
+              examples:
+                answer:
+                  $ref: "#/components/examples/BotRoutineOrTriggerPageExample"
+        "400":
+          $ref: ./common.yaml#/components/responses/InvalidRequest
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: "#/components/responses/BotRoutinesForbidden"
+        "404":
+          $ref: "#/components/responses/BotRoutinesBotNotFound"
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+  /api/v2/organizations/{organizationId}/bots/{botId}/routines-and-triggers/{itemKind}/{itemId}/pause:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: ./bots.yaml#/components/parameters/BotId
+      - $ref: "#/components/parameters/BotRoutineItemKind"
+      - $ref: "#/components/parameters/BotRoutineItemId"
+    post:
+      tags:
+        - Bot routines and triggers
+      operationId: pauseBotRoutineOrTrigger
+      summary: Pause one of a Bot's routines or triggers
+      description: "Bot Admin. Pause one routine, goal, check-in, goal trigger or
+        event wake-up of this Bot, whoever set it up. A paused one keeps its
+        settings and starts nothing until it is resumed; a trigger that is off
+        acknowledges deliveries and starts nothing. Pausing one that is already
+        paused answers the same. Recorded on the audit trail with who paused it.
+        The same people as listBotRoutinesAndTriggers may ask."
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:write
+        - apiKey: []
+      parameters:
+        - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      responses:
+        "200":
+          description: The item, paused.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotRoutineOrTriggerResponse"
+              examples:
+                paused:
+                  $ref: "#/components/examples/BotRoutineOrTriggerPausedExample"
+        "400":
+          $ref: "#/components/responses/InvalidBotRoutineSwitch"
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: "#/components/responses/BotRoutinesForbidden"
+        "404":
+          $ref: "#/components/responses/BotRoutineItemNotFound"
+        "409":
+          $ref: ./common.yaml#/components/responses/IdempotencyConflict
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+  /api/v2/organizations/{organizationId}/bots/{botId}/routines-and-triggers/{itemKind}/{itemId}/resume:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: ./bots.yaml#/components/parameters/BotId
+      - $ref: "#/components/parameters/BotRoutineItemKind"
+      - $ref: "#/components/parameters/BotRoutineItemId"
+    post:
+      tags:
+        - Bot routines and triggers
+      operationId: resumeBotRoutineOrTrigger
+      summary: Resume one of a Bot's routines or triggers
+      description: "Bot Admin. Switch a paused routine, goal, check-in, goal trigger
+        or event wake-up of this Bot back on, whoever set it up, under the same
+        rules as when its owner does it: a completed goal can't be resumed, and
+        a routine counts against its owner's 20 switched on. Resuming one that is
+        on answers the same. Recorded on the audit trail with who resumed it.
+        The same people as listBotRoutinesAndTriggers may ask."
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:write
+        - apiKey: []
+      parameters:
+        - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      responses:
+        "200":
+          description: The item, on.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotRoutineOrTriggerResponse"
+              examples:
+                resumed:
+                  $ref: "#/components/examples/BotRoutineOrTriggerResumedExample"
+        "400":
+          $ref: "#/components/responses/InvalidBotRoutineSwitch"
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: "#/components/responses/BotRoutinesForbidden"
+        "404":
+          $ref: "#/components/responses/BotRoutineItemNotFound"
+        "409":
+          $ref: ./common.yaml#/components/responses/IdempotencyConflict
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+  /api/v2/organizations/{organizationId}/bots/{botId}/routines-and-triggers/{itemKind}/{itemId}/runs:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: ./bots.yaml#/components/parameters/BotId
+      - $ref: "#/components/parameters/BotRoutineItemKind"
+      - $ref: "#/components/parameters/BotRoutineItemId"
+    get:
+      tags:
+        - Bot routines and triggers
+      operationId: listBotRoutineOrTriggerRuns
+      summary: List the runs of one of a Bot's routines or triggers
+      description: "Bot Admin. Return one page of one item's run history, newest
+        first: when each run started and ended, how it ended (finished, failed,
+        skipped, waiting for an approval or an answer, stopped, or still
+        running), why in one sentence where it didn't finish, and what started
+        it. For an event wake-up, each event that reached it and whether it
+        woke the Bot; for a goal trigger, the runs of its goal. What a run said
+        is never here: it is in its conversation, which only the person who set
+        the item up reads. The same people as listBotRoutinesAndTriggers may
+        ask."
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:read
+        - apiKey: []
+      parameters:
+        - $ref: ./common.yaml#/components/parameters/Limit
+        - $ref: ./common.yaml#/components/parameters/Cursor
+      responses:
+        "200":
+          description: One page of runs.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotRoutineOrTriggerRunPage"
+              examples:
+                answer:
+                  $ref: "#/components/examples/BotRoutineOrTriggerRunPageExample"
+        "400":
+          $ref: ./common.yaml#/components/responses/InvalidRequest
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: "#/components/responses/BotRoutinesForbidden"
+        "404":
+          $ref: "#/components/responses/BotRoutineItemNotFound"
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+components:
+  parameters:
+    BotRoutineItemKind:
+      name: itemKind
+      in: path
+      required: true
+      description: "What the item is: a routine, a goal, a check-in, a goal's trigger
+        or a check-in's event wake-up."
+      schema:
+        $ref: "#/components/schemas/BotRoutineItemKind"
+    BotRoutineItemId:
+      name: itemId
+      in: path
+      required: true
+      description: The item's id, as listBotRoutinesAndTriggers gives it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+  schemas:
+    BotRoutineItemKind:
+      type: string
+      enum:
+        - routine
+        - goal
+        - check_in
+        - trigger
+        - event_wake_up
+      description: "A routine runs on a schedule; a goal is an outcome the Bot works
+        toward; a check-in is a quiet look through what a person connected; a
+        trigger starts a goal when an outside event arrives; an event wake-up
+        wakes a check-in when an app event arrives."
+    BotRoutineItemKindAnswer:
+      type: string
+      x-extensible-enum:
+        - routine
+        - goal
+        - check_in
+        - trigger
+        - event_wake_up
+      description: BotRoutineItemKind, as an answer carries it. An app reads a value it doesn't know as an item it can't show.
+    BotRoutineOrTrigger:
+      type: object
+      description: "One thing that starts a Bot on its own, as Bot Admin lists it.
+        Never what anybody said in a conversation."
+      required:
+        - id
+        - kind
+        - name
+        - state
+        - source
+        - when
+        - onlyIf
+        - does
+        - partOf
+        - createdBy
+        - postsIn
+        - lastRun
+        - nextRunAt
+        - canResume
+      properties:
+        id:
+          type: string
+          description: The item's id, in the store of its kind.
+        kind:
+          $ref: "#/components/schemas/BotRoutineItemKindAnswer"
+        name:
+          type: string
+          description: "What it is called: its title, or for one without, what it does
+            or watches in a few words."
+        state:
+          type: string
+          x-extensible-enum:
+            - "on"
+            - paused
+            - completed
+          description: on while it can start runs; paused while it is switched off; completed for a goal that was met. An app reads a value it doesn't know as paused.
+        source:
+          type:
+            - object
+            - "null"
+          description: For a trigger or an event wake-up, where its events come from. Null for the others.
+          required:
+            - id
+            - name
+          properties:
+            id:
+              type: string
+              description: "webhook, github, linear, sentry, pagerduty, email or slack, or
+                for an app the connected app's id, such as gmail."
+            name:
+              type: string
+              description: The source in words, such as "Gmail" or "Webhook".
+        when:
+          type: string
+          description: 'When it runs, in words: "Every Monday at 8:00 AM", "Every day",
+            "A new email arrives in Gmail", "Its webhook is called".'
+        onlyIf:
+          type:
+            - string
+            - "null"
+          description: The condition an event must meet before it wakes the Bot, or before it starts a routine's run, in words, or null when there is none.
+        does:
+          type:
+            - string
+            - "null"
+          description: What the Bot does when it runs, in the words it was given, or null when it says nothing more than its name.
+        partOf:
+          type:
+            - object
+            - "null"
+          description: For a trigger, the goal it starts; for an event wake-up, the check-in it wakes; for a routine that runs a goal, that goal. Null otherwise.
+          required:
+            - kind
+            - id
+            - name
+          properties:
+            kind:
+              $ref: "#/components/schemas/BotRoutineItemKindAnswer"
+            id:
+              type: string
+            name:
+              type: string
+        createdBy:
+          type: object
+          description: The person who set it up, and whose conversation it posts in.
+          required:
+            - id
+            - name
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+              description: Their name, or their email where they have none.
+        postsIn:
+          type: object
+          description: "Where its runs post. The conversation is named only for the
+            person who set it up; for anybody else, id and title are null."
+          required:
+            - conversationId
+            - title
+            - newEachRun
+          properties:
+            conversationId:
+              type:
+                - string
+                - "null"
+            title:
+              type:
+                - string
+                - "null"
+              description: The conversation as the sidebar titles it, or null.
+            newEachRun:
+              type: boolean
+              description: True when each run posts in a new conversation of its own, as a check-in's look does.
+        lastRun:
+          oneOf:
+            - $ref: "#/components/schemas/BotRoutineOrTriggerLastRun"
+            - type: "null"
+          description: Its newest run, or null before the first.
+        nextRunAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When it runs next on its own clock, or null for one that is paused, completed, or runs only when an event arrives.
+        canResume:
+          type: boolean
+          description: False for one that can't be switched back on, such as a completed goal.
+        draft:
+          type: boolean
+          description: True for a routine drafted from a description (draftBotRoutine) that was never switched on. Absent from a server from before drafts, read as false.
+    BotRoutineOrTriggerLastRun:
+      type: object
+      description: How an item's newest run went.
+      required:
+        - status
+        - at
+        - why
+      properties:
+        status:
+          $ref: "#/components/schemas/BotRoutineRunStatus"
+        at:
+          type: string
+          format: date-time
+          description: When it ended, or when it started while it is still going.
+        why:
+          type:
+            - string
+            - "null"
+          description: Why it failed, was skipped, waits or was stopped, in one sentence for the person, or null.
+    BotRoutineRunStatus:
+      type: string
+      x-extensible-enum:
+        - running
+        - waiting
+        - succeeded
+        - failed
+        - skipped
+        - stopped
+      description: "running until it ends; waiting while it waits on a person, for an
+        approval or an answer; succeeded finished; failed could not finish;
+        skipped never ran, such as an event that didn't meet its condition;
+        stopped is one OpenBot ended before the Bot finished. An app reads a
+        value it doesn't know as nothing to say, and shows `why`."
+    BotRoutineOrTriggerPage:
+      type: object
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          description: "Routines, goals and check-ins in the order they were made, newest
+            first; each goal's triggers and each check-in's event wake-ups right
+            after it."
+          items:
+            $ref: "#/components/schemas/BotRoutineOrTrigger"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    BotRoutineOrTriggerResponse:
+      type: object
+      required:
+        - item
+      properties:
+        item:
+          $ref: "#/components/schemas/BotRoutineOrTrigger"
+    BotRoutineOrTriggerRun:
+      type: object
+      description: One run of an item, or for an event wake-up one event that reached it. What a run said is not here.
+      required:
+        - id
+        - status
+        - startedAt
+        - finishedAt
+        - why
+        - source
+      properties:
+        id:
+          type: string
+        status:
+          $ref: "#/components/schemas/BotRoutineRunStatus"
+        startedAt:
+          type: string
+          format: date-time
+          description: When it started, or for an event when it arrived.
+        finishedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When it ended, or null while it runs or waits.
+        why:
+          type:
+            - string
+            - "null"
+          description: Why it failed, was skipped, waits or was stopped, in one sentence for the person, or null.
+        source:
+          type: string
+          x-extensible-enum:
+            - schedule
+            - run_now
+            - event
+          description: "What started it: its schedule, a person's Run now, or an outside event."
+    BotRoutineOrTriggerRunPage:
+      type: object
+      required:
+        - runs
+        - nextCursor
+      properties:
+        runs:
+          type: array
+          description: Newest first.
+          items:
+            $ref: "#/components/schemas/BotRoutineOrTriggerRun"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+  responses:
+    BotRoutinesForbidden:
+      description: "Bot Admin is off for this organization (BOT_ADMIN_OFF), or the
+        caller is not the Bot's owner, a Bot admin of it or an administrator of
+        the organization (PERMISSION_DENIED)."
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: ./common.yaml#/components/schemas/Problem
+          examples:
+            off:
+              value:
+                type: https://open.bot/errors/bot-admin-off
+                title: Bot Admin isn't available.
+                status: 403
+                detail: Bot Admin isn't available to you.
+                code: BOT_ADMIN_OFF
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            notAdmin:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Authorization required.
+                status: 403
+                detail: Only this Bot's owner, its Bot admins and organization admins can manage its routines.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotRoutinesBotNotFound:
+      description: The Bot does not exist, or the caller can't see it, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: ./common.yaml#/components/schemas/Problem
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/bot-not-found
+                title: Bot not found.
+                status: 404
+                detail: That Bot does not exist.
+                code: BOT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotRoutineItemNotFound:
+      description: The Bot does not exist or the caller can't see it, or the item does not exist or is not this Bot's.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: ./common.yaml#/components/schemas/Problem
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/bot-routine-not-found
+                title: Routine or trigger not found.
+                status: 404
+                detail: That routine or trigger does not exist.
+                code: BOT_ROUTINE_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    InvalidBotRoutineSwitch:
+      description: "The item can't be switched that way: a completed goal can't be
+        resumed, or its owner has 20 routines switched on already, or a path
+        parameter is malformed."
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: ./common.yaml#/components/schemas/Problem
+          examples:
+            completed:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: This goal is complete, so it can't be switched back on.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    BotRoutineOrTriggerPageExample:
+      summary: A Bot's routine and a goal with a webhook trigger.
+      value:
+        items:
+          - id: 3c1f9a52-7e2d-4b8a-9f10-6d5e4c3b2a19
+            kind: routine
+            name: Monday pipeline review
+            state: "on"
+            source: null
+            when: Every Monday at 8:00 AM
+            onlyIf: null
+            does: "Write the weekly review: new, slipped and at-risk deals."
+            partOf: null
+            createdBy:
+              id: user_7b2c
+              name: Maya Chen
+            postsIn:
+              conversationId: null
+              title: null
+              newEachRun: false
+            lastRun:
+              status: succeeded
+              at: 2026-12-07T16:00:41.000Z
+              why: null
+            nextRunAt: 2026-12-14T16:00:00.000Z
+            canResume: true
+          - id: 8a7b6c5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d
+            kind: goal
+            name: Keep the deal desk queue under five
+            state: "on"
+            source: null
+            when: When asked, or when one of its triggers fires
+            onlyIf: null
+            does: null
+            partOf: null
+            createdBy:
+              id: user_7b2c
+              name: Maya Chen
+            postsIn:
+              conversationId: null
+              title: null
+              newEachRun: false
+            lastRun: null
+            nextRunAt: null
+            canResume: true
+          - id: 1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a
+            kind: trigger
+            name: Webhook
+            state: paused
+            source:
+              id: webhook
+              name: Webhook
+            when: Its webhook is called
+            onlyIf: null
+            does: null
+            partOf:
+              kind: goal
+              id: 8a7b6c5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d
+              name: Keep the deal desk queue under five
+            createdBy:
+              id: user_7b2c
+              name: Maya Chen
+            postsIn:
+              conversationId: null
+              title: null
+              newEachRun: false
+            lastRun: null
+            nextRunAt: null
+            canResume: true
+        nextCursor: null
+    BotRoutineOrTriggerPausedExample:
+      summary: A routine, paused by a Bot admin.
+      value:
+        item:
+          id: 3c1f9a52-7e2d-4b8a-9f10-6d5e4c3b2a19
+          kind: routine
+          name: Monday pipeline review
+          state: paused
+          source: null
+          when: Every Monday at 8:00 AM
+          onlyIf: null
+          does: "Write the weekly review: new, slipped and at-risk deals."
+          partOf: null
+          createdBy:
+            id: user_7b2c
+            name: Maya Chen
+          postsIn:
+            conversationId: null
+            title: null
+            newEachRun: false
+          lastRun:
+            status: succeeded
+            at: 2026-12-07T16:00:41.000Z
+            why: null
+          nextRunAt: null
+          canResume: true
+    BotRoutineOrTriggerResumedExample:
+      summary: A routine, back on.
+      value:
+        item:
+          id: 3c1f9a52-7e2d-4b8a-9f10-6d5e4c3b2a19
+          kind: routine
+          name: Monday pipeline review
+          state: "on"
+          source: null
+          when: Every Monday at 8:00 AM
+          onlyIf: null
+          does: "Write the weekly review: new, slipped and at-risk deals."
+          partOf: null
+          createdBy:
+            id: user_7b2c
+            name: Maya Chen
+          postsIn:
+            conversationId: null
+            title: null
+            newEachRun: false
+          lastRun:
+            status: succeeded
+            at: 2026-12-07T16:00:41.000Z
+            why: null
+          nextRunAt: 2026-12-14T16:00:00.000Z
+          canResume: true
+    BotRoutineOrTriggerRunPageExample:
+      summary: An event wake-up's events, one skipped by its condition.
+      value:
+        runs:
+          - id: 5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b
+            status: skipped
+            startedAt: 2026-12-11T17:02:10.000Z
+            finishedAt: 2026-12-11T17:02:11.000Z
+            why: The condition was no.
+            source: event
+          - id: 0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f
+            status: succeeded
+            startedAt: 2026-12-10T14:00:00.000Z
+            finishedAt: 2026-12-10T14:00:41.000Z
+            why: null
+            source: event
+        nextCursor: null

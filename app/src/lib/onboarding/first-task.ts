@@ -80,7 +80,16 @@ export function firstTaskSuggestions({
 }
 
 /** What the first task step hands home, in router state: never in the address. */
-export type FirstTaskState = { firstTask?: unknown };
+export type FirstTaskRun = {
+  runId: string;
+  onboardingAttemptId?: string;
+  onboardingVersion: string;
+};
+
+export type FirstTaskState = {
+  firstTask?: unknown;
+  firstTaskRun?: FirstTaskRun;
+};
 
 /**
  * On home: the words the first task step handed over in router state, sent once with `start` when
@@ -88,14 +97,16 @@ export type FirstTaskState = { firstTask?: unknown };
  * state: a link can carry an address but not state, so no link can start a task.
  */
 export function useFirstTaskHandOff(
-  start: (text: string) => void,
+  start: (text: string, run?: FirstTaskRun) => void,
   ready: boolean,
 ): void {
-  const handed: unknown = useRouterState({
-    select: (state) => (state.location.state as FirstTaskState).firstTask,
+  const handed = useRouterState({
+    select: (state) => state.location.state as FirstTaskState,
   });
   const [task] = useState(() =>
-    typeof handed === "string" && handed.trim() !== "" ? handed : null,
+    typeof handed.firstTask === "string" && handed.firstTask.trim() !== ""
+      ? { text: handed.firstTask, run: handed.firstTaskRun }
+      : null,
   );
   const navigate = useNavigate();
   const sent = useRef(false);
@@ -105,7 +116,7 @@ export function useFirstTaskHandOff(
     if (task === null || !ready || sent.current) return;
     sent.current = true;
     void navigate({ to: "/", replace: true, state: {} as never }).then(() =>
-      latest.current(task),
+      latest.current(task.text, task.run),
     );
   }, [task, ready, navigate]);
 }

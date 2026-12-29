@@ -122,23 +122,11 @@ beforeEach(() => queryClient.clear());
 
 /*
  * EVERY TEST STARTS WITH A BROWSER THAT HOLDS NOTHING: no cookies, nothing in local or session
- * storage. A DOM test file registers one happy-dom window for all its tests, so a cookie one test set
- * was still there for the next: second-organization.test.tsx's entry-address cookie made a later
- * test ask with the page's cookies first. Its own clean-up wrote the cookie with `max-age=0`, which
- * happy-dom keeps as an empty cookie rather than removing (RFC 6265 §5.3 removes it); an expiry in
- * the past removes it in both.
+ * storage, nothing in the memory kept in their place. That is done for every package's tests, the
+ * desktop's too, by tests/support/each-test-starts-clean.ts, which every bunfig.toml loads after
+ * this file. A DOM test file registers one happy-dom window for all its tests, so a cookie one test
+ * set was still there for the next (second-organization.test.tsx's entry-address cookie).
  */
-beforeEach(() => {
-  if (typeof document === "undefined") return;
-  for (const pair of document.cookie.split(";")) {
-    const name = pair.split("=")[0]?.trim();
-    if (!name) continue;
-    // biome-ignore lint/suspicious/noDocumentCookie: removing what the last test left, as a browser would.
-    document.cookie = `${name}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
-  }
-  globalThis.localStorage?.clear();
-  globalThis.sessionStorage?.clear();
-});
 
 /** The longest stretch of a node's markup a failed assertion prints. */
 const PRINTED_NODE_CHARS = 300;

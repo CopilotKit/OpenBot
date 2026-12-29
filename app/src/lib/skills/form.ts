@@ -73,7 +73,7 @@ export function skillChange(
     summary: values.summary.trim(),
     instructions: values.instructions.trim(),
   });
-  const change: SkillChange = changedFields(text(opened), text(now));
+  const change = changedFields(text(opened), text(now)) as SkillChange;
   const before = new Set(opened.tools);
   const after = new Set(now.tools);
   const addTools = [...after].filter((ref) => !before.has(ref));

@@ -6,7 +6,7 @@ import type { AssignableRole } from "./assignableRole";
 /**
  * The changes to make. At least one.
  */
-export interface UpdatePersonRequest {
+export type UpdatePersonRequest = {
   /**
    * What OpenBot calls the person, 1 to 100 characters once trimmed. Only the person themselves may change it.
    * @minLength 1
@@ -19,4 +19,4 @@ export interface UpdatePersonRequest {
    * @deprecated
    */
   role?: AssignableRole;
-}
+} & ({ name: string } | { role: AssignableRole });

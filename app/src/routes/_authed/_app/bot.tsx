@@ -1,13 +1,12 @@
-import { CopilotChat } from "@copilotkit/react-core/v2";
-import { IconPlus } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
-import { TelemetryAssistantMessage } from "@/components/channels/telemetry-assistant-message";
+import { BotChatTranscript } from "@/components/channels/bot-chat-transcript";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import { useCardsFirst } from "@/components/computer/use-cards-first";
+import { IconPlus } from "@/components/icons";
 import {
   DetailPanel,
   detailFitsBeside,
@@ -348,9 +347,8 @@ function BotConversation({ agentId, name }: { agentId: string; name: string }) {
             />
           ) : null}
           {threadId ? (
-            <CopilotChat
+            <BotChatTranscript
               agentId={agentId}
-              messageView={{ assistantMessage: TelemetryAssistantMessage }}
               key={`${agentId}:${threadId}`}
               threadId={threadId}
             />

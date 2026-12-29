@@ -11,17 +11,25 @@
  * (https://platform.claude.com/docs/en/build-with-claude/thinking#progress-updates).
  *
  * WHAT THIS ENGINE DOES WITH THEM, and only on a run that asked for them (`showsProgressUpdates`):
- * each one is the step's words, as a progress line from any other model already is (AG-UI
- * TEXT_MESSAGE_* on the step's message, before its TOOL_CALL_START), and the same words are the
- * message's content in the run's snapshot, so the line stays once the run ends. An empty block says
- * nothing. The model's own message is not touched: the step keeps its signed thinking blocks as
- * Claude sent them, so a step that carries on in the same run passes them back unchanged.
+ * each one is a status line, sent on AG-UI's reasoning channel (REASONING_START, a reasoning message
+ * with the line, REASONING_END) before the TOOL_CALL_START it introduces, and the apps draw it in the
+ * turn's fold, never as the Bot's words (`ProgressUpdateLines`). An empty block says nothing, and an
+ * update that isn't a progress line (shared/progress-update.ts) is dropped. The model's own message
+ * is not touched: the step keeps its signed thinking blocks as Claude sent them, so a step that
+ * carries on in the same run passes them back unchanged.
+ *
+ * IT USED TO BE THE STEP'S WORDS (TEXT_MESSAGE_*, and the message's content in the snapshot). FOUND IN
+ * DOGFOODING, 16 Dec 2026: an update's summary, written by a model other than the Bot's, was that model
+ * declining to summarize ("The narration you've sent is ... I'll leave it at that rather than invent
+ * a rewrite."), and it stood in the conversation as the Bot's answer. Claude and ChatGPT keep what
+ * is said about the work in a folded area of its own, apart from the answer.
  *
  * A proxy in front of Claude that refuses the beta or the value is remembered for the life of the
  * process, as one that refuses context editing is, and asked as before.
  */
 import { ChatAnthropic } from "@langchain/anthropic";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import { isProgressLine } from "../../shared/progress-update.ts";
 import { links, providerWords, statusOf } from "./errors.ts";
 
 /** The beta that `display: "updates"` needs; without it the API refuses the value with a 400. */
@@ -29,12 +37,13 @@ export const PROGRESS_UPDATES_BETA = "thinking-display-updates-2026-08-18";
 
 /**
  * The Claude models that write progress updates between tool calls, as Anthropic lists them: Fable
- * 5, 5.1 and 5.2, Mythos 5.1 and 5.2, Opus 5.5 and Sonnet 5.5. Matched by id, after a
- * `provider:` or `anthropic/` prefix, in a gateway's dotted spelling (`claude-opus-5.5`) and with a
- * date or version after it, but never a later minor version (`claude-fable-5-3` is not Fable 5).
+ * 5, 5.1 and 5.2, Mythos 5.1 and 5.2, Opus 5.5 and 5.6, and Sonnet 5.5 and 5.6. Matched by id,
+ * after a `provider:` or `anthropic/` prefix, in a gateway's dotted spelling (`claude-opus-5.5`) and
+ * with a date or version after it, but never a later minor version (`claude-fable-5-3` is not Fable
+ * 5).
  */
 const WRITES_UPDATES =
-  /(?:^|[^a-z0-9])claude-(?:fable-5(?:-[12])?|mythos-5-[12]|opus-5-5|sonnet-5-5)(?!-\d{1,2}(?:\D|$))(?![a-z0-9.])/;
+  /(?:^|[^a-z0-9])claude-(?:fable-5(?:-[12])?|mythos-5-[12]|opus-5-[56]|sonnet-5-[56])(?!-\d{1,2}(?:\D|$))(?![a-z0-9.])/;
 
 /** Whether this Claude model writes progress updates between tool calls. */
 export function writesProgressUpdates(model: string): boolean {
@@ -161,6 +170,54 @@ export class ProgressWords {
       this.last = piece;
     }
     return said;
+  }
+}
+
+/**
+ * A step's progress updates as they stream, each held until its block ends (a chunk of another block,
+ * a call starting, the step's end: `end`), then said as one status line if it is a progress line
+ * (shared/progress-update.ts), or dropped. A line is short, and Anthropic says to expect a pause of
+ * several seconds before one opens anyway (Thinking, "Streaming thinking"), so holding it to its end
+ * costs the person nothing they would see.
+ */
+export class ProgressUpdateLines {
+  private open: { block: string; text: string } | undefined;
+  private readonly say: (line: string) => void;
+  private readonly dropped: (text: string) => void;
+
+  constructor(say: (line: string) => void, dropped: (text: string) => void) {
+    this.say = say;
+    this.dropped = dropped;
+  }
+
+  /** What this chunk carries: a progress update's text is held; any other block ends the one held. */
+  add(content: unknown): void {
+    if (!Array.isArray(content)) {
+      if (typeof content === "string" && content) this.end();
+      return;
+    }
+    for (const [position, part] of (content as Part[]).entries()) {
+      if (!part || typeof part !== "object") continue;
+      const block = `${part.index ?? position}`;
+      if (this.open && this.open.block !== block) this.end();
+      if (
+        part.type === "thinking" &&
+        typeof part.thinking === "string" &&
+        part.thinking
+      ) {
+        this.open ??= { block, text: "" };
+        this.open.text += part.thinking;
+      }
+    }
+  }
+
+  /** The update held, said or dropped. */
+  end(): void {
+    const held = this.open;
+    this.open = undefined;
+    if (!held?.text.trim()) return;
+    if (isProgressLine(held.text)) this.say(held.text.trim());
+    else this.dropped(held.text);
   }
 }
 

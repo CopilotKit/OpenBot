@@ -421,7 +421,11 @@ describe("CI's wiring of the shards to the total", () => {
     expect(total.name).toBe("tests");
     expect(total.needs).toEqual(["changes", "test"]);
     expect(total.if).toBe("always() && needs.changes.outputs.suite == 'true'");
-    expect(jobs.test!.if).toBe("needs.changes.outputs.suite == 'true'");
+    // The shards also wait for `format, lint, types` (scripts/ci-settle.test.ts); skipped after it
+    // failed, they leave the total red, never skipped.
+    expect(jobs.test!.if).toBe(
+      "needs.changes.outputs.suite == 'true' && !cancelled() && needs.changes.result == 'success' && (needs.static.result == 'success' || needs.static.result == 'skipped')",
+    );
     expect(jobs.verify!.needs).toContain("test-total");
     expect(jobs.verify!.needs).toContain("test");
     expect(jobs.verify!.needs).toContain("changes");

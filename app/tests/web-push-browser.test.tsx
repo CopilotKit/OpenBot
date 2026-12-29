@@ -17,6 +17,7 @@ import {
   webPushResponse,
 } from "./web-push-api";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Push notifications in this browser, in a real browser: Settings, Notifications' "Notifications in
@@ -67,7 +68,7 @@ const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "web-push.fixture.tsx")],
     target: "browser",
     external: ["maplibre-gl"],
@@ -684,7 +685,7 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
   },
 );
 
-/** The offer a conversation makes above its message box once a task has started (`NotifyPrompt`). */
+/** The offer a conversation makes in its composer once a task has started (`NotifyPrompt`). */
 const OFFER = "Get notified when your Bot finishes or needs your approval.";
 /** A Bot's page's row (`NotificationsOfferRow`). */
 const BOT_ROW = "Browser notifications";
@@ -759,9 +760,12 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
           path,
           shows,
         });
-        const row = page
-          .getByText(shows, { exact: true })
-          .locator("xpath=ancestor::*[@data-slot='item'][1]");
+        const row =
+          path === "/conversation-offer"
+            ? page.locator("[data-notify-prompt]")
+            : page
+                .getByText(shows, { exact: true })
+                .locator("xpath=ancestor::*[@data-slot='item'][1]");
         await expectSettled(() => row.innerText()).toContain(
           "add OpenBot to your Home Screen first",
         );
@@ -863,10 +867,9 @@ const OFFER_WINDOWS = [...WINDOWS, { width: 400, height: 844 }];
  * the words on each of its lines, read off the text's own boxes, one count per line it wraps to.
  */
 function sentenceDrawn(row: Locator) {
-  return row.evaluate((item) => {
-    const title = item.querySelector("[data-slot='item-title']");
-    const column = item.querySelector("[data-slot='item-content']");
-    if (!title || !column) throw new Error("no sentence");
+  return row.getByText(OFFER, { exact: true }).evaluate((title) => {
+    const strip = title.closest("[data-notify-prompt]");
+    if (!strip) throw new Error("no notification strip");
     const range = document.createRange();
     const lines = new Map<number, number>();
     const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
@@ -880,8 +883,8 @@ function sentenceDrawn(row: Locator) {
       }
     }
     return {
-      width: column.getBoundingClientRect().width,
-      row: item.getBoundingClientRect().width,
+      width: title.getBoundingClientRect().width,
+      row: strip.getBoundingClientRect().width,
       words: [...lines.entries()]
         .sort(([a], [b]) => a - b)
         .map(([, count]) => count),
@@ -931,9 +934,14 @@ describe.skipIf(!asked)(
                     document.body.scrollWidth > innerWidth,
                 );
                 expect(sideways).toBe(false);
-                const row = page
-                  .getByText(shows, { exact: true })
-                  .locator("xpath=ancestor::*[@data-slot='item'][1]");
+                const row =
+                  surface === "conversation"
+                    ? page.locator(
+                        'form[data-slot="composer"] [data-notify-prompt]',
+                      )
+                    : page
+                        .getByText(shows, { exact: true })
+                        .locator("xpath=ancestor::*[@data-slot='item'][1]");
                 const rowBox = await row.boundingBox();
                 expect(rowBox).toBeTruthy();
                 // Every button inside its row, on a phone too.

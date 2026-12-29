@@ -101,10 +101,16 @@ export function BotProfileHeader({
  */
 export function BotProfile({
   agent,
+  header = true,
+  lead,
   settings,
   manage,
 }: {
   agent: AgentProfile;
+  /** Whether to draw the Bot's orb and lines at the top: Bot Admin draws its own above its tabs. */
+  header?: boolean;
+  /** What comes after what it needs from you and before For you: Bot Admin's setup rows. */
+  lead?: React.ReactNode;
   /** The Bot's settings rows, where a page draws them here; the Bot page puts them on its Settings tab. */
   settings?: React.ReactNode;
   /** Pin, hide, duplicate, reset, delete. */
@@ -119,13 +125,25 @@ export function BotProfile({
 
   return (
     <>
-      <BotProfileHeader agent={agent} />
-      <div className="mt-4">
+      {header ? (
+        <>
+          <BotProfileHeader agent={agent} />
+          <div className="mt-4">
+            <BotPausedBanner agentId={agent.id} />
+          </div>
+        </>
+      ) : (
+        /*
+         * Under a page's own header (Bot admin's), no wrapper: an empty one took the page's 32px
+         * under its tabs, and the first section added its own 48px on top, a gap of 80px.
+         */
         <BotPausedBanner agentId={agent.id} />
-      </div>
+      )}
 
       {/* Its questions and approvals, its tasks, and what its check-ins found, in one card. */}
       <BotNeedsYou agentId={agent.id} />
+
+      {lead}
 
       <PageSection title="For you">
         {/* Whether this Bot's Shared-app calls are being refused right now, with the button that

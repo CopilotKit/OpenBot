@@ -304,12 +304,18 @@ export function BotOrb({
   seed,
   name,
   size = 32,
+  drawnAt = size,
   state = "idle",
   startedBy,
 }: {
   seed: string;
   name: string;
   size?: number;
+  /**
+   * The size in px it shows at on screen, where a zoom around it draws it larger than `size`. It
+   * picks the silk (`SILK`), so a zoomed orb doesn't show a small picture blown up.
+   */
+  drawnAt?: number;
   state?: BotOrbState;
   startedBy?: BotOrbStartedBy;
 }) {
@@ -333,7 +339,12 @@ export function BotOrb({
         } as CSSProperties
       }
     >
-      <BotOrbArt look={look} size={size} />
+      {/*
+       * Sized by a class, not only by its 100%: the app's menus, lists and pickers shrink every svg
+       * in a row that has no size class to 16px (`[&_svg:not([class*='size-'])]:size-4`), so an orb
+       * in a To: list or a menu was drawn small at the top of its box, above the name beside it.
+       */}
+      <BotOrbArt className="size-full" look={look} size={drawnAt} />
     </span>
   );
 }

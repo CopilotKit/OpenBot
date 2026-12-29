@@ -33,7 +33,7 @@ import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
 /*
  * An app's page in the personal edition is read by the one person running OpenBot on their own
  * computer. It said team things there: "Each person connects their own account through OpenBot",
- * "This deployment holds one key for every app like this", "a Bot sees only what that person can
+ * "This deployment holds one key for every connector like this", "a Bot sees only what that person can
  * see", "There is no token to paste". This draws the real page and its connect card in both
  * editions: the personal one speaks to you, and the team one keeps its words exactly.
  */
@@ -236,7 +236,7 @@ test("the connect card in personal with apps not set up points to Setup, not an 
     }),
   );
   expect(text).toContain(
-    "Connecting apps isn't set up yet, so you can't connect or disconnect this account here. Set it up in Settings under Setup.",
+    "Connecting accounts isn't available on this OpenBot yet. You can't connect or disconnect this account here until it is. Set it up in Settings under Setup.",
   );
   expect(text).not.toMatch(TEAM_WORDS);
   expect(text).not.toMatch(/composio|grant/i);
@@ -260,7 +260,7 @@ test("the same brokered page in team keeps every word", async () => {
     "Each person connects their own account through OpenBot.",
   );
   expect(text).toContain(
-    "This deployment holds one key for every app like this. Each person connects their own account, and a Bot sees only what that person can see. There is no token to paste.",
+    "This deployment holds one key for every connector like this. Each person connects their own account, and a Bot sees only what that person can see. There is no token to paste.",
   );
   expect(text).toContain("Through OpenBot");
 });
@@ -281,7 +281,7 @@ test("the team connect card keeps its words, connected and with no key", async (
     draw({ edition: "team", server: brokered("OAUTH2"), configured: false }),
   );
   expect(missing).toContain(
-    "Set COMPOSIO_API_KEY on this deployment. Until then, this account can't be connected or disconnected here. The app stays turned on, and its tool grants still stand.",
+    "Set COMPOSIO_API_KEY on this deployment. Until then, this account can't be connected or disconnected here. The connector stays turned on, and its tool grants still stand.",
   );
 });
 
@@ -298,15 +298,15 @@ test("the Browse apps tile and the directory it opens speak to you in personal, 
   // No count: the directory is the vendor's and grows, so a number here goes stale.
   for (const provider of ["composio", "arcade"] as const) {
     expect(moreAppsRow(provider, true, "personal").description).toBe(
-      "More apps you can connect.",
+      "More connectors you can connect.",
     );
     expect(moreAppsRow(provider, true).description).toBe(
-      "Apps nobody here has reviewed. Each person connects their own account.",
+      "Connectors nobody here has reviewed. Each person connects their own account.",
     );
   }
   expect(directoryDescriptions()).toEqual({
-    page: "Connect an app to make its tools available to Bots. Each person still connects their own account before a Bot reads anything.",
-    search: "Search by name. Nobody here has reviewed these apps.",
+    page: "Add a connector to make its tools available to Bots. Each person still connects their own account before a Bot reads anything.",
+    search: "Search by name. Nobody here has reviewed these connectors.",
   });
 });
 

@@ -56,6 +56,8 @@ import {
   type Transports,
   transportsQueryOptions,
 } from "@/lib/delivery";
+import { gateNotice, reachSentence } from "@openbot/shared/feature-gates";
+import { useFeatureGate } from "@/lib/feature-gates/use-feature-gate";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
@@ -168,10 +170,26 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
    * A transport the deployment cannot reach is a row that says why rather than one that opens a
    * dialog whose every button is disabled. A phone with a code already on its way stays reachable,
    * so the code can still be confirmed.
+   *
+   * Why it can't is read through the one rule for a feature that can be missing (lib/feature-gates):
+   * not set up where OpenBot runs, which no admin's switch turns on and which nobody on OpenBot Cloud
+   * can set up; turned off for this person by an admin; or on. "An admin has to turn on Slack and
+   * Teams first" was said for the first, to the admin of their own organization on OpenBot Cloud.
    */
+  const gates: Record<Transport, ReturnType<typeof useFeatureGate>> = {
+    slack: useFeatureGate("slack", { before: transports.data?.slack }),
+    teams: useFeatureGate("teams", { before: transports.data?.teams }),
+    sms: useFeatureGate("sms", { before: transports.data?.sms }),
+  };
+  const gateOf = (transport: Transport) => {
+    const gate = gates[transport];
+    return gate.pending ? null : gate;
+  };
+  /** Whether this way of reaching the person is set up here and on for them. */
+  const on = (transport: Transport) =>
+    !!transports.data?.[transport] && gateOf(transport)?.state.kind === "on";
   const open = (transport: Transport) =>
-    !!transports.data?.[transport] ||
-    (transport === "sms" && challengeId !== "");
+    on(transport) || (transport === "sms" && challengeId !== "");
   const summary = (transport: Transport) => {
     if (transport === "sms" && challengeId) {
       return "A verification code is on its way. Enter it to finish.";
@@ -180,10 +198,20 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
       return "Your link code is ready to send. Open this to see it again.";
     }
     if (open(transport)) return TRANSPORT[transport].summary;
-    return transport === "sms"
-      ? "Text messages aren't set up yet. An admin has to turn them on first."
-      : "Not set up yet. An admin has to turn on Slack and Teams first.";
+    // Set up as far as the gate knows, yet not offered here: said as not set up, to nobody's action.
+    return (
+      gateOf(transport)?.notice?.text ??
+      gateNotice(
+        transport,
+        { kind: "notSetUp", setUpBy: "openbot" },
+        { admin: false, setsUp: false, edition: "team" },
+      )?.text ??
+      ""
+    );
   };
+  /** Where the one reader who can change a transport that isn't on goes to change it. */
+  const actionOf = (transport: Transport) =>
+    open(transport) ? undefined : gateOf(transport)?.notice?.action;
 
   return (
     <>
@@ -209,8 +237,14 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
         {connected.isPending || !destinations ? null : destinations.length ===
           0 ? (
           <PageEmpty icon={IconSend} title="No destinations connected">
-            Bots reach you here once you link Slack or Microsoft Teams, or
-            connect a phone.
+            {/* Only the ways that are on here: on OpenBot Cloud, with no Slack, it said to link Slack. */}
+            {transports.data && Object.values(gates).every((g) => !g.pending)
+              ? reachSentence({
+                  slack: on("slack"),
+                  teams: on("teams"),
+                  sms: on("sms"),
+                })
+              : null}
           </PageEmpty>
         ) : (
           <PageRows>
@@ -274,13 +308,19 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
         </ConfirmDialog>
       </PageSection>
       <PageSection
-        description="In a Slack or Teams channel that others can read, the Bot replies to you in a direct message."
+        // Said only where Slack or Teams is on: it explains a channel nobody here can link.
+        description={
+          on("slack") || on("teams")
+            ? "In a Slack or Teams channel that others can read, the Bot replies to you in a direct message."
+            : undefined
+        }
         title="Connect a conversation"
       >
-        {transports.data ? (
+        {transports.data && Object.values(gates).every((g) => !g.pending) ? (
           <PageRows>
             {(Object.keys(TRANSPORT) as Transport[]).map((transport, index) => {
               const opens = open(transport);
+              const action = actionOf(transport);
               return (
                 <Fragment key={transport}>
                   {index > 0 ? <Separator /> : null}
@@ -302,6 +342,16 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
                     {opens ? (
                       <ItemActions>
                         <IconChevronRight className="size-4 text-muted-foreground" />
+                      </ItemActions>
+                    ) : action ? (
+                      <ItemActions>
+                        <Button
+                          render={<Link to={action.to} />}
+                          size="sm"
+                          variant="outline"
+                        >
+                          {action.label}
+                        </Button>
                       </ItemActions>
                     ) : null}
                   </Item>

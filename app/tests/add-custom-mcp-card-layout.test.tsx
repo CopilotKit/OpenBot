@@ -1,17 +1,12 @@
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  setDefaultTimeout,
-} from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
@@ -58,7 +53,7 @@ function marksModule(): string {
 }
 
 async function bundle(fixture: string): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, fixture)],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -290,7 +285,7 @@ describe.skipIf(!asked)("add_custom_mcp's cards", () => {
             }
 
             const approval = cards["approval-add"];
-            expect(approval?.title).toBe("Add Sandbar as an app");
+            expect(approval?.title).toBe("Add Sandbar as a connector");
             expect(approval?.app).toBe("Sandbar");
             expect(approval?.address).toBe("https://api.sandbar.com/mcp");
             expect(approval?.text).toContain("Can't use it");
@@ -300,7 +295,7 @@ describe.skipIf(!asked)("add_custom_mcp's cards", () => {
 
             expect(cards.running).toMatchObject({
               state: "running",
-              title: "Add custom MCP",
+              title: "Add custom MCP connector",
               badge: "Adding",
               app: "Sandbar",
               live: null,
@@ -311,7 +306,10 @@ describe.skipIf(!asked)("add_custom_mcp's cards", () => {
               app: "Sandbar",
               address: "https://api.sandbar.com/mcp",
               live: "not_connected",
-              link: { text: "Open in Apps", href: "/connections/sandbar" },
+              link: {
+                text: "Open in Connectors",
+                href: "/connections/sandbar",
+              },
             });
             // Its one press, named "Connect Sandbar" to a screen reader.
             expect(cards["sign-in"]?.buttons).toEqual(["Connect"]);

@@ -14,6 +14,7 @@ import { inflateSync } from "node:zlib";
 import { Window } from "happy-dom";
 import { oklchToHex } from "../../tokens/src/color";
 import { scheme } from "../../tokens/src/scheme";
+import { appVite } from "./app-vite";
 
 // It starts real processes (scripts/test-timeouts.ts): at least 15 s; its tests need tools a laptop may lack, so it was not timed here, not bun's default 5 s.
 setDefaultTimeout(20_000);
@@ -32,7 +33,6 @@ setDefaultTimeout(20_000);
  * the server answer a built file: the file, with the type its extension names.
  */
 
-const APP = join(import.meta.dir, "..");
 const BACKGROUND = oklchToHex(scheme.light.background);
 /** The icons OpenBot Cloud's staging copy names in their place (src/lib/page-icon.ts). */
 const STAGING = {
@@ -49,22 +49,10 @@ let meta = new Map<string, string>();
 
 beforeAll(async () => {
   out = await mkdtemp(join(tmpdir(), "openbot-page-icon-"));
-  const build = Bun.spawn({
-    cmd: [
-      process.execPath,
-      "--bun",
-      "node_modules/vite/bin/vite.js",
-      "build",
-      "--outDir",
-      out,
-      "--emptyOutDir",
-      "--logLevel",
-      "error",
-    ],
-    cwd: APP,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  const build = appVite(
+    ["build", "--outDir", out, "--emptyOutDir", "--logLevel", "error"],
+    { stdout: "pipe", stderr: "pipe" },
+  );
   const [code, stderr] = await Promise.all([
     build.exited,
     new Response(build.stderr).text(),

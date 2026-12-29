@@ -57,11 +57,7 @@ test("Claude: the last tool, the system prompt and the conversation are marked f
       assert.equal(result.events.at(-1)!.type, "RUN_FINISHED");
     });
     const { body } = provider.requests[0]!;
-    assert.deepEqual(marks(body), [
-      "top-level",
-      "tool:recall_earlier_results",
-      "system",
-    ]);
+    assert.deepEqual(marks(body), ["top-level", "tool:get_weather", "system"]);
     assert.deepEqual(body.cache_control, EPHEMERAL);
     // The instructions are the same words, now a block that carries the mark.
     const system = body.system as Block[];

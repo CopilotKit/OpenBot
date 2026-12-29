@@ -6,7 +6,7 @@ import type { Authoring } from "./authoring";
 /**
  * What to change on one rule. A field left out keeps its value. A new `cedar` or `cel` replaces the text that decides the rule; its effect, id and place stay.
  */
-export interface BoundaryRuleChange {
+export type BoundaryRuleChange = {
   /**
    * The rule's new text, as one Cedar policy whose effect matches the rule's. It must be one OpenBot can check against its schema.
    * @minLength 1
@@ -40,4 +40,11 @@ export interface BoundaryRuleChange {
    */
   english?: string | null;
   authoring?: Authoring;
-}
+} & (
+  | { cedar: string }
+  | { cel: string }
+  | { name: string | null }
+  | { description: string | null }
+  | { english: string | null }
+  | { authoring: Authoring }
+);

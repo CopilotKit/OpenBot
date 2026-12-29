@@ -61,8 +61,7 @@ faint to carry a control on its own.
 
 A raised surface (a card, a menu, a dialog, the message box) has a lit top edge: its top border is
 `border-lit`, as if light fell from above. In dark it is brighter than the sides (the text at 20%), in
-light fainter (6%). It is a border color, not a shadow, so nothing in the page gains a shadow. Write
-`border border-border border-t-border-lit`; the primitives already do.
+light fainter (6%). The primitives use `border border-border border-t-border-lit`.
 
 A line is one pixel of the screen: `--hairline`, 1px, and half a CSS pixel on a sharp (2x) screen.
 Tailwind's `border`, `border-t` and `divide-y` take it as their width, and a drawn line (a
@@ -75,15 +74,12 @@ are halved.
   so is a list of rows (`PageRows`), split by lines inside it. If a card looks wrong where you
   put it, the layout is wrong, not the token.
 - **In the page, the level is the color. Above it, the level is the shadow.** Nothing in the page
-  has a shadow, and a shadow never decorates: it says how far something floats.
+  has a shadow except the message box, which sits slightly above the transcript on `shadow-xs`.
 - **Neighbors never match.** The frame is darker than the panel and the panel darker than a card,
   in light and in dark. In dark, a fill on a card is lighter than the card, so a button never reads
   as a hole. A menu's highlight differs from the menu and from the panel.
 - **No level in between.** A surface that needs a shade or a shadow the levels don't have is a
   change to the system (below), not a `bg-card/80`, a `color-mix()` or a `shadow-md` in a screen.
-- **One exception, agreed: onboarding's business card** (`components/onboarding/business-card.tsx`).
-  It is a card held in the hand, not a group on the panel: a faint wash of `primary` toward one
-  corner and `shadow-2xl`. Nothing else borrows it.
 
 [`app/tests/design-tokens.test.ts`](../app/tests/design-tokens.test.ts) holds the order of the
 colors, and [`app/tests/ui-look-guard.test.ts`](../app/tests/ui-look-guard.test.ts) the shadows.
@@ -154,6 +150,9 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   screens as they were, it is the wrong change.
 - **Every state, both modes.** A primitive is done when rest, hover, focus, pressed, disabled and
   invalid are all drawn, in light and in dark, and the keyboard reaches it.
+- **An alert is named by its title.** An `Alert` with an `AlertTitle` points `aria-labelledby` at it,
+  so a screen reader names the notice before reading it, and a test finds it by role and name. With
+  no title it has no name, and a name the caller gives wins. Don't wire the id by hand in a screen.
 - **Keyboard focus is a solid ring in `ring`, drawn outside the control.** The edge turns `ring`
   and 3px more are drawn outside it, 4px in all: `focus-visible:border-ring focus-visible:ring-3
   focus-visible:ring-ring`, or the same on `has-[…:focus-visible]` where a field is a group.

@@ -16,6 +16,7 @@ import {
   MINE_CALLS,
   mineWaitingRequests,
 } from "./settings-tool-cards-mine.calls";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The person's-own cards hold their layout in a conversation and read as the screens they list or
@@ -85,7 +86,7 @@ function answer(path: string): unknown {
 }
 
 async function bundle(fixture: string): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, fixture)],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -262,7 +263,7 @@ const APPROVAL_TITLES: Record<string, string[]> = {
   membership: ["Join an organization"],
   devices: ["Change your settings"],
   browser: ["Sign Scout out of a site"],
-  key: ["Check that an app's key still works"],
+  key: ["Check that a connector's key still works"],
   windows: ["Create your Windows computer"],
 };
 

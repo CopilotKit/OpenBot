@@ -40,6 +40,7 @@ import {
   getConversation,
   listConversations,
 } from "./api/generated/conversations/conversations";
+import { getApprovalMode } from "./api/generated/approvals/approvals";
 import { listEventWakeUps } from "./api/generated/event-wake-ups/event-wake-ups";
 import type { ConversationSummary } from "./api/generated/model";
 import { getModelCatalogue } from "./api/generated/models/models";
@@ -210,6 +211,24 @@ export const queries = {
   approvalInbox: () => ({
     queryKey: [...KINDS.approvals, "inbox"],
     queryFn: loadApprovalInbox,
+  }),
+  /**
+   * Whether the person's Bots act without asking in one conversation, by its thread. Null on an OpenBot from before
+   * Skip approvals, which has no choice to show.
+   */
+  conversationSkip: (threadId: string) => ({
+    queryKey: [...KINDS.approvals, "skip", threadId],
+    queryFn: async () => {
+      try {
+        return (
+          (await getApprovalMode(ORGANIZATION_ID, ME, threadId))
+            .skipApprovals ?? null
+        );
+      } catch (error) {
+        if (notOffered(error, ["CONVERSATION_NOT_FOUND"])) return null;
+        throw error;
+      }
+    },
   }),
   /** What the Bots' check-ins found for the person, every page. */
   checkIns: () => ({
@@ -533,9 +552,18 @@ export const queries = {
         (page) => page.routines,
       ),
   }),
-  /** The models a Bot may run on. */
-  modelCatalogue: () => ({
-    queryKey: ["models", "catalogue"],
-    queryFn: () => getModelCatalogue(ORGANIZATION_ID),
+  /**
+   * The models a Bot may run on. For a chat's picker, the chat's: where Bot Admin is offered and its
+   * Bot allows only some models, the server lists only those, its default always among them.
+   */
+  modelCatalogue: (conversationId?: string) => ({
+    queryKey: conversationId
+      ? ["models", "catalogue", { conversation: conversationId }]
+      : ["models", "catalogue"],
+    queryFn: () =>
+      getModelCatalogue(
+        ORGANIZATION_ID,
+        conversationId ? { conversation: conversationId } : undefined,
+      ),
   }),
 };

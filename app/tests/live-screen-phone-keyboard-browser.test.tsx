@@ -16,6 +16,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * TAKING OVER A BOT'S BROWSER ON A PHONE: the phone's keyboard comes up for the Bot's page's text fields, and what is
@@ -123,7 +124,7 @@ const BROWSER_STATE = {
 } as BotBrowserApiState;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "bot-screen-record-layout.fixture.tsx"),
     ],
@@ -578,6 +579,12 @@ describe.skipIf(!asked)("Taking over a Bot's browser on a phone", () => {
             .map((message) => message.text)
             .join(""),
         ).toBe(`atai@copilotkit.aix${copied}`);
+        // The paste went as a paste, for the Bot's page to get a paste event of its own; the typing as typing.
+        expect(
+          bot.sent
+            .filter((message) => message.type === "text" && message.paste)
+            .map((message) => message.text),
+        ).toEqual([copied]);
       } finally {
         await close();
       }

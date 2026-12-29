@@ -1,4 +1,3 @@
-import { IconFileText } from "./icons";
 import {
   type ReactNode,
   useCallback,
@@ -8,6 +7,7 @@ import {
 } from "react";
 import { CopilotKitSignInWait } from "./CopilotKitSignInWait";
 import { ExternalLink } from "./ExternalLink";
+import { IconFileText } from "./icons";
 import {
   cancelLocalEval,
   connectCopilotKitApps,
@@ -16,6 +16,7 @@ import {
   signInToCopilotKit,
 } from "./localEvalCli";
 import { engineTooSmallSaid } from "./localReadiness";
+import { REGULAR } from "./nativeBuild";
 import { PausePodman, PodmanGoAhead } from "./PodmanGoAhead";
 import { InlineFailure, type Problem } from "./Problem";
 import { Sections, SetupRail } from "./Sections";
@@ -58,7 +59,7 @@ const COULD_NOT_CHECK = "Couldn’t check your OpenBot account. Try again.";
  * chose, and connected apps get what a Bot sends them.
  */
 const WHAT_SIGNING_IN_SENDS =
-  "Signing in gets your free license key and sets up your apps. OpenBot keeps your conversations and files on this computer.";
+  "Signing in gets your free license key and sets up your connectors. OpenBot keeps your conversations and files on this computer.";
 /**
  * The signed-out step's lede. The first screen says every part of OpenBot runs on this computer, so
  * this one says only what the step is for: the license key, and that signing in gets it.
@@ -120,7 +121,7 @@ export function engineWaitMs(asked: number): number {
  *
  * Signed in, it connects this installation's apps before moving on: CopilotKit makes or replays
  * the installation's Composio project for this account. That can only add apps. A failure says
- * so, with Connect apps to try again and Continue to go on without them, and every Start tries
+ * so, with Set up connectors to try again and Continue to go on without them, and every Start tries
  * again by itself.
  */
 export function CopilotKitAccount({
@@ -478,9 +479,9 @@ export function CopilotKitAccount({
     (seen.at === "failed" && seen.retry === "sign-in");
   const behindRow = behind?.(
     connecting
-      ? "The rest of the install starts once your apps are set up."
+      ? "The rest of the install starts once your connectors are set up."
       : appsFailed
-        ? "The rest of the install starts when you connect your apps or continue."
+        ? "The rest of the install starts when you set up your connectors or continue."
         : // Not known yet: nothing about signing in to somebody who may be signed in already.
           checkingAccount
           ? "The rest of the install starts when this step is done."
@@ -494,9 +495,9 @@ export function CopilotKitAccount({
         {agreement
           ? "Accept the license agreement"
           : connecting
-            ? "Setting up your apps"
+            ? "Setting up your connectors"
             : appsFailed
-              ? "Connect your apps"
+              ? "Set up your connectors"
               : refused
                 ? refused.switchEngine
                   ? "Switch to Docker Desktop or Podman"
@@ -510,7 +511,7 @@ export function CopilotKitAccount({
       {!checkingAccount && !agreement && (
         <p className="lede">
           {connecting || appsFailed
-            ? "OpenBot uses your account to set up apps like Gmail and Slack."
+            ? "OpenBot uses your account to set up connectors such as Gmail and Slack."
             : refused
               ? refused.said
               : waitingForEngine
@@ -574,8 +575,11 @@ export function CopilotKitAccount({
           it up, as Install's own row says it. While Docker Desktop starts or a password prompt is
           up, it says what the person may have to do in that window, whatever the step is at. The
           password prompt comes only on Continue in its card, and a closed one has Try again. */}
-      {goAhead && <PodmanGoAhead goAhead={goAhead} />}
-      {pauseOffer && <PausePodman key={pauseOffer} offer={pauseOffer} />}
+      {/* Regular's Podman machine only: a native build has none to ask about. */}
+      {REGULAR && goAhead && <PodmanGoAhead goAhead={goAhead} />}
+      {REGULAR && pauseOffer && (
+        <PausePodman key={pauseOffer} offer={pauseOffer} />
+      )}
       {/* Not while setup's failure is shown: the install that brings the engine up has stopped,
           and a spinner saying it is coming waited forever under it. Its Try again starts it. */}
       {waitingForEngine
@@ -599,7 +603,9 @@ export function CopilotKitAccount({
           onCancel={cancelSignIn}
         />
       )}
-      {seen.at === "apps" && <StatusLine>Connecting your apps…</StatusLine>}
+      {seen.at === "apps" && (
+        <StatusLine>Preparing your connectors…</StatusLine>
+      )}
       {seen.at === "apps-failed" && (
         <>
           <InlineFailure problem={seen.problem} />
@@ -640,7 +646,7 @@ export function CopilotKitAccount({
       {seen.at === "apps-failed" && (
         <>
           <button type="button" onClick={() => connectApps(seen.version)}>
-            Connect apps
+            Set up connectors
           </button>
           <button
             type="button"

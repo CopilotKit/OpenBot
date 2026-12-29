@@ -18,6 +18,7 @@ import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillBody, type TodaySkill } from "./skills-api";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Admin's overview and sidebar, and Skills, in a real browser in the app's real frames
@@ -123,7 +124,7 @@ function answer(path: string, learning: boolean): unknown {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "learning-offered.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

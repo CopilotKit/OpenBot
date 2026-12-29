@@ -88,14 +88,16 @@ describe("what the list says about where its apps were connected", () => {
 
   test("the count names the move only where a move listed every app", () => {
     expect(stillToReconnect(2, [{}, {}])).toBe(
-      "2 apps from your move still need reconnecting",
+      "2 connectors from your move still need reconnecting",
     );
     expect(stillToReconnect(1)).toBe(
-      "1 app from your move still needs reconnecting",
+      "1 connector from your move still needs reconnecting",
     );
     expect(stillToReconnect(2, [gmail, {}])).toBe(
-      "2 apps still need reconnecting",
+      "2 connectors still need reconnecting",
     );
-    expect(stillToReconnect(1, [gmail])).toBe("1 app still needs reconnecting");
+    expect(stillToReconnect(1, [gmail])).toBe(
+      "1 connector still needs reconnecting",
+    );
   });
 });

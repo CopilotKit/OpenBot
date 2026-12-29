@@ -1,0 +1,113 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "Save a document titled 'Ocean facts' whose body is 30 numbered facts about the ocean, one sentence each. Call save_document right away, with no words before it.",
+        "model": "gpt-4o-mini",
+        "turnIndex": 0,
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "save_document",
+            "arguments": "{\"title\":\"Ocean facts\",\"body\":\"1. The ocean covers over 70% of the Earth's surface.\\n2. There are five main oceans: the Pacific, Atlantic, Indian, Southern, and Arctic.\\n3. The Pacific Ocean is the largest and deepest ocean, covering more area than all the continents combined.\\n4. The Mariana Trench in the Pacific is the deepest part of the world's oceans.\\n5. About 94% of the living space on Earth is found in the ocean.\\n6. The ocean holds about 97% of the Earth's water.\\n7. The Great Barrier Reef in Australia is the largest coral reef system in the world.\\n8. Ocean currents play a significant role in regulating Earth's climate.\\n9. More than 80% of the ocean is unexplored and unmapped.\\n10. The ocean is home to over 230,000 known species, with millions more yet to be discovered.\\n11. The average depth of the ocean is about 12,080 feet (3,682 meters).\\n12. The ocean produces over half of the world's oxygen through photosynthesis by phytoplankton.\\n13. Saltwater makes up about 97% of the water in the ocean.\\n14. The Gulf Stream is one of the strongest ocean currents, flowing from the Gulf of Mexico to the North Atlantic.\\n15. The ocean plays a critical role in the water",
+            "id": "call_m4AbHxvKwJPQLM6SBIzbMe9H"
+          }
+        ],
+        "finishReason": "length",
+        "usage": {
+          "prompt_tokens": 186,
+          "completion_tokens": 300,
+          "total_tokens": 486,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "audio_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "accepted_prediction_tokens": 0,
+            "rejected_prediction_tokens": 0
+          }
+        }
+      },
+      "recordedTimings": {
+        "ttftMs": 3883,
+        "interChunkDelaysMs": [
+          1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        ],
+        "totalDurationMs": 3884
+      },
+      "metadata": {
+        "systemHash": "cd5993c9",
+        "toolsHash": "65d586d3",
+        "requestHash": "3b38feb905032aa9"
+      }
+    },
+    {
+      "match": {
+        "userMessage": "Your last reply reached the output token limit before any of your answer was written",
+        "model": "gpt-4o-mini",
+        "turnIndex": 0,
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "save_document",
+            "arguments": "{\"title\":\"Ocean facts\",\"body\":\"1. The ocean covers about 71% of the Earth's surface. 2. The Pacific Ocean is the largest and deepest ocean on Earth. 3. More than 80% of the ocean is unexplored and unmapped. 4. The ocean is home to an estimated 230,000 marine species. 5. The average depth of the ocean is about 12,080 feet (3,682 meters). 6. The Great Barrier Reef is the largest coral reef system in the world. 7. Ocean currents influence weather and climate patterns globally. 8. The Mariana Trench is the deepest part of the world's oceans, reaching about 36,000 feet (10,973 meters) deep. 9. The ocean produces more than half of the world's oxygen. 10. The Gulf Stream is a strong ocean current that originates in the Gulf of Mexico.\"}",
+            "id": "call_0E0pgoaeNRkOckSBv9HaEBko"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 283,
+          "completion_tokens": 197,
+          "total_tokens": 480,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "audio_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "accepted_prediction_tokens": 0,
+            "rejected_prediction_tokens": 0
+          }
+        }
+      },
+      "recordedTimings": {
+        "ttftMs": 2616,
+        "interChunkDelaysMs": [
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0
+        ],
+        "totalDurationMs": 2617
+      },
+      "metadata": {
+        "systemHash": "cd5993c9",
+        "toolsHash": "65d586d3",
+        "requestHash": "e61d779e98337a95"
+      }
+    }
+  ]
+}

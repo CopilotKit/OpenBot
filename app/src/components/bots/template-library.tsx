@@ -62,7 +62,6 @@ export function TemplateLibrary({
       <AppsToolbar
         count={`${shown.length} ${shown.length === 1 ? "template" : "templates"}`}
         label="Search templates"
-        mayAdd={false}
         onSearch={onSearch}
         placeholder="Search templates"
         search={search}

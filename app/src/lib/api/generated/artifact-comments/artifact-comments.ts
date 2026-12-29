@@ -44,11 +44,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -112,10 +146,20 @@ export const getListArtifactCommentThreadsQueryKey = (
   artifactId: string,
   params?: ListArtifactCommentThreadsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/artifacts/${artifactId}/comment-threads`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listArtifactCommentThreads>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListArtifactCommentThreadsQueryOptions = <
@@ -169,7 +213,13 @@ export const getListArtifactCommentThreadsQueryOptions = <
     Awaited<ReturnType<typeof listArtifactCommentThreads>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listArtifactCommentThreads>>,
+      TError
+    >;
+  };
 };
 
 export type ListArtifactCommentThreadsQueryResult = NonNullable<
@@ -183,6 +233,10 @@ export type ListArtifactCommentThreadsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the artifact's comment threads, newest first, each with every comment in it. Open threads only unless status says otherwise. Anybody signed in who may view the artifact may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List an artifact's comment threads
+ */
 export function useListArtifactCommentThreads<
   TData = Awaited<ReturnType<typeof listArtifactCommentThreads>>,
   TError =
@@ -216,8 +270,16 @@ export function useListArtifactCommentThreads<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactCommentThreads>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the artifact's comment threads, newest first, each with every comment in it. Open threads only unless status says otherwise. Anybody signed in who may view the artifact may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List an artifact's comment threads
+ */
 export function useListArtifactCommentThreads<
   TData = Awaited<ReturnType<typeof listArtifactCommentThreads>>,
   TError =
@@ -251,39 +313,16 @@ export function useListArtifactCommentThreads<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListArtifactCommentThreads<
-  TData = Awaited<ReturnType<typeof listArtifactCommentThreads>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ArtifactCommentsNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  artifactId: string,
-  params?: ListArtifactCommentThreadsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listArtifactCommentThreads>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactCommentThreads>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the artifact's comment threads, newest first, each with every comment in it. Open threads only unless status says otherwise. Anybody signed in who may view the artifact may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List an artifact's comment threads
  */
-
 export function useListArtifactCommentThreads<
   TData = Awaited<ReturnType<typeof listArtifactCommentThreads>>,
   TError =
@@ -309,7 +348,46 @@ export function useListArtifactCommentThreads<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactCommentThreads>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the artifact's comment threads, newest first, each with every comment in it. Open threads only unless status says otherwise. Anybody signed in who may view the artifact may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List an artifact's comment threads
+ */
+export function useListArtifactCommentThreads<
+  TData = Awaited<ReturnType<typeof listArtifactCommentThreads>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  artifactId: string,
+  params?: ListArtifactCommentThreadsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listArtifactCommentThreads>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactCommentThreads>>,
+    TError
+  >;
 } {
   const queryOptions = getListArtifactCommentThreadsQueryOptions(
     organizationId,
@@ -321,7 +399,13 @@ export function useListArtifactCommentThreads<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listArtifactCommentThreads>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -344,37 +428,16 @@ export const createArtifactCommentThread = async (
   headers: CreateArtifactCommentThreadHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactCommentThread> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactCommentThread>(
     getCreateArtifactCommentThreadUrl(organizationId, artifactId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(createArtifactCommentThreadRequest),
     },
   );
@@ -455,6 +518,7 @@ export type CreateArtifactCommentThreadMutationVariables = {
 };
 
 /**
+ * Start a thread on the artifact with its first comment, on the version the person is looking at, and optionally on a stretch of its text or one of its elements. With sendToBot, the thread is handed to a Bot at once, as sendArtifactCommentThreadToBot does. Anybody signed in who may view the artifact may start one.
  * @summary Start a comment thread
  */
 export const useCreateArtifactCommentThread = <
@@ -521,9 +585,19 @@ export const getGetArtifactCommentThreadQueryKey = (
   artifactId: string,
   threadId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/artifacts/${artifactId}/comment-threads/${threadId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getArtifactCommentThread>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetArtifactCommentThreadQueryOptions = <
@@ -579,7 +653,13 @@ export const getGetArtifactCommentThreadQueryOptions = <
     Awaited<ReturnType<typeof getArtifactCommentThread>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactCommentThread>>,
+      TError
+    >;
+  };
 };
 
 export type GetArtifactCommentThreadQueryResult = NonNullable<
@@ -593,6 +673,10 @@ export type GetArtifactCommentThreadQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one thread with every comment in it, open or resolved. Anybody signed in who may view the artifact may read it.
+ * @summary Read a comment thread
+ */
 export function useGetArtifactCommentThread<
   TData = Awaited<ReturnType<typeof getArtifactCommentThread>>,
   TError =
@@ -626,8 +710,16 @@ export function useGetArtifactCommentThread<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactCommentThread>>,
+    TError
+  >;
 };
+/**
+ * Return one thread with every comment in it, open or resolved. Anybody signed in who may view the artifact may read it.
+ * @summary Read a comment thread
+ */
 export function useGetArtifactCommentThread<
   TData = Awaited<ReturnType<typeof getArtifactCommentThread>>,
   TError =
@@ -661,39 +753,16 @@ export function useGetArtifactCommentThread<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetArtifactCommentThread<
-  TData = Awaited<ReturnType<typeof getArtifactCommentThread>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ArtifactCommentsNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  artifactId: string,
-  threadId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getArtifactCommentThread>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactCommentThread>>,
+    TError
+  >;
 };
 /**
+ * Return one thread with every comment in it, open or resolved. Anybody signed in who may view the artifact may read it.
  * @summary Read a comment thread
  */
-
 export function useGetArtifactCommentThread<
   TData = Awaited<ReturnType<typeof getArtifactCommentThread>>,
   TError =
@@ -719,7 +788,46 @@ export function useGetArtifactCommentThread<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactCommentThread>>,
+    TError
+  >;
+};
+/**
+ * Return one thread with every comment in it, open or resolved. Anybody signed in who may view the artifact may read it.
+ * @summary Read a comment thread
+ */
+export function useGetArtifactCommentThread<
+  TData = Awaited<ReturnType<typeof getArtifactCommentThread>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  artifactId: string,
+  threadId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactCommentThread>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getArtifactCommentThread>>,
+    TError
+  >;
 } {
   const queryOptions = getGetArtifactCommentThreadQueryOptions(
     organizationId,
@@ -731,7 +839,13 @@ export function useGetArtifactCommentThread<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getArtifactCommentThread>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -756,37 +870,16 @@ export const createArtifactComment = async (
   headers: CreateArtifactCommentHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactCommentThread> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactCommentThread>(
     getCreateArtifactCommentUrl(organizationId, artifactId, threadId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(createArtifactCommentRequest),
     },
   );
@@ -868,6 +961,7 @@ export type CreateArtifactCommentMutationVariables = {
 };
 
 /**
+ * Add a comment to a thread. A reply to a resolved thread opens it again. Anybody signed in who may view the artifact may reply.
  * @summary Reply in a comment thread
  */
 export const useCreateArtifactComment = <
@@ -923,27 +1017,6 @@ export const deleteArtifactComment = async (
   headers: DeleteArtifactCommentHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDeleteArtifactCommentUrl(
       organizationId,
@@ -954,7 +1027,7 @@ export const deleteArtifactComment = async (
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1038,6 +1111,7 @@ export type DeleteArtifactCommentMutationVariables = {
 };
 
 /**
+ * Delete one of the caller's own comments. Deleting a thread's only comment deletes the thread. Only the person who wrote it may delete it, and a Bot's reply is deleted by the person it answered for.
  * @summary Delete a comment
  */
 export const useDeleteArtifactComment = <
@@ -1092,33 +1166,12 @@ export const resolveArtifactCommentThread = async (
   headers: ResolveArtifactCommentThreadHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactCommentThread> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactCommentThread>(
     getResolveArtifactCommentThreadUrl(organizationId, artifactId, threadId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1199,6 +1252,7 @@ export type ResolveArtifactCommentThreadMutationVariables = {
 };
 
 /**
+ * Mark a thread resolved. Resolving one already resolved changes nothing. The person who started it, and anybody who may edit the artifact, may resolve it.
  * @summary Resolve a comment thread
  */
 export const useResolveArtifactCommentThread = <
@@ -1253,33 +1307,12 @@ export const reopenArtifactCommentThread = async (
   headers: ReopenArtifactCommentThreadHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactCommentThread> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactCommentThread>(
     getReopenArtifactCommentThreadUrl(organizationId, artifactId, threadId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1360,6 +1393,7 @@ export type ReopenArtifactCommentThreadMutationVariables = {
 };
 
 /**
+ * Open a resolved thread again. Reopening one already open changes nothing. Anybody who may resolve it may reopen it.
  * @summary Reopen a comment thread
  */
 export const useReopenArtifactCommentThread = <
@@ -1415,37 +1449,16 @@ export const sendArtifactCommentThreadToBot = async (
   headers: SendArtifactCommentThreadToBotHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactCommentThread> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactCommentThread>(
     getSendArtifactCommentThreadToBotUrl(organizationId, artifactId, threadId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(sendArtifactCommentThreadToBotRequest),
     },
   );
@@ -1528,6 +1541,7 @@ export type SendArtifactCommentThreadToBotMutationVariables = {
 };
 
 /**
+ * Hand the thread to a Bot, which reads it and answers as "<Bot> for <person>" with the caller's access, and may change the artifact and resolve the thread. The Bot is the one that made the artifact unless botId names another, and must be one the caller may use. The Bot works in a conversation of the caller's own with it, which botRequest.conversationId names. Sending a thread again, after the Bot answered or failed, asks it again. Anybody signed in who may view the artifact may send a thread.
  * @summary Send a comment thread to a Bot
  */
 export const useSendArtifactCommentThreadToBot = <

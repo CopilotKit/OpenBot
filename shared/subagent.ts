@@ -164,6 +164,96 @@ export function readSubagentResult(text: string): SubagentResult | null {
   return null;
 }
 
+/**
+ * A HELPER STARTED IN THE BACKGROUND, AS CLAUDE CODE STARTS ONE.
+ *
+ * Claude Code runs a subagent in the background by default: the launch returns at once, the parent
+ * keeps working, and the subagent's result reaches it later "as a completion notification", "marked
+ * as an automated event rather than a message from you" (code.claude.com/docs/en/sub-agents, read
+ * 2026-12-14). Cursor's `is_background` subagents and Grok Build's workflows leave the parent free the
+ * same way. Ours used to hold the Bot's next step until every helper of the step had answered, and
+ * helpers were 40% of a task's time.
+ *
+ * So a helper's call is answered at once with {@link SubagentLaunched}, and its result arrives later
+ * as an activity message of its own ({@link SUBAGENT_DONE_ACTIVITY}), placed in the conversation
+ * where it arrived. The app draws the call's card from that message once it is there, and as working
+ * until then. A server or app from before reads neither: the call's answer is a result it doesn't
+ * know, and an activity type it doesn't know is not drawn.
+ */
+export type SubagentLaunched = {
+  background: "running";
+  /** The helper's own thread, the one {@link subagentThreadId} derives. */
+  threadId: string;
+  /** For the model: what happens next. */
+  next?: string;
+};
+
+/** The call's answer when it started a helper in the background, or null when it is not one. */
+export function readSubagentLaunched(text: string): SubagentLaunched | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+    if (typeof parsed === "string") parsed = JSON.parse(parsed);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    return null;
+  const value = parsed as Record<string, unknown>;
+  return value.background === "running" && typeof value.threadId === "string"
+    ? (value as SubagentLaunched)
+    : null;
+}
+
+/** The activity type a background helper's result is written under. */
+export const SUBAGENT_DONE_ACTIVITY = "openbot-subagent-done";
+
+const SUBAGENT_DONE_PREFIX = "subagent-done:";
+
+/** The id of the message a background helper's result arrives in: one per call that started it. */
+export function subagentDoneMessageId(toolCallId: string): string {
+  return `${SUBAGENT_DONE_PREFIX}${toolCallId}`;
+}
+
+/**
+ * What a background helper's result message holds: the call that started it, the part it was given,
+ * and its result, the same {@link SubagentResult} a helper that ran in place answers its call with.
+ */
+export type SubagentDone = {
+  toolCallId: string;
+  /** The part it was given, as the Bot wrote it (cut short). */
+  task?: string;
+  result: SubagentResult;
+};
+
+/**
+ * A background helper's result out of a conversation's message, or null for any other message.
+ * Read from an activity message whose type is {@link SUBAGENT_DONE_ACTIVITY}; a result this side
+ * can't read is no result.
+ */
+export function readSubagentDone(message: {
+  role?: unknown;
+  activityType?: unknown;
+  content?: unknown;
+}): SubagentDone | null {
+  if (message.role !== "activity") return null;
+  if (message.activityType !== SUBAGENT_DONE_ACTIVITY) return null;
+  const content = message.content;
+  if (!content || typeof content !== "object" || Array.isArray(content))
+    return null;
+  const value = content as Record<string, unknown>;
+  if (typeof value.toolCallId !== "string" || !value.toolCallId) return null;
+  const result = readSubagentResult(JSON.stringify(value.result ?? null));
+  if (!result) return null;
+  return {
+    toolCallId: value.toolCallId,
+    ...(typeof value.task === "string" && value.task
+      ? { task: value.task }
+      : {}),
+    result,
+  };
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**

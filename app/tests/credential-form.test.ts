@@ -1,13 +1,12 @@
 import { expect, test } from "bun:test";
 import { credentialFormSchema } from "@/lib/credentials/form";
 
-test("requires credential type, provider, key ID, and secret", () => {
+test("requires a provider and a secret", () => {
   expect(
-    credentialFormSchema.safeParse({
-      kind: "model",
-      provider: "",
-      keyId: "",
-      plaintext: "",
-    }).success,
+    credentialFormSchema.safeParse({ provider: "", plaintext: "" }).success,
   ).toBeFalse();
+  expect(
+    credentialFormSchema.safeParse({ provider: "openai", plaintext: "sk-1" })
+      .success,
+  ).toBeTrue();
 });

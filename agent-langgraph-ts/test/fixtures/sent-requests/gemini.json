@@ -618,14 +618,13 @@
           "role": "model",
           "parts": [
             {
-              "thoughtSignature": "sig-call-recall",
               "functionCall": {
-                "id": "call-recall",
                 "name": "recall_earlier_results",
                 "args": {
                   "call_id": "call-paris"
                 }
-              }
+              },
+              "thoughtSignature": "sig-call-recall"
             }
           ]
         },

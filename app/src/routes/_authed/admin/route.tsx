@@ -1,14 +1,10 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
-import { ConnectionBanner } from "@/components/layout/connection-banner";
-import { PlanBanner } from "@/components/layout/plan-banner";
-import { SidebarShell } from "@/components/layout/sidebar-shell";
-import { SidebarInset } from "@/components/ui/sidebar";
+import { ConfigurationFrame } from "@/components/layout/configuration-frame";
 import { BotListScopeProvider } from "@/lib/agents/list-scope";
 import { adminGate } from "@/lib/auth/admin-gate";
 import { learningOfferedQueryOptions } from "@/lib/learning/queries";
 import { loadFirstScreen } from "@/lib/route-data";
-import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authed/admin")({
   // Admin is for an admin of the organization the person works in (lib/auth/admin-gate.ts).
@@ -26,23 +22,11 @@ export const Route = createFileRoute("/_authed/admin")({
 
 function RouteComponent() {
   return (
-    // The same inset panel as the app's shell; see `_app.tsx`.
-    <SidebarShell className="h-svh overflow-hidden">
-      <AdminSidebar />
-      <SidebarInset
-        className={cn(
-          "min-h-0 min-w-0 overflow-hidden",
-          // Beside the list, the page drops its left corners: the two are one card.
-          "md:peer-data-[variant=inset]:peer-data-[state=expanded]:rounded-l-none",
-        )}
-      >
-        <ConnectionBanner />
-        <PlanBanner />
-        {/* Admin's screens list every Bot in the organization (lib/agents/list-scope.tsx). */}
-        <BotListScopeProvider scope="organization">
-          <Outlet />
-        </BotListScopeProvider>
-      </SidebarInset>
-    </SidebarShell>
+    <ConfigurationFrame sidebar={<AdminSidebar />}>
+      {/* Admin's screens list every Bot in the organization. */}
+      <BotListScopeProvider scope="organization">
+        <Outlet />
+      </BotListScopeProvider>
+    </ConfigurationFrame>
   );
 }

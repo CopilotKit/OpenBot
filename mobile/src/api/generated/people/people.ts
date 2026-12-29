@@ -18,6 +18,7 @@ import type {
   Preferences,
   RequestAccountDeletionRequest,
   ServiceTerms,
+  SignOutPersonResponse,
   StandingInstructions,
   UnexpectedErrorResponse,
   UpdatePersonRequest,
@@ -25,6 +26,54 @@ import type {
 } from "../model";
 
 import { apiRequest } from "../../request";
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
+
+const jsonRequestOptions = <Method extends string>(
+  method: Method,
+  body: unknown,
+  headers: globalThis.Parameters<typeof getHeaders>[number],
+) => ({
+  method,
+  headers: getHeaders({ "Content-Type": "application/json" }, headers),
+  body: JSON.stringify(body),
+});
 
 export const getListPeopleUrl = (
   organizationId: string,
@@ -99,37 +148,11 @@ export const updatePerson = async (
   updatePersonRequest: UpdatePersonRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<PersonResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<PersonResponse>(
     getUpdatePersonUrl(organizationId, personId),
     {
       ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(updatePersonRequest),
+      ...jsonRequestOptions("PATCH", updatePersonRequest, options?.headers),
     },
   );
 };
@@ -184,6 +207,81 @@ export const restorePersonAccess = async (
   );
 };
 
+export const getSignOutPersonUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/sign-out`;
+};
+
+/**
+ * End a member's sign-ins, from their next request: their browser sessions, and the apps they are signed in to (the phone app, OpenBot Desktop and the command line), whose access and refresh tokens stop working together. They can sign in again. Their API keys and everything of theirs stay. Only an administrator may do this, never to themselves: they use deleteSession. For somebody who belongs to other organizations too, only the sign-ins working in this one end. The ones working in another organization are left, signedInElsewhere says so, and they can still open this organization from there. To keep a person out of this organization however they are signed in, suspend them.
+ * @summary Sign a person out of all devices
+ */
+export const signOutPerson = async (
+  organizationId: string,
+  personId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<SignOutPersonResponse> => {
+  return apiRequest<SignOutPersonResponse>(
+    getSignOutPersonUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getSuspendPersonUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/suspend`;
+};
+
+/**
+ * Suspend a member of the organization: from their next request they have no access to it, however they are signed in, and every request they make in it answers 403 with the code MEMBERSHIP_SUSPENDED. Their open connections close, their runs stop, and nothing scheduled runs for them. Nothing of theirs is deleted: their role, teams, connections, Bots, conversations, files, settings and API keys stay as they are, and reactivatePerson gives it all back. Their other organizations are not affected. Only an administrator may do this, never to themselves, never to somebody the deployment's configuration names as an administrator, and to an owner only as an owner. Suspending somebody already suspended changes nothing and records nothing.
+ * @summary Pause a person's access
+ */
+export const suspendPerson = async (
+  organizationId: string,
+  personId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<PersonResponse> => {
+  return apiRequest<PersonResponse>(
+    getSuspendPersonUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getReactivatePersonUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/reactivate`;
+};
+
+/**
+ * End a member's suspension. They have the access they had, with the same role, from their next request, and their scheduled work runs again. Nothing else ends a suspension: not signing in again, not a directory, and not being removed and added back. Only an administrator may do this. Reactivating somebody who is not suspended changes nothing and records nothing.
+ * @summary Give a suspended person their access back
+ */
+export const reactivatePerson = async (
+  organizationId: string,
+  personId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<PersonResponse> => {
+  return apiRequest<PersonResponse>(
+    getReactivatePersonUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
 export const getAdvanceOnboardingUrl = (
   organizationId: string,
   personId: string,
@@ -201,37 +299,11 @@ export const advanceOnboarding = async (
   advanceOnboardingRequest: AdvanceOnboardingRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<OnboardingResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<OnboardingResponse>(
     getAdvanceOnboardingUrl(organizationId, personId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(advanceOnboardingRequest),
+      ...jsonRequestOptions("POST", advanceOnboardingRequest, options?.headers),
     },
   );
 };
@@ -303,37 +375,15 @@ export const acceptServiceTerms = async (
   acceptServiceTermsRequest: AcceptServiceTermsRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ServiceTerms> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ServiceTerms>(
     getAcceptServiceTermsUrl(organizationId, personId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(acceptServiceTermsRequest),
+      ...jsonRequestOptions(
+        "POST",
+        acceptServiceTermsRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -380,37 +430,11 @@ export const updateStandingInstructions = async (
   standingInstructions: StandingInstructions,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<StandingInstructions> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<StandingInstructions>(
     getUpdateStandingInstructionsUrl(organizationId, personId),
     {
       ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(standingInstructions),
+      ...jsonRequestOptions("PATCH", standingInstructions, options?.headers),
     },
   );
 };
@@ -457,37 +481,15 @@ export const updatePreferences = async (
   updatePreferencesRequest: UpdatePreferencesRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Preferences> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Preferences>(
     getUpdatePreferencesUrl(organizationId, personId),
     {
       ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(updatePreferencesRequest),
+      ...jsonRequestOptions(
+        "PATCH",
+        updatePreferencesRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -534,37 +536,15 @@ export const createCompanySignInTicket = async (
   createCompanySignInTicketRequest: CreateCompanySignInTicketRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<CompanySignInTicket> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<CompanySignInTicket>(
     getCreateCompanySignInTicketUrl(organizationId, personId),
     {
       ...options,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(createCompanySignInTicketRequest),
+      ...jsonRequestOptions(
+        "POST",
+        createCompanySignInTicketRequest,
+        options?.headers,
+      ),
     },
   );
 };
@@ -598,35 +578,13 @@ export const requestAccountDeletion = async (
   requestAccountDeletionRequest: RequestAccountDeletionRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<DeletedAccount> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<DeletedAccount>(getRequestAccountDeletionUrl(), {
     ...options,
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...getHeaders(options?.headers),
-    },
-    body: JSON.stringify(requestAccountDeletionRequest),
+    ...jsonRequestOptions(
+      "POST",
+      requestAccountDeletionRequest,
+      options?.headers,
+    ),
   });
 };
 

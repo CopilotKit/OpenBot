@@ -68,6 +68,8 @@ export type AuditEvent = {
    * (components/manage/audit-page.tsx, `withPeopleNamed`).
    */
   startedBy?: string;
+  /** The shared conversation a Bot's run worked for, when it worked for one. */
+  conversation?: { id: string; name: string | null };
 };
 
 type NameFor = (botId: string) => string;
@@ -254,7 +256,8 @@ export function whatName(event: AuditEvent): string {
  * was nobody's approval (see {@link givenWithoutAsking}).
  */
 export function whatText(event: AuditEvent, storedNames = true): string {
-  if (!storedNames && givenWithoutAsking(event)) return "Let a Bot use an app";
+  if (!storedNames && givenWithoutAsking(event))
+    return "Let a Bot use a connector";
   const action = actionOf(event);
   if (action) return auditActionWords(action);
   const change =
@@ -613,10 +616,15 @@ export function startedByText(
       return startedByKindText(kind, deployment);
     default: {
       const person = personOf(event);
-      if (!person) return "A person";
-      return viewer && person.toLowerCase() === viewer.trim().toLowerCase()
-        ? "You"
-        : person;
+      const who = !person
+        ? "A person"
+        : viewer && person.toLowerCase() === viewer.trim().toLowerCase()
+          ? "You"
+          : person;
+      // A run that worked for a shared conversation names it, and who asked.
+      if (event.conversation)
+        return `For ${event.conversation.name ?? "a shared conversation"}, asked by ${who === "You" ? "you" : who}`;
+      return who;
     }
   }
 }
@@ -706,6 +714,11 @@ const CHANGE_OUTCOME_WORDS: Readonly<Record<string, string>> = {
   unknown: "Outcome unknown",
 };
 
+/** A `configuration.changed` row whose change set nothing, in place of "Configuration changed". */
+const CHANGE_DECISIONS: Readonly<Record<string, string>> = {
+  licence_extension_requested: "Sent",
+};
+
 export function decisionText(event: AuditEvent, storedNames = true): string {
   const payload = event.payload ?? {};
   if (event.eventType === "capability.changed")
@@ -747,6 +760,10 @@ export function decisionText(event: AuditEvent, storedNames = true): string {
     // A subtask its turn's stop ended is stopped, as its row in the conversation says: not a failure.
     (event.eventType === "agent.subagent_failed" && payload.reason === "stopped"
       ? "Stopped"
+      : undefined) ??
+    (event.eventType === "configuration.changed" &&
+    typeof payload.change === "string"
+      ? CHANGE_DECISIONS[payload.change]
       : undefined) ??
     (legacy ? undefined : DECISIONS[event.eventType]) ??
     (outcome === "refused"
@@ -865,10 +882,10 @@ function notConnectedLine(prompt: ConnectPrompt, storedNames: boolean): string {
       ? `The Bot needed more of ${prompt.title} to ${prompt.need.replace(/^to\s+/i, "").replace(/[\s.]+$/, "")}.`
       : `The Bot needed more of ${prompt.title} than it was given.`;
   if (prompt.reason === "reconnect")
-    return `${prompt.title} is no longer connected. Reconnect it in Apps.`;
+    return `${prompt.title} is no longer connected. Reconnect it in Connectors in the sidebar.`;
   if (prompt.reason === "shared")
     return `${prompt.title} uses a shared account nobody has connected yet. Ask an admin to connect it.`;
-  return `${prompt.title} isn't connected. Connect it in Apps.`;
+  return `${prompt.title} isn't connected. Connect it in Connectors in the sidebar.`;
 }
 
 /**
@@ -889,10 +906,27 @@ function approvalText(event: AuditEvent): string | undefined {
     // Allowed by the person's own answer earlier in the conversation, not by a rule.
     if (outcome?.source === "conversation" && outcome.behaviour === "allow")
       return "Allowed for this conversation";
+    // Auto mode's safety check, a person's setting for the action, or a link from fetched content.
+    const bySource =
+      typeof outcome?.source === "string" &&
+      typeof outcome.behaviour === "string"
+        ? SOURCE_DECISIONS[`${outcome.source}:${outcome.behaviour}`]
+        : undefined;
+    if (bySource) return bySource;
     const behaviour = outcome?.behaviour;
     return typeof behaviour === "string"
       ? GATE_DECISIONS[behaviour]
       : undefined;
+  }
+  // Skip approvals turned on or off, by whom and where: what a row it let through is read beside.
+  if (event.eventType === "approval.settings_changed") {
+    const changed = payload.changed as { skipApprovals?: unknown } | undefined;
+    const skip = changed?.skipApprovals;
+    const where =
+      payload.layer === "bot" ? "for this Bot" : "for one conversation";
+    if (skip === true) return `Turned on Skip approvals ${where}`;
+    if (skip === false) return `Turned off Skip approvals ${where}`;
+    if (skip === null) return "Follows the Bot's Skip approvals again";
   }
   // An admin's guidance for auto-review, saved or taken away. Nothing was decided about an action.
   if (event.eventType === "approval.guidance_changed")
@@ -924,6 +958,21 @@ const PERSON_DECISIONS: Record<string, string> = {
   allow_always: "Always allowed by a person",
   deny: "Denied by a person",
   handled: "Done by a person",
+};
+
+/**
+ * What the gate decided, where who decided it is the point: auto mode's safety check in place of a
+ * person, what a person set for one app action, or a link that came from a page the Bot read. By
+ * `source:behaviour`; any other pair reads as GATE_DECISIONS says.
+ */
+const SOURCE_DECISIONS: Record<string, string> = {
+  "auto_mode:allow": "Allowed by auto mode",
+  "auto_mode:deny": "Held back by auto mode",
+  "skip_approvals:allow": "Allowed: approvals were skipped",
+  "tool_permission:allow": "Always allowed for this action",
+  "tool_permission:ask": "Asked a person first: set to always ask",
+  "tool_permission:deny": "Blocked for this action",
+  "link:ask": "Asked a person first: a link from a page",
 };
 
 const GATE_DECISIONS: Record<string, string> = {

@@ -18,6 +18,7 @@ import {
 } from "./people-lists-api";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Every list of people pages and searches the way Admin's People does, and a person is only ever
@@ -63,7 +64,7 @@ type Window = { width: number; height: number };
 const SARS = [SARAH.name, SARA.name, SARITA.name];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "people-lists.fixture.tsx")],
     target: "browser",
     external: ["maplibre-gl"],

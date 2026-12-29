@@ -1,4 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect } from "bun:test";
+import { test } from "../../tests/support/browser-test";
+import { expectSettled } from "../../tests/support/settled-read";
 import {
   asked,
   browser,
@@ -13,7 +15,6 @@ import {
   toTheAiStep,
   withSetupWindow,
 } from "./setupLayout.browser.harness";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The setup window's approved layouts, step by step, and the screens for an OpenBot this app is too
@@ -586,11 +587,11 @@ describe.concurrent.skipIf(!asked)("approved layout: account", () => {
               mode: "fail",
               problem: {
                 said:
-                  "OpenBot couldn't connect your apps. " +
+                  "OpenBot couldn't set up your connectors. " +
                   "Check the internet connection and the organization's sign-in settings before trying again. ".repeat(
                     12,
                   ),
-                detail: "The connection was reset while connecting apps.",
+                detail: "The connection was reset while setting up connectors.",
               },
             });
             globalThis.__workbench!.setAnswer("local_eval_terms", {
@@ -599,7 +600,7 @@ describe.concurrent.skipIf(!asked)("approved layout: account", () => {
             });
           });
           await page
-            .getByRole("heading", { name: "Connect your apps" })
+            .getByRole("heading", { name: "Set up your connectors" })
             .waitFor();
           await shot("long-failure");
           await check(initial.titleY);
@@ -842,7 +843,7 @@ describe.concurrent.skipIf(!asked)("approved layout: agreement", () => {
           );
           await page.keyboard.press("Enter");
           await page
-            .getByRole("heading", { name: "Connect your apps" })
+            .getByRole("heading", { name: "Set up your connectors" })
             .waitFor();
           await settled(page);
           if (process.env.OPENBOT_APP_SHOTS)
@@ -888,7 +889,7 @@ describe.concurrent.skipIf(!asked)("approved layout: agreement", () => {
             }),
           );
           await page
-            .getByRole("button", { name: "Connect apps", exact: true })
+            .getByRole("button", { name: "Set up connectors", exact: true })
             .click();
           await page
             .getByRole("heading", { name: "Connect your AI" })

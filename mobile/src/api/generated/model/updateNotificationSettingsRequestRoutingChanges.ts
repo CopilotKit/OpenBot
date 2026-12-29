@@ -13,4 +13,10 @@ export type UpdateNotificationSettingsRequestRoutingChanges = {
   question?: UpdateRouteChange;
   attention?: UpdateRouteChange;
   appAccessRequest?: AppAccessRequestRouteChange;
-};
+} & (
+  | { progress: UpdateRouteChange }
+  | { decision: UpdateRouteChange }
+  | { question: UpdateRouteChange }
+  | { attention: UpdateRouteChange }
+  | { appAccessRequest: AppAccessRequestRouteChange }
+);

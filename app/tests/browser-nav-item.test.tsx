@@ -35,7 +35,7 @@ import { settleReactWork } from "./settle-react-work";
 /**
  * The main menu says when a recording is live. Teaching a Bot a task is how a skill is recorded, so while any of the
  * person's Recorders records (the server's `activity`: the OpenBot browser's, or one in their everyday browser), the
- * Skills entry carries a red dot named for the recording, and a tooltip saying the same. Nothing extra otherwise.
+ * Plugins entry carries a red dot named for the recording, and a tooltip saying the same. Nothing extra otherwise.
  *
  * Drawn through the real sidebar, against the server's Browser state route as shared/openbot-browser.ts types it.
  */
@@ -191,7 +191,7 @@ const dots = (footer: HTMLElement) =>
     .queryAllByRole("img")
     .map((dot) => dot.getAttribute("aria-label"));
 
-test("a recording puts a red dot named for it on Skills, ticking while it records, and Stop takes it away", async () => {
+test("a recording puts a red dot named for it on Plugins, ticking while it records, and Stop takes it away", async () => {
   state = { ...idleState(), activity: receipt("recording") };
   const { view } = renderSidebar();
   const footer = await footerOf(view);
@@ -199,9 +199,9 @@ test("a recording puts a red dot named for it on Skills, ticking while it record
     name: /^Recording: Submit the receipt, 1:2\d$/,
   });
   expect(dot.querySelector(".bg-destructive")).not.toBeNull();
-  // On Skills, and on Skills alone: the entry carries the recording's name with its own, for a screen reader.
+  // On Plugins: the entry carries the recording's name with its own, for a screen reader.
   const skills = within(footer).getByRole("link", {
-    name: /^Skills Recording: Submit the receipt, 1:2\d$/,
+    name: /^Plugins Recording: Submit the receipt, 1:2\d$/,
   });
   expect(skills.getAttribute("href")).toBe("/skills");
   expect(skills.contains(dot)).toBe(true);
@@ -232,7 +232,7 @@ test("a recording puts a red dot named for it on Skills, ticking while it record
   ).toBeTruthy();
   state = idleState();
   await waitFor(() => expect(dots(footer)).toEqual([]), { timeout: 2000 });
-  expect(within(footer).getByRole("link", { name: "Skills" })).toBeTruthy();
+  expect(within(footer).getByRole("link", { name: "Plugins" })).toBeTruthy();
 });
 
 test("while a recording starts the dot shows, and is not yet live", async () => {
@@ -245,7 +245,7 @@ test("while a recording starts the dot shows, and is not yet live", async () => 
   expect(dot.querySelector(".bg-destructive")).toBeNull();
 });
 
-test("nothing recording, or OpenBot unable to run a browser, puts nothing extra on Skills", async () => {
+test("nothing recording, or OpenBot unable to run a browser, puts nothing extra on Plugins", async () => {
   const { view, queryClient } = renderSidebar();
   const footer = await footerOf(view);
   await waitFor(() =>
@@ -254,7 +254,7 @@ test("nothing recording, or OpenBot unable to run a browser, puts nothing extra 
     ),
   );
   expect(dots(footer)).toEqual([]);
-  expect(within(footer).getByRole("link", { name: "Skills" })).toBeTruthy();
+  expect(within(footer).getByRole("link", { name: "Plugins" })).toBeTruthy();
   expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull();
   cleanup();
 

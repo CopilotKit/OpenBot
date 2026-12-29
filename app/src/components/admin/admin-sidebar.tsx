@@ -1,27 +1,22 @@
-import { Link, type LinkOptions } from "@tanstack/react-router";
-import type * as React from "react";
+import { Link, type LinkOptions, useRouterState } from "@tanstack/react-router";
+import { useCallback } from "react";
 import { useAdminSections } from "@/components/admin/admin-sections";
-import { IconArrowLeft } from "@/components/icons";
-import { CARD_BESIDE_PAGE } from "@/components/layout/section-panel";
+import { SectionStrip } from "@/components/app-sidebar/section-strip";
+import { RailSidebar } from "@/components/layout/rail-sidebar";
+import { SectionPanel } from "@/components/layout/section-panel";
 import { usePendingRequestCounts } from "@/components/plugins/access-requests";
-import { SettingsAreaSwitch } from "@/components/settings/settings-area-switch";
 import {
-  Sidebar,
   SidebarContent,
   SidebarGroup,
   SidebarGroupLabel,
-  SidebarHeader,
   SidebarMenu,
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarRail,
 } from "@/components/ui/sidebar";
-import { useBackToApp } from "@/lib/history-trail";
 import { managePaths } from "@/lib/manage-paths";
-import { cn } from "@/lib/utils";
+import { isBotAdminPath } from "@/lib/sections";
 
-const appLinkOptions = { to: "/" } satisfies LinkOptions;
 /** Admin's Apps page, where requests for apps are answered. */
 const APPS_TO = managePaths("team").plugins().to;
 const adminLinkOptions = { to: "/admin" } satisfies LinkOptions;
@@ -31,56 +26,34 @@ const adminLinkOptions = { to: "/admin" } satisfies LinkOptions;
  * `useAdminSections()`, because the grouping is the only navigation help this screen offers, and two
  * orderings of the same links is worse than either one.
  */
-export function AdminSidebar({
-  ...props
-}: React.ComponentProps<typeof Sidebar>) {
+export function AdminSidebar() {
   const sections = useAdminSections();
+  const inBotAdmin = useRouterState({
+    select: (state) => isBotAdminPath(state.location.pathname),
+  });
+  const hasBots = sections.some(({ items }) =>
+    items.some(({ linkOptions }) => linkOptions.to === "/bot-admin"),
+  );
+  // The Organization group can sit below the fold. Keep the selected Bots row in view.
+  const revealBots = useCallback(
+    (panel: HTMLDivElement | null) => {
+      if (!inBotAdmin || !hasBots) return;
+      const link = panel?.querySelector('a[href="/bot-admin"]');
+      if (link && getComputedStyle(link).visibility === "visible") {
+        link.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    },
+    [hasBots, inBotAdmin],
+  );
   /*
    * Requests waiting for an admin, on Apps, where they are answered. Kept fresh while OpenBot is
    * open by `AccessRequestWatch`, which reads the same list on a timer and on focus.
    */
   const waiting = usePendingRequestCounts()?.total ?? 0;
-  // Back to the page Admin was opened from, through Settings too; Home without one.
-  const backToApp = useBackToApp();
   return (
-    <Sidebar variant="inset" {...props}>
-      {/*
-       * The list is the left half of the page's card, as a section's panel is in the app
-       * (`CARD_BESIDE_PAGE`): only the window's edge is on the sidebar's tint.
-       */}
-      <div className={cn("flex min-h-0 flex-1 flex-col", CARD_BESIDE_PAGE)}>
-        {/*
-         * Pinned to the same height as the app sidebar's header. Left to itself this one is 60px
-         * against the app's 45px — `p-2` around a `size="lg"` button rather than a fixed height — so
-         * the nav list started lower here and the sidebar appeared to shift on the way into Admin.
-         *
-         * The button takes its default height rather than `h-full`. `h-full` resolves against the
-         * parent, which in the app sidebar is a flex row holding a second control and here is not, so
-         * the same class produces two different heights.
-         */}
-        <SidebarHeader className="h-12 p-2">
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                render={(props) => (
-                  <Link
-                    {...appLinkOptions}
-                    {...props}
-                    onClick={(event) => {
-                      backToApp(event);
-                      props.onClick?.(event);
-                    }}
-                  >
-                    <IconArrowLeft className="mr-2 h-4 w-4" />
-                    Back to app
-                  </Link>
-                )}
-              />
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarHeader>
-        <SidebarContent>
-          <SettingsAreaSwitch area="admin" />
+    <RailSidebar rail={<SectionStrip area="admin" />}>
+      <SectionPanel title="Admin settings">
+        <SidebarContent ref={revealBots}>
           <SidebarGroup>
             <SidebarMenu>
               <SidebarMenuItem>
@@ -147,8 +120,7 @@ export function AdminSidebar({
             </SidebarGroup>
           ))}
         </SidebarContent>
-      </div>
-      <SidebarRail />
-    </Sidebar>
+      </SectionPanel>
+    </RailSidebar>
   );
 }

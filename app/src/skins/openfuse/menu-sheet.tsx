@@ -40,6 +40,7 @@ import {
 } from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
+import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
 import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
@@ -50,7 +51,7 @@ import {
 import { useChangesConversationBots } from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import { loadFailureText, unavailableSaid } from "@/lib/load-failure";
-import { useNavigationItems } from "@/lib/navigation";
+import { sidebarNavigation, useNavigationItems } from "@/lib/navigation";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -78,7 +79,7 @@ export function MenuSheet({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const signOut = useMutation(signOutMutationOptions(queryClient));
   const signOutOffered = useSignOutOffered();
-  const navigation = useNavigationItems();
+  const navigation = sidebarNavigation(useNavigationItems());
   // Opened over this sheet with Cmd/Ctrl+K, the menu closes it before it navigates.
   useBeforeCommandNavigate(onClose);
   const [search, setSearch] = useState("");
@@ -191,7 +192,7 @@ export function MenuSheet({ onClose }: { onClose: () => void }) {
               icon={item.icon}
               key={item.id}
               render={navigationRender(item, { onClick: onClose })}
-              tint={item.section === "account" ? "plain" : "sky"}
+              tint={item.section !== "primary" ? "plain" : "sky"}
               title={<BrandName>{item.label}</BrandName>}
             />
           ))}
@@ -246,7 +247,7 @@ function ConversationRow({
     task: channel.task,
   });
   const botId = channel.agentIds[0];
-  const group = channel.agentIds.length > 1;
+  const group = opensAsGroup(channel);
   const unread = isUnread(channel, openId);
   const busy = channel.busy || (channel.work?.length ?? 0) > 0;
   const title =

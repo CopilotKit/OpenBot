@@ -1,7 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { desktopShell } from "@/lib/desktop/shell";
 import { queryClient } from "@/query-client";
-import { connectProviderAddress, PROVIDERS_ADDRESS } from "./paths";
+import {
+  ADD_MODEL_KEY_PATH,
+  connectProviderAddress,
+  PROVIDERS_ADDRESS,
+} from "./paths";
 import {
   aiConnectionQueryOptions,
   personalAiConnectionQueryOptions,
@@ -51,14 +57,66 @@ export function useConnectProviderAddress(
   );
   if (!enabled) return null;
   if (connection.isPending || personal.isPending) return null;
-  const own = personal.data?.available === true;
-  const editable = connection.data?.editable === true;
+  return connectAddressOf(
+    personal.data?.available === true,
+    connection.data?.editable === true,
+    personal.data?.uses,
+    listed,
+  );
+}
+
+function connectAddressOf(
+  own: boolean,
+  editable: boolean,
+  uses: string | undefined,
+  listed: boolean,
+): string | null {
   if (!own && !editable)
     return desktopShell() !== null ? PROVIDERS_ADDRESS : null;
   if (!listed) return PROVIDERS_ADDRESS;
   return connectProviderAddress(
-    own && (personal.data?.uses === "personal" || !editable)
-      ? "personal"
-      : "organization",
+    own && (uses === "personal" || !editable) ? "personal" : "organization",
   );
+}
+
+/** The one press that connects an AI where there is none, as `useConnectAiFix` answers it. */
+export type ConnectAiFix = { label: string; href: string };
+
+/**
+ * NO AI ANYWHERE: WHERE THIS PERSON CONNECTS ONE, OR NULL WHERE THEY CAN'T. Read from what the server
+ * says they can do, the same verdicts the server's own sentence is chosen by (the server's
+ * `noAiSentence`):
+ *
+ * - Whoever can connect one in Settings → AI providers (their own, or the organization's they may
+ *   change, or inside OpenBot Desktop): Connect your AI, there.
+ * - An admin of a company's own OpenBot, whose configuration names the provider: Add a model key, in
+ *   Admin, under Vault. Settings → AI providers has nothing to connect there.
+ * - Anybody else (a member there): nothing. The sentence says an admin has to.
+ *
+ * FOUND 15 DEC 2026: on a company's own OpenBot with no AI, the admin's refused first message read
+ * "Connect an AI in Settings", and its card offered nothing. Null until every answer is in, so a
+ * press never shows and then changes.
+ */
+export function useConnectAiFix(enabled = true): ConnectAiFix | null {
+  const connection = useQuery(
+    { ...aiConnectionQueryOptions(), enabled },
+    queryClient,
+  );
+  const personal = useQuery(
+    { ...personalAiConnectionQueryOptions(), enabled },
+    queryClient,
+  );
+  const me = useQuery({ ...currentUserQueryOptions(), enabled }, queryClient);
+  if (!enabled) return null;
+  if (connection.isPending || personal.isPending || me.isPending) return null;
+  const address = connectAddressOf(
+    personal.data?.available === true,
+    connection.data?.editable === true,
+    personal.data?.uses,
+    true,
+  );
+  if (address) return { label: "Connect your AI", href: address };
+  return isOrganizationAdmin(me.data?.role)
+    ? { label: "Add a model key", href: ADD_MODEL_KEY_PATH }
+    : null;
 }

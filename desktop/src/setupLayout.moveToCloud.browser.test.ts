@@ -1,4 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect } from "bun:test";
+import { test } from "../../tests/support/browser-test";
+import { steadyBox } from "../../tests/support/steady-box";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import {
   asked,
   browser,
@@ -9,8 +12,6 @@ import {
   routeCalendar,
   withSetupWindow,
 } from "./setupLayout.browser.harness";
-import { steadyBox } from "../../tests/support/steady-box";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 /**
  * The setup window's move to OpenBot Cloud: each of its screens at the window's size, and the move
@@ -400,7 +401,11 @@ describe.concurrent.skipIf(!asked)(
               // Still needing an AI: Connect your AI leads, and no Reconnect skips it.
               if (screen.hash === "#move-done-ai") {
                 expect(said).toContain("Connect your AI first");
-                expect(said).toContain("Then reconnect your apps");
+                await page
+                  .getByRole("heading", {
+                    name: "Then reconnect your accounts",
+                  })
+                  .waitFor();
                 const buttons = await page.evaluate(() =>
                   [...document.querySelectorAll("main button")].map(
                     (button) => button.textContent,

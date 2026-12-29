@@ -31,6 +31,8 @@ window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "all");
 window.localStorage.setItem(PICKER_MANUAL_STORAGE_KEY, "all");
 
 export const CONVERSATION = "conv-model-card";
+/** A conversation whose Bots share no model (the test answers its catalogue with none). */
+export const APART = "conv-bots-apart";
 
 /** A tool's output as the server hands it to the model: a line saying it ran, then the envelope. */
 function answered(output: unknown): string {
@@ -124,6 +126,19 @@ const CALLS: {
       bot: { id: "research", name: "Research Desk" },
       picksOwnModel: true,
       current: null,
+      models: [],
+      total: 0,
+      suggested: null,
+    }),
+  },
+  // A conversation of several Bots that share no model: the server lists none to pick.
+  {
+    part: "apart",
+    args: {},
+    result: answered({
+      ...OFFER,
+      conversationId: APART,
+      bot: { id: "deal-desk", name: "Deal Desk" },
       models: [],
       total: 0,
       suggested: null,

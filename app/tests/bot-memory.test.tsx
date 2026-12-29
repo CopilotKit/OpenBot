@@ -366,7 +366,7 @@ test("a Bot with no app to read from says how to give it one, with no empty list
   await view.findByText("Receipts folder");
   await user.click(view.getByRole("button", { name: "Add source" }));
   // A Button drawn as the router's link, as on every page that leads to another.
-  const apps = await view.findByRole("button", { name: "Open Apps" });
+  const apps = await view.findByRole("button", { name: "Open Connectors" });
   expect(apps.getAttribute("href")).toBe("/bots/expenses/apps");
   expect(view.queryByRole("combobox", { name: "What to read" })).toBeNull();
   expect(

@@ -200,15 +200,15 @@ function SourceSection({
         <Separator />
         <Item size="sm">
           <ItemContent>
-            <ItemTitle>Instructions, skills and apps</ItemTitle>
+            <ItemTitle>Instructions, skills and connectors</ItemTitle>
             <ItemDescription>
-              Your instructions, skills, memory and apps. Apps come over to
-              connect again.
+              Your instructions, skills, memory and connectors. Connectors come
+              over to connect again.
             </ItemDescription>
           </ItemContent>
           <ItemActions>
             <Switch
-              aria-label={`Bring ${source.name} instructions, skills and apps`}
+              aria-label={`Bring ${source.name} instructions, skills and connectors`}
               checked={source.setup}
               disabled={busy}
               onCheckedChange={(setup) => onChange({ setup })}

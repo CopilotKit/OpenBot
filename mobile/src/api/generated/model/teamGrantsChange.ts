@@ -5,7 +5,7 @@
 /**
  * The teams to grant an app or a skill to, and the teams to take it from. Every team not named stays as it is, so a change never writes back a list read before another admin's save.
  */
-export interface TeamGrantsChange {
+export type TeamGrantsChange = {
   /**
    * The id of each team of this organization to grant it to.
    * @maxItems 100
@@ -22,4 +22,4 @@ export interface TeamGrantsChange {
    * @items.pattern ^[A-Za-z0-9_-]+$
    */
   removeTeams?: string[];
-}
+} & ({ addTeams: string[] } | { removeTeams: string[] });

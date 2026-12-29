@@ -50,6 +50,7 @@ import type {
   ModelOption,
 } from "@/lib/models/queries";
 import { cn } from "@/lib/utils";
+import { CONTROL_CHEVRON, NAMED_CONTROL } from "./frame";
 import {
   AutoRow,
   CONNECT_MORE,
@@ -380,6 +381,9 @@ function SearchRow({
   return (
     <>
       <ComboboxInput
+        // Named on its own, as the admin screens' model searches are: a placeholder is a hint that
+        // gets reworded, never the field's name.
+        aria-label="Search models"
         // On the efforts alone there is no model to search for: it stays only to keep the keys.
         className={
           effortsOnly
@@ -708,7 +712,10 @@ function Picker({
               className={cn(
                 showValue
                   ? "min-w-0 w-full justify-start gap-2 px-3 font-normal"
-                  : "h-8 shrink-0 gap-1 px-2 font-normal text-muted-foreground",
+                  : cn(
+                      NAMED_CONTROL,
+                      "h-8 gap-1 px-2 font-normal text-muted-foreground",
+                    ),
                 className,
               )}
               data-slot="composer-model"
@@ -741,7 +748,7 @@ function Picker({
               >
                 {shown}
               </span>
-              <IconChevronDown aria-hidden className="size-3.5 shrink-0" />
+              <IconChevronDown aria-hidden className={CONTROL_CHEVRON} />
             </ComboboxPrimitive.Trigger>
           }
         />

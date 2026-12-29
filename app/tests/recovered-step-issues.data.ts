@@ -145,3 +145,38 @@ export function outreachTurn(): unknown[] {
     { id: "done", role: "assistant", content: DRAFTS_DONE },
   ];
 }
+
+export const MISSING_FILE_DONE =
+  "The file didn't exist yet, so I created notes/e2e-missing-file.txt and read it back. It holds one line: hello from e2e";
+
+/**
+ * Staging, 16 Dec: the Bot read a file that wasn't there, saved it and read it back. Its line said
+ * "Read 2 files and saved a file", though only one read worked.
+ */
+export function missingFileTurn(): unknown[] {
+  startTurn("u1");
+  const path = "notes/e2e-missing-file.txt";
+  return [
+    {
+      id: "u1",
+      role: "user",
+      content: `On your computer, read the file ${path}. It probably doesn't exist yet: if it doesn't, create it with the single line 'hello from e2e', then read it and tell me what it says.`,
+    },
+    ...step(
+      "computer_read_file",
+      { path },
+      { ok: false, error: `There's no file at ${path}.` },
+    ),
+    ...step(
+      "computer_write_file",
+      { path, content: "hello from e2e" },
+      { ok: true, path },
+    ),
+    ...step(
+      "computer_read_file",
+      { path },
+      { ok: true, content: "hello from e2e" },
+    ),
+    { id: "done", role: "assistant", content: MISSING_FILE_DONE },
+  ];
+}

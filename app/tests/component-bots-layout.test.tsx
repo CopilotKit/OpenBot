@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import type { Bot, BotOwner } from "@/lib/api/generated/model";
-import { ME_PATH, meResponse } from "./accounts-api";
+import { answerAccountMenu, ME_PATH, meResponse } from "./accounts-api";
 import { DEPLOYMENT_PATH, deploymentResponse } from "./admin-settings-api";
 import {
   APP_ACCESS_REQUESTS_PATH,
@@ -16,6 +16,7 @@ import { COMPONENTS_PATH, componentBody } from "./components-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillsResponse } from "./skills-api";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Admin > UI components > a component, and its Available to screen, in a real browser: every Bot in
@@ -220,7 +221,7 @@ function answer(
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "component-bots-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -324,7 +325,10 @@ const SCREENS: Screen[] = [
       (page) => copiesRow(page).waitFor(),
       async (page) => {
         await copiesRow(page).click();
-        await page.getByText("Dana Whitfield").waitFor();
+        await page
+          .locator('[data-bot="ga-me"]')
+          .getByText("Dana Whitfield", { exact: true })
+          .waitFor();
       },
     ],
   },
@@ -387,8 +391,11 @@ async function open(
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
-      const response = answer(request.method(), url, request.postData());
-      if (!response) unanswered.push(`${request.method()} ${path}`);
+      const method = request.method();
+      const response =
+        answer(method, url, request.postData()) ??
+        answerAccountMenu(method, path);
+      if (!response) unanswered.push(`${method} ${path}`);
       return response
         ? route.fulfill({
             status: response.status,

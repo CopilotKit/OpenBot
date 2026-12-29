@@ -53,10 +53,14 @@ pub enum Blocker {
     /// Virtualization is off in firmware. Only the person, in their BIOS, can fix this.
     VirtualizationDisabled,
     /// This Windows is itself a virtual machine whose host does not pass virtualization through,
-    /// so WSL 2 cannot start one. Only the host can fix this.
+    /// so WSL 2 (or, in native Self-Contained, OpenBot's own QEMU on WHPX) cannot start one. Only
+    /// the host can fix this.
     NestedVirtualizationUnavailable,
     /// The account cannot elevate.
     NotAdministrator,
+    /// Native Self-Contained only: the Windows Hypervisor Platform feature is off, and QEMU's only
+    /// accelerator there is WHPX (`native_computer_vm`), so the Computer cannot start.
+    HypervisorPlatformDisabled,
 }
 
 impl Blocker {
@@ -93,6 +97,13 @@ impl Blocker {
                  there, which OpenBot cannot do: restart, open the firmware settings, and enable \
                  Intel VT-x or AMD-V."
             }
+            // Native Self-Contained runs no WSL: its own virtual machine is what cannot start.
+            Blocker::NestedVirtualizationUnavailable if cfg!(openbot_native) => {
+                "This Windows runs in a virtual machine whose host does not pass virtualization \
+                 through to it, so OpenBot cannot start its own virtual machine. Turn on nested \
+                 virtualization for this virtual machine in its host, then start it and OpenBot \
+                 again."
+            }
             Blocker::NestedVirtualizationUnavailable => {
                 "This Windows runs in a virtual machine whose host does not pass virtualization \
                  through to it, so Windows Subsystem for Linux cannot start. Turn on nested \
@@ -107,6 +118,12 @@ impl Blocker {
                  `dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart`, \
                  and `wsl --install`. Restart Windows, then start OpenBot again in your own account."
             }
+            Blocker::HypervisorPlatformDisabled => {
+                "Windows Hypervisor Platform is switched off. Open Windows Terminal or PowerShell \
+                 as an administrator, run `dism.exe /online /enable-feature \
+                 /featurename:HypervisorPlatform /all /norestart`, restart Windows, and start \
+                 OpenBot again."
+            }
         }
     }
 
@@ -116,7 +133,10 @@ impl Blocker {
     pub fn ours_to_fix(self) -> bool {
         matches!(
             self,
-            Blocker::WslAbsent | Blocker::WslNoKernel | Blocker::VirtualMachinePlatformDisabled
+            Blocker::WslAbsent
+                | Blocker::WslNoKernel
+                | Blocker::VirtualMachinePlatformDisabled
+                | Blocker::HypervisorPlatformDisabled
         )
     }
 }
@@ -553,6 +573,192 @@ fn answered_in_time(
     }
 }
 
+/// What a probe printed, `None` when it did not answer in time (`answered_in_time`).
+type Ask<'a> = dyn FnMut(&str, &str, &[&str]) -> Result<Option<String>, Problem> + 'a;
+
+/// Firmware or hypervisor virtualization: asked first by both checks, because nothing else can be
+/// fixed while it is off.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn virtualization_blocker(ask: &mut Ask<'_>) -> Result<Option<Blocker>, Problem> {
+    // A running hypervisor is positive virtualization evidence even when firmware reports False.
+    // Stop converts CIM non-terminating errors into failed probes instead of partial answers.
+    let virtualization = "Windows virtualization support (powershell)";
+    let Some(reported) = ask(
+        virtualization,
+        "powershell",
+        &[
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$ErrorActionPreference = 'Stop'; \
+         'hypervisor=' + (Get-CimInstance Win32_ComputerSystem).HypervisorPresent; \
+         'firmware=' + ((Get-CimInstance Win32_Processor | \
+           ForEach-Object { $_.VirtualizationFirmwareEnabled }) -contains $true)",
+        ],
+    )?
+    else {
+        return Ok(None);
+    };
+    let lines: Vec<_> = reported.lines().map(str::trim).collect();
+    let [hypervisor, firmware] = lines.as_slice() else {
+        return Err(detection_failed(
+            virtualization,
+            format!("Unexpected probe output: {reported}"),
+        ));
+    };
+    let hypervisor = hypervisor.strip_prefix("hypervisor=").ok_or_else(|| {
+        detection_failed(
+            virtualization,
+            format!("Missing hypervisor result: {reported}"),
+        )
+    })?;
+    let firmware = firmware.strip_prefix("firmware=").ok_or_else(|| {
+        detection_failed(
+            virtualization,
+            format!("Missing firmware result: {reported}"),
+        )
+    })?;
+    Ok((!virtualization_available(
+        probe_bool(virtualization, hypervisor)?,
+        probe_bool(virtualization, firmware)?,
+    ))
+    .then_some(Blocker::VirtualizationDisabled))
+}
+
+/**
+Whether this Windows is a virtual machine whose host passes no virtualization through, asked without
+WSL (Regular asks WSL itself: `nested_virtualization_blocker`).
+
+`HypervisorPresent` reads True in every guest, so `virtualization_blocker` lets one through whether
+or not it could run a VM. What tells them apart, measured on EC2 Windows Server 2025 guests on
+Dec 23, 2026, as the signed-in standard user:
+
+- nested virtualization off: hypervisor True, firmware False, Windows's own hypervisor not started
+  this boot;
+- nested virtualization on, nothing turned on yet: firmware True (VT-x reaches Windows);
+- Windows's own hypervisor running (Windows Hypervisor Platform on, or Hyper-V, or VBS, on a PC or a
+  nested guest): firmware False, and its "Hypervisor successfully started" event (Id 1) this boot.
+
+So only all three of "a hypervisor, no VT-x, and not Windows's own" is the blocker. A System log
+that cannot be read is no evidence, and blocks nothing.
+
+"This boot" is decided here, not by the log filter: Windows's hypervisor starts before Windows
+records `LastBootUpTime`, so its event can be seconds older than the boot time (box4, Dec 23: the
+event at 10:59:14 PM, the boot time 10:59:16 PM). The probe says both times, in Unix seconds, and
+the newest Id 1 event counts for this boot when it is no more than `BEFORE_BOOT_TIME` older.
+*/
+const NESTED_PROBE: &str = "$ErrorActionPreference = 'Stop'; \
+     'hypervisor=' + (Get-CimInstance Win32_ComputerSystem).HypervisorPresent; \
+     'firmware=' + ((Get-CimInstance Win32_Processor | \
+       ForEach-Object { $_.VirtualizationFirmwareEnabled }) -contains $true); \
+     'boot=' + ([DateTimeOffset](Get-CimInstance Win32_OperatingSystem).LastBootUpTime).ToUnixTimeSeconds(); \
+     'started=' + $(try { ([DateTimeOffset](Get-WinEvent -FilterHashtable @{ LogName = 'System'; \
+       ProviderName = 'Microsoft-Windows-Hyper-V-Hypervisor'; Id = 1 } \
+       -MaxEvents 1 -ErrorAction Stop).TimeCreated).ToUnixTimeSeconds() } catch { \
+       if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { 'none' } else { 'unknown' } })";
+
+/// How much older than `LastBootUpTime` Windows's own hypervisor event may be and still be this
+/// boot's. Seconds in practice; two minutes is far less than any boot lasts, so the boot before
+/// never counts.
+const BEFORE_BOOT_TIME: i64 = 120;
+
+/// `NESTED_PROBE`'s answer: whether it says this is a guest with no virtualization passed through.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn nested_unavailable(operation: &str, said: &str) -> Result<bool, Problem> {
+    let value = |key: &str| {
+        said.lines()
+            .find_map(|line| line.trim().strip_prefix(key))
+            .ok_or_else(|| detection_failed(operation, format!("Missing {key} result: {said}")))
+    };
+    let seconds = |key: &str, text: &str| {
+        text.trim()
+            .parse::<i64>()
+            .map_err(|_| detection_failed(operation, format!("Unreadable {key} result: {said}")))
+    };
+    let hypervisor = probe_bool(operation, value("hypervisor=")?)?;
+    let firmware = probe_bool(operation, value("firmware=")?)?;
+    let boot = seconds("boot=", value("boot=")?)?;
+    let windows_own = match value("started=")?.trim() {
+        // A System log that cannot be read is no evidence.
+        "unknown" => return Ok(false),
+        "none" => false,
+        started => seconds("started=", started)? >= boot - BEFORE_BOOT_TIME,
+    };
+    Ok(hypervisor && !firmware && !windows_own)
+}
+
+/**
+What is in the way of native Self-Contained on this Windows, which needs no WSL: its Computer is
+QEMU with `accel=whpx` and no fallback (`native_computer_vm`), so it needs virtualization that
+reaches this Windows, and the Windows Hypervisor Platform feature. Virtualization first, as
+`blocker_with` asks it; then whether a guest gets any (`NESTED_PROBE`), before turning on a feature
+and restarting for nothing; then that feature.
+No WSL, Virtual Machine Platform or kernel question, and no administrator question: Windows's own
+prompt asks a standard account for an administrator's password, as it does for every fix.
+*/
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn native_blocker_with(
+    mut run: impl FnMut(&str, &[&str]) -> std::io::Result<std::process::Output>,
+) -> Result<Option<Blocker>, Problem> {
+    let mut ask = |operation: &str, program: &str, args: &[&str]| {
+        answered_in_time(operation, run(program, args))
+            .map(|output| probe_text(operation, output))
+            .transpose()
+    };
+    if let Some(blocker) = virtualization_blocker(&mut ask)? {
+        return Ok(Some(blocker));
+    }
+    let nested = "whether virtualization reaches this Windows (powershell)";
+    if let Some(said) = ask(
+        nested,
+        "powershell",
+        &["-NoProfile", "-NonInteractive", "-Command", NESTED_PROBE],
+    )? {
+        if nested_unavailable(nested, &said)? {
+            return Ok(Some(Blocker::NestedVirtualizationUnavailable));
+        }
+    }
+    let whpx_feature = "the Windows Hypervisor Platform feature state (powershell)";
+    let enabled = ask(
+        whpx_feature,
+        "powershell",
+        &[
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            &optional_feature_probe_command("HypervisorPlatform"),
+        ],
+    )?
+    .map(|said| probe_feature_enabled(whpx_feature, &said))
+    .transpose()?;
+    Ok((enabled == Some(false)).then_some(Blocker::HypervisorPlatformDisabled))
+}
+
+/// `native_blocker_with` on this machine, each probe bounded as `blocker`'s are. The feature probe
+/// has no usage-data name of its own (`probe_of` would file it as the WSL service), so only
+/// "Windows is busy" and the virtualization probe's timings are passed on.
+#[cfg(target_os = "windows")]
+pub fn native_blocker(tell: &dyn Fn(Heard)) -> Result<Option<Blocker>, Problem> {
+    let passed_on = |heard: Heard| match heard {
+        Heard::Probe {
+            probe: crate::telemetry::WindowsProbeKind::WslService,
+            ..
+        } => {}
+        heard => tell(heard),
+    };
+    let mut probing = Probing {
+        limits: PROBE_LIMITS,
+        tell: &passed_on,
+        servicing_timed_out: false,
+    };
+    native_blocker_with(|program, args| probing.run(program.as_ref(), program, args))
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn native_blocker(_tell: &dyn Fn(Heard)) -> Result<Option<Blocker>, Problem> {
+    Ok(None)
+}
+
 /// The native adapter above only supplies process execution and the legacy kernel-file check.
 /// Keeping the decision path shared lets failure tests run without touching Windows components.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
@@ -567,47 +773,8 @@ fn blocker_with(
             .transpose()
     };
 
-    // A running hypervisor is positive virtualization evidence even when firmware reports False.
-    // Stop converts CIM non-terminating errors into failed probes instead of partial answers.
-    let virtualization = "Windows virtualization support (powershell)";
-    if let Some(reported) = ask(
-        virtualization,
-        "powershell",
-        &[
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "$ErrorActionPreference = 'Stop'; \
-         'hypervisor=' + (Get-CimInstance Win32_ComputerSystem).HypervisorPresent; \
-         'firmware=' + ((Get-CimInstance Win32_Processor | \
-           ForEach-Object { $_.VirtualizationFirmwareEnabled }) -contains $true)",
-        ],
-    )? {
-        let lines: Vec<_> = reported.lines().map(str::trim).collect();
-        let [hypervisor, firmware] = lines.as_slice() else {
-            return Err(detection_failed(
-                virtualization,
-                format!("Unexpected probe output: {reported}"),
-            ));
-        };
-        let hypervisor = hypervisor.strip_prefix("hypervisor=").ok_or_else(|| {
-            detection_failed(
-                virtualization,
-                format!("Missing hypervisor result: {reported}"),
-            )
-        })?;
-        let firmware = firmware.strip_prefix("firmware=").ok_or_else(|| {
-            detection_failed(
-                virtualization,
-                format!("Missing firmware result: {reported}"),
-            )
-        })?;
-        if !virtualization_available(
-            probe_bool(virtualization, hypervisor)?,
-            probe_bool(virtualization, firmware)?,
-        ) {
-            return Ok(Some(Blocker::VirtualizationDisabled));
-        }
+    if let Some(blocker) = virtualization_blocker(&mut ask)? {
+        return Ok(Some(blocker));
     }
 
     /*
@@ -862,23 +1029,100 @@ pub struct Fix {
 /// current WSL and its kernel, best effort: the inbox `wsl.exe` of older builds refuses
 /// `--no-distribution` (measured on Server 2022), and a kernel still missing after the restart is
 /// its own blocker, with its own fix.
+///
+/// Every fix script runs Windows' programs from `$system`, the system directory (`with_system`),
+/// and says which step failed by its exit code alone (`FIX_STEPS`); it writes no file.
 const ENABLE_WSL: &str = r#"$ErrorActionPreference = 'Continue'
-foreach ($feature in 'Microsoft-Windows-Subsystem-Linux', 'VirtualMachinePlatform') {
-  & dism.exe /online /enable-feature /featurename:$feature /all /norestart /quiet | Out-Null
-  if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
-    throw "dism.exe could not turn on $feature (exit $LASTEXITCODE)"
-  }
-}
-& wsl.exe --install --no-distribution | Out-Null
+& "$system\dism.exe" /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart /quiet | Out-Null
+if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { exit 21 }
+& "$system\dism.exe" /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart /quiet | Out-Null
+if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { exit 22 }
+& "$system\wsl.exe" --install --no-distribution | Out-Null
 exit 0"#;
 
 /// The WSL kernel, from GitHub where this WSL knows how, because the Store is often what a managed
 /// machine has switched off; the Store otherwise.
 const UPDATE_WSL: &str = r#"$ErrorActionPreference = 'Continue'
-& wsl.exe --update --web-download | Out-Null
+& "$system\wsl.exe" --update --web-download | Out-Null
 if ($LASTEXITCODE -eq 0) { exit 0 }
-& wsl.exe --update | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "wsl.exe --update failed (exit $LASTEXITCODE)" }
+& "$system\wsl.exe" --update | Out-Null
+if ($LASTEXITCODE -ne 0) { exit 31 }
+exit 0"#;
+
+/// The step a fix script's exit code names (`ENABLE_WSL`, `UPDATE_WSL`, `ENABLE_WHPX`). Any other
+/// failure exits 1.
+const FIX_STEPS: &[(i32, &str)] = &[
+    (
+        21,
+        "DISM could not turn on Microsoft-Windows-Subsystem-Linux",
+    ),
+    (22, "DISM could not turn on VirtualMachinePlatform"),
+    (31, "wsl.exe --update failed"),
+    (41, "DISM could not turn on HypervisorPlatform"),
+];
+
+/// Windows' system directory (`System32`), as `GetSystemDirectoryW` reports it. Not `PATH` and not
+/// `%SystemRoot%`, which can be set to anything.
+#[cfg(target_os = "windows")]
+pub(crate) fn system_dir() -> std::io::Result<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    let mut buffer = [0u16; 1024];
+    // SAFETY: the buffer is ours and its length is passed with it.
+    let length = unsafe {
+        ::windows::Win32::System::SystemInformation::GetSystemDirectoryW(Some(&mut buffer))
+    } as usize;
+    if length == 0 || length >= buffer.len() {
+        return Err(std::io::Error::other(
+            "Windows did not say where its system folder is",
+        ));
+    }
+    Ok(std::ffi::OsString::from_wide(&buffer[..length]).into())
+}
+
+/// Windows' own `program` (`powershell`, `dism`, `wsl`) under `system`, by full path.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) fn system_program_in(system: &Path, program: &str) -> PathBuf {
+    match program {
+        "powershell" => system
+            .join("WindowsPowerShell")
+            .join("v1.0")
+            .join("powershell.exe"),
+        other => system.join(format!("{other}.exe")),
+    }
+}
+
+/// Windows PowerShell from the system directory, by full path, with no window. When Windows does
+/// not say where that is, the program is empty, so starting it fails: never a name looked up.
+pub(crate) fn system_powershell() -> std::process::Command {
+    #[cfg(target_os = "windows")]
+    {
+        match system_dir() {
+            Ok(system) => crate::quiet::command(system_program_in(&system, "powershell")),
+            Err(_) => crate::quiet::command(""),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        crate::quiet::command("powershell")
+    }
+}
+
+impl Fix {
+    /// What this fix sets up, as its failure names it.
+    pub fn sets_up(self) -> &'static str {
+        if self.script == ENABLE_WHPX {
+            "Windows Hypervisor Platform"
+        } else {
+            "Windows Subsystem for Linux"
+        }
+    }
+}
+
+/// Native Self-Contained's one Windows feature, through DISM as `ENABLE_WSL` turns on its own; 3010
+/// is "done, restart needed". Nothing about WSL.
+const ENABLE_WHPX: &str = r#"$ErrorActionPreference = 'Continue'
+& "$system\dism.exe" /online /enable-feature /featurename:HypervisorPlatform /all /norestart /quiet | Out-Null
+if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { exit 41 }
 exit 0"#;
 
 impl Blocker {
@@ -898,6 +1142,11 @@ impl Blocker {
             }),
             Blocker::WslNoKernel => Some(Fix {
                 script: UPDATE_WSL,
+                elevated: true,
+                restart: true,
+            }),
+            Blocker::HypervisorPlatformDisabled => Some(Fix {
+                script: ENABLE_WHPX,
                 elevated: true,
                 restart: true,
             }),
@@ -1043,23 +1292,36 @@ fn encoded(script: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// Run `script` elevated: Windows shows its prompt, the script runs hidden, and its error, if it
-/// has one, comes back through `log` because an elevated process cannot write to our pipes.
+/// `path` as a PowerShell single-quoted string.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn elevated_launcher(script: &str, log: &Path) -> String {
-    elevated_launcher_starting(script, log, PROCESS_START)
+fn quoted_path(path: &Path) -> String {
+    format!("'{}'", path.display().to_string().replace('\'', "''"))
+}
+
+/// A fix script with `$system` set to Windows' system directory, which it runs Windows' own
+/// programs from, by full path.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn with_system(script: &str, system: &Path) -> String {
+    format!("$system = {}\n{script}", quoted_path(system))
+}
+
+/// Run `script` elevated: Windows shows its prompt, the script runs hidden, and what came of it
+/// comes back as its exit code alone (`FIX_STEPS`), because an elevated process cannot write to our
+/// pipes. The program started is Windows PowerShell from `system`, by full path.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn elevated_launcher(script: &str, system: &Path) -> String {
+    elevated_launcher_starting(script, system, PROCESS_START)
 }
 
 /// `elevated_launcher`, with `starting` raising the prompt (`runas_script`).
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn elevated_launcher_starting(script: &str, log: &Path, starting: &str) -> String {
-    let log = log.display().to_string().replace('\'', "''");
-    let inner = format!(
-        "try {{\n{script}\n}} catch {{ $_ | Out-String | Set-Content -LiteralPath '{log}' -Encoding UTF8; exit 1 }}"
-    );
+fn elevated_launcher_starting(script: &str, system: &Path, starting: &str) -> String {
+    let inner = format!("try {{\n{script}\n}} catch {{ exit 1 }}");
+    let powershell = crate::quiet::system_program_in(system, "powershell".as_ref())
+        .expect("powershell is one of Windows' own programs");
     // Base64 has no quote or space in it, so the command line needs no quoting.
     runas_script(
-        "'powershell.exe'",
+        &quoted_path(&powershell),
         &format!(
             "'-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {}'",
             encoded(&inner)
@@ -1083,12 +1345,7 @@ pub enum Fixed {
 
 /// Turn the outcome of running a fix into what the screen says.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn fixed(
-    fix: Fix,
-    status: Option<i32>,
-    log: Option<String>,
-    stderr: &str,
-) -> Result<Fixed, Problem> {
+fn fixed(fix: Fix, status: Option<i32>, stderr: &str) -> Result<Fixed, Problem> {
     match status {
         Some(0) => Ok(if fix.restart {
             Fixed::RestartNeeded
@@ -1098,29 +1355,41 @@ fn fixed(
         // A decision, not a failure: the window says OpenBot needs it, and asks again.
         Some(DECLINED) => Ok(Fixed::Declined),
         status => Err(Problem::with(
-            "OpenBot could not set up Windows Subsystem for Linux. Try again, or run the commands \
-             yourself.",
-            log.filter(|log| !log.trim().is_empty())
-                .unwrap_or_else(|| format!("exit {status:?}: {}", stderr.trim())),
+            format!(
+                "OpenBot could not set up {}. Try again, or run the commands yourself.",
+                fix.sets_up()
+            ),
+            match FIX_STEPS.iter().find(|(code, _)| Some(*code) == status) {
+                Some((code, step)) => format!("{step} (exit {code})"),
+                None => format!("exit {status:?}: {}", stderr.trim()),
+            },
         )),
     }
 }
 
-/// Run a blocker's fix and say what came of it. `scratch` holds the elevated script's error log.
+/// Run a blocker's fix and say what came of it. `scratch` holds the fix's error log, which this
+/// process writes.
 #[cfg(target_os = "windows")]
 pub fn run_fix(fix: Fix, scratch: &Path) -> Result<Fixed, Problem> {
-    std::fs::create_dir_all(scratch).map_err(|error| {
+    let failed = |error: std::io::Error| {
         Problem::with(
-            "OpenBot could not set up Windows Subsystem for Linux.",
+            format!("OpenBot could not set up {}.", fix.sets_up()),
             error.to_string(),
         )
+    };
+    std::fs::create_dir_all(scratch).map_err(failed)?;
+    let system = crate::quiet::system_dir().ok_or_else(|| {
+        failed(std::io::Error::other(
+            "Windows did not say where its system folder is",
+        ))
     })?;
     let log = scratch.join("windows-fix-error.txt");
     let _ = std::fs::remove_file(&log);
+    let script = with_system(fix.script, &system);
     let script = if fix.elevated {
-        elevated_launcher(fix.script, &log)
+        elevated_launcher(&script, &system)
     } else {
-        fix.script.to_string()
+        script
     };
     let output = crate::quiet::command("powershell")
         .args([
@@ -1132,18 +1401,17 @@ pub fn run_fix(fix: Fix, scratch: &Path) -> Result<Fixed, Problem> {
         ])
         .arg(encoded(&script))
         .output()
-        .map_err(|error| {
-            Problem::with(
-                "OpenBot could not set up Windows Subsystem for Linux.",
-                error.to_string(),
-            )
-        })?;
-    fixed(
+        .map_err(failed)?;
+    let fixed = fixed(
         fix,
         output.status.code(),
-        std::fs::read_to_string(&log).ok(),
         &String::from_utf8_lossy(&output.stderr),
-    )
+    );
+    if let Err(problem) = &fixed {
+        // Best effort: the screen already says what went wrong.
+        let _ = std::fs::write(&log, problem.detail.as_deref().unwrap_or(&problem.said));
+    }
+    fixed
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -3240,12 +3508,177 @@ mod tests {
             Blocker::WslNoKernel,
             Blocker::VirtualMachinePlatformDisabled,
             Blocker::NotAdministrator,
+            Blocker::HypervisorPlatformDisabled,
         ] {
             let fix = blocker.fix().unwrap();
             assert!(fix.elevated && fix.restart, "{blocker:?}");
         }
         assert_eq!(Blocker::VirtualizationDisabled.fix(), None);
         assert_eq!(Blocker::NestedVirtualizationUnavailable.fix(), None);
+    }
+
+    /// What an EC2 Windows Server 2025 guest answered `NESTED_PROBE` on Dec 23, 2026, as the
+    /// signed-in standard user (`whpx-gate-logs/round5`): nested virtualization off, and on.
+    /// No Id 1 event then read as `windows=False`; the probe now says the times themselves.
+    const GUEST_WITHOUT_NESTED: &str =
+        "hypervisor=True\nfirmware=False\nboot=1798095556\nstarted=none";
+    const GUEST_WITH_NESTED: &str = "hypervisor=True\nfirmware=True\nboot=1798095556\nstarted=none";
+    /// Windows's own hypervisor running (WHPX on, measured Dec 22 on a nested guest): VT-x reads off.
+    const OWN_HYPERVISOR_RUNNING: &str =
+        "hypervisor=True\nfirmware=False\nboot=1798095556\nstarted=1798095557";
+
+    /// What box4 (EC2 m8i.2xlarge, Windows Server 2025, Windows's own hypervisor on) holds after a
+    /// restart, Dec 23, 2026: "Hypervisor successfully started" (Id 1) at 10:59:14 PM PST and
+    /// `LastBootUpTime` 10:59:16 PM, two seconds later. The hypervisor starts before Windows
+    /// records its boot time.
+    const OWN_HYPERVISOR_STARTED_BEFORE_BOOT_TIME: &str =
+        "hypervisor=True\nfirmware=False\nboot=1798095556\nstarted=1798095554";
+    /// The same guest's hypervisor event from the boot before, three hours earlier, and none this
+    /// boot: not Windows's own hypervisor now.
+    const OWN_HYPERVISOR_ONLY_LAST_BOOT: &str =
+        "hypervisor=True\nfirmware=False\nboot=1798095556\nstarted=1798084626";
+
+    #[test]
+    fn windows_own_hypervisor_counts_when_it_started_just_before_the_recorded_boot_time() {
+        let probe = "native probe";
+        assert!(
+            !nested_unavailable(probe, OWN_HYPERVISOR_STARTED_BEFORE_BOOT_TIME).unwrap(),
+            "box4's own hypervisor, started 2s before LastBootUpTime, was read as none"
+        );
+        assert!(nested_unavailable(probe, OWN_HYPERVISOR_ONLY_LAST_BOOT).unwrap());
+        assert!(nested_unavailable(probe, GUEST_WITHOUT_NESTED).unwrap());
+        assert!(!nested_unavailable(probe, GUEST_WITH_NESTED).unwrap());
+        assert!(!nested_unavailable(probe, OWN_HYPERVISOR_RUNNING).unwrap());
+    }
+
+    /// Native Self-Contained's check, against what Windows answers: virtualization, whether it
+    /// reaches this Windows, then Windows Hypervisor Platform's state, and nothing about WSL,
+    /// Virtual Machine Platform or a kernel.
+    fn native_check_where(
+        hypervisor_present: &str,
+        nested: &str,
+        whpx_state: &str,
+    ) -> (Result<Option<Blocker>, Problem>, Vec<String>) {
+        let mut asked = Vec::new();
+        let found = native_blocker_with(|program, args| {
+            asked.push(format!("{program} {}", args.join(" ")));
+            let stdout = if args.iter().any(|arg| arg.contains("Hyper-V-Hypervisor")) {
+                nested.to_string()
+            } else if args.iter().any(|arg| arg.contains("Win32_ComputerSystem")) {
+                format!("hypervisor={hypervisor_present}\nfirmware=False")
+            } else if args
+                .iter()
+                .any(|arg| arg.contains("Name = 'HypervisorPlatform'"))
+            {
+                whpx_state.to_string()
+            } else {
+                panic!("native asked something it does not need: {program} {args:?}")
+            };
+            Ok(probe_output(0, &stdout, ""))
+        });
+        (found, asked)
+    }
+
+    #[test]
+    fn native_asks_for_windows_hypervisor_platform_and_never_wsl() {
+        for (whpx_state, expected) in [
+            ("2", Some(Blocker::HypervisorPlatformDisabled)),
+            ("3", Some(Blocker::HypervisorPlatformDisabled)),
+            ("1", None),
+        ] {
+            for nested in [GUEST_WITH_NESTED, OWN_HYPERVISOR_RUNNING] {
+                let (found, asked) = native_check_where("True", nested, whpx_state);
+                assert_eq!(
+                    found.unwrap(),
+                    expected,
+                    "InstallState {whpx_state}, {nested}"
+                );
+                assert_eq!(asked.len(), 3, "{asked:?}");
+                assert!(
+                    !asked.iter().any(|said| said.contains("wsl")
+                        || said.contains("Subsystem-Linux")
+                        || said.contains("VirtualMachinePlatform")
+                        || said.contains("S-1-5-32-544")),
+                    "{asked:?}"
+                );
+            }
+        }
+        let (found, asked) = native_check_where("False", GUEST_WITH_NESTED, "2");
+        assert_eq!(found.unwrap(), Some(Blocker::VirtualizationDisabled));
+        assert_eq!(asked.len(), 1, "firmware first: {asked:?}");
+        assert!(
+            native_check_where("True", GUEST_WITH_NESTED, "4")
+                .0
+                .is_err(),
+            "Unknown is not Disabled"
+        );
+    }
+
+    /// A guest whose host passes no virtualization through stops at its own screen, before
+    /// Windows Hypervisor Platform is turned on and Windows restarted for a VM that cannot start
+    /// (the Dec 23 RED: 1f9c005ff turned it on, restarted, read Ready, and QEMU failed at Start).
+    #[test]
+    fn native_stops_a_guest_without_nested_virtualization_before_turning_anything_on() {
+        for whpx_state in ["2", "1"] {
+            let (found, asked) = native_check_where("True", GUEST_WITHOUT_NESTED, whpx_state);
+            assert_eq!(
+                found.unwrap(),
+                Some(Blocker::NestedVirtualizationUnavailable),
+                "InstallState {whpx_state}"
+            );
+            assert_eq!(asked.len(), 2, "never asks the feature: {asked:?}");
+        }
+        // A System log it cannot read is no evidence, and blocks nothing.
+        let (found, _) = native_check_where(
+            "True",
+            "hypervisor=True\nfirmware=False\nboot=1798095556\nstarted=unknown",
+            "1",
+        );
+        assert_eq!(found.unwrap(), None);
+        // No answer at all is an error, not Ready.
+        assert!(native_check_where("True", "hypervisor=True", "1")
+            .0
+            .is_err());
+        assert!(!Blocker::NestedVirtualizationUnavailable.ours_to_fix());
+        // Native runs no WSL, so its instruction names none; Regular's still does.
+        let said = Blocker::NestedVirtualizationUnavailable.instruction();
+        assert_eq!(
+            said.contains("Windows Subsystem for Linux"),
+            !cfg!(openbot_native),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn windows_hypervisor_platform_has_its_own_screen_fix_and_restart() {
+        let blocker: Blocker = serde_json::from_str("\"hypervisor-platform-disabled\"").unwrap();
+        assert_eq!(blocker, Blocker::HypervisorPlatformDisabled);
+        assert!(blocker.ours_to_fix());
+        assert!(blocker.instruction().contains(
+            "`dism.exe /online /enable-feature /featurename:HypervisorPlatform /all /norestart`"
+        ));
+        let fix = blocker.fix().unwrap();
+        assert!(fix.elevated && fix.restart);
+        assert!(fix
+            .script
+            .contains("/featurename:HypervisorPlatform /all /norestart"));
+        assert!(
+            fix.script.contains("3010"),
+            "a restart-needed DISM exit is success"
+        );
+        assert!(!fix.script.to_ascii_lowercase().contains("wsl"));
+        // Its failure names the feature it was turning on, not WSL.
+        let failed = fixed(fix, Some(5), "dism").unwrap_err();
+        assert!(
+            failed
+                .said
+                .starts_with("OpenBot could not set up Windows Hypervisor Platform."),
+            "{failed:?}"
+        );
+        assert_eq!(
+            Blocker::WslAbsent.fix().unwrap().sets_up(),
+            "Windows Subsystem for Linux"
+        );
     }
 
     #[test]
@@ -3271,7 +3704,25 @@ mod tests {
 
     #[test]
     fn the_elevated_launcher_asks_through_runas_and_reports_a_refusal() {
-        let launcher = elevated_launcher("exit 0", Path::new(r"C:\Users\o'brien\fix.txt"));
+        let system = Path::new(r"C:\Windows\system32");
+        let launcher = elevated_launcher(&with_system("exit 0", system), system);
+        // Windows PowerShell by full path, not a name for ShellExecute to look up.
+        let powershell = quoted_path(
+            &system
+                .join("WindowsPowerShell")
+                .join("v1.0")
+                .join("powershell.exe"),
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            powershell,
+            r"'C:\Windows\system32\WindowsPowerShell\v1.0\powershell.exe'"
+        );
+        assert!(
+            launcher.contains(&format!("$start.FileName = {powershell}\n")),
+            "{launcher}"
+        );
+        assert!(launcher.contains("-NoProfile"), "{launcher}");
         assert!(launcher.contains("$start.Verb = 'runas'"));
         assert!(launcher.contains("$start.WindowStyle = 'Hidden'"));
         assert!(launcher.contains("$process.WaitForExit()"));
@@ -3279,7 +3730,7 @@ mod tests {
         assert!(launcher.contains("exit 1223"));
         // Start-Process loses the code a No carries (`PROCESS_START`).
         assert!(!launcher.contains("Start-Process"), "{launcher}");
-        // The log path is inside the encoded inner script, quoted for PowerShell there.
+        // The inner script, encoded: it reports only through its exit code and writes no file.
         let encoded_inner = launcher
             .split("-EncodedCommand ")
             .nth(1)
@@ -3294,7 +3745,53 @@ mod tests {
             .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
             .collect();
         let inner = String::from_utf16(&inner).unwrap();
-        assert!(inner.contains(r"'C:\Users\o''brien\fix.txt'"), "{inner}");
+        assert!(inner.contains("catch { exit 1 }"), "{inner}");
+        assert!(!inner.contains("Set-Content"), "{inner}");
+        assert!(!inner.contains("-LiteralPath"), "{inner}");
+        assert!(
+            inner.contains(&format!("$system = {}\n", quoted_path(system))),
+            "{inner}"
+        );
+    }
+
+    /// The path builder: Windows PowerShell and the other tools by full path under the system
+    /// directory, and on Windows that directory is the one Windows reports.
+    #[test]
+    fn windows_own_programs_are_found_under_the_system_directory() {
+        let system = Path::new(r"C:\Windows\system32");
+        assert_eq!(
+            system_program_in(system, "powershell"),
+            system
+                .join("WindowsPowerShell")
+                .join("v1.0")
+                .join("powershell.exe")
+        );
+        assert_eq!(system_program_in(system, "dism"), system.join("dism.exe"));
+        assert_eq!(system_program_in(system, "wsl"), system.join("wsl.exe"));
+        #[cfg(windows)]
+        {
+            let system = system_dir().unwrap();
+            assert!(system.join("cmd.exe").is_file(), "{}", system.display());
+            assert_eq!(
+                PathBuf::from(system_powershell().get_program()),
+                system_program_in(&system, "powershell")
+            );
+        }
+    }
+
+    /// Every fix runs Windows' own programs from `$system`, by full path; none by a bare name
+    /// PowerShell would look for on `PATH`.
+    #[test]
+    fn fix_scripts_run_windows_own_programs_from_the_system_directory() {
+        for script in [ENABLE_WSL, UPDATE_WSL, ENABLE_WHPX] {
+            for line in script
+                .lines()
+                .filter(|line| line.trim_start().starts_with('&'))
+            {
+                assert!(line.trim_start().starts_with(r#"& "$system\"#), "{line}");
+            }
+            assert!(script.contains(r#"& "$system\"#), "{script}");
+        }
     }
 
     /// The WSL fix's launcher, in real Windows PowerShell, answered No as Windows answers it. With
@@ -3304,10 +3801,9 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn the_elevated_launcher_exits_1223_on_a_no_as_windows_says_it() {
-        let log = std::env::temp_dir().join(format!("openbot-runas-no-{}.txt", std::process::id()));
         let script = format!(
             "{SAYS_NO_TYPE}{}",
-            elevated_launcher_starting("exit 0", &log, SAYS_NO)
+            elevated_launcher_starting("exit 0", &crate::quiet::system_dir().unwrap(), SAYS_NO)
         );
         assert_eq!(powershell_exit_for_test(&script, &[]), Some(DECLINED));
     }
@@ -3318,13 +3814,121 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn the_elevated_launcher_runs_the_fix_and_hands_back_its_exit_code() {
-        let log =
-            std::env::temp_dir().join(format!("openbot-runas-run-{}.txt", std::process::id()));
+        let system = crate::quiet::system_dir().unwrap();
         let script = format!(
             "{START_PROCESS_SAID_NO}{}",
-            elevated_launcher("exit 5", &log)
+            elevated_launcher("exit 5", &system)
         );
         assert_eq!(powershell_exit_for_test(&script, &[]), Some(5));
+        // A step's own exit code, and 1 for anything thrown, come back the same way.
+        let script = format!(
+            "{START_PROCESS_SAID_NO}{}",
+            elevated_launcher("exit 21", &system)
+        );
+        assert_eq!(powershell_exit_for_test(&script, &[]), Some(21));
+        let script = format!(
+            "{START_PROCESS_SAID_NO}{}",
+            elevated_launcher("exit 41", &system)
+        );
+        assert_eq!(powershell_exit_for_test(&script, &[]), Some(41));
+        let script = format!(
+            "{START_PROCESS_SAID_NO}{}",
+            elevated_launcher("throw 'x'", &system)
+        );
+        assert_eq!(powershell_exit_for_test(&script, &[]), Some(1));
+    }
+
+    /// The WSL fix and the Hypervisor Platform fix, each run as `run_fix` runs it,
+    /// with a folder that is first on `PATH` and is also the working directory, holding stand-ins
+    /// named `dism.exe`, `wsl.exe` and `powershell.exe`: no stand-in runs, only Windows' own
+    /// programs do. A fix that fails leaves only the log this process writes, and the elevated
+    /// part leaves no file in either folder.
+    #[test]
+    #[cfg(windows)]
+    fn a_fix_runs_windows_own_programs_not_ones_first_on_path() {
+        if crate::test_support::isolated_process(
+            "windows::tests::a_fix_runs_windows_own_programs_not_ones_first_on_path",
+        ) {
+            return;
+        }
+        // A program that leaves `<name>-outlived` beside itself when it runs as `<name>.exe`.
+        let stand_in = std::env::var_os("OPENBOT_TEST_FAKE_PROGRAM")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| crate::test_support::probe_cli("stand-in-program"));
+        let folder = temp_root("stand-in-path");
+        std::fs::create_dir_all(&folder).unwrap();
+        for name in ["dism.exe", "wsl.exe", "powershell.exe"] {
+            std::fs::copy(&stand_in, folder.join(name)).unwrap();
+        }
+        let mut path = folder.clone().into_os_string();
+        path.push(";");
+        path.push(std::env::var_os("PATH").unwrap_or_default());
+        // This test has its process to itself (`isolated_process`).
+        std::env::set_var("PATH", &path);
+        let before = std::env::current_dir().unwrap();
+        std::env::set_current_dir(&folder).unwrap();
+        let fix = Blocker::HypervisorPlatformDisabled.fix().unwrap();
+        // Both ways `run_fix` runs a script: directly, and through the runas launcher, which
+        // shows no prompt on a test machine (as `the_elevated_launcher_runs_the_fix...`).
+        let mut ran = Vec::new();
+        for blocker in [Blocker::WslAbsent, Blocker::HypervisorPlatformDisabled] {
+            let fix = blocker.fix().unwrap();
+            for elevated in [false, true] {
+                let fixed = run_fix(Fix { elevated, ..fix }, &folder.join("scratch"));
+                for name in ["dism", "wsl", "powershell"] {
+                    let marker = folder.join(format!("{name}-outlived"));
+                    if marker.exists() {
+                        ran.push(format!("{name} ({blocker:?}, elevated: {elevated})"));
+                        let _ = std::fs::remove_file(&marker);
+                    }
+                }
+                println!("STAND_IN_FIRST {blocker:?} elevated={elevated} fix={fixed:?}");
+            }
+        }
+        println!("STAND_IN_RAN={ran:?}");
+        // A fix that fails in its elevated part, with the stand-ins gone so that part does run:
+        // what is left in the folders afterwards.
+        let scratch = temp_root("stand-in-scratch");
+        let _ = std::fs::remove_dir_all(folder.join("scratch"));
+        for name in ["dism.exe", "wsl.exe", "powershell.exe"] {
+            std::fs::remove_file(folder.join(name)).unwrap();
+        }
+        let listing = |dir: &Path| -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(dir)
+                .map(|entries| {
+                    entries
+                        .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().into()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            names.sort();
+            names
+        };
+        let failing = Fix {
+            script: "throw 'the step failed'",
+            elevated: true,
+            ..fix
+        };
+        let fixed = run_fix(failing, &scratch);
+        let log =
+            std::fs::read_to_string(scratch.join("windows-fix-error.txt")).unwrap_or_default();
+        let left = (listing(&scratch), listing(&folder));
+        println!(
+            "FAILED_FIX fix={fixed:?} log={log:?} scratch={:?} folder={:?}",
+            left.0, left.1
+        );
+        std::env::set_current_dir(before).unwrap();
+        let _ = std::fs::remove_dir_all(&folder);
+        let _ = std::fs::remove_dir_all(&scratch);
+        assert!(
+            ran.is_empty(),
+            "stand-ins first on PATH and in the working directory ran: {ran:?}"
+        );
+        // The only file is the log, written by this process with what it was told: exit 1.
+        assert_eq!(left.0, ["windows-fix-error.txt"]);
+        assert!(log.starts_with("exit Some(1)"), "{log}");
+        assert!(!log.contains("the step failed"), "{log}");
+        assert!(left.1.is_empty(), "{:?}", left.1);
     }
 
     #[test]
@@ -3360,23 +3964,53 @@ mod tests {
             restart: false,
             ..enable
         };
-        assert_eq!(fixed(enable, Some(0), None, ""), Ok(Fixed::RestartNeeded));
-        assert_eq!(fixed(no_restart, Some(0), None, ""), Ok(Fixed::Done));
+        assert_eq!(fixed(enable, Some(0), ""), Ok(Fixed::RestartNeeded));
+        assert_eq!(fixed(no_restart, Some(0), ""), Ok(Fixed::Done));
         // Saying no to the prompt is recoverable, not an error: the window asks again.
-        assert_eq!(fixed(enable, Some(DECLINED), None, ""), Ok(Fixed::Declined));
-        let failed = fixed(
-            enable,
-            Some(1),
-            Some("dism.exe could not turn on X".into()),
-            "",
-        )
-        .unwrap_err();
-        assert_eq!(
-            failed.detail.as_deref(),
-            Some("dism.exe could not turn on X")
-        );
-        let failed = fixed(enable, Some(1), None, "boom").unwrap_err();
+        assert_eq!(fixed(enable, Some(DECLINED), ""), Ok(Fixed::Declined));
+        // Each step's exit code names the step.
+        for (code, step) in [
+            (
+                21,
+                "DISM could not turn on Microsoft-Windows-Subsystem-Linux (exit 21)",
+            ),
+            (
+                22,
+                "DISM could not turn on VirtualMachinePlatform (exit 22)",
+            ),
+            (31, "wsl.exe --update failed (exit 31)"),
+            (41, "DISM could not turn on HypervisorPlatform (exit 41)"),
+        ] {
+            let failed = fixed(enable, Some(code), "").unwrap_err();
+            assert_eq!(failed.detail.as_deref(), Some(step));
+        }
+        let failed = fixed(enable, Some(1), "boom").unwrap_err();
         assert!(failed.detail.unwrap().contains("boom"));
+    }
+
+    /// Each fix script says which step failed by an exit code of its own, and writes no file.
+    #[test]
+    fn fix_scripts_report_each_step_by_its_own_exit_code_and_write_nothing() {
+        for (script, codes) in [
+            (ENABLE_WSL, &[21, 22][..]),
+            (UPDATE_WSL, &[31][..]),
+            (ENABLE_WHPX, &[41][..]),
+        ] {
+            for code in codes {
+                assert!(script.contains(&format!("{{ exit {code} }}")), "{script}");
+                assert!(FIX_STEPS.iter().any(|(step, _)| step == code));
+            }
+            for writes in [
+                "Set-Content",
+                "Out-File",
+                "New-Item",
+                "Remove-Item",
+                "Add-Content",
+                ">",
+            ] {
+                assert!(!script.contains(writes), "{writes} in {script}");
+            }
+        }
     }
 
     #[test]

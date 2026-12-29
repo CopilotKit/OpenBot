@@ -1,9 +1,11 @@
-import { botLookingState } from "@openbot/shared/bot-looking";
 import { diffLines } from "diff";
 import type { ReactNode } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
-import { LookingBadge } from "@/components/bot-proactivity/looking-badge";
-import { useBotSeeds } from "@/components/chief-of-staff/coverage-rows";
+import {
+  coverageLine,
+  routeOf,
+  useBotSeeds,
+} from "@/components/chief-of-staff/coverage-rows";
 import { HeldWhy } from "@/components/chief-of-staff/held-why";
 import { lookWhen } from "@/components/chief-of-staff/page-frame";
 import {
@@ -156,11 +158,6 @@ export type ChiefOfStaffOutput = {
   screen?: { label: string; path: string };
 };
 
-const ROUTE_NAMES: Record<Route, string> = {
-  reports: "Reports to Chief of Staff",
-  direct: "Reaches me directly",
-};
-
 const SOURCE_NAMES: Record<string, string> = {
   default: "Default",
   edited: "Edited",
@@ -203,7 +200,7 @@ const CHANGES: Record<string, { title: string; icon: Icon; done: string }> = {
     done: "Reset",
   },
   change_apps: {
-    title: "Change which apps your Chief of Staff reads",
+    title: "Change which connectors your Chief of Staff reads",
     icon: IconPlug,
     done: "Changed",
   },
@@ -329,17 +326,19 @@ function CosRow({
   );
 }
 
-/** The Bots it covers, or would: whose each is, when it was used, and where it reports. */
+/**
+ * The Bots it covers, or would: whose each is, when it was used, and what its switch on the Settings
+ * row is set to. Never the Bot's own Proactivity beside it: that is another setting, on its own tab,
+ * and beside this one it read as what the switch did (dogfooding, 16 Dec 2026).
+ */
 function CoverageSection({
   bots,
   title,
   seeds,
-  off,
 }: {
   bots: readonly CoveredBot[];
   title: string;
   seeds: Map<string, string> | undefined;
-  off: ChiefOfStaffOutput["off"];
 }) {
   return (
     <OwnSection
@@ -353,30 +352,8 @@ function CoverageSection({
           : "Not used yet";
         return (
           <CosRow
-            // The one rule its Proactivity tab and the Settings row read too (shared/bot-looking.ts).
-            badge={
-              <>
-                <LookingBadge
-                  state={
-                    bot.proactive === undefined
-                      ? null
-                      : botLookingState({
-                          on: bot.proactive,
-                          offForAll: Boolean(off),
-                          paused: bot.paused === true,
-                        })
-                  }
-                />
-                {bot.covered ? null : (
-                  <Badge variant="muted">Not covered</Badge>
-                )}
-              </>
-            }
-            description={
-              bot.covered
-                ? `${whose} · ${used} · ${ROUTE_NAMES[bot.route === "direct" ? "direct" : "reports"]}`
-                : `${whose} · ${used}`
-            }
+            // What its switch on the Settings row is set to, in that row's words, and nothing else.
+            description={`${whose} · ${used} · ${coverageLine(bot.covered, routeOf(bot.route))}`}
             id={bot.botId}
             key={bot.botId}
             media={
@@ -488,7 +465,6 @@ function StatusCard({
       ) : null}
       <CoverageSection
         bots={bots}
-        off={output.off}
         seeds={seeds}
         title={chief ? "Bots it covers" : "Bots it would cover"}
       />
@@ -505,17 +481,17 @@ function StatusCard({
 function AppsSection({ apps }: { apps: readonly ReadApp[] }) {
   return (
     <OwnSection
-      empty="No apps yet. Apps you connect join here, switched on."
+      empty="No connectors yet. Connect an account to let your Chief of Staff read from it."
       title={APPS_TITLE}
     >
       {apps.map((app) => (
         <OwnRow
           description={
             app.needsReconnect
-              ? "Your connection was cut off. Reconnect it in Apps."
+              ? `Reconnect ${app.name} in Connectors in the sidebar.`
               : app.enabled
-                ? "It reads this app."
-                : "It doesn't read this app."
+                ? "It reads through this connector."
+                : "It doesn't read through this connector."
           }
           id={app.appId}
           key={app.appId}
@@ -709,8 +685,11 @@ export function instructionsDiff(before: string, after: string): DiffLine[] {
   return shown;
 }
 
-/** The instructions' change, line by line: what goes struck through, what comes in. */
-function InstructionsDiff({
+/**
+ * The instructions' change, line by line: what goes struck through, what comes in. Also a Bot's
+ * INSTRUCTIONS.md and skill files (edit-bot-determined-file-card.tsx).
+ */
+export function InstructionsDiff({
   before,
   after,
 }: {

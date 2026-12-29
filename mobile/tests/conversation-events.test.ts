@@ -165,6 +165,8 @@ function harness(
     onActivity: (activity) => heard.push(`activity:${activity.channelId}`),
     onDataChanged: ({ changed, botId }) =>
       heard.push(`changed:${changed.join(",")}${botId ? `@${botId}` : ""}`),
+    onShared: (frame) =>
+      heard.push(`shared:${frame.kind}:${frame.conversationId}`),
   };
   const deps: EventsDeps = {
     address:
@@ -220,18 +222,42 @@ function harness(
 }
 
 describe("the socket", () => {
-  test("opens at the organization's address, asking for dataChanged, signed in with the access token on the upgrade", async () => {
+  test("opens at the organization's address, asking for dataChanged and shared conversations, signed in with the access token on the upgrade", async () => {
     const h = harness();
     await settle();
     expect(h.sockets).toHaveLength(1);
-    // Without the capability, the server sends no dataChanged (api/asyncapi.yaml).
+    // Without the capabilities, the server sends no dataChanged and nothing of shared conversations (api/asyncapi.yaml).
     expect(h.sockets[0]?.url).toBe(
-      "wss://api.open.bot/api/v2/organizations/org-a/conversation-events?capabilities=data-changed",
+      "wss://api.open.bot/api/v2/organizations/org-a/conversation-events?capabilities=data-changed%20shared-conversations",
     );
     expect(h.sockets[0]?.headers).toEqual({
       "OpenBot-Client": "mobile/1.2.0",
       Authorization: "Bearer token-1",
     });
+    h.watch.stop();
+  });
+
+  test("passes on a shared conversation's frames in its own organization only", async () => {
+    const h = harness();
+    await settle();
+    const socket = h.sockets[0] as FakeSocket;
+    socket.onopen?.();
+    socket.hear({
+      conversationId: "c1",
+      organizationId: "org-a",
+      turn: { messageId: "m1", botId: "b1", status: "queued" },
+    });
+    socket.hear({
+      conversationId: "c1",
+      organizationId: "org-b",
+      typing: { personId: "p1", name: "Ada" },
+    });
+    socket.hear({
+      conversationId: "c1",
+      organizationId: "org-a",
+      typing: { personId: "p1", name: "Ada" },
+    });
+    expect(h.heard).toEqual(["opened", "shared:turn:c1", "shared:typing:c1"]);
     h.watch.stop();
   });
 

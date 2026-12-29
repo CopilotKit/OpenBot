@@ -42,6 +42,7 @@
  * ANNOTATED_PER_RUN. A run once found timed out is recorded by the watcher (main-red's issue), so
  * later ticks read nothing more for it.
  */
+import { byNewest, isNewer, olderFirst } from "./run-order";
 
 /** What a check run's annotation says when its job hit `timeout-minutes`. */
 export const EXCEEDED = /exceeded the maximum execution time/i;
@@ -90,18 +91,16 @@ export function replacedWhileWaiting(
 ): boolean {
   if (run.conclusion !== "cancelled" || !run.created_at || !run.updated_at)
     return false;
-  const created = Date.parse(run.created_at);
+  // The next by creation, then id: a run created in the same second with a lower id came before it
+  // (scripts/run-order.ts).
   const next = sameWorkflow
     .filter(
       (other) =>
         other.id !== run.id &&
         other.created_at !== undefined &&
-        Date.parse(other.created_at) >= created,
+        isNewer(other, run),
     )
-    .sort(
-      (a, b) =>
-        Date.parse(a.created_at as string) - Date.parse(b.created_at as string),
-    )[0];
+    .sort(olderFirst)[0];
   if (!next?.created_at) return false;
   const gap = Date.parse(run.updated_at) - Date.parse(next.created_at);
   return gap >= 0 && gap <= REPLACED_WITHIN_MS;
@@ -118,11 +117,13 @@ export function cancelledToRead(
   cap: number,
 ): ListedRun[] {
   const out: ListedRun[] = [];
-  for (const run of newestFirst) {
+  // Sorted here too: GitHub lists runs created in one second in no fixed order.
+  const sorted = byNewest(newestFirst);
+  for (const run of sorted) {
     if (out.length >= cap) break;
     if (isVerdict(run)) break;
     if (run.status !== "completed" || run.conclusion !== "cancelled") continue;
-    if (replacedWhileWaiting(run, newestFirst)) continue;
+    if (replacedWhileWaiting(run, sorted)) continue;
     out.push(run);
   }
   return out;

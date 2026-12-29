@@ -19,6 +19,7 @@
  */
 import { appendFileSync } from "node:fs";
 import { GH } from "./gh";
+import { newerFirst } from "./run-order";
 
 export const WORKFLOW = ".github/workflows/release-signing.yml";
 
@@ -66,7 +67,7 @@ export function pickRun(
         run.event === "workflow_dispatch" &&
         run.head_branch === branch,
     )
-    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    .sort(newerFirst);
   if (ours.length === 0) {
     return { run: null, reason: `Nothing signed ${branch} at the cut.` };
   }

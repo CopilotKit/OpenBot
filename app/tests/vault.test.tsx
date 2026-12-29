@@ -15,7 +15,8 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { VaultPage } from "@/components/vault/vault-page";
 import { credentialKeys } from "@/lib/credentials/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
@@ -23,6 +24,11 @@ import { passwordKeys } from "@/lib/passwords/queries";
 import { Route as CredentialsRoute } from "@/routes/_authed/settings/credentials";
 import { Route as NewCredentialRoute } from "@/routes/_authed/settings/credentials_.new";
 import { Route as PasswordsRoute } from "@/routes/_authed/settings/passwords";
+import {
+  credentialBody,
+  credentialPage,
+  revokeCredentialPath,
+} from "./models-api";
 import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register());
@@ -41,9 +47,20 @@ const LOGIN = {
   lastUsedAt: null,
 };
 
+const MODEL_KEY = {
+  id: "c1",
+  kind: "model",
+  provider: "openai",
+  keyId: "default",
+  revokedAt: null,
+};
+
 function draw(
   edition: "team" | "personal",
   logins: (typeof LOGIN)[] = [LOGIN],
+  keys: { id: string; kind: string; provider: string; keyId: string }[] = [
+    MODEL_KEY,
+  ],
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -58,15 +75,7 @@ function draw(
     passwordManager: true,
     logins,
   });
-  client.setQueryData(credentialKeys.list(), [
-    {
-      id: "c1",
-      kind: "model",
-      provider: "openai",
-      keyId: "default",
-      revokedAt: null,
-    },
-  ]);
+  client.setQueryData(credentialKeys.list(), keys);
   const root = createRootRoute();
   const vault = createRoute({
     path: "/settings/vault",
@@ -205,5 +214,67 @@ test("the old address for adding a key opens the Vault's form, or the Vault wher
     expect(await newKeyGoesTo(null)).toBe("/settings/vault");
   } finally {
     global.fetch = originalFetch;
+  }
+});
+
+/*
+ * The Add key form no longer offers a Connector key (new-credential-page.test.tsx). One saved before
+ * stays in the Vault's list, and its owner can still revoke it.
+ */
+test("a connector key saved before stays listed, and can be revoked", async () => {
+  const originalFetch = globalThis.fetch;
+  const revoked: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://openbot.test");
+      if (
+        init?.method === "POST" &&
+        url.pathname === revokeCredentialPath("c2")
+      ) {
+        revoked.push(url.pathname);
+        return Response.json(
+          credentialBody({
+            id: "c2",
+            kind: "connector",
+            provider: "github",
+            keyId: "production",
+            revokedAt: "2026-12-16T09:00:00.000Z",
+          }),
+        );
+      }
+      return Response.json(credentialPage([]));
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  try {
+    const view = draw(
+      "personal",
+      [LOGIN],
+      [
+        MODEL_KEY,
+        {
+          id: "c2",
+          kind: "connector",
+          provider: "github",
+          keyId: "production",
+        },
+      ],
+    );
+    const row = (await view.findByText("github")).closest(
+      "[data-slot=item]",
+    ) as HTMLElement;
+    expect(row.textContent).toContain("connector");
+    const revoke = within(row).getByRole("button", { name: "Revoke" });
+    expect(revoke.hasAttribute("disabled")).toBeFalse();
+
+    const user = userEvent.setup({ document });
+    await user.click(revoke);
+    const dialog = await view.findByRole("dialog", {
+      name: "Revoke the github key?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Revoke" }));
+    await waitFor(() => expect(revoked).toEqual([revokeCredentialPath("c2")]));
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });

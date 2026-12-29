@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
+import { EXAMPLE_DASHBOARD } from "../artifacts/examples";
+import { parseArtifactContent } from "../artifacts/kinds";
 import { PAGE_API_GUIDE } from "../artifacts/page-api-guide";
 import {
   ARTIFACT_TOOL_DESCRIPTIONS,
@@ -116,8 +118,21 @@ describe("artifacts first", () => {
     expect(said).toContain(
       "read it again and make your change on the current version",
     );
-    // OpenBot's design by default, the person's when they name one.
-    expect(said).toContain("look like openbot by default");
+    // A look chosen for the subject, as Claude does (16 Dec 2026, David), the person's when they
+    // name one; OpenBot's house style only when asked for. It said "artifacts look like OpenBot by
+    // default", and every Bot's deck came out in the one house style.
+    expect(said).not.toContain("look like openbot by default");
+    expect(said).toContain(
+      "give every artifact a look chosen for its subject, as a designer would, never one house style for everything",
+    );
+    expect(said).toContain(
+      "when it is about a known brand or the person's own company, that brand's colours",
+    );
+    expect(said).toContain("use theirs instead of your own choice");
+    expect(said).toContain(
+      "set that look as its theme every time you make one",
+    );
+    expect(said).toContain("never light on light or dark on dark");
     expect(said).toContain("shadcn");
     expect(said).toContain("openbot's own icons");
     expect(said).toContain("imported from @openbot/ui");
@@ -268,5 +283,226 @@ describe("artifacts first", () => {
     expect(said).not.toContain("markdown");
     expect(said).not.toContain("artifact");
     expect(said).toStartWith("draw an answer that has a shape");
+  });
+});
+
+/*
+ * A BOT CAN ONLY SET THE LOOK IT IS TOLD THE SHAPE OF (16 Dec 2026). Before, the content's
+ * description said only `"theme"?: {...}` and `"colors"?: {...}`, and never named a slide's
+ * background, so a Bot that wanted a violet deck guessed keys, and a deck it themed lost the ink title
+ * and the coloured section slides the default draws. Live, on Opus 5.5 and GPT-6.2 Sol, four decks
+ * of six set a theme with no slide background at all. So the tool names every theme key and slide
+ * background the guide tells a Bot to set, and each is one the server's own parse takes.
+ */
+describe("a look chosen for the subject", () => {
+  const content = String(
+    (
+      z.toJSONSchema(ARTIFACT_TOOL_PARAMETERS.artifact_create) as {
+        properties: { content: { description: string } };
+      }
+    ).properties.content.description,
+  );
+  const guide = readGuide("artifacts", { computer: false }).text;
+  const KEYS = [
+    "primary",
+    "accent",
+    "background",
+    "card",
+    "muted",
+    "foreground",
+    "chart",
+  ] as const;
+  const BACKGROUNDS = ["default", "muted", "primary", "inverse"] as const;
+
+  test("the tool names every theme key and slide background the guide asks for", () => {
+    for (const key of KEYS) {
+      expect(content).toContain(`"${key}"?`);
+      expect(guide).toContain(key);
+    }
+    expect(content).toContain(`"dark"?`);
+    expect(content).toContain(
+      `"background"?: ${BACKGROUNDS.map((value) => `"${value}"`).join(" | ")}`,
+    );
+  });
+
+  test("a deck set the way the guide says saves: every key and background is one the server takes", () => {
+    const colors = {
+      primary: "#5b3fd3",
+      accent: "#0f9d8a",
+      background: "#f8f7fc",
+      card: "#ffffff",
+      muted: "#ece9f8",
+      foreground: "#1e1a33",
+      chart: ["#5b3fd3", "#0f9d8a", "#f59e0b"],
+    } satisfies Record<(typeof KEYS)[number], unknown>;
+    const deck = {
+      theme: { colors, dark: { ...colors, background: "#15121f" } },
+      slides: BACKGROUNDS.map((background) => ({
+        layout: "title",
+        background,
+        blocks: [{ type: "title", text: background }],
+      })),
+    };
+    const saved = parseArtifactContent("slides", deck);
+    expect(saved.ok).toBe(true);
+    for (const kind of ["dashboard", "document"] as const) {
+      const themed =
+        kind === "dashboard"
+          ? { ...EXAMPLE_DASHBOARD, theme: deck.theme }
+          : { markdown: "# Plan", theme: deck.theme };
+      expect(parseArtifactContent(kind, themed).ok).toBe(true);
+    }
+  });
+});
+
+/*
+ * A DECK IS DESIGNED, NOT A WALL OF BULLETS (16 Dec 2026, David). With colours chosen for the
+ * subject, OpenBot's decks were still bullets, tables and bare colour blocks, where Claude's first
+ * deck for the same ask drew nine slides of ten as something to look at (icon cards with tags, steps,
+ * a raised option in a comparison, rings, stat callouts, a title visual). A Bot can only use a layout
+ * it is told about and the server takes: so the guide names which content takes which layout, the
+ * tool names each new block's shape, and a deck written that way saves. An icon outside the list is
+ * refused with the names it could use, as every other enum is.
+ */
+describe("a deck designed like a leader's first shot", () => {
+  const content = String(
+    (
+      z.toJSONSchema(ARTIFACT_TOOL_PARAMETERS.artifact_create) as {
+        properties: { content: { description: string } };
+      }
+    ).properties.content.description,
+  );
+  const guide = flat(readGuide("artifacts", { computer: false }).text);
+
+  const DESIGNED = {
+    slides: [
+      {
+        layout: "title",
+        background: "inverse",
+        blocks: [{ type: "title", text: "OpenBot's GTM", subtitle: "Plan" }],
+      },
+      {
+        layout: "section",
+        background: "primary",
+        blocks: [
+          { type: "title", text: "Where we stand", subtitle: "The market" },
+        ],
+      },
+      {
+        layout: "title-body",
+        background: "muted",
+        blocks: [
+          { type: "title", text: "Tactics" },
+          {
+            type: "cards",
+            items: [
+              { icon: "chat", title: "Socials", text: "Reddit", tag: "Both" },
+              { icon: "code", title: "Docs", tag: "Builders" },
+              { icon: "shield", title: "Analysts", tag: "Buyers" },
+            ],
+          },
+          { type: "bullets", style: "chips", items: ["Docs", "Email"] },
+        ],
+      },
+      {
+        layout: "title-body",
+        blocks: [
+          { type: "title", text: "How it spreads" },
+          {
+            type: "cards",
+            style: "steps",
+            items: [
+              { title: "Build" },
+              { title: "Bring", icon: "home" },
+              { title: "Buy", highlight: true },
+            ],
+          },
+        ],
+      },
+      {
+        layout: "title-body",
+        blocks: [
+          { type: "title", text: "Where we sit" },
+          {
+            type: "cards",
+            style: "compare",
+            items: [
+              { title: "Hacker tools" },
+              { title: "OpenBot", highlight: true },
+              { title: "Suites" },
+            ],
+          },
+        ],
+      },
+      {
+        layout: "two-column",
+        blocks: [
+          { type: "title", text: "Audiences" },
+          {
+            type: "diagram",
+            style: "rings",
+            column: "left",
+            items: [{ label: "Buying" }, { label: "Spreading" }],
+          },
+          {
+            type: "diagram",
+            style: "funnel",
+            column: "right",
+            items: [{ label: "Try", text: "Sign up" }, { label: "Buy" }],
+          },
+        ],
+      },
+    ],
+  };
+
+  test("the guide says which content takes which designed layout, and names the icons", () => {
+    for (const words of [
+      "never a wall of bullets",
+      "a cards block, each card with an icon",
+      "cards with style steps",
+      "cards with style compare",
+      "the big-number layout",
+      "a diagram with style rings",
+      "a diagram with style funnel",
+      "bullets with style chips",
+      "a short subtitle",
+    ])
+      expect(guide).toContain(words);
+    for (const icon of ["rocket", "users", "cake", "chart-bar", "money"])
+      expect(guide).toContain(icon);
+  });
+
+  test("the tool names the shape of every designed block", () => {
+    for (const shape of [
+      '"cards"',
+      '"diagram"',
+      '"style"?: "grid" | "steps" | "compare"',
+      '"style": "rings" | "funnel"',
+      '"highlight"?',
+      '"tag"?',
+      '"icon"?',
+      '"style"?: "list" | "chips"',
+    ])
+      expect(content).toContain(shape);
+  });
+
+  test("a deck written the way the guide says saves", () => {
+    const saved = parseArtifactContent("slides", DESIGNED);
+    expect(saved.ok ? "" : saved.message).toBe("");
+  });
+
+  test("an icon outside the list is refused, naming the icons it could use", () => {
+    const deck = structuredClone(DESIGNED);
+    const cards = deck.slides[2]?.blocks[1] as
+      | { items: { icon?: string; title?: string }[] }
+      | undefined;
+    if (!cards) throw new Error("the deck's cards block moved");
+    cards.items[0] = { icon: "unicorn", title: "Socials" };
+    const saved = parseArtifactContent("slides", deck);
+    expect(saved.ok).toBe(false);
+    if (saved.ok) return;
+    const issue = saved.issues.find((entry) => entry.path.endsWith(".icon"));
+    expect(issue?.path).toBe("slides[2].blocks[1].items[0].icon");
+    expect(issue?.message).toContain('"rocket"');
   });
 });

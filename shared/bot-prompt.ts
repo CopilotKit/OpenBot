@@ -48,6 +48,12 @@ export {
   PERSON_CONTEXT,
   personGuidance,
 } from "./bot-prompt/person";
+export {
+  DEFAULT_PROMPT_FORM,
+  GPT_PROMPT_FORM,
+  type PromptForm,
+  promptFormFor,
+} from "./bot-prompt/prompt-form";
 export { REPLY_GUIDANCE } from "./bot-prompt/replies";
 export {
   frameworkGuidance,

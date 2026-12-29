@@ -15,12 +15,15 @@ import {
   type Release,
   type Report,
   readState,
+  type RenovateConfig,
+  renovateManagerOf,
+  renovateProposes,
   renovatePullFor,
   TITLE,
   upstreamKey,
   upstreamOf,
 } from "./behind-upstream";
-import type { Pin } from "./check-stable-pins";
+import { type Pin, shippedPins } from "./check-stable-pins";
 
 setDefaultTimeout(15_000);
 
@@ -369,4 +372,87 @@ test("check-stable-pins --list gives this check OpenBot's real pins, the way the
   );
   // The example Bots stand in for other people's agents and pin old versions on purpose.
   expect(pins.some((pin) => pin.file.startsWith("examples/"))).toBe(false);
+});
+
+test("Renovate proposes every pin this check watches, so a pin that goes red always has its pull request", () => {
+  // December 2026: the check went red on @ag-ui/mastra in agent-mastra/package.json with
+  // "Renovate: none open". Renovate's CopilotKit and AG-UI group listed the workspaces only, so it
+  // never proposed the agents' pins (agent-mastra, agent-langgraph-ts) or the aimock installer's.
+  const renovate = JSON.parse(
+    readFileSync(join(ROOT, "renovate.json"), "utf8"),
+  ) as RenovateConfig;
+  // The prefixes the workflow leaves out of the check (its `ignore:` input).
+  const workflow = readFileSync(
+    join(ROOT, ".github/workflows/behind-upstream.yml"),
+    "utf8",
+  );
+  const ignored = [...workflow.matchAll(/^\s+ignore:\s*(\S+)\s*$/gm)].map(
+    (match) => match[1] as string,
+  );
+  expect(ignored).toEqual(["extension/"]);
+  const watched = shippedPins(ROOT).filter(
+    (pin) =>
+      upstreamOf(pin)?.kind === "npm" &&
+      pin.file.endsWith("package.json") &&
+      !ignored.some((prefix) => pin.file.startsWith(prefix)),
+  );
+  expect(watched.map((pin) => pin.file)).toEqual(
+    expect.arrayContaining([
+      "agent-mastra/package.json",
+      "agent-langgraph-ts/package.json",
+      "app/package.json",
+      "package.json",
+    ]),
+  );
+  const unproposed = watched
+    .filter(
+      (pin) =>
+        !renovateProposes(renovate, pin, renovateManagerOf(ROOT, pin.file)),
+    )
+    .map((pin) => `${pin.file}: ${pin.name}`);
+  expect(unproposed).toEqual([]);
+});
+
+test("the check runs once a month and by hand, never daily", () => {
+  // December 2026: a daily run was noise, so it runs on the 1st of each month. Run it by hand to
+  // check sooner.
+  const workflow = readFileSync(
+    join(ROOT, ".github/workflows/behind-upstream.yml"),
+    "utf8",
+  );
+  const crons = [...workflow.matchAll(/^\s+- cron:\s*"([^"]+)"\s*$/gm)].map(
+    (match) => match[1],
+  );
+  expect(crons).toEqual(["41 5 1 * *"]);
+  expect(workflow).toMatch(/^\s+workflow_dispatch:/m);
+});
+
+test("Renovate's rules are read in order, as Renovate applies them", () => {
+  const pin = {
+    file: "agent-mastra/package.json",
+    name: "@ag-ui/mastra",
+    version: "2.1.0",
+  };
+  const config: RenovateConfig = {
+    enabledManagers: ["bun"],
+    packageRules: [
+      { matchManagers: ["bun"], enabled: false },
+      {
+        matchManagers: ["bun"],
+        matchFileNames: ["package.json", "agent-*/package.json"],
+        matchPackageNames: ["@ag-ui/**"],
+        enabled: true,
+      },
+      // A rule for some releases only (majors) says nothing about the pin itself.
+      { matchManagers: ["bun"], matchUpdateTypes: ["major"], enabled: false },
+    ],
+  };
+  expect(renovateProposes(config, pin, "bun")).toBe(true);
+  // The manager is off: nothing is proposed.
+  expect(renovateProposes(config, pin, "npm")).toBe(false);
+  expect(renovateProposes(config, pin, undefined)).toBe(false);
+  // The file is outside the group: the blanket off wins.
+  expect(
+    renovateProposes(config, { ...pin, file: "tools/package.json" }, "bun"),
+  ).toBe(false);
 });

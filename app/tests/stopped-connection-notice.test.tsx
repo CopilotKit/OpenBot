@@ -439,6 +439,63 @@ test("no AI connected at all: Connect your AI, to the person's own chooser on Op
 });
 
 /*
+ * NO AI ON A COMPANY'S OWN OPENBOT (FOUND 15 DEC 2026). Its configuration names the provider and has
+ * no key, and nobody may bring their own: Settings → AI providers has nothing to connect, so the card
+ * never offers Connect your AI there. The admin adds the provider's key in Admin, under Vault; a
+ * member reads the server's sentence, which says an admin has to, with no press of their own.
+ */
+const NO_AI_HERE =
+  "This organization doesn't have an AI connection yet. An admin can add a model key in Admin, under Vault.";
+
+function serveNoAiOnCompanysOwn(role: "admin" | "member") {
+  server.use(
+    getGetAiConnectionMockHandler({
+      ...getGetAiConnectionResponseMock(),
+      editable: false,
+      ready: false,
+      keySet: false,
+    }),
+    getGetPersonalAiConnectionMockHandler({
+      ...getGetPersonalAiConnectionResponseMock(),
+      available: false,
+      required: false,
+      uses: "none",
+    }),
+  );
+  serveStopped({
+    listed: null,
+    role,
+    problem: { code: "not-connected", detail: NO_AI_HERE },
+  });
+}
+
+test("no AI on a company's own OpenBot: the admin gets Add a model key, to the Vault, never Connect your AI", async () => {
+  serveNoAiOnCompanysOwn("admin");
+  const view = render(
+    <StoppedConnectionNotice channelId={CHANNEL} onChooseModel={() => {}} />,
+    { wrapper },
+  );
+  const add = await view.findByRole("link", { name: "Add a model key" });
+  expect(add.getAttribute("href")).toBe("/admin/credentials/new");
+  expect(view.queryByRole("link", { name: "Connect your AI" })).toBeNull();
+  expect(
+    view.queryByRole("button", { name: "Choose another model" }),
+  ).toBeNull();
+});
+
+test("no AI on a company's own OpenBot: a member reads that an admin has to, with nothing to press", async () => {
+  serveNoAiOnCompanysOwn("member");
+  const view = render(
+    <StoppedConnectionNotice channelId={CHANNEL} onChooseModel={() => {}} />,
+    { wrapper },
+  );
+  await view.findByText(NO_AI_HERE);
+  await settleReactWork();
+  expect(view.queryAllByRole("link")).toEqual([]);
+  expect(view.queryAllByRole("button")).toEqual([]);
+});
+
+/*
  * Check again: one real call with the connection's key, through the generated client. Checking says
  * so on its button; still broken draws the new sentence; working again says so and reads the
  * conversation's model choice again; a failed check says why and can be pressed again.

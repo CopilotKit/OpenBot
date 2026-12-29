@@ -2,6 +2,7 @@ import { formatDate } from "@openbot/shared/time-text";
 import type { ReactNode } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { Badge, type Tone } from "@/components/gallery/frame";
+import { MetaLine } from "@/components/meta-line";
 import {
   IconAlertTriangle,
   IconBook,
@@ -142,13 +143,10 @@ export function SkillLine({ skill }: { skill: SkillShown }) {
           {skill.summary ? (
             <ItemDescription>{skill.summary}</ItemDescription>
           ) : null}
-          {who || skill.slug ? (
-            <p className="flex flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs">
-              {who ? <span>{who}</span> : null}
-              {who && skill.slug ? <span aria-hidden>·</span> : null}
-              {skill.slug ? <Command slug={skill.slug} /> : null}
-            </p>
-          ) : null}
+          <MetaLine className="text-xs">
+            {who ? <span>{who}</span> : null}
+            {skill.slug ? <Command slug={skill.slug} /> : null}
+          </MetaLine>
         </ItemContent>
       </Item>
     </CardRows>

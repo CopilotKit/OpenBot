@@ -257,6 +257,9 @@ export function foldTurnWork(
       )
         continue;
       if (
+        // A line the Bot said about its work (its progress update) is a status line of the work,
+        // folded with its steps: never its answer (`toVisibleChatItems`).
+        item.kind === "progress" ||
         (item.kind === "tools" && !waitsOnThePerson(item, inFlight, waiting)) ||
         (item.kind === "tool" &&
           (isWorkStep(item) ||

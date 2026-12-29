@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import type {
   CreateTeamRequest,
+  TeamModelsChange,
   TeamRole,
   UpdateTeamRequest,
 } from "@/lib/api/generated/model";
@@ -247,7 +248,7 @@ export function changeTeamModelsMutationOptions(queryClient: QueryClient) {
             ...(change.remove.length > 0
               ? { removeModels: change.remove }
               : {}),
-          },
+          } as TeamModelsChange,
           once(),
           { fallback: MODELS_FALLBACK },
         );

@@ -9,8 +9,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
-import { LookingBadge } from "@/components/bot-proactivity/looking-badge";
-import { useBotLooking } from "@/components/bot-proactivity/use-bot-looking";
 import { IconChevronRight, IconInbox } from "@/components/icons";
 import {
   PageEmpty,
@@ -55,6 +53,7 @@ import { usePersonClock } from "@/lib/schedule-clock";
 import { queryClient } from "@/query-client";
 import { ClosedSection } from "./closed-section";
 import {
+  coverageLine,
   NEW_BOTS_JOIN,
   type Route,
   routeOf,
@@ -62,7 +61,7 @@ import {
 } from "./coverage-rows";
 import { MorningBriefRow } from "./morning-brief-row";
 import { ProactivityOffNotice } from "./off-notice";
-import { lookWhen, WHAT_IT_DOES } from "./page-frame";
+import { lookWhen, StatusLine, WHAT_IT_DOES } from "./page-frame";
 import { looksLine } from "./schedule";
 import { ChooseBotRow, PauseRow } from "./sees-more";
 
@@ -139,7 +138,13 @@ export function ChiefOfStaffSettingsPage() {
     <PageShell
       className={WHOLE_ROWS}
       backButton={BACK_TO_PAGE}
-      description="How your Chief of Staff looks, which Bots it covers and how it reaches you."
+      description={
+        <>
+          How your Chief of Staff looks, which Bots it covers and how it reaches
+          you.
+          {chief ? <StatusLine chief={chief} /> : null}
+        </>
+      }
       learnMore={WHAT_IT_DOES}
       title="Chief of Staff settings"
     >
@@ -167,21 +172,13 @@ export function ChiefOfStaffSettingsPage() {
 }
 
 /**
- * What a Bot's row says under its name: where what it raises goes, or that it isn't covered. Never
- * whether it looks: covered or not is a choice of its own, and the badge beside its name says that
- * from the Bot's own Proactivity (`useBotLooking`), as its tab does.
- */
-function botLine(enabled: boolean, route: Route) {
-  if (!enabled) return "Not covered";
-  return route === "direct"
-    ? "Reaches you directly"
-    : "Reports to your Chief of Staff";
-}
-
-/**
- * One Bot: its avatar, name, whether it looks (the one answer its Proactivity tab gives) and where
- * what it raises goes, opening its own Proactivity tab, where Reports to changes that; and a switch
- * for covered or not, saved as it changes.
+ * One Bot: its avatar, its name and what its switch is set to (`coverageLine`), opening its own
+ * Proactivity tab, where Reports to changes where it reports and Proactive whether it looks on its
+ * own; and a switch for whether the Chief of Staff hears from it, saved as it changes.
+ *
+ * ONE ROW, ONE SETTING. The row says nothing of another setting: a "Proactivity off" badge beside
+ * the name read as what the switch did (dogfooding, 16 Dec 2026). `data-covered` carries what the
+ * line says, from the value the switch shows.
  */
 function BotRow({
   bot,
@@ -198,7 +195,6 @@ function BotRow({
   disabled: boolean;
   onEnabled: (enabled: boolean) => void;
 }) {
-  const looking = useBotLooking(bot.botId);
   return (
     <Item data-bot-id={bot.botId} data-row="coverage-row" size="sm">
       <Link
@@ -214,9 +210,10 @@ function BotRow({
         <ItemContent>
           <ItemTitle>
             <span className="truncate">{bot.name}</span>
-            <LookingBadge state={looking?.state ?? null} />
           </ItemTitle>
-          <ItemDescription>{botLine(enabled, route)}</ItemDescription>
+          <ItemDescription data-covered={enabled}>
+            {coverageLine(enabled, route)}
+          </ItemDescription>
         </ItemContent>
       </Link>
       <ItemActions>
@@ -419,7 +416,7 @@ export function WhenItLooksSection({
                     )
                   : wakeUps.data
                     ? wakeUpWords(wakeUps.data)
-                    : "The app events that wake it between looks."
+                    : "These events wake it between checks."
               }
               link={
                 <Link
@@ -442,9 +439,9 @@ export function WhenItLooksSection({
  * none connected, says so.
  */
 export function appsLine(apps: readonly ReadApp[]): string {
-  if (apps.length === 0) return "No apps connected yet.";
+  if (apps.length === 0) return "No connectors yet.";
   const read = apps.filter((app) => app.enabled).map((app) => app.name);
-  if (read.length === 0) return "It reads none of your apps.";
+  if (read.length === 0) return "It reads through none of your connectors.";
   const shown = read.slice(0, 3).join(", ");
   return read.length > 3 ? `${shown} and ${read.length - 3} more` : shown;
 }
@@ -463,15 +460,15 @@ function WhatItWatchesSection({ chief }: { chief: Configured }) {
             apps.error
               ? loadFailure(
                   apps.error,
-                  "Couldn't load your apps. Try again in a moment.",
+                  "Couldn't load your connectors. Try again in a moment.",
                 )
               : apps.data
                 ? appsLine(apps.data)
-                : `${chief.apps} ${chief.apps === 1 ? "app" : "apps"}`
+                : `${chief.apps} ${chief.apps === 1 ? "connector" : "connectors"}`
           }
           link={<Link to="/chief-of-staff/settings/apps" />}
           slot="your-apps"
-          title="Your apps"
+          title="Your connectors"
         />
       </PageRows>
     </PageSection>

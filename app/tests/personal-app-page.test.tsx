@@ -20,6 +20,10 @@ import {
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type * as React from "react";
+import {
+  ASK_BEFORE_LABELS,
+  ASK_BEFORE_TITLE,
+} from "@/components/approvals/ask-first-copy";
 import { PluginBotPage } from "@/components/manage/plugin-bot-page";
 import { PluginPage } from "@/components/manage/plugin-page";
 import { PluginToolPage } from "@/components/manage/plugin-tool-page";
@@ -242,9 +246,10 @@ describe("an app's page in the personal edition", () => {
     } as TodayServer;
     const view = draw("personal", [withTools]);
     expect(await view.findByText("Search")).toBeTruthy();
-    // The setting by its name in Settings > Approvals; it was once "Ask before acting", named nowhere.
+    // The setting by its name in Settings > Approvals; it was once "Ask before acting", named nowhere,
+    // then "Extra vigilant", the onboarding switch's old name.
     expect(view.getByText(/Every Bot can use these/).textContent).toContain(
-      "While Extra vigilant is on,",
+      `While ${ASK_BEFORE_TITLE} is set to ${ASK_BEFORE_LABELS.every},`,
     );
     expect(view.container.textContent).not.toContain("Ask before acting");
     expect(view.queryByRole("button", { name: "Grant tools…" })).toBeNull();
@@ -252,9 +257,9 @@ describe("an app's page in the personal edition", () => {
     expect(view.queryByRole("link", { name: /search/ })).toBeNull();
   });
 
-  test("goes back to Connections", async () => {
+  test("goes back to Connectors", async () => {
     const view = draw("personal", [notionServer]);
-    const back = await view.findByRole("button", { name: /Apps/ });
+    const back = await view.findByRole("button", { name: "Connectors" });
     expect(back.getAttribute("href")).toBe("/connections");
   });
 });
@@ -353,7 +358,7 @@ describe("Gmail's page in the personal edition", () => {
     ).toBeTruthy();
     const text = view.container.textContent ?? "";
     expect(text).not.toContain("documents");
-    expect(text).not.toContain("connector");
+    expect(text).not.toMatch(/\bapps?\b/i);
     expect(text).not.toContain("Composio");
   });
 
@@ -522,7 +527,9 @@ describe("turning an app off from its own page", () => {
     expect(writes.filter((write) => write.startsWith("DELETE"))).toEqual([
       `DELETE ${appPath("composio-exa")}`,
     ]);
-    expect(view.queryByText("Not an app")).toBeNull();
+    expect(
+      view.queryByRole("heading", { name: "Connector unavailable" }),
+    ).toBeNull();
   });
 
   test("a catalogue app stays on its page, off, with Connect to turn it back on", async () => {
@@ -540,7 +547,9 @@ describe("turning an app off from its own page", () => {
       await view.findByRole("button", { name: "Connect Notion" }),
     ).toBeTruthy();
     expect(router.state.location.pathname).toBe("/connections/notion");
-    expect(view.queryByText("Not an app")).toBeNull();
+    expect(
+      view.queryByRole("heading", { name: "Connector unavailable" }),
+    ).toBeNull();
   });
 
   test("disconnecting your account leaves the app on, on its page, with Connect", async () => {

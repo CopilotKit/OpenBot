@@ -12,6 +12,7 @@ import { ORG_CALLS } from "./settings-tool-cards-organization.calls";
 import { addStyle } from "./page-style";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The organization tools' cards hold their layout in a conversation, and read as the screens they
@@ -48,7 +49,7 @@ type Theme = (typeof THEMES)[number];
 type Window = { width: number; height: number };
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "settings-tool-cards-organization.fixture.tsx"),
     ],
@@ -154,7 +155,7 @@ const scene = (name: string, ready: string): Screen => ({
 });
 
 const SCREENS: Screen[] = [
-  scene("app-requests", "Open Apps"),
+  scene("app-requests", "Open Admin → Connectors"),
   scene("app-switches", "Give Gmail to Ops"),
   scene("app-off", "Bots that lose its tools"),
   scene("components", "Code in the draft"),

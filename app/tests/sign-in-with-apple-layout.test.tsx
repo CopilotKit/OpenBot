@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Sign in with Apple's button, in a real browser, in light and dark, wide and on a phone: on the
@@ -52,7 +53,7 @@ const WHITE = "rgb(255, 255, 255)";
 const BLACK = "rgb(0, 0, 0)";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "sign-in-with-apple.fixture.tsx")],
     target: "browser",
     external: ["maplibre-gl"],

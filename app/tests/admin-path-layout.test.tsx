@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * "This app needs an admin", in a real browser, as a member and an admin read it.
@@ -45,18 +46,18 @@ const ORIGIN = "http://openbot.test";
 const WIDTHS = [1000, 390];
 
 const SHARED =
-  "This is a shared Bot. Apps given to it reach everyone who uses it, so an admin gives them: Priya Raman (priya@northwind.test) or Ines Duarte (ines@northwind.test). Add it to your own Bot instead.";
+  "This is a shared Bot. Connectors given to it reach everyone who uses it, so an admin gives them: Priya Raman (priya@northwind.test) or Ines Duarte (ines@northwind.test). Add it to your own Bot instead.";
 const SENT = "Sent to Priya Raman and Ines Duarte.";
 /** A Bot's Apps tab: what its section says, and what it says to a member on a shared Bot. */
 const APPS_TAB =
-  "Review the apps this Bot can use, and check which are ready for you. It can't use apps outside this list.";
+  "Review the connectors this Bot can use and check which accounts you still need to connect.";
 const SHARED_APPS_TAB =
-  "This is a shared Bot. Apps given to it reach everyone who uses it, so an admin gives them: Priya Raman (priya@northwind.test) or Ines Duarte (ines@northwind.test). Add apps to your own Bot instead.";
+  "This is a shared Bot. Connectors given to it reach everyone who uses it, so an admin gives them: Priya Raman (priya@northwind.test) or Ines Duarte (ines@northwind.test). You can give your own Bot access to connectors.";
 const NOTE = "To pull this week's video stats for the launch report.";
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "admin-path-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -406,7 +407,9 @@ describe.skipIf(!asked)("this app needs an admin", () => {
           const sectionSaid = await textOnceSettled(
             page
               .locator("section", {
-                has: page.getByRole("heading", { name: "Apps it can use" }),
+                has: page.getByRole("heading", {
+                  name: "Connectors it can use",
+                }),
               })
               .locator(":scope > p")
               .first(),
@@ -457,7 +460,7 @@ describe.skipIf(!asked)("this app needs an admin", () => {
           const page = await open(engine, width, path);
           try {
             const section = page.locator("section", {
-              has: page.getByRole("heading", { name: "Apps it can use" }),
+              has: page.getByRole("heading", { name: "Connectors it can use" }),
             });
             await section
               .locator('[data-app="notion"], [data-app="composio-gmail"]')

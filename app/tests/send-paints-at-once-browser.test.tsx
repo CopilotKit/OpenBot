@@ -4,6 +4,8 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { getGetPersonalAiConnectionResponseMock } from "@/lib/api/generated/models/models.msw";
+import { getGetAccountDeletionResponseMock } from "@/lib/api/generated/people/people.msw";
 import { PREFERENCES_PATH, personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import {
@@ -14,6 +16,7 @@ import {
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Send paints the person's message, and the Bot working under it, in the frame Send is pressed,
@@ -30,6 +33,9 @@ import { expectSettled } from "../../tests/support/settled-read";
  *
  * And the honest half: a group message the server refuses stays on screen with why, its words go
  * back in the box, and sending it again works.
+ *
+ * And from home after the app sat quiet, with the app's signed-in gate in front (`?gate=1`), which
+ * runs again on the move to the placeholder: it decides from what it already knew, asking nothing.
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/send-paints-at-once-browser.test.tsx
  *
@@ -77,10 +83,12 @@ const BOT = {
   hidden: false,
   visibility: "public" as const,
   runsOnOpenBotModel: false,
-  packageBotId: null,
+  // The person's own General Assistant: where a message nobody was named for goes.
+  packageBotId: "general-assistant" as string | null,
 };
 const OTHER_BOT = {
   ...BOT,
+  packageBotId: null,
   id: "moon-bot",
   name: "Moon Reader",
   title: "Almanac keeper",
@@ -128,6 +136,18 @@ type GroupLine = {
   createdAt: string;
 };
 
+/*
+ * What the signed-in gate waits on as it decides (`_authed`'s `beforeLoad`), nothing on screen holds,
+ * and only a write reads again: the AI connection and an account being deleted. The terms and the
+ * shortened tool names are read again behind a move once they are old enough, so they are answered
+ * but not counted; that the move doesn't wait for them is the timing below.
+ */
+const GATE_TERMS = `${ORGANIZATION_PATH}/people/me/terms`;
+const GATE_AI = `${ORGANIZATION_PATH}/people/me/ai-connection`;
+const GATE_READS = [GATE_AI, "/api/v2/people/me/account-deletion"];
+/** Every read of `GATE_READS` the server answered, in order. */
+let gateAsked: string[] = [];
+
 let made = 0;
 /** Group sends refused while true, for the failure path. */
 let refuseGroupSend = false;
@@ -149,6 +169,8 @@ const aJoinReplayed = () =>
  * finished before Send (CI run 48629191098, twice).
  */
 let joinHeld: Promise<void> | undefined;
+/** While set, making a conversation waits for it: the placeholder is looked at after the Bot is picked. */
+let createHeld: Promise<void> | undefined;
 const conversations = new Map<
   string,
   { threadId: string; history: boolean; ran: boolean }
@@ -157,10 +179,12 @@ const groups = new Map<string, GroupLine[]>();
 
 function reset() {
   pace = PACE;
+  gateAsked = [];
   refuseGroupSend = false;
   refuseCreate = false;
   joinsReplayed = 0;
   joinHeld = undefined;
+  createHeld = undefined;
   conversations.clear();
   groups.clear();
   conversations.set("existing", {
@@ -294,6 +318,7 @@ async function answer(request: Request, path: string): Promise<Response> {
   if (path === CONVERSATIONS_PATH && request.method === "POST") {
     const body = (await request.json()) as { group?: boolean };
     await pause(pace.create);
+    await createHeld;
     if (refuseCreate)
       return Response.json(
         { status: 503, detail: "Conversations can't be made right now." },
@@ -423,6 +448,21 @@ async function answer(request: Request, path: string): Promise<Response> {
   if (/\/bots\/[^/]+\/components$/.test(path))
     return json({ components: [], nextCursor: null });
   if (path === PREFERENCES_PATH) return json({});
+  // What the signed-in gate decides on (`?gate=1`), counted: see `GATE_READS`.
+  if (path === GATE_TERMS)
+    return json({ current: null, accepted: null, acceptanceNeeded: false });
+  if (GATE_READS.includes(path)) {
+    gateAsked.push(path);
+    if (path === GATE_AI)
+      return json({
+        ...getGetPersonalAiConnectionResponseMock(),
+        required: false,
+        uses: "personal",
+      });
+    return json({ ...getGetAccountDeletionResponseMock(), status: "none" });
+  }
+  if (path === `${ORGANIZATION_PATH}/shortened-tool-names`)
+    return json({ names: {} });
   if (path === `${ORGANIZATION_PATH}/people/me/capabilities`)
     return json({ capabilities: {}, enforced: false });
   if (path === `${ORGANIZATION_PATH}/people/me`)
@@ -452,7 +492,7 @@ async function answer(request: Request, path: string): Promise<Response> {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "first-message-thinking.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -609,13 +649,19 @@ afterAll(async () => {
   server?.stop(true);
 }, 30_000);
 
-async function open(engine: string, path: string): Promise<Page> {
+async function open(
+  engine: string,
+  path: string,
+  /** Done to the page before it loads: its clock installed, say. */
+  before?: (page: Page) => Promise<void>,
+): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
     viewport: { width: 1280, height: 860 },
     colorScheme: THEME,
   });
+  await before?.(page);
   page.on("pageerror", (error) => console.error(error));
   if (timings)
     page.on("console", (message) => {
@@ -831,6 +877,54 @@ describe.skipIf(!asked)("Send paints at once", () => {
       }, 60_000);
 
   /*
+   * SENT FROM HOME AFTER THE APP SAT QUIET, THROUGH THE SIGNED-IN GATE. Reported from OpenBot Cloud
+   * on an iPhone home-screen app (25 Dec 2026): many times the box emptied on Send and the message
+   * and "Thinking" came 1 to 2 seconds later; sometimes at once. Home opens the conversation's
+   * placeholder to draw the message, and that move runs the app's signed-in gate again
+   * (`_authed`'s `beforeLoad`), which decides from the terms, the AI connection and an account being
+   * deleted. No screen holds those, so five quiet minutes later TanStack Query had dropped them
+   * (`gcTime`) and the gate asked the server for all of them before the message could be drawn. On a
+   * phone woken from the background it is the same: the five minutes' timers run as it wakes.
+   *
+   * The page's clock is run on past five minutes with the person's words in the box, as their phone
+   * would, and the gate must decide from what it already knew: the message and "Thinking" within
+   * `SHOWN_WITHIN_MS`, under the server's 500 ms read, and nothing only a write reads again
+   * (`GATE_READS`) asked. No screenshot: under the page's installed clock a message's fade-in is
+   * held, before this fix and after, so it would show an empty conversation that isn't there.
+   */
+  for (const engine of engines)
+    test(`sent from home after five quiet minutes, the gate waits for nothing and the message and "Thinking" are up within ${SHOWN_WITHIN_MS} ms, in ${engine}`, async () => {
+      reset();
+      const page = await open(engine, "/?gate=1", (one) => one.clock.install());
+      try {
+        await still(page);
+        // The gate read what it decides on as the app opened.
+        expect(gateAsked.length).toBeGreaterThan(0);
+        const box = page.getByRole("textbox", { name: "Message" });
+        await box.click();
+        await page.keyboard.type(QUESTION);
+        // Six minutes on the page's clock, each timer due in them run once: TanStack Query's
+        // five-minute drop of what no screen holds among them.
+        await page.clock.fastForward("06:00");
+        await still(page);
+        const askedBefore = gateAsked.length;
+        await watch(page);
+        await page.keyboard.press("Enter");
+        await page.waitForURL(/\/start\//, { waitUntil: "commit" });
+        const seen = await times(page);
+        if (timings)
+          console.log(
+            `TIMING ${engine} | sent from home after five quiet minutes | message ${seen.message} ms | Thinking ${seen.thinking} ms | first words ${seen.words} ms`,
+          );
+        expect(gateAsked.slice(askedBefore)).toEqual([]);
+        expect(seen.message ?? Infinity).toBeLessThanOrEqual(SHOWN_WITHIN_MS);
+        expect(seen.thinking ?? Infinity).toBeLessThanOrEqual(SHOWN_WITHIN_MS);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  /*
    * Drawn at once is not claimed as sent. A conversation that can't be made sends the person back to
    * home's box with their words in it and why under it; Send again makes it.
    */
@@ -866,7 +960,7 @@ describe.skipIf(!asked)("Send paints at once", () => {
     }, 60_000);
 
   /*
-   * TYPING GOES ON WHILE THE CONVERSATION IS MADE. Sent from home, the "Picking a Bot" placeholder
+   * TYPING GOES ON WHILE THE CONVERSATION IS MADE. Sent from home, the placeholder (`/start/$startId`)
    * stands in for the conversation while OpenBot picks the Bot and makes it; sent from a new
    * conversation, that screen stays up for the same moment. Its box used to be switched off on the
    * placeholder (anything typed there was lost) and, on a new conversation, to drop what was typed
@@ -893,7 +987,7 @@ describe.skipIf(!asked)("Send paints at once", () => {
           await page.keyboard.press("Enter");
           if (from.placeholder) {
             await page.waitForURL(/\/start\//, { waitUntil: "commit" });
-            await page.getByText("Picking a Bot").waitFor();
+            await page.getByText(QUESTION).first().waitFor();
           } else {
             await page.getByText(QUESTION).first().waitFor();
           }
@@ -949,13 +1043,166 @@ describe.skipIf(!asked)("Send paints at once", () => {
           await expectSettled(async () =>
             (await box().innerText()).trim(),
           ).toBe(FOLLOW_UP);
-          // Sent when the person sends it.
+          /*
+           * Sent when the person sends it, once its file is up: until then Send is off and Enter does
+           * nothing. The file waits its turn behind the opening screen's reads, so it is often still
+           * going up when the answer is in. Pressed then, nothing was sent, and the test waited 30 s
+           * for it, twice over with its retry: up to 2.4 minutes of this file on CI (#4313, #4466).
+           */
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Send message" }).isEnabled(),
+          ).toBe(true);
           await page.keyboard.press("Enter");
           await column.getByText(FOLLOW_UP).first().waitFor();
         } finally {
           await page.close();
         }
       }, 60_000);
+
+  /*
+   * NO LOADING BAR AT THE TOP; THE BOT FILLS IN WHEN IT IS KNOWN. Sent from home with nobody named,
+   * the conversation's screen is up at once with the message and "Thinking" in the thread, and its
+   * top is empty: the header says nothing and nothing pulses where the Bot's intro goes. It used to
+   * say "Picking a Bot" over a pulsing outline of a Bot until the conversation was made, which a
+   * dogfooder named as what made a task feel slow to get going. ChatGPT, Claude and Gemini show the
+   * message and their working state in the thread, with no loading bar. Once OpenBot has picked the
+   * Bot, and while the conversation is still being made (held here), the Bot's name is in the header
+   * and its intro above the message, and the message has not moved.
+   */
+  for (const engine of engines)
+    test(`sent from home, nothing loads at the top, and the Bot fills in once picked without moving the message, in ${engine}`, async () => {
+      reset();
+      const madeBefore = made;
+      let releaseCreate = () => {};
+      createHeld = new Promise((done) => {
+        releaseCreate = done;
+      });
+      // Drawn as the default skin draws Bots, with the conversation's intro above the message.
+      const page = await open(engine, "/?look=orb");
+      try {
+        // Without the sent message's short rise, so any move the frames see is the layout moving.
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await still(page);
+        const box = page.getByRole("textbox", { name: "Message" });
+        await box.click();
+        await page.keyboard.type(QUESTION);
+        await watch(page);
+        // Every frame from Send until the Bot's name is in the header: anything at the top that says
+        // it is loading (words in the header, a pulsing shape), and where the message stands.
+        await page.evaluate(
+          ({ question, botName }) => {
+            const w = window as unknown as {
+              sentAt: number | null;
+              topLoading: string[];
+              messageTops: number[];
+              botAt: number | null;
+              framesSinceBot: number;
+            };
+            w.topLoading = [];
+            w.messageTops = [];
+            w.botAt = null;
+            w.framesSinceBot = 0;
+            const shown = (element: Element) =>
+              element.getClientRects().length > 0 &&
+              getComputedStyle(element).visibility !== "hidden";
+            const frame = () => {
+              if (w.sentAt !== null && w.botAt === null) {
+                const header = document.querySelector(
+                  '[data-slot="conversation-header"]',
+                );
+                const said = (header as HTMLElement | null)?.innerText.trim();
+                if (said?.includes(botName)) w.botAt = performance.now();
+                else {
+                  if (said) w.topLoading.push(`header: ${said}`);
+                  const pulsing = [
+                    ...document.querySelectorAll('[data-slot="skeleton"]'),
+                  ].filter(
+                    (one) =>
+                      shown(one) &&
+                      !one.closest('[data-slot="sidebar"]') &&
+                      !one.closest("form"),
+                  );
+                  if (pulsing.length)
+                    w.topLoading.push(`${pulsing.length} loading shapes`);
+                }
+              }
+              // Where the message stands, on every frame of the placeholder, the Bot's arrival too.
+              if (
+                w.sentAt !== null &&
+                location.pathname.startsWith("/start/")
+              ) {
+                const log = document.querySelector("[data-transcript-column]");
+                const words = [...(log?.querySelectorAll("p, div") ?? [])]
+                  .reverse()
+                  .find((one) => one.textContent?.trim() === question);
+                if (words) {
+                  w.messageTops.push(words.getBoundingClientRect().top);
+                  if (w.botAt !== null) w.framesSinceBot += 1;
+                }
+              }
+              requestAnimationFrame(frame);
+            };
+            requestAnimationFrame(frame);
+          },
+          { question: QUESTION, botName: BOT.name },
+        );
+        await page.keyboard.press("Enter");
+        await page.waitForURL(/\/start\//, { waitUntil: "commit" });
+        // OpenBot picks the Bot; the conversation is still being made.
+        await page.waitForFunction(
+          () => (window as unknown as { botAt: number | null }).botAt !== null,
+          undefined,
+          { timeout: 15_000 },
+        );
+        await page.getByRole("heading", { name: BOT.name }).waitFor();
+        // A dozen frames with the Bot in: its intro has faded in, and the message is where it lands.
+        await page.waitForFunction(
+          () =>
+            (window as unknown as { framesSinceBot: number }).framesSinceBot >=
+            12,
+        );
+        await shoot(page, `bot-fills-in-1-picked-${engine}`);
+        expect(made).toBe(madeBefore);
+        expect(page.url()).toContain("/start/");
+        const seen = await page.evaluate(() => {
+          const w = window as unknown as {
+            sentAt: number;
+            messageAt: number | null;
+            thinkingAt: number | null;
+            topLoading: string[];
+            messageTops: number[];
+          };
+          return {
+            message: w.messageAt === null ? null : w.messageAt - w.sentAt,
+            thinking: w.thinkingAt === null ? null : w.thinkingAt - w.sentAt,
+            topLoading: [...new Set(w.topLoading)],
+            messageTops: w.messageTops,
+          };
+        });
+        const moved =
+          Math.max(...seen.messageTops) - Math.min(...seen.messageTops);
+        // The thread is up at once, with nothing loading at its top.
+        expect(seen.message ?? Infinity).toBeLessThanOrEqual(SHOWN_WITHIN_MS);
+        expect(seen.thinking ?? Infinity).toBeLessThanOrEqual(SHOWN_WITHIN_MS);
+        expect(seen.topLoading).toEqual([]);
+        // The message stood still from its first frame to the Bot coming in above it.
+        expect(seen.messageTops.length).toBeGreaterThan(0);
+        // Within a pixel: a half-pixel hairline rounds differently between engines.
+        // On a failure, where it stood, frame by frame.
+        expect(moved <= 1 ? [] : [...new Set(seen.messageTops)]).toEqual([]);
+        releaseCreate();
+        await page.waitForURL(/\/channel\/conversation-/);
+        await page
+          .locator("[data-transcript-column]")
+          .getByText(ANSWER)
+          .first()
+          .waitFor({ timeout: 30_000 });
+        await shoot(page, `bot-fills-in-2-answered-${engine}`);
+      } finally {
+        releaseCreate();
+        await page.close();
+      }
+    }, 60_000);
 
   /*
    * A group message the server refuses is drawn while it goes, then taken off: nothing stays on

@@ -3,6 +3,7 @@
  */
 import type { RoutineConversation } from "./routineConversation";
 import type { RoutineLastRun } from "./routineLastRun";
+import type { RoutineStartsOn } from "./routineStartsOn";
 
 /**
  * One of a person's routines. schedule is display text and never a value to parse: words for the schedules OpenBot can describe, the five cron fields for anything stranger. nextRunAt is the one time to rely on.
@@ -28,8 +29,10 @@ export interface Routine {
   conversation: RoutineConversation;
   /** False while it is paused. A paused routine never runs. */
   enabled: boolean;
-  /** When it runs next, if it is on. */
+  /** When it runs next, if it is on. Only for a routine whose startsOn is schedule; a routine an event starts has no next run, and this holds no time to show. */
   nextRunAt: string;
+  /** What starts it: its schedule, or an event in one of the Bot's apps (Bot admin). A routine an event starts shows when that event arrives, never a next run. Absent from a server from before it, and then read as schedule. */
+  startsOn?: RoutineStartsOn;
   /** Its newest run, or null when it has never run. */
   lastRun: RoutineLastRun | null;
   /**

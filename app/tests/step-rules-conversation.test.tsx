@@ -290,6 +290,12 @@ beforeAll(() => {
         )
       )
         return NativeResponse.json({ asksEveryStep: false });
+      // No file the Bot asks to read is in its workspace.
+      if (url.pathname.endsWith("/files/read"))
+        return NativeResponse.json(
+          { error: "There is no file at brief.md." },
+          { status: 404 },
+        );
       if (
         url.pathname.startsWith(
           `/api/v2/organizations/default/computers/${bot}`,
@@ -500,6 +506,53 @@ test("a form's fields typed in one step go one at a time, in order, and stop at 
       view.getByText(/Not done\. A step before it didn't work\./),
     ).toBeTruthy();
   });
+});
+
+/**
+ * A read that fails is that read's answer and stops nothing after it, as a failed Read in Claude Code
+ * cancels nothing beside it. Before, any failed computer call, a missing file included, answered the
+ * rest of the step as not run.
+ */
+test("a file read that fails in a step stops nothing after it", async () => {
+  turns = [
+    {
+      step: [
+        {
+          id: "read-brief",
+          name: "computer_read_file",
+          args: { path: "brief.md" },
+        },
+        typing("type-name", "e1", "Halvorsen Freight"),
+      ],
+    },
+    { reply: "There was no brief, so I typed the name you gave me." },
+  ];
+  gate = () =>
+    NativeResponse.json({
+      result: {
+        ok: true,
+        action: "type",
+        element: { role: "textbox", name: "Account name" },
+      },
+    });
+  const view = render(app());
+
+  await ask(view, "Read the brief, then fill in the account name.");
+  expect(
+    await view.findByText(
+      "There was no brief, so I typed the name you gave me.",
+      {},
+      { timeout: 5000 },
+    ),
+  ).toBeTruthy();
+
+  const answers = answersIn(runs[1]);
+  // The read's own answer, and the typing after it still went to the computer.
+  expect(JSON.parse(String(answers["read-brief"]))).toMatchObject({
+    ok: false,
+  });
+  expect(gated.map((step) => step.args.ref)).toEqual(["e1"]);
+  expect(JSON.parse(String(answers["type-name"]))).toMatchObject({ ok: true });
 });
 
 const SEARCH: Call = {

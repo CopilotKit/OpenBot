@@ -83,6 +83,17 @@ const KINDS: { kind: string; data: Record<string, string>; opens: string }[] = [
     opens: "/conversation",
   },
   {
+    // "Ana mentioned you in Launch plan": the person @-mentioned in a shared conversation, sent as a reply's notice is,
+    // so every OpenBot Mobile, from before shared conversations too, opens that conversation.
+    kind: "a mention in a shared conversation",
+    data: {
+      channelId: IN_OWN,
+      kind: "reply",
+      url: `openbotmobile://conversation?channelId=${IN_OWN}`,
+    },
+    opens: "/conversation",
+  },
+  {
     kind: "an approval",
     data: {
       channelId: IN_OWN,
@@ -146,6 +157,16 @@ describe("every notification opens in the organization it is from", () => {
       expect(asked).toEqual([]);
     });
   }
+
+  test("every notification about a conversation opens that conversation, by its id", () => {
+    for (const { kind, data } of KINDS) {
+      if (!data.channelId) continue;
+      expect({ kind, params: tapped(data).destination.params }).toMatchObject({
+        kind,
+        params: { channelId: data.channelId },
+      });
+    }
+  });
 
   test("one from an organization the person has left switches nowhere: what it opens says it isn't there", async () => {
     const { deps } = phone(WORK);

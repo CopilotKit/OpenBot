@@ -1,15 +1,18 @@
 import { useEffect, useRef } from "react";
 
 /**
- * Where an item of a conversation's Files and links sits in its transcript: the message it came in,
- * where the server knows it, and the item's own mark on the page (a file's tile or card, an
- * artifact's card, a link's address), for when it doesn't.
+ * Where something sits in a conversation's transcript: for an item of its Files and links, the
+ * message it came in, where the server knows it, and the item's own mark on the page (a file's tile
+ * or card, an artifact's card, a link's address), for when it doesn't; for an approval waiting on the
+ * person (Review on Needs you, the Tasks list, a morning brief), its card.
  */
 export type ChatPlace = {
   messageId: string | null;
   attachmentId?: string;
   artifactId?: string;
   url?: string;
+  /** An approval request's id: its card in the conversation (`InlineApproval`'s `data-approval-id`). */
+  approvalId?: string;
 };
 
 type Handler = (place: ChatPlace) => void;
@@ -66,6 +69,14 @@ export function findChatPlace(
   place: ChatPlace,
 ): HTMLElement | null {
   const by = (selector: string) => root.querySelector<HTMLElement>(selector);
+  if (place.approvalId) {
+    const waiting = by(`[data-approval-id="${CSS.escape(place.approvalId)}"]`);
+    // The card itself, not the full-width box it folds away in, so the mark hugs its edge.
+    const card =
+      waiting?.querySelector<HTMLElement>("[data-slot=decision-card]") ??
+      waiting;
+    if (card) return card;
+  }
   if (place.attachmentId) {
     const tile = by(`[data-attachment-id="${CSS.escape(place.attachmentId)}"]`);
     if (tile) return tile;

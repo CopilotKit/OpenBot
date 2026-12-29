@@ -1,3 +1,7 @@
+import {
+  AUTO_REVIEW_TITLE,
+  HOST_COMMANDS_TITLE,
+} from "@openbot/shared/approval-settings-words";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
@@ -18,6 +22,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
+  type ApprovalMode,
   approvalPreferencesMutationOptions,
   approvalSettingsOptions,
   createApprovalRuleMutationOptions,
@@ -33,11 +38,14 @@ import { queryClient } from "@/query-client";
 import {
   ALWAYS_ASKS,
   ALWAYS_ASKS_SHORT,
-  ASK_BEFORE_DESCRIPTION,
-  ASK_BEFORE_LABELS,
-  ASK_BEFORE_TITLE,
   HANDED_TO_YOU,
+  MODE_DESCRIPTION,
+  MODE_LABELS,
+  MODE_OFF,
+  MODE_TITLE,
+  SKIP_APPROVALS_WHERE,
 } from "./ask-first-copy";
+import { AskBeforeRow } from "./ask-before-row";
 import {
   HOST_LABELS,
   LabelSelect,
@@ -45,6 +53,68 @@ import {
   RuleRow,
   useRuleWrites,
 } from "./rules";
+
+/**
+ * Manual or Auto, or the organization's default, with what Auto does in one line. Where the admin
+ * turned Auto off the row stays, disabled, and says why: Claude Code does the same when an admin's
+ * settings turn auto mode off ("auto mode disabled by settings").
+ */
+function ModeRow({
+  chosen,
+  defaultMode,
+  autoOff,
+  skipOffered,
+  personal,
+  disabled,
+  onChange,
+}: {
+  /** What the person chose, or null when they follow the default. */
+  chosen: ApprovalMode | null;
+  /** The mode of somebody who hasn't chosen. */
+  defaultMode: ApprovalMode;
+  autoOff: boolean;
+  /** Whether they may skip approvals, which is chosen elsewhere: said here, where they look for it. */
+  skipOffered: boolean;
+  personal: boolean;
+  disabled: boolean;
+  onChange: (mode: ApprovalMode | null) => void;
+}) {
+  const labels = {
+    default: `Default (${MODE_LABELS[autoOff ? "manual" : defaultMode]})`,
+    ...MODE_LABELS,
+  };
+  const value = autoOff ? "manual" : (chosen ?? "default");
+  return (
+    <Item size="sm">
+      <ItemContent>
+        <ItemTitle id="approval-mode-title">{MODE_TITLE}</ItemTitle>
+        <ItemDescription
+          className="line-clamp-none"
+          id="approval-mode-description"
+        >
+          {autoOff
+            ? MODE_OFF
+            : `${MODE_DESCRIPTION}${
+                chosen === null && !personal
+                  ? " You're following your organization's default."
+                  : ""
+              }`}
+          {skipOffered ? ` ${SKIP_APPROVALS_WHERE}` : ""}
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <LabelSelect
+          describedBy="approval-mode-description"
+          disabled={autoOff || disabled}
+          label={MODE_TITLE}
+          labels={labels}
+          onChange={(next) => onChange(next === "default" ? null : next)}
+          value={value}
+        />
+      </ItemActions>
+    </Item>
+  );
+}
 
 /**
  * The person's own approval settings: whether their Bots ask before changing things, and the rules
@@ -128,31 +198,33 @@ export function ApprovalSettings() {
         {/* Unread, the switch would be drawn off whatever is saved: the line above says why. */}
         {inbox.data === undefined ? null : (
           <PageRows>
-            <Item size="sm">
-              <ItemContent>
-                <ItemTitle>{ASK_BEFORE_TITLE}</ItemTitle>
-                <ItemDescription className="line-clamp-none">
-                  {ASK_BEFORE_DESCRIPTION}
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <LabelSelect
-                  disabled={inbox.isLoading || preferences.isPending}
-                  label={ASK_BEFORE_TITLE}
-                  labels={ASK_BEFORE_LABELS}
-                  onChange={(value) =>
-                    preferences.mutate({ enabled: value === "every" })
-                  }
-                  value={inbox.data?.enabled ? "every" : "risky"}
+            {inbox.data.preferences?.effectiveMode === undefined ? null : (
+              <>
+                <ModeRow
+                  autoOff={inbox.data.team?.autoModeAvailable === false}
+                  chosen={inbox.data.preferences.mode ?? null}
+                  defaultMode={inbox.data.team?.defaultMode ?? "manual"}
+                  disabled={preferences.isPending}
+                  onChange={(mode) => preferences.mutate({ mode })}
+                  personal={personal}
+                  skipOffered={inbox.data.team?.skipApprovalsAvailable === true}
                 />
-              </ItemActions>
-            </Item>
+                <Separator />
+              </>
+            )}
+            <AskBeforeRow
+              disabled={inbox.isLoading || preferences.isPending}
+              enabled={inbox.data?.enabled ?? false}
+              onChange={(enabled) => preferences.mutate({ enabled })}
+            />
             {inbox.data?.preferences ? (
               <>
                 <Separator />
                 <Item size="sm">
                   <ItemContent>
-                    <ItemTitle id="auto-review-title">Auto-review</ItemTitle>
+                    <ItemTitle id="auto-review-title">
+                      {AUTO_REVIEW_TITLE}
+                    </ItemTitle>
                     <ItemDescription
                       className="line-clamp-none"
                       id="auto-review-description"
@@ -181,7 +253,7 @@ export function ApprovalSettings() {
                 <Separator />
                 <Item size="sm">
                   <ItemContent>
-                    <ItemTitle>Commands on your computer</ItemTitle>
+                    <ItemTitle>{HOST_COMMANDS_TITLE}</ItemTitle>
                     <ItemDescription className="line-clamp-none">
                       {inbox.data.hostCommands &&
                       inbox.data.hostCommands !==
@@ -195,7 +267,7 @@ export function ApprovalSettings() {
                   <ItemActions>
                     <LabelSelect
                       disabled={preferences.isPending}
-                      label="Commands on your computer"
+                      label={HOST_COMMANDS_TITLE}
                       labels={HOST_LABELS}
                       onChange={(hostCommands) =>
                         preferences.mutate({ hostCommands })
@@ -233,7 +305,7 @@ export function ApprovalSettings() {
         {saved === 0 && inbox.data !== undefined ? (
           <PageEmpty icon={IconChecklist} title="No rules yet">
             {canAdd
-              ? "A rule chooses what a Bot does before it uses a tool or app."
+              ? "A rule chooses what a Bot does before it uses a tool or connector."
               : null}
           </PageEmpty>
         ) : null}

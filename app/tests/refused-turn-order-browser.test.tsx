@@ -14,6 +14,7 @@ import { still } from "./page-still";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A refused turn keeps its place in the conversation, and its way on goes once a later turn got
@@ -61,6 +62,9 @@ const BOT_PATH = `${ORGANIZATION}/bots/${BOT_ID}`;
 const READY = "Reply with the word ready.";
 const AGAIN = "Reply with the word again.";
 const RESTORED = "Reply with the word restored.";
+const LONG = "Send the plan to the team, then tell me how it went.";
+/** What a turn cut off part way had said by then. */
+const PART = "I have the plan, and so far";
 /** What the Bot answers each message with. */
 const ANSWERS: Record<string, string> = {
   [READY]: "Ready",
@@ -171,6 +175,74 @@ function keepOldRow(text: string, detail: string) {
     detail,
     model: null,
     createdAt: new Date().toISOString(),
+  });
+}
+
+/**
+ * A turn that was answering when its server went away, and that the server then kept as refused: its
+ * run is in the thread and on record like any other, with the person's message and what it had done,
+ * and the refusal names that message among those the thread's runs had by then (`served`).
+ */
+function cutOffTurn(kept: { code: string; detail: string }, usedTool: boolean) {
+  const id = "cut-off-run";
+  const person: Said = { id: "long-ask", role: "user", content: LONG };
+  const one: Run = { id, events: [], over: true };
+  const messageId = `reply-${id}`;
+  runs.push(one);
+  current = one;
+  recorded.push({
+    asked: person.id,
+    last: messageId,
+    at: new Date(Date.now() - 60_000).toISOString(),
+  });
+  thread.push(person);
+  emit(one, {
+    type: "RUN_STARTED",
+    input: { threadId: THREAD, runId: id, messages: [person] },
+  });
+  if (usedTool) {
+    const call = { toolCallId: "call-send" };
+    const name = "SLACK_SEND_DIRECT_MESSAGE";
+    const args = JSON.stringify({ to: "@ana", text: "The plan" });
+    thread.push(
+      {
+        id: "sending",
+        role: "assistant",
+        content: "",
+        toolCalls: [{ id: call.toolCallId, name, args }],
+      } as Said,
+      { id: "sent", role: "tool", content: "Sent.", ...call } as Said,
+    );
+    emit(one, {
+      type: "TOOL_CALL_START",
+      toolCallName: name,
+      parentMessageId: "sending",
+      ...call,
+    });
+    emit(one, { type: "TOOL_CALL_ARGS", delta: args, ...call });
+    emit(one, { type: "TOOL_CALL_END", ...call });
+    emit(one, {
+      type: "TOOL_CALL_RESULT",
+      messageId: "sent",
+      content: "Sent.",
+      ...call,
+    });
+  }
+  thread.push({ id: messageId, role: "assistant", content: PART });
+  emit(one, { type: "TEXT_MESSAGE_START", messageId, role: "assistant" });
+  emit(one, { type: "TEXT_MESSAGE_CONTENT", messageId, delta: PART });
+  // No app sent the refused try: the server's own record of the runs is all that places it.
+  refused.push({
+    id: `refused-${refused.length + 1}`,
+    botId: BOT_ID,
+    threadId: THREAD,
+    afterMessageId: null,
+    afterMessageIds: [],
+    message: { id: person.id, text: LONG },
+    initiator: "person",
+    model: null,
+    createdAt: new Date().toISOString(),
+    ...kept,
   });
 }
 
@@ -412,7 +484,7 @@ async function answer(request: Request): Promise<Response | undefined> {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "run-ended-unheard.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -853,3 +925,70 @@ describe.skipIf(!asked)(
         }, 180_000);
   },
 );
+
+/*
+ * NOT EVERY REFUSED TURN NEVER RAN. FOUND BY THE SERVER-KILLED TEST, 28 DEC 2026: a turn whose server
+ * went away while it answered said nothing once its conversation was opened again, and half an answer
+ * read as a whole one. The part it got done was taken for the answer to its message sent again.
+ */
+const CUT_SHORT = [
+  {
+    name: "a connected Bot's, cut off while it talked",
+    usedTool: false,
+    code: "RUN_CUT_OFF",
+    detail: "This was cut off. It may already have done part of it.",
+  },
+  {
+    name: "a connected Bot's, cut off after it used a tool",
+    usedTool: true,
+    code: "RUN_CUT_OFF",
+    detail: "This was cut off. It may already have done part of it.",
+  },
+  {
+    name: "a built-in Bot's, refused as it was carried on after it used a tool",
+    usedTool: true,
+    code: "MODEL_NOT_ALLOWED",
+    detail: ROUTINE_REFUSED,
+  },
+];
+
+describe.skipIf(!asked)("a turn that ran, then ended part way", () => {
+  for (const engine of engines)
+    for (const [at, { name, usedTool, ...kept }] of CUT_SHORT.entries())
+      for (const look of LOOKS)
+        test(`${name}: opened again, it says so once under its message, in ${engine}, ${look.theme}, ${look.width}px`, async () => {
+          reset();
+          cutOffTurn(kept, usedTool);
+          const browser = browsers.get(engine);
+          if (!browser) throw new Error(`no ${engine}`);
+          const page = await browser.newPage({
+            viewport: { width: look.width, height: look.height },
+            colorScheme: look.theme,
+            reducedMotion: "reduce",
+          });
+          page.on("pageerror", (error) => console.error(error));
+          try {
+            await page.goto(address(look.theme));
+            await page.getByText(PART).waitFor({ timeout: 15_000 });
+            await shoot(
+              page,
+              `cut-short-${at + 1}`,
+              engine,
+              look.theme,
+              look.width,
+            );
+            const log = page.locator('[data-slot="message-scroller-content"]');
+            await expectSettled(() => log.getByText(kept.detail).count()).toBe(
+              1,
+            );
+            await expectSettled(() =>
+              log.getByText(LONG, { exact: true }).count(),
+            ).toBe(1);
+            await expectSettled(() =>
+              page.getByRole("textbox", { name: "Message" }).isEnabled(),
+            ).toBe(true);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+});

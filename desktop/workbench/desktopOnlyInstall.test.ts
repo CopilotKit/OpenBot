@@ -32,7 +32,16 @@ const repositoryRoot = resolve(desktopDir, "..");
 
 describe("a desktop-only install", () => {
   test("desktop's typecheck reaches nothing in app/", () => {
-    const tsc = join(desktopDir, "node_modules", "typescript", "bin", "tsc");
+    // Desktop installs TypeScript 7 under its alias `@typescript/native` (desktop/package.json), not
+    // as `typescript`.
+    const tsc = join(
+      desktopDir,
+      "node_modules",
+      "@typescript",
+      "native",
+      "bin",
+      "tsc",
+    );
     const listed = Bun.spawnSync(
       [process.execPath, tsc, "--listFilesOnly", "-p", "tsconfig.json"],
       { cwd: desktopDir, stdout: "pipe", stderr: "pipe" },
@@ -66,6 +75,9 @@ describe("a desktop-only install", () => {
       copy("desktop/package.json");
       copy("app/package.json");
       copy("tests/support");
+      // tests/support/each-test-starts-clean.ts empties the memory this keeps in place of browser
+      // storage. The release jobs check out the whole tree, so it is there, and it imports nothing.
+      copy("shared/browser-storage.ts");
       for (const preload of preloads) {
         copy(relative(repositoryRoot, resolve(desktopDir, preload)));
       }

@@ -1,8 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { BotSubpage } from "@/components/bot-profile/bot-subpage";
 import { SharingSections } from "@/components/bot-profile/sharing";
+import { openInBotAdmin } from "@/lib/bot-admin/redirect";
 
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/sharing")({
+  beforeLoad: ({ context, params }) =>
+    openInBotAdmin(
+      context.queryClient,
+      params.agentId,
+      "/bot-admin/$botId/sharing",
+    ),
   component: SharingPage,
 });
 

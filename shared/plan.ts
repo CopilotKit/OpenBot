@@ -14,9 +14,26 @@ import { UPDATE_PLAN_TOOL } from "./plan-reminder";
  * column of steps with no end in sight.
  *
  * WHAT IT COSTS, AND THE RULES THAT KEEP IT SMALL. Its description rides on every request, and each
- * update is a call the model writes. So the description keeps it to jobs of three or more steps, a
- * short list in a few words a step, the whole list on each update, and updates made beside the
- * job's next call rather than as a step of their own.
+ * update is a call the model writes. So the description keeps it to long jobs, a short list in a few
+ * words a step, the whole list on each update, and updates made beside the job's next call rather
+ * than as a step of their own.
+ *
+ * A LONG JOB ONLY, NEVER A SHORT TASK (harness round, decision 1, 15 Dec 2026). This said to plan "a
+ * job of three or more distinct steps", Claude Code's old TodoWrite line, so a task as short as
+ * finding an email, drafting a reply and posting a note was told to keep a checklist. The leaders
+ * have moved off that (read 15 Dec 2026): Claude Code leaves its task tools out on current models,
+ * saying "On newer models, Claude keeps track of multi-step work without a written checklist", and
+ * keeps them only for background and cloud sessions (code.claude.com/docs/en/tools-reference);
+ * Codex made `update_plan` opt-in (openai/codex#41744, 31 Aug 2026) and its prompt says not to plan
+ * simple work or pad it with filler steps; Cursor and Gemini CLI keep their to-do lists for complex
+ * tasks. David kept the checklist a person watches on a long job, so the tool stays, and its
+ * description says first that a task of a few steps, across several apps or not, gets none, and that
+ * a plan is for a long job of four or more parts. Four, not five: measured live on Claude Opus 5.5
+ * (15 Dec 2026), a job of four parts (three emails read, replied to, posted about, and a document of
+ * actions) took ten steps and kept a four-step checklist, which is the long work the person should
+ * still see; a task of three parts (find an email, reply, post a note) took three to five steps and
+ * kept none, before and after. The same words reach every Bot, built-in or connected, since every
+ * one is offered this tool from here.
  *
  * KEPT CURRENT AS THE JOB GOES, ONLY BESIDE A REAL CALL. A model left to itself can tick every step
  * at the end, so the description says to tick each one as it is done. It used to add a reminder from
@@ -115,7 +132,7 @@ export const planAsHeld = planOf(PLAN_STEP_STATUSES_DRAWN, "");
 
 export const UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
-  "Use it only for a job of three or more distinct steps, such as reading several things and then writing from them. Never for a question you can answer in one or two steps.",
+  "Most tasks need no plan: never use it for a question, a lookup, or a task of a few steps, even across several apps. Use it only for a long job of four or more distinct parts, such as working through a list one by one, research across many sources, or building several documents. No filler steps.",
   "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time, and each finished step completed.",
   "Send it only beside a real call, never as a step of its own: with your first calls, then, the moment a step is done, marked completed and the next one in_progress in the same step as your next call. Never save the ticks for the end.",
   "A step is done when what it was for is done, even if some of what it covered was missing: mark it completed and say what was missing in your answer. Mark a step cancelled only if you did not do it at all, and say why in your answer.",

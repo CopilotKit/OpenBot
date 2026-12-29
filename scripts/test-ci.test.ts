@@ -203,6 +203,8 @@ test("runs in a worker", () => {
         "an unrelated test runs past its timeout": {
           number: 0,
           url: "https://example.invalid/set-aside-by-this-test",
+          // As the quarantine step writes a test that also passes.
+          dry: 0,
         },
       },
     }),

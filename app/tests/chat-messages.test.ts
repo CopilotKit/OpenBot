@@ -345,15 +345,23 @@ describe("toVisibleChatItems", () => {
     ]);
   });
 
-  // Roles the transcript has nothing to draw for are still dropped rather than rendered empty.
-  test("drops a role it has nothing to show", () => {
-    const thinking: Message = {
+  // Reasoning with words is a status line among the steps (progress-lines-folded.test.tsx); with none,
+  // it is dropped rather than drawn empty.
+  test("reasoning is a status line, and dropped when it has nothing to show", () => {
+    const said: Message = {
       id: "reasoning-1",
       role: "reasoning",
-      content: "considering the grouping",
+      content: "Reading the grouping rules.",
     };
+    const kept: Message = { id: "reasoning-2", role: "reasoning", content: "" };
 
-    expect(toVisibleChatItems([thinking])).toEqual([]);
+    expect(toVisibleChatItems([said, kept])).toEqual([
+      {
+        kind: "progress",
+        id: "reasoning-1",
+        text: "Reading the grouping rules.",
+      },
+    ]);
   });
 
   test("drops a malformed live user turn instead of throwing", () => {

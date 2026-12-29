@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A press in the New Bot sheet is never answered only by an error the person can't see.
@@ -43,7 +44,7 @@ const WINDOWS = [
 ];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     // The same New Bot sheet the long-instructions test draws, opened with ?screen=new-bot.
     entrypoints: [
       join(import.meta.dir, "bot-long-instructions-layout.fixture.tsx"),

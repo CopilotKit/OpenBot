@@ -7,21 +7,25 @@ import * as zod from "zod";
  * Return one page of the reactions Bots left on the caller's messages in one of their conversations, named by its thread. Another person's thread answers with an empty list. A missing cursor starts at the first page and nextCursor null ends the list. Today's server returns every reaction on the first page.
  * @summary List reactions in a conversation
  */
+export const listReactionsPathOrganizationIdMin = 1;
 
 export const ListReactionsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listReactionsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const listReactionsQueryThreadIdMin = 1;
 export const listReactionsQueryThreadIdMax = 200;
 
 export const listReactionsQueryLimitDefault = 50;
+export const listReactionsQueryLimitMin = 1;
 export const listReactionsQueryLimitMax = 100;
 
+export const listReactionsQueryCursorMin = 1;
 export const listReactionsQueryCursorMax = 4096;
 
 export const listReactionsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -29,18 +33,18 @@ export const listReactionsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 export const ListReactionsQueryParams = zod.object({
   threadId: zod
     .string()
-    .min(1)
+    .min(listReactionsQueryThreadIdMin)
     .max(listReactionsQueryThreadIdMax)
     .describe("The conversation's thread, as its messages name it."),
   limit: zod
     .int()
-    .min(1)
+    .min(listReactionsQueryLimitMin)
     .max(listReactionsQueryLimitMax)
     .default(listReactionsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listReactionsQueryCursorMin)
     .max(listReactionsQueryCursorMax)
     .regex(listReactionsQueryCursorRegExp)
     .optional()

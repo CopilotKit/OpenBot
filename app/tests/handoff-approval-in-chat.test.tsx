@@ -3,7 +3,14 @@ import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, within } from "@testing-library/react";
+import { shareWords } from "@openbot/shared/tool-name";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  within,
+} from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { HandoffTool } from "@/lib/copilot/handoff-tool";
 import { queryClient } from "@/query-client";
@@ -23,6 +30,11 @@ import { settleReactWork } from "./settle-react-work";
 const originalFetch = globalThis.fetch;
 const CALL = "call-handoff";
 let inbox: unknown[] = [];
+
+/** The request the inbox holds now, as the card reads it. */
+function requested() {
+  return (inbox[0] as { action: Parameters<typeof shareWords>[0] }).action;
+}
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
@@ -129,19 +141,24 @@ test("a hand-off that shares with another person draws its card in the conversat
   const card = within(
     await view.findByRole("region", { name: "Waiting for your approval" }),
   );
+  // Whose Bot it goes to, what it shares and why, in the words every card uses.
   expect(
-    card.getByText("Share private information with Pipeline Bot"),
+    card.getByText(
+      "Share your private information with someone else's Bot “Pipeline Bot”",
+    ),
   ).toBeTruthy();
-  // What would leave the conversation, before the person says yes.
+  expect(card.getByText(shareWords(requested())?.caption ?? "")).toBeTruthy();
+  // What would leave the conversation, on request, before the person says yes.
+  expect(card.queryByLabelText("What it would send")).toBeNull();
+  await act(async () => {
+    fireEvent.click(
+      card.getByRole("button", { name: "Show the instructions" }),
+    );
+  });
   expect(card.getByLabelText("What it would send").textContent).toBe(
     "What is the pipeline code word?",
   );
   expect(card.queryByText(/9f2c/)).toBeNull();
-  expect(
-    card.getByText(
-      "Pipeline Bot belongs to someone else, so they can read the text below.",
-    ),
-  ).toBeTruthy();
   for (const name of ["Allow once", "Deny"])
     expect(card.getByRole("radio", { name })).toBeTruthy();
 });
@@ -181,11 +198,12 @@ test("a hand-off that both asks first and shares is ONE card that says both", as
   const card = within(only);
   // It is handed over, and it shares this text with someone else: both, on the one card.
   expect(card.getByText("Hand this to Pipeline Bot")).toBeTruthy();
-  expect(
-    card.getByText(
-      "Pipeline Bot belongs to someone else, so this also shares the text below with them.",
-    ),
-  ).toBeTruthy();
+  expect(card.getByText(shareWords(requested())?.caption ?? "")).toBeTruthy();
+  await act(async () => {
+    fireEvent.click(
+      card.getByRole("button", { name: "Show the instructions" }),
+    );
+  });
   expect(card.getByLabelText("What it would send").textContent).toBe(
     "What is the pipeline code word?",
   );

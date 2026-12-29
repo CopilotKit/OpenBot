@@ -13,6 +13,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { waitUntil } from "../../tests/support/wait-until";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Connecting an app from a Bot's card, and coming back to the conversation with the app connected
@@ -62,7 +63,7 @@ const SHIM = readFileSync(
 const CARRY_ON = "Slack is ready now. Please carry on.";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "connect-return.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

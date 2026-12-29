@@ -13,6 +13,7 @@ import {
 } from "./one-card-per-artifact.replay";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * One card per artifact in a turn, in a real browser, from the real transcript, the app's renderers
@@ -51,7 +52,7 @@ const WINDOWS = [
 type Theme = (typeof THEMES)[number];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "one-card-per-artifact.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

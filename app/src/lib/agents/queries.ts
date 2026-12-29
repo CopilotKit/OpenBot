@@ -2,6 +2,7 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import {
   getBot,
   getBotHandoff,
+  getBotModelGateway,
   listBots,
   readBots,
   testBotConnection,
@@ -9,6 +10,7 @@ import {
 import type {
   Bot,
   BotHandoff,
+  BotModelGateway,
   BotVisibility,
   ListBotsGroup,
   ListBotsOrderBy,
@@ -52,7 +54,17 @@ export const agentKeys = {
   botRouteDetail: (agentId: string) =>
     ["agents", "bot-route-detail", agentId] as const,
   handoff: (agentId: string) => ["agents", "handoff", agentId] as const,
+  modelGateway: (agentId: string) =>
+    ["agents", "model-gateway", agentId] as const,
 };
+
+/**
+ * Whether a connected Bot runs on this OpenBot's models: the `BotModelGateway` of
+ * api/openapi.yaml. `on` is the admin's switch; `inUse` is what the next run does, decided by the
+ * server (on, the Bot's address says it can, and this OpenBot can offer it). A screen renders the
+ * verdicts and never recomputes `inUse` from the other three.
+ */
+export type ModelGateway = BotModelGateway;
 
 /**
  * Which Bots one Bot may hand work to, and whether this OpenBot lets it: the `BotHandoff` of
@@ -258,6 +270,16 @@ export function agentHandoffQueryOptions(agentId: string) {
     queryFn: (): Promise<HandoffGrants> =>
       getBotHandoff(organizationId(), agentId, {
         fallback: "Could not load which Bots this one may ask",
+      }),
+  });
+}
+
+export function agentModelGatewayQueryOptions(agentId: string) {
+  return queryOptions({
+    queryKey: agentKeys.modelGateway(agentId),
+    queryFn: (): Promise<ModelGateway> =>
+      getBotModelGateway(organizationId(), agentId, {
+        fallback: "Couldn't load whether this Bot uses OpenBot's models.",
       }),
   });
 }

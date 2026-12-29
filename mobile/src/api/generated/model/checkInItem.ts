@@ -59,4 +59,20 @@ export interface CheckInItem {
   feedback?: CheckInItemFeedback | null;
   /** How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today. */
   speed?: TaskListSpeed;
+  /**
+   * Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.
+   * @nullable
+   */
+  conversationId?: string | null;
+  /**
+   * What the Bot suggested the person reply with, in its order, written when it raised the item: an app offers each as a reply on the item's page. Empty when it wrote none. Absent from a server from before.
+   * @maxItems 3
+   * @items.minLength 1
+   * @items.maxLength 80
+   */
+  nextSteps?: string[];
+  /** The Bot a reply or Work on it goes to: the Bot that raised it, or, for a Chief of Staff's item that came from exactly one other Bot, that Bot, which does the work. Absent from a server from before. */
+  replyBotId?: string;
+  /** What found it, in words an app shows beside it: Watching {subject} for a check-in that watches something named, Chief of Staff's look for a Chief of Staff's item. Absent when neither, and from a server from before. */
+  foundBy?: string;
 }

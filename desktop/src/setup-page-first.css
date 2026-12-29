@@ -93,6 +93,21 @@ main > .sheet.standalone-layout {
   margin: 0;
 }
 
+/*
+ * A failure pinned in the foot, as the move's is: its help link and the action keep apart. A long
+ * one, its details opened, scrolls inside its own part of the foot: the action under it never
+ * leaves the window.
+ */
+.standalone-layout > .setup-footer > .inline-failure {
+  max-height: 32vh;
+  overflow-y: auto;
+}
+
+/* Whatever the foot says above its action (a failure, a status line) keeps apart from it. */
+.standalone-layout > .setup-footer > * + .row {
+  margin-top: 16px;
+}
+
 /* Cloud and existing-server sign-in share the same open task column. */
 main > .rail + .sheet.welcome.page-first {
   margin: 10px 10px 10px 0;

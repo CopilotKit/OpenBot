@@ -95,36 +95,35 @@ function open(path: string, motion: "always" | "never" = "always") {
   return Object.assign(view, { router });
 }
 
-const NEVER_TRAIN = "Give us permission to train AI models with your data";
 const PROMISE = "We'll never sell your data or use it for training purposes.";
 
-test("a first agreement: the welcome, the struck line, the card, then the promise", async () => {
+test("Get started reveals the unchecked agreement with the same example", async () => {
   serveOnboarding("cloud-owner", {
     terms: { version: "2026-12-01", accepted: null },
   });
   const view = open("/terms");
-  const heading = await view.findByRole("heading", {
-    level: 1,
-    name: "Welcome to OpenBot",
-  });
-  const struck = await waitFor(() => {
-    const found = view.container.querySelector("del");
-    if (!found) throw new Error("no struck line");
-    return found;
-  });
-  expect(struck.textContent).toContain(NEVER_TRAIN);
-  const box = await view.findByRole("checkbox", {
-    name: "I agree to the Terms of Service and Acceptable Use Policy",
-  });
-  const promise = await view.findByText(PROMISE);
-  // In this order on the page.
-  const order = [heading, struck, box, promise];
-  for (let i = 1; i < order.length; i++) {
-    expect(
-      order[i - 1].compareDocumentPosition(order[i]) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  }
+  await view.findByRole("heading", { name: "Welcome to OpenBot" });
+  expect(view.queryByRole("checkbox")).toBeNull();
+  const preview = view.container.querySelector("[data-workspace-preview]");
+  fireEvent.click(await view.findByRole("button", { name: "Get started" }));
+  expect(document.activeElement).toBe(
+    await view.findByRole("heading", { name: "Before you get started" }),
+  );
+  const box = await view.findByRole("checkbox");
+  expect(box.getAttribute("aria-checked")).toBe("false");
+  expect(view.container.querySelector("[data-workspace-preview]")).toBe(
+    preview,
+  );
+  await view.findByText(PROMISE);
+  fireEvent.click(box);
+  fireEvent.click(view.getByRole("button", { name: "Back" }));
+  expect(document.activeElement).toBe(
+    view.getByRole("button", { name: "Get started" }),
+  );
+  fireEvent.click(await view.findByRole("button", { name: "Get started" }));
+  expect((await view.findByRole("checkbox")).getAttribute("aria-checked")).toBe(
+    "false",
+  );
 });
 
 test("Continue waits for the tick, and agrees to the version shown", async () => {
@@ -132,7 +131,10 @@ test("Continue waits for the tick, and agrees to the version shown", async () =>
     terms: { version: "2026-12-01", accepted: null },
   });
   const view = open("/terms");
-  const continueButton = await view.findByRole("button", { name: "Continue" });
+  fireEvent.click(await view.findByRole("button", { name: "Get started" }));
+  const continueButton = await view.findByRole("button", {
+    name: "Agree and continue",
+  });
   expect((continueButton as HTMLButtonElement).disabled).toBe(true);
   expect(await view.findByRole("button", { name: "Sign out" })).toBeTruthy();
   fireEvent.click(
@@ -196,7 +198,7 @@ test("Welcome on a company's OpenBot says the data stays on its servers, and Con
   serveOnboarding("company-admin");
   const view = open("/onboarding?step=welcome");
   await view.findByText("Your data stays on your company's servers.");
-  fireEvent.click(await view.findByRole("button", { name: "Continue" }));
+  fireEvent.click(await view.findByRole("button", { name: "Get started" }));
   await waitFor(() =>
     expect((view.router.state.location.search as { step?: string }).step).toBe(
       "about",
@@ -204,21 +206,10 @@ test("Welcome on a company's OpenBot says the data stays on its servers, and Con
   );
 });
 
-test("a part still to come holds its place from the start, and can't be pressed or read until it comes in", async () => {
+test("Get started is usable on the first frame with motion enabled", async () => {
   serveOnboarding("company-admin");
   const view = open("/onboarding?step=welcome", "never");
-  await view.findByRole("heading", { level: 1, name: "Welcome to OpenBot" });
-  // On the page already, taking its room, while the heading is still coming in.
-  const button = await waitFor(() => {
-    const found = [...view.container.querySelectorAll("button")].find(
-      (one) => one.textContent === "Continue",
-    );
-    if (!found) throw new Error("Continue isn't on the page");
-    return found;
-  });
-  expect(button.closest("[inert]")).not.toBeNull();
-  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
-  // Once the words before it are in, it is a button like any other.
-  await view.findByRole("button", { name: "Continue" }, { timeout: 5000 });
+  const button = await view.findByRole("button", { name: "Get started" });
   expect(button.closest("[inert]")).toBeNull();
+  expect(button.closest('[style*="opacity: 0"]')).toBeNull();
 });

@@ -14,6 +14,7 @@ import { still } from "./page-still";
  */
 import { test } from "./renderer-crash";
 import { steadyBox } from "../../tests/support/steady-box";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The sidebar's strip says which section is open, and on a page no section owns it says no page is.
@@ -48,7 +49,7 @@ const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "sidebar-current-row.fixture.tsx")],
     target: "browser",
     // An optional map renderer a library loads only when asked to draw a map; not installed.
@@ -212,6 +213,7 @@ async function strip(page: Page) {
           current: item.getAttribute("aria-current") === "page",
           pressed: item.getAttribute("aria-pressed") === "true",
           open: item.hasAttribute("data-active"),
+          fill,
           // Transparent, in whichever colour syntax the engine writes it.
           filled: !/^(transparent|rgba\(0, 0, 0, 0\)|oklab\([^)]*\/ 0\))$/.test(
             fill.trim(),
@@ -321,9 +323,13 @@ describe.skipIf(!asked)("the strip on a page no section owns", () => {
               );
               await still(page);
               const hovered = await strip(page);
-              expect(
-                hovered.find((item) => item.label === "Routines")?.filled,
-              ).toBe(true);
+              const pointedAt = hovered.find(
+                (item) => item.label === "Routines",
+              );
+              const openSection = hovered.find((item) => item.open);
+              expect(pointedAt?.filled).toBe(true);
+              expect(openSection?.filled).toBe(true);
+              expect(pointedAt?.fill).not.toBe(openSection?.fill);
             }
           } finally {
             await page.close();

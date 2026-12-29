@@ -16,6 +16,7 @@ import {
   type DragEvent,
   type FormEvent,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -47,8 +48,8 @@ import {
 import { cancelUpload, wasCancelled } from "@/lib/channels/upload-progress";
 import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
-import { newId } from "@/lib/new-id";
 import { useTypeToFocus, writeAtCaret } from "@/lib/hotkeys/type-to-focus";
+import { newId } from "@/lib/new-id";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { cn } from "@/lib/utils";
 import { Button } from "../../ui/button";
@@ -82,7 +83,7 @@ import {
   enforceSingleAgent,
   toDraft,
 } from "./draft";
-import { MESSAGE_BOX_FRAME } from "./frame";
+import { CONTROLS_ROW, MESSAGE_BOX_FRAME } from "./frame";
 import { keepLinesAsTyped } from "./line-breaks";
 import {
   attachesPaste,
@@ -216,6 +217,10 @@ const MAX_HEIGHT_PX = 220;
  */
 const COMPACT_MIN_HEIGHT_PX = 45;
 const COMPACT_TOUCH_MIN_HEIGHT_PX = 48;
+
+/** What in the message box a press is for, rather than for the box: its controls, and the editor. */
+const PRESSED_FOR_ITSELF =
+  'a, button, input, textarea, select, label, summary, [contenteditable], [tabindex], [role="button"]';
 /**
  * One 24px line: a one-line box opens at this height. Given to PromptArea itself, whose own
  * minimum (80px) is an inline style no class can beat.
@@ -231,8 +236,17 @@ export type ComposerProps = {
    * `text-lg`) goes through here, where tailwind-merge lets it beat the built-in `text-sm`.
    */
   editorClassName?: string;
+  /** Every @ chip is kept and sent (a shared conversation), rather than only the newest one. */
+  severalAgents?: boolean;
   compact?: boolean;
   voiceCall?: { active: boolean; supported: boolean; onStart(): void };
+  /** A single question answered in this editor. Rendered inside the composer frame. */
+  answerPrompt?: {
+    content: ReactNode;
+    acceptsDraft(draft: ComposerDraft): boolean;
+  };
+  /** Content attached to the top of the composer, such as the notifications offer. */
+  header?: ReactNode;
   /**
    * The model picker, drawn beside the microphone. Built by the screen, which knows the Bot and the
    * conversation; the composer only gives it a place. Absent draws nothing.
@@ -260,6 +274,12 @@ export type ComposerProps = {
    * before sending, such as the model its first message runs on.
    */
   onAddressedChange?: (agentId: string | null) => void;
+  /**
+   * The Bot the box's words speak to by name with no `@` ("Chief of Staff, plan my week"), or null,
+   * for a box whose send picks that Bot (`pickBotFor`): `onAddressedChange` is told it too, so the
+   * screen names and offers the models of the Bot the message will go to.
+   */
+  addressedByWords?: (text: string) => string | null;
   /**
    * Park this message until the turn in flight is over, instead of refusing the keystroke.
    *
@@ -433,6 +453,8 @@ export type ComposerProps = {
    * else (`type-to-focus.ts`), as ChatGPT's does: a conversation's box, and Home's.
    */
   takesPageTyping?: boolean;
+  /** The person's words changed: a shared conversation tells the others they are typing. */
+  onTyping?: () => void;
 };
 
 /**
@@ -528,16 +550,21 @@ export function Composer({
   dictates = true,
   spinsWhileSending = false,
   oneLine = false,
+  onTyping,
   className,
   editorClassName,
   compact = false,
+  severalAgents = false,
   voiceCall,
+  answerPrompt,
+  header,
   modelPicker,
   agents = [],
   lockedAgent: givenLockedAgent,
   commands = NO_COMMANDS,
   onSubmit,
   onAddressedChange,
+  addressedByWords,
   onQueue,
   onStop,
   disabled = false,
@@ -1968,6 +1995,8 @@ export function Composer({
   agentsRef.current = agents;
   const commandsRef = useRef(commands);
   commandsRef.current = commands;
+  const severalAgentsRef = useRef(severalAgents);
+  severalAgentsRef.current = severalAgents;
   const [triggers] = useState(() =>
     buildTriggers({
       agents: () => agentsRef.current,
@@ -1979,7 +2008,8 @@ export function Composer({
       lockedTo(toDraft(withoutLocked(value, lockedAgent), staged), lockedAgent),
     [lockedAgent, staged, value],
   );
-  const addressed = draft.agentId;
+  // A Bot named with `@` (or the locked one), else the one the words speak to by name, if asked.
+  const addressed = draft.agentId ?? addressedByWords?.(draft.text) ?? null;
   const onAddressedChangeRef = useRef(onAddressedChange);
   onAddressedChangeRef.current = onAddressedChange;
   useEffect(() => {
@@ -2015,16 +2045,25 @@ export function Composer({
    */
   const tooManyStaged = overCap(draft);
 
+  // The words last seen, so a change that only moves the caret or a chip is not typing.
+  const typedText = useRef(toDraft(value).text);
+  const typingRef = useRef(onTyping);
+  typingRef.current = onTyping;
   const handleChange = useCallback(
     (next: Segment[]) => {
       // Typing while live dictation listens stops it at once and keeps the box as it is: the
       // recognizer's later words would otherwise write over what was just typed.
       dictation.live.session.release();
       const { segments, actions } = applyCommandChips(
-        enforceSingleAgent(next),
+        enforceSingleAgent(next, { several: severalAgentsRef.current }),
         commandsRef.current,
       );
       setValue(segments);
+      const typed = toDraft(segments).text;
+      if (typed !== typedText.current) {
+        typedText.current = typed;
+        if (typed.trim() !== "") typingRef.current?.();
+      }
       // Run after the commit so an action that navigates or opens a panel is not fighting the
       // editor's own state update for the same tick.
       for (const action of actions) {
@@ -2351,7 +2390,7 @@ export function Composer({
 
   /*
    * THE CARET GOES ON TO THE BOX THAT TAKES THIS ONE'S PLACE. A message sent from home opens the
-   * "Picking a Bot" placeholder and then the conversation, each with a box of its own, and the
+   * placeholder (`/start`) and then the conversation, each with a box of its own, and the
    * caret was left behind with the box it was in: somebody who kept typing typed into nothing until
    * they clicked the new box. ChatGPT keeps the caret in its box from the first message on, and
    * moves typing done outside it into it. So a box that goes while it has the caret hands it on, and
@@ -2462,6 +2501,34 @@ export function Composer({
     if (at === null) editor.setCursorToEnd();
     else editor.setCursorPosition(at);
   }, []);
+  /** The caret, where the person left it in the box, or after the words when it was never there. */
+  const takeCaret = () => {
+    const editor = promptAreaRef.current;
+    if (!editor) return null;
+    const placed = editor.getSelection() !== null;
+    editor.focus();
+    if (!placed) editor.setCursorToEnd();
+    return editor;
+  };
+  /*
+   * THE WHOLE BOX TAKES THE CARET, not only its lines of text. The frame a person sees is more than
+   * twice as tall as the editor in it, and a press on the rest of it (the padding, the row of
+   * controls) took the caret out of the box: no cursor, though typing still wrote there
+   * (`type-to-focus.ts`). shadcn's InputGroup does the same for an input and what is around it. On
+   * the press, and prevented, so a caret already in the box never leaves it. A control keeps its own
+   * press, and so does a menu drawn elsewhere on the page, whose events React sends here too.
+   */
+  const handleSurfaceMouseDown = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || event.defaultPrevented) return;
+    if (disabled || dictation.busy) return;
+    const surface = event.currentTarget;
+    const pressed = event.target;
+    if (!(pressed instanceof Element) || !surface.contains(pressed)) return;
+    const control = pressed.closest(PRESSED_FOR_ITSELF);
+    if (control && surface.contains(control)) return;
+    event.preventDefault();
+    takeCaret();
+  };
   /*
    * A KEY TYPED ANYWHERE ON THE PAGE, WITH THE CARET IN NOTHING, IS WRITTEN HERE (`type-to-focus.ts`).
    * The caret goes where the person left it in the box, or after the words when it was never there,
@@ -2471,11 +2538,8 @@ export function Composer({
   useTypeToFocus(
     takesPageTyping && !disabled && !dictation.busy,
     (character) => {
-      const editor = promptAreaRef.current;
+      const editor = takeCaret();
       if (!editor) return false;
-      const placed = editor.getSelection() !== null;
-      editor.focus();
-      if (!placed) editor.setCursorToEnd();
       if (!writeAtCaret(character)) editor.appendText(character);
       return true;
     },
@@ -2511,9 +2575,18 @@ export function Composer({
    * the two it is about to do. "Send" on a button that will not send for another minute is a small
    * lie told to exactly the people who cannot see the queue it lands in.
    */
-  const sendLabel = parking ? "Queue message" : "Send message";
+  const sendingAnswer = !parking && answerPrompt?.acceptsDraft(draft);
+  const sendLabel = parking
+    ? "Queue message"
+    : sendingAnswer
+      ? "Send answer"
+      : "Send message";
   const callAction =
-    draft.isEmpty && draft.attachments.length === 0 ? voiceCall : undefined;
+    (!answerPrompt || voiceCall?.active) &&
+    draft.isEmpty &&
+    draft.attachments.length === 0
+      ? voiceCall
+      : undefined;
   const actionClassName = cn(
     "rounded-full p-0",
     compact ? "size-8 self-end" : "size-7",
@@ -2551,10 +2624,15 @@ export function Composer({
   ) : (
     <Button
       aria-label={sendLabel}
-      className={actionClassName}
+      className={
+        sendingAnswer
+          ? // In a phone's row the words don't fit beside the rest: the arrow, still named so.
+            "h-8 shrink-0 px-2.5 text-xs @max-sm/composer-row:w-8 @max-sm/composer-row:rounded-full @max-sm/composer-row:p-0"
+          : actionClassName
+      }
       data-slot="composer-send"
       disabled={!canSend}
-      size="icon"
+      size={sendingAnswer ? "sm" : "icon"}
       type="submit"
     >
       {spinsWhileSending && isSubmitting ? (
@@ -2562,6 +2640,11 @@ export function Composer({
           className="size-3.5 animate-spin motion-reduce:animate-none"
           data-testid="composer-sending"
         />
+      ) : sendingAnswer ? (
+        <>
+          <span className="@max-sm/composer-row:hidden">Send answer</span>
+          <IconArrowUp className="size-3.5 @sm/composer-row:hidden" />
+        </>
       ) : (
         <IconArrowUp className="size-3.5" />
       )}
@@ -2667,6 +2750,14 @@ export function Composer({
     editorClassName,
   );
 
+  const composerHeader = answerPrompt ? (
+    <div className="rounded-t-xl border-border border-b bg-muted/35">
+      {answerPrompt.content}
+    </div>
+  ) : (
+    header
+  );
+
   if (compact) {
     return (
       /*
@@ -2691,20 +2782,23 @@ export function Composer({
           data-typing={draft.isEmpty ? undefined : ""}
           className={cn(
             /*
-             * The padding goes on the form rather than on the editor because the editor scrolls
-             * internally at COMPACT_MAX_HEIGHT_PX: padding inside that box would scroll away with
-             * the text, so the first visible line would touch the top edge on a long message.
-             *
              * A column: the attachment strip across the top, the message box under it, and the
              * controls row at the bottom.
              */
-            "flex flex-col px-3 py-3",
+            "flex flex-col",
             MESSAGE_BOX_FRAME,
             className,
           )}
           onSubmit={handleFormSubmit}
         >
-          <DictationSurface dictation={dictation} canSend={canSendRecording}>
+          {composerHeader}
+          <DictationSurface
+            dictation={dictation}
+            canSend={canSendRecording}
+            // Keep padding outside the editor so it stays in place while the words scroll.
+            className={answerPrompt ? "px-3 pt-2 pb-3" : "p-3"}
+            onMouseDown={handleSurfaceMouseDown}
+          >
             {filePicker}
             {pasteStatus}
             <AttachmentStrip
@@ -2740,7 +2834,7 @@ export function Composer({
                 value={shownValue}
               />
             </div>
-            <div className="mt-2 flex items-center justify-between gap-2">
+            <div className={cn("mt-2", CONTROLS_ROW)}>
               <div className="flex min-w-0 items-center gap-1">
                 {attachmentsEnabled ? (
                   <Button
@@ -2807,10 +2901,12 @@ export function Composer({
         data-typing={draft.isEmpty ? undefined : ""}
         onSubmit={handleFormSubmit}
       >
+        {composerHeader}
         <DictationSurface
           dictation={dictation}
           canSend={canSendRecording}
           className="p-3"
+          onMouseDown={handleSurfaceMouseDown}
         >
           {filePicker}
           {pasteStatus}
@@ -2846,7 +2942,12 @@ export function Composer({
               </div>
             </div>
 
-            <div className="flex items-center justify-between">
+            {/* Beside the words the row is as wide as its controls, so it can't be the container. */}
+            <div
+              className={
+                oneLine ? "flex items-center justify-between" : CONTROLS_ROW
+              }
+            >
               {attachmentsEnabled ? (
                 <Button
                   aria-label="Attach a file"
@@ -2863,7 +2964,7 @@ export function Composer({
                 <div />
               )}
 
-              <div className="flex items-center gap-1">
+              <div className="flex min-w-0 items-center gap-1">
                 {modelPicker}
                 {dictates ? (
                   <DictationButton

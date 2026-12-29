@@ -15,6 +15,7 @@ import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * VIEW AND DOWNLOAD, ON A PHONE AND ON A COMPUTER.
@@ -122,7 +123,7 @@ const SERVED: Record<string, { type: string; name: string; body: string }> = {
 };
 
 async function bundle(entry: string): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [entry],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

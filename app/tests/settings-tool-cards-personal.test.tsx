@@ -7,6 +7,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The cards a Bot's personal settings changes are drawn as, in a real browser: `update_my_settings`,
@@ -54,7 +55,7 @@ function marksModule(): string {
 }
 
 async function bundle(fixture: string): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, fixture)],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -410,8 +411,8 @@ describe.skipIf(!asked)("the personal settings cards", () => {
               "Open Approvals",
               "Open Import",
               "Open Setup",
-              "Open Apps",
-              "Open Apps",
+              "Open Connectors in this Bot’s settings",
+              "Open Connectors in this Bot’s settings",
             ]);
             for (const link of links)
               expect(link).toMatchObject({
@@ -446,7 +447,10 @@ describe.skipIf(!asked)("the personal settings cards", () => {
               state: "done",
               title: "Scout",
               badge: "Changed",
-              link: { text: "Open Apps", href: "/bots/bot-scout/apps" },
+              link: {
+                text: "Open Connectors in this Bot’s settings",
+                href: "/bots/bot-scout/apps",
+              },
             });
             expect(apps?.rows).toEqual([
               { label: "Send email", was: "Off", now: "On" },
@@ -486,7 +490,10 @@ describe.skipIf(!asked)("the personal settings cards", () => {
               state: "done",
               title: "Ledger",
               rows: [{ label: "Notion", was: "Can use", now: "Can't use" }],
-              link: { text: "Open Apps", href: "/bots/bot-ledger/apps" },
+              link: {
+                text: "Open Connectors in this Bot’s settings",
+                href: "/bots/bot-ledger/apps",
+              },
             });
             // Still running: the Bot the call names, and what it asks for, in the rows' words.
             expect(cards["apps-running"]).toMatchObject({

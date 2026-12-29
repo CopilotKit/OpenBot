@@ -1,6 +1,8 @@
-import { describe, expect, setDefaultTimeout } from "bun:test";
+import { describe, expect } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { expectSettled } from "../../tests/support/settled-read";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import {
   ARTIFACTS_HOST,
   CONTENT_TICKET_MS,
@@ -43,9 +45,7 @@ import {
 } from "./artifacts-screens.harness";
 import { ownBrowsersAsked } from "./browser-engines";
 import { still } from "./page-still";
-import { test } from "./renderer-crash";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
-import { expectSettled } from "../../tests/support/settled-read";
+import { setDefaultTimeout, test } from "./renderer-crash";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);

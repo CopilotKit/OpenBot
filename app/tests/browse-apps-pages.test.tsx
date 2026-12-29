@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
@@ -49,7 +50,7 @@ const WIDTHS = [390, 1440] as const;
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "browse-apps-pages.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -246,7 +247,7 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
           try {
             // The placeholders, while the first page is on its way (unstyled here, so of no size).
             await page
-              .getByRole("status", { name: "Loading apps" })
+              .getByRole("status", { name: "Loading connectors" })
               .waitFor({ state: "attached", timeout: 15_000 });
 
             const first = page.getByTestId("directory-app0000");
@@ -263,7 +264,7 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
             );
             expect((await rows(page)).length).toBe(50);
             await page
-              .getByText(`${APPS.toLocaleString("en-US")} apps`)
+              .getByText(`${APPS.toLocaleString("en-US")} connectors`)
               .waitFor();
             expect(await sideways(page)).toBe(false);
             await shoot(page, "first-page", name);
@@ -307,7 +308,7 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
             await page.getByTestId("directory-app0000").waitFor();
             const before = (await reads(page)).length;
             await page.getByRole("button", { name: "Meetings" }).click();
-            await page.getByText("900 apps").waitFor();
+            await page.getByText("900 connectors").waitFor();
             expect((await reads(page)).slice(before)).toEqual([
               "?source=directory&limit=50&unavailable=true&search=meeting",
             ]);
@@ -324,7 +325,7 @@ describe.skipIf(!asked)("Browse apps, a page at a time", () => {
               .getByTestId("directory-app0000")
               .waitFor({ timeout: 15_000 });
             await page
-              .getByRole("searchbox", { name: "Search apps" })
+              .getByRole("searchbox", { name: "Search connectors" })
               .fill("app 1");
             await page
               .getByTestId("directory-app1000")

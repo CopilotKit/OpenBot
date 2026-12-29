@@ -166,7 +166,8 @@ export function useChatModel(
   enabled: boolean,
 ): ChatModel | undefined {
   const client = useQueryClient();
-  const catalogue = useLoad(queries.modelCatalogue(), enabled);
+  // This chat's list: only the models its Bot allows, where Bot Admin narrows it.
+  const catalogue = useLoad(queries.modelCatalogue(channelId), enabled);
   const choosable = Boolean(catalogue.data?.choosable);
   const queryKey = ["models", "choice", channelId];
   const choice = useLoad(

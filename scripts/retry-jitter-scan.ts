@@ -349,8 +349,15 @@ function rustCode(text: string): string {
       out += blank(text.slice(at, at + length));
       at += length;
     } else {
-      out += text[at];
-      at++;
+      // Plain code, copied up to the next character that can start a comment, a string or a char
+      // literal: not one character at a time, with three slices and two patterns tried at each, as
+      // it was (the repository-wide scanners read every file; scripts/real-clock-bounds.ts, 17 Dec
+      // 2026).
+      let next = at + 1;
+      while (next < text.length && !`/r"'`.includes(text[next] as string))
+        next++;
+      out += text.slice(at, next);
+      at = next;
     }
   }
   return out;

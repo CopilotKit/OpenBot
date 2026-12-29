@@ -164,6 +164,13 @@ export type ReasoningPolicy = {
   readonly pin_per_conversation?: string;
   /** The thinking levels each model accepts, where the route names levels. */
   readonly thinking_levels?: PerModel<{ readonly levels: readonly string[] }>;
+  /**
+   * Whether the model gateway asks the provider to stream the model's thinking notes on every call
+   * (Gemini's `includeThoughts`, which Gemini CLI sets on every chat model), so its stream is never
+   * silent while the model thinks, and a caller reads them as reasoning. A caller that asks for none
+   * gets none.
+   */
+  readonly stream_thoughts?: boolean;
 };
 
 /**
@@ -216,6 +223,113 @@ export type Continuation = {
   readonly verified: boolean;
 };
 
+/**
+ * The API a model call goes to the provider on, which decides when its first byte comes: the
+ * Responses API's `response.created` and Anthropic's `message_start` come as soon as the request is
+ * taken, before the model reasons; a Chat Completions chunk and a Gemini `streamGenerateContent`
+ * chunk (with its HTTP headers) come only once the model has thought (measured 25 Dec 2026, see the
+ * rows' sources).
+ */
+export const STALL_APIS = [
+  "responses",
+  "chat_completions",
+  "messages",
+  "generate_content",
+  "converse",
+] as const;
+export type StallApi = (typeof STALL_APIS)[number];
+
+/**
+ * A first-event window for some of a route's calls: the first rule whose `model` pattern matches the
+ * call's model, whose `apis` (any, where unset) name the API it goes on, and whose `efforts` (any,
+ * where unset) name the reasoning effort it asks for (`default` for a call that names none) wins.
+ */
+export type FirstEventRule = {
+  readonly model: string;
+  readonly apis?: readonly StallApi[];
+  readonly efforts?: readonly string[];
+  readonly seconds: number;
+  /** The tries it allows, where they differ from the rule's `retries`: a long window, fewer tries. */
+  readonly retries?: number;
+};
+
+/**
+ * A model request that never starts answering, or whose stream goes quiet part way. Every route has
+ * one (`stall` on its row, or on the row it extends):
+ * - `first_event_seconds`: how long the gateway waits for the first byte of a streamed answer before
+ *   it abandons the request and sends it again on a fresh connection, plus
+ *   `first_event_seconds_per_32kb` for each 32 KB of request (Claude Code's allowance for sending it);
+ *   `first_event`, where a row has it, sets the window per API, model and effort, measured, first
+ *   match wins, before `first_event_seconds`;
+ * - `idle_seconds`: how long a stream may then send nothing before it counts as stalled;
+ * - `retries`: how many times a request that never started is sent again, with full-jitter backoff;
+ * - `retry_first_event_seconds`, where a row has it: the window for each try after the first, never
+ *   shorter than the first try's. A provider that holds requests in a queue while it is busy sends
+ *   nothing until the model starts, so a try sent again goes to the back of the same queue; it gets
+ *   longer, as Claude Code's retry after its first-byte deadline waits longer than the first attempt;
+ * - `retry_wait_seconds`, where a row has it: the wait before a try after a stall, jittered, in place
+ *   of the gateway's half-second first backoff, so a busy provider's queue is not asked again at once;
+ * - `fresh_connection`: each try after a stall goes out on a new connection, over HTTP, never the
+ *   socket or pooled connection that went quiet.
+ */
+export type StallPolicy = {
+  readonly first_event_seconds: number;
+  /** Per API, model and effort, first match wins, before `first_event_seconds`. */
+  readonly first_event?: readonly FirstEventRule[];
+  /** Added to the first-event window per 32 KB of request, for the time a large body takes to send. */
+  readonly first_event_seconds_per_32kb: number;
+  /** The window for each try after the first, where it is longer than the first try's. */
+  readonly retry_first_event_seconds?: number;
+  /** The wait before a try after a stall, jittered, where a busy provider asks for one. */
+  readonly retry_wait_seconds?: number;
+  readonly idle_seconds: number;
+  readonly retries: number;
+  readonly fresh_connection: boolean;
+  readonly verified: boolean;
+  readonly sources: readonly string[];
+};
+
+/** What a call is, for its first-event window: the API it goes on, its model, its effort. */
+export type StallCall = {
+  readonly api: StallApi;
+  readonly model?: string | undefined;
+  /** The reasoning effort the call asks for, as it names it; unset where it names none. */
+  readonly effort?: string | undefined;
+};
+
+/**
+ * The first-event window, in seconds, a call on a route with this stall rule is held to, before the
+ * allowance for its size, and the retries it allows: the first `first_event` rule that matches it,
+ * else `first_event_seconds` and `retries`. `retrySeconds` is the window for each try after the
+ * first (`retry_first_event_seconds`, never shorter than the first try's), and `retryWaitSeconds`
+ * the wait before one, where the row names it.
+ */
+export function firstEventOf(
+  stall: StallPolicy,
+  call: StallCall,
+): {
+  seconds: number;
+  retries: number;
+  retrySeconds: number;
+  retryWaitSeconds?: number | undefined;
+} {
+  const effort = call.effort?.trim().toLowerCase() || "default";
+  const model = call.model ?? "";
+  const rule = stall.first_event?.find(
+    (each) =>
+      new RegExp(each.model).test(model) &&
+      (!each.apis || each.apis.includes(call.api)) &&
+      (!each.efforts || each.efforts.includes(effort)),
+  );
+  const seconds = rule?.seconds ?? stall.first_event_seconds;
+  return {
+    seconds,
+    retries: rule?.retries ?? stall.retries,
+    retrySeconds: Math.max(seconds, stall.retry_first_event_seconds ?? 0),
+    retryWaitSeconds: stall.retry_wait_seconds,
+  };
+}
+
 export type PriceCliff = {
   readonly model: string;
   readonly above_input_tokens: number;
@@ -249,6 +363,8 @@ export type RoutePolicy = {
     readonly native_compaction: NativeCompaction | null;
   };
   readonly continuation: Continuation | null;
+  /** How a request that never starts answering, or stalls part way, is abandoned and sent again. */
+  readonly stall?: StallPolicy | null;
   readonly speed_tier: {
     readonly field: string;
     readonly value: string;
@@ -410,6 +526,7 @@ export type ModelFamily = {
 export const ROUTE_IDS = [
   "openai-api",
   "chatgpt-plan",
+  "chatgpt-sign-in",
   "anthropic-api",
   "claude-plan",
   "bedrock-claude",
@@ -444,15 +561,23 @@ export type ContextRoom = {
   readonly low_share: number;
   /** A clearing runs only if it frees at least this many tokens, so the miss it causes pays. */
   readonly clear_at_least_tokens: number;
-  /** Characters per token, only where a provider reported no usage to count by. */
+  /** Characters per token of the table's own rule, where no route's rule is known. */
   readonly chars_per_token_fallback: number;
+  /** Characters per token where a request is bounded with no provider count to correct it. */
+  readonly chars_per_token_worst: number;
+  /** Past this many characters a token, a provider's count is not of the request it is read against. */
+  readonly chars_per_token_most: number;
+  readonly chars_per_token_summary_piece: number;
 };
 
 /** The kinds of rule a route keeps a long run's history by (`room_rules` in the file). */
 export const ROOM_RULE_KINDS = ["clear", "compact"] as const;
 export type RoomRuleKind = (typeof ROOM_RULE_KINDS)[number];
 
-/** The rule a route names where it names none. */
+/**
+ * The rule where no route is known at all (a caller that asks with none). Every route in the table
+ * names its own (`readPolicy` refuses one that doesn't), Claude Code's or, on the GPT routes, Codex's.
+ */
 export const DEFAULT_ROOM_RULE = "clear";
 
 /** A rule a route keeps a long run's history by. */
@@ -493,9 +618,17 @@ export type CompactRulePolicy = {
   readonly compaction: Compaction;
   /**
    * For `same_prefix_summary`, and for `openai_server` where OpenAI refuses its compaction: the
-   * newest messages kept word for word, in tokens.
+   * most of the newest messages kept word for word, in tokens (the latest step is kept whole
+   * whatever its size).
    */
   readonly keep_recent_tokens?: number;
+  /**
+   * The least of the newest messages kept word for word, in tokens, where `keep_recent_tokens`
+   * allows: Claude Code widens what it keeps until this and `keep_recent_min_text_messages` are met.
+   */
+  readonly keep_recent_min_tokens?: number;
+  /** The fewest messages with words in them (not only calls and results) kept word for word. */
+  readonly keep_recent_min_text_messages?: number;
   /** For `openai_server`: the person's messages its compaction keeps, newest first, in tokens. */
   readonly keep_user_tokens?: number;
   /**
@@ -696,6 +829,103 @@ function requireCacheCharges(row: JsonObject, where: string): void {
   }
 }
 
+/**
+ * A route's stall rule: windows in whole seconds, the first well under the idle one (a first event
+ * that may take as long as the silence it guards against guards nothing), a bounded number of tries.
+ */
+function requireStall(value: Json, where: string): void {
+  const at = `${where}.stall`;
+  if (!isObject(value)) fail(`${at} must be an object, or null.`);
+  for (const key of ["first_event_seconds", "idle_seconds"] as const) {
+    const seconds = value[key];
+    if (
+      typeof seconds !== "number" ||
+      !Number.isInteger(seconds) ||
+      seconds < 1
+    )
+      fail(`${at}.${key} must be a whole number of seconds, at least 1.`);
+  }
+  if ((value.first_event_seconds as number) >= (value.idle_seconds as number))
+    fail(`${at}.first_event_seconds must be shorter than idle_seconds.`);
+  if (value.first_event !== undefined) {
+    if (!Array.isArray(value.first_event))
+      fail(`${at}.first_event must be a list.`);
+    value.first_event.forEach((rule, index) => {
+      const where = `${at}.first_event[${index}]`;
+      if (!isObject(rule)) fail(`${where} must be an object.`);
+      requirePattern(rule.model, `${where}.model`);
+      if (
+        rule.apis !== undefined &&
+        (!Array.isArray(rule.apis) ||
+          rule.apis.length === 0 ||
+          !rule.apis.every((api) =>
+            (STALL_APIS as readonly unknown[]).includes(api),
+          ))
+      )
+        fail(`${where}.apis must list APIs from ${STALL_APIS.join(", ")}.`);
+      if (rule.efforts !== undefined && !isNames(rule.efforts))
+        fail(`${where}.efforts must list efforts.`);
+      const seconds = rule.seconds;
+      if (
+        typeof seconds !== "number" ||
+        !Number.isInteger(seconds) ||
+        seconds < 1 ||
+        seconds >= (value.idle_seconds as number)
+      )
+        fail(
+          `${where}.seconds must be a whole number of seconds, at least 1 and shorter than idle_seconds.`,
+        );
+      if (
+        rule.retries !== undefined &&
+        (typeof rule.retries !== "number" ||
+          !Number.isInteger(rule.retries) ||
+          rule.retries < 0 ||
+          rule.retries > 10)
+      )
+        fail(`${where}.retries must be a whole number from 0 to 10.`);
+    });
+  }
+  const retryWindow = value.retry_first_event_seconds;
+  if (
+    retryWindow !== undefined &&
+    (typeof retryWindow !== "number" ||
+      !Number.isInteger(retryWindow) ||
+      retryWindow < (value.first_event_seconds as number) ||
+      retryWindow >= (value.idle_seconds as number))
+  )
+    fail(
+      `${at}.retry_first_event_seconds must be a whole number of seconds, no shorter than first_event_seconds and shorter than idle_seconds.`,
+    );
+  const retryWait = value.retry_wait_seconds;
+  if (
+    retryWait !== undefined &&
+    (typeof retryWait !== "number" || !(retryWait >= 0) || retryWait > 60)
+  )
+    fail(`${at}.retry_wait_seconds must be a number of seconds from 0 to 60.`);
+  const per32kb = value.first_event_seconds_per_32kb;
+  if (typeof per32kb !== "number" || !(per32kb >= 0))
+    fail(
+      `${at}.first_event_seconds_per_32kb must be a number of seconds, 0 or more.`,
+    );
+  const retries = value.retries;
+  if (
+    typeof retries !== "number" ||
+    !Number.isInteger(retries) ||
+    retries < 0 ||
+    retries > 10
+  )
+    fail(`${at}.retries must be a whole number from 0 to 10.`);
+  for (const key of ["fresh_connection", "verified"] as const)
+    if (typeof value[key] !== "boolean")
+      fail(`${at}.${key} must be true or false.`);
+  if (!isNames(value.sources)) fail(`${at}.sources must list its sources.`);
+}
+
+/** A route's stall rule, or undefined where the row takes none or it is not verified. */
+export function stallPolicyOf(route: RoutePolicy): StallPolicy | undefined {
+  return route.stall?.verified ? route.stall : undefined;
+}
+
 /** A route's refusal shapes, each one a shape `refusalIn` can read. */
 function requireRefusals(value: Json, where: string): void {
   if (!isObject(value)) fail(`${where}.refusals must be an object.`);
@@ -832,6 +1062,7 @@ function readPolicy(): {
   room: ContextRoom;
   windows: readonly ModelWindow[];
   roomRules: Map<string, NamedRoomRule>;
+  familyRoomRules: ReadonlyMap<string, string>;
   usageShapes: Readonly<Record<ReadShape, UsageShapePaths>>;
 } {
   const file = policyJson as unknown as JsonObject;
@@ -933,6 +1164,11 @@ function readPolicy(): {
     for (const [index, host] of hosts.entries())
       requirePattern(host, `${where}.hosts[${index}]`);
     if (row.refusals !== undefined) requireRefusals(row.refusals, where);
+    if (row.stall !== undefined && row.stall !== null)
+      requireStall(row.stall, where);
+    const thoughts = (row.reasoning as JsonObject | undefined)?.stream_thoughts;
+    if (thoughts !== undefined && typeof thoughts !== "boolean")
+      fail(`${where}.reasoning.stream_thoughts must be true or false.`);
     routes[id] = { ...(row as unknown as RoutePolicy), id };
   }
 
@@ -958,6 +1194,9 @@ function readPolicy(): {
     "preview_chars",
     "clear_at_least_tokens",
     "chars_per_token_fallback",
+    "chars_per_token_worst",
+    "chars_per_token_most",
+    "chars_per_token_summary_piece",
   ] as const) {
     const value = room[key];
     if (typeof value !== "number" || !(value > 0))
@@ -972,11 +1211,26 @@ function readPolicy(): {
   const roomRules = readRoomRules(file.room_rules);
   for (const id of ROUTE_IDS) {
     const name = routes[id].context.room_rule;
-    if (name !== undefined && !roomRules.has(name))
+    /*
+     * EVERY ROUTE NAMES ITS RULE. FOUND IN THE HARNESS ROUND, 14 Dec 2026: the Claude and OpenAI rows
+     * had moved to the leaders' rules, and every row that named none (Gemini, Grok, Bedrock's other
+     * models, every OpenAI-compatible address) still fell back to clearing old results mid-run. A new
+     * row is refused until it says how it keeps a long run's history.
+     */
+    if (name === undefined)
+      fail(
+        `routes.${id}.context.room_rule must name a rule in room_rules (Claude Code's, "claude_code", unless the route serves GPT models: "codex").`,
+      );
+    if (!roomRules.has(name))
       fail(
         `routes.${id}.context.room_rule names no rule in room_rules: ${name}.`,
       );
   }
+  const familyRoomRules = readFamilyRoomRules(
+    file.family_room_rules,
+    families,
+    roomRules,
+  );
 
   const rawWindows = file.windows;
   if (!isObject(rawWindows) || !Array.isArray(rawWindows.models))
@@ -1009,8 +1263,28 @@ function readPolicy(): {
     room: room as unknown as ContextRoom,
     windows,
     roomRules,
+    familyRoomRules,
     usageShapes: readUsageShapes(file.usage_shapes),
   };
+}
+
+/** The rule each named family keeps on any host (`family_room_rules`), each a family and a rule. */
+function readFamilyRoomRules(
+  raw: Json | undefined,
+  families: ReadonlyArray<readonly [string, RegExp]>,
+  roomRules: ReadonlyMap<string, NamedRoomRule>,
+): ReadonlyMap<string, string> {
+  if (!isObject(raw)) fail("family_room_rules must be an object.");
+  const byFamily = new Map<string, string>();
+  for (const [family, name] of Object.entries(raw)) {
+    if (family.startsWith("_")) continue;
+    if (!families.some(([known]) => known === family))
+      fail(`family_room_rules.${family} names no family in families.`);
+    if (typeof name !== "string" || !roomRules.has(name))
+      fail(`family_room_rules.${family} must name a rule in room_rules.`);
+    byFamily.set(family, name);
+  }
+  return byFamily;
 }
 
 function requireShare(value: unknown, where: string): void {
@@ -1061,6 +1335,23 @@ function readRoomRules(raw: Json | undefined): Map<string, NamedRoomRule> {
         rule.keep_recent_tokens !== undefined
       )
         requirePositive(rule.keep_recent_tokens, `${where}.keep_recent_tokens`);
+      for (const floor of [
+        "keep_recent_min_tokens",
+        "keep_recent_min_text_messages",
+      ] as const)
+        if (rule[floor] !== undefined) {
+          requirePositive(rule[floor], `${where}.${floor}`);
+          if (rule.keep_recent_tokens === undefined)
+            fail(`${where}.${floor} needs keep_recent_tokens.`);
+        }
+      if (
+        typeof rule.keep_recent_min_tokens === "number" &&
+        typeof rule.keep_recent_tokens === "number" &&
+        rule.keep_recent_min_tokens > rule.keep_recent_tokens
+      )
+        fail(
+          `${where}.keep_recent_min_tokens must not be more than keep_recent_tokens.`,
+        );
       if (compaction === "openai_server" || rule.keep_user_tokens !== undefined)
         requirePositive(rule.keep_user_tokens, `${where}.keep_user_tokens`);
       if (rule.prepare_at_share !== undefined) {
@@ -1104,6 +1395,7 @@ const {
   room: ROOM,
   windows: WINDOWS,
   roomRules: ROOM_RULES,
+  familyRoomRules: FAMILY_ROOM_RULES,
   usageShapes: USAGE_SHAPE_PATHS,
 } = readPolicy();
 
@@ -1115,17 +1407,139 @@ export const MODEL_USAGE_SHAPES: Readonly<Record<ReadShape, UsageShapePaths>> =
 export const MODEL_ROOM_RULES: ReadonlyMap<string, NamedRoomRule> = ROOM_RULES;
 
 /**
- * The rule a route keeps a long run's history by (its `context.room_rule`), or `clear` where the
- * route names none or there is no route. The one place a route's rule is picked: every engine asks
- * here, through `roomRuleFor` in shared/context-room.ts.
+ * The rule a run keeps a long history by: its model's family's on any host where the table names
+ * one (`family_room_rules`: Codex's for GPT, Claude Code's for Claude), else its route's own
+ * (`context.room_rule`), else `clear` where there is no route. The one place a rule is picked: every
+ * engine asks here, through `roomRuleFor` in shared/context-room.ts, and the model gateway too. Pass
+ * the model wherever it is known: without it, a GPT model on a router keeps the router's rule.
  */
 export function roomRuleOf(
   route: Pick<RoutePolicy, "context"> | undefined,
+  model?: string,
 ): NamedRoomRule {
-  const name = route?.context.room_rule ?? DEFAULT_ROOM_RULE;
+  const family = familyOf(model);
+  const name =
+    (family !== undefined ? FAMILY_ROOM_RULES.get(family) : undefined) ??
+    route?.context.room_rule ??
+    DEFAULT_ROOM_RULE;
   const rule = ROOM_RULES.get(name) ?? ROOM_RULES.get(DEFAULT_ROOM_RULE);
   if (!rule) fail(`room_rules.${DEFAULT_ROOM_RULE} is missing.`);
   return rule;
+}
+
+/**
+ * CHARACTERS PER TOKEN, ONE RATE A ROOM: the rule's own (`chars_per_token`, as the table names it, or
+ * `charsPerToken`, as shared/context-room.ts carries it), else the table's own rule's
+ * (`context_room.chars_per_token_fallback`), where no route's rule is known. Every place that turns
+ * characters into tokens or back reads its rate here, so a trigger and what is measured against it are
+ * in the same unit. FOUND 15 Dec 2026: a refused request was counted at the table's 3.0 and cleared
+ * by Codex's rule at 4, so the harder tries cleared nothing and the run ended too long.
+ * shared/one-token-rate.ts holds every file to it.
+ */
+export function charsPerTokenOf(
+  rule?: NamedRoomRule | { readonly charsPerToken?: number },
+): number {
+  if (rule && "charsPerToken" in rule && rule.charsPerToken !== undefined)
+    return rule.charsPerToken;
+  if (rule && "chars_per_token" in rule) return rule.chars_per_token;
+  return ROOM.chars_per_token_fallback;
+}
+
+/**
+ * Characters per token where a request is bounded against the model's window with no provider count
+ * to correct it (a replayed thread, a conversation sent whole): the worst ratio measured
+ * (`context_room.chars_per_token_worst`), so it is never refused as too long for being under-counted.
+ */
+export const WORST_CHARS_PER_TOKEN: number = ROOM.chars_per_token_worst;
+
+/**
+ * Not a rate anything is counted at: past this many characters a token, a provider's count is not of
+ * the request it is read against, and the room keeps its own estimate
+ * (`context_room.chars_per_token_most`).
+ */
+export const MOST_CHARS_PER_TOKEN: number = ROOM.chars_per_token_most;
+
+/**
+ * The most characters a token the summarizer cuts its pieces at, each piece a request of its own and
+ * never measured against a room's trigger (`context_room.chars_per_token_summary_piece`).
+ */
+export const SUMMARY_PIECE_CHARS_PER_TOKEN: number =
+  ROOM.chars_per_token_summary_piece;
+
+/**
+ * THE WIRE EACH WAY OF COMPACTING IS ASKED ON IN ITS OWN SHAPE: a summary asked on the same prefix
+ * on a Messages API request, OpenAI's own compaction item on a Responses API request. Every wire the
+ * model gateway compacts on, and how, is {@link GATEWAY_COMPACTION_ON}.
+ */
+export const GATEWAY_COMPACTS_ON: Readonly<Record<Compaction, string>> = {
+  same_prefix_summary: "anthropic.messages",
+  openai_server: "openai.responses",
+};
+
+/**
+ * EVERY WIRE A CALLER SPEAKS TO OPENBOT'S MODEL GATEWAY ON WHICH IT COMPACTS A `compact` RULE, AND
+ * HOW, by the rule's own `compaction`.
+ *
+ * On OpenAI's Chat Completions (which carries Gemini, Grok, Groq, Mistral, DeepSeek, Bedrock's other
+ * models, every OpenAI-compatible address, and any stock AG-UI Bot whose framework speaks it), every
+ * `compact` rule compacts with a summary asked on the same prefix, Claude Code's way: the request
+ * itself, the summarization instruction its last user message, then the summary and the newest
+ * messages word for word. OpenAI's own compaction item exists only on the Responses API, so a GPT
+ * model spoken to on Chat Completions is summarized the same way, as Codex itself compacts on a
+ * provider that has no remote compaction (the summarization prompt appended to the same history and
+ * sent to the same model, codex-rs/core/src/compact.rs). FOUND IN THE HARNESS ROUND, 17 Dec 2026:
+ * the gateway compacted only on the Messages and Responses APIs, so a Bot on Chat Completions had no
+ * compaction near the window and none on a provider's "too long" refusal.
+ *
+ * On the Responses API a rule that summarizes compacts with the same summary, in the Responses API's
+ * shape: Grok on xAI's Responses API (the `xai-api` row, Claude Code's rule) and any caller speaking
+ * it for a model whose rule summarizes. xAI offers a compaction endpoint of its own
+ * (`/v1/responses/compact`, docs.grok.com, read 17 Dec 2026), but Codex turns remote compaction on
+ * only for OpenAI and Azure and summarizes on every other provider, xAI included
+ * (codex-rs/model-provider/src/capabilities.rs, read 17 Dec 2026), and Claude Code and opencode always
+ * summarize. FOUND IN THE HARNESS ROUND, 17 Dec 2026: Grok on xAI's Responses API was the last route
+ * the gateway didn't compact, so its run kept the room's hard cap.
+ *
+ * A wire not named here (Gemini's or Bedrock's own) is sent as it came: an engine behind the gateway
+ * keeps its room's hard cap there, the last resort that keeps every request under the model's window.
+ */
+export const GATEWAY_COMPACTION_ON: Readonly<
+  Record<Compaction, Readonly<Partial<Record<Wire, Compaction>>>>
+> = {
+  same_prefix_summary: {
+    "anthropic.messages": "same_prefix_summary",
+    "openai.chat": "same_prefix_summary",
+    "openai.responses": "same_prefix_summary",
+  },
+  openai_server: {
+    "openai.responses": "openai_server",
+    "openai.chat": "same_prefix_summary",
+  },
+};
+
+/**
+ * How the model gateway compacts this route's rule for a caller speaking `wire` to it
+ * ({@link GATEWAY_COMPACTION_ON}), or undefined where it doesn't.
+ */
+export function gatewayCompactionOn(
+  route: Pick<RoutePolicy, "context"> | undefined,
+  wire: string,
+  model?: string,
+): Compaction | undefined {
+  const rule = roomRuleOf(route, model);
+  if (rule.kind !== "compact") return undefined;
+  const on: Readonly<Record<string, Compaction>> =
+    GATEWAY_COMPACTION_ON[rule.compaction];
+  return Object.hasOwn(on, wire) ? on[wire] : undefined;
+}
+
+/** Whether the model gateway compacts this route's rule for a caller speaking `wire` to it. */
+export function gatewayCompactsOn(
+  route: Pick<RoutePolicy, "context"> | undefined,
+  wire: string,
+  model?: string,
+): boolean {
+  return gatewayCompactionOn(route, wire, model) !== undefined;
 }
 
 /**
@@ -1155,14 +1569,26 @@ export function compactPoints(
 ): { window: number; compactAt: number; hardCap: number } {
   const held = compactWindow(rule, model, window);
   const own = window ?? rule.fallback_window_tokens;
+  /*
+   * ON A SMALL WINDOW, NEVER PAST HALF OF IT, as `clearTriggerFor` holds a small window. FOUND IN THE
+   * HARNESS ROUND, 14 Dec 2026, once Claude Code's rule went on every route: a Bedrock model with a
+   * 32,768 window less Claude Code's 33,000 put the compaction point below zero, so every request
+   * would have been made room for. Claude Code's buffer is sized for windows of 200,000 and more
+   * (code.claude.com/docs/en/model-config); on a smaller one the point stays at half the window, and
+   * the hard cap halfway from there to the window, which is the window less 16,500 on any window
+   * Claude Code itself runs.
+   */
   const compactAt =
     rule.compact_at_share !== undefined
       ? Math.floor(held * rule.compact_at_share)
-      : held - (rule.compact_below_tokens ?? 0);
+      : Math.max(held - (rule.compact_below_tokens ?? 0), Math.floor(held / 2));
   const hardCap =
     rule.hard_cap_share !== undefined
       ? Math.floor(own * rule.hard_cap_share)
-      : own - (rule.hard_cap_below_tokens ?? 0);
+      : Math.max(
+          own - (rule.hard_cap_below_tokens ?? 0),
+          compactAt + Math.floor((own - compactAt) / 2),
+        );
   return { window: held, compactAt, hardCap: Math.max(hardCap, compactAt) };
 }
 

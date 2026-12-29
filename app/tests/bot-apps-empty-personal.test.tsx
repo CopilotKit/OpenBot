@@ -115,20 +115,20 @@ test("in the personal edition, a Bot with no apps points to Apps in the sidebar,
   servePersonal();
   const view = draw();
 
-  const title = await view.findByText("No apps yet");
+  const title = await view.findByText("No connectors yet");
   const empty = title.closest("[data-slot='empty']");
   expect(empty).not.toBeNull();
   const text = empty?.textContent ?? "";
-  expect(text).toContain("Connect one under Apps in the sidebar.");
-  expect(text).not.toContain("Your apps");
+  expect(text).toContain("Connect an account under Connectors in the sidebar.");
+  expect(text).not.toContain("Your connectors");
   expect(text).not.toMatch(/admin/i);
 
   const link = within(empty as HTMLElement).getByRole("link", {
-    name: "Apps",
+    name: "Connectors",
   });
   expect(link.getAttribute("href")).toBe("/connections");
 
   // And no section on the page names either.
-  expect(view.queryByText("Your apps")).toBeNull();
+  expect(view.queryByText("Your connectors")).toBeNull();
   expect(view.container.textContent ?? "").not.toMatch(/admin/i);
 });

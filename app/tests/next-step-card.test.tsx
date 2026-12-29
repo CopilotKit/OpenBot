@@ -252,6 +252,41 @@ test("opened again, it shows what became of the item, not the call", async () =>
   ).toBeTruthy();
 });
 
+/*
+ * EACH ITEM ITS OWN CONVERSATION (found in dogfooding, 18 Dec 2026, on OpenBot Mobile: a person
+ * pressed one of their Chief of Staff's items and landed on another's work, because every item went
+ * to the one conversation with that Bot). A started item names the conversation made for it, and
+ * Open goes there and nowhere else; a server from before names none, and there is nothing to open.
+ */
+test("started in a conversation of its own, Open goes back to that conversation", async () => {
+  serving("started");
+  global.fetch = ((original) =>
+    (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (pathOf(input) === `${CHECK_IN_ITEMS_PATH}/item_1`)
+        return Response.json({
+          checkInItem: { ...item("started"), conversationId: "conv_item_1" },
+        });
+      return original(input, init);
+    }) as typeof fetch)(global.fetch);
+  const { view, router } = inConversation(card(SUGGESTED));
+  // The app's link drawn as a button (Button with `render`): role button, and the address it opens.
+  const open = await view.findByRole("button", {
+    name: "Open: Send Acme the signed renewal",
+  });
+  expect(open.getAttribute("href")).toBe("/channel/conv_item_1");
+  fireEvent.click(open);
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/channel/conv_item_1"),
+  );
+});
+
+test("started against a server from before, which names no conversation, there is nothing to open", async () => {
+  serving("started");
+  const { view } = inConversation(card(SUGGESTED));
+  await view.findByRole("status");
+  expect(view.queryByRole("button", { name: /^Open:/ })).toBeNull();
+});
+
 test("a refused call draws nothing", async () => {
   serving("open");
   const { view } = inConversation(

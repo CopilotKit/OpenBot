@@ -60,7 +60,7 @@ const asText = (value: unknown): string =>
 
 /** What a call asks for, before it has an answer. */
 function askedTitle(args: Record<string, unknown>): string {
-  const app = asText(args.app) || "an app";
+  const app = asText(args.app) || "a connector";
   const component = asText(args.component) || "a component";
   const on = args.value === true || args.value === "on";
   switch (args.action) {
@@ -71,11 +71,11 @@ function askedTitle(args: Record<string, unknown>): string {
     case "withdraw_request":
       return "Withdraw your request";
     case "owner_grants":
-      return `Change who gives ${app} to a Bot`;
+      return `Change who can give Bots access to ${app}`;
     case "every_bot":
       return on
-        ? `Give ${app} to every Bot`
-        : `Stop giving ${app} to every Bot`;
+        ? `Give every Bot access to ${app}`
+        : `Remove automatic access to ${app}`;
     case "account_mode":
       return `Change whose ${app} account Bots use`;
     case "turn_off":
@@ -91,7 +91,7 @@ function askedTitle(args: Record<string, unknown>): string {
         ? `Unpublish ${component}`
         : `Publish ${component}`;
     default:
-      return "Change an app";
+      return "Change a connector";
   }
 }
 
@@ -247,7 +247,9 @@ function AppListCard({
           {(one) => <RequestRow request={one} />}
         </ListRows>
       ) : (
-        <NothingListed>Nobody is waiting on an admin for an app.</NothingListed>
+        <NothingListed>
+          No connector requests are waiting for an admin.
+        </NothingListed>
       )}
     </SettingsReadCard>
   );
@@ -338,7 +340,7 @@ function AppChangeCard({
 }) {
   const app = result?.app;
   const header = useMemo(() => appMark(app, cardIconOf(action)), [app, action]);
-  const where = COMPONENT_ACTIONS.has(action) ? "UI components" : "Apps";
+  const where = COMPONENT_ACTIONS.has(action) ? "UI components" : "Connectors";
   const subject = result?.component?.title ?? app?.title ?? where;
   const change = result?.change;
   return (

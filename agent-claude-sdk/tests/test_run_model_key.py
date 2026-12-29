@@ -61,8 +61,8 @@ def _serve(app, listener):
     return server, thread
 
 
-def _run(port, thread, key=None, *, refresh=None, finished=True):
-    props = {"openbotSendOnce": True}
+def _run(port, thread, key=None, *, refresh=None, finished=True, send_once=True):
+    props = {"openbotSendOnce": True} if send_once else {}
     if key:
         props["openbotModelRoute"] = {
             "via": "anthropic",
@@ -98,9 +98,21 @@ def gate():
 
 
 @pytest.fixture
-def harness(monkeypatch, tmp_path, gate):
+def overloaded():
+    """How many of the first Messages calls the stand-in answers as Anthropic does at capacity."""
+    return 0
+
+
+@pytest.fixture
+def sent_headers():
+    """Each Messages call's headers, as the stand-in for the gateway received them."""
+    return []
+
+
+@pytest.fixture
+def harness(monkeypatch, tmp_path, gate, overloaded, sent_headers):
     keys: list[str] = []
-    with fake_provider(keys, gate) as (base, bodies):
+    with fake_provider(keys, gate, headers=sent_headers, overloaded=overloaded) as (base, bodies):
         for name, value in gateway_environment("anthropic")(base).items():
             monkeypatch.setenv(name, value)
         monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
@@ -256,6 +268,52 @@ def test_the_way_back_in_takes_nothing_it_does_not_know(harness):
     )
     assert response.status_code == 404
     assert keys == []
+
+
+BUSY = 3
+
+
+@pytest.mark.parametrize("overloaded", [BUSY])
+def test_claude_code_retries_its_own_calls_and_the_person_sees_the_wait(harness, sent_headers):
+    """Claude Code asks a failing call again itself, the gateway is told so, and the wait is shown.
+
+    FOUND IN THE HARNESS AUDIT (Dec 2026). Claude Code retries a failed model call up to ten times
+    (`CLAUDE_CODE_MAX_RETRIES`, code.claude.com/docs/en/errors), and the gateway asked each of
+    those again by OpenBot's own policy, ten more: a provider down for good was asked about a
+    hundred times for one call. Now every call says Claude Code retries it (`x-openbot-retries:
+    own`), so the gateway passes the provider's answer straight back, and Claude Code's own
+    `api_retry` reaches the person's app as every engine's wait does (`openbot.reconnecting`, then
+    `openbot.reconnected` once the answer starts).
+
+    The real Claude Code this harness ships, against a stand-in for the gateway that answers the
+    first calls as Anthropic answers a model at capacity (529, `overloaded_error`).
+    """
+    port, _, _ = harness
+    events = _run(port, "thread-busy", RUN_KEY, send_once=False)
+
+    calls = sent_headers
+    # Each 529, and the ask that got through: Claude Code's retries, every one said to be its own.
+    assert len(calls) == BUSY + 1, [headers.get("x-openbot-retries") for headers in calls]
+    assert all(headers.get("x-openbot-retries") == "own" for headers in calls), calls
+    custom = [event for event in events if event["type"] == "CUSTOM"]
+    names = [event["name"] for event in custom]
+    assert "system:api_retry" not in names, names
+    waits = [event["value"] for event in custom if event["name"] == "openbot.reconnecting"]
+    assert waits, names
+    assert [wait["attempt"] for wait in waits] == list(range(1, len(waits) + 1)), waits
+    assert all(wait["attempts"] >= 1 and wait["retryInMs"] >= 0 for wait in waits), waits
+    assert names.index("openbot.reconnected") > len(names) - 1 - names[::-1].index(
+        "openbot.reconnecting"
+    ), names
+    assert any(event.get("delta") == "ok" for event in events), events
+
+
+def test_a_query_that_sends_each_call_once_leaves_the_retries_to_the_gateway(harness, sent_headers):
+    """A run that asks for one send per call does not say it retries: the gateway does instead."""
+    port, _, _ = harness
+    _run(port, "thread-once", RUN_KEY)
+    calls = sent_headers
+    assert calls and not [headers for headers in calls if "x-openbot-retries" in headers], calls
 
 
 @pytest.mark.parametrize("gate", [PassGate(engine=TOKEN)])

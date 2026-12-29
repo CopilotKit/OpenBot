@@ -31,6 +31,7 @@ from context_room import (  # noqa: E402
     preview_note,
     room_rule,
     room_rule_for,
+    rule_at_level,
 )
 from context_window import clear_trigger_for, price_cliff_tokens  # noqa: E402
 from model_call_policy import provider_behind, route_policy  # noqa: E402
@@ -58,6 +59,9 @@ def rule_of(spec):
         rule = room_rule_for(
             route_policy(spec["route"]), spec.get("model"), spec.get("window")
         )
+        # A route's rule at a harder try after a refusal (`rule_at_level`).
+        if spec.get("stage"):
+            rule = rule_at_level(rule, spec["stage"], spec["trigger"])
     elif spec.get("stage"):
         rule = harder_rule(spec["trigger"], spec["stage"])
     else:
@@ -89,14 +93,19 @@ def as_typescript(rule):
         # Written only where it is False, as the TypeScript's harder rule writes it.
         **({} if rule.keeps_turn_answers else {"keepsTurnAnswers": False}),
         # Written only on a "compact" route, as `roomRuleFor` writes them.
+        # (a harder try's rule writes no keepRecent and no hardCap, as `ruleAtLevel` writes it).
         **(
             {
-                "kind": rule.kind,
-                "compactAt": rule.compact_at,
-                "window": rule.window,
-                "keepRecent": rule.keep_recent,
-                "hardCap": rule.hard_cap,
-                "refusalTrigger": rule.refusal_trigger,
+                key: value
+                for key, value in {
+                    "kind": rule.kind,
+                    "compactAt": rule.compact_at,
+                    "window": rule.window,
+                    "keepRecent": rule.keep_recent,
+                    "hardCap": rule.hard_cap,
+                    "refusalTrigger": rule.refusal_trigger,
+                }.items()
+                if value is not None
             }
             if rule.kind == "compact"
             else {}

@@ -7,6 +7,7 @@ import { ANSWER_LEAD, CORRECTION } from "./answer-before-a-later-step.replay";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A turn that answers, takes one more step and ends on a correction, in a real browser: the answer
@@ -43,7 +44,7 @@ const WINDOWS = [
 type Theme = (typeof THEMES)[number];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "answer-before-a-later-step-layout.fixture.tsx"),
     ],

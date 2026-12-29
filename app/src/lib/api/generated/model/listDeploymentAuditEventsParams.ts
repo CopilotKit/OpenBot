@@ -27,12 +27,8 @@ export type ListDeploymentAuditEventsParams = {
    * @pattern ^[^\x00]*$
    */
   eventType?: AuditEventTypesParameter;
-  /**
-   * Events after this moment.
-   */
+  /** Events after this moment. */
   from?: AuditFromParameter;
-  /**
-   * Events before this moment.
-   */
+  /** Events before this moment. */
   to?: AuditToParameter;
 };

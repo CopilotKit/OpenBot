@@ -37,6 +37,7 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { mayOpenSetup } from "@/lib/setup/queries";
+import { setUpByOf } from "@openbot/shared/feature-gates";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
@@ -93,11 +94,17 @@ export function UpdateRoutingSection() {
   const save = useMutation(setUpdateRoutingMutationOptions(queryClient));
   /*
    * Who can turn a channel on: an admin, or the one person running OpenBot themselves (the same rule as Settings,
-   * Setup). They get the way to; anyone else is told it's their admin's to do.
+   * Setup). They get the way to; anyone else is told they aren't available here, never sent to an admin.
    */
   const user = useQuery(currentUserQueryOptions());
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
-  const setsUp = mayOpenSetup(user.data, capabilities.data);
+  /*
+   * Only where whoever runs this OpenBot sets it up (shared/feature-gates.ts): on OpenBot Cloud
+   * nobody in an organization can, so nobody is shown how or sent to an admin.
+   */
+  const setsUp =
+    mayOpenSetup(user.data, capabilities.data) &&
+    setUpByOf(capabilities.data) === "admin";
   /*
    * A channel this deployment has not set up can carry nothing, so its switch is off and disabled
    * whatever the stored preference says, rather than on beside a channel that delivers nothing. The
@@ -160,7 +167,7 @@ export function UpdateRoutingSection() {
             ? "Push, Slack, Microsoft Teams and text messages need OpenBot running on a server."
             : setsUp
               ? "Push, Slack, Microsoft Teams and text messages show up here once they're set up where OpenBot runs."
-              : "Push, Slack, Microsoft Teams and text messages show up here once your admin sets them up."}
+              : "Push, Slack, Microsoft Teams and text messages aren't available on this OpenBot yet."}
         </PageEmpty>
       ) : (
         <PageRows>
@@ -242,8 +249,9 @@ const APP_REQUEST_CHANNELS: readonly AppAccessRequestChannel[] = [
 ];
 
 const APP_REQUESTS_ROW = {
-  title: "Someone asks for an app",
-  description: "Who asked, for which app and Bot, and whether it's urgent.",
+  title: "Someone requests a connector",
+  description:
+    "Who asked, for which connector and Bot, and whether it's urgent.",
 };
 
 /**
@@ -277,16 +285,16 @@ export function AppRequestRoutingSection() {
     <PageSection
       description={
         channels.length > 0
-          ? "Every request for an app also waits in Admin, under Apps."
+          ? "Every connector request also waits in Admin → Connectors."
           : undefined
       }
-      title="Requests for apps"
+      title="Requests for connectors"
     >
       {routing.isPending ? null : routing.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
             routing.error,
-            "Couldn't load where you hear about requests for apps. Try again in a moment.",
+            "Couldn't load where you hear about connector requests. Try again in a moment.",
           )}
         </p>
       ) : channels.length === 0 ? (
@@ -310,8 +318,8 @@ export function AppRequestRoutingSection() {
           title="Requests stay in OpenBot"
         >
           {desktop
-            ? "Requests wait in Admin, under Apps. Push, email, Slack, Microsoft Teams and text messages need OpenBot running on a server."
-            : "Requests wait in Admin, under Apps. Push, email, Slack, Microsoft Teams and text messages show up here once they're set up where OpenBot runs."}
+            ? "Requests wait in Admin → Connectors. Push, email, Slack, Microsoft Teams and text messages need OpenBot running on a server."
+            : "Requests wait in Admin → Connectors. Push, email, Slack, Microsoft Teams and text messages show up here once they're set up where OpenBot runs."}
         </PageEmpty>
       ) : (
         <PageRows>

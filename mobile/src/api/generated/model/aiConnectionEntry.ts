@@ -32,6 +32,6 @@ export interface AiConnectionEntry {
   problem: AiConnectionProblem | null;
   /** When it was connected or last changed. */
   connectedAt: string;
-  /** Whose plan or provider sign-in it shares, for an organization's connection on OpenBot Cloud. Null otherwise. */
+  /** Whose plan or provider sign-in it shares, for an organization's connection on OpenBot Cloud. Null otherwise. A shared sign-in runs only that person's own runs (problem personal-plan). */
   sharedSignIn?: AiConnectionSharedSignIn | null;
 }

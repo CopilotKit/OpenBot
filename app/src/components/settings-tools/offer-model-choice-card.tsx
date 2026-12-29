@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useLayoutEffect, useRef } from "react";
 import { IconCheck, IconCpu } from "@/components/icons";
 import { connectionName } from "@/lib/ai-connection/describe";
@@ -15,12 +14,11 @@ import {
   switchModel,
   thinks,
 } from "@/lib/models/effort";
+import type { CatalogueConnection, ModelOption } from "@/lib/models/queries";
 import {
-  type CatalogueConnection,
-  type ModelOption,
-  modelCatalogueQueryOptions,
-} from "@/lib/models/queries";
-import { useConversationModel } from "@/lib/models/run-model";
+  useConversationModel,
+  usePickerCatalogue,
+} from "@/lib/models/run-model";
 import { cn } from "@/lib/utils";
 import type { SettingsToolCardProps } from "./registry";
 import { SettingsReadCard } from "./settings-read-card";
@@ -157,7 +155,7 @@ function ModelChoice({
   offer: Offer;
   conversationId: string;
 }) {
-  const catalogue = useQuery(modelCatalogueQueryOptions()).data;
+  const catalogue = usePickerCatalogue({ conversationId }).data;
   const conversation = useConversationModel(conversationId, catalogue);
   const groups = pickerGroups(catalogue).filter(
     (group) => !providerRetired(group),
@@ -235,6 +233,11 @@ function ModelChoice({
     sameConnection(row.connection, suggested.connection);
 
   const choosable = canChoose(catalogue);
+  /*
+   * Nothing at all to pick: in a conversation of several Bots the server lists only the models every
+   * one of them allows, and they may share none. Each then answers on its own default.
+   */
+  const noModels = catalogue !== undefined && !choosable && rows.length === 0;
   const holding = !ready || conversation.saving || !choosable;
   const pick = (next: ModelPick) => {
     if (holding) return;
@@ -440,12 +443,15 @@ function ModelChoice({
           aria-live="polite"
           className="text-muted-foreground text-xs"
           data-model-card-note
+          data-no-models={noModels ? "" : undefined}
         >
           {conversation.saving
             ? "Saving…"
             : choosable || !catalogue
               ? "Pick a model to switch. Only you can switch it, and it applies from your next message."
-              : "There's no other model you can use here."}
+              : noModels
+                ? "No model is allowed by every Bot here, so each Bot answers on its own default."
+                : "There's no other model you can use here."}
         </p>
       </div>
     </SettingsReadCard>

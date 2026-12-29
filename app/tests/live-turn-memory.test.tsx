@@ -13,6 +13,7 @@ import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { measuredPage } from "./renderer-memory";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A TAB FOLLOWING A VERY LONG TURN, CARRIED ON AFTER AN APPROVAL RUN AFTER RUN, HOLDS NO MORE THAN A
@@ -745,7 +746,7 @@ async function stylesheet(classes: string[]): Promise<string> {
 
 /** The conversation's fixture (the same as long-turn-reopen's), bundled for the browser. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "long-turn-reopen.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
