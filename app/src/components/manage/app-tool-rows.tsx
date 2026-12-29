@@ -15,8 +15,10 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -626,6 +628,13 @@ function ToolAbout({
             </p>
           ) : null}
         </DialogBody>
+        <DialogFooter>
+          <DialogClose
+            render={<Button size="sm" type="button" variant="outline" />}
+          >
+            Close
+          </DialogClose>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

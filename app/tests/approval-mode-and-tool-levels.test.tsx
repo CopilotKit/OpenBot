@@ -465,7 +465,11 @@ describe("each action's level in an app's Tools", () => {
     expect(dialog.textContent).toContain(
       "Always ask: Everybody's Bots ask every time.",
     );
-    await user.keyboard("{Escape}");
+    // The footer's Close shuts it, back on the list.
+    const footer = dialog.querySelector("[data-slot=dialog-footer]");
+    await user.click(
+      within(footer as HTMLElement).getByRole("button", { name: "Close" }),
+    );
     await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
     expect(view.getByRole("link", { name: list })).toBeTruthy();
   });
