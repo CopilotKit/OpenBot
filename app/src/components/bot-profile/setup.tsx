@@ -194,16 +194,18 @@ function VisibilityRow({
   const [error, setError] = useState<Failure | null>(null);
   // Public is everyone in this organization, by name where the app knows it.
   const everyone = publicVisibilityWords(useOrganizationAudience());
-  // A private Bot can still be published (`useBotSharing`): never "Only you" on one that isn't.
+  // A private Bot can still be published or shared (`useBotSharing`): never "Only you" on one that is.
   const sharing = useBotSharing(agent);
   const privately =
     sharing === "everyone"
-      ? "It's published to everyone in the organization."
+      ? "Everyone in the organization can use it, because it's published."
       : sharing === "people"
-        ? `Only ${agent.mine ? "you" : "its owner"} and the people and teams it's published to can use it.`
-        : sharing === undefined
-          ? ""
-          : "Only you can see it and start conversations with it.";
+        ? `Only ${agent.mine ? "you" : "its owner"} and the people and teams it's shared with can use it.`
+        : sharing === "private"
+          ? agent.mine
+            ? "Only you can see it and start conversations with it."
+            : "Only its owner can start conversations with it."
+          : "";
   return (
     <Item size="sm">
       <ItemContent>

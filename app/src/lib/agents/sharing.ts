@@ -1,6 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
-import { type TeamBot, teamBotsQueryOptions } from "@/lib/team-bots";
+import { botAccessQueryOptions } from "@/lib/bot-access/queries";
+import {
+  type Publication,
+  publicationReach,
+  reachesSome,
+} from "@/lib/bot-access/who-can-use";
+import {
+  botAdminQueryOptions,
+  deploymentCapabilitiesQueryOptions,
+} from "@/lib/deployment/queries";
+import { teamBotsQueryOptions } from "@/lib/team-bots";
 
 /**
  * Who can use a Bot, as every screen that says so reads it: the conversation's header, the Bot's
@@ -8,23 +17,25 @@ import { type TeamBot, teamBotsQueryOptions } from "@/lib/team-bots";
  * Visibility row).
  *
  * - `private`: only its owner.
- * - `people`: the people and teams it is published to.
- * - `everyone`: everyone in the organization, because it is public or published to everyone.
+ * - `people`: the people and teams it is published to or shared with.
+ * - `everyone`: everyone in the organization, because it is public, published to everyone, or
+ *   published and assigned to everyone by an admin.
  *
- * WHY ONE ANSWER. Who can use a Bot is two records: its visibility (public or private, on the Bot)
- * and its publication (on the Team Bots list). Publishing a private Bot to everyone leaves its
- * visibility private. The conversation's header read visibility alone and said "Private" on a Bot
- * everyone in the organization was using. Every screen now asks this one place, which reads both.
+ * WHY ONE ANSWER. Who can use a Bot is kept in several places: its visibility (public or private, on
+ * the Bot), its publication (on the Team Bots list) and, in Bot Admin, who it is shared with (its
+ * access). Publishing a private Bot to everyone leaves its visibility private. The conversation's
+ * header read visibility alone and said "Private" on a Bot everyone in the organization was using.
+ * Every screen now asks this one place, which reads them all.
  */
 export type BotSharing = "private" | "people" | "everyone";
 
 export function botSharing(
   visibility: "public" | "private",
-  published: Pick<TeamBot, "audience"> | undefined,
+  published: Publication | undefined,
 ): BotSharing {
-  if (visibility === "public" || published?.audience === "team")
-    return "everyone";
-  return published ? "people" : "private";
+  const reach = publicationReach(published);
+  if (visibility === "public" || reach.everyone) return "everyone";
+  return reachesSome(reach) ? "people" : "private";
 }
 
 /** The short tag for each: the header, the Bot's panel, the Bots card. */
@@ -39,22 +50,46 @@ export const SHARING_TAG: Record<BotSharing, string> = {
  * read, so a screen waits or shows nothing, never "Private" on a Bot that may be published. A public
  * Bot reaches everyone whatever the list says. The personal edition has one person and nothing to
  * publish, so it reads visibility alone and asks for no list.
+ *
+ * In Bot Admin a Bot can also be shared with a person or team without being published, which only
+ * its access says. That is read for a Bot nothing else gives to anyone. A list of Bots asks for none
+ * (`inList`), not one read a Bot, and there the answer is null: never "Private" on a Bot that may be
+ * shared.
  */
-export function useBotSharing(agent: {
-  id: string;
-  visibility: "public" | "private";
-}): BotSharing | null | undefined {
+export function useBotSharing(
+  agent: { id: string; visibility: "public" | "private" },
+  { inList = false }: { inList?: boolean } = {},
+): BotSharing | null | undefined {
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
+  const botAdmin = useQuery(botAdminQueryOptions());
   const teamBots = useQuery({ ...teamBotsQueryOptions(), enabled: !personal });
-  if (personal || agent.visibility === "public")
-    return botSharing(agent.visibility, undefined);
-  if (teamBots.error) return null;
-  if (!teamBots.data) return undefined;
-  return botSharing(
-    agent.visibility,
-    teamBots.data.find((bot) => bot.botId === agent.id),
-  );
+  const told =
+    personal || agent.visibility === "public"
+      ? botSharing(agent.visibility, undefined)
+      : teamBots.data &&
+        botSharing(
+          agent.visibility,
+          teamBots.data.find((bot) => bot.botId === agent.id),
+        );
+  const access = useQuery({
+    ...botAccessQueryOptions(agent.id),
+    enabled:
+      !personal && !inList && told === "private" && botAdmin.data === true,
+  });
+  if (told === undefined) return teamBots.error ? null : undefined;
+  if (told !== "private" || personal) return told;
+  if (botAdmin.isLoading) return undefined;
+  if (botAdmin.data === undefined && botAdmin.error) return null;
+  if (botAdmin.data !== true) return told;
+  if (inList) return null;
+  if (access.data)
+    return access.data.openToEveryone
+      ? "everyone"
+      : access.data.grants.length > 0
+        ? "people"
+        : "private";
+  return access.error ? null : undefined;
 }
 
 /**
@@ -65,5 +100,6 @@ export function useBotSharing(agent: {
 export function useBotSharingAhead(): void {
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
+  useQuery(botAdminQueryOptions());
   useQuery({ ...teamBotsQueryOptions(), enabled: !personal });
 }

@@ -38,6 +38,7 @@ import {
   setupRequest,
   sharingSummary,
   visibilityChoices,
+  visibilitySentence,
 } from "../src/bot-settings";
 
 const bot = (change: Partial<Bot> = {}): Bot => ({
@@ -248,17 +249,49 @@ test("who can use it is said with the organization's name where it is known", ()
   expect(visibilityChoices()[1]?.label).toBe("Everyone in the organization");
 });
 
-test("the Sharing row says who it is published to, or who its visibility lets use it", () => {
-  expect(sharingSummary(undefined, "public", "Acme")).toBe(
+test("the Sharing row and the Visibility line say the same true thing, however a Bot reaches people", () => {
+  const mine = bot({ visibility: "private", mine: true });
+  const open = bot({ visibility: "public", mine: true });
+  // Bot Admin: it can be shared without being published, which the phone isn't told.
+  const roles = bot({
+    visibility: "private",
+    mine: true,
+    viewerAccess: {
+      role: "owner",
+      canEdit: true,
+      canDelete: true,
+      canShare: true,
+      canManageAccess: true,
+      canTransferOwnership: true,
+      canSeeAudit: false,
+    },
+  });
+  const everyone = { audience: "team", visibleToTeam: true } as const;
+  const people = { audience: "people", visibleToTeam: true } as const;
+  const onlyYou = /^Only you can see it/;
+  const alsoShared = /^Only you and the people and teams/;
+
+  expect(sharingSummary(undefined, mine)).toBe("Not shared");
+  expect(visibilitySentence(mine, undefined)).toMatch(onlyYou);
+  expect(sharingSummary(undefined, open, "Acme")).toBe(
     "Everyone in Acme (public)",
   );
-  expect(sharingSummary(undefined, "private")).toBe("Not shared");
-  expect(sharingSummary({ audience: "team" }, "private")).toBe(
-    "Everyone in the organization",
+  expect(sharingSummary(people, open, "Acme")).toBe(
+    "Everyone in Acme (public)",
   );
-  expect(sharingSummary({ audience: "people" }, "private")).toBe(
-    "Specific people and teams",
-  );
+  expect(sharingSummary(everyone, mine)).toBe("Everyone in the organization");
+  expect(visibilitySentence(mine, everyone)).toMatch(/^Everyone/);
+  expect(sharingSummary(people, mine)).toBe("Specific people and teams");
+  expect(visibilitySentence(mine, people)).toMatch(alsoShared);
+  // An admin assigned it to everyone.
+  const assigned = { ...people, assignedGroups: ["*"] };
+  expect(sharingSummary(assigned, mine)).toBe("Everyone in the organization");
+  // Nobody else can see it until it has a real name and a description.
+  const hidden = { ...everyone, visibleToTeam: false };
+  expect(sharingSummary(hidden, mine)).toBe("Not shared");
+  expect(visibilitySentence(mine, hidden)).toMatch(onlyYou);
+  expect(sharingSummary(undefined, roles)).toBeUndefined();
+  expect(visibilitySentence(roles, undefined)).toMatch(alsoShared);
 });
 
 test("someone a Bot is published to finds Sharing too, outside the personal edition", () => {
