@@ -2,7 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useParams, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
-import AgentOrb from "@/components/agents/orb/agent-orb";
+import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import {
   BotsNavBadge,
   useWaitingCount,
@@ -204,7 +204,7 @@ export function OpenFuseFrame({ children }: { children: ReactNode }) {
                       size={52}
                     />
                   ) : (
-                    <AgentOrb size="100%" />
+                    <OpenBotOrb size="100%" />
                   )}
                 </span>
                 <span className="flex max-w-full items-center gap-1 font-semibold text-[16px] text-foreground tracking-[-0.4px]">
