@@ -522,9 +522,7 @@ test("the OpenAI-compatible endpoint row shows a plain icon in a mark tile", asy
   expect(tile?.getAttribute("aria-hidden")).toBe("true");
   expect(tile?.querySelector("svg")).toBeTruthy();
   // Only the endpoint row gets the cloud.
-  expect(view.container.querySelectorAll('[data-icon="cloud"]').length).toBe(
-    1,
-  );
+  expect(view.container.querySelectorAll('[data-icon="cloud"]').length).toBe(1);
 });
 
 /*
