@@ -48,16 +48,20 @@ MARKERS = {
 }.freeze
 require_relative "native_input_sources"
 OLD_INTELLIGENCE = "be3497456c" + "0" * 30
+BACKEND_RECORD = { "commit" => "b1fe7c9643" + "0" * 30, "contains" => NativeInputSources::BACKEND.keys }.freeze
+FINGERPRINTS = "6d3111dcbd850650a678fbe8de5502647c419986"
 
 # A Mac input as the workflow unpacks it: stage-spec.json naming `source_sha` beside the resource
 # tree, whose provenance records `carrier_commit` (nil: no record of it) and the licence helper's
 # build (`helper_commit`, nil: no record; `recorded` the sha256 it records, by default the shipped
 # helper's). `helper` is the shipped helper's bytes; `markers` the policy markers it carries.
 # `intelligence` is the Intelligence commit manifest.json records for the Intelligence-built
-# programs (nil: no record of it).
+# programs (nil: no record of it). `backend` is the server's record in provenance.json (nil: no
+# record of it).
 $inputs = 0
 def input_with(root, carrier_commit, helper_commit = carrier_commit, helper: NEW_HELPER_BYTES, recorded: nil,
-               source_sha: helper_commit, markers: MARKERS, intelligence: NativeInputSources::INTELLIGENCE)
+               source_sha: helper_commit, markers: MARKERS, intelligence: NativeInputSources::INTELLIGENCE,
+               backend: BACKEND_RECORD)
     unpacked = File.join(root, "input-#{$inputs += 1}")
     input = File.join(unpacked, "openbot-native")
     FileUtils.mkdir_p(File.join(input, "computer-vm"))
@@ -70,6 +74,7 @@ def input_with(root, carrier_commit, helper_commit = carrier_commit, helper: NEW
     File.write(File.join(input, "manifest.json"), JSON.generate(manifest))
     record = { "qemu" => "10.0.0" }
     record["qemu_egress"] = { "commit" => carrier_commit } if carrier_commit
+    record["backend"] = backend if backend
     if helper_commit
         record["operator_license"] = { "path" => "intelligence/bin/operator-license.mjs", "commit" => helper_commit,
                                        "sha256" => recorded || Digest::SHA256.hexdigest(helper) }
@@ -137,6 +142,19 @@ Dir.mktmpdir("mac-input-carrier-") do |root|
     ok, out = run_check(repo, input_with(root, new_carrier, new_carrier), new_carrier)
     check("an input whose every Intelligence part is at the pinned commit passes",
           ok && out.include?("pinned Intelligence commit"), out)
+
+    # The server (openbot/bin/openbot): provenance.json records its backend commit and that it
+    # contains every commit NativeInputSources::BACKEND lists.
+    ok, out = run_check(repo, input_with(root, new_carrier, new_carrier, backend: nil), new_carrier)
+    check("an input whose provenance records no backend commit is refused",
+          !ok && out.include?("records no backend commit"), out)
+    ok, out = run_check(repo, input_with(root, new_carrier, new_carrier,
+                                         backend: BACKEND_RECORD.merge("contains" => BACKEND_RECORD["contains"] - [FINGERPRINTS])), new_carrier)
+    check("an input whose backend record lacks the fingerprint commit is refused",
+          !ok && out.include?(FINGERPRINTS[0, 12]), out)
+    ok, out = run_check(repo, input_with(root, new_carrier, new_carrier), new_carrier)
+    check("an input whose backend record contains every required commit passes",
+          ok && out.include?("server's backend commit"), out)
 
     # The policy markers are the release commit's (native_runtime_shipping.rb), never an old input's.
     ok, out = run_check(repo, input_with(root, new_carrier, new_carrier,
