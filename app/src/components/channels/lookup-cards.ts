@@ -136,6 +136,8 @@ function readGuide(call: GuideCall) {
     asked: [phrase(asked.task), phrase(asked.topic)].filter(Boolean),
     insteadOf: phrase(asked.insteadOf),
     answered,
+    // The whole card, compared as one.
+    card: JSON.stringify(output),
     // Why there is no such screen, or that only an admin can, is an answer too.
     answers:
       answered.length > 0 ||
@@ -153,7 +155,8 @@ function readGuide(call: GuideCall) {
  * what was asked or by the job it answered with (real models use either). Never told from the order
  * of the calls: a model asks "invite a teammate" and "change my morning brief" one after the other
  * exactly as it asks one question twice. A guide nothing names stays in view, so what goes wrong is a
- * card too many, never an answer lost. The same card again is one card, the later.
+ * card too many, never an answer lost. The same answer again, whole, is one card, the later: the same
+ * job asked for two Bots has one title and two answers, and keeps both.
  *
  * The leaders put it on the app that draws the view: Claude's MCP Apps guidance keeps "only the newest
  * copy" active when a later call supersedes an earlier (claude.com/docs/connectors/building/mcp-apps/
@@ -175,7 +178,7 @@ export function isGuideTheBotReplaced(
     return (
       guide.answered.length > 0 &&
       next.tool === guide.tool &&
-      next.answered.join("\n") === guide.answered.join("\n")
+      next.card === guide.card
     );
   });
 }

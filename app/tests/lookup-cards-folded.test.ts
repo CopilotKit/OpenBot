@@ -136,7 +136,25 @@ test("which guide is replaced: the one named, by its ask or its job, once the la
       ),
     ]),
   ).toBe(false);
-  // The same card twice is one card.
+  // One job asked for two Bots has one title and two answers: both stay.
+  const renameFor = (botId: string) => ({
+    ...howDoI({ task: "rename a Bot", botId }),
+    result: answered({
+      answers: [
+        {
+          task: "Rename a Bot or change its title",
+          screen: { topic: "bot_profile", path: `/agents/${botId}/profile` },
+        },
+      ],
+    }),
+  });
+  expect(
+    isGuideTheBotReplaced(renameFor("scout"), [renameFor("analyst")]),
+  ).toBe(false);
+  // The same answer twice is one card.
+  expect(isGuideTheBotReplaced(renameFor("scout"), [renameFor("scout")])).toBe(
+    true,
+  );
   expect(
     isGuideTheBotReplaced(remove, [
       howDoI({ task: "remove one of my Bots" }, "Delete a Bot"),
