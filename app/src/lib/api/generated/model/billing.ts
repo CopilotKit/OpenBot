@@ -53,7 +53,7 @@ export interface Billing {
    * @nullable
    */
   billingUrl: string | null;
-  /** Whether this OpenBot is connected for managed updates, which is how its billing state reaches it. While it is false, connect it first (startManagementEnrollment): a change on the billing page wouldn't show here. */
+  /** Whether this OpenBot is connected for managed updates. While it is false, a change on the billing page still shows here, though it can take longer, and the licence doesn't renew by itself until an administrator connects it (startManagementEnrollment). */
   connected: boolean;
   /** Whether to show the caller the notice about a failed payment now. Once it is on screen, say so with recordBillingNoticeShown. */
   noticeDue: boolean;
