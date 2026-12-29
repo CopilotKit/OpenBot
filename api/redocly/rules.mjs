@@ -45,6 +45,8 @@ const OUTSIDE_AN_ORGANIZATION = [
   // Which visit to the website brought a new OpenBot Desktop installation, sent by the website's
   // welcome page before anyone signed in: there is no organization to name.
   "/api/v2/attribution/first-touch",
+  // A choice about tracking made on the website, about a person and not an organization.
+  "/api/v2/attribution/tracking-choice",
 ];
 const WRITE_METHODS = ["post", "put", "patch", "delete"];
 const METHODS = ["get", "head", "options", "trace", ...WRITE_METHODS];

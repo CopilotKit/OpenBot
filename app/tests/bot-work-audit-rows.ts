@@ -4,7 +4,19 @@
  * subtask that started and did not finish, and a hop whose chain a routine started. Shared by
  * audit-bot-work-rows.test.tsx and the real-browser check of the same screen.
  */
+import {
+  formatAttachmentLimit,
+  MAX_FILE_BYTES,
+} from "@openbot/shared/attachments";
+
 export const WORK_BOT = "agent_notes";
+
+/**
+ * The server's refusal of a file over the limit for files (`BOT_FILE_WORDS.tooLarge` in the server),
+ * with the limit said by the same `formatAttachmentLimit` the server says it with, so a change to how
+ * a limit is said reaches this fixture and the expectations that read it back, not a hand copy.
+ */
+export const SEND_REFUSED_REASON = `huge.csv is larger than the ${formatAttachmentLimit(MAX_FILE_BYTES)} limit for files sent in a conversation. Nothing was sent.`;
 export const OTHER_BOT = "agent_research";
 
 const TASK = "8c1d6a52-4f0e-4b7a-9d4c-2f3b1e6a7c90";
@@ -64,8 +76,7 @@ export const WORK_ROWS = [
     action: "send_file",
     file: "reports/huge.csv",
     name: "huge.csv",
-    reason:
-      "huge.csv is larger than the 1 MB limit for files sent in a conversation. Nothing was sent.",
+    reason: SEND_REFUSED_REASON,
     sizeBytes: 1_400_000,
   }),
   row("send-failed", 55, "file.send_failed", {

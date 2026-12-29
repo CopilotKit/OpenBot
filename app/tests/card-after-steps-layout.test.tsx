@@ -8,12 +8,16 @@ import {
   ANSWER_LEAD,
   CARD_LINK,
   CARD_TITLE,
+  FIRST_QUESTION_GUIDE,
   FOLLOWED_GUIDE,
   FOLLOWED_GUIDE_LINK,
   LOOKED_UP_BOT,
   LOOKED_UP_PASSAGE,
   LOOKUPS_ANSWER_LEAD,
+  REPLACED_GUIDE,
+  REPLACING_GUIDE,
   ROUTINE_ANSWER_LEAD,
+  SECOND_QUESTION_GUIDE,
   SHOWN_GUIDE,
   SHOWN_GUIDE_LINK,
 } from "./card-after-steps.replay";
@@ -139,6 +143,8 @@ async function open(
   theme: Theme,
   window: { width: number; height: number },
   turn = "",
+  /** What is on the page once the turn is drawn: its line of steps, where it has one. */
+  drawn = '[data-slot="worked-for"] summary',
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -163,10 +169,7 @@ async function open(
     });
   });
   await page.goto(turn ? `${ORIGIN}/?turn=${turn}` : ORIGIN);
-  await page
-    .locator('[data-slot="worked-for"] summary')
-    .first()
-    .waitFor({ timeout: 15_000 });
+  await page.locator(drawn).first().waitFor({ timeout: 15_000 });
   await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
@@ -453,6 +456,91 @@ describe.skipIf(!asked)(
         }
   },
 );
+
+/**
+ * Two guides in one finished turn. The Bot asked again (`REPLACED_TURN`): the one it replaced folds into
+ * the turn's one closed line and opens from it, and one card stands in view. The person asked two
+ * things (`TWO_QUESTIONS_TURN`): both stand in view. Found in dogfooding (28 Dec 2026): "where are my
+ * connected apps?" was answered with two full cards, the wrong job's first.
+ */
+describe.skipIf(!asked)("two guides in one finished turn", () => {
+  // Drawn once a card's link is: a turn with nothing to fold has no line of steps to wait for.
+  const LINK = "[data-transcript-column] a";
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const window of WINDOWS) {
+        const where = `in ${engine}, ${theme}, ${window.width}px`;
+        /** Each title's card on screen: outside the turn's line, or inside it once opened. */
+        const cards = (page: Page, titles: readonly string[]) =>
+          page.evaluate((titles) => {
+            const column = document.querySelector("[data-transcript-column]");
+            if (!column) throw new Error("no transcript column");
+            const edge = column.getBoundingClientRect();
+            return titles.map((title) => {
+              const drawn = [
+                ...column.querySelectorAll("p, span, div, h3, h4"),
+              ].filter((one) => {
+                const box = one.getBoundingClientRect();
+                return (
+                  one.textContent?.trim().startsWith(title) &&
+                  one.closest("details:not([open])") === null &&
+                  box.height > 0 &&
+                  box.left >= edge.left - 0.5 &&
+                  box.right <= edge.right + 0.5
+                );
+              });
+              if (drawn.length === 0) return "folded";
+              return drawn.every(
+                (one) => one.closest('[data-slot="worked-for"]') !== null,
+              )
+                ? "in the line"
+                : "in view";
+            });
+          }, titles);
+        const shoot = async (page: Page, name: string) => {
+          if (!shots) return;
+          mkdirSync(shots, { recursive: true });
+          await page.screenshot({
+            path: join(shots, `${name}-${engine}-${theme}-${window.width}.png`),
+            fullPage: true,
+          });
+        };
+
+        test(`the guide it replaced folds and still opens, ${where}`, async () => {
+          const page = await open(engine, theme, window, "replaced", LINK);
+          try {
+            await shoot(page, "guide-replaced");
+            const titles = [REPLACED_GUIDE, REPLACING_GUIDE];
+            expect(await cards(page, titles)).toEqual(["folded", "in view"]);
+            await page
+              .locator('[data-slot="worked-for"] summary')
+              .first()
+              .click();
+            await style(page);
+            await still(page);
+            await shoot(page, "guide-replaced-opened");
+            expect(await cards(page, titles)).toEqual([
+              "in the line",
+              "in view",
+            ]);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+        test(`two questions keep both guides in view, ${where}`, async () => {
+          const page = await open(engine, theme, window, "two", LINK);
+          try {
+            await shoot(page, "two-questions");
+            expect(
+              await cards(page, [FIRST_QUESTION_GUIDE, SECOND_QUESTION_GUIDE]),
+            ).toEqual(["in view", "in view"]);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+      }
+});
 
 /**
  * A finished turn whose Bot looked things up for itself (its Bots, OpenBot's docs, twice) and drew one

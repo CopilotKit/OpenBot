@@ -83,7 +83,7 @@ function searchCaption(
 
 /** Who can use it, as the conversation's header says it (`useBotSharing`). */
 function SharingBadge(agent: { id: string; visibility: "public" | "private" }) {
-  const sharing = useBotSharing(agent);
+  const sharing = useBotSharing(agent, { inList: true });
   if (!sharing) return null;
   const Icon = sharing === "private" ? IconLock : IconUsers;
   return (
