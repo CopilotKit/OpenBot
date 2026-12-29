@@ -109,7 +109,7 @@ describe("the one list of files OpenBot reads", () => {
     expect(classifyAttachment("text/x-patch")).toBe("text");
     expect(classifyAttachment("Text/X-Patch; charset=utf-8")).toBe("text");
     expect(acceptedFilesInWords()).toContain("diff");
-    expect(SEND_FILE_TOOL_DESCRIPTION).toContain("HTML, diff,");
+    expect(SEND_FILE_TOOL_DESCRIPTION).toContain("You can send any file");
   });
 
   test("source code, data and config files are text, claimed by their name", () => {
@@ -296,7 +296,12 @@ describe("the one list of files OpenBot reads", () => {
     expect(attachableFilesSentence()).toBe(
       `OpenBot reads ${words}. Any other file that isn't a picture can be attached too, as a download.`,
     );
-    const sendable = `You can send any file but these: an empty file; one over the size limit for its kind; a picture OpenBot can't show (AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF); a file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn't one; and a file named .docx, .xlsx or .pptx that isn't really that Office file (an older .doc, .xls or .ppt renamed, which you send under its own extension instead) or that OpenBot can't open (one saved with a password or with macros, a template or a slide show, or one too large once unpacked). Any other image format, such as a Photoshop file or a JPEG XL picture, is sent as any other file is. OpenBot reads ${words}, and any other file whose contents are text; any other file is delivered as a download for the person, and isn't read.`;
+    /*
+     * Short on purpose: computer_send_file carries it on every model call, held to the server's
+     * prefix budget. Each other refusal is said in its answer, when it happens.
+     */
+    const sendable =
+      "You can send any file up to the size limit, except a picture OpenBot can't show (AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF). If a file is refused, the answer says why and what to do.";
     expect(SEND_FILE_TOOL_DESCRIPTION).toContain(sendable);
     expect(SEND_FILE_CONTENTS_TOOL_DESCRIPTION).toContain(sendable);
     expect(SEND_FILE_TOOL_DESCRIPTION).not.toContain(
@@ -331,13 +336,7 @@ describe("the one list of files OpenBot reads", () => {
       SEND_FILE_CONTENTS_TOOL_DESCRIPTION,
     ]) {
       expect(description).toContain(
-        `a picture OpenBot can't show (${pictures});`,
-      );
-      expect(description).toContain(
-        `a file named as a picture OpenBot shows (${acceptedImagesInWords()}) or as a PDF`,
-      );
-      expect(description).toContain(
-        `a file named ${officeExtensionsInWords()} that isn't really that Office file`,
+        `except a picture OpenBot can't show (${pictures}).`,
       );
       // Not "a picture that isn't a PNG ...": a Photoshop file or a JPEG XL is sent, as a download.
       expect(description).not.toContain("a picture that isn't");
