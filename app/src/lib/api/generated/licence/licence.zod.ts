@@ -204,7 +204,7 @@ export const GetBillingResponse = zod
     connected: zod
       .boolean()
       .describe(
-        "Whether this OpenBot is connected for managed updates, which is how its billing state reaches it. While it is false, connect it first (startManagementEnrollment): a change on the billing page wouldn't show here.",
+        "Whether this OpenBot is connected for managed updates. While it is false, a change on the billing page still shows here, though it can take longer, and the licence doesn't renew by itself until an administrator connects it (startManagementEnrollment).",
       ),
     noticeDue: zod
       .boolean()
@@ -314,7 +314,7 @@ export const RefreshBillingResponse = zod
     connected: zod
       .boolean()
       .describe(
-        "Whether this OpenBot is connected for managed updates, which is how its billing state reaches it. While it is false, connect it first (startManagementEnrollment): a change on the billing page wouldn't show here.",
+        "Whether this OpenBot is connected for managed updates. While it is false, a change on the billing page still shows here, though it can take longer, and the licence doesn't renew by itself until an administrator connects it (startManagementEnrollment).",
       ),
     noticeDue: zod
       .boolean()
