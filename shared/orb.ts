@@ -58,28 +58,33 @@ export type OrbLook = OrbPalette & {
 };
 
 /**
- * OpenBot's own orb: the designers' periwinkle, the nearest of their colors to OpenBot's mark. It
- * is not a Bot's: no Bot draws it, so a Bot is never mistaken for OpenBot.
+ * OpenBot's own orb, as the app icon draws it (desktop/src-tauri/icons/orb.png, Figma "OpenBot
+ * (MASTER)", App Icon): pink at the top left, through violet, to cyan at the lower right. Painted in
+ * the designers' layers, its colors were searched so the orb drawn here reads as the icon's on a 3×3
+ * grid, within 2.8 of it in every cell and 1.4 on average (OKLab ×100), as near as the designers'
+ * own Bot orbs come to their renders. `mesh` is this orb read off on that grid. It keeps the name of
+ * the designers' periwinkle it started from. It is not a Bot's: no Bot draws it, so a Bot is never
+ * mistaken for OpenBot.
  */
 export const OPENBOT_ORB: OrbPalette = {
   name: "periwinkle",
   silk: {
-    from: [136, 87, 242],
-    to: [120, 192, 255],
-    hot: [168, 224, 255],
+    from: [76, 162, 255],
+    to: [168, 165, 255],
+    hot: [255, 128, 231],
     rim: [255, 250, 255],
     glow: [12, 250, 255],
   },
   mesh: [
-    [199, 201, 254],
-    [203, 185, 254],
-    [203, 180, 254],
-    [160, 174, 253],
-    [155, 139, 254],
-    [149, 162, 254],
-    [143, 173, 253],
-    [115, 140, 253],
-    [153, 180, 254],
+    [236, 136, 244],
+    [212, 153, 249],
+    [192, 196, 254],
+    [199, 159, 251],
+    [165, 148, 252],
+    [112, 199, 255],
+    [188, 172, 255],
+    [147, 158, 255],
+    [83, 199, 255],
   ],
   deep: [110, 81, 216],
 };
