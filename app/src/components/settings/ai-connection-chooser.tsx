@@ -313,9 +313,11 @@ function ProviderPanel({ children }: { children: ReactNode }) {
 }
 
 /**
- * A provider's mark, or its first letter where it has none we may show (Gemini, Grok and Amazon
- * Bedrock: `shared/marks/README.md` says why). The same in the compact picker, the connection
- * summary and the workspace preview as everywhere else.
+ * A provider's mark, or OpenBot's neutral sparkles where it has none we may show (Gemini, Grok and
+ * Amazon Bedrock: `shared/marks/README.md` says why). Never its first letter: a monogram we drew
+ * reads as the vendor's own mark. OpenBot Desktop's setup draws the same (`ProviderPicker.tsx`).
+ * The same in the compact picker, the connection summary and the workspace preview as everywhere
+ * else.
  */
 export function ProviderTile({
   plain = false,
@@ -327,7 +329,7 @@ export function ProviderTile({
   header?: boolean;
 }) {
   const mark = provider?.mark ?? null;
-  const lettered =
+  const noMark =
     provider && provider.id !== "openai-compatible" && !markFor(mark);
   return (
     <ItemMedia
@@ -338,18 +340,13 @@ export function ProviderTile({
             ? "size-6 text-muted-foreground [&_svg]:size-4"
             : undefined
       }
-      data-provider-letter={lettered ? "" : undefined}
+      data-provider-no-mark={noMark ? "" : undefined}
       variant={plain ? "default" : "icon"}
     >
       {provider?.id === "openai-compatible" ? (
         <IconCloud aria-hidden />
-      ) : lettered ? (
-        <span
-          aria-hidden="true"
-          className={header ? "font-medium text-base" : "font-medium text-sm"}
-        >
-          {provider.name.charAt(0)}
-        </span>
+      ) : noMark ? (
+        <IconSparkles aria-hidden />
       ) : provider ? (
         <HarnessMark
           className={header ? "size-8 rounded-md dark:p-1" : undefined}

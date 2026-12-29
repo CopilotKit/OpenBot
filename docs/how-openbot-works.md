@@ -83,6 +83,11 @@ follows them, without being asked, so a skill's one-liner should say when to use
 yourself, type `/` and choose it. A Bot you connect from elsewhere gets the same list and the same
 way to read a skill.
 
+To choose which Bots use a skill of yours, open it on **Skills** (under **Plugins** in the sidebar):
+each of your Bots has a switch there. The list says how many Bots use each skill ("All Bots",
+"2 of 5 Bots"), and a Bot's own **Skills** page has a switch per skill too. The skills your admin
+wrote for everyone are the admin's to assign.
+
 ### 5. It reads the sheet through a connector
 
 A **connector** is a service the Bot uses as you: Google Sheets, Gmail, Notion. You connect it once,
