@@ -89,15 +89,16 @@ my morning routine go?"; it reads the same runs with `list_routines`.
 
 ## What each run starts from
 
-Each run of a routine starts fresh, from the routine's instruction. Its Bot is sent what you said in
-the conversation it posts in, and its answers to you, but never the runs before it: no earlier
-run's steps, results or answers. So a routine that runs every fifteen minutes costs the same on its
-hundredth run as on its first, and never fills its conversation until the model can't take it. The
-conversation still shows every run. Anything every run should know (what to skip, where to post)
-belongs in the instruction, or in what you tell the Bot in that conversation.
+Each run of a routine picks up where the last one left off. Its Bot is sent the conversation the
+routine posts in: what you said there, its answers to you, and the runs before it, with what they
+found and reported. So an instruction like "report only what's new since last time" works, and a
+run doesn't redo what an earlier one already did. When the conversation grows past what the model
+can take, OpenBot condenses its older part into a summary, as it does for any long conversation,
+and later runs go on from that summary.
 
-This is how Claude Code's scheduled tasks, Cursor's automations and ChatGPT's standalone scheduled
-tasks run: each run is a new session.
+This is how a scheduled task that belongs to a conversation runs in Claude Code (a loop in a
+session, or a project's thread), ChatGPT (a task scheduled in a chat) and Codex (a thread
+automation): each run returns to the same conversation with its context.
 
 Routine runs are not on your Chief of Staff's lists: **Made** lists the artifacts your Bots made for
 you, and **Done** on **All tasks** is what on that list was finished today. Both link here.

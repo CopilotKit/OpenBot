@@ -1,6 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import AgentOrb from "@/components/agents/orb/agent-orb";
+import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import { Button } from "@/components/ui/button";
 import {
   loadAgainWhenAnswered,
@@ -121,7 +121,7 @@ function BackInAMoment({
   return (
     <div className="flex min-h-dvh w-full flex-1 flex-col items-center justify-center in-data-[slot=sidebar-inset]:min-h-0">
       <div className="-mt-12 flex w-full max-w-82 flex-col items-center p-4">
-        <AgentOrb size="56px" />
+        <OpenBotOrb size="56px" />
         <h1 className="mt-8 text-center font-medium text-2xl tracking-tight">
           Back in a moment
         </h1>

@@ -458,7 +458,7 @@ or use the OpenBot icon to go home. In a narrow window, open the sidebar drawer
 first.
 
 Where Bot admin is available, an organization admin can open **Admin settings**,
-then **Organization → Bots**, to manage the organization's Bots. The Admin
+then **Bots**, at the top of the menu, to manage the organization's Bots. The Admin
 settings sidebar stays in place. The Bot admin page has a **Folders** section
 for organizing Bots. If you manage an individual Bot, you can still open its
 settings from that Bot's page.

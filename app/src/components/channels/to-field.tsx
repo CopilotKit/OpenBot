@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type Ref, useEffect, useState } from "react";
-import AgentOrb from "@/components/agents/orb/agent-orb";
+import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
   MAX_PEOPLE,
@@ -224,7 +224,7 @@ export function ToField({
             }}
             type="button"
           >
-            <AgentOrb size="24px" state="idle" />
+            <OpenBotOrb size="24px" state="idle" />
             <span className="font-medium">New Bot</span>
             <span className="text-muted-foreground">Create a new Bot</span>
           </button>

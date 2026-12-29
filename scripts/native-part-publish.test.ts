@@ -38,6 +38,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
+import { movedClockEnv } from "./date-bomb-time-of-day";
 
 setDefaultTimeout(30_000);
 
@@ -2472,6 +2473,8 @@ puts "{}"
         stdout: "pipe",
         stderr: "pipe",
         env: {
+          // The certificate above is dated by the test's clock, so curl must read the same one.
+          ...movedClockEnv(),
           PATH: `${bin}:${process.env.PATH}`,
           HOME: work,
           RUNNER_TEMP: runnerTemp,

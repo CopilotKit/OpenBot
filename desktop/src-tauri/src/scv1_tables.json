@@ -212,6 +212,10 @@
       "class": "history",
       "why": "The earlier OpenBot's audit trail: its own record of what happened there. A move doesn't rewrite one OpenBot's audit into another's."
     },
+    "billing_notice_views": {
+      "class": "history",
+      "why": "When each person was last shown that this OpenBot's payment failed, so it is shown once a day. The bill is this OpenBot's own."
+    },
     "bot_access_grants": {
       "class": "exported",
       "said": "who your Bots are shared with"
@@ -560,6 +564,10 @@
     "leases": {
       "class": "history",
       "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
+    },
+    "licence_billing": {
+      "class": "history",
+      "why": "Where this OpenBot's own license stands with CopilotKit's billing, as CopilotKit last said it. Another OpenBot has its own license."
     },
     "licence_renewals": {
       "class": "history",
@@ -1028,6 +1036,10 @@
     "tool_catalogs": {
       "class": "history",
       "why": "A cache of the tools an app's server says it offers, listed again from the app here."
+    },
+    "tracking_withdrawals": {
+      "class": "history",
+      "why": "The deployment's own bookkeeping, not anything a person made. This OpenBot keeps its own."
     },
     "turn_model_use": {
       "class": "history",

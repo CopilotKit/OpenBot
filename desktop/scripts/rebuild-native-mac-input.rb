@@ -3,7 +3,13 @@
 # and loads on the native app's minimum macOS (the native overlay's
 # bundle.macOS.minimumSystemVersion).
 #
-#   ruby rebuild-native-mac-input.rb --input DIR --manifest-sha256 PIN --intelligence DIR --out DIR --cache DIR
+#   ruby rebuild-native-mac-input.rb --input DIR --manifest-sha256 PIN --intelligence DIR \
+#       --backend-repo DIR --backend-commit SHA --out DIR --cache DIR
+#
+# --backend-commit is the backend commit the input's server (openbot/bin/openbot) was built from.
+# Before it writes anything, the script refuses it unless it contains every
+# NativeInputSources::BACKEND commit (git ancestry in --backend-repo); computer-vm/provenance.json
+# records it as "backend" (its commit and the commits it was found to contain).
 #
 # The input is the bundled resource tree build-native-runtime.rb takes. Homebrew may build nothing
 # that ships (its bottles are built for the newest macOS only, and the rule is upstream only), so:
@@ -141,7 +147,8 @@ AVAILABILITY_FLAGS = %w[-Werror=unguarded-availability-new -Werror=unguarded-ava
 GLIB_ABSENT_FUNCTIONS = %w[pipe2].freeze
 
 def usage
-    "Usage: ruby rebuild-native-mac-input.rb --input DIR --manifest-sha256 PIN --intelligence DIR --out DIR --cache DIR"
+    "Usage: ruby rebuild-native-mac-input.rb --input DIR --manifest-sha256 PIN --intelligence DIR " \
+        "--backend-repo DIR --backend-commit SHA --out DIR --cache DIR"
 end
 
 def run(*command, env: {}, chdir: nil, log: nil)
@@ -358,8 +365,9 @@ def library_closure(prefix)
 end
 
 # Rebuilds TREE/computer-vm from the build in `prefix`; `helper` is the licence helper's build
-# record, kept in provenance.json. Returns the relative paths it wrote.
-def rebuild_computer(tree, prefix, sources_dir, helper)
+# record and `backend` the server's backend record, both kept in provenance.json. Returns the
+# relative paths it wrote.
+def rebuild_computer(tree, prefix, sources_dir, helper, backend)
     computer = File.join(tree, COMPUTER)
     kept = COMPUTER_KEPT.to_h { |relative| [relative, File.join(computer, relative)] }.select { |_, path| File.file?(path) }
     abort "The input has no #{COMPUTER}/bin/qemu-egress to replace" unless File.file?(File.join(computer, "bin/qemu-egress"))
@@ -429,6 +437,7 @@ def rebuild_computer(tree, prefix, sources_dir, helper)
         "sources" => SOURCES.transform_values { |source| source.slice(:version, :url, :sha256).transform_keys(&:to_s) },
         "qemu_egress" => egress,
         "operator_license" => helper,
+        "backend" => backend,
         "markers" => MARKERS.to_h do |relative, bytes|
             [relative, { "origin" => "desktop/scripts/native_runtime_shipping.rb at #{egress.fetch('commit')}",
                          "sha256" => Digest::SHA256.hexdigest(bytes) }]
@@ -468,6 +477,8 @@ parser = OptionParser.new do |opts|
     opts.on("--input DIR") { |value| options[:input] = value }
     opts.on("--manifest-sha256 PIN") { |value| options[:pin] = value }
     opts.on("--intelligence DIR") { |value| options[:intelligence] = value }
+    opts.on("--backend-repo DIR") { |value| options[:backend_repo] = value }
+    opts.on("--backend-commit SHA") { |value| options[:backend_commit] = value }
     opts.on("--out DIR") { |value| options[:out] = value }
     opts.on("--cache DIR") { |value| options[:cache] = value }
 end
@@ -476,11 +487,13 @@ begin
 rescue OptionParser::ParseError => error
     abort "#{error.message}\n#{usage}"
 end
-missing = %i[input pin intelligence out cache].reject { |key| options[key] }
-abort "Missing #{missing.map { |key| "--#{key == :pin ? 'manifest-sha256' : key}" }.join(', ')}\n#{usage}" unless missing.empty?
+missing = %i[input pin intelligence backend_repo backend_commit out cache].reject { |key| options[key] }
+abort "Missing #{missing.map { |key| "--#{key == :pin ? 'manifest-sha256' : key.to_s.tr('_', '-')}" }.join(', ')}\n#{usage}" unless missing.empty?
 abort "Unexpected arguments: #{ARGV.join(' ')}\n#{usage}" unless ARGV.empty?
 abort "--manifest-sha256 must be a lowercase SHA-256" unless SHA256.match?(options[:pin])
 abort "Run this on an Apple Silicon Mac" unless RUBY_PLATFORM.include?("arm64-darwin")
+backend = NativeInputSources.check_backend(options[:backend_repo], options[:backend_commit])
+puts "backend #{backend.fetch('commit')} contains every required commit (#{backend.fetch('contains').size})"
 
 source = File.realpath(options[:input])
 output = File.expand_path(options[:out])
@@ -542,7 +555,7 @@ Dir.mktmpdir(".rebuild-native-mac-input-", output) do |work|
     helper = NativeInputSources.build_helper(intelligence, official, helper_path)
 
     # 2. The Computer (its provenance.json records the helper's build).
-    written = rebuild_computer(tree, prefix, sources_dir, helper)
+    written = rebuild_computer(tree, prefix, sources_dir, helper, backend)
 
     # 4. The floor, weak-import and Homebrew checks, then the manifest over the new bytes.
     check_mac_floor(tree, minimum, "The rebuilt input")

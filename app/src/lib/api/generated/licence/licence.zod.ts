@@ -116,3 +116,240 @@ export const RequestLicenceExtensionResponse = zod.object({
       "sent: the request reached OpenBot by CopilotKit. Read a value you don't know as sent.",
     ),
 });
+
+/**
+ * Return the billing state of the licence this OpenBot runs on, and what it means for the caller. Any member can read it. A licence is for the whole OpenBot, so status is the same in every organization; canPay and billingUrl are the caller's own. status is none where the licence has no billing state, which a client reads as nothing to show. Ask only where getDeployment's licenceStatus is true. While status is locked, signing in and reading go on working, and what would start a Bot is refused with PLAN_REQUIRED.
+ * @summary Read the billing state of a self-hosted licence
+ */
+export const getBillingPathOrganizationIdMin = 1;
+
+export const GetBillingParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(getBillingPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const getBillingResponseTrialDaysLeftMin = 0;
+
+export const getBillingResponseDaysUntilLockMin = 0;
+
+export const getBillingResponseBillingUrlMax = 2048;
+
+export const GetBillingResponse = zod
+  .object({
+    status: zod
+      .string()
+      .describe(
+        "none: the licence has no billing state, and getLicence says all there is to show. trial: it is on a trial. paid: it is paid. payment_failed: a payment failed, and Bots still run. locked: Bots don't run until the billing state changes. A later OpenBot may add a status; read one you don't know as none.",
+      ),
+    since: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "When this status began. For payment_failed, the first payment that failed. Null when status is none.",
+      ),
+    asOf: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "The moment this state was true. A later one replaces an earlier one. Null when status is none.",
+      ),
+    trialEndsAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "When the trial ends or ended. Null where there is none to tell of.",
+      ),
+    trialDaysLeft: zod
+      .int()
+      .min(getBillingResponseTrialDaysLeftMin)
+      .nullable()
+      .describe(
+        "Whole days until the trial ends, rounded down. Null unless status is trial.",
+      ),
+    locksAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "When status becomes locked if nothing changes, for showing to people. During a trial, null means it carries on by itself when the trial ends. While paid, a date means the plan was cancelled and ends then. Null where nothing is set to lock it.",
+      ),
+    daysUntilLock: zod
+      .int()
+      .min(getBillingResponseDaysUntilLockMin)
+      .nullable()
+      .describe(
+        "Whole days until locksAt, rounded down. Null unless status is payment_failed.",
+      ),
+    lockReason: zod
+      .string()
+      .nullable()
+      .describe(
+        "Why status is locked: the trial ended, a payment failed, or the plan was cancelled. Null while it isn't locked, or where the reason isn't known. A later OpenBot may add a reason; read one you don't know as null.",
+      ),
+    canPay: zod
+      .boolean()
+      .describe(
+        "Whether the caller can settle it: an administrator of the organization `default`. Anybody else asks an admin.",
+      ),
+    billingUrl: zod
+      .url()
+      .max(getBillingResponseBillingUrlMax)
+      .nullable()
+      .describe(
+        "The billing page, opened in the browser. Null where canPay is false, and while its address isn't known.",
+      ),
+    connected: zod
+      .boolean()
+      .describe(
+        "Whether this OpenBot is connected for managed updates. While it is false, a change on the billing page still shows here, though it can take longer, and the licence doesn't renew by itself until an administrator connects it (startManagementEnrollment).",
+      ),
+    noticeDue: zod
+      .boolean()
+      .describe(
+        "Whether to show the caller the notice about a failed payment now. Once it is on screen, say so with recordBillingNoticeShown.",
+      ),
+  })
+  .describe("The billing state of a self-hosted licence, for the caller.");
+
+/**
+ * Bring the billing state up to date now, such as when an administrator comes back from billingUrl, and answer it as getBilling does. When it can't be brought up to date just now, this still answers 200 with the last state known: asOf says from when. Only an administrator of the organization `default` can ask.
+ * @summary Check the billing state of a self-hosted licence again
+ */
+export const refreshBillingPathOrganizationIdMin = 1;
+
+export const RefreshBillingParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(refreshBillingPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const refreshBillingHeaderIdempotencyKeyMin = 1;
+export const refreshBillingHeaderIdempotencyKeyMax = 128;
+
+export const RefreshBillingHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(refreshBillingHeaderIdempotencyKeyMin)
+    .max(refreshBillingHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const refreshBillingResponseTrialDaysLeftMin = 0;
+
+export const refreshBillingResponseDaysUntilLockMin = 0;
+
+export const refreshBillingResponseBillingUrlMax = 2048;
+
+export const RefreshBillingResponse = zod
+  .object({
+    status: zod
+      .string()
+      .describe(
+        "none: the licence has no billing state, and getLicence says all there is to show. trial: it is on a trial. paid: it is paid. payment_failed: a payment failed, and Bots still run. locked: Bots don't run until the billing state changes. A later OpenBot may add a status; read one you don't know as none.",
+      ),
+    since: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "When this status began. For payment_failed, the first payment that failed. Null when status is none.",
+      ),
+    asOf: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "The moment this state was true. A later one replaces an earlier one. Null when status is none.",
+      ),
+    trialEndsAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "When the trial ends or ended. Null where there is none to tell of.",
+      ),
+    trialDaysLeft: zod
+      .int()
+      .min(refreshBillingResponseTrialDaysLeftMin)
+      .nullable()
+      .describe(
+        "Whole days until the trial ends, rounded down. Null unless status is trial.",
+      ),
+    locksAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "When status becomes locked if nothing changes, for showing to people. During a trial, null means it carries on by itself when the trial ends. While paid, a date means the plan was cancelled and ends then. Null where nothing is set to lock it.",
+      ),
+    daysUntilLock: zod
+      .int()
+      .min(refreshBillingResponseDaysUntilLockMin)
+      .nullable()
+      .describe(
+        "Whole days until locksAt, rounded down. Null unless status is payment_failed.",
+      ),
+    lockReason: zod
+      .string()
+      .nullable()
+      .describe(
+        "Why status is locked: the trial ended, a payment failed, or the plan was cancelled. Null while it isn't locked, or where the reason isn't known. A later OpenBot may add a reason; read one you don't know as null.",
+      ),
+    canPay: zod
+      .boolean()
+      .describe(
+        "Whether the caller can settle it: an administrator of the organization `default`. Anybody else asks an admin.",
+      ),
+    billingUrl: zod
+      .url()
+      .max(refreshBillingResponseBillingUrlMax)
+      .nullable()
+      .describe(
+        "The billing page, opened in the browser. Null where canPay is false, and while its address isn't known.",
+      ),
+    connected: zod
+      .boolean()
+      .describe(
+        "Whether this OpenBot is connected for managed updates. While it is false, a change on the billing page still shows here, though it can take longer, and the licence doesn't renew by itself until an administrator connects it (startManagementEnrollment).",
+      ),
+    noticeDue: zod
+      .boolean()
+      .describe(
+        "Whether to show the caller the notice about a failed payment now. Once it is on screen, say so with recordBillingNoticeShown.",
+      ),
+  })
+  .describe("The billing state of a self-hosted licence, for the caller.");
+
+/**
+ * Record that the notice getBilling's noticeDue asks for is on the caller's screen, so it isn't due again for them for a while, on any of their devices. It is about the caller alone: everybody else's notice stays due. Recording it again, or when none is due, changes nothing and answers 204 too.
+ * @summary Record that the caller was shown the billing notice
+ */
+export const recordBillingNoticeShownPathOrganizationIdMin = 1;
+
+export const RecordBillingNoticeShownParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(recordBillingNoticeShownPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const recordBillingNoticeShownHeaderIdempotencyKeyMin = 1;
+export const recordBillingNoticeShownHeaderIdempotencyKeyMax = 128;
+
+export const RecordBillingNoticeShownHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(recordBillingNoticeShownHeaderIdempotencyKeyMin)
+    .max(recordBillingNoticeShownHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const RecordBillingNoticeShownResponse = zod.void();

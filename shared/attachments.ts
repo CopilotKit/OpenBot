@@ -17,31 +17,37 @@ export const MAX_ATTACHMENTS_PER_MESSAGE = 8;
  * 4/3 the byte size — a file at this ceiling becomes a part of roughly
  * 10.7 MB.
  *
- * This deployment only ever targets `openai` (`tenant-package.ts` refuses
- * to load a package whose `model.provider` is anything else), and OpenAI's
- * vision input limit is 20 MB per image. 8 MB was chosen, not the 15 MB
- * that would sit exactly at that line, because it is the encoded form that
- * has to fit under the provider's number, not the stored one, and because
- * it is not certain from that number alone which side of the encoding it
- * was measured on — so this sits at roughly half of it either way.
+ * This is the image limit of an install that keeps files in Postgres. An
+ * install with an object store takes images up to 100 MB
+ * (the server's file limits), and the composer and the server both
+ * refuse at the install's limit, not at this one.
  *
- * Downscaling is deliberately not built yet: a file over this ceiling is
- * refused at pick time rather than shrunk, and building the shrink step is
- * a known follow-up, not something this constant can stand in for.
+ * What a model is handed is a separate limit, per provider
+ * (the server's model image limits): an image over its
+ * provider's limit is stored and downloadable, and reaches the model as a
+ * note saying it is too large to view.
+ *
+ * Downscaling is deliberately not built yet: a file over the install's
+ * image limit is refused at pick time rather than shrunk, and building the
+ * shrink step is a known follow-up, not something this constant can stand
+ * in for.
  */
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 /**
- * How large a text file may be UPLOADED. Not how much of it the model reads.
+ * How large a text file, or any file OpenBot doesn't read (a zip, a binary), may be UPLOADED. Not
+ * how much of it the model reads.
  *
  * Text files are not downscaled, so this is a hard refusal like `MAX_IMAGE_BYTES`.
  *
+ * This is the limit of an install that keeps files in Postgres; an install with an object store
+ * takes files up to 100 MB (the server's file limits).
+ *
  * THIS IS NOT THE LIMIT THAT DECIDES WHAT REACHES THE MODEL, AND THE TWO NUMBERS ARE FAR APART.
  * `MAX_EXTRACTED_CHARACTERS` below is 120,000, and this is 1,048,576. A file accepted at this
- * ceiling is stored whole and then handed to the model as its first 120,000 characters — for
- * ASCII-ish text, where a byte is a character, roughly its first EIGHTH, with about 89% cut. Text
- * in a script that costs several bytes per character loses proportionally less, because the
- * ceilings are counted in different units, but a file anywhere near this size is cut.
+ * ceiling is stored whole, and the model is handed its first 120,000 characters with the message,
+ * a note saying where it was cut, and how to read the rest (`read_attachment`). Where the Bots read
+ * the whole file (`attachmentsReadWhole`), the Bot reads the rest page by page when it needs it.
  *
  * The two are deliberately different numbers because they bound different things, and neither can
  * stand in for the other:
@@ -59,14 +65,12 @@ export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
  * thousand tokens, which is the context window this deployment targets spent entirely on one
  * attachment. That is the outcome that constant exists to prevent.
  *
- * So the gap stays, and what it costs is stated here rather than left for somebody to derive by
- * dividing one constant by the other. What is NOT yet resolved is that the person who uploads the
- * file is not told — see `MAX_EXTRACTED_CHARACTERS`.
+ * So the gap stays. The composer tells the person a file may be cut (`mayBeTruncatedForModel`).
  */
 export const MAX_FILE_BYTES = 1024 * 1024;
 
 /**
- * How large a PDF may be uploaded.
+ * How large a document (a PDF, or a Word, Excel or PowerPoint file) may be uploaded.
  *
  * A PDF is not read the way a text file is: its words are extracted on the server and only those
  * reach the model, capped by `MAX_EXTRACTED_CHARACTERS` like any text. Most of a PDF's bytes are
@@ -103,9 +107,9 @@ export const LARGEST_PICTURE_DRAWN_INLINE = MAX_IMAGE_BYTES;
 export type AttachmentLimits = {
   /** An image. */
   imageBytes: number;
-  /** A document whose text the server reads out (a PDF). */
+  /** A document whose text the server reads out (a PDF, or a Word, Excel or PowerPoint file). */
   documentBytes: number;
-  /** Text and every other accepted kind. */
+  /** Text, and any file OpenBot doesn't read (kept as a download). */
   fileBytes: number;
 };
 
@@ -148,12 +152,33 @@ export function largestAttachmentBytes(limits: AttachmentLimits): number {
 }
 
 /**
- * A limit as a person reads it: whole megabytes, counted in 1,048,576 bytes as the limits are
- * ("8MB", "1MB", "100MB"). One function for the composer and the server, so a refusal names the same
- * number whichever side said it.
+ * A limit as a person reads it: megabytes, counted in 1,048,576 bytes as the limits are ("8MB",
+ * "1MB", "100MB"). The composer's refusals, the server's refusals of an upload and of a Bot's sent
+ * file, and its limit sentences (`files/limits.ts`) all say it from here, so they name the same
+ * number.
+ *
+ * A limit that is not a whole megabyte (a server may set any) is said to a tenth of one ("1.5MB"),
+ * one under a megabyte in kilobytes ("300KB"), and one under a kilobyte in bytes. Never rounded up:
+ * "the limit is 2MB" beside a 1.8MB file refused at 1.5MB would be wrong about the file.
  */
 export function formatAttachmentLimit(bytes: number): string {
-  return `${Math.round(bytes / (1024 * 1024))}MB`;
+  const megabytes = bytes / (1024 * 1024);
+  if (Number.isInteger(megabytes)) return `${megabytes}MB`;
+  if (megabytes >= 1)
+    return `${(Math.floor(megabytes * 10) / 10).toString()}MB`;
+  const kilobytes = bytes / 1024;
+  if (kilobytes >= 1) return `${Math.floor(kilobytes)}KB`;
+  return `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
+}
+
+/**
+ * The refusal of a file with nothing in it: nothing to read and nothing to download. Said by the
+ * composer when the file is picked and by the server's upload route, from here, so the two say the
+ * same; the name first, in quotes, as the composer's and the upload route's refusals of one file are
+ * (`refusalAfterName`).
+ */
+export function emptyFileRefusal(name: string): string {
+  return `'${name}' is empty. Choose a file with something in it.`;
 }
 
 /**
@@ -164,23 +189,14 @@ export function formatAttachmentLimit(bytes: number): string {
  * tokens, which every model this deployment targets can hold alongside a conversation. Text past
  * this point is cut and the part says so, rather than being silently dropped.
  *
- * THE PART SAYS SO TO THE MODEL. NOBODY SAYS SO TO THE PERSON WHO ATTACHED THE FILE.
- *
- * `extractDocumentText` (the server) appends
- * `[attachment truncated at 120000 characters]` to what it sends, so the model is never left
- * answering questions about a file it read only part of without knowing. That is half the promise.
- * The other half is not kept: this ceiling is 120,000 while `MAX_FILE_BYTES` above is 1,048,576, so
- * a 1 MB CSV is accepted at pick time, uploaded whole, shown as a `1.0MB` tile — and then read by
- * the model as roughly its first eighth, with nothing anywhere in the UI saying so. Somebody who
- * asks "how many rows have status=failed" gets a confident answer about the part that fit.
- *
- * That is a real gap and it is recorded rather than fixed here, because the fix is a composer
- * change and this file is only where the number lives. What the composer needs is already exported:
- * a file whose SIZE IN BYTES exceeds this constant may be truncated, and one at or under it cannot
- * be. That direction is exact rather than approximate — UTF-8 spends at least one byte per code
- * point, so a file of N bytes can never decode to more than N characters — which makes
- * `file.size > MAX_EXTRACTED_CHARACTERS` a warning that never fires on a file that will arrive
- * whole. It is deliberately a "may", since the same byte count is fewer characters in any script
+ * The server ends a cut part with a note (its `truncationNote`)
+ * that says where it stopped, how long the file is, and how to read the rest with
+ * `read_attachment`. The composer tells the person: a file whose SIZE IN BYTES exceeds this
+ * constant is marked "may be cut" (`mayBeTruncatedForModel`), unless the server's Bots read the
+ * whole file (`attachmentsReadWhole`). That direction is exact rather than approximate — UTF-8
+ * spends at least one byte per code point, so a file of N bytes can never decode to more than N
+ * characters — which makes `file.size > MAX_EXTRACTED_CHARACTERS` a warning that never fires on a
+ * file that will arrive whole. It is deliberately a "may", since the same byte count is fewer characters in any script
  * that costs more than a byte each.
  */
 export const MAX_EXTRACTED_CHARACTERS = 120_000;
@@ -198,12 +214,24 @@ export function mayBeTruncatedForModel(sizeBytes: number): boolean {
 }
 
 /**
- * EVERY KIND OF FILE OPENBOT TAKES, IN ONE LIST, AND THE ONE PLACE TO ADD ONE.
+ * EVERY KIND OF FILE OPENBOT READS, IN ONE LIST, AND THE ONE PLACE TO ADD ONE.
  *
- * What a person may attach and what a Bot may send from its computer are both read from here: the
- * composer's picker and its refusals, the server's sniff and its refusals, the Bot's send tool, its
- * description and its refusal sentence. So the two can never take different files, and a kind added
- * here is added everywhere at once.
+ * What OpenBot reads from a file a person attaches or a Bot sends is read from here: the composer's
+ * limits and refusals, the server's sniff and its refusals, the Bot's send tool, its description
+ * and its refusal sentence. So the two can never read different files, and a kind added here is
+ * added everywhere at once.
+ *
+ * ANY OTHER FILE IS STILL TAKEN, AS A FILE: a zip of results, a binary molecule file, an old .doc.
+ * It is kept under the type its bytes show (a zip or a gzip by its signature) or `application/octet-stream`,
+ * held to the limit for files, served back only as a download, and named to the model (its name,
+ * type, size and attachment_id) without its bytes, which no model reads. Refusing it left a person
+ * no way to hand the file to a Bot at all, not even for its computer to open. There are two
+ * exceptions. A picture: an image is a picture to everybody who receives it, served inline and drawn
+ * in place up to `LARGEST_PICTURE_DRAWN_INLINE`, so a picture this list does not name (an SVG, a HEIC
+ * photo) is refused, never kept as a download nobody expected (`classifyAttachment`). And a file
+ * named as one of the Office files below that isn't one, or that OpenBot can't open (a password,
+ * macros, too large once unpacked): by the server's upload check when it isn't a zip at all, and by
+ * its package check when it is a zip. Both say what to change.
  *
  * A row is the media type the server serves the file as, its kind (which decides its size limit and
  * how the model reads it), the name a person reads, and the extensions that claim it. A Bot's file
@@ -221,9 +249,9 @@ export function mayBeTruncatedForModel(sizeBytes: number): boolean {
  *      reaches the model as a note saying so.
  *   4. An icon for the file's card in the app.
  *
- * Without all four, a row makes a file the composer offers and the server refuses, or one the server
- * stores and the model cannot read. The test beside this file pins today's set, so a change here is
- * one somebody decided on.
+ * Without all four, a row makes a file the composer reads as one kind and the server keeps as an
+ * unread download, or one the server stores and the model cannot read. The test beside this file
+ * pins today's set, so a change here is one somebody decided on.
  *
  * `image/svg+xml` is deliberately absent. An SVG is an image and can also carry script. Served inline
  * from this app's own origin, one pasted into a channel is stored XSS against everybody in it. Nobody
@@ -253,10 +281,12 @@ export function mayBeTruncatedForModel(sizeBytes: number): boolean {
  * first.
  *
  * DOCUMENTS ARE READ, NEVER RENDERED. A PDF is accepted only when the bytes start with the PDF
- * signature. A Word, Excel or PowerPoint file is accepted only in the Office Open XML form (.docx,
+ * signature (`%PDF-`), or, for a file named as a PDF, have it within their first 1024 bytes, where
+ * PDF readers look for it. A Word, Excel or PowerPoint file is accepted only in the Office Open XML form (.docx,
  * .xlsx, .pptx): a zip package naming its main part. The older binary forms (.doc, .xls, .ppt) and the
  * macro-enabled ones (.docm, .xlsm, .pptm) are not on the list; a macro-enabled package names a
- * different main part, so renaming one to .xlsx does not get it in. Every document is served back as
+ * different main part, so renaming one to .xlsx does not get it read: it is refused as a
+ * macro-enabled file or a template. Every document is served back as
  * a download, never inline, like every type that is not an image.
  */
 export const ACCEPTED_FILE_TYPES = [
@@ -484,7 +514,7 @@ export function isOfficeFileType(mimeType: string): boolean {
   return officeFileTypeOf(mimeType) !== undefined;
 }
 
-/** The accepted type a media type names, or undefined for one OpenBot does not take. */
+/** The accepted type a media type names, or undefined for one OpenBot does not read (kept as a `file`). */
 export function acceptedFileTypeOf(
   mimeType: string,
 ): AcceptedFileType | undefined {
@@ -498,7 +528,9 @@ export function acceptedFileTypeOf(
  */
 export function claimedTypeOfName(name: string): string {
   const dot = name.lastIndexOf(".");
-  if (dot <= 0) return "";
+  // A name that is only a dot and an extension (`.csv`) is claimed by it, as the server's upload
+  // route claims a person's file (`claimedTypeOf`).
+  if (dot === -1) return "";
   const extension = name.slice(dot + 1).toLowerCase();
   return (
     ACCEPTED_FILE_TYPES.find((type) =>
@@ -508,39 +540,172 @@ export function claimedTypeOfName(name: string): string {
 }
 
 /**
- * What can be sent, as a person or a model reads it: "images (PNG, JPEG, GIF, WebP), PDFs, Word
+ * The picture a file's name says it is, for a picture OpenBot can't show: `image/svg+xml` for an
+ * `.svg`, `image/heic` for a `.heic`, `image/tiff` for a `.tif`, and every other name in
+ * {@link UNSHOWABLE_PICTURE_EXTENSIONS}. Blank for any other name.
+ *
+ * The server claims a person's upload by its name and refuses such a name whatever its bytes
+ * (`claimedTypeOf`), and so does a Bot's file; the composer refuses it at pick time too, when the
+ * browser names no type for it (`""`, `application/octet-stream`), rather than after the upload. Not
+ * in {@link claimedTypeOfName}, which is the list of types OpenBot reads. A name that is only a dot
+ * and an extension (`.heic`) is read by its extension, as the server reads it.
+ */
+export function unshowablePictureTypeOfName(name: string): string {
+  const dot = name.lastIndexOf(".");
+  if (dot === -1) return "";
+  const extension = name.slice(dot + 1).toLowerCase();
+  return Object.hasOwn(UNSHOWABLE_PICTURE_EXTENSIONS, extension)
+    ? (UNSHOWABLE_PICTURE_EXTENSIONS[extension] ?? "")
+    : "";
+}
+
+/**
+ * THE PICTURES A PERSON EXPECTS DRAWN THAT OPENBOT CAN'T SHOW, by extension, with the type Bun's
+ * table names each, which is what the server claims an upload of that name as (`claimedTypeOf`). An
+ * SVG (which can carry script), the HEIF family (an iPhone photo, AVIF), BMP, TIFF, an icon and JPEG
+ * 2000: a picture is drawn in place, and these can't be, so they are refused by name, with the
+ * sentence that says what a picture has to be. Not JPEG XL: Bun's table doesn't know `.jxl`, so the
+ * server claims nothing for it and keeps it as a download, and the composer does the same.
+ *
+ * ONLY THOSE. Bun's table names many formats that aren't pictures anybody expects to see as
+ * `image/*`: a CAD drawing (`.dwg`, `.dxf`, which is text), a Photoshop file, a 3D model, an
+ * astronomer's `.fits`. Each of those is kept as a download (or read, where it is text), as any
+ * other file is: {@link classifyAttachment} refuses only the types here.
+ */
+export const UNSHOWABLE_PICTURE_EXTENSIONS: Readonly<Record<string, string>> = {
+  avif: "image/avif",
+  bmp: "image/x-ms-bmp",
+  heic: "image/heic",
+  heics: "image/heic-sequence",
+  heif: "image/heif",
+  heifs: "image/heif-sequence",
+  ico: "image/x-icon",
+  jp2: "image/jp2",
+  jpg2: "image/jp2",
+  svg: "image/svg+xml",
+  svgz: "image/svg+xml",
+  tif: "image/tiff",
+  tiff: "image/tiff",
+};
+
+/**
+ * The other names browsers give the pictures {@link UNSHOWABLE_PICTURE_EXTENSIONS} names, each with
+ * the type that list gives the same format: `image/bmp` for a `.bmp`, `image/vnd.microsoft.icon` for
+ * a `.ico`, `image/avif-sequence` for an animated AVIF. The composer refuses by a browser's type what
+ * the server refuses by name, and says it as the same format.
+ */
+const UNSHOWABLE_PICTURE_ALIASES: Readonly<Record<string, string>> = {
+  "image/bmp": "image/x-ms-bmp",
+  "image/x-bmp": "image/x-ms-bmp",
+  "image/vnd.microsoft.icon": "image/x-icon",
+  "image/avif-sequence": "image/avif",
+};
+
+/** The picture types OpenBot refuses: every type {@link UNSHOWABLE_PICTURE_EXTENSIONS} names, and their aliases. */
+const UNSHOWABLE_PICTURE_TYPES: ReadonlySet<string> = new Set([
+  ...Object.values(UNSHOWABLE_PICTURE_EXTENSIONS),
+  ...Object.keys(UNSHOWABLE_PICTURE_ALIASES),
+]);
+
+/**
+ * What each picture OpenBot can't show is called, by the type `UNSHOWABLE_PICTURE_EXTENSIONS` gives
+ * it. Every type that list names has a name here and no other, which the test beside this file
+ * checks, so a picture added to or taken off the list can't leave the refusal or the tool
+ * descriptions (`unshowablePicturesInWords`, send-file.ts) behind.
+ */
+export const UNSHOWABLE_PICTURE_NAMES: Readonly<Record<string, string>> = {
+  "image/avif": "AVIF",
+  "image/x-ms-bmp": "BMP",
+  "image/heic": "HEIC",
+  "image/heic-sequence": "HEIC",
+  "image/heif": "HEIF",
+  "image/heif-sequence": "HEIF",
+  "image/x-icon": "ICO",
+  "image/jp2": "JPEG 2000",
+  "image/svg+xml": "SVG",
+  "image/tiff": "TIFF",
+};
+
+/**
+ * THE REFUSAL OF A PICTURE OPENBOT CAN'T SHOW, said by the composer when the file is picked
+ * (`screenPickedFiles`) and by the server's upload route once it has the bytes, from here, so the
+ * two say the same: the name first, in quotes (`refusalAfterName`), the format as a person knows it
+ * ("BMP", "HEIC", never `image/x-ms-bmp`), and then what can be attached
+ * ({@link attachableFilesSentence}), as every refusal of a file's type ends. An SVG is said as not
+ * accepted, since it is a drawing that can carry script rather than a photo saved in the wrong format.
+ */
+export function unshowablePictureRefusal(
+  name: string,
+  mimeType: string,
+): string {
+  const mediaType = mediaTypeOf(mimeType);
+  const canonical = Object.hasOwn(UNSHOWABLE_PICTURE_ALIASES, mediaType)
+    ? (UNSHOWABLE_PICTURE_ALIASES[mediaType] ?? mediaType)
+    : mediaType;
+  const format = Object.hasOwn(UNSHOWABLE_PICTURE_NAMES, canonical)
+    ? UNSHOWABLE_PICTURE_NAMES[canonical]
+    : undefined;
+  const problem =
+    canonical === "image/svg+xml"
+      ? "SVG files aren't accepted."
+      : format
+        ? `OpenBot can't show ${format} pictures.`
+        : "OpenBot can't show this kind of picture.";
+  return `'${name}' can't be attached. ${problem} ${attachableFilesSentence()}`;
+}
+
+/**
+ * Words as one list reads them: "a, b or c". The one way every list built in shared/ is said, to the
+ * person and to a model alike (here, and send-file.ts).
+ */
+export function eitherOf(words: readonly string[]): string {
+  return words.length < 2
+    ? words.join("")
+    : `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`;
+}
+
+/**
+ * What OpenBot reads, as a person or a model reads it: "images (PNG, JPEG, GIF, WebP), PDFs, Word
  * documents, Excel workbooks, PowerPoint presentations, and text, Markdown, CSV, JSON, HTML, diff,
- * … or CSS files". Built from {@link ACCEPTED_FILE_TYPES}, so it never lists a kind the server refuses or
- * leaves out one it takes.
+ * … or CSS files". Built from {@link ACCEPTED_FILE_TYPES}, so it never lists a kind OpenBot doesn't
+ * read or leaves out one it reads. Any other file is taken too, as a download, and is not listed.
  */
 export function acceptedFilesInWords(): string {
   const names = (kind: AcceptedFileType["kind"]) =>
     ACCEPTED_FILE_TYPES.filter((type) => type.kind === kind).map(
       (type) => type.name,
     );
-  const either = (words: string[]) =>
-    words.length < 2
-      ? words.join("")
-      : `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`;
   const images = names("image");
   const documents = names("document");
   const texts = names("text");
   const groups = [
     images.length > 0 ? `images (${images.join(", ")})` : "",
     ...documents.map((name) => `${name}s`),
-    texts.length > 0 ? `${either(texts)} files` : "",
+    texts.length > 0 ? `${eitherOf(texts)} files` : "",
   ].filter(Boolean);
   if (groups.length < 2) return groups.join("");
   return `${groups.slice(0, -1).join(", ")}, and ${groups[groups.length - 1]}`;
 }
 
+/** The pictures OpenBot shows, as a person reads them: "PNG, JPEG, GIF or WebP". */
+export function acceptedImagesInWords(): string {
+  return eitherOf(
+    ACCEPTED_FILE_TYPES.filter((type) => type.kind === "image").map(
+      (type) => type.name,
+    ),
+  );
+}
+
 /**
  * The one line every refusal of a file's TYPE ends with, so the person learns what would have worked:
- * "You can attach images (PNG, JPEG, GIF, WebP), PDFs, ...". Said by the composer and by the server
- * from here, so the two refusals list the same types.
+ * "OpenBot reads images (PNG, JPEG, GIF, WebP), PDFs, ... Any other file that isn't a picture can be
+ * attached too, as a download." It ends the refusal of a picture OpenBot can't show, so the sentence
+ * says what is read and that anything else but a picture is taken. Said by the composer and by the
+ * server from here, so the two end the same. A file named as an Office file that isn't one is refused
+ * too, in words of its own (the server's `officeRefusalSentence`).
  */
 export function attachableFilesSentence(): string {
-  return `You can attach ${acceptedFilesInWords()}.`;
+  return `OpenBot reads ${acceptedFilesInWords()}. Any other file that isn't a picture can be attached too, as a download.`;
 }
 
 /**
@@ -548,9 +713,9 @@ export function attachableFilesSentence(): string {
  * starts with.
  *
  * Every refusal of one file, the composer's and the server's alike, is a whole sentence that starts
- * with the file's name in quotes ("'map.html' isn't a file type OpenBot can read."), so it still
+ * with the file's name in quotes ("'logo.svg' can't be attached. SVG files aren't accepted."), so it still
  * reads on its own wherever only the sentence is shown. A list that puts the name in front of each
- * line would say it twice ("map.html: 'map.html' isn't ..."), so it shows what follows the name.
+ * line would say it twice ("logo.svg: 'logo.svg' can't ..."), so it shows what follows the name.
  * A sentence that does not start with the name is returned as it is.
  */
 export function refusalAfterName(name: string, refusal: string): string {
@@ -579,22 +744,36 @@ export function documentKindInWords(
 }
 
 /**
- * THE MEDIA TYPE ON ITS OWN: LOWER CASE, PARAMETERS GONE — AND THE ONLY FORM ANYTHING HERE COMPARES.
+ * THE MEDIA TYPE ON ITS OWN: LOWER CASE, PARAMETERS GONE, AN ALIAS READ AS THE LIST'S OWN NAME — AND
+ * THE ONLY FORM ANYTHING HERE COMPARES.
  *
  * A `File`'s type is whatever produced it. Bun's constructor appends `;charset=utf-8` to
  * `text/plain` and `application/json`, and a browser does the same for some clipboard entries; RFC
  * 2045 makes the type case-insensitive besides, and while `new File(...)` ASCII-lower-cases what it
  * is given, a `File` this app never built — one off a drop or a clipboard — carries whatever its
- * source wrote. `sniffMimeType` already normalises the same two ways before handing its answer to
- * `classifyAttachment`.
+ * source wrote. The server's `sniffMimeType` reads its claim through this function, so it applies
+ * the same three steps before handing its answer to `classifyAttachment`.
  *
  * Exported because the composer needs the identical normalisation for a different reason: the SDK's
  * own `accept` check is a case-sensitive `file.type === filter`, so anything handed to it has to
  * have been through here first or the two gates disagree about the same file.
  */
 export function mediaTypeOf(mimeType: string): string {
-  return mimeType.toLowerCase().split(";")[0].trim();
+  const mediaType = mimeType.toLowerCase().split(";")[0].trim();
+  // Its own entries only: a claim of `constructor` or `__proto__` is no alias, not Object's member.
+  return Object.hasOwn(MEDIA_TYPE_ALIASES, mediaType)
+    ? (MEDIA_TYPE_ALIASES[mediaType] ?? mediaType)
+    : mediaType;
 }
+
+/**
+ * Another name a computer gives a type on the list, read as the list's own. Linux's shared MIME
+ * database calls a `.patch` `text/x-patch`, and Linux Chrome and Firefox report that, so a patch
+ * picked there is the diff it is, held to the text limit and read as text.
+ */
+const MEDIA_TYPE_ALIASES: Readonly<Record<string, string>> = {
+  "text/x-patch": "text/x-diff",
+};
 
 /**
  * CLAIMS THAT NAME NO FORMAT AT ALL, AND THE ONE COPY OF THAT LIST.
@@ -620,17 +799,28 @@ export function namesNoFormat(mimeType: string): boolean {
   return !mediaType.includes("/") || MIME_NAMES_NOTHING.has(mediaType);
 }
 
+/**
+ * What OpenBot does with a file of a type: `image`, `text` and `document` are read (a picture shown,
+ * words handed to the model); `file` is kept and served as a download but not read; and
+ * `unsupported-image` is refused.
+ */
 export type AttachmentKind =
   | "image"
   | "text"
   | "document"
-  | "unsupported-image"
-  | "unsupported";
+  | "file"
+  | "unsupported-image";
 
 /**
- * `unsupported-image` is a separate answer from `unsupported` so the refusal can name the real
- * problem. "That is not a supported image type" tells somebody with a HEIC photo what to do;
- * "unsupported file" leaves them guessing whether images work at all.
+ * EVERY TYPE IS TAKEN BUT A PICTURE OPENBOT CAN'T SHOW. A picture is served inline and drawn in
+ * place (up to `LARGEST_PICTURE_DRAWN_INLINE`; a larger one is a card that opens it), so a picture a
+ * person expects drawn that this list does not name ({@link UNSHOWABLE_PICTURE_TYPES}: an SVG, which
+ * can carry script; a HEIC photo, which most browsers can't draw) is refused as an image, and the
+ * refusal names the real problem: that it is a picture OpenBot can't show, which tells somebody with
+ * a HEIC photo what to do. Every other type the list does not read is a `file`, an `image/*` type no
+ * person expects drawn among them (a CAD drawing, `image/vnd.dwg`): kept, downloaded, named to the
+ * model, not read. The callers still refuse a `file` whose
+ * name says it is a Word, Excel or PowerPoint file (the upload route and a Bot's sent file).
  *
  * THE MIME TYPE AND NOTHING ELSE, WHICH IS WHY THE FILENAME IS NO LONGER ASKED FOR. This took
  * `{ name, mimeType }` and read only the second, and the dead argument was not merely untidy: it
@@ -651,14 +841,14 @@ export function classifyAttachment(mimeType: string): AttachmentKind {
   if ((ACCEPTED_IMAGE_MIME as readonly string[]).includes(mediaType)) {
     return "image";
   }
-  if (mediaType.startsWith("image/")) return "unsupported-image";
+  if (UNSHOWABLE_PICTURE_TYPES.has(mediaType)) return "unsupported-image";
   if ((ACCEPTED_TEXT_MIME as readonly string[]).includes(mediaType)) {
     return "text";
   }
   if ((ACCEPTED_DOCUMENT_MIME as readonly string[]).includes(mediaType)) {
     return "document";
   }
-  return "unsupported";
+  return "file";
 }
 
 /**

@@ -84,7 +84,7 @@ tags:
   - name: Bot app requests
     description: 'Bot admin: the app access requests for one Bot, or for every Bot a person manages, grouped by app with everybody who asked. An organization admin approves one, which turns the app on, adds it to the Bot and sets its changes to Ask first; the Bot''s owner or a Bot admin may decline. Everybody who asked is told. Only for organizations Bot admin is on for.'
   - name: Components
-    description: The charts, cards and other components a Bot draws in a conversation instead of answering in text. Most come with OpenBot, and an admin can write more in Playground. An admin decides what each tells the model, which Bots may draw it and which data it may read.
+    description: The charts, cards and other components a Bot draws in a conversation instead of answering in text. Most come with OpenBot, and an admin can write more. An admin decides what each tells the model, which Bots may draw it and which data it may read.
   - name: Skills
     description: 'Named instructions a person runs by typing / in a conversation. Anybody can write their own, and an admin writes the organization''s. A skill adds no access: a Bot that runs one uses only the apps it can already use.'
   - name: Devices
@@ -164,7 +164,7 @@ tags:
   - name: Bug reports
     description: A person reporting something that went wrong, with what they expected and a screenshot or file if they like. OpenBot adds what is needed to look into it by itself, and never answers that part back. Each person sees their own reports and where each stands; an admin sees everybody's.
   - name: Licence
-    description: 'The licence an OpenBot a company runs itself runs on: which kind it is and when it ends, and asking OpenBot by CopilotKit for more time. Only for its administrators. OpenBot Cloud has none.'
+    description: 'The licence an OpenBot a company runs itself runs on: which kind it is and when it ends, and asking OpenBot by CopilotKit for more time, only for its administrators; and its billing state, for every member. OpenBot Cloud has none.'
   - name: Chief of Staff
     description: 'A person''s Chief of Staff: one Bot of their own that looks across the Bots they use and brings them what matters. Which Bots it covers, whether each reports to it or reaches the person directly, its instructions and their history, and what it closed. Each person''s is theirs alone.'
   - name: Proactivity activity
@@ -5539,7 +5539,7 @@ paths:
         - Conversations
       operationId: uploadConversationAttachment
       summary: Attach a file to the next message
-      description: Upload one file to send with the caller's next message in the conversation. The file is held until that message is sent, or removed, or a day has passed. OpenBot refuses a file no Bot could read, and says what the file was. A message takes up to 8 files.
+      description: 'Upload one file to send with the caller''s next message in the conversation. The file is held until that message is sent, or removed, or a day has passed. Any file can be attached but these, which are refused: an empty file (400); a picture OpenBot can''t show: AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF (415); a file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn''t one (415); a file named .docx, .xlsx or .pptx that OpenBot can''t open as one, such as an older Office file renamed, one with a password or macros, a template or a slide show (415), or one too large once it''s unpacked (413); and a file larger than the deployment''s attachmentLimits take for its kind (413). A file no Bot reads, also one some programs call an image, such as a DWG drawing or a Photoshop file, is kept as a download, and a Bot is told its name, type and size; one whose contents are text, such as a DXF drawing, is read as text. A message takes up to 8 files.'
       security:
         - webSession: []
         - appOAuth:
@@ -6833,6 +6833,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AiConnectAttempt'
       requestBody:
         required: true
         content:
@@ -7011,6 +7012,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AiConnectAttempt'
       requestBody:
         required: true
         content:
@@ -7126,6 +7128,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AiConnectAttempt'
       requestBody:
         required: true
         content:
@@ -7356,6 +7359,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AiConnectAttempt'
       requestBody:
         required: true
         content:
@@ -7556,6 +7560,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AiConnectAttempt'
       requestBody:
         required: true
         content:
@@ -7769,6 +7774,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AiConnectAttempt'
       requestBody:
         required: true
         content:
@@ -11370,7 +11376,7 @@ paths:
         - Components
       operationId: listComponents
       summary: List components
-      description: 'Return one page of the components the organization''s Bots draw in conversations: charts, cards and the ones an admin wrote in Playground. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components written in Playground, each published one with the source a conversation draws it from. view says how much of each to send: a screen that lists components without drawing or editing them asks for summary, and a conversation that only draws them asks for published. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged, so a client reading it again costs little.'
+      description: 'Return one page of the components the organization''s Bots draw in conversations: charts, cards and the ones an admin wrote. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components an admin wrote, each published one with the source a conversation draws it from. view says how much of each to send: a screen that lists components without drawing or editing them asks for summary, and a conversation that only draws them asks for published. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged, so a client reading it again costs little.'
       security:
         - webSession: []
         - appOAuth:
@@ -11535,7 +11541,7 @@ paths:
         - Components
       operationId: deleteComponent
       summary: Delete a Playground component
-      description: 'Delete a component an admin wrote in Playground: its source, its draft, and every Bot''s permission to draw it. Conversations stop drawing it. A component that comes with OpenBot can''t be deleted; unpublish it instead. Recorded on the audit trail. Only an admin may delete one.'
+      description: 'Delete a component an admin wrote: its source, its draft, and every Bot''s permission to draw it. Conversations stop drawing it. A component that comes with OpenBot can''t be deleted; unpublish it instead. Recorded on the audit trail. Only an admin may delete one.'
       security:
         - webSession: []
         - appOAuth:
@@ -16833,6 +16839,64 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '429':
           description: 'More reports than this server takes: ten a minute from one address, or 300 a minute from every address together. Nobody is signed in, so the limits are by address and per server, and reports from other addresses can fill the second. Try again after the seconds Retry-After gives.'
+          headers:
+            Retry-After:
+              description: Whole seconds to wait before trying again.
+              schema:
+                type: integer
+                minimum: 0
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/attribution/tracking-choice:
+    post:
+      tags:
+        - Product events
+      operationId: recordTrackingChoice
+      summary: Record a tracking choice made on OpenBot's website
+      description: 'Tell OpenBot Cloud that a person accepted tracking on OpenBot''s website, or withdrew it, after they already signed up. The website sends it when the choice is made. A withdrawal applies to every account and OpenBot Desktop installation recorded with `choiceId`, and, when the request carries a signed-in OpenBot session, to that account. An acceptance applies only to the signed-in account, only when that account had withdrawn, and only when the request carries the website''s own cookie for the acceptance. Send choices one at a time, in the order they were made, and send one again with the same body until it is answered 204: a choice sent twice changes nothing more. The answer is 204 whether or not anything matched, and never says which. Only the website''s own origin may send it: any other request, one with no Origin included, is refused with 403, and the answer carries CORS headers, with credentials allowed, for the website alone. OpenBot Cloud only: anywhere else a valid choice is accepted and dropped. A body over 1 KiB (1,024 bytes) is refused with 413. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either.'
+      security: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'Made by the page for each choice, 1 to 128 characters, as on every write. Nothing is kept under it: the answer is never replayed, and the same key with another body is no conflict.'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrackingChoice'
+            examples:
+              withdrawn:
+                $ref: '#/components/examples/TrackingChoiceWithdrawn'
+              acceptedAgain:
+                $ref: '#/components/examples/TrackingChoiceAccepted'
+      responses:
+        '204':
+          description: The choice is accepted, including where nothing matched it and where it is dropped.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/TrackingChoiceOriginRefused'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          description: 'More choices than this server takes: ten a minute from one address, or 300 a minute from every address together. Try again after the seconds Retry-After gives.'
           headers:
             Retry-After:
               description: Whole seconds to wait before trying again.
@@ -35780,6 +35844,151 @@ paths:
           $ref: '#/components/responses/LicenceExtensionNotSent'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/billing:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Licence
+      operationId: getBilling
+      summary: Read the billing state of a self-hosted licence
+      description: Return the billing state of the licence this OpenBot runs on, and what it means for the caller. Any member can read it. A licence is for the whole OpenBot, so status is the same in every organization; canPay and billingUrl are the caller's own. status is none where the licence has no billing state, which a client reads as nothing to show. Ask only where getDeployment's licenceStatus is true. While status is locked, signing in and reading go on working, and what would start a Bot is refused with PLAN_REQUIRED.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - organizations:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The billing state, or status none where there is none.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Billing'
+              examples:
+                none:
+                  $ref: '#/components/examples/BillingNoneExample'
+                trial:
+                  $ref: '#/components/examples/BillingTrialExample'
+                trialCarriesOn:
+                  $ref: '#/components/examples/BillingTrialCarriesOnExample'
+                paid:
+                  $ref: '#/components/examples/BillingPaidExample'
+                paidEnds:
+                  $ref: '#/components/examples/BillingPaidEndsExample'
+                paymentFailed:
+                  $ref: '#/components/examples/BillingPaymentFailedExample'
+                locked:
+                  $ref: '#/components/examples/BillingLockedExample'
+                lockedMember:
+                  $ref: '#/components/examples/BillingLockedMemberExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/billing/refresh:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Licence
+      operationId: refreshBilling
+      summary: Check the billing state of a self-hosted licence again
+      description: 'Bring the billing state up to date now, such as when an administrator comes back from billingUrl, and answer it as getBilling does. When it can''t be brought up to date just now, this still answers 200 with the last state known: asOf says from when. Only an administrator of the organization `default` can ask.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The billing state as it is known now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Billing'
+              examples:
+                paid:
+                  $ref: '#/components/examples/BillingPaidExample'
+                locked:
+                  $ref: '#/components/examples/BillingLockedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/billing/notice-views:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Licence
+      operationId: recordBillingNoticeShown
+      summary: Record that the caller was shown the billing notice
+      description: 'Record that the notice getBilling''s noticeDue asks for is on the caller''s screen, so it isn''t due again for them for a while, on any of their devices. It is about the caller alone: everybody else''s notice stays due. Recording it again, or when none is due, changes nothing and answers 204 too.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The notice was recorded as shown.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/attachment-uploads:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -35945,7 +36154,7 @@ paths:
         - Conversations
       operationId: completeAttachmentUpload
       summary: Finish an upload
-      description: Put an upload's parts together into one file, held for the caller's next message in the conversation exactly as uploadConversationAttachment holds one, and refused for the same reasons. A part that has not arrived is refused (409, naming it); send it and complete again. Completing an upload that was already completed answers the same file again. A refusal for the file itself (its type or its size) ends the upload and removes its parts.
+      description: Put an upload's parts together into one file, held for the caller's next message in the conversation exactly as uploadConversationAttachment holds one, and refused for the same reasons. A part that has not arrived is refused (409, naming it); send it and complete again. Completing an upload that was already completed answers the same file again. A refusal for the file itself (it is empty, or of a type or a size OpenBot refuses) ends the upload and removes its parts. An empty file is answered 400 and a refusal for its type 415, as uploadConversationAttachment answers them; one for its size, also once it's unpacked, is answered 422 (ATTACHMENT_TOO_LARGE) where uploadConversationAttachment answers 413.
       security:
         - webSession: []
         - appOAuth:
@@ -40869,6 +41078,14 @@ components:
         maxLength: 200
         pattern: \S
       example: 0b6f7c1e-3d2a-4c55-8a1f-2b7e9c4d6a10
+    AiConnectAttempt:
+      name: OpenBot-Connect-Attempt
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 64
+      description: 'Which try at connecting an AI this request is part of, for counting where people stop: where it started, a slash and an opaque ID, as in onboarding/5b2f4c1e-0000-4000-8000-000000000000. Where is onboarding or settings. In onboarding the ID is the onboarding attempt''s (onboardingAttemptId); in settings it is a new random UUID for each time the person chooses a provider. OpenBot puts it on the product events about the connection. It changes nothing about the answer: left out, or anything else, reads as not known, and is never refused.'
     SignInId:
       name: signInId
       in: path
@@ -40903,7 +41120,7 @@ components:
     ComponentKind:
       name: kind
       in: query
-      description: 'List only components of this kind: chart, card and so on, or playground for the ones an admin wrote in Playground.'
+      description: 'List only components of this kind: chart, card and so on, or playground for the ones an admin wrote.'
       schema:
         type: string
         minLength: 1
@@ -40925,7 +41142,7 @@ components:
       name: componentId
       in: path
       required: true
-      description: 'The component''s name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one written in Playground.'
+      description: 'The component''s name: the tool name a Bot draws it by, such as showBarChart, or custom_ and a name for one an admin wrote.'
       schema:
         type: string
         minLength: 1
@@ -51600,7 +51817,7 @@ components:
             pattern: \S
     PlaygroundSource:
       type: object
-      description: The published source of a component written in Playground. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.
+      description: The published source of a component an admin wrote. It runs in an isolated frame and reaches nothing but the arguments it is drawn with.
       required:
         - html
         - css
@@ -51647,7 +51864,7 @@ components:
           additionalProperties: true
         sampleArguments:
           type: object
-          description: The arguments Playground previews it with.
+          description: The arguments its preview is drawn with.
           additionalProperties: true
     ComponentDraft:
       type: object
@@ -51668,7 +51885,7 @@ components:
             - type: 'null'
     Component:
       type: object
-      description: 'Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote in Playground. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.'
+      description: 'Something a Bot draws in a conversation instead of answering in text: a chart, a card, or one an admin wrote. draft, hasUnpublishedChanges, withheldFrom, functions and updatedBy are for an admin, and null for anybody else.'
       required:
         - name
         - title
@@ -51687,14 +51904,14 @@ components:
         name:
           type: string
           minLength: 1
-          description: The tool name a Bot draws it by, and its address. custom_ and a name for one written in Playground.
+          description: The tool name a Bot draws it by, and its address. custom_ and a name for one an admin wrote.
         title:
           type: string
           description: What people call it.
         kind:
           type: string
           minLength: 1
-          description: 'How the Components page groups it: chart, card and so on, or playground for one written in Playground.'
+          description: 'How the Components page groups it: chart, card and so on, or playground for one an admin wrote.'
         published:
           type: boolean
           description: Whether Bots may draw it. Changed only by publishComponent and unpublishComponent.
@@ -55589,6 +55806,24 @@ components:
           description: 'Accepted and ignored: never kept and never forwarded. A link to the welcome page can name any installation, so a visitor token sent from a browser could tie one person''s visits to someone else''s. Kept in the schema so a page that sends it is not refused.'
         firstTouch:
           $ref: '#/components/schemas/FirstTouch'
+    TrackingChoice:
+      type: object
+      description: A choice about tracking a person made on OpenBot's website.
+      additionalProperties: false
+      required:
+        - choice
+      properties:
+        choice:
+          type: string
+          enum:
+            - accepted
+            - withdrawn
+          description: What the person chose.
+        choiceId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+          description: 'The random (version 4) UUID the website made for the acceptance this choice is about: the new acceptance, or the one withdrawn. Left out when the website has none. Any other UUID version is refused.'
     TeamSource:
       type: string
       description: 'Where a team comes from. openbot is a team made here. directory is a group of the company''s directory, kept in step with it: its name and its people are the directory''s and can''t be changed here.'
@@ -56044,6 +56279,9 @@ components:
         createdAt:
           type: string
           format: date-time
+        moveHold:
+          type: boolean
+          description: This rule holds the Bot until the move is confirmed. It can be removed when custom rules are off.
     PersonApprovalRulePage:
       type: object
       required:
@@ -56674,6 +56912,9 @@ components:
         createdAt:
           type: string
           format: date-time
+        moveHold:
+          type: boolean
+          description: This rule holds the Bot until an admin removes it. It can't be changed, only removed.
     ApprovalRulePage:
       type: object
       required:
@@ -65821,6 +66062,9 @@ components:
           type: string
           minLength: 1
           description: What went wrong, when failed, in a sentence a person reads.
+        hold:
+          type: string
+          description: '`held` when the server holds every Bot this move brings until the person confirms the move. Absent for a move between organizations.'
     ImportPage:
       type: object
       required:
@@ -68207,6 +68451,93 @@ components:
           x-extensible-enum:
             - sent
           description: 'sent: the request reached OpenBot by CopilotKit. Read a value you don''t know as sent.'
+    Billing:
+      type: object
+      description: The billing state of a self-hosted licence, for the caller.
+      required:
+        - status
+        - since
+        - asOf
+        - trialEndsAt
+        - trialDaysLeft
+        - locksAt
+        - daysUntilLock
+        - lockReason
+        - canPay
+        - billingUrl
+        - connected
+        - noticeDue
+      properties:
+        status:
+          type: string
+          x-extensible-enum:
+            - none
+            - trial
+            - paid
+            - payment_failed
+            - locked
+          description: 'none: the licence has no billing state, and getLicence says all there is to show. trial: it is on a trial. paid: it is paid. payment_failed: a payment failed, and Bots still run. locked: Bots don''t run until the billing state changes. A later OpenBot may add a status; read one you don''t know as none.'
+        since:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When this status began. For payment_failed, the first payment that failed. Null when status is none.
+        asOf:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: The moment this state was true. A later one replaces an earlier one. Null when status is none.
+        trialEndsAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When the trial ends or ended. Null where there is none to tell of.
+        trialDaysLeft:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          description: Whole days until the trial ends, rounded down. Null unless status is trial.
+        locksAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When status becomes locked if nothing changes, for showing to people. During a trial, null means it carries on by itself when the trial ends. While paid, a date means the plan was cancelled and ends then. Null where nothing is set to lock it.
+        daysUntilLock:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          description: Whole days until locksAt, rounded down. Null unless status is payment_failed.
+        lockReason:
+          type:
+            - string
+            - 'null'
+          x-extensible-enum:
+            - trial_ended
+            - payment_failed
+            - cancelled
+          description: 'Why status is locked: the trial ended, a payment failed, or the plan was cancelled. Null while it isn''t locked, or where the reason isn''t known. A later OpenBot may add a reason; read one you don''t know as null.'
+        canPay:
+          type: boolean
+          description: 'Whether the caller can settle it: an administrator of the organization `default`. Anybody else asks an admin.'
+        billingUrl:
+          type:
+            - string
+            - 'null'
+          format: uri
+          maxLength: 2048
+          description: The billing page, opened in the browser. Null where canPay is false, and while its address isn't known.
+        connected:
+          type: boolean
+          description: Whether this OpenBot is connected for managed updates. While it is false, a change on the billing page still shows here, though it can take longer, and the licence doesn't renew by itself until an administrator connects it (startManagementEnrollment).
+        noticeDue:
+          type: boolean
+          description: Whether to show the caller the notice about a failed payment now. Once it is on screen, say so with recordBillingNoticeShown.
     AttachmentUploadStart:
       type: object
       additionalProperties: false
@@ -74152,7 +74483,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     PayloadTooLarge:
-      description: The body is larger than this address takes. Only an address that limits its body answers this; the detail says how much it takes where the limit is a person's to meet.
+      description: The body is larger than this address takes. Where an operation's description says so, the file the body carries is refused this way too when it is larger than the limit for its kind or too large once it's unpacked. Only an address that limits its body answers this; the detail says how much it takes where the limit is a person's to meet.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -75209,7 +75540,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     UnsupportedFile:
-      description: The file is not a type OpenBot can read.
+      description: 'The file is of a kind this operation refuses: for an attachment, a picture OpenBot can''t show (AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF), a file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn''t one, or a file named .docx, .xlsx or .pptx that OpenBot can''t open as one (not one at all, an older Office file, one with a password or macros, a template or a slide show); for a transcription, a recording that isn''t WebM, MP4 or WAV audio.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -75224,6 +75555,17 @@ components:
                 title: That media type is not supported.
                 status: 415
                 detail: This recording format is not supported. Use WebM, MP4, or WAV audio.
+                code: UNSUPPORTED_MEDIA_TYPE
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            officeFile:
+              value:
+                type: https://open.bot/errors/unsupported-media-type
+                title: Unsupported media type.
+                status: 415
+                detail: '''budget.xlsx'' is an older Office file or has a password. Save it as a .xlsx without a password and attach it again.'
                 code: UNSUPPORTED_MEDIA_TYPE
                 category: validation
                 retryable: false
@@ -76705,7 +77047,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     ComponentConflict:
-      description: A Playground component needs a description and HTML before it can be published, a component that comes with OpenBot can't be deleted or written in Playground, or the Idempotency-Key was used for a different request.
+      description: A Playground component needs a description and HTML before it can be published, a component that comes with OpenBot can't be deleted or given a source of its own, or the Idempotency-Key was used for a different request.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -76719,7 +77061,7 @@ components:
                 type: https://open.bot/errors/conflict
                 title: The request conflicts with the current state.
                 status: 409
-                detail: Weather card needs HTML before it can be published. Add it in Playground.
+                detail: Weather card needs HTML before it can be published. Add it in Admin, under UI components, New UI component.
                 code: CONFLICT
                 category: conflict
                 retryable: false
@@ -78066,6 +78408,27 @@ components:
                 title: Permission denied.
                 status: 403
                 detail: Only OpenBot's website may send this from a browser.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    TrackingChoiceOriginRefused:
+      description: 'The request did not come from OpenBot''s website (PERMISSION_DENIED): a browser on another site, or a request with no Origin. Nothing in it was read or kept.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            anotherSite:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only OpenBot's website may send this.
                 code: PERMISSION_DENIED
                 category: permission
                 retryable: false
@@ -83228,7 +83591,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     AttachmentTooLarge:
-      description: The file is larger than this OpenBot takes for a file of its kind (the deployment's attachmentLimits). Nothing was kept.
+      description: The file is larger than this OpenBot takes. Starting an upload (createAttachmentUpload), it is larger than the largest file of any kind the deployment's attachmentLimits take, and no part was sent. Completing one (completeAttachmentUpload), it is larger than they take for a file of its kind, or it is a Word, Excel or PowerPoint file too large once it's unpacked; nothing was kept.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -83242,7 +83605,7 @@ components:
                 type: https://open.bot/errors/attachment-too-large
                 title: The file is larger than OpenBot takes.
                 status: 422
-                detail: '''budget.xlsx'' is larger than the 8MB limit for spreadsheets.'
+                detail: '''budget.xlsx'' is larger than the 8MB limit for Excel workbooks.'
                 code: ATTACHMENT_TOO_LARGE
                 category: validation
                 retryable: false
@@ -88087,6 +88450,16 @@ components:
       summary: 'A new installation the website kept no visit for (attribution accepted, nothing recorded): the id alone. An ad may still have brought it.'
       value:
         installationId: 3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88
+    TrackingChoiceWithdrawn:
+      summary: A person withdrew the acceptance the website made this id for.
+      value:
+        choice: withdrawn
+        choiceId: 5c0e7f1a-2b64-4d39-8a17-6f3b9d20c4e5
+    TrackingChoiceAccepted:
+      summary: A person who had withdrawn accepted again, under a new id.
+      value:
+        choice: accepted
+        choiceId: e81b3a90-47cd-4f26-9b05-1d7c62f8ae34
     TeamPageLast:
       summary: An organization's teams, on one page.
       value:
@@ -91563,6 +91936,126 @@ components:
         renewsItself: false
         sharingRequired: false
         canRequestMoreTime: false
+    BillingNoneExample:
+      summary: A licence with no billing state.
+      value:
+        status: none
+        since: null
+        asOf: null
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: null
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: null
+        connected: false
+        noticeDue: false
+    BillingTrialExample:
+      summary: A trial with 12 days left, which then locks.
+      value:
+        status: trial
+        since: '2027-01-02T17:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: '2027-01-21T17:00:00.000Z'
+        trialDaysLeft: 12
+        locksAt: '2027-01-21T17:00:00.000Z'
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingTrialCarriesOnExample:
+      summary: A trial that carries on by itself when it ends.
+      value:
+        status: trial
+        since: '2027-01-02T17:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: '2027-01-21T17:00:00.000Z'
+        trialDaysLeft: 12
+        locksAt: null
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingPaidExample:
+      summary: A paid licence.
+      value:
+        status: paid
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: null
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingPaidEndsExample:
+      summary: A paid licence whose plan was cancelled, and when it ends.
+      value:
+        status: paid
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: '2027-01-28T17:00:00.000Z'
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingPaymentFailedExample:
+      summary: A payment failed, and this member hasn't seen the notice.
+      value:
+        status: payment_failed
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: '2027-01-12T17:00:00.000Z'
+        daysUntilLock: 3
+        lockReason: null
+        canPay: false
+        billingUrl: null
+        connected: true
+        noticeDue: true
+    BillingLockedExample:
+      summary: Locked, for an administrator.
+      value:
+        status: locked
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: null
+        daysUntilLock: null
+        lockReason: payment_failed
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingLockedMemberExample:
+      summary: Locked, for a member.
+      value:
+        status: locked
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: null
+        daysUntilLock: null
+        lockReason: payment_failed
+        canPay: false
+        billingUrl: null
+        connected: true
+        noticeDue: false
     AttachmentUploadStartExample:
       summary: A 10MB workbook to send in parts.
       value:

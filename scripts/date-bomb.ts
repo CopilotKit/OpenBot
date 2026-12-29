@@ -86,6 +86,7 @@ import {
   startsFile,
   writeOffset,
 } from "./date-bomb-time-of-day";
+import { exitWritten } from "./exit-written";
 import { fetchWithRetry } from "./fetch-retry";
 import { identity, parseBunOutput, readableBunEnv } from "./flaky-tests";
 import { GitHub } from "./flaky-tests-watch";
@@ -1259,7 +1260,7 @@ if (import.meta.main) {
         );
         process.exit(2);
       }
-      process.exit(await runLeg(own, rest));
+      await exitWritten(await runLeg(own, rest));
       break;
     case "probe": {
       const clocks = await probe({

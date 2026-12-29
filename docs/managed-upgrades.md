@@ -17,30 +17,37 @@ trial agrees to that before the key is issued. A paid license keeps every choice
 - **Check-in every minute:** OpenBot and chart versions, which parts are running and healthy, upgrade
   state.
 - **Health metrics every minute:** request rates and speed, database connections, pod state. No logs.
-- **Usage, as counts only:** people (total, new, active by day, week and month), organizations, Bots,
-  runs and how they ended, retention.
+- **Usage, as counts only:** people (total, new, active by day, week and month, invites accepted and
+  those routines ran for), organizations, Bots, runs (what started them, from which app and how they
+  ended), retention.
 - **Token counts** per organization id, provider and model. No cost, no person, no team.
 - **Events from CopilotKit's runtime**, the library that runs your Bots: that OpenBot started, and that
   a run was asked for, started, ended or failed. They carry an id from your license key, so CopilotKit
   can tell which customer's license they came from ([every field](#events-from-copilotkits-runtime)).
 - **Results of commands** CopilotKit sends (a restart, a support bundle, which stays in your cluster).
-- **Bug reports**, only when a person presses Report a bug: what they wrote, and any files they chose
-  to attach.
+- **Bug reports**, only when a person sends one: what they wrote, any files they chose to attach, the
+  page they were on, their browser, the app and server versions, and the ids, models, times and
+  outcomes of their Bot runs and failed requests just before it. It has ids for this install, the
+  organization and the person, and OpenBot adds no name, email address or message.
+- **Requests for more time**, only when an admin sends one: their name, their email address and the
+  message they added.
 
-**Never sent:** conversations, files, prompts or secrets. A bug report is the only path that carries
-anything a person wrote, and only what they chose to send. People's names and emails are sent only by
-OpenBot Cloud, never by a self-hosted install.
+**Never sent:** conversations, files, prompts or secrets. Only a bug report and a request for more time
+carry anything a person wrote, and only what they chose to send. A self-hosted install sends nobody's
+name or email address, apart from the contact email in the license key, and an admin's own when they
+ask for more time.
 
 **What a paid license shares with CopilotKit** is less, and all of it can be turned off:
 
-- **Connection:** the license key itself, the install's host name and address.
+- **Connection:** the license key itself (it names the organization and a contact email), the
+  install's host name and address.
 - **Check-in every minute:** OpenBot and chart versions, which parts are running and healthy, upgrade
   state.
 - **Events from CopilotKit's runtime**, the library that runs your Bots: that OpenBot started, and that
   a run was asked for, started, ended or failed. They carry an id from your license key, so CopilotKit
   can tell which customer's license they came from ([every field](#events-from-copilotkits-runtime)).
 - **Results of commands** CopilotKit sends (a restart, a support bundle, which stays in your cluster).
-- **Bug reports**, only when a person presses Report a bug.
+- **Bug reports** and **requests for more time**, only when a person sends one, as on a trial.
 
 Usage counts, token counts and health metrics are sent on a paid license only if you also install the
 separate agent for managed upgrades ([below](#letting-copilotkit-run-your-upgrades)). What is never
@@ -284,8 +291,9 @@ openbot: # on the openbot chart, leave this line out and move the rest left
 If your values already have a `config.extraEnv` list, add the entry to it. The same setting turns off
 product telemetry.
 
-**What never leaves:** conversations, messages, files, prompts, Bot settings, people's names or
-email addresses, secrets, logs and database contents. The agent never reads Secrets in OpenBot's
+**What never leaves:** conversations, messages, files, prompts, Bot settings, secrets, logs and
+database contents, and people's names or email addresses, apart from the contact email in the license
+key, and an admin's own when they ask for more time. The agent never reads Secrets in OpenBot's
 namespace, and logs no token, key or certificate.
 
 ## What it does in your cluster

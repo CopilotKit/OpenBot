@@ -47,7 +47,7 @@ What is about OpenBot on this computer is not there while the app is connected:
 | On this computer | Connected to an OpenBot |
 |---|---|
 | Start, Stop and Restart, the Status window, and their tray and menu items | Not shown. The tray and menu have Show Window, Open Log Folder, Get Troubleshooting Logs…, Sign Out and Quit. |
-| Get Troubleshooting Logs…: the engine, the containers and the server's log on this computer | What the app saw of the OpenBot it is connected to: its address, whether it answers, its release and the account and organization ids; the app's own recent problems (requests that failed or got no answer, each with the request id the server's logs file it under, page errors and failed runs); the relay's recent lines and the end of the app's log. Keys, tokens, passwords, cookies and email addresses are taken out. |
+| Get Troubleshooting Logs…: the engine, the containers and the server's log on this computer | What the app saw of the OpenBot it is connected to: its address, whether it answers, its release and the account and organization ids; the app's own recent problems (requests that failed or got no answer, each with the request id the server's logs file it under, page errors, failed runs, and a press on the message box that didn't put the cursor in it, with where the cursor was and whether something covered the box, never what you wrote); the relay's recent lines and the end of the app's log. Keys, tokens, passwords, cookies and email addresses are taken out. |
 | Installing and updating OpenBot's services (downloads, the engine, the upgrade at Start) | Never run. The app still updates itself. |
 | The local Platform, the account sign-in and the 30-day license | Not asked for. The OpenBot it connects to has its own. |
 | Model keys and model sign-ins kept on this computer | Not shown. That OpenBot's admin sets its models. |
@@ -59,6 +59,14 @@ What is about OpenBot on this computer is not there while the app is connected:
 Dictation, notifications, zoom, the window's place, the theme, `openbot://` links and outside
 links opening in the browser work the same either way. An OpenBot running on this computer when
 the person connects to another is stopped first, as Stop stops it.
+
+Where the build offers OpenBot Cloud, the first screen also lists **OpenBot Cloud** and **OpenBot
+for Business**. OpenBot Cloud's page says what it is and has **Sign in to OpenBot Cloud**, which
+signs in in the browser and comes straight back. OpenBot for Business's page says how the picked
+way runs, then shows the booking calendar right on the page to book a demo, with what OpenBot for
+Business adds under it. Where the calendar can't load, **Book a demo** opens the OpenBot for
+Business page in the browser instead (`desktop/src/BusinessBooker.tsx`). The calendar loads only
+once OpenBot for Business is picked.
 
 ## The flow
 

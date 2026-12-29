@@ -387,6 +387,8 @@ the same, and your Bot's calls start the same way.
 | `openbotBotId` | To every connected Bot | The Bot's id. |
 | `openbotDeploymentTools` | To every connected Bot | The names in `tools` that OpenBot runs when your agent calls them back, as opposed to the ones the person's screen draws. |
 | `openbotRun` | To every connected Bot that holds tools | A signed, short-lived statement of the run. Hand it back when your agent calls a tool back. |
+| `openbotThreadId` | To every Bot but one connected as **Mastra**, when OpenBot finds the conversation | The conversation the run belongs to, the same on every run of it unless the conversation is moved to another Bot. See [Conversation and person ids](#conversation-and-person-ids). |
+| `openbotPerson` | To every Bot but one connected as **Mastra** | The person the run is for: `{"id": "...", "email": "...", "name": "..."}`. `id` is their OpenBot user id; `email` and `name` are left out when OpenBot doesn't know them. See [Conversation and person ids](#conversation-and-person-ids). |
 | `openbotAskedRun` | On every run somebody asked for | `true`. A run OpenBot starts for itself, such as naming a conversation, holds no tools and doesn't carry it. |
 | `openbotTimeZone` | When the person's app says it | The person's time zone, such as `Europe/London`. |
 | `openbotSkill` | When the person picked a Skill for the turn | The Skill they picked. |
@@ -401,7 +403,78 @@ the same, and your Bot's calls start the same way.
 | `openbotUnattended` | Only to an engine this deployment runs | `true` when nobody watches the run, such as a routine or a task. |
 
 OpenBot sets each of these itself. A value a request carries under any of these names is replaced or
-taken off before it reaches your endpoint.
+taken off before it reaches your endpoint. A `forwardedProps` a request carries that isn't an object,
+such as an array or a string, isn't passed on: your endpoint is sent an object in its place.
+
+### Conversation and person ids
+
+AG-UI's `threadId` is the thread OpenBot sends your agent, and it isn't always the conversation:
+
+- After your agent fails on its own side before saying anything, in a conversation it has already
+  answered in, OpenBot sends the run again once, under a new `threadId`, so whatever your agent kept
+  under the old one can't block the conversation.
+- After a run ends in a `RUN_ERROR` with no `code` while tool calls it made had no result, the
+  conversation's next run reaches your agent under a new `threadId` ([If your Bot
+  fails](#if-your-bot-fails)). A `RUN_ERROR` with a `code`, or one after which no call is left
+  without a result, keeps the `threadId`.
+- In a group conversation, each Bot has a `threadId` of its own for each member.
+- In a shared conversation, each Bot has a `threadId` of its own, and a member's private session
+  with a Bot there has another.
+
+`openbotThreadId` stays the same for every run of a conversation, through all of these:
+
+- In a one-to-one conversation, it's the `threadId` the conversation's Bot was first sent, which a
+  fresh start doesn't change. Moving the conversation to another Bot starts a new
+  `openbotThreadId`: treat the conversation as new from then on.
+- In a group conversation, it's the group conversation's id. Every Bot in the group, running for
+  any member, gets the same `openbotThreadId`. Someone who has left the group and runs a Bot in
+  their old thread there gets that thread's own id, not the group's.
+- In a shared conversation, it's the shared conversation's id. Every Bot in it, running for any
+  member, gets the same `openbotThreadId`.
+- A member's private session with a Bot in a shared conversation has an `openbotThreadId` of its
+  own. It differs from the shared conversation's and stays the same on every run of that session.
+  What a member asks in private never shares an id with what everyone in the conversation sees.
+- For a subagent or a Bot another Bot handed work to, while the run is going, it's the conversation
+  that asked for the work. Past five hand-offs, or where another person made one of them, it's made
+  from the run's own `threadId` instead.
+- In any organization but the server's default one, it's an id made from the organization and the
+  conversation id, the same way OpenBot makes `threadId` there. OpenBot Desktop has only the default
+  organization. Two organizations never get the same `openbotThreadId`, so you don't need to add the
+  organization to it yourself. In the default organization it's usually the conversation id itself,
+  but not always (an id an engine could mistake for one of its own is made again), so don't compare
+  it with a conversation id you got elsewhere, such as from the REST API.
+
+`openbotPerson` is the person the run is for: the one whose apps and permissions the run uses, and
+the one the audit trail names. In a group conversation, that's the member whose Bot it is. For a
+routine, a task or a check-in, it's the person it runs for, who may not be watching. On OpenBot
+Desktop, `email` is left out. The same person is in the `OpenBot person` context entry, written for
+your model.
+
+A Bot connected as **Mastra** gets neither `openbotThreadId` nor `openbotPerson`: its harness reads
+OpenBot's values from `context` entries in place of `forwardedProps`, and there is no entry for
+these two.
+
+Your agent must still run when either is missing. OpenBot leaves `openbotThreadId` out of a run when
+it can't look up the conversation, the lookup is slow, or the run names a group or shared
+conversation's own id in place of one of its threads, rather than send a wrong one. Don't assume
+either is there: fall back to `threadId`, or skip what you keep per conversation or per person for
+that run.
+
+#### Per-conversation working folders
+
+To keep files or notes for each conversation, name the folder by `openbotThreadId`, not by
+`threadId`, and decide what to do on a run without it. A folder named by `threadId` is lost after a
+fresh start, a group conversation gets one folder for each Bot and member, and a shared
+conversation one for each Bot. A one-to-one conversation moved to another Bot gets a new
+`openbotThreadId`, so the folder starts over there.
+
+Everyone in a group or shared conversation can reach what's in its folder through your Bot. A
+member's private session in a shared conversation gets a folder of its own this way, so what they
+ask there stays out of the shared conversation's folder. Don't move notes from a private session's
+folder into the shared conversation's.
+
+Name a per-person folder by `openbotPerson.id`, never by the address or name, which can change.
+Treat both ids as names, not paths: check them before you use them in a path.
 
 ### Reserved context entries
 
@@ -415,6 +488,7 @@ what a caller sends.
 | `OpenBot deferred tools` | When your endpoint declared `openbot.deferredTools` and tools wait behind `search_tools`. Its value is JSON: `{"version":1,"tools":["<name>", ...]}` |
 | `OpenBot learned skills` | When [Automatic Learning](automatic-learning.md) has Skills for the Bot |
 | `OpenBot personal memory` | When OpenBot remembers something about the person, quoted as records, never as instructions |
+| `OpenBot person` | On every run where OpenBot knows the person's name or email address: who the person is, so your model calls them "you". The same person as `openbotPerson` |
 | `OpenBot Bot id`, `OpenBot deployment tools`, `OpenBot signed run assertion`, `OpenBot model route` | To a Bot connected as **Mastra**, which reads them in place of `forwardedProps` |
 
 ## Give OpenBot a trusted path
