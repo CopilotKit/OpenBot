@@ -22,6 +22,7 @@ import type {
   OrganizationPage,
   OrganizationPlan,
   OrganizationPlanInvoicePage,
+  OrganizationPlanPrice,
   OrganizationResponse,
   UpdateOrganizationMemberRequest,
   UpdateOrganizationRequest,
@@ -225,6 +226,11 @@ export const getListOrganizationPlanInvoicesResponseMock =
       },
     ],
     nextCursor: null,
+  });
+
+export const getGetOrganizationPlanPriceResponseMock =
+  (): OrganizationPlanPrice => ({
+    price: { seats: 3, monthlyCents: 3000, nextSeatCents: 1000 },
   });
 
 export const getListInvitationsResponseMock = (): InvitationPage => ({
@@ -712,6 +718,32 @@ export const getListOrganizationPlanInvoicesMockHandler = (
   );
 };
 
+export const getGetOrganizationPlanPriceMockHandler = (
+  overrideResponse?:
+    | OrganizationPlanPrice
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<OrganizationPlanPrice> | OrganizationPlanPrice),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/plan/price",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetOrganizationPlanPriceResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getListInvitationsMockHandler = (
   overrideResponse?:
     | InvitationPage
@@ -826,6 +858,7 @@ export const getOrganizationsMock = () => [
   getCancelOrganizationPlanMockHandler(),
   getKeepOrganizationPlanMockHandler(),
   getListOrganizationPlanInvoicesMockHandler(),
+  getGetOrganizationPlanPriceMockHandler(),
   getListInvitationsMockHandler(),
   getGetInvitationMockHandler(),
   getAcceptInvitationMockHandler(),
