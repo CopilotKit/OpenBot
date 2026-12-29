@@ -96,6 +96,7 @@ import {
   finishProviderSignIn,
   type Plan,
 } from "@/lib/ai-connection/desktop";
+import { connectAttempt } from "@/lib/ai-connection/attempt";
 import {
   addAiConnectionMutationOptions,
   type Connected as ConnectedResult,
@@ -103,8 +104,10 @@ import {
   connectAiMutationOptions,
   connectPersonalAiMutationOptions,
   personalSignInSteps,
+  type SignInSteps,
   signInStepsFor,
 } from "@/lib/ai-connection/mutations";
+import { newId } from "@/lib/new-id";
 import {
   AI_PROVIDERS,
   type AiProvider,
@@ -591,7 +594,17 @@ export function ChooseConnection({
   const adding = mode.kind === "adding" ? mode : null;
   // A person's own, or one more in a list: the server runs sign-ins, keys elsewhere, Back to the list.
   const serverOwned = personal || adding !== null;
-  const steps = adding ? signInStepsFor(adding.scope) : personalSignInSteps;
+  // One try for as long as this is open, whichever providers it goes through (lib/ai-connection/attempt.ts).
+  const opened = useRef(newId());
+  const tryNow = () => connectAttempt(list === "onboarding", opened.current);
+  const signInSteps = adding
+    ? signInStepsFor(adding.scope)
+    : personalSignInSteps;
+  const steps: SignInSteps = {
+    ...signInSteps,
+    start: (provider, method, options) =>
+      signInSteps.start(provider, method, { ...options, attempt: tryNow() }),
+  };
   const inDesktop = mode.kind === "organization" && mode.inDesktop;
   const organizationWide =
     mode.kind === "organization" && mode.organizationWide === true;
@@ -1216,9 +1229,11 @@ export function ChooseConnection({
         input: body,
         desktop: inDesktop || adding?.inDesktop === true,
         onPhase: setPhase,
+        attempt: tryNow(),
       },
       {
         onSuccess: (connected) => {
+          opened.current = newId();
           setApiKey("");
           onConnected(connected);
         },

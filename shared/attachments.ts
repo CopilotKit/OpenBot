@@ -19,11 +19,11 @@ export const MAX_ATTACHMENTS_PER_MESSAGE = 8;
  *
  * This is the image limit of an install that keeps files in Postgres. An
  * install with an object store takes images up to 100 MB
- * (`server/src/files/limits.ts`), and the composer and the server both
+ * (the server's file limits), and the composer and the server both
  * refuse at the install's limit, not at this one.
  *
  * What a model is handed is a separate limit, per provider
- * (`server/src/channels/model-image-limits.ts`): an image over its
+ * (the server's model image limits): an image over its
  * provider's limit is stored and downloadable, and reaches the model as a
  * note saying it is too large to view.
  *
@@ -41,7 +41,7 @@ export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
  * Text files are not downscaled, so this is a hard refusal like `MAX_IMAGE_BYTES`.
  *
  * This is the limit of an install that keeps files in Postgres; an install with an object store
- * takes files up to 100 MB (`server/src/files/limits.ts`).
+ * takes files up to 100 MB (the server's file limits).
  *
  * THIS IS NOT THE LIMIT THAT DECIDES WHAT REACHES THE MODEL, AND THE TWO NUMBERS ARE FAR APART.
  * `MAX_EXTRACTED_CHARACTERS` below is 120,000, and this is 1,048,576. A file accepted at this
@@ -189,7 +189,7 @@ export function emptyFileRefusal(name: string): string {
  * tokens, which every model this deployment targets can hold alongside a conversation. Text past
  * this point is cut and the part says so, rather than being silently dropped.
  *
- * The server ends a cut part with a note (`truncationNote`, server/src/channels/attachment-parts.ts)
+ * The server ends a cut part with a note (its `truncationNote`)
  * that says where it stopped, how long the file is, and how to read the rest with
  * `read_attachment`. The composer tells the person: a file whose SIZE IN BYTES exceeds this
  * constant is marked "may be cut" (`mayBeTruncatedForModel`), unless the server's Bots read the
@@ -702,7 +702,7 @@ export function acceptedImagesInWords(): string {
  * attached too, as a download." It ends the refusal of a picture OpenBot can't show, so the sentence
  * says what is read and that anything else but a picture is taken. Said by the composer and by the
  * server from here, so the two end the same. A file named as an Office file that isn't one is refused
- * too, in words of its own (`officeRefusalSentence`, server/src/channels/office-package.ts).
+ * too, in words of its own (the server's `officeRefusalSentence`).
  */
 export function attachableFilesSentence(): string {
   return `OpenBot reads ${acceptedFilesInWords()}. Any other file that isn't a picture can be attached too, as a download.`;

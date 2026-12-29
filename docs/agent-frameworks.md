@@ -585,10 +585,13 @@ AG-UI's `threadId` is the thread OpenBot sends your agent, and it isn't always t
   fresh start doesn't change. Moving the conversation to another Bot starts a new
   `openbotThreadId`: treat the conversation as new from then on.
 - In a group conversation, it's the group conversation's id. Every Bot in the group, running for
-  any member, gets the same `openbotThreadId`.
+  any member, gets the same `openbotThreadId`. Someone who has left the group and runs a Bot in
+  their old thread there gets that thread's own id, not the group's.
 - In a shared conversation, it's the shared conversation's id. Every Bot in it, running for any
-  member, gets the same `openbotThreadId`, and so does a member's private session with one of its
-  Bots.
+  member, gets the same `openbotThreadId`.
+- A member's private session with a Bot in a shared conversation has an `openbotThreadId` of its
+  own. It differs from the shared conversation's and stays the same on every run of that session.
+  What a member asks in private never shares an id with what everyone in the conversation sees.
 - For a subagent or a Bot another Bot handed work to, while the run is going, it's the conversation
   that asked for the work. Past five hand-offs, or where another person made one of them, it's made
   from the run's own `threadId` instead.
@@ -610,7 +613,8 @@ OpenBot's values from `context` entries in place of `forwardedProps`, and there 
 these two.
 
 Your agent must still run when either is missing. OpenBot leaves `openbotThreadId` out of a run when
-it can't look up the conversation, or the lookup is slow, rather than send a wrong one. Don't assume
+it can't look up the conversation, the lookup is slow, or the run names a group or shared
+conversation's own id in place of one of its threads, rather than send a wrong one. Don't assume
 either is there: fall back to `threadId`, or skip what you keep per conversation or per person for
 that run.
 
@@ -620,9 +624,15 @@ To keep files or notes for each conversation, name the folder by `openbotThreadI
 `threadId`, and decide what to do on a run without it. A folder named by `threadId` is lost after a
 fresh start, a group conversation gets one folder for each Bot and member, and a shared
 conversation one for each Bot. A one-to-one conversation moved to another Bot gets a new
-`openbotThreadId`, so the folder starts over there. Name a per-person folder by `openbotPerson.id`,
-never by the address or name, which can change. Treat both ids as names, not paths: check them
-before you use them in a path.
+`openbotThreadId`, so the folder starts over there.
+
+Everyone in a group or shared conversation can reach what's in its folder through your Bot. A
+member's private session in a shared conversation gets a folder of its own this way, so what they
+ask there stays out of the shared conversation's folder. Don't move notes from a private session's
+folder into the shared conversation's.
+
+Name a per-person folder by `openbotPerson.id`, never by the address or name, which can change.
+Treat both ids as names, not paths: check them before you use them in a path.
 
 ### Reserved context entries
 
