@@ -13,6 +13,7 @@ import { ExternalLink, openInBrowser } from "./ExternalLink";
 import { isHttpEndpointUrl } from "./http-endpoint-url";
 import { IconEye, IconEyeOff } from "./icons";
 import { ButtonMark, Mark } from "./Mark";
+import { NoMark } from "./NoMark";
 import { asProblem, InlineFailure, type Problem } from "./Problem";
 import { Sections, SetupRail } from "./Sections";
 import { type Progress, SetupProgress, StatusLine } from "./SetupProgress";
@@ -805,9 +806,11 @@ export function ProviderPicker({
         <EndpointMark />
       ) : r.mark ? (
         <Mark id={r.mark} name={r.name} />
-      ) : // Named alone (shared/ai-provider-brands.ts): its owner gives no mark we may use, so the
-      // mark column stays empty and the name is all, never a tile with the name set small in it.
-      null}
+      ) : (
+        // Its owner gives no mark we may use (shared/ai-provider-brands.ts): OpenBot's neutral
+        // tile, never a letter or the name set small in it.
+        <NoMark />
+      )}
       <span className="tile-name">{r.name}</span>
       <span className="tile-summary">{r.summary}</span>
     </label>
