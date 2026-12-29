@@ -119,8 +119,8 @@ const UPLOAD_INSTEAD =
   "A file on your own machine that your harness uploaded to OpenBot goes by the fileId it was given: pass that fileId instead of its contents. It is sent under the name it was uploaded under, so a name given with it isn't used. The upload is your harness's to make, with a credential you don't hold, so never make the upload yourself.";
 
 /**
- * The text rule below, as the server holds an upload to it (`uploadRefusedAsText`,
- * server/src/files/send-file-tool.ts): told only to a Bot offered the upload. The bytes are the file
+ * The text rule below, as the server holds an upload to it (the server's `uploadRefusedAsText`):
+ * told only to a Bot offered the upload. The bytes are the file
  * the harness uploaded, so the model is told to have the file itself uploaded, not to change an
  * encoding it never chose.
  */
