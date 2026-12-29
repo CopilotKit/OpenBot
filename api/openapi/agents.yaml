@@ -555,9 +555,10 @@ paths:
         send_file sends it, and is deleted if it is not sent within the
         install's staged-file window (a day by default,
         STAGED_ATTACHMENT_HOURS). A Bot holds at most 32 unsent uploads for one
-        person. What is uploaded is also held to a most, sent files counted
-        too: 100 files and 2 GB in one run, and 500 files and 10 GB for one
-        person in the last 24 hours, across their runs and Bots. A file past a
+        person. What is uploaded is also held to a most, sent files and files
+        sent with send_file by their contents counted too: 100 files and 2 GB
+        in one run, and 500 files and 10 GB for one person in the last 24
+        hours, across their runs and Bots. A file past a
         count is answered 409, and one past the bytes left 413, each with a
         detail that says which and that nothing was stored; a declared
         Content-Length past the bytes left is refused before the body is
@@ -1358,7 +1359,8 @@ components:
         and the detail says how long one not sent is kept, which is the
         install's staged-file window; or the run has uploaded 100 files, sent or
         not; or 500 files have been uploaded for the person in the last 24
-        hours. The detail says which.
+        hours. Files sent with send_file by their contents count toward the
+        100 and the 500 too. The detail says which.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'

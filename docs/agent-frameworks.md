@@ -364,10 +364,12 @@ person:
   retrying won't bring it back).
 - `409`: the Bot already holds 32 unsent uploads for this person; or the run has uploaded 100
   files, sent or not; or 500 files have been uploaded for this person in the last 24 hours, across
-  their runs and Bots. Each `detail` says which.
+  their runs and Bots. Files sent with `send_file` by their contents count toward the 100 and the
+  500 too. Each `detail` says which.
 - `413`: the file is larger than the largest file OpenBot takes, over the limit for its kind, too
   large once an Office file is unpacked, or more than what is left of what may be uploaded: 2 GB in
-  one run, and 10 GB for one person in the last 24 hours, sent files counted too. Each is a problem
+  one run, and 10 GB for one person in the last 24 hours, sent files and files sent with `send_file`
+  by their contents counted too. Each is a problem
   whose `detail` says which. A harness that
   proved its run has the rest of its upload read and thrown away before the `413` goes out, so a
   client that writes its whole body before it reads the answer still gets the `detail`. Past 128 MB
