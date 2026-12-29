@@ -113,6 +113,9 @@ afterAll(async () => {
   await server.stop(true);
 });
 
+const catalogues = JSON.parse(
+  readFileSync(join(LISTS, "catalogues.json"), "utf8"),
+);
 const TERRA = "gpt-5.6-terra";
 /** A deployment's own package, whose Bots start on the model OpenAI's API still serves. */
 const TENANT = "tenants/acme/model.yaml";
@@ -124,9 +127,7 @@ const check = (
   } = {},
 ) =>
   run({
-    source: recordedSource(
-      JSON.parse(readFileSync(join(LISTS, "catalogues.json"), "utf8")),
-    ),
+    source: recordedSource(catalogues),
     now: options.now ?? DECEMBER,
     locks: options.locks ?? [decemberLock],
     pages: {
@@ -256,9 +257,11 @@ const ASKED: Asked[] = [
   { provider: "bedrock", id: "global.anthropic.claude-sonnet-5-5" },
 ];
 const CARD = "model-card-anthropic-claude-sonnet-5-5.md";
-async function ask() {
+/** Every route's answer on a day, with some pages replaced. */
+async function ask(now: number, pages: typeof changed = {}) {
+  changed = pages;
   const errors: string[] = [];
-  const said = await readRoutes(ASKED, routes, DECEMBER, errors);
+  const said = await readRoutes(ASKED, routes, now, errors);
   const verdicts = Object.fromEntries(
     ASKED.map((one) => [`${one.provider}: ${one.id}`, said(one)]),
   );
@@ -266,7 +269,7 @@ async function ask() {
 }
 
 test("each plan and gateway is read on its own list", async () => {
-  const { errors, verdicts } = await ask();
+  const { errors, verdicts } = await ask(DECEMBER);
   expect(errors).toEqual([]);
   expect(
     Object.fromEntries(
@@ -312,7 +315,7 @@ test("a gateway that drops a model, or dates its end, says so", async () => {
   const list = JSON.parse(
     readFileSync(join(PAGES, FILES.openrouter), "utf8"),
   ) as { data: { id: string }[] };
-  changed = {
+  const { verdicts } = await ask(DECEMBER, {
     [FILES.openrouter]: JSON.stringify({
       data: list.data.map((row) =>
         row.id === id ? { ...row, expiration_date: "2027-02-01" } : row,
@@ -326,8 +329,7 @@ test("a gateway that drops a model, or dates its end, says so", async () => {
       "lifecycle:** Active",
       "lifecycle:** Legacy",
     ),
-  };
-  const { verdicts } = await ask();
+  });
   expect(verdicts[`openrouter: ${id}`]).toMatchObject({
     status: "deprecated",
     date: "2027-02-01",
@@ -344,8 +346,7 @@ test("a list that can't be read, or that changed shape, is an error naming its a
       ["gone", new Response("Not found", { status: 404 })],
       ["another page", "<!doctype html><html><body>Welcome</body></html>"],
     ] as const) {
-      changed = { [file]: answer };
-      const { errors } = await ask();
+      const { errors } = await ask(DECEMBER, { [file]: answer });
       expect(errors, `${file}: ${how}`).toHaveLength(1);
       expect(errors[0], `${file}: ${how}`).toContain(file);
     }
