@@ -7,10 +7,15 @@ import { compile } from "tailwindcss";
 import { getGetBotDelegationResponseMock } from "@/lib/api/generated/agents/agents.msw";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { ORGANIZATION_ACCESS_REMOVED } from "@/components/channels/add-model-key-link";
+import {
+  TURN_ORIGIN_ACTIVITY,
+  turnOriginMessageId,
+} from "@openbot/shared/turn-origin";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { storedPage } from "./stored-thread";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
@@ -104,6 +109,13 @@ type Kept = {
 };
 
 let mode: Mode = "answers";
+/** Whether the server reads a long conversation a page at a time, as every current one does. */
+let paged = false;
+/**
+ * The app's styles, served with the page as the app's build serves them. Added only once the page is
+ * up, nothing scrolls while the conversation opens, and it reads itself back to its first message.
+ */
+let servedStyles = "";
 /** The server's own record of each run in the thread (bot_runs): what it answered and left. */
 let recorded: { asked: string | null; last: string; at: string }[] = [];
 let thread: Said[] = [];
@@ -248,6 +260,8 @@ function cutOffTurn(kept: { code: string; detail: string }, usedTool: boolean) {
 
 function reset() {
   mode = "answers";
+  paged = false;
+  servedStyles = "";
   recorded = [];
   thread = [];
   runs = [];
@@ -368,7 +382,8 @@ function run(input: { runId: string; messages: Said[] }): Response {
     at: new Date().toISOString(),
   });
   thread.push({ id: messageId, role: "assistant", content: answered });
-  const snapshot = [...thread];
+  // Only what the run was sent, when the history is read a page at a time: never the whole thread.
+  const snapshot = paged ? null : [...thread];
   setTimeout(() => {
     emit(one, {
       type: "RUN_STARTED",
@@ -377,7 +392,7 @@ function run(input: { runId: string; messages: Said[] }): Response {
     emit(one, { type: "TEXT_MESSAGE_START", messageId, role: "assistant" });
     emit(one, { type: "TEXT_MESSAGE_CONTENT", messageId, delta: answered });
     emit(one, { type: "TEXT_MESSAGE_END", messageId });
-    emit(one, { type: "MESSAGES_SNAPSHOT", messages: snapshot });
+    if (snapshot) emit(one, { type: "MESSAGES_SNAPSHOT", messages: snapshot });
     emit(one, { type: "RUN_FINISHED" });
     one.over = true;
     for (const send of listeners)
@@ -447,6 +462,14 @@ async function answer(request: Request): Promise<Response | undefined> {
       authProviders: [],
       ssoConfigured: false,
       ssoRequired: false,
+      // A run then carries only what the page holds, and the server puts the rest back.
+      ...(paged
+        ? {
+            runPartsByReference: true,
+            runStateByReference: true,
+            runHistoryByReference: true,
+          }
+        : {}),
     });
   if (/\/conversations\/[^/]+\/(activity|signal-busy|mark-read)$/.test(path))
     return new Response(null, { status: 204 });
@@ -478,7 +501,12 @@ async function answer(request: Request): Promise<Response | undefined> {
       },
     });
   if (/\/threads\/[^/]+\/messages$/.test(path))
-    return json({ messages: thread });
+    return json(
+      storedPage(
+        thread,
+        paged ? new URL(request.url).searchParams : new URLSearchParams(),
+      ),
+    );
   return undefined;
 }
 
@@ -587,7 +615,7 @@ beforeAll(async () => {
         return (await answer(request)) ?? json({ detail: "Not found." }, 404);
       const theme = url.searchParams.get("theme") ?? "light";
       return new Response(
-        `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/conversation.js"></script></body></html>`,
+        `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>${servedStyles}</style></head><body><div id="root"></div><script type="module" src="/conversation.js"></script></body></html>`,
         { headers: { "content-type": "text/html" } },
       );
     },
@@ -635,14 +663,19 @@ afterAll(async () => {
   await server?.stop(true);
 }, BROWSER_TEARDOWN_MS);
 
-/** Styled for everything now on the page, as the app's build styles it. */
-async function style(page: Page) {
+/** The styles for everything now on the page, as the app's build makes them. */
+async function stylesOf(page: Page) {
   const classes = await page.evaluate(() =>
     [...document.querySelectorAll("[class]")].flatMap((element) => [
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  return stylesheet([...new Set(classes)]);
+}
+
+/** Styled for everything now on the page, as the app's build styles it. */
+async function style(page: Page) {
+  await page.addStyleTag({ content: await stylesOf(page) });
 }
 
 /**
@@ -724,7 +757,7 @@ async function shoot(
 
 /** Where the page is opened: the conversation, with the test's quiet period. */
 const address = (theme: string) =>
-  `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}`;
+  `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}${paged ? "&deploymentFirst=1" : ""}`;
 
 const LOOKS = [
   { theme: "light", width: 1440, height: 900 },
@@ -991,4 +1024,234 @@ describe.skipIf(!asked)("a turn that ran, then ended part way", () => {
             await page.close();
           }
         }, 60_000);
+});
+
+const HOURLY = "Check the support inbox.";
+const ASKED_SINCE = "Which customer wrote most?";
+const ANSWERED_SINCE = "Northwind wrote most.";
+/** The steps of each routine run: a call and its result apiece, so three runs are over a page. */
+const STEPS = 20;
+/** What each run reports under its first line: a screenful, so the conversation doesn't read back by itself. */
+const REPORT = Array.from(
+  { length: 24 },
+  (_, line) => `Message ${line + 1} was read and filed.`,
+).join("\n\n");
+
+/**
+ * A routine's run as the thread keeps one: the app's own line for what started it (never a message
+ * from the person), its steps, and its reply. `recordedAs` is what the server's record of the run
+ * says it wrote last.
+ */
+function routineRan(name: string, minute: number, recordedAs?: string) {
+  const reply = `${name}-reply`;
+  thread.push({
+    id: turnOriginMessageId(name),
+    role: "activity",
+    activityType: TURN_ORIGIN_ACTIVITY,
+    content: { kind: "routine", instruction: HOURLY },
+  } as Said);
+  for (let step = 0; step < STEPS; step += 1) {
+    const call = `${name}-call-${step}`;
+    thread.push(
+      {
+        id: `${name}-step-${step}`,
+        role: "assistant",
+        content: "",
+        toolCalls: [{ id: call, name: "search_inbox", args: "{}" }],
+      } as Said,
+      {
+        id: `${name}-result-${step}`,
+        role: "tool",
+        content: "{}",
+        toolCallId: call,
+      } as Said,
+    );
+  }
+  thread.push({ id: reply, role: "assistant", content: `Done: ${name}.\n\n${REPORT}` });
+  recorded.push({ asked: null, last: recordedAs ?? reply, at: at(minute) });
+}
+
+/** A time in the night the routine ran through. */
+const at = (minute: number) =>
+  new Date(Date.UTC(2026, 11, 29, 0, minute)).toISOString();
+
+function routineRefused(minute: number) {
+  refuseRoutine(HOURLY, ROUTINE_REFUSED);
+  const turn = refused.at(-1);
+  if (!turn) throw new Error("nothing was kept");
+  const before = ranBefore(at(minute));
+  turn.createdAt = at(minute);
+  turn.afterMessageId = before[0] ?? null;
+  turn.afterMessageIds = before;
+}
+
+/** A person's question and its answer, some time after. */
+function personAsked(minute: number) {
+  thread.push(
+    { id: "asked-since", role: "user", content: ASKED_SINCE },
+    { id: "answered-since", role: "assistant", content: ANSWERED_SINCE },
+  );
+  recorded.push({
+    asked: "asked-since",
+    last: "answered-since",
+    at: at(minute),
+  });
+}
+
+/*
+ * A TURN THAT DIDN'T HAPPEN NEVER SITS BELOW ONES THAT DID. A routine was refused several times in a
+ * row, then ran every hour. The refusals stayed at the bottom of the conversation, under every later
+ * reply, through a reload: a long conversation opens at its newest page, the messages the refusals
+ * came after were further back than that, and a refusal with none of its messages held was drawn at
+ * the end.
+ */
+const PLACES = [
+  {
+    name: "after a run further back than the page it opens at",
+    seed: () => {
+      routineRan("first", 1);
+      for (const minute of [10, 11, 12]) routineRefused(minute);
+      for (const hour of [1, 2]) routineRan(`later-${hour}`, 20 + hour);
+      personAsked(30);
+      for (let hour = 3; hour <= 22; hour += 1)
+        routineRan(`later-${hour}`, 30 + hour);
+    },
+    above: "Done: first.",
+    below: "Done: later-1.",
+  },
+  {
+    name: "before anything had run",
+    seed: () => {
+      for (const minute of [10, 11, 12]) routineRefused(minute);
+      for (const hour of [1, 2]) routineRan(`later-${hour}`, 20 + hour);
+      personAsked(30);
+      for (let hour = 3; hour <= 22; hour += 1)
+        routineRan(`later-${hour}`, 30 + hour);
+    },
+    above: null,
+    below: "Done: later-1.",
+  },
+  {
+    name: "after a run whose last message the conversation keeps under another id",
+    seed: () => {
+      personAsked(1);
+      routineRan("first", 2, "never-reached-the-thread");
+      for (const minute of [10, 11, 12]) routineRefused(minute);
+      routineRan("later-1", 20);
+    },
+    above: ANSWERED_SINCE,
+    below: "Done: later-1.",
+  },
+];
+
+describe.skipIf(!asked)("refused turns, then turns that ran", () => {
+  for (const engine of engines)
+    for (const look of LOOKS)
+      for (const [number, place] of PLACES.entries())
+        test(`the newest reply is last, and the refusals are where they happened: ${place.name}, in ${engine}, ${look.theme}, ${look.width}px`, async () => {
+          reset();
+          paged = true;
+          place.seed();
+          const newest = String(thread.at(-1)?.content).split("\n")[0] ?? "";
+          const browser = browsers.get(engine);
+          if (!browser) throw new Error(`no ${engine}`);
+          const opened = () =>
+            browser.newPage({
+              viewport: { width: look.width, height: look.height },
+              colorScheme: look.theme,
+              reducedMotion: "reduce",
+            });
+          // A look at it first, by somebody else, for the styles it takes.
+          const first = await opened();
+          try {
+            await first.goto(address(look.theme));
+            await first
+              .getByText(newest, { exact: true })
+              .waitFor({ timeout: 15_000 });
+            await first
+              .getByRole("textbox", { name: "Message" })
+              .waitFor({ timeout: 15_000 });
+            servedStyles = await stylesOf(first);
+          } finally {
+            await first.close();
+          }
+          const page = await opened();
+          page.on("pageerror", (error) => console.error(error));
+          const shown = {
+            words: [
+              newest,
+              place.below,
+              RESTORED,
+              "Restored",
+              ...(place.above ? [place.above] : []),
+            ],
+            refusals: { refusal: ROUTINE_REFUSED },
+          };
+          const drawn = () => drawnOrder(page, shown);
+          const shot = (step: string) =>
+            shoot(
+              page,
+              `place-${number + 1}-${step}`,
+              engine,
+              look.theme,
+              look.width,
+            );
+          try {
+            await page.goto(address(look.theme));
+            await page
+              .getByText(newest, { exact: true })
+              .waitFor({ timeout: 15_000 });
+            await style(page);
+            await shot("opened");
+            console.log(`[${engine}] opened: ${(await drawn()).join(" | ")}`);
+            await expectSettled(async () => (await drawn()).at(-1)).toBe(
+              newest,
+            );
+
+            // Live: the page stays open, and the next turn's reply is last.
+            await send(page, RESTORED);
+            await page
+              .getByText("Restored", { exact: true })
+              .waitFor({ timeout: 15_000 });
+            await expectSettled(async () => (await drawn()).slice(-2)).toEqual([
+              RESTORED,
+              "Restored",
+            ]);
+
+            // After a reload too.
+            await page.reload();
+            await page
+              .getByText("Restored", { exact: true })
+              .waitFor({ timeout: 15_000 });
+            await style(page);
+            await shot("reloaded");
+            console.log(`[${engine}] reloaded: ${(await drawn()).join(" | ")}`);
+            await expectSettled(async () => (await drawn()).at(-1)).toBe(
+              "Restored",
+            );
+
+            // Scrolled back to them, all three are where they happened, together.
+            const log = page.locator('[data-slot="message-scroller-viewport"]');
+            await expectSettled(async () => {
+              await log.evaluate((element) => {
+                element.scrollTop = 0;
+              });
+              const order = await drawn();
+              const first = order.indexOf("refusal");
+              return order.slice(
+                Math.max(0, first - (place.above ? 1 : 0)),
+                order.indexOf(place.below) + 1,
+              );
+            }).toEqual([
+              ...(place.above ? [place.above] : []),
+              "refusal",
+              "refusal",
+              "refusal",
+              place.below,
+            ]);
+            await shot("scrolled-back");
+          } finally {
+            await page.close();
+          }
+        }, 180_000);
 });
