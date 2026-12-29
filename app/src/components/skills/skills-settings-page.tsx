@@ -56,6 +56,10 @@ import { queryClient } from "@/query-client";
 import { NewSkill } from "./new-skill";
 import { useSkillUpload } from "./skill-upload";
 
+/** The one line under Skills: what a skill is, and where to choose the Bots that use it. */
+export const SKILLS_DESCRIPTION =
+  "A skill tells a Bot how to do one kind of task. Open one of yours to choose which Bots use it.";
+
 /** The mark beside a skill's title on the list: how it was made. */
 const ORIGIN_MARK: Record<SkillOrigin, string> = {
   written: "Written",
@@ -290,6 +294,12 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
             </DropdownMenuItem>
           </>
         }
+        /*
+         * Each skill row says how many Bots use it, and a skill of yours opens to a switch per Bot.
+         * FOUND IN DOGFOODING (19 Dec 2026, OB-DESIGN-6): nothing on this screen said so, and Mark
+         * went looking for a way to keep one skill on one Bot.
+         */
+        description={SKILLS_DESCRIPTION}
         onSearch={setSearch}
         search={search}
       >

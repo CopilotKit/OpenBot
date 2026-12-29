@@ -194,6 +194,22 @@ test("your written and learned skills are one list, each marked with how it was 
   expect(within(yours).getByText("Weekly report")).toBeTruthy();
 });
 
+/*
+ * OB-DESIGN-6, found in dogfooding (19 Dec 2026): someone wanted one skill on one Bot and found
+ * nothing on Skills saying where. The sentence under the heading is what's under test here.
+ */
+for (const edition of ["team", "personal"] as const) {
+  test(`in the ${edition} edition, Skills says to open a skill to choose which Bots use it`, async () => {
+    const view = draw(edition);
+    await view.findByRole("heading", { name: "Plugins" });
+    expect(
+      view.getByText(
+        "A skill tells a Bot how to do one kind of task. Open one of yours to choose which Bots use it.",
+      ),
+    ).toBeTruthy();
+  });
+}
+
 test("in the personal edition, the skills written for every Bot are yours too, and open their own page", async () => {
   const view = draw("personal");
   await view.findByRole("heading", { name: "Plugins" });
