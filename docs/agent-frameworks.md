@@ -176,8 +176,10 @@ A run's `openbotRun` works only while its run is going, or for 2 minutes after t
 only while the person the run is for is still a member of the organization, not suspended or
 removed. Within that it lasts at most 12 hours unless the deployment sets
 `AGENT_RUN_ASSERTION_SECONDS`, so a run that waits on a long job can still call back when the job
-ends; take it from the request you are answering. That holds beside the Bot's own callback token,
-or the token of an agent on the organization's list that the Bot runs on. Beside the
+ends; take it from the request you are answering. While it waits, your agent has to keep sending on
+its stream: OpenBot ends a request whose stream sends nothing for five and a half minutes, by
+default ([If your Bot goes quiet](#if-your-bot-goes-quiet)). That holds beside the Bot's own
+callback token, or the token of an agent on the organization's list that the Bot runs on. Beside the
 deployment-wide `AGENT_TOOL_TOKEN`, which is good for every Bot, a run's `openbotRun` lasts at most
 10 minutes from when it was sent, or less if `AGENT_RUN_ASSERTION_SECONDS` is shorter.
 
@@ -249,7 +251,11 @@ harness uploaded goes by its `fileId`. Your harness offers the model its own way
 
 A run's `openbotRun` lasts at most 12 hours unless the deployment sets
 `AGENT_RUN_ASSERTION_SECONDS` ([configuration](configuration.md)), long enough for a run that waits
-an hour or more on a job of its own and then calls a tool back or sends what the job made. It is
+an hour or more on a job of its own and then calls a tool back or sends what the job made. The run
+lasts only while your agent's stream stays open and keeps sending: an event, or a heartbeat (an SSE
+comment line, `: ping`, every 15 seconds or so). A stream with nothing on it for
+`AGENT_STALL_TIMEOUT_MS` (330000 milliseconds, five and a half minutes, by default) is ended
+([If your Bot goes quiet](#if-your-bot-goes-quiet)), and the job's result has nowhere to go. It is
 meant for that one run: take it from the request you are answering, never from an earlier one, and
 throw it away when the run ends. A call made with it after that may be refused. A call with an
 expired one is refused `401`, and so is a call made more than 2 minutes after its run ended, or for a
