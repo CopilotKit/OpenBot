@@ -1,6 +1,6 @@
 # LangGraph in TypeScript, as a Bot. Node 22, because LangGraph JS 1.x requires it, running the
 # TypeScript sources directly (Node strips the types), so the image holds no build step.
-FROM node:22.24.0-bookworm-slim@sha256:33e98153370617144233984251c9a2cb01784ecedc8dad02f5f79c68ad6c247c
+FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
 
 WORKDIR /app
 

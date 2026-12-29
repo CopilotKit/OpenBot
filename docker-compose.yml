@@ -746,7 +746,7 @@ services:
   # published, never built from this tree.
   agent-harness:
     profiles: ["harness"]
-    image: ${PICKED_HARNESS_IMAGE:-busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec}
+    image: ${PICKED_HARNESS_IMAGE:-busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5}
     pull_policy: missing
     ports:
       # Loopback, and on the image's own port on both sides. The server is a host process, so it
