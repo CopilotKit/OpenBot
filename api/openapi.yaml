@@ -166,7 +166,7 @@ tags:
   - name: Bug reports
     description: A person reporting something that went wrong, with what they expected and a screenshot or file if they like. OpenBot adds what is needed to look into it by itself, and never answers that part back. Each person sees their own reports and where each stands; an admin sees everybody's.
   - name: Licence
-    description: 'The licence an OpenBot a company runs itself runs on: which kind it is and when it ends, and asking OpenBot by CopilotKit for more time. Only for its administrators. OpenBot Cloud has none.'
+    description: 'The licence an OpenBot a company runs itself runs on: which kind it is and when it ends, and asking OpenBot by CopilotKit for more time, only for its administrators; and its billing state, for every member. OpenBot Cloud has none.'
   - name: Chief of Staff
     description: 'A person''s Chief of Staff: one Bot of their own that looks across the Bots they use and brings them what matters. Which Bots it covers, whether each reports to it or reaches the person directly, its instructions and their history, and what it closed. Each person''s is theirs alone.'
   - name: Proactivity activity
@@ -570,7 +570,7 @@ paths:
         - Audit events
       operationId: listAuditEvents
       summary: List audit events
-      description: 'Return one page of the organization''s audit trail, newest first, narrowed by the filters given. Each organization has its own trail, and an event is on the trail of the organization it happened in. What happens to the organization itself is on its trail too: organization.created, organization.renamed, organization.member_invited, organization.invitation_canceled, organization.member_joined, organization.member_removed, organization.member_role_changed and organization.deleted, and its teams: team.created, team.updated, team.deleted, team.member_added, team.member_role_changed, team.member_removed and team.models_changed (the models before and after, each null when the team set none). A run refused on its model is model.refused: its payload names the model (provider/model), its source, and the rule that refused it (organization or team); when the rule is team, teams lists the teams whose lists applied to the person then, each with its id and its name as it was then ({ id, name }). An event written before this has no teams. Each filter narrows the events, and a filter that takes several values separated by commas matches any of them. A value that names nothing in the trail matches no event rather than being refused. search narrows the events to those holding what was typed, over the whole trail and not only one page of it. A missing cursor starts at the newest event and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Only an administrator of the organization may read its trail.'
+      description: 'Return one page of the organization''s audit trail, newest first, narrowed by the filters given. Each organization has its own trail, and an event is on the trail of the organization it happened in. What happens to the organization itself is on its trail too: organization.created, organization.renamed, organization.member_invited, organization.invitation_canceled, organization.member_joined, organization.member_removed, organization.member_role_changed, organization.plan_canceled, organization.plan_kept and organization.deleted, and its teams: team.created, team.updated, team.deleted, team.member_added, team.member_role_changed, team.member_removed and team.models_changed (the models before and after, each null when the team set none). A run refused on its model is model.refused: its payload names the model (provider/model), its source, and the rule that refused it (organization or team); when the rule is team, teams lists the teams whose lists applied to the person then, each with its id and its name as it was then ({ id, name }). An event written before this has no teams. Each filter narrows the events, and a filter that takes several values separated by commas matches any of them. A value that names nothing in the trail matches no event rather than being refused. search narrows the events to those holding what was typed, over the whole trail and not only one page of it. A missing cursor starts at the newest event and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Only an administrator of the organization may read its trail.'
       security:
         - webSession: []
         - appOAuth:
@@ -16224,7 +16224,7 @@ paths:
         - Organizations
       operationId: createOrganizationInvitation
       summary: Invite somebody to an organization
-      description: 'Invite the person with this email address to join the organization with a role. They need no account yet: the invitation waits for whoever signs in with that address, and they see it in OpenBot then. Where OpenBot can send email, it also emails them; delivery says which happened, so the inviter knows whether to pass the link on themselves. The invitation lasts seven days. Inviting an address again after its invitation expired or was declined starts a new one. Only an owner or an admin of this organization can. An organization that pays for each member needs a free seat for the person: with none, the invitation is refused with SEAT_REQUIRED and addSeatUrl, and nothing is invited. A repeated request with the same Idempotency-Key and body returns the first result.'
+      description: 'Invite the person with this email address to join the organization with a role. They need no account yet: the invitation waits for whoever signs in with that address, and they see it in OpenBot then. Where OpenBot can send email, it also emails them; delivery says which happened, so the inviter knows whether to pass the link on themselves. The invitation lasts seven days. Inviting an address again after its invitation expired or was declined starts a new one. Only an owner or an admin of this organization can. An organization that pays for each member needs a free seat for the person. Where it has a card saved for this (cardOnFile on its plan), inviting adds the seat, and the part of the month that is left is on the next invoice. Otherwise the invitation is refused with SEAT_REQUIRED and addSeatUrl, and nothing is invited. A repeated request with the same Idempotency-Key and body returns the first result, and adds no second seat.'
       security:
         - webSession: []
         - appOAuth:
@@ -16329,7 +16329,7 @@ paths:
       operationId: getOrganizationPlan
       x-openbot-singleton: true
       summary: Read an organization's plan
-      description: 'Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent and freeRunsUsed are the caller''s own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else. While runs wait for a card, a member whose own runs are held back is told who the organization''s owners and admins are (admins), and an owner or an admin is told whose runs are held back (heldBack).'
+      description: 'Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent and freeRunsUsed are the caller''s own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else. While runs wait for a card, a member whose own runs are held back is told who the organization''s owners and admins are (admins), and an owner or an admin is told whose runs are held back (heldBack). billingUrl is where an owner or an admin adds a card at any time, before one is needed, and cardOnFile says whether there is one. billingAddressNeeded asks an owner or an admin for a billing address.'
       security:
         - webSession: []
         - appOAuth:
@@ -16350,6 +16350,8 @@ paths:
               examples:
                 free:
                   $ref: '#/components/examples/OrganizationPlanFree'
+                freeCardOnFile:
+                  $ref: '#/components/examples/OrganizationPlanFreeCardOnFile'
                 freeRunsUsedUp:
                   $ref: '#/components/examples/OrganizationPlanFreeRunsUsedUp'
                 freeRunsUsedUpMember:
@@ -16374,6 +16376,152 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/plan/cancel:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Organizations
+      operationId: cancelOrganizationPlan
+      summary: Cancel an organization's plan
+      description: 'Stop the plan from renewing. It keeps running until the end of the month already paid for (endsAt), and nothing is refunded. Seats added this month and not charged yet are on one last invoice when it ends; nothing is charged after that. Nothing in the organization is deleted. Until endsAt, keepOrganizationPlan undoes it. After it, the organization is where it was without a plan: people with free runs left can still use them, and a new plan starts only once an owner or an admin adds a card again. Only an owner or an admin of an organization that has a billingUrl can. Canceling a plan that is already canceled changes nothing and answers the same plan. A repeated request with the same Idempotency-Key returns the first result.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - organizations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The plan, with the day it ends.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationPlan'
+              examples:
+                cancel:
+                  $ref: '#/components/examples/OrganizationPlanCanceled'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/PlanNotRunning'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BillingUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/plan/keep:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Organizations
+      operationId: keepOrganizationPlan
+      summary: Keep a canceled plan
+      description: 'Undo cancelOrganizationPlan before the plan has ended: it renews again, on the card already saved, with nothing charged now. Once it has ended it can''t be kept, and is refused with 409. Only an owner or an admin of an organization that has a billingUrl can. Keeping a plan that isn''t canceled changes nothing and answers the same plan. A repeated request with the same Idempotency-Key returns the first result.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - organizations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The plan, renewing again.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationPlan'
+              examples:
+                keep:
+                  $ref: '#/components/examples/OrganizationPlanActive'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/PlanNotRunning'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BillingUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/plan/invoices:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Organizations
+      operationId: listOrganizationPlanInvoices
+      summary: List an organization's invoices
+      description: Return one page of the invoices for the organization's plan, newest first, an ended plan's included. An organization that was never charged has none. Only an owner or an admin can read them. An organization without a billingUrl has none here. A missing cursor starts at the first page and nextCursor null ends the list.
+      security:
+        - webSession: []
+        - appOAuth:
+            - organizations:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of invoices.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationPlanInvoicePage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/OrganizationPlanInvoicePageLast'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BillingUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
   /api/v2/people/me/invitations:
@@ -35959,6 +36107,151 @@ paths:
           $ref: '#/components/responses/LicenceExtensionNotSent'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/billing:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Licence
+      operationId: getBilling
+      summary: Read the billing state of a self-hosted licence
+      description: Return the billing state of the licence this OpenBot runs on, and what it means for the caller. Any member can read it. A licence is for the whole OpenBot, so status is the same in every organization; canPay and billingUrl are the caller's own. status is none where the licence has no billing state, which a client reads as nothing to show. Ask only where getDeployment's licenceStatus is true. While status is locked, signing in and reading go on working, and what would start a Bot is refused with PLAN_REQUIRED.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - organizations:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The billing state, or status none where there is none.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Billing'
+              examples:
+                none:
+                  $ref: '#/components/examples/BillingNoneExample'
+                trial:
+                  $ref: '#/components/examples/BillingTrialExample'
+                trialCarriesOn:
+                  $ref: '#/components/examples/BillingTrialCarriesOnExample'
+                paid:
+                  $ref: '#/components/examples/BillingPaidExample'
+                paidEnds:
+                  $ref: '#/components/examples/BillingPaidEndsExample'
+                paymentFailed:
+                  $ref: '#/components/examples/BillingPaymentFailedExample'
+                locked:
+                  $ref: '#/components/examples/BillingLockedExample'
+                lockedMember:
+                  $ref: '#/components/examples/BillingLockedMemberExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/billing/refresh:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Licence
+      operationId: refreshBilling
+      summary: Check the billing state of a self-hosted licence again
+      description: 'Bring the billing state up to date now, such as when an administrator comes back from billingUrl, and answer it as getBilling does. When it can''t be brought up to date just now, this still answers 200 with the last state known: asOf says from when. Only an administrator of the organization `default` can ask.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The billing state as it is known now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Billing'
+              examples:
+                paid:
+                  $ref: '#/components/examples/BillingPaidExample'
+                locked:
+                  $ref: '#/components/examples/BillingLockedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/billing/notice-views:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Licence
+      operationId: recordBillingNoticeShown
+      summary: Record that the caller was shown the billing notice
+      description: 'Record that the notice getBilling''s noticeDue asks for is on the caller''s screen, so it isn''t due again for them for a while, on any of their devices. It is about the caller alone: everybody else''s notice stays due. Recording it again, or when none is due, changes nothing and answers 204 too.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The notice was recorded as shown.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/attachment-uploads:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -55385,7 +55678,11 @@ components:
             - string
             - 'null'
           format: date-time
-          description: When the plan's current month ends, while status is active. Null otherwise.
+          description: When the plan's current month ends and it renews, while status is active. Null otherwise, and once the plan is canceled (endsAt).
+        endsAt:
+          type: string
+          format: date-time
+          description: When the plan ends, once an owner or an admin has canceled it. Bots keep running until then, and it doesn't renew. Present only while a canceled plan is still running; absent otherwise, and from a server that predates it.
         addCardUrl:
           type:
             - string
@@ -55393,6 +55690,19 @@ components:
           format: uri-reference
           maxLength: 2048
           description: Where an owner or an admin goes in the browser to add a card, or to update it after a failed payment. A page to open, not an API call. Null for a member, and when the organization needs no card. Set for an owner or an admin whose own free runs are left while other members' runs wait for the card (heldBackCount above 0).
+        billingUrl:
+          type:
+            - string
+            - 'null'
+          format: uri-reference
+          maxLength: 2048
+          description: Where an owner or an admin goes in the browser to add a card before one is needed, or to see and change how the organization pays. A page to open, not an API call. Unlike addCardUrl it doesn't mean anything is waiting for a card, so don't prompt because it is set. Null for a member, and where there is nothing to open. Present only while required is true; absent otherwise, and from a server that predates it.
+        cardOnFile:
+          type: boolean
+          description: True when the organization has a card saved that OpenBot uses without asking again. When somebody's free runs end, the organization goes onto the plan and their run goes ahead. While status is active, inviting somebody adds a seat, and the part of the month that is left is on the next invoice. False when there is none. Absent when the organization pays in a way that needs each seat bought first (SEAT_REQUIRED), while required is false, and from a server that predates it.
+        billingAddressNeeded:
+          type: boolean
+          description: 'True when the organization''s billing address is missing or can''t be recognized, so sales tax can''t be worked out. Nothing stops for it: Bots run and people can be invited. Ask an owner or an admin for the address, which they give at billingUrl. Sent only to an owner or an admin, and only while it is needed; absent otherwise, and from a server that predates it.'
         admins:
           type: array
           maxItems: 100
@@ -55409,6 +55719,64 @@ components:
           type: integer
           minimum: 0
           description: 'How many members'' runs can''t start until a card is added or updated, the reader left out: heldBack''s people, and any past its first 100. Present exactly when heldBack is.'
+    OrganizationPlanInvoice:
+      type: object
+      description: One invoice for the organization's plan.
+      required:
+        - id
+        - issuedAt
+        - totalCents
+        - status
+        - url
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The invoice's id. Opaque.
+        issuedAt:
+          type: string
+          format: date-time
+          description: When it was issued.
+        totalCents:
+          type: integer
+          minimum: 0
+          description: What it comes to, sales tax included, in US cents.
+        status:
+          type: string
+          x-extensible-enum:
+            - paid
+            - unpaid
+            - refunded
+            - partially_refunded
+          description: paid, or unpaid while a payment is still owed. An unpaid one is paid by updating the card at billingUrl. refunded once everything charged for it was given back, or partially_refunded once a part of it was. Show an invoice whose status you don't know without one.
+        refundedCents:
+          type: integer
+          minimum: 1
+          description: How much was given back, sales tax included, in US cents. Present exactly when status is refunded or partially_refunded.
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Where to read or download the invoice, in the browser. Anyone with the address can open it, and it stops working after a while, so read the list again instead of keeping it.
+    OrganizationPlanInvoicePage:
+      type: object
+      description: One page of an organization's invoices, newest first.
+      required:
+        - invoices
+        - nextCursor
+      properties:
+        invoices:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/OrganizationPlanInvoice'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
     Invitation:
       type: object
       description: An invitation as the person it was sent to sees it. status is the server's verdict.
@@ -68467,6 +68835,93 @@ components:
           x-extensible-enum:
             - sent
           description: 'sent: the request reached OpenBot by CopilotKit. Read a value you don''t know as sent.'
+    Billing:
+      type: object
+      description: The billing state of a self-hosted licence, for the caller.
+      required:
+        - status
+        - since
+        - asOf
+        - trialEndsAt
+        - trialDaysLeft
+        - locksAt
+        - daysUntilLock
+        - lockReason
+        - canPay
+        - billingUrl
+        - connected
+        - noticeDue
+      properties:
+        status:
+          type: string
+          x-extensible-enum:
+            - none
+            - trial
+            - paid
+            - payment_failed
+            - locked
+          description: 'none: the licence has no billing state, and getLicence says all there is to show. trial: it is on a trial. paid: it is paid. payment_failed: a payment failed, and Bots still run. locked: Bots don''t run until the billing state changes. A later OpenBot may add a status; read one you don''t know as none.'
+        since:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When this status began. For payment_failed, the first payment that failed. Null when status is none.
+        asOf:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: The moment this state was true. A later one replaces an earlier one. Null when status is none.
+        trialEndsAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When the trial ends or ended. Null where there is none to tell of.
+        trialDaysLeft:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          description: Whole days until the trial ends, rounded down. Null unless status is trial.
+        locksAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When status becomes locked if nothing changes, for showing to people. During a trial, null means it carries on by itself when the trial ends. While paid, a date means the plan was cancelled and ends then. Null where nothing is set to lock it.
+        daysUntilLock:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          description: Whole days until locksAt, rounded down. Null unless status is payment_failed.
+        lockReason:
+          type:
+            - string
+            - 'null'
+          x-extensible-enum:
+            - trial_ended
+            - payment_failed
+            - cancelled
+          description: 'Why status is locked: the trial ended, a payment failed, or the plan was cancelled. Null while it isn''t locked, or where the reason isn''t known. A later OpenBot may add a reason; read one you don''t know as null.'
+        canPay:
+          type: boolean
+          description: 'Whether the caller can settle it: an administrator of the organization `default`. Anybody else asks an admin.'
+        billingUrl:
+          type:
+            - string
+            - 'null'
+          format: uri
+          maxLength: 2048
+          description: The billing page, opened in the browser. Null where canPay is false, and while its address isn't known.
+        connected:
+          type: boolean
+          description: Whether this OpenBot is connected for managed updates. While it is false, a change on the billing page still shows here, though it can take longer, and the licence doesn't renew by itself until an administrator connects it (startManagementEnrollment).
+        noticeDue:
+          type: boolean
+          description: Whether to show the caller the notice about a failed payment now. Once it is on screen, say so with recordBillingNoticeShown.
     AttachmentUploadStart:
       type: object
       additionalProperties: false
@@ -78013,6 +78468,48 @@ components:
                 code: INVITATION_NOT_FOUND
                 category: not_found
                 retryable: false
+                requestId: req_example
+                traceId: trace_example
+    PlanNotRunning:
+      description: 'The organization has no plan running that can be canceled or kept: it never had one, it has ended, or the organization has no billingUrl. Or the Idempotency-Key was used for a different request.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            ended:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: This plan has ended. Add a card to start a new one.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BillingUnavailable:
+      description: This OpenBot could not reach billing just now, so nothing was changed. Asking again may work.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unreachable:
+              value:
+                type: https://open.bot/errors/service-unavailable
+                title: A service OpenBot depends on is unavailable.
+                status: 503
+                detail: Couldn't reach billing just now. Try again in a moment.
+                code: SERVICE_UNAVAILABLE
+                category: dependency
+                retryable: true
                 requestId: req_example
                 traceId: trace_example
     InvitationNotFound:
@@ -88439,6 +88936,21 @@ components:
         trialEndsAt: null
         renewsAt: null
         addCardUrl: null
+        billingUrl: /api/auth/hosted/billing?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
+        cardOnFile: false
+    OrganizationPlanFreeCardOnFile:
+      summary: On the free allowance with a card already saved, read by an admin. Nothing asks for a card when the free runs end.
+      value:
+        required: true
+        status: free
+        freeRunsUsedPercent: 42
+        freeRunsUsed: 212
+        freeRunsLimit: 500
+        trialEndsAt: null
+        renewsAt: null
+        addCardUrl: null
+        billingUrl: /api/auth/hosted/billing?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
+        cardOnFile: true
     OrganizationPlanFreeRunsUsedUp:
       summary: Every free run used and no plan yet, read by an admin.
       value:
@@ -88490,13 +89002,15 @@ components:
         renewsAt: null
         addCardUrl: null
     OrganizationPlanActive:
-      summary: An organization on the plan.
+      summary: An organization on the plan with a card saved, read by an admin. Inviting somebody adds a seat.
       value:
         required: true
         status: active
         trialEndsAt: null
         renewsAt: '2026-12-23T09:30:00Z'
         addCardUrl: null
+        billingUrl: /api/auth/hosted/billing?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
+        cardOnFile: true
     OrganizationPlanNotRequired:
       summary: An OpenBot that needs no plan.
       value:
@@ -88513,6 +89027,33 @@ components:
         trialEndsAt: '2026-12-20T09:30:00Z'
         renewsAt: null
         addCardUrl: null
+    OrganizationPlanCanceled:
+      summary: A canceled plan that runs until the end of the month paid for, read by an admin.
+      value:
+        required: true
+        status: active
+        trialEndsAt: null
+        renewsAt: null
+        endsAt: '2026-12-23T09:30:00Z'
+        addCardUrl: null
+        billingUrl: /api/auth/hosted/billing?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
+        cardOnFile: true
+    OrganizationPlanInvoicePageLast:
+      summary: Two months paid for, a part of the later one given back.
+      value:
+        invoices:
+          - id: in_1TnQ8vRt4Xn6PcB1sWy9hJe
+            issuedAt: '2026-11-23T09:30:00Z'
+            totalCents: 1088
+            status: partially_refunded
+            refundedCents: 544
+            url: https://pay.stripe.com/receipts/invoices/example-november
+          - id: in_1TcM2kLw7Vb3RnC5sYd0fKe
+            issuedAt: '2026-10-23T09:30:00Z'
+            totalCents: 544
+            status: paid
+            url: https://invoice.stripe.com/i/example-october
+        nextCursor: null
     InvitationPageLast:
       summary: One invitation waiting for the caller.
       value:
@@ -92121,6 +92662,126 @@ components:
         renewsItself: false
         sharingRequired: false
         canRequestMoreTime: false
+    BillingNoneExample:
+      summary: A licence with no billing state.
+      value:
+        status: none
+        since: null
+        asOf: null
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: null
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: null
+        connected: false
+        noticeDue: false
+    BillingTrialExample:
+      summary: A trial with 12 days left, which then locks.
+      value:
+        status: trial
+        since: '2027-01-02T17:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: '2027-01-21T17:00:00.000Z'
+        trialDaysLeft: 12
+        locksAt: '2027-01-21T17:00:00.000Z'
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingTrialCarriesOnExample:
+      summary: A trial that carries on by itself when it ends.
+      value:
+        status: trial
+        since: '2027-01-02T17:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: '2027-01-21T17:00:00.000Z'
+        trialDaysLeft: 12
+        locksAt: null
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingPaidExample:
+      summary: A paid licence.
+      value:
+        status: paid
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: null
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingPaidEndsExample:
+      summary: A paid licence whose plan was cancelled, and when it ends.
+      value:
+        status: paid
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: '2027-01-28T17:00:00.000Z'
+        daysUntilLock: null
+        lockReason: null
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingPaymentFailedExample:
+      summary: A payment failed, and this member hasn't seen the notice.
+      value:
+        status: payment_failed
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: '2027-01-12T17:00:00.000Z'
+        daysUntilLock: 3
+        lockReason: null
+        canPay: false
+        billingUrl: null
+        connected: true
+        noticeDue: true
+    BillingLockedExample:
+      summary: Locked, for an administrator.
+      value:
+        status: locked
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: null
+        daysUntilLock: null
+        lockReason: payment_failed
+        canPay: true
+        billingUrl: https://billing.example.com/openbot
+        connected: true
+        noticeDue: false
+    BillingLockedMemberExample:
+      summary: Locked, for a member.
+      value:
+        status: locked
+        since: '2027-01-05T09:00:00.000Z'
+        asOf: '2027-01-09T17:00:00.000Z'
+        trialEndsAt: null
+        trialDaysLeft: null
+        locksAt: null
+        daysUntilLock: null
+        lockReason: payment_failed
+        canPay: false
+        billingUrl: null
+        connected: true
+        noticeDue: false
     AttachmentUploadStartExample:
       summary: A 10MB workbook to send in parts.
       value:

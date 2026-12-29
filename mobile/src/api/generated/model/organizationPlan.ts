@@ -40,16 +40,28 @@ export interface OrganizationPlan {
    */
   trialEndsAt: string | null;
   /**
-   * When the plan's current month ends, while status is active. Null otherwise.
+   * When the plan's current month ends and it renews, while status is active. Null otherwise, and once the plan is canceled (endsAt).
    * @nullable
    */
   renewsAt: string | null;
+  /** When the plan ends, once an owner or an admin has canceled it. Bots keep running until then, and it doesn't renew. Present only while a canceled plan is still running; absent otherwise, and from a server that predates it. */
+  endsAt?: string;
   /**
    * Where an owner or an admin goes in the browser to add a card, or to update it after a failed payment. A page to open, not an API call. Null for a member, and when the organization needs no card. Set for an owner or an admin whose own free runs are left while other members' runs wait for the card (heldBackCount above 0).
    * @maxLength 2048
    * @nullable
    */
   addCardUrl: string | null;
+  /**
+   * Where an owner or an admin goes in the browser to add a card before one is needed, or to see and change how the organization pays. A page to open, not an API call. Unlike addCardUrl it doesn't mean anything is waiting for a card, so don't prompt because it is set. Null for a member, and where there is nothing to open. Present only while required is true; absent otherwise, and from a server that predates it.
+   * @maxLength 2048
+   * @nullable
+   */
+  billingUrl?: string | null;
+  /** True when the organization has a card saved that OpenBot uses without asking again. When somebody's free runs end, the organization goes onto the plan and their run goes ahead. While status is active, inviting somebody adds a seat, and the part of the month that is left is on the next invoice. False when there is none. Absent when the organization pays in a way that needs each seat bought first (SEAT_REQUIRED), while required is false, and from a server that predates it. */
+  cardOnFile?: boolean;
+  /** True when the organization's billing address is missing or can't be recognized, so sales tax can't be worked out. Nothing stops for it: Bots run and people can be invited. Ask an owner or an admin for the address, which they give at billingUrl. Sent only to an owner or an admin, and only while it is needed; absent otherwise, and from a server that predates it. */
+  billingAddressNeeded?: boolean;
   /**
    * The organization's owners and then its admins, so a member whose runs are held back knows whom to ask and how to reach them. Present only to a reader who is neither an owner nor an admin, while required is true and the reader's own runs can't start until a card is added or updated: status is none, or past_due with every free run used (freeRunsUsedPercent 100), or past_due where this OpenBot gives no free runs. Absent otherwise, and from a server that predates it. Only ever the reader's own organization's people.
    * @maxItems 100

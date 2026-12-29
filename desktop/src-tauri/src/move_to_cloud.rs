@@ -4,7 +4,9 @@ own computer brought into their organization on OpenBot Cloud, checked there, an
 OpenBot's software and data on this computer removed.
 
 THE ORDER, as the API's "Moving to OpenBot Cloud" area lays it out (`api/openapi/moves.yaml`):
-1. Cloud: `createImport`, whose answer carries the public key a model key is sealed to.
+1. Cloud: `createImport`, whose answer carries the public key a model key is sealed to. It must say
+   Cloud holds what the move brings until the person confirms (`hold: held`), or the move stops
+   there (`Failure::NotHeld`), before anything is packed up.
 2. Here: `createExport` (sealing the model key to that key when the person brings it), then
    `getExport` until it is ready. Its counts by kind are what the move is checked against.
 3. Each part: `downloadExportPart` here, its SHA-256 checked, then `uploadImportPart` on Cloud,
@@ -645,6 +647,10 @@ pub struct Import {
     /// Once imported, the notes the server has for the move: kept before the check is asked.
     #[serde(default)]
     pub notes: Vec<Note>,
+    /// Whether Cloud holds what this import brings until the person confirms the move: `held`
+    /// (`move_left_behind::HELD`). Absent from a server that doesn't.
+    #[serde(default)]
+    pub hold: Option<String>,
     /// This answer carried `MOVE_NOTES_HEADER: before-remove`. Every import call carries the header
     /// and reads it back: the move counts as one with a server that holds the routines until the
     /// app sends `confirmed` only when each answer said so (`run`, `wait_for_import_on`).
@@ -777,6 +783,11 @@ pub trait Local {
     /// `dir`: what this side keeps beside the record is written there now, before the record says
     /// a check is asked (`move_earlier::Keep`).
     fn before_check(&mut self, _dir: &std::path::Path) {}
+    /// What this OpenBot keeps that a move to OpenBot Cloud doesn't take, table by table, as its
+    /// export declared it (`move_left_behind`). None: the export declared nothing.
+    fn left_behind(&self) -> Option<Vec<crate::move_left_behind::LeftBehind>> {
+        None
+    }
 }
 
 /// OpenBot Cloud: where the import is made and checked.
@@ -945,6 +956,18 @@ pub const FINISH_LATER: &str = "OpenBot Cloud needs an update before this move c
 pub const THIS_OPENBOT_FINISH_LATER: &str = "This OpenBot needs an update before the move can \
      finish. Nothing was removed, and your earlier OpenBot still has everything. Update OpenBot, \
      then try again: the move starts over from the beginning.";
+
+/// Said when OpenBot Cloud doesn't hold what the move brings until the person confirms
+/// (`Import::hold`): the move stopped before anything was packed up. Nothing on this computer is
+/// out of date, so it never asks the person to update OpenBot.
+pub const NOT_HELD: &str = "OpenBot Cloud isn't ready for this move yet. Nothing was moved, and \
+     nothing was removed from this computer. Try again later.";
+
+/// `notes` with what stays on this computer last (`move_left_behind::stays`), where something does.
+pub fn with_staying(mut notes: Vec<MoveNote>, staying: &Option<MoveNote>) -> Vec<MoveNote> {
+    notes.extend(staying.iter().cloned());
+    notes
+}
 
 /// The note a server from before `OpenBot-Move-Notes` gets on top of its own (`move_notes`): the
 /// person confirms once before the removal.
@@ -1250,6 +1273,12 @@ pub enum Failure {
     false), so the move was refused before anything was packed up or sent. `said` names it.
     */
     NotAllowed { said: String },
+    /**
+    OpenBot Cloud's import doesn't hold what the move brings until the person confirms
+    (`Import::hold`), so the move stopped before anything was packed up or sent. Cloud isn't
+    ready for it yet: Try again goes on once it is, with nothing of this try in its way.
+    */
+    NotHeld,
 }
 
 /**
@@ -1268,6 +1297,7 @@ impl Failure {
     pub fn said(&self) -> &str {
         match self {
             Failure::Stopped { said } | Failure::NotAllowed { said } => said,
+            Failure::NotHeld => NOT_HELD,
             Failure::Failed {
                 stage: Stage::Export,
                 ..
@@ -1288,6 +1318,7 @@ impl Failure {
             Failure::Stopped { .. } => "move-stopped",
             Failure::Mismatch { .. } => "move-mismatch",
             Failure::NotAllowed { .. } => "move-not-allowed",
+            Failure::NotHeld => "move-not-held",
         }
     }
 
@@ -1296,6 +1327,7 @@ impl Failure {
         match self {
             Failure::Failed { detail, .. } | Failure::Mismatch { detail, .. } => detail,
             Failure::Stopped { said } | Failure::NotAllowed { said } => said,
+            Failure::NotHeld => "OpenBot Cloud's import doesn't hold the move",
         }
     }
 
@@ -1447,6 +1479,14 @@ pub fn run(
     //    connected with a key move connected; the model key only when the person brings it.
     progress.running(Stage::Export, Some(0.0));
     let import = cloud.create_import(asked.source_name)?;
+    // OpenBot Cloud must hold what the move brings until the person confirms: otherwise the move
+    // stops here, with nothing packed up, sent, stopped or removed.
+    if asked.target == Target::Cloud
+        && import.hold.as_deref() != Some(crate::move_left_behind::HELD)
+    {
+        log::warn!("[move] OpenBot Cloud's import doesn't hold the move: nothing is packed up");
+        return Err(Failure::NotHeld);
+    }
     let recipient_key = import.recipient_key.as_ref();
 
     // 2. The export here, until it is ready.
@@ -1525,6 +1565,12 @@ pub fn run(
         Err(said) => (&[][..], Some(said.clone())),
     };
     let kept_kinds: Vec<String> = kept.iter().map(|file| file.kind.clone()).collect();
+    // What OpenBot Cloud doesn't take from this computer, as the export declared it: named to the
+    // person, who confirms before anything is removed (`move_left_behind::stays`).
+    let staying = match asked.target {
+        Target::Cloud => crate::move_left_behind::stays(local.left_behind().as_deref()),
+        Target::ThisComputer => None,
+    };
     // The record of this move (`move_waiting`), with the import's notes, kept before anything is
     // asked: what the check expects, and whether it came from a server that holds the routines.
     let mut record = here.record(&imported).map_err(failed(Stage::Verify))?;
@@ -1534,7 +1580,8 @@ pub fn run(
         waiting.expected = export.counts.clone();
         waiting.echoed = echoed;
         waiting.kept_kinds = kept_kinds.clone();
-        waiting.notes = move_notes(&imported.notes, &kept_kinds, echoed);
+        waiting.stays_here = staying.clone();
+        waiting.notes = with_staying(move_notes(&imported.notes, &kept_kinds, echoed), &staying);
     }
     // What is kept beside the record goes there first: an app that closes while the check is asked
     // finds both at its next launch.
@@ -1582,7 +1629,10 @@ pub fn run(
     let left_out = here.left_out();
     // The notes, kept on this computer before anything goes, and whether the person reads and
     // confirms them first: on a Retry, and where a note asks them to act first.
-    let notes = move_notes(&verification.notes, &kept_kinds, echoed);
+    let notes = with_staying(
+        move_notes(&verification.notes, &kept_kinds, echoed),
+        &staying,
+    );
     let mut waits = None;
     if let Some((dir, waiting)) = record.as_mut() {
         waiting.checking = false;

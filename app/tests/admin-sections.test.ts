@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { ADMIN_SECTIONS } from "@/components/admin/admin-sections";
+import {
+  ADMIN_SECTIONS,
+  withBotAdministration,
+} from "@/components/admin/admin-sections";
 
 const to = (linkOptions: unknown) => (linkOptions as { to?: string }).to;
 
@@ -104,6 +107,28 @@ describe("Admin's groups", () => {
         "/admin/teams",
         "/admin/what-if",
       ].sort(),
+    );
+  });
+
+  test("put Bots first, as a group of its own, where Bot admin is offered", () => {
+    // Asked for in dogfooding (Atai, Dec 28): Bots sat under Organization, near the bottom.
+    const offered = withBotAdministration(ADMIN_SECTIONS, true);
+    expect(offered[0]?.title).toBe("Bots");
+    expect(offered[0]?.items.map((entry) => to(entry.linkOptions))).toEqual([
+      "/bot-admin",
+    ]);
+    const holding = offered
+      .filter((section) =>
+        section.items.some((entry) => to(entry.linkOptions) === "/bot-admin"),
+      )
+      .map((section) => section.title);
+    expect(holding).toEqual(["Bots"]);
+    expect(offered.slice(1)).toEqual([...ADMIN_SECTIONS]);
+  });
+
+  test("leave the menu as it is where Bot admin isn't offered", () => {
+    expect(withBotAdministration(ADMIN_SECTIONS, false)).toEqual(
+      ADMIN_SECTIONS,
     );
   });
 });

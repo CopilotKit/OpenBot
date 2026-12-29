@@ -1,10 +1,15 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import { AGENT_ORB_AT_REST, AGENT_ORB_LISTENING } from "../../shared/agent-orb";
 
-const { NOTICE_MS, NOTICE_RISE_MS, noticeAgain, noticeLevel, noticeLook } =
-  await import("./orbNotice");
+const {
+  NOTICE_MS,
+  NOTICE_RISE_MS,
+  NOTICED,
+  noticeAgain,
+  noticeLevel,
+  noticeLook,
+} = await import("./orbNotice");
 const { Lockup } = await import("./Sections");
 
 beforeAll(() => GlobalRegistrator.register());
@@ -28,27 +33,17 @@ const scaleOf = (orb: HTMLElement) =>
   Number(orb.style.getPropertyValue("--orb-scale"));
 
 /*
- * A click on the setup window's orb is a short "I noticed you": from the app's idle towards its
- * listening and back, about half a second in all.
+ * A click on the setup window's orb is a short "I noticed you": it swells and its bloom comes up,
+ * then it settles back, about half a second in all.
  */
-test("the reaction rises quickly, peaks at listening, and is back at rest by itself", () => {
+test("the reaction rises quickly, peaks noticed, and is back at rest by itself", () => {
   expect(NOTICE_MS).toBeLessThanOrEqual(600);
   expect(noticeLevel(0)).toBe(0);
   expect(noticeLevel(NOTICE_RISE_MS)).toBeCloseTo(1);
   expect(noticeLevel(NOTICE_MS)).toBe(0);
-  const peak = noticeLook(1);
-  expect(peak.scale).toBeCloseTo(
-    AGENT_ORB_LISTENING.scale / AGENT_ORB_AT_REST.scale,
-  );
-  expect(peak.saturation).toBe(AGENT_ORB_LISTENING.saturation);
-  expect(peak.glow).toBe(AGENT_ORB_LISTENING.glow);
-  expect(noticeLook(0)).toMatchObject({
-    scale: 1,
-    saturation: AGENT_ORB_AT_REST.saturation,
-    glow: AGENT_ORB_AT_REST.glow,
-    swirl: 1,
-    drift: 1,
-  });
+  expect(noticeLook(1)).toEqual(NOTICED);
+  expect(NOTICED.scale).toBeGreaterThan(1.05);
+  expect(noticeLook(0)).toEqual({ scale: 1, glow: 0 });
 });
 
 test("a click during the reaction picks it up where the orb is: no jump, never bigger", () => {
@@ -79,9 +74,7 @@ test("a click on the orb starts the reaction, and it ends by itself", async () =
   }
   expect(peak).toBeGreaterThan(1.05);
   expect(scaleOf(orb)).toBe(1);
-  expect(orb.style.getPropertyValue("--orb-saturation")).toBe(
-    String(AGENT_ORB_AT_REST.saturation),
-  );
+  expect(orb.style.getPropertyValue("--orb-glow")).toBe("0");
 });
 
 test("a second click while it settles swells it again from where it is", async () => {

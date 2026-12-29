@@ -1,7 +1,8 @@
 import { afterAll, describe, expect } from "bun:test";
+import { readFileSync } from "node:fs";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { renderToStaticMarkup } from "react-dom/server";
-import AgentOrb from "../src/components/agents/orb/agent-orb";
+import { OpenBotOrb } from "../src/components/agents/openbot-orb";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
@@ -17,7 +18,8 @@ setDefaultTimeout(30_000);
  * its colours, and on an orb this small each dot was 0.11px across, in a 0.22px tile, finer than a
  * pixel at any ratio a screen has. A browser draws a tile that fine as whole pixels or not at all, so
  * at a ratio of 2 the dots drew nothing, and at 3 or 4 they drew a solid film of the orb's pale ground
- * over it. A small orb now has no dots, which is how it already looked at 100%.
+ * over it. OpenBot's orb is the designers' now (`OpenBotOrb`), with no dots, and it is held to the
+ * same rule.
  *
  * Rendered in a real browser, because how a pattern is drawn at each ratio is the browser's to
  * decide. The orb is the strip's own (`HomeOrb` in section-strip.tsx: 28px), held still so every
@@ -25,7 +27,7 @@ setDefaultTimeout(30_000);
  * 125% is 2.5, up to 200% at 4), and a ratio of 1 for a screen that isn't Retina. Each shot is
  * compared with the shot at 2, 100% on a Retina screen.
  *
- *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/agent-orb-zoom.test.tsx
+ *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/openbot-orb-zoom.test.tsx
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
@@ -43,10 +45,15 @@ const SAME = 6;
 const PAGE_PADDING = 16;
 
 function markup(size: number): string {
+  // The silk picture is a file the page can't reach under `bun test`: inlined, as Vite inlines it.
   return renderToStaticMarkup(
     <div style={{ padding: PAGE_PADDING }}>
-      <AgentOrb size={`${size}px`} still />
+      <OpenBotOrb size={`${size}px`} still />
     </div>,
+  ).replace(
+    /href="([^"]+\.webp)"/,
+    (_, path: string) =>
+      `href="data:image/webp;base64,${readFileSync(path).toString("base64")}"`,
   );
 }
 
@@ -84,7 +91,7 @@ async function shot(
   await page.setContent(
     `<!doctype html><html><body style="margin:0;background:#eef0f4">${markup(size)}</body></html>`,
   );
-  await page.locator(".agent-orb").waitFor();
+  await page.locator("[data-orb=openbot]").waitFor();
   const png = await page.screenshot({
     clip: { x: PAGE_PADDING, y: PAGE_PADDING, width: size, height: size },
     animations: "disabled",

@@ -60,6 +60,14 @@ Dictation, notifications, zoom, the window's place, the theme, `openbot://` link
 links opening in the browser work the same either way. An OpenBot running on this computer when
 the person connects to another is stopped first, as Stop stops it.
 
+Where the build offers OpenBot Cloud, the first screen also lists **OpenBot Cloud** and **OpenBot
+for Business**. OpenBot Cloud's page says what it is and has **Sign in to OpenBot Cloud**, which
+signs in in the browser and comes straight back. OpenBot for Business's page says how the picked
+way runs, then shows the booking calendar right on the page to book a demo, with what OpenBot for
+Business adds under it. Where the calendar can't load, **Book a demo** opens the OpenBot for
+Business page in the browser instead (`desktop/src/BusinessBooker.tsx`). The calendar loads only
+once OpenBot for Business is picked.
+
 ## The flow
 
 The window shows four sections: **Account**, **Install**, **AI** and **Start**
