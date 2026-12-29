@@ -8,9 +8,9 @@ all reported while dogfooding:
 
 | ID | Item | Level | Reported by |
 | --- | --- | --- | --- |
-| OB-DESIGN-8 | A connector's actions need a clearer explanation: what each does, what "destructive" means for me | P2 | Travis ([thread](https://copilotkit.slack.com/archives/C0CFLPRCBL6/p1797808097250929)) |
+| OB-DESIGN-8 | A connector's actions need a clearer explanation: what each does, what "destructive" means for me | P2 | Travis |
 | OB-DESIGN-11 | Google Gemini and Grok show an empty logo space in Desktop setup, and a plain "G" in Settings | P3 | 1.3.4 Windows release check |
-| OB-DESIGN-6 | Skills doesn't say how to choose which Bots have a skill | P3 | Mark ([thread](https://copilotkit.slack.com/archives/C0CFLPRCBL6/p1797717397108129)) |
+| OB-DESIGN-6 | Skills doesn't say how to choose which Bots have a skill | P3 | Mark |
 
 The three are independent. Each can be one commit, and the pull request names all three.
 
