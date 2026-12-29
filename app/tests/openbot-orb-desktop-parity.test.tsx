@@ -1,9 +1,19 @@
 import { expect, test } from "bun:test";
-import { OPENBOT_ORB_LOOK } from "@openbot/shared/orb";
+import { OPENBOT_ORB_LOOK, type OrbLook } from "@openbot/shared/orb";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { OrbArt } from "../../desktop/src/OrbArt";
 import { BotOrbArt } from "../src/components/agents/bot-orb";
 import { orbLook } from "../src/lib/orb-look";
+
+/*
+ * Desktop's renderer, by a path the typechecker doesn't follow: the repository's typecheck runs
+ * before the desktop's own packages (its React) are installed. The test jobs install them.
+ */
+const DESKTOP_ORB = new URL("../../desktop/src/OrbArt.tsx", import.meta.url)
+  .pathname;
+const { OrbArt } = (await import(DESKTOP_ORB)) as {
+  OrbArt: (props: { look: OrbLook; size: number }) => ReactElement;
+};
 
 /*
  * The web app and the Desktop setup window each draw the designers' orb from `shared/orb.ts`, with a
