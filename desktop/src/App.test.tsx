@@ -15,11 +15,7 @@ import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { DOESNT_UPDATE_ITSELF } from "../../shared/desktop-updates";
-import {
-  BOOK_A_DEMO_LINE,
-  BUSINESS_FEATURE_GROUPS,
-  BUSINESS_FEATURES_MORE,
-} from "../../shared/openbot-for-business";
+import { BUSINESS_FEATURE_GROUPS } from "../../shared/openbot-for-business";
 import { DEFAULT_HARNESS } from "./harness";
 
 type Invoke = (command: string, args?: unknown) => Promise<unknown>;
@@ -954,11 +950,11 @@ test("the first screen offers OpenBot (Self-Contained), then OpenBot for Busines
 
 /*
  * OpenBot for Business books a call. Each way picked is its own page: what that way means (the
- * clouds' marks for Self-Hosted only), Book a demo, and every feature the app's dialog lists, in its
- * three groups. No calendar and never an address to type. Book a demo opens the booking step: its
- * heading takes the focus, the calendar loads there, and Back returns to the features.
+ * clouds' marks for Self-Hosted only), the booking calendar right on the page, and what it adds in
+ * its three groups. Never an address to type. (Dogfooding, Dec 28: the page was a wall of text,
+ * with the calendar one click away behind Book a demo.)
  */
-test("picking OpenBot for Business shows its way, what it adds and Book a demo, which opens the calendar as its own step", async () => {
+test("picking OpenBot for Business shows its way, the calendar on the page and what it adds", async () => {
   setupRootConfiguration("/tmp/business-booker", async () =>
     emptyConfiguration(),
   );
@@ -968,6 +964,8 @@ test("picking OpenBot for Business shows its way, what it adds and Book a demo, 
     "plugin:opener|open_url": null,
   });
   const view = await renderApp();
+  // Nothing goes to Calendly before OpenBot for Business is picked.
+  expect(view.queryByTitle("Booking calendar")).toBeNull();
   const business = view.getByRole("radio", {
     name: /^Cloud/,
   }) as HTMLInputElement;
@@ -984,63 +982,13 @@ test("picking OpenBot for Business shows its way, what it adds and Book a demo, 
     view.queryByRole("heading", { name: "What this computer needs" }),
   ).toBeNull();
   const page = () => document.querySelector(".sheet") as HTMLElement;
-  expect(
-    view.getByText(
-      "Deploy in your own VPC on AWS, Azure or GCP, on-prem, or on OpenBot Cloud",
-    ),
-  ).toBeTruthy();
   // Cloud's way: we run it, and no clouds' marks on the page.
   expect(
     view.getByText("We run OpenBot for you on OpenBot Cloud."),
   ).toBeTruthy();
   expect(page().querySelectorAll(".cloud-mark")).toHaveLength(0);
-  // What it adds, in the app's words: its three groups, each summed up in a sentence, then every
-  // feature and "And tons more", all showing. No calendar yet.
-  expect(
-    view.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
-  ).toEqual([
-    "For your whole organization",
-    "Where your Bots work",
-    "In control",
-  ]);
-  for (const group of BUSINESS_FEATURE_GROUPS) {
-    expect(view.getByText(group.summary)).toBeTruthy();
-  }
-  expect(
-    within(view.getByRole("list", { name: "Everything it adds" }))
-      .getAllByRole("listitem")
-      .map((item) => item.textContent),
-  ).toEqual([
-    ...BUSINESS_FEATURE_GROUPS.flatMap((group) =>
-      group.features.map((feature) => feature.title),
-    ),
-    BUSINESS_FEATURES_MORE,
-  ]);
-  expect(view.queryByTitle("Booking calendar")).toBeNull();
-  expectPlain(view);
-  // Self-Hosted: a company's own cloud or on-prem, with the clouds' marks.
-  const ownCloud = view.getByRole("radio", {
-    name: /^Self-Hosted/,
-  }) as HTMLInputElement;
-  await userEvent.click(ownCloud);
-  expect([business.checked, ownCloud.checked]).toEqual([false, true]);
-  expect(
-    view.getByText("Run it in your own VPC on AWS, Azure or GCP, or on-prem."),
-  ).toBeTruthy();
-  expect(
-    view.queryByText("We run OpenBot for you on OpenBot Cloud."),
-  ).toBeNull();
-  expect(page().querySelectorAll(".cloud-mark")).toHaveLength(4);
-  // Book a demo: the booking step, its heading focused, and the features gone.
-  await userEvent.click(view.getByRole("button", { name: "Book a demo" }));
-  const heading = view.getByRole("heading", { name: "Book a demo" });
-  expect(document.activeElement).toBe(heading);
-  expect(
-    view.queryByRole("heading", { name: "OpenBot for Business" }),
-  ).toBeNull();
-  expect(view.queryByText("A full audit trail, with export")).toBeNull();
-  expect(view.getByText(BOOK_A_DEMO_LINE)).toBeTruthy();
-  // The calendar: OpenBot for Business's Calendly event, as an inline embed, while it loads.
+  // The calendar, with no click: OpenBot for Business's Calendly event, as an inline embed.
+  expect(view.queryByRole("button", { name: "Book a demo" })).toBeNull();
   const calendar = view.getByTitle("Booking calendar") as HTMLIFrameElement;
   const src = new URL(calendar.getAttribute("src") ?? "");
   expect(`${src.origin}${src.pathname}`).toBe(
@@ -1049,17 +997,27 @@ test("picking OpenBot for Business shows its way, what it adds and Book a demo, 
   expect(src.searchParams.get("embed_type")).toBe("Inline");
   expect(src.searchParams.get("embed_domain")).toBe(window.location.host);
   expect(view.getByText("Loading available times…")).toBeTruthy();
-  const surface = calendar.closest(".setup-booking-surface");
-  expect(surface).not.toBeNull();
-  expect(surface?.parentElement?.classList.contains("setup-body")).toBe(true);
-  expect(
-    surface?.firstElementChild?.classList.contains("booking-calendar"),
-  ).toBe(true);
-  expect(calendar.style.height).toBe("700px");
+  expect(calendar.closest(".business-calendar")).not.toBeNull();
   // Tagged as booked from inside the app, on the first screen, which Calendly keeps on the booking.
   expect(src.searchParams.get("utm_source")).toBe("openbot_app");
   expect(src.searchParams.get("utm_medium")).toBe("in_app");
   expect(src.searchParams.get("utm_content")).toBe("welcome");
+  // What it adds, in the app's words: its three groups, each summed up in a sentence, under the
+  // calendar. Not every feature: that list is the move screen's.
+  const rows = view.getAllByRole("heading", { level: 3 });
+  expect(rows.map((h) => h.textContent)).toEqual([
+    "For your whole organization",
+    "Where your Bots work",
+    "In control",
+  ]);
+  for (const row of rows)
+    expect(
+      calendar.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  for (const group of BUSINESS_FEATURE_GROUPS) {
+    expect(view.getByText(group.summary)).toBeTruthy();
+  }
+  expect(view.queryByRole("list", { name: "Everything it adds" })).toBeNull();
   // Counted as opened from the first screen: by its place, and nothing else.
   expect(
     setupEvents().filter((event) =>
@@ -1079,24 +1037,22 @@ test("picking OpenBot for Business shows its way, what it adds and Book a demo, 
     );
   });
   expect(view.queryByText("Loading available times…")).toBeNull();
-  expect(calendar.closest(".setup-booking-surface")).toBe(surface);
-  expect(calendar.style.height).toBe("640px");
   expectPlain(view);
-  // Back: the features again, with Book a demo focused, and no calendar.
-  await userEvent.click(view.getByRole("button", { name: "Back" }));
-  expect(view.queryByTitle("Booking calendar")).toBeNull();
-  expect(view.getByText("A full audit trail, with export")).toBeTruthy();
-  expect(document.activeElement).toBe(
-    view.getByRole("button", { name: "Book a demo" }),
-  );
-  // The other way, picked while booking, opens on its features.
-  await userEvent.click(view.getByRole("button", { name: "Book a demo" }));
-  await userEvent.click(business);
-  expect(view.queryByTitle("Booking calendar")).toBeNull();
+  // Self-Hosted: a company's own cloud or on-prem, with the clouds' marks, and its own calendar.
+  const ownCloud = view.getByRole("radio", {
+    name: /^Self-Hosted/,
+  }) as HTMLInputElement;
+  await userEvent.click(ownCloud);
+  expect([business.checked, ownCloud.checked]).toEqual([false, true]);
   expect(
-    view.getByText("We run OpenBot for you on OpenBot Cloud."),
+    view.getByText("Run it in your own VPC on AWS, Azure or GCP, or on-prem."),
   ).toBeTruthy();
-  // Self-Contained again: its needs and Install, as before.
+  expect(
+    view.queryByText("We run OpenBot for you on OpenBot Cloud."),
+  ).toBeNull();
+  expect(page().querySelectorAll(".cloud-mark")).toHaveLength(4);
+  expect(view.getByTitle("Booking calendar")).toBeTruthy();
+  // Self-Contained again: its needs and Install, as before, and no calendar.
   await userEvent.click(
     view.getByRole("radio", { name: /^OpenBot \(Self-Contained\)/ }),
   );
@@ -1129,7 +1085,6 @@ test("a call booked on the first screen is counted as booked from there, and ope
       ),
     );
   await userEvent.click(business());
-  await userEvent.click(view.getByRole("button", { name: "Book a demo" }));
   const calendar = view.getByTitle("Booking calendar") as HTMLIFrameElement;
   const scheduled = (origin: string) =>
     act(async () => {
@@ -1167,7 +1122,6 @@ test("a call booked on the first screen is counted as booked from there, and ope
     view.getByRole("radio", { name: /^OpenBot \(Self-Contained\)/ }),
   );
   await userEvent.click(business());
-  await userEvent.click(view.getByRole("button", { name: "Book a demo" }));
   expect(view.getByTitle("Booking calendar")).toBeTruthy();
   expect(businessEvents()).toEqual([
     { event: { kind: "business_opened", place: "welcome" } },
@@ -1186,12 +1140,9 @@ test("a calendar that can't load gives way to Book a demo, which opens the OpenB
   });
   const view = await renderApp();
   await userEvent.click(view.getByRole("radio", { name: /^Cloud/ }));
-  await userEvent.click(view.getByRole("button", { name: "Book a demo" }));
   const calendar = view.getByTitle("Booking calendar");
   const surface = calendar.closest(".setup-booking-surface");
   expect(surface).not.toBeNull();
-  const back = view.getByRole("button", { name: "Back" });
-  expect(back.closest(".setup-footer")).not.toBeNull();
   // Blocked: the frame errors.
   await act(async () => {
     view.getByTitle("Booking calendar").dispatchEvent(new Event("error"));
@@ -1204,7 +1155,6 @@ test("a calendar that can't load gives way to Book a demo, which opens the OpenB
   ).toBeTruthy();
   const demo = view.getByRole("link", { name: "Book a demo" });
   expect(demo.closest(".setup-booking-surface")).toBe(surface);
-  expect(view.getByRole("button", { name: "Back" })).toBe(back);
   expect(demo.getAttribute("href")).toBe("https://open.bot/business");
   await userEvent.click(demo);
   expect(invokeCalls).toContainEqual({
@@ -1236,7 +1186,6 @@ test("offline, OpenBot for Business offers Book a demo in the browser straight a
   });
   try {
     await userEvent.click(view.getByRole("radio", { name: /^Cloud/ }));
-    await userEvent.click(view.getByRole("button", { name: "Book a demo" }));
     expect(view.queryByTitle("Booking calendar")).toBeNull();
     expect(
       view.getByRole("link", { name: "Book a demo" }).getAttribute("href"),
@@ -1453,7 +1402,7 @@ test("Connect to it asks for an address in place of Install, and going back brin
   ).toBe("openbot.example.com");
   // OpenBot for Business from here is its page, and Connect to it goes back to the address.
   await userEvent.click(business);
-  expect(view.getByRole("button", { name: "Book a demo" })).toBeTruthy();
+  expect(view.getByTitle("Booking calendar")).toBeTruthy();
   expect(view.queryByLabelText("Your company's OpenBot address")).toBeNull();
   await userEvent.click(view.getByRole("button", { name: "Connect to it" }));
   expect(
@@ -2067,17 +2016,13 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
       ),
     ).toBeTruthy();
     expect(document.querySelectorAll(".sheet .cloud-mark")).toHaveLength(4);
-    expect(view.queryByTitle("Booking calendar")).toBeNull();
     expect(view.queryByLabelText("Your company's OpenBot address")).toBeNull();
     expect(
       view.queryByRole("button", { name: "Sign in to OpenBot Cloud" }),
     ).toBeNull();
     expect(radios[2]?.closest("fieldset.hosting")).not.toBeNull();
-    // Book a demo opens the calendar as its own step, its heading focused.
-    await userEvent.click(view.getByRole("button", { name: "Book a demo" }));
-    expect(document.activeElement).toBe(
-      view.getByRole("heading", { name: "Book a demo" }),
-    );
+    // The calendar is on the page, with no click.
+    expect(view.queryByRole("button", { name: "Book a demo" })).toBeNull();
     expect(view.getByTitle("Booking calendar")).toBeTruthy();
     // Connect to it, under OpenBot for Business: the address, who has it, and Connect, no row
     // picked.

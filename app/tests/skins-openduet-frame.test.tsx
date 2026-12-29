@@ -635,7 +635,7 @@ describe("the frame carries the deployment's brand, not OpenDuet's", () => {
     expect(within(menu).getByText(appConfig.brand.productName)).toBeTruthy();
     expect(readable()).not.toContain("OpenDuet");
     // OpenBot's own orb, as sign-in and onboarding draw it, and no drawing of OpenDuet's.
-    expect(orb.querySelector(".agent-orb")).not.toBeNull();
+    expect(orb.querySelector("[data-orb=openbot]")).not.toBeNull();
     expect(orb.querySelector("canvas")).toBeNull();
   });
 

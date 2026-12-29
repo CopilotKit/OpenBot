@@ -432,6 +432,21 @@ test("opens on New Bot details and creates locally without another screen", asyn
   expect(view.queryByRole("alert")).toBeNull();
 });
 
+test("OpenBot's orb listens once the Bot has a name, and says done on the created view", async () => {
+  const { view, user } = await opened();
+  const orb = () =>
+    document.querySelector<HTMLElement>("[data-orb=openbot]")?.dataset.state;
+  expect(orb()).toBe("idle");
+  const name = view.getByLabelText("Name");
+  await user.type(name, "Expense Review");
+  expect(orb()).toBe("listening");
+  await act(async () => {
+    fireEvent.keyDown(name, { key: "Enter", keyCode: 13 });
+  });
+  expect(await view.findByText("Expense Review is ready")).toBeTruthy();
+  expect(orb()).toBe("done");
+});
+
 test("unavailable hosting still permits the custom path", async () => {
   builtInAvailable = false;
   const { view, user } = await opened();
