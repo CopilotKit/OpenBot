@@ -555,7 +555,13 @@ paths:
         send_file sends it, and is deleted if it is not sent within the
         install's staged-file window (a day by default,
         STAGED_ATTACHMENT_HOURS). A Bot holds at most 32 unsent uploads for one
-        person. send_file finds a fileId only among this Bot's own unsent
+        person. What is uploaded is also held to a most, sent files counted
+        too: 100 files and 2 GB in one run, and 500 files and 10 GB for one
+        person in the last 24 hours, across their runs and Bots. A file past a
+        count is answered 409, and one past the bytes left 413, each with a
+        detail that says which and that nothing was stored; a declared
+        Content-Length past the bytes left is refused before the body is
+        stored. send_file finds a fileId only among this Bot's own unsent
         uploads for the run's person, in the run's conversation, while they are
         still in it. A file uploaded as text under the name of a file that is
         never text (a .mp4 or a .zip, say), or the base64 of a file uploaded as
@@ -1348,9 +1354,11 @@ components:
                 traceId: trace_example
     AgentFilesHeld:
       description: >-
-        The Bot already holds 32 uploads for this person that it has not sent.
-        The detail says how long one not sent is kept, which is the install's
-        staged-file window.
+        The Bot already holds 32 uploads for this person that it has not sent,
+        and the detail says how long one not sent is kept, which is the
+        install's staged-file window; or the run has uploaded 100 files, sent or
+        not; or 500 files have been uploaded for the person in the last 24
+        hours. The detail says which.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
