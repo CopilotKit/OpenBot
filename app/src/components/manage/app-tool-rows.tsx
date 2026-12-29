@@ -561,7 +561,12 @@ function ToolAbout({
   const levels = React.useContext(ToolLevelsContext);
   const kind = toolKind(tool);
   const shown = levels?.offered ? shownLevel(levels, tool.ref) : null;
-  const description = tool.description.trim();
+  // A vendor often wraps its description at a fixed width: its paragraphs, each read as one line.
+  const paragraphs = tool.description
+    .trim()
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.replace(/\s*\n\s*/g, " ").trim())
+    .filter(Boolean);
   return (
     <Popover>
       <PopoverTrigger
@@ -579,8 +584,18 @@ function ToolAbout({
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)]">
         <PopoverTitle>{label}</PopoverTitle>
-        <PopoverDescription className="max-h-48 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
-          {description || `${appName} gives no description for this action.`}
+        <PopoverDescription
+          className="flex max-h-48 flex-col gap-2 overflow-y-auto [overflow-wrap:anywhere]"
+          render={<div />}
+        >
+          {paragraphs.length > 0 ? (
+            paragraphs.map((paragraph, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the paragraphs of one fixed text, in order.
+              <p key={index}>{paragraph}</p>
+            ))
+          ) : (
+            <p>{`${appName} gives no description for this action.`}</p>
+          )}
         </PopoverDescription>
         <div className="flex flex-col gap-0.5 border-border border-t pt-2.5">
           <span className={cn("font-medium text-xs", TOOL_KIND_INK[kind])}>

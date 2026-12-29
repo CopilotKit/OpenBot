@@ -67,7 +67,8 @@ const TOOLS = ["crm_send_digest", "crm_list_deals", "crm_delete_deal"].map(
     ref: `${APP}/${name}`,
     description:
       name === "crm_delete_deal"
-        ? "Deletes a deal. Its notes and its history go with it, for everybody on the account."
+        ? // Wrapped at a fixed width, as vendors often send it, with a second paragraph.
+          "Deletes a deal. Its notes and its history go\nwith it, for everybody on the account.\n\nIt can't be undone."
         : `Does ${name}.`,
     serverId: APP,
     inputSchema: {},
@@ -321,10 +322,15 @@ describe("each action's level in an app's Tools", () => {
     await user.click(about);
     const popover = await view.findByRole("dialog", { name: remove });
     expect(about.getAttribute("aria-expanded")).toBe("true");
-    // The whole description, not only the first sentence the row shows.
-    expect(popover.textContent).toContain(
-      "Its notes and its history go with it, for everybody on the account.",
+    // The whole description, not only the first sentence the row shows, its wrapped lines joined
+    // and its paragraphs kept.
+    const said = within(popover)
+      .getAllByText(/./, { selector: "p" })
+      .map((paragraph) => paragraph.textContent);
+    expect(said).toContain(
+      "Deletes a deal. Its notes and its history go with it, for everybody on the account.",
     );
+    expect(said).toContain("It can't be undone.");
     expect(popover.textContent).toContain("deletes things");
     expect(popover.textContent).toContain(
       "Acme CRM says this can delete or destroy things.",
