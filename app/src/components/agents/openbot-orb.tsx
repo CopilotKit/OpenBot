@@ -58,7 +58,8 @@ export function OpenBotOrb({
     <span
       aria-hidden="true"
       className={cn(
-        "openbot-orb inline-block shrink-0 rounded-full",
+        // A block, as the orb it replaced was: inline, it sat on a line of text and rode up.
+        "openbot-orb block shrink-0 rounded-full",
         className,
       )}
       data-orb="openbot"
