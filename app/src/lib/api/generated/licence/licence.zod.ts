@@ -118,8 +118,8 @@ export const RequestLicenceExtensionResponse = zod.object({
 });
 
 /**
- * Return the billing state of the licence this OpenBot runs on, and what it means for the caller. Any member can read it. A licence is for the whole OpenBot, so status is the same in every organization; canPay and billingUrl are the caller's own. status is none where the licence has no billing state, which a client reads as nothing to show. Ask only where getDeployment's licenceStatus is true. While status is locked, signing in and reading go on working, and what would start a Bot is refused with PLAN_REQUIRED.
- * @summary Read the billing state of a self-hosted licence
+ * Return the billing state of the plan the organization is on, and what it means for the caller. Any member can read it, and only for an organization they are in. Where the plan is the organization's own (getOrganizationPlan's required is true), the answer is about that organization alone. Where this OpenBot runs on a licence (getDeployment's licenceStatus is true), the licence is for the whole OpenBot, so status is the same in every organization. canPay, billingUrl, cardExpiresOn and noticeDue are the caller's own. status is none where there is no billing state to tell of; canPay, billingUrl and cardExpiresOn still say what they say then. Ask where either of the two is true. Anywhere else, and from a server that answers for a licence alone, status is none. While status is locked, signing in, reading, searching, downloading and exporting go on working, and what would start a Bot is refused with PLAN_REQUIRED.
+ * @summary Read the billing state of the plan an organization is on
  */
 export const getBillingPathOrganizationIdMin = 1;
 
@@ -143,7 +143,7 @@ export const GetBillingResponse = zod
     status: zod
       .string()
       .describe(
-        "none: the licence has no billing state, and getLicence says all there is to show. trial: it is on a trial. paid: it is paid. payment_failed: a payment failed, and Bots still run. locked: Bots don't run until the billing state changes. A later OpenBot may add a status; read one you don't know as none.",
+        "none: there is no billing state to tell of, and getLicence or getOrganizationPlan says all there is to show. trial: it is on a trial. paid: it is paid. payment_failed: a payment failed, and Bots still run. locked: Bots don't run until the billing state changes. Where the plan is the organization's own, only none, payment_failed and locked are answered. A later OpenBot may add a status; read one you don't know as none.",
       ),
     since: zod.iso
       .datetime({ offset: true })
@@ -181,7 +181,7 @@ export const GetBillingResponse = zod
       .min(getBillingResponseDaysUntilLockMin)
       .nullable()
       .describe(
-        "Whole days until locksAt, rounded down. Null unless status is payment_failed.",
+        "Whole days until locksAt, rounded down, and 0 once it has passed: status alone says whether it is locked. Null unless status is payment_failed, and where locksAt isn't known.",
       ),
     lockReason: zod
       .string()
@@ -192,31 +192,39 @@ export const GetBillingResponse = zod
     canPay: zod
       .boolean()
       .describe(
-        "Whether the caller can settle it: an administrator of the organization `default`. Anybody else asks an admin.",
+        "Whether the caller can settle it: an owner or an administrator of the organization asked about where the plan is the organization's own, and an administrator of the organization `default` where this OpenBot runs on a licence. Anybody else asks an admin.",
       ),
     billingUrl: zod
       .url()
       .max(getBillingResponseBillingUrlMax)
       .nullable()
       .describe(
-        "The billing page, opened in the browser. Null where canPay is false, and while its address isn't known.",
+        "The billing page, opened in the browser. Whatever status is, none included, so an address here doesn't mean anything has to be settled. Null where canPay is false, and where there is no billing page or its address isn't known.",
+      ),
+    cardExpiresOn: zod.iso
+      .date()
+      .nullish()
+      .describe(
+        "The last day the card that pays for the plan can be charged, once that is a month away or less, so somebody can replace it in time. Whatever status is, none included. Nothing locks because of it. Null where no card is about to expire, and where canPay is false. Absent from a server older than this field: read it as null.",
       ),
     connected: zod
       .boolean()
       .describe(
-        "Whether this OpenBot is connected for managed updates. While it is false, a change on the billing page still shows here, though it can take longer, and the licence doesn't renew by itself until an administrator connects it (startManagementEnrollment).",
+        "Whether this OpenBot is connected for managed updates. While it is false, a change on the billing page still shows here, though it can take longer, and the licence doesn't renew by itself until an administrator connects it (startManagementEnrollment). True where the plan is the organization's own, which needs no connecting.",
       ),
     noticeDue: zod
       .boolean()
       .describe(
-        "Whether to show the caller the notice about a failed payment now. Once it is on screen, say so with recordBillingNoticeShown.",
+        "Whether to show the caller the notice about a failed payment now: while status is payment_failed, when they haven't been shown it in this organization since they signed in, or for a day. Once it is on screen, say so with recordBillingNoticeShown.",
       ),
   })
-  .describe("The billing state of a self-hosted licence, for the caller.");
+  .describe(
+    "The billing state of the plan an organization is on, for the caller.",
+  );
 
 /**
- * Bring the billing state up to date now, such as when an administrator comes back from billingUrl, and answer it as getBilling does. When it can't be brought up to date just now, this still answers 200 with the last state known: asOf says from when. Only an administrator of the organization `default` can ask.
- * @summary Check the billing state of a self-hosted licence again
+ * Bring the billing state up to date now, such as when an administrator comes back from billingUrl, and answer it as getBilling does. It is read again right then, never answered from what this OpenBot kept. When it can't be brought up to date just now, this still answers 200 with what getBilling would: the last state known, and asOf says from when, or none where that can no longer be relied on. Only somebody getBilling's canPay is true for can ask: an owner or an administrator of the organization where the plan is the organization's own, and an administrator of the organization `default` where this OpenBot runs on a licence.
+ * @summary Check the billing state of the plan an organization is on again
  */
 export const refreshBillingPathOrganizationIdMin = 1;
 
@@ -253,7 +261,7 @@ export const RefreshBillingResponse = zod
     status: zod
       .string()
       .describe(
-        "none: the licence has no billing state, and getLicence says all there is to show. trial: it is on a trial. paid: it is paid. payment_failed: a payment failed, and Bots still run. locked: Bots don't run until the billing state changes. A later OpenBot may add a status; read one you don't know as none.",
+        "none: there is no billing state to tell of, and getLicence or getOrganizationPlan says all there is to show. trial: it is on a trial. paid: it is paid. payment_failed: a payment failed, and Bots still run. locked: Bots don't run until the billing state changes. Where the plan is the organization's own, only none, payment_failed and locked are answered. A later OpenBot may add a status; read one you don't know as none.",
       ),
     since: zod.iso
       .datetime({ offset: true })
@@ -291,7 +299,7 @@ export const RefreshBillingResponse = zod
       .min(refreshBillingResponseDaysUntilLockMin)
       .nullable()
       .describe(
-        "Whole days until locksAt, rounded down. Null unless status is payment_failed.",
+        "Whole days until locksAt, rounded down, and 0 once it has passed: status alone says whether it is locked. Null unless status is payment_failed, and where locksAt isn't known.",
       ),
     lockReason: zod
       .string()
@@ -302,30 +310,38 @@ export const RefreshBillingResponse = zod
     canPay: zod
       .boolean()
       .describe(
-        "Whether the caller can settle it: an administrator of the organization `default`. Anybody else asks an admin.",
+        "Whether the caller can settle it: an owner or an administrator of the organization asked about where the plan is the organization's own, and an administrator of the organization `default` where this OpenBot runs on a licence. Anybody else asks an admin.",
       ),
     billingUrl: zod
       .url()
       .max(refreshBillingResponseBillingUrlMax)
       .nullable()
       .describe(
-        "The billing page, opened in the browser. Null where canPay is false, and while its address isn't known.",
+        "The billing page, opened in the browser. Whatever status is, none included, so an address here doesn't mean anything has to be settled. Null where canPay is false, and where there is no billing page or its address isn't known.",
+      ),
+    cardExpiresOn: zod.iso
+      .date()
+      .nullish()
+      .describe(
+        "The last day the card that pays for the plan can be charged, once that is a month away or less, so somebody can replace it in time. Whatever status is, none included. Nothing locks because of it. Null where no card is about to expire, and where canPay is false. Absent from a server older than this field: read it as null.",
       ),
     connected: zod
       .boolean()
       .describe(
-        "Whether this OpenBot is connected for managed updates. While it is false, a change on the billing page still shows here, though it can take longer, and the licence doesn't renew by itself until an administrator connects it (startManagementEnrollment).",
+        "Whether this OpenBot is connected for managed updates. While it is false, a change on the billing page still shows here, though it can take longer, and the licence doesn't renew by itself until an administrator connects it (startManagementEnrollment). True where the plan is the organization's own, which needs no connecting.",
       ),
     noticeDue: zod
       .boolean()
       .describe(
-        "Whether to show the caller the notice about a failed payment now. Once it is on screen, say so with recordBillingNoticeShown.",
+        "Whether to show the caller the notice about a failed payment now: while status is payment_failed, when they haven't been shown it in this organization since they signed in, or for a day. Once it is on screen, say so with recordBillingNoticeShown.",
       ),
   })
-  .describe("The billing state of a self-hosted licence, for the caller.");
+  .describe(
+    "The billing state of the plan an organization is on, for the caller.",
+  );
 
 /**
- * Record that the notice getBilling's noticeDue asks for is on the caller's screen, so it isn't due again for them for a while, on any of their devices. It is about the caller alone: everybody else's notice stays due. Recording it again, or when none is due, changes nothing and answers 204 too.
+ * Record that the notice getBilling's noticeDue asks for is on the caller's screen, so it isn't due again for them in this organization until they next sign in, or a day has passed. It is about the caller and this organization alone: everybody else's notice stays due, and so does the caller's own in another organization. Any member can record theirs. Recording it when none is due changes nothing and answers 204 too.
  * @summary Record that the caller was shown the billing notice
  */
 export const recordBillingNoticeShownPathOrganizationIdMin = 1;
