@@ -97,7 +97,7 @@ because it reads the same list.
 **Words and guides.**
 - `docs/how-openbot-works.md`, "Open Settings and Admin settings": "**Organization → Bots**" becomes
   "**Bots**, at the top".
-- The screen guide served by the server (`how_do_i`, in `openbot-backend`): its Admin settings
+- The screen guide served by the server (`how_do_i`, in the server's repository): its Admin settings
   entry, wherever it says Bots is under Organization, says it is first. No new job, so no new tool.
   This is a server pull request of its own; the app change does not wait on it, because no app code
   calls anything new.
@@ -294,14 +294,14 @@ first screen a sales prospect sees, so the pull request asks David to look at it
 - `docs/desktop-install.md` or wherever Desktop's first screen is described: if a passage says
   **Book a demo** opens a booking step, it says the calendar is on the Business page. The builder
   searches `docs/` for it.
-- The screen guide's Admin settings entry in `openbot-backend` (part 1).
+- The screen guide's Admin settings entry in the server's repository (part 1).
 
 ## Order and slicing
 
 The three parts are independent and can be built in parallel, each in its own worktree and pull
 request: Admin menu (web app only), the orb (web app, Desktop, `shared/`), the first screen
 (Desktop only). The orb and the first screen both touch `desktop/src/Sections.tsx`'s neighbours;
-whoever lands second rebases. Part 1's screen guide wording goes to `openbot-backend` as its own
+whoever lands second rebases. Part 1's screen guide wording goes to the server's repository as its own
 small pull request.
 
 ## Left to the builder

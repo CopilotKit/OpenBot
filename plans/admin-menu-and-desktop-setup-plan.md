@@ -204,5 +204,5 @@ saturate(1.1)`, 250ms ease; `done` → one `scale(1 → 1.08 → 1)` 400ms; `err
 
 - [ ] Run the checks CONTRIBUTING.md names for app and Desktop (format, lint, typecheck, tests).
 - [ ] Open the pull requests (one per part is fine; or one branch if Guido prefers), name the docs
-  passages, ask David to look at the Business page, and open the `openbot-backend` screen-guide
+  passages, ask David to look at the Business page, and open the server repository's screen-guide
   wording PR for Bots.

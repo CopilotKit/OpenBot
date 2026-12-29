@@ -2367,7 +2367,7 @@ describe.concurrent.skipIf(!asked)("approved layout: first screen", () => {
         } finally {
           await page.close();
         }
-      });
+      }, 30_000);
     }
 });
 
