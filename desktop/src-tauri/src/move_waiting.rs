@@ -96,6 +96,10 @@ pub struct Waiting {
     /// have gone: the person confirms again before anything more is sent or removed (`RAN_SINCE`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ran_since: bool,
+    /// What stays on this computer that OpenBot Cloud doesn't take (`move_left_behind::stays`):
+    /// always among `notes`, whatever the check's notes are now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stays_here: Option<MoveNote>,
 }
 
 /// Shown to the person when the earlier OpenBot ran after it was stopped for the move.
@@ -576,7 +580,10 @@ fn asked(
 /// off, and the person asked again where the removal waits on them. None when they are the same,
 /// or when it doesn't.
 fn notes_changed(dir: &Path, waiting: &mut Waiting, checked: &Verification) -> Option<Finished> {
-    let now = move_notes(&checked.notes, &waiting.kept_kinds, waiting.echoed);
+    let now = crate::move_to_cloud::with_staying(
+        move_notes(&checked.notes, &waiting.kept_kinds, waiting.echoed),
+        &waiting.stays_here,
+    );
     if now == waiting.notes {
         return None;
     }

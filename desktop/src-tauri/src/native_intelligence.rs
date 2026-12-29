@@ -712,6 +712,25 @@ impl Intelligence {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
 
+    /**
+    What this OpenBot keeps that a move to OpenBot Cloud doesn't take, counted for `person` in its
+    own database while it runs, read only (`move_left_behind::count`).
+    */
+    pub(super) fn openbot_left_behind(
+        &self,
+        person: &str,
+    ) -> Result<Vec<openbot_desktop_lib::move_left_behind::LeftBehind>, String> {
+        let words = |problem: Problem| problem.detail.unwrap_or(problem.said);
+        let psql = self.runtime.verified_resource(PSQL, true).map_err(words)?;
+        openbot_desktop_lib::move_left_behind::count(person, &mut |sql| {
+            let output = self
+                .postgres
+                .admin_query(&psql, OPENBOT_DATABASE, sql)
+                .map_err(words)?;
+            Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        })
+    }
+
     /// The installation whose OpenBot server runs now, if one does.
     pub(super) fn serving(&self) -> Option<&Path> {
         self.openbot.as_ref().map(OpenBot::root)
