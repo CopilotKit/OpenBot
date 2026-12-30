@@ -60,6 +60,6 @@ export interface Billing {
   cardExpiresOn?: string | null;
   /** Whether this OpenBot is connected for managed updates. While it is false, a change on the billing page still shows here, though it can take longer, and the licence doesn't renew by itself until an administrator connects it (startManagementEnrollment). True where the plan is the organization's own, which needs no connecting. */
   connected: boolean;
-  /** Whether to show the caller the notice about a failed payment now: while status is payment_failed, when they haven't been shown it in this organization since they signed in, or for a day. Once it is on screen, say so with recordBillingNoticeShown. */
+  /** Whether to show the caller the notice about a failed payment now: while status is payment_failed, when they haven't closed it in this organization since they signed in, or for a day. Showing it changes nothing: it stays true until they close it, which recordBillingNoticeShown records. */
   noticeDue: boolean;
 }

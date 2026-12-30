@@ -810,8 +810,8 @@ export const getRecordBillingNoticeShownUrl = (organizationId: string) => {
 };
 
 /**
- * Record that the notice getBilling's noticeDue asks for is on the caller's screen, so it isn't due again for them in this organization until they next sign in, or a day has passed. It is about the caller and this organization alone: everybody else's notice stays due, and so does the caller's own in another organization. Any member can record theirs. Recording it when none is due changes nothing and answers 204 too.
- * @summary Record that the caller was shown the billing notice
+ * Record that the caller closed the notice getBilling's noticeDue asks for, so it isn't due again for them in this organization until they next sign in, or a day has passed. Call it when they close the notice, not when it is shown: until then noticeDue stays true on every device it is due on, and a page loaded again still shows it. It is about the caller and this organization alone: everybody else's notice stays due, and so does the caller's own in another organization. Any member can record theirs. Recording it when none is due changes nothing and answers 204 too.
+ * @summary Record that the caller closed the billing notice
  */
 export const recordBillingNoticeShown = async (
   organizationId: string,
@@ -893,8 +893,8 @@ export type RecordBillingNoticeShownMutationVariables = {
 };
 
 /**
- * Record that the notice getBilling's noticeDue asks for is on the caller's screen, so it isn't due again for them in this organization until they next sign in, or a day has passed. It is about the caller and this organization alone: everybody else's notice stays due, and so does the caller's own in another organization. Any member can record theirs. Recording it when none is due changes nothing and answers 204 too.
- * @summary Record that the caller was shown the billing notice
+ * Record that the caller closed the notice getBilling's noticeDue asks for, so it isn't due again for them in this organization until they next sign in, or a day has passed. Call it when they close the notice, not when it is shown: until then noticeDue stays true on every device it is due on, and a page loaded again still shows it. It is about the caller and this organization alone: everybody else's notice stays due, and so does the caller's own in another organization. Any member can record theirs. Recording it when none is due changes nothing and answers 204 too.
+ * @summary Record that the caller closed the billing notice
  */
 export const useRecordBillingNoticeShown = <
   TError =

@@ -281,11 +281,13 @@ paths:
     post:
       tags: [Licence]
       operationId: recordBillingNoticeShown
-      summary: Record that the caller was shown the billing notice
+      summary: Record that the caller closed the billing notice
       description: >-
-        Record that the notice getBilling's noticeDue asks for is on the
-        caller's screen, so it isn't due again for them in this organization
-        until they next sign in, or a day has passed. It is about the caller
+        Record that the caller closed the notice getBilling's noticeDue asks
+        for, so it isn't due again for them in this organization until they
+        next sign in, or a day has passed. Call it when they close the notice,
+        not when it is shown: until then noticeDue stays true on every device
+        it is due on, and a page loaded again still shows it. It is about the caller
         and this organization alone: everybody else's notice stays due, and so
         does the caller's own in another organization. Any member can record
         theirs. Recording it when none is due changes nothing and answers 204
@@ -298,7 +300,7 @@ paths:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
       responses:
         '204':
-          description: The notice was recorded as shown.
+          description: The notice was recorded as closed.
           headers:
             X-Request-Id:
               $ref: './common.yaml#/components/headers/RequestId'
@@ -511,9 +513,10 @@ components:
           type: boolean
           description: >-
             Whether to show the caller the notice about a failed payment now:
-            while status is payment_failed, when they haven't been shown it in
-            this organization since they signed in, or for a day. Once it is on
-            screen, say so with recordBillingNoticeShown.
+            while status is payment_failed, when they haven't closed it in
+            this organization since they signed in, or for a day. Showing it
+            changes nothing: it stays true until they close it, which
+            recordBillingNoticeShown records.
   responses:
     LicenceExtensionUnavailable:
       description: >-
@@ -713,7 +716,7 @@ components:
         connected: true
         noticeDue: false
     BillingPaymentFailedExample:
-      summary: A payment failed, and this member hasn't seen the notice.
+      summary: A payment failed, and this member hasn't closed the notice.
       value:
         status: payment_failed
         since: '2027-01-05T09:00:00.000Z'
