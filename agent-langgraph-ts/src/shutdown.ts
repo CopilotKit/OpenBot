@@ -31,13 +31,16 @@
  *      opens a connection through the Service to another pod, and `/health` answers 503 for any
  *      balancer still checking.
  *   2. DRAIN, for at most SHUTDOWN_DRAIN_SECONDS (6 unless set; the chart sets 180). The listener
- *      stops taking connections and closes the idle ones; the runs under way stream to their end.
+ *      stops taking connections and closes the idle ones, once every connection it has taken has sent
+ *      its request ({@link NEW_CONNECTION_MS} of that time at most); the runs under way stream to
+ *      their end.
  *   3. LEAVE: whatever is still open is closed and the process exits 0.
  *
  * A second signal skips what is left of the waiting. The bound is short by default because outside
  * Kubernetes a container is killed ten seconds after its signal (`docker stop`, Compose, Desktop).
  */
 import type { Server } from "node:http";
+import type { Socket } from "node:net";
 
 export type ShutdownTimes = { keepServingMs: number; drainMs: number };
 
@@ -90,6 +93,20 @@ export function leavingState(): Leaving {
 /** How often the drain looks at whether the last run has ended. */
 const DRAIN_POLL_MS = 50;
 
+/**
+ * How long the listener stays open, past its time to keep serving, for a connection that has not sent
+ * its request yet. Never past the drain's own bound.
+ *
+ * WHY. Such a connection is no run, and Node counts it idle: `server.close()` closes it (since Node 19)
+ * and so does `server.closeIdleConnections()`. Its run then met a reset with nothing answered, which
+ * to the caller is an engine that died on the run, so a big one isn't sent again.
+ *
+ * Go's HTTP server waits the same way as it shuts down: a connection whose first request hasn't
+ * arrived counts as idle only after five seconds (`closeIdleConns` in net/http, golang/go issue
+ * 22682). Node has no such setting, so the listener is closed only when nobody is waiting on it.
+ */
+export const NEW_CONNECTION_MS = 5_000;
+
 export type LeaveOptions = {
   exit?: (code: number) => void;
   log?: (line: string) => void;
@@ -119,6 +136,13 @@ export function leaver(
       new Promise<void>((resolve) => setTimeout(resolve, ms).unref()),
       hurriedNow,
     ]);
+  /** The connections taken that have not sent a whole request's head yet. */
+  const unread = new Set<Socket>();
+  server.on("connection", (socket: Socket) => {
+    unread.add(socket);
+    socket.once("close", () => unread.delete(socket));
+  });
+  server.on("request", (request) => unread.delete(request.socket));
   const say = (fields: Record<string, unknown>) =>
     log(
       JSON.stringify({
@@ -137,9 +161,22 @@ export function leaver(
       drainMs: times.drainMs,
     });
     await wait(times.keepServingMs);
+    const draining = Date.now();
+    const bound = draining + times.drainMs;
+    const untilRead = Math.min(bound, draining + NEW_CONNECTION_MS);
+    /*
+     * What reached the listener while the engine was busy is taken first: closed under them, the
+     * system resets connections still waiting to be accepted, whole runs among them. `setImmediate`
+     * runs once the event loop has been round its connections
+     * (https://nodejs.org/en/learn/asynchronous-work/event-loop-timers-and-nexttick).
+     */
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    while (unread.size > 0 && !hurried && Date.now() < untilRead) {
+      await wait(Math.min(DRAIN_POLL_MS, Math.max(0, untilRead - Date.now())));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
     server.close();
     server.closeIdleConnections();
-    const bound = Date.now() + times.drainMs;
     while (state.runs > 0 && !hurried && Date.now() < bound)
       await wait(Math.min(DRAIN_POLL_MS, Math.max(0, bound - Date.now())));
     // A run still going here is cut: the server carries it on from where it was, on another pod.
