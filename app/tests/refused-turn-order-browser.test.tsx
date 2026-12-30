@@ -1312,17 +1312,17 @@ describe.skipIf(!asked)("refused turns, then turns that ran", () => {
         }, 180_000);
 
   /*
-   * And on a page nobody touches: a refusal that is the newest thing said is last, and when the
-   * routine next runs its reply is, with the refusal still above it.
+   * And on a page nobody touches: a refusal shows as it happens, as a reply does, and when the
+   * routine next runs its reply is last, with the refusals still above it. They used to wait until
+   * the conversation was opened again.
    */
   for (const engine of engines)
-    test(`a page left open keeps a refusal where it was as the routine runs again, in ${engine}`, async () => {
+    test(`a page left open shows each refusal as it happens, then the routine's next run below them, in ${engine}`, async () => {
       reset();
       paged = true;
-      spokenAt = at(10);
+      spokenAt = at(2);
       // Kept under an id the thread never got, so nothing before the refusal can place it.
       routineRan("first", 2, "never-reached-the-thread");
-      routineRefused(10);
       const browser = browsers.get(engine);
       if (!browser) throw new Error(`no ${engine}`);
       const page = await browser.newPage({
@@ -1335,24 +1335,49 @@ describe.skipIf(!asked)("refused turns, then turns that ran", () => {
           refusals: { refusal: ROUTINE_REFUSED },
         });
       // The page is seen again, which is when it asks what it missed (`catch-up.ts`).
-      const seenAgain = () =>
-        page.evaluate(() =>
-          document.dispatchEvent(
-            new Event("visibilitychange", { bubbles: true }),
-          ),
+      // It is answered before the next step: asked again meanwhile, the page takes that answer.
+      const conversationRead = () =>
+        page.waitForResponse(
+          (answer) =>
+            new URL(answer.url()).pathname ===
+            `${ORGANIZATION}/conversations/${CONVERSATION}`,
         );
+      const seenAgain = () =>
+        Promise.all([
+          conversationRead(),
+          page.evaluate(() =>
+            document.dispatchEvent(
+              new Event("visibilitychange", { bubbles: true }),
+            ),
+          ),
+        ]);
       try {
-        await page.goto(address("light"));
+        await Promise.all([conversationRead(), page.goto(address("light"))]);
         await page
           .getByText("Done: first.", { exact: true })
           .waitFor({ timeout: 15_000 });
+        await expectSettled(drawn).toEqual(["Done: first."]);
+
+        routineRefused(10);
+        spokenAt = at(10);
+        await seenAgain();
         await expectSettled(drawn).toEqual(["Done: first.", "refusal"]);
+
+        // Refused again, which the conversation isn't told of: only the first of a stretch is news.
+        routineRefused(11);
+        await seenAgain();
+        await expectSettled(drawn).toEqual([
+          "Done: first.",
+          "refusal",
+          "refusal",
+        ]);
 
         routineRan("later-1", 20);
         spokenAt = at(20);
         await seenAgain();
         await expectSettled(drawn).toEqual([
           "Done: first.",
+          "refusal",
           "refusal",
           "Done: later-1.",
         ]);

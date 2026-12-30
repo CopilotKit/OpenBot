@@ -2013,6 +2013,12 @@ export function ChannelChat({
       opening?: boolean;
       news?: ChannelActivitySignature;
     } = {}) => {
+      // News may be a refusal (a routine's, refused as this page sat open). The opening reads them
+      // itself.
+      if (!opening)
+        void queryClient.invalidateQueries({
+          queryKey: channelKeys.refusedTurns(channel.id),
+        });
       const version = ++historyReadVersion.current;
       const isCurrent = () =>
         !cancelled && version === historyReadVersion.current;
@@ -4615,7 +4621,13 @@ export function ChannelChat({
    * refusal seen live and its record are one message and one notice. Nothing of a refused turn is
    * in the thread, so without the record a reload lost the message and the notice both.
    */
-  const storedRefusals = useQuery(refusedTurnsQueryOptions(channel.id)).data;
+  const storedRefusals = useQuery({
+    ...refusedTurnsQueryOptions(channel.id),
+    // A routine that keeps being refused is news the first time only, so the ones after it are read
+    // when the page is seen again or reconnects, as what was said is (`catch-up.ts`).
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
+  }).data;
   /** Where each one drawn last was seen, so it stays there as more is said (`withRefusedTurns`). */
   const [refusalsSeen] = useState(() => new Map<string, string>());
   /*
