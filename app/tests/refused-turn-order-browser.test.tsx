@@ -900,6 +900,16 @@ const ROUTINE = "Summarise this morning's inbox.";
 const ROUTINE_REFUSED =
   "This Bot uses openai/gpt-6.1-terra, which isn't an allowed model. Ask an admin to allow it.";
 
+/** Why a routine's run was refused: a rule an admin set, or no plan to run on. */
+const NOT_ALLOWED: Pick<Kept, "code" | "detail"> = {
+  code: "MODEL_NOT_ALLOWED",
+  detail: ROUTINE_REFUSED,
+};
+const NO_PLAN: Pick<Kept, "code" | "detail"> = {
+  code: "PLAN_REQUIRED",
+  detail: "Your organization needs a plan to run Bots.",
+};
+
 /*
  * NO BROWSER SENT THESE, SO NO BROWSER'S BODY NAMED WHAT THEY CAME AFTER. A routine refused at
  * admission kept no anchor, and a turn kept before refused turns named every message they came after
@@ -1118,10 +1128,11 @@ function routineRan(name: string, minute: number, recordedAs?: string) {
 const at = (minute: number) =>
   new Date(Date.UTC(2026, 11, 29, 0, minute)).toISOString();
 
-function routineRefused(minute: number) {
-  refuseRoutine(HOURLY, ROUTINE_REFUSED);
+function routineRefused(minute: number, why = NOT_ALLOWED) {
+  refuseRoutine(HOURLY, why.detail);
   const turn = refused.at(-1);
   if (!turn) throw new Error("nothing was kept");
+  turn.code = why.code;
   const before = ranBefore(at(minute));
   turn.createdAt = at(minute);
   turn.afterMessageId = before[0] ?? null;
@@ -1317,72 +1328,73 @@ describe.skipIf(!asked)("refused turns, then turns that ran", () => {
    * the conversation was opened again.
    */
   for (const engine of engines)
-    test(`a page left open shows each refusal as it happens, then the routine's next run below them, in ${engine}`, async () => {
-      reset();
-      paged = true;
-      spokenAt = at(2);
-      // Kept under an id the thread never got, so nothing before the refusal can place it.
-      routineRan("first", 2, "never-reached-the-thread");
-      const browser = browsers.get(engine);
-      if (!browser) throw new Error(`no ${engine}`);
-      const page = await browser.newPage({
-        viewport: { width: 1440, height: 900 },
-      });
-      page.on("pageerror", (error) => console.error(error));
-      const drawn = () =>
-        drawnOrder(page, {
-          words: ["Done: first.", "Done: later-1."],
-          refusals: { refusal: ROUTINE_REFUSED },
+    for (const why of [NOT_ALLOWED, NO_PLAN])
+      test(`a page left open shows each refusal as it happens, then the routine's next run below them: ${why.code}, in ${engine}`, async () => {
+        reset();
+        paged = true;
+        spokenAt = at(2);
+        // Kept under an id the thread never got, so nothing before the refusal can place it.
+        routineRan("first", 2, "never-reached-the-thread");
+        const browser = browsers.get(engine);
+        if (!browser) throw new Error(`no ${engine}`);
+        const page = await browser.newPage({
+          viewport: { width: 1440, height: 900 },
         });
-      // The page is seen again, which is when it asks what it missed (`catch-up.ts`).
-      // It is answered before the next step: asked again meanwhile, the page takes that answer.
-      const conversationRead = () =>
-        page.waitForResponse(
-          (answer) =>
-            new URL(answer.url()).pathname ===
-            `${ORGANIZATION}/conversations/${CONVERSATION}`,
-        );
-      const seenAgain = () =>
-        Promise.all([
-          conversationRead(),
-          page.evaluate(() =>
-            document.dispatchEvent(
-              new Event("visibilitychange", { bubbles: true }),
+        page.on("pageerror", (error) => console.error(error));
+        const drawn = () =>
+          drawnOrder(page, {
+            words: ["Done: first.", "Done: later-1."],
+            refusals: { refusal: why.detail },
+          });
+        // The page is seen again, which is when it asks what it missed (`catch-up.ts`).
+        // It is answered before the next step: asked again meanwhile, the page takes that answer.
+        const conversationRead = () =>
+          page.waitForResponse(
+            (answer) =>
+              new URL(answer.url()).pathname ===
+              `${ORGANIZATION}/conversations/${CONVERSATION}`,
+          );
+        const seenAgain = () =>
+          Promise.all([
+            conversationRead(),
+            page.evaluate(() =>
+              document.dispatchEvent(
+                new Event("visibilitychange", { bubbles: true }),
+              ),
             ),
-          ),
-        ]);
-      try {
-        await Promise.all([conversationRead(), page.goto(address("light"))]);
-        await page
-          .getByText("Done: first.", { exact: true })
-          .waitFor({ timeout: 15_000 });
-        await expectSettled(drawn).toEqual(["Done: first."]);
+          ]);
+        try {
+          await Promise.all([conversationRead(), page.goto(address("light"))]);
+          await page
+            .getByText("Done: first.", { exact: true })
+            .waitFor({ timeout: 15_000 });
+          await expectSettled(drawn).toEqual(["Done: first."]);
 
-        routineRefused(10);
-        spokenAt = at(10);
-        await seenAgain();
-        await expectSettled(drawn).toEqual(["Done: first.", "refusal"]);
+          routineRefused(10, why);
+          spokenAt = at(10);
+          await seenAgain();
+          await expectSettled(drawn).toEqual(["Done: first.", "refusal"]);
 
-        // Refused again, which the conversation isn't told of: only the first of a stretch is news.
-        routineRefused(11);
-        await seenAgain();
-        await expectSettled(drawn).toEqual([
-          "Done: first.",
-          "refusal",
-          "refusal",
-        ]);
+          // Refused again, which the conversation isn't told of: only the first of a stretch is news.
+          routineRefused(11, why);
+          await seenAgain();
+          await expectSettled(drawn).toEqual([
+            "Done: first.",
+            "refusal",
+            "refusal",
+          ]);
 
-        routineRan("later-1", 20);
-        spokenAt = at(20);
-        await seenAgain();
-        await expectSettled(drawn).toEqual([
-          "Done: first.",
-          "refusal",
-          "refusal",
-          "Done: later-1.",
-        ]);
-      } finally {
-        await page.close();
-      }
-    }, 120_000);
+          routineRan("later-1", 20);
+          spokenAt = at(20);
+          await seenAgain();
+          await expectSettled(drawn).toEqual([
+            "Done: first.",
+            "refusal",
+            "refusal",
+            "Done: later-1.",
+          ]);
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
 });
