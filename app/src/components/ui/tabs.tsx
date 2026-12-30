@@ -1,7 +1,12 @@
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { cva, type VariantProps } from "class-variance-authority";
+import * as React from "react";
 import { cn } from "@/lib/utils";
 
+/*
+ * `min-w-0`: in a row (a page's `nav` is one), the tabs take the width they are given, not the width
+ * of every label laid end to end, so a row of tabs wider than its column scrolls inside itself.
+ */
 function Tabs({
   className,
   orientation = "horizontal",
@@ -12,7 +17,7 @@ function Tabs({
       data-slot="tabs"
       data-orientation={orientation}
       className={cn(
-        "group/tabs flex gap-2 data-horizontal:flex-col",
+        "group/tabs flex min-w-0 gap-2 data-horizontal:flex-col",
         className,
       )}
       {...props}
@@ -20,13 +25,25 @@ function Tabs({
   );
 }
 
+/*
+ * A row of `line` tabs (a page's tabs: a Bot's, Bot admin's, Bots', Apps') scrolls sideways inside
+ * itself when it is wider than its column, as Material's scrollable tabs and GitHub's underline nav
+ * do, and with no scrollbar drawn, as theirs: the tab cut at the edge says there is more. Found in
+ * dogfooding (17 Dec 2026): at 360px a Bot's page cut its fourth tab off at the window's edge, with
+ * no way to reach it. It starts at the left (`justify-start`), so the first tab can't be scrolled
+ * past. A row that fits is drawn exactly as before.
+ *
+ * Its box reaches 2px lower than the row (`h-8.5`, `pb-[5px]`, `-mb-0.5`), so the open tab's
+ * underline, 1.5px under the row, is drawn whole inside a box that scrolls, and nothing around it
+ * moves. A `default` list (a segmented control) is left as it is: it is kept to a few short choices.
+ */
 const tabsListVariants = cva(
   "group/tabs-list inline-flex w-fit items-center justify-center rounded-lg p-[3px] text-muted-foreground group-data-horizontal/tabs:h-8 group-data-vertical/tabs:h-fit group-data-vertical/tabs:flex-col data-[variant=line]:rounded-none",
   {
     variants: {
       variant: {
         default: "bg-muted",
-        line: "gap-1 bg-transparent",
+        line: "gap-1 bg-transparent [scrollbar-width:none] group-data-horizontal/tabs:-mb-0.5 group-data-horizontal/tabs:h-8.5 group-data-horizontal/tabs:max-w-full group-data-horizontal/tabs:justify-start group-data-horizontal/tabs:overflow-x-auto group-data-horizontal/tabs:pb-[5px] [&::-webkit-scrollbar]:hidden",
       },
     },
     defaultVariants: {
@@ -35,16 +52,66 @@ const tabsListVariants = cva(
   },
 );
 
+/**
+ * The open tab is scrolled into view, inside the list and nowhere else, when the page opens on it
+ * and whenever another tab opens, as the web's tabs guidance has it (`scrollIntoView` with `nearest`,
+ * https://developer.chrome.com/docs/modern-web-guidance/guides/ui-components/tabs). Moved by hand
+ * rather than with `scrollIntoView`, which would scroll the page as well. A list that fits never
+ * moves.
+ */
+function useOpenTabInView(list: React.RefObject<HTMLDivElement | null>) {
+  React.useEffect(() => {
+    const row = list.current;
+    if (!row) return;
+    const reveal = () => {
+      if (row.scrollWidth <= row.clientWidth) return;
+      const open = row.querySelector("[role=tab][aria-selected=true]");
+      if (!open) return;
+      const tab = open.getBoundingClientRect();
+      const edge = row.getBoundingClientRect();
+      if (tab.left < edge.left) row.scrollLeft -= edge.left - tab.left;
+      else if (tab.right > edge.right) row.scrollLeft += tab.right - edge.right;
+    };
+    reveal();
+    const opened = new MutationObserver(reveal);
+    opened.observe(row, {
+      attributes: true,
+      attributeFilter: ["aria-selected"],
+      subtree: true,
+    });
+    // The labels take their width once the font is in, and the column changes with the window.
+    const resized = new ResizeObserver(reveal);
+    resized.observe(row);
+    for (const tab of row.children) resized.observe(tab);
+    return () => {
+      opened.disconnect();
+      resized.disconnect();
+    };
+  }, [list]);
+}
+
 function TabsList({
   className,
   variant = "default",
+  ref,
   ...props
 }: TabsPrimitive.List.Props & VariantProps<typeof tabsListVariants>) {
+  const own = React.useRef<HTMLDivElement | null>(null);
+  useOpenTabInView(own);
+  const refs = React.useCallback(
+    (element: HTMLDivElement | null) => {
+      own.current = element;
+      if (typeof ref === "function") ref(element);
+      else if (ref) ref.current = element;
+    },
+    [ref],
+  );
   return (
     <TabsPrimitive.List
       data-slot="tabs-list"
       data-variant={variant}
       className={cn(tabsListVariants({ variant }), className)}
+      ref={refs}
       {...props}
     />
   );

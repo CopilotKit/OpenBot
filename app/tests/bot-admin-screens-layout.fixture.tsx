@@ -16,6 +16,7 @@ import {
 import { BotAdminHome } from "@/components/bot-admin/home";
 import { BotAdminOverview } from "@/components/bot-admin/overview";
 import { BotAdminRoutinesTab } from "@/components/bot-admin/routines-tab";
+import { type BotTab, BotPage } from "@/components/bot-profile/bot-tabs";
 import {
   BotAdminActivityTab,
   BotAdminConnectorsTab,
@@ -42,6 +43,8 @@ import { queryClient } from "@/query-client";
  * - `spend`: the same, with the Spend row's limit form to open (the test presses it).
  * - `skills`, `routines`, `connectors`, `sharing`, `activity`: its other tabs, each as its route
  *   mounts it.
+ * - `bot-instructions`: the Bot's own page with Bot admin on, its four tabs and the fourth,
+ *   Instructions & skills, open (tab-rows-narrow-layout.test.tsx looks only at the tab row).
  *
  * `&publishing=1` makes the Support desk Bot the viewer's own, private and shared with nobody, and
  * this page's server publishes it to everyone and unpublishes it as the real one does.
@@ -882,7 +885,20 @@ const tab = (
       </Page>
     ),
   );
+/** The Bot's own page, whose fourth tab, Instructions & skills, Bot admin adds. */
+const botTab = (id: BotTab, path: string) =>
+  page(path, () => (
+    <Page>
+      <BotPage agentId={BOT} tab={id}>
+        {() => null}
+      </BotPage>
+    </Page>
+  ));
 const routes = [
+  botTab("overview", "/bots/$agentId"),
+  botTab("proactivity", "/bots/$agentId/proactivity"),
+  botTab("settings", "/bots/$agentId/settings"),
+  botTab("instructions", "/bots/$agentId/instructions"),
   page("/bot-admin", () => (
     <Page>
       <BotAdminHome />
@@ -900,7 +916,9 @@ const start =
     ? "/bot-admin"
     : view === "overview" || view === "model" || view === "spend"
       ? `/bot-admin/${BOT}`
-      : `/bot-admin/${BOT}/${view}`;
+      : view.startsWith("bot-")
+        ? `/bots/${BOT}/${view.slice("bot-".length)}`
+        : `/bot-admin/${BOT}/${view}`;
 const router = createRouter({
   routeTree: rootRoute.addChildren(routes),
   history: createMemoryHistory({ initialEntries: [start] }),
