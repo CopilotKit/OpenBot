@@ -384,7 +384,7 @@ can refuse commands there altogether. Settings → Approvals says this above its
 
 ## When a Bot asks by itself
 
-A Bot you connect can stop its own run to ask you before it uses one of its tools, as an agent
+A Bot you connect can stop its own run to ask you to allow a tool before it uses it, as an agent
 harness's own approval gate does. It isn't one of OpenBot's cards. The conversation says the Bot
 **asks before it goes on**, with the tool it wants to use and what it would give it:
 
