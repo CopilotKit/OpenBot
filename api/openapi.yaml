@@ -16354,6 +16354,8 @@ paths:
                   $ref: '#/components/examples/OrganizationPlanFreeCardOnFile'
                 freeRunsUsedUp:
                   $ref: '#/components/examples/OrganizationPlanFreeRunsUsedUp'
+                cardDeclined:
+                  $ref: '#/components/examples/OrganizationPlanCardDeclined'
                 freeRunsUsedUpMember:
                   $ref: '#/components/examples/OrganizationPlanFreeRunsUsedUpMember'
                 copilotKitEmployee:
@@ -55762,6 +55764,9 @@ components:
         billingAddressNeeded:
           type: boolean
           description: 'True when the organization''s billing address is missing or can''t be recognized, so sales tax can''t be worked out. Nothing stops for it: Bots run and people can be invited. Ask an owner or an admin for the address, which they give at billingUrl. Sent only to an owner or an admin, and only while it is needed; absent otherwise, and from a server that predates it.'
+        cardDeclined:
+          type: boolean
+          description: True when the last saved card was declined as the plan was to start on it, and no other card has been saved since. cardOnFile is false then. Say so where you ask for a card, so the person uses another one. Sent only to an owner or an admin, and only while it is so; absent otherwise, and from a server that predates it.
         admins:
           type: array
           maxItems: 100
@@ -89071,6 +89076,23 @@ components:
             image: null
             role: member
         heldBackCount: 1
+    OrganizationPlanCardDeclined:
+      summary: The last card was declined as the plan was to start on it, read by an admin.
+      value:
+        required: true
+        status: none
+        freeRunsUsedPercent: 100
+        freeRunsUsed: 500
+        freeRunsLimit: 500
+        freeRunsAllowance: 500
+        trialEndsAt: null
+        renewsAt: null
+        addCardUrl: /api/auth/hosted/checkout?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
+        billingUrl: /api/auth/hosted/billing?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe
+        cardOnFile: false
+        cardDeclined: true
+        heldBack: []
+        heldBackCount: 0
     OrganizationPlanFreeRunsUsedUpMember:
       summary: Every free run used and no plan yet, read by a member, with the admins to ask.
       value:
