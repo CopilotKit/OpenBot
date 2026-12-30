@@ -533,6 +533,10 @@
       "class": "history",
       "why": "Retired: nothing reads or writes it."
     },
+    "invite_referrals": {
+      "class": "history",
+      "why": "Cloud invitation reporting belongs to the deployment and never moves with a workspace."
+    },
     "invitations": {
       "class": "history",
       "why": "Other people and how the organization is run: invitations, membership and roles. The move runs only when the earlier OpenBot has one person (scv1_tables::others), and this OpenBot has its own organization."
@@ -804,6 +808,10 @@
     "recorder_trajectory_bindings": {
       "class": "history",
       "why": "The OpenBot Recorder browser extension's link to the earlier OpenBot: its codes, passes, tasks and connections. The person connects the Recorder to this OpenBot."
+    },
+    "referral_tracking": {
+      "class": "history",
+      "why": "Cloud invitation reporting belongs to the deployment and never moves with a workspace."
     },
     "refused_turns": {
       "class": "history",
