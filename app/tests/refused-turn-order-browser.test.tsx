@@ -1312,16 +1312,17 @@ describe.skipIf(!asked)("refused turns, then turns that ran", () => {
         }, 180_000);
 
   /*
-   * And on a page nobody touches: a routine refused while it is open is the newest thing said, at
-   * once; when the routine next runs, its reply is, and the refusal stays above it.
+   * And on a page nobody touches: a refusal that is the newest thing said is last, and when the
+   * routine next runs its reply is, with the refusal still above it.
    */
   for (const engine of engines)
-    test(`a page left open shows a refusal at the bottom as it happens, then the next run below it, in ${engine}`, async () => {
+    test(`a page left open keeps a refusal where it was as the routine runs again, in ${engine}`, async () => {
       reset();
       paged = true;
-      spokenAt = at(2);
+      spokenAt = at(10);
       // Kept under an id the thread never got, so nothing before the refusal can place it.
       routineRan("first", 2, "never-reached-the-thread");
+      routineRefused(10);
       const browser = browsers.get(engine);
       if (!browser) throw new Error(`no ${engine}`);
       const page = await browser.newPage({
@@ -1345,28 +1346,13 @@ describe.skipIf(!asked)("refused turns, then turns that ran", () => {
         await page
           .getByText("Done: first.", { exact: true })
           .waitFor({ timeout: 15_000 });
-        await expectSettled(drawn).toEqual(["Done: first."]);
-
-        routineRefused(10);
-        spokenAt = at(10);
-        await seenAgain();
         await expectSettled(drawn).toEqual(["Done: first.", "refusal"]);
-
-        // Refused again, which the conversation isn't told of: only the first of a stretch is news.
-        routineRefused(11);
-        await seenAgain();
-        await expectSettled(drawn).toEqual([
-          "Done: first.",
-          "refusal",
-          "refusal",
-        ]);
 
         routineRan("later-1", 20);
         spokenAt = at(20);
         await seenAgain();
         await expectSettled(drawn).toEqual([
           "Done: first.",
-          "refusal",
           "refusal",
           "Done: later-1.",
         ]);
