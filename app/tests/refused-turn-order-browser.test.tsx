@@ -1335,14 +1335,24 @@ describe.skipIf(!asked)("refused turns, then turns that ran", () => {
           refusals: { refusal: ROUTINE_REFUSED },
         });
       // The page is seen again, which is when it asks what it missed (`catch-up.ts`).
-      const seenAgain = () =>
-        page.evaluate(() =>
-          document.dispatchEvent(
-            new Event("visibilitychange", { bubbles: true }),
-          ),
+      // It is answered before the next step: asked again meanwhile, the page takes that answer.
+      const conversationRead = () =>
+        page.waitForResponse(
+          (answer) =>
+            new URL(answer.url()).pathname ===
+            `${ORGANIZATION}/conversations/${CONVERSATION}`,
         );
+      const seenAgain = () =>
+        Promise.all([
+          conversationRead(),
+          page.evaluate(() =>
+            document.dispatchEvent(
+              new Event("visibilitychange", { bubbles: true }),
+            ),
+          ),
+        ]);
       try {
-        await page.goto(address("light"));
+        await Promise.all([conversationRead(), page.goto(address("light"))]);
         await page
           .getByText("Done: first.", { exact: true })
           .waitFor({ timeout: 15_000 });
