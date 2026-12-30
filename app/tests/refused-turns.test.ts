@@ -244,3 +244,133 @@ test("a message sent again from this page: its first refusal goes at once, and a
     ).refusals,
   ]).toEqual([["m1", "This turn stopped part way."]]);
 });
+
+/*
+ * A TURN THAT DIDN'T HAPPEN NEVER SITS BELOW ONES THAT DID, wherever the conversation is loaded from.
+ */
+/** A routine's run as the thread keeps it: the app's line for what started it, then its reply. */
+const routineRun = (name: string): Message[] => [
+  {
+    id: `turn-origin:${name}`,
+    role: "activity",
+    activityType: "openbot-turn-origin",
+    content: { kind: "routine", instruction: "Check the inbox." },
+  },
+  { id: `${name}-step`, role: "assistant", content: "" },
+  { id: `${name}-reply`, role: "assistant", content: "Done." },
+];
+/** Three refusals in a row, newest first as the API lists them. */
+const threeRefused = (rest: Partial<RefusedTurn>) =>
+  [3, 2, 1].map((minute) =>
+    turn(`r${minute}`, {
+      initiator: "routine",
+      message: { id: null, text: "Check the inbox." },
+      createdAt: `2026-12-29T00:0${minute}:00.000Z`,
+      ...rest,
+    }),
+  );
+const REFUSALS = ["refused-turn:r1", "refused-turn:r2", "refused-turn:r3"];
+const ids = (messages: Message[]) => messages.map((message) => message.id);
+
+test("refusals older than what is loaded wait for their page, and are drawn in place once it is", () => {
+  const rest = {
+    afterMessageId: "first-reply",
+    afterMessageIds: ["first-reply"],
+    beforeMessageIds: ["second-reply", "third-reply"],
+  };
+  const newest = [...routineRun("third"), ...routineRun("fourth")];
+  const turns = threeRefused({
+    ...rest,
+    beforeMessageIds: ["second-reply"],
+  });
+  const opened = withRefusedTurns(newest, turns, new Set(), {
+    olderToLoad: true,
+  });
+  expect(opened.messages).toEqual(newest);
+  expect(opened.refusals.size).toBe(0);
+
+  const whole = [
+    ...routineRun("first"),
+    // A message between that no run is known for.
+    { id: "said", role: "assistant", content: "This routine needs you." },
+    ...routineRun("second"),
+    ...newest,
+  ] as Message[];
+  expect(ids(withRefusedTurns(whole, turns).messages)).toEqual([
+    ...ids(routineRun("first")),
+    ...REFUSALS,
+    "said",
+    ...ids(routineRun("second")),
+    ...ids(newest),
+  ]);
+});
+
+test("refused before anything ran, they go before the first run since; with none of it held, before everything", () => {
+  const ran = routineRun("second");
+  const placed = (beforeMessageIds: string[]) =>
+    ids(
+      withRefusedTurns(
+        ran,
+        threeRefused({ afterMessageIds: [], beforeMessageIds }),
+      ).messages,
+    );
+  expect(placed(["second-reply"])).toEqual([...REFUSALS, ...ids(ran)]);
+  expect(placed(["never-reached-the-thread"])).toEqual([
+    ...REFUSALS,
+    ...ids(ran),
+  ]);
+});
+
+test("the turn before ends where a routine's run starts, on a server that doesn't say what came since", () => {
+  const { messages } = withRefusedTurns(
+    [...thread, ...routineRun("second"), ...routineRun("third")],
+    threeRefused({
+      afterMessageId: "never-reached-the-thread",
+      afterMessageIds: ["never-reached-the-thread", "asked"],
+    }),
+  );
+  expect(ids(messages)).toEqual([
+    "asked",
+    "answered",
+    ...REFUSALS,
+    ...ids(routineRun("second")),
+    ...ids(routineRun("third")),
+  ]);
+});
+
+test("a refusal that has just happened is last, however little is loaded, and stays put as more is said", () => {
+  const lastSeen = new Map<string, string>();
+  const fresh = threeRefused({
+    afterMessageId: "never-reached-the-thread",
+    afterMessageIds: ["never-reached-the-thread"],
+    beforeMessageIds: [],
+  });
+  const drawn = (messages: Message[]) =>
+    ids(
+      withRefusedTurns(messages, fresh, new Set(), {
+        olderToLoad: true,
+        lastSeen,
+      }).messages,
+    );
+  expect(drawn(thread)).toEqual(["asked", "answered", ...REFUSALS]);
+  // The next run is on screen before the list has been read again.
+  expect(drawn([...thread, ...routineRun("second")])).toEqual([
+    "asked",
+    "answered",
+    ...REFUSALS,
+    ...ids(routineRun("second")),
+  ]);
+});
+
+test("on a server that doesn't say what came since, nothing is hidden once the whole conversation is loaded", () => {
+  const unplaced = threeRefused({
+    afterMessageId: "never-reached-the-thread",
+    afterMessageIds: ["never-reached-the-thread"],
+  });
+  const drawn = (olderToLoad: boolean) =>
+    ids(
+      withRefusedTurns(thread, unplaced, new Set(), { olderToLoad }).messages,
+    );
+  expect(drawn(true)).toEqual(["asked", "answered"]);
+  expect(drawn(false)).toEqual(["asked", "answered", ...REFUSALS]);
+});

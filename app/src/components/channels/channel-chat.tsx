@@ -2013,6 +2013,14 @@ export function ChannelChat({
       opening?: boolean;
       news?: ChannelActivitySignature;
     } = {}) => {
+      /*
+       * News may be a refusal (a routine's, refused as this page sat open), and a run that came since
+       * says where the earlier ones go. The opening reads them itself.
+       */
+      if (!opening)
+        void queryClient.invalidateQueries({
+          queryKey: channelKeys.refusedTurns(channel.id),
+        });
       const version = ++historyReadVersion.current;
       const isCurrent = () =>
         !cancelled && version === historyReadVersion.current;
@@ -4616,6 +4624,8 @@ export function ChannelChat({
    * in the thread, so without the record a reload lost the message and the notice both.
    */
   const storedRefusals = useQuery(refusedTurnsQueryOptions(channel.id)).data;
+  /** Where each one drawn last was seen, so it stays there as more is said (`withRefusedTurns`). */
+  const [refusalsSeen] = useState(() => new Map<string, string>());
   /*
    * THE STORED COPY IS FOR READING ONLY. While it is drawn the join is still replaying onto an agent
    * it emptied, or the history that replaces it is still being read, and anything that changed the
@@ -4689,6 +4699,11 @@ export function ChannelChat({
     ),
     storedRefusals ?? [],
     sentAgain,
+    {
+      // A copy on screen may be only the newest page of it, before the read that says so is in.
+      olderToLoad: copyShown || olderThan !== undefined,
+      ...(copyShown || historyLoading ? {} : { lastSeen: refusalsSeen }),
+    },
   );
   for (const [messageId, sentence] of refusals)
     refused.refusals.set(messageId, sentence);

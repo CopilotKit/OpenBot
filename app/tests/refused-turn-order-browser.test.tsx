@@ -100,6 +100,7 @@ type Kept = {
   threadId: string;
   afterMessageId: string | null;
   afterMessageIds: string[];
+  beforeMessageIds?: string[];
   message: { id: string | null; text: string } | null;
   initiator: string;
   code: string;
@@ -111,6 +112,10 @@ type Kept = {
 let mode: Mode = "answers";
 /** Whether the server reads a long conversation a page at a time, as every current one does. */
 let paged = false;
+/** Whether the server says what came after a refused turn (`beforeMessageIds`); an older one doesn't. */
+let saysSince = true;
+/** When the conversation was last spoken in, once a test has something said while the page is open. */
+let spokenAt: string | null = null;
 /**
  * The app's styles, served with the page as the app's build serves them. Added only once the page is
  * up, nothing scrolls while the conversation opens, and it reads itself back to its first message.
@@ -139,7 +144,18 @@ function ranBefore(at: string): string[] {
     .flatMap((run) => (run.asked ? [run.last, run.asked] : [run.last]));
 }
 
-/** A refused turn as listRefusedTurns serves it: what was kept, then what the runs before it give. */
+/**
+ * The ids the records give for what came after `at`: of the first five runs since, oldest first, the
+ * person's message each answered, then its last message.
+ */
+function ranSince(at: string): string[] {
+  return recorded
+    .filter((run) => run.at >= at)
+    .slice(0, 5)
+    .flatMap((run) => (run.asked ? [run.asked, run.last] : [run.last]));
+}
+
+/** A refused turn as listRefusedTurns serves it: what was kept, then what the runs around it give. */
 function served(turn: Kept): Kept {
   const ids = [
     ...new Set([...turn.afterMessageIds, ...ranBefore(turn.createdAt)]),
@@ -148,6 +164,7 @@ function served(turn: Kept): Kept {
     ...turn,
     afterMessageId: turn.afterMessageId ?? ids[0] ?? null,
     afterMessageIds: ids.slice(0, 50),
+    ...(saysSince ? { beforeMessageIds: ranSince(turn.createdAt) } : {}),
   };
 }
 
@@ -261,6 +278,8 @@ function cutOffTurn(kept: { code: string; detail: string }, usedTool: boolean) {
 function reset() {
   mode = "answers";
   paged = false;
+  saysSince = true;
+  spokenAt = null;
   servedStyles = "";
   recorded = [];
   thread = [];
@@ -364,6 +383,12 @@ function run(input: { runId: string; messages: Said[] }): Response {
       "application/problem+json",
     );
   }
+  // The history a long conversation's page left out, put back in front as the server does before the
+  // run is kept, so a join's replay of it begins where the conversation does.
+  const carried = paged
+    ? thread.findIndex((message) => message.id === messages[0]?.id)
+    : 0;
+  const ranOn = [...thread.slice(0, Math.max(0, carried)), ...messages];
   // Intelligence keeps what the body holds that the thread doesn't, then the reply.
   const known = new Set(thread.map((message) => message.id));
   for (const message of messages)
@@ -387,7 +412,7 @@ function run(input: { runId: string; messages: Said[] }): Response {
   setTimeout(() => {
     emit(one, {
       type: "RUN_STARTED",
-      input: { threadId: THREAD, runId: one.id, messages },
+      input: { threadId: THREAD, runId: one.id, messages: ranOn },
     });
     emit(one, { type: "TEXT_MESSAGE_START", messageId, role: "assistant" });
     emit(one, { type: "TEXT_MESSAGE_CONTENT", messageId, delta: answered });
@@ -473,6 +498,20 @@ async function answer(request: Request): Promise<Response | undefined> {
     });
   if (/\/conversations\/[^/]+\/(activity|signal-busy|mark-read)$/.test(path))
     return new Response(null, { status: 204 });
+  if (
+    spokenAt !== null &&
+    path === `${ORGANIZATION}/conversations/${CONVERSATION}`
+  )
+    return json({
+      conversation: {
+        id: CONVERSATION,
+        name: "General Assistant",
+        botIds: [BOT_ID],
+        threadId: THREAD,
+        active: true,
+        lastMessageAt: spokenAt,
+      },
+    });
   if (/\/conversations\/[^/]+\/voice-sessions$/.test(path))
     return json({ sessions: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
@@ -1067,7 +1106,11 @@ function routineRan(name: string, minute: number, recordedAs?: string) {
       } as Said,
     );
   }
-  thread.push({ id: reply, role: "assistant", content: `Done: ${name}.\n\n${REPORT}` });
+  thread.push({
+    id: reply,
+    role: "assistant",
+    content: `Done: ${name}.\n\n${REPORT}`,
+  });
   recorded.push({ asked: null, last: recordedAs ?? reply, at: at(minute) });
 }
 
@@ -1139,7 +1182,19 @@ const PLACES = [
       for (const minute of [10, 11, 12]) routineRefused(minute);
       routineRan("later-1", 20);
     },
-    above: ANSWERED_SINCE,
+    above: "Done: first.",
+    below: "Done: later-1.",
+  },
+  {
+    name: "after a run further back, on a server that doesn't say what came since",
+    seed: () => {
+      saysSince = false;
+      routineRan("first", 1);
+      for (const minute of [10, 11, 12]) routineRefused(minute);
+      for (let hour = 1; hour <= 22; hour += 1)
+        routineRan(`later-${hour}`, 20 + hour);
+    },
+    above: "Done: first.",
     below: "Done: later-1.",
   },
 ];
@@ -1203,10 +1258,32 @@ describe.skipIf(!asked)("refused turns, then turns that ran", () => {
               .waitFor({ timeout: 15_000 });
             await style(page);
             await shot("opened");
-            console.log(`[${engine}] opened: ${(await drawn()).join(" | ")}`);
             await expectSettled(async () => (await drawn()).at(-1)).toBe(
               newest,
             );
+
+            // Scrolled back to them, all three are where they happened, together.
+            const inPlace = [
+              ...(place.above ? [place.above] : []),
+              "refusal",
+              "refusal",
+              "refusal",
+              place.below,
+            ];
+            const log = page.locator('[data-slot="message-scroller-viewport"]');
+            const aroundThem = async () => {
+              await log.evaluate((element) => {
+                element.scrollTop = 0;
+              });
+              const order = await drawn();
+              const first = order.indexOf("refusal");
+              return order.slice(
+                Math.max(0, first - (place.above ? 1 : 0)),
+                order.indexOf(place.below) + 1,
+              );
+            };
+            await expectSettled(aroundThem).toEqual(inPlace);
+            await shot("scrolled-back");
 
             // Live: the page stays open, and the next turn's reply is last.
             await send(page, RESTORED);
@@ -1225,33 +1302,66 @@ describe.skipIf(!asked)("refused turns, then turns that ran", () => {
               .waitFor({ timeout: 15_000 });
             await style(page);
             await shot("reloaded");
-            console.log(`[${engine}] reloaded: ${(await drawn()).join(" | ")}`);
             await expectSettled(async () => (await drawn()).at(-1)).toBe(
               "Restored",
             );
-
-            // Scrolled back to them, all three are where they happened, together.
-            const log = page.locator('[data-slot="message-scroller-viewport"]');
-            await expectSettled(async () => {
-              await log.evaluate((element) => {
-                element.scrollTop = 0;
-              });
-              const order = await drawn();
-              const first = order.indexOf("refusal");
-              return order.slice(
-                Math.max(0, first - (place.above ? 1 : 0)),
-                order.indexOf(place.below) + 1,
-              );
-            }).toEqual([
-              ...(place.above ? [place.above] : []),
-              "refusal",
-              "refusal",
-              "refusal",
-              place.below,
-            ]);
-            await shot("scrolled-back");
+            await expectSettled(aroundThem).toEqual(inPlace);
           } finally {
             await page.close();
           }
         }, 180_000);
+
+  /*
+   * And on a page nobody touches: a routine refused while it is open is the newest thing said, at
+   * once; when the routine next runs, its reply is, and the refusal stays above it.
+   */
+  for (const engine of engines)
+    test(`a page left open shows a refusal at the bottom as it happens, then the next run below it, in ${engine}`, async () => {
+      reset();
+      paged = true;
+      spokenAt = at(2);
+      // Kept under an id the thread never got, so nothing before the refusal can place it.
+      routineRan("first", 2, "never-reached-the-thread");
+      const browser = browsers.get(engine);
+      if (!browser) throw new Error(`no ${engine}`);
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 900 },
+      });
+      page.on("pageerror", (error) => console.error(error));
+      const drawn = () =>
+        drawnOrder(page, {
+          words: ["Done: first.", "Done: later-1."],
+          refusals: { refusal: ROUTINE_REFUSED },
+        });
+      // The page is seen again, which is when it asks what it missed (`catch-up.ts`).
+      const seenAgain = () =>
+        page.evaluate(() =>
+          document.dispatchEvent(
+            new Event("visibilitychange", { bubbles: true }),
+          ),
+        );
+      try {
+        await page.goto(address("light"));
+        await page
+          .getByText("Done: first.", { exact: true })
+          .waitFor({ timeout: 15_000 });
+        await expectSettled(drawn).toEqual(["Done: first."]);
+
+        routineRefused(10);
+        spokenAt = at(10);
+        await seenAgain();
+        await expectSettled(drawn).toEqual(["Done: first.", "refusal"]);
+
+        routineRan("later-1", 20);
+        spokenAt = at(20);
+        await seenAgain();
+        await expectSettled(drawn).toEqual([
+          "Done: first.",
+          "refusal",
+          "Done: later-1.",
+        ]);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
 });
