@@ -400,6 +400,8 @@ type ChannelActivitySignature = {
   agentId: string;
   at: string;
   text: string;
+  /** Present for a line that is no message here, so no read of the history ever brings it. */
+  notice?: true;
 };
 
 function sameActivity(
@@ -1976,6 +1978,7 @@ export function ChannelChat({
         agentId: summary.lastMessageAgentId,
         at: summary.lastMessageAt,
         text: summary.lastMessage,
+        ...(summary.lastMessageIsNotice ? { notice: true as const } : {}),
       };
     };
 
@@ -2004,7 +2007,8 @@ export function ChannelChat({
      * answers is the last one, unless it doesn't hold that line yet: the store can be a beat behind
      * the list, and only then is it asked again. It used to be asked three times whenever the first
      * answer brought nothing new to the screen, which for a line already on screen is always, so a
-     * long conversation's whole history was built three times for every Bot reply.
+     * long conversation's whole history was built three times for every Bot reply. A notice is on
+     * the list only, so there is no line to wait for: read once, for what the turn left before it.
      */
     const pull = ({
       opening = false,
@@ -2153,7 +2157,7 @@ export function ChannelChat({
             return;
           }
           // Nothing new, and the line it was for is on screen already: nothing more to read.
-          if (!news || holdsLine(news)) return;
+          if (!news || news.notice || holdsLine(news)) return;
           // The store can be a beat behind the list: asked again, a little later, twice.
           if (lagTry >= LAG_RETRY_DELAYS_MS.length) return;
           delayMs = equalJitter(LAG_RETRY_DELAYS_MS[lagTry] ?? 0);
@@ -2170,6 +2174,7 @@ export function ChannelChat({
           if (isCurrent()) {
             setRestoring(false);
             setEarlyHistory(null);
+            awaited = null;
           }
         }
       })();
@@ -2185,12 +2190,22 @@ export function ChannelChat({
      * the opening's still on its way (see `openedWith` below).
      */
     let openingOver = false;
+    /*
+     * THE NEWEST REPLY ANNOUNCED AND NOT READ FOR YET. A notice can follow a reply at once ("Skipped a
+     * step ..." after what the Bot said), before the store holds the reply. The notice's read takes
+     * over from the reply's, so it goes on waiting for the reply.
+     */
+    let awaited: ChannelActivitySignature | null = initialActivity?.notice
+      ? null
+      : initialActivity;
     let heardWhileOpening: ChannelActivitySignature | null = initialActivity;
     let finishedAwayWhileOpening = false;
     const hear = (activity: ChannelActivitySignature) => {
       if (sameActivity(selfReportedBotActivity.current, activity)) return;
-      if (!openingOver) heardWhileOpening = activity;
-      else pull({ news: activity });
+      if (!activity.notice) awaited = activity;
+      const news = awaited ?? activity;
+      if (!openingOver) heardWhileOpening = news;
+      else pull({ news });
     };
     const unsubscribe = queryClient.getQueryCache().subscribe(() => {
       const activity = authoredActivity();
@@ -2227,9 +2242,10 @@ export function ChannelChat({
      * list's already holds that turn. One that isn't is a turn that ended just before opening, which
      * the store can be a beat behind on, or a line this check can't match (a turn that only drew, or
      * a reply whose list line drops other text, such as link addresses and list numbers): read for
-     * as before, which is safe.
+     * as before, which is safe. A notice is no message, so there is nothing to read for.
      */
-    const openedWith = holdsLine;
+    const openedWith = (line: ChannelActivitySignature) =>
+      line.notice || holdsLine(line);
     void (async () => {
       await joinGatePromise;
       if (cancelled) return;
@@ -2241,8 +2257,9 @@ export function ChannelChat({
         !openedWith(heard)
       ) {
         pull({ opening: true, news: heard });
-      } else if (finishedAwayWhileOpening) {
-        pull({ opening: true });
+      } else {
+        awaited = null;
+        if (finishedAwayWhileOpening) pull({ opening: true });
       }
     })();
     return () => {
