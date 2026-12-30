@@ -1131,7 +1131,9 @@ The install guide has these steps in full:
 
 **Ask your Bot.** An admin can ask any Bot "when does our license run out?" or "ask for more time on
 our license". The request asks you first, with exactly what is sent. A Bot can't do either for anybody
-who isn't an admin, and says so.
+who isn't an admin, and says so. It does both only in
+[a conversation of your own](how-openbot-works.md#what-a-bot-shows-only-to-you), never one other people
+read.
 
 ## When OpenBot Desktop's license can't renew
 
@@ -1397,7 +1399,10 @@ with it.
 You can also ask your Bot, for example "How much has Deal Desk spent this month?". As an admin you
 can ask it to set or raise a limit ("Raise Deal Desk's limit to $150"); it asks you first on an
 approval card every time, showing the limit before and after. Somebody who isn't an admin is told at
-once that only admins can change it, and is never shown a card.
+once that only admins can change it, and is never shown a card. A Bot shows, sets or removes a limit
+only in [a conversation of your own](how-openbot-works.md#what-a-bot-shows-only-to-you), never one
+other people read.
+
 ## See a Bot's audit log and traces, in Bot Admin
 
 Where Bot Admin is on, an organization admin sees an **Audit log** at the bottom of a Bot's
