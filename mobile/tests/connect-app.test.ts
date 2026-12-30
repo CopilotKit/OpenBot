@@ -233,6 +233,13 @@ test("an app that said no is told as the app saying no, never as Try again", () 
   expect(said).not.toContain("Try again");
   // A step without a code of its own still says which step it was.
   expect(returnSentence({ reason: "expired" })).toContain("took too long");
+  // Another account's browser and another organization each say so.
+  expect(returnSentence({ reason: "other-person" })).toContain(
+    "different OpenBot account",
+  );
+  expect(returnSentence({ reason: "other-organization" })).toContain(
+    "organization where you started",
+  );
 });
 
 test("the phone connects only where the deployment says so", () => {

@@ -216,7 +216,7 @@ export const AUTHORIZATION_NOTICES: ReadonlyMap<string, string> = new Map([
   ],
   [
     "no-attempt",
-    "There's no authorization in progress for you to finish. It may have expired, or started in another session. Start again from the connector's page.",
+    "There's no authorization in progress for you to finish. It may have expired, or been started from a different OpenBot account. Start again from the connector's page.",
   ],
   [
     "vendor-unavailable",
