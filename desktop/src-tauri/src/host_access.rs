@@ -1848,6 +1848,7 @@ impl Inner {
             let said = match WriteRefusal::of(&error) {
                 Some(WriteRefusal::FolderReplaced) => NOT_WRITTEN_FOLDER_REPLACED,
                 Some(WriteRefusal::AccessRules) => NOT_WRITTEN_ACCESS_RULES,
+                Some(WriteRefusal::ReadOnly) => NOT_WRITTEN_READ_ONLY,
                 Some(WriteRefusal::NotReplaced) => NOT_WRITTEN_IN_USE,
                 Some(WriteRefusal::NeedsAcl | WriteRefusal::NeedsCoreutils) => {
                     return HostAccessError::Denied(format!(
@@ -2893,8 +2894,13 @@ const NOT_WRITTEN_ACCESS_RULES: &str =
     "Nothing was written: the file's access rules could not be kept on its new copy, so it was \
      left as it was.";
 
+/// An approved file change not made, because the file itself may not be written.
+const NOT_WRITTEN_READ_ONLY: &str =
+    "Nothing was written: the file is read-only on this computer. Ask the person to allow changes \
+     to it, then try again.";
+
 /// An approved file change not made, because the folder would not let the new file take the old
-/// one's place.
+/// one's place, or another program holds the file open.
 const NOT_WRITTEN_IN_USE: &str =
     "Nothing was written: the folder would not let the file be replaced. Another program may have \
      it open; try again once it is closed.";
@@ -9369,6 +9375,54 @@ mod seam {
         broker.backend.remove_fails.store(false, Ordering::SeqCst);
         assert!(change_notes(&broker, "changed\n").is_ok());
         assert_eq!(notes(), "changed\n");
+    }
+
+    /// A file marked read-only is left as it is, and the answer says why.
+    #[test]
+    fn a_file_marked_read_only_is_not_changed() {
+        let broker = Broker::new();
+        let notes = broker.root.join("notes.txt");
+        let before = fs::metadata(&notes).unwrap();
+        let mut marked = before.permissions();
+        marked.set_readonly(true);
+        fs::set_permissions(&notes, marked).unwrap();
+        let answer = change_notes(&broker, "changed\n");
+        let held = fs::read_to_string(&notes).unwrap();
+        println!("a file marked read-only: {answer:?}, {held:?}");
+        let after = fs::metadata(&notes).unwrap();
+        let backed_up = broker.root.join(BACKUP_FOLDER).exists();
+        // Windows removes the folder only once the file in it can be changed again.
+        fs::set_permissions(&notes, before.permissions()).unwrap();
+        assert_eq!(held, "hello\n");
+        assert!(after.permissions().readonly());
+        assert_eq!(after.modified().unwrap(), before.modified().unwrap());
+        assert!(!backed_up);
+        assert_eq!(answer, Err(NOT_WRITTEN_READ_ONLY.to_string()));
+        assert!(change_notes(&broker, "changed\n").is_ok());
+    }
+
+    /// On Windows, a file another program holds open without sharing it is left as it is, and the
+    /// answer says that, not that the file is read-only.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_another_program_holds_open_is_said_to_be_in_use() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+        // Sharing nothing; reading; reading and writing, but not its replacement.
+        for shared in [0, FILE_SHARE_READ.0, FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0] {
+            let broker = Broker::new();
+            let notes = broker.root.join("notes.txt");
+            let held = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(shared)
+                .open(&notes)
+                .unwrap();
+            let answer = change_notes(&broker, "changed\n");
+            drop(held);
+            println!("held open, sharing {shared}: {answer:?}");
+            assert_eq!(answer, Err(NOT_WRITTEN_IN_USE.to_string()), "{shared}");
+            assert_eq!(fs::read_to_string(&notes).unwrap(), "hello\n", "{shared}");
+        }
     }
 
     /// A command that can write there starts only once a file change under way is done.
