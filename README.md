@@ -115,7 +115,7 @@ Computer execution is pluggable: use the default Kubernetes setup or connect a c
 | Where you run it | CopilotKit Intelligence license |
 | --- | --- |
 | **Your laptop, for personal use and experimentation** | Requires a free local Intelligence license. Desktop setup handles this for you. |
-| **Kubernetes evaluation** | Requires a free Intelligence trial license. [Request a trial](https://dashboard.operations.copilotkit.ai/early-access/openbot?platform=business&ref=github&utm_source=github&utm_medium=readme&utm_campaign=openbot-early-access). |
+| **Kubernetes evaluation** | Requires a free Intelligence trial license, which lasts 30 days. [Get a trial key](https://open.bot/resources/enterprise-agent-guide) by following the install guide. |
 | **Kubernetes / production** | Requires a production Intelligence license beyond evaluation. OpenBot for Business includes Intelligence for use with OpenBot. [Plans and pricing](https://open.bot/pricing). |
 
 **Fully local is an option.** Run OpenBot, Intelligence, and a compatible model locally. A cloud model or connected online app still sends requests to that service. Initial downloads, account sign-in, and local license renewal need internet access.
@@ -131,7 +131,7 @@ Deploy OpenBot on **AWS EKS, Azure AKS, Google GKE, or your own Kubernetes clust
 | **`openbot-bundle`** | OpenBot and CopilotKit Intelligence together, on one PostgreSQL server. Nobody signs in to Intelligence: the chart makes OpenBot's organization, project and key in it. The quickest way to try OpenBot on a cluster, and the evaluation below. |
 | **`openbot`** | OpenBot alone, pointed at an Intelligence that already runs, managed or self-hosted: its two addresses in `config.intelligence.apiUrl` and `config.intelligence.gatewayWsUrl`, and a project key. |
 
-For a first evaluation, you need a cluster with a **default StorageClass**, `kubectl`, Helm, a **trial or production license**, and a model key. The install requests about 3.15 vCPU while it runs, plus about 0.4 vCPU while its install Jobs run; on EKS that is three t3.large nodes, not two. The commands below use an OpenAI key. For Anthropic, a model router, your own database, or OpenBot against an Intelligence you already run, use the Helm guide that comes with each chart (`helm show readme` on the chart).
+For a first evaluation, you need a cluster with a **default StorageClass**, `kubectl`, Helm, a **trial or production license** (the [install guide](https://open.bot/resources/enterprise-agent-guide), Step 3, gets you a 30-day trial key on the spot), and a model key. The install requests about 3.15 vCPU while it runs, plus about 0.4 vCPU while its install Jobs run; on EKS that is three t3.large nodes, not two. The commands below use an OpenAI key. For Anthropic, a model router, your own database, or OpenBot against an Intelligence you already run, use the Helm guide that comes with each chart (`helm show readme` on the chart).
 
 > **Setting up with an AI assistant?** Give it the [**self-hosted install guide**](https://open.bot/resources/enterprise-agent-guide) first. It has your assistant ask you what it needs to know, then install OpenBot with sign-in and HTTPS. For more detail, add this README and the Helm guide (`helm show readme` on the chart below). The Helm guide covers cloud-specific values, storage, secrets, sign-in, networking, upgrades, and troubleshooting. Use the evaluation below only through a local port-forward; configure sign-in and TLS before sharing a deployment.
 
@@ -160,7 +160,7 @@ For a first evaluation, you need a cluster with a **default StorageClass**, `kub
 
    On arm64 nodes, add `--set intelligence.embeddings.enabled=false`. The OpenBot image runs on amd64 and arm64, but the embeddings server Intelligence runs for Memory is amd64 only. Without it, Memory recalls by keyword.
 
-   From the release after v1.1.2, the chart also installs CopilotKit's management agent into `openbot-system`, which connects a team-licensed install to CopilotKit by default (see [CopilotKit management](#copilotkit-management-on-by-default)). To leave it out, add `--set openbot.management.enabled=false`.
+   From the release after v1.1.2, the chart also installs CopilotKit's management agent into `openbot-system`, which connects a team-licensed install to CopilotKit by default (see [CopilotKit management](#copilotkit-management-on-by-default)). On a trial license it stays on. With a paid license, add `--set openbot.management.enabled=false` to leave it out.
 
 3. **Open your evaluation.**
 
@@ -179,11 +179,14 @@ For a team deployment, follow the Helm guide (`helm show readme` on the chart) t
 
 ### CopilotKit management, on by default
 
-From the release after v1.1.2, both charts install a management agent into the namespace `openbot-system` (`management.enabled`). With a team licence, the OpenBot server asks to connect the install to CopilotKit's management service by itself. On a server that asks for approval, an admin of the licence's organization approves it once at CopilotKit's approval page (Admin → Managed updates shows the code); 1.2.16 and earlier connect with the licence alone. It never connects on OpenBot Desktop, on the personal edition, on OpenBot Cloud, or without a team licence.
+From the release after v1.1.2, both charts install a management agent into the namespace `openbot-system` (`management.enabled`). With a team license, the OpenBot server asks to connect the install to CopilotKit's management service by itself. On a server that asks for approval, an admin of the license's organization approves it once at CopilotKit's approval page (Admin → Managed updates shows the code); nobody has to on a trial license, and 1.2.16 and earlier connect with the license alone. It never connects on OpenBot Desktop, on the personal edition, on OpenBot Cloud, or without a team license.
 
-- **What it sends.** A heartbeat every minute over mutual TLS: OpenBot's version, chart and image digests, the last database migration, pod readiness counts, and upgrade state. No conversations, messages, files, prompts, names, secrets or logs.
+- **What it sends.** The license key itself (it names the organization and a contact email) and the install's host name and address, to connect. Then a check-in every minute: versions, which parts are running and healthy, and upgrade state. And the results of commands CopilotKit sends. Never conversations, files, prompts or secrets, and nobody's name or email address, apart from that contact email and an admin's own when they ask for more time.
+- **What a trial also sends.** Health metrics, and usage as counts only: people (total, new, active, coming back, invites accepted and those routines ran for), organizations, Bots, runs (what started them, from which app and how they ended), and tokens per organization id, provider and model. A paid install sends these only if you also install the separate agent for managed upgrades.
+- **Bug reports and requests for more time are separate.** They go only when a person sends one, on a trial and on a paid license. A bug report holds what they wrote, any files they chose to attach, the page they were on, their browser, the app and server versions, and the ids, models, times and outcomes of their Bot runs and failed requests just before it. It has ids for the install, the organization and the person, and OpenBot adds no name, email address or message. A request for more time holds the admin's name, their email address and the message they added.
 - **What it does.** It can restart a workload and write a support bundle to a volume in your cluster, on commands CopilotKit signs. It upgrades nothing until you set managed upgrades up, and then only in a maintenance window, after a verified backup.
-- **How to turn it off.** Set `management.enabled=false` (`openbot.management.enabled=false` on `openbot-bundle`), or have an admin press Disconnect on Admin → Managed updates. Connect there turns it back on.
+- **How to turn it off.** On a trial license you can't: a trial always shares all of the above. With a paid license, set `management.enabled=false` (`openbot.management.enabled=false` on `openbot-bundle`), or have an admin press Disconnect on Admin → Managed updates. Connect there turns it back on.
+- **CopilotKit's runtime sends events of its own.** On a trial and on a paid license, the library that runs your Bots tells CopilotKit that OpenBot started, and that a run was asked for, started, ended or failed. The events go to `https://telemetry.copilotkit.ai` and carry an id from your license key, and nothing anybody wrote. Neither `management.enabled=false` nor Disconnect stops them. On either license, `COPILOTKIT_TELEMETRY_DISABLED` set to `"1"` in `config.extraEnv` (`openbot.config.extraEnv` on `openbot-bundle`) does.
 
 [CopilotKit management on Kubernetes](docs/managed-upgrades.md) lists every field that leaves your cluster and how to set up managed upgrades.
 
@@ -403,7 +406,7 @@ everyone in Admin.
 | Routines | `/bots/:id/routines` | `/routines` | `/admin/proactive` (Proactivity) |
 | Memory | `/bots/:id/memory` | `/memory` | |
 | Skills | `/bots/:id/skills` | `/skills` | `/admin/skills`, `/admin/learning` |
-| Connectors | `/bots/:id/apps` | `/connections` | `/admin/plugins`, `/admin/components`, `/admin/playground` |
+| Connectors | `/bots/:id/apps` | `/connections` | `/admin/plugins` |
 | Computer | `/bots/:id/computer` | `/settings/computer` | `/admin/computers` |
 | Approvals | `/bots/:id/approvals` | `/settings/approvals` | `/admin/approvals`, `/admin/boundaries`, `/admin/what-if` |
 | Activity | `/bots/:id/activity` | `/settings/activity` (personal edition) | `/admin/audit` |
@@ -422,6 +425,7 @@ Beside the eight:
 | `/settings/vault` | Your saved logins and, in the personal edition, your keys. No Bot sees what is in it. |
 | `/settings/setup` | What OpenBot has and still needs. |
 | `/admin/credentials` | Admin → Vault: write-only encrypted credentials for the deployment. |
+| `/admin/components` | Admin → UI components: the components Bots can display; write one at `/admin/components/new`. |
 | `/admin/people`, `/admin/permissions`, `/admin/identity-providers`, `/admin/providers` | Admin → Team: who can sign in, what they may do, and which models Bots use. |
 
 Old addresses redirect to the pages above:
@@ -453,7 +457,7 @@ Old addresses redirect to the pages above:
 - **Take the wheel**: a Bot that hits a login wall or a 2FA prompt asks for help. Control is handed over in the same panel and recorded as `computer.help_requested`, `computer.control_taken` and `computer.control_released`. While a person is driving, Bot actions are refused rather than queued.
 - **Secrets never enter the transcript**: the trail records that a secret was requested and how long it was, not what it said.
 - **Bring your own agent**: any AG-UI endpoint is a Bot, on a framework or hand-written. Endpoints are validated with the same target checks used for browser navigation, and an auth header is stored write-only.
-- **Components instead of prose**: compiled React components live in `app/src/components/gallery/`, sandboxed ones are authored in `/admin/playground` and published with no deployment. Every call asks the server whether the component exists, is published, and is not withheld from that Bot. Data functions are granted per component.
+- **Components instead of prose**: compiled React components live in `app/src/components/gallery/`, sandboxed ones are authored in `/admin/components/new` and published with no deployment. Every call asks the server whether the component exists, is published, and is not withheld from that Bot. Data functions are granted per component.
 - **Governed MCP**: Google Drive, Notion and the [public-web research providers](docs/web-research.md) Parallel, Exa and Firecrawl ship in the catalogue, and Composio brokers a few hundred more apps behind one account (Arcade can be the broker instead), each reached as the person asking. The catalogue carries only vendors this deployment stands behind, so adding one is a review of that vendor. Custom servers must pass URL checks; unknown tools and custom-server tools are treated as writes, and a catalogue tool the server advertises but does not name as a write classifies as a read. A Bot is told which connectors exist here and which it holds, so it says it has not been granted one rather than browsing to the vendor's website.
 - **Skills are instructions, not capabilities**: personal skills attach only to Bots their author owns, deployment skills are admin-owned, and both are invoked with `/` in the composer. Any Bot can write one, or make you a new Bot, when you ask in a conversation, and saves it only when you approve the card; a Bot granted the shipped `skill-creator` skill also interviews you about it first.
 - **Sign in with what your company already has**: Google, Microsoft, Okta or Apple from the environment, or a company's own SAML or OpenID Connect provider registered while the deployment runs and routed by email domain. Any one turns sign-in on; several may be configured at once.
@@ -535,8 +539,8 @@ Settings worth knowing:
 | `AGENT_ENDPOINT_ALLOWED_HOSTS`       | Private addresses an agent may be registered at, comma separated. A host, optionally with a port. |
 | `TENANT_PACKAGE_DIR`                 | Directory containing tenant YAML. Defaults to `../examples/fintech`.      |
 | `DEPLOYMENT_ID`                      | Names this deployment when two share one Intelligence project.            |
-| `OPENBOT_SELF_HOST_BANNER`           | Set `false` to hide the bar offering CopilotKit's help self-hosting OpenBot. It never shows on a paid Intelligence plan. |
-| `OPENBOT_BUG_REPORTS`                | From 1.2.14, Report a bug sends the report to CopilotKit, not to your admins. Set `off` to turn bug reporting off for the whole install. |
+| `OPENBOT_SELF_HOST_BANNER`           | Set `false` to hide the bar offering CopilotKit's help self-hosting OpenBot. It never shows on an OpenBot with its own license or on a paid Intelligence plan. |
+| `OPENBOT_BUG_REPORTS`                | From 1.2.14, Report a bug sends the report to CopilotKit, not to your admins. With a paid license, set `off` to turn bug reporting off for the whole install; on a trial it stays on. |
 | `OPENBOT_UPDATE_CHECK`               | A released OpenBot your company runs checks GitHub once a day for a newer release, sending nothing about the install, and Admin tells its admins. Set `off` to stop it, as on an install with no internet. |
 
 Full reference: [docs/configuration.md](docs/configuration.md).

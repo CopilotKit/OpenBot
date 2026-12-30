@@ -1,12 +1,16 @@
 import { useCopilotKit, useFrontendTool } from "@copilotkit/react-core/v2";
 import { runPausedAnswer, runPausedArgsOf } from "@openbot/shared/run-paused";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   RunPausedArriving,
   RunPausedCard,
 } from "@/components/decisions/run-paused-card";
 import type { ToolCallContext } from "@/lib/copilot/active-bot";
-import { useForgetRenderOnUnmount } from "@/lib/copilot/gallery-tools";
+import {
+  type RespondToCall,
+  useForgetRenderOnUnmount,
+  usePersonWaits,
+} from "@/lib/copilot/person-waits";
 import {
   PAUSE_VERDICTS,
   type PauseChoice,
@@ -15,11 +19,9 @@ import {
   RunPausedSchema,
   readPauseChoice,
 } from "@/lib/copilot/run-paused";
+import { useSendAnswer } from "@/lib/copilot/use-send-answer";
 
 type FrontendTool = Parameters<typeof useFrontendTool>[0];
-
-/** One call waiting on the person's answer: how to answer it, and how to stop listening. */
-type Waiting = { resolve: (result: unknown) => void; stop: () => void };
 
 /**
  * The card a paused run draws, registered the way the app's approval card is: a human-in-the-loop
@@ -36,42 +38,15 @@ type Waiting = { resolve: (result: unknown) => void; stop: () => void };
  * the same call's result, put in the thread by the server as it carries the turn on, so the card
  * reads it as answered as soon as the conversation holds it, and after a reload.
  *
- * One waiting call per tool call, never one per tool, as `useDecisionTool` keeps them: two paused
- * conversations each answer their own.
+ * One waiting call per tool call, never one per tool (`usePersonWaits`): two paused conversations each
+ * answer their own.
  */
 export function RunPausedTool() {
   const { copilotkit } = useCopilotKit();
-  const waitingRef = useRef(new Map<string, Waiting>());
-
-  const respond = useCallback(async (result: unknown, toolCallId: string) => {
-    const waiting = waitingRef.current.get(toolCallId);
-    if (!waiting) return;
-    waitingRef.current.delete(toolCallId);
-    waiting.stop();
-    waiting.resolve(result);
-  }, []);
-
+  const { wait, respond } = usePersonWaits();
   const handler = useCallback(
-    async (_args: unknown, context: ToolCallContext = {}) =>
-      new Promise<unknown>((resolve, reject) => {
-        const signal = context.signal;
-        if (signal?.aborted) {
-          reject(new Error("Human-in-the-loop interaction aborted"));
-          return;
-        }
-        const id = context.toolCall?.id ?? "";
-        const onAbort = () => {
-          if (waitingRef.current.get(id)?.resolve === resolve)
-            waitingRef.current.delete(id);
-          reject(new Error("Human-in-the-loop interaction aborted"));
-        };
-        signal?.addEventListener("abort", onAbort, { once: true });
-        waitingRef.current.set(id, {
-          resolve,
-          stop: () => signal?.removeEventListener("abort", onAbort),
-        });
-      }),
-    [],
+    (_args: unknown, context?: ToolCallContext) => wait(context),
+    [wait],
   );
 
   // Created once: the SDK remounts a card whenever its render changes identity.
@@ -92,22 +67,16 @@ export function RunPausedTool() {
 }
 
 /** The card a paused run's call draws, made once. Exported for its tests. */
-export function makeRunPausedRender(
-  respond: (result: unknown, toolCallId: string) => Promise<void>,
-) {
+export function makeRunPausedRender(respond: RespondToCall) {
   // biome-ignore lint/correctness/noComponentHookFactories: made once, in useState, and handed to the SDK as the card's type.
   return function RunPausedRender(props: Record<string, unknown>) {
     const toolCallId =
       typeof props.toolCallId === "string" ? props.toolCallId : "";
-    const [sent, setSent] = useState<PauseChoice | null>(null);
-    const answer = useCallback(
-      (choice: PauseChoice) => {
-        setSent(choice);
-        // The contract's own answer, as every surface sends it.
-        void respond(runPausedAnswer(choice), toolCallId);
-      },
-      [toolCallId],
+    const { sending, error, send } = useSendAnswer((result) =>
+      respond(result, toolCallId),
     );
+    // The contract's own answer, as every surface sends it.
+    const answer = (choice: PauseChoice) => void send(runPausedAnswer(choice));
     // Read with the contract's reader; while its arguments are still arriving it is not yet asked.
     const args =
       props.status === "inProgress" ? null : runPausedArgsOf(props.args);
@@ -126,14 +95,15 @@ export function makeRunPausedRender(
     }
     const complete = props.status === "complete";
     const answered = complete
-      ? (readPauseChoice(props.result) ?? sent ?? "none")
+      ? (readPauseChoice(props.result) ?? "none")
       : undefined;
     return (
       <RunPausedCard
         answered={answered}
         args={args}
+        error={error}
         onAnswer={props.status === "executing" ? answer : undefined}
-        sending={sent !== null}
+        sending={sending}
       />
     );
   };

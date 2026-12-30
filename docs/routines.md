@@ -89,15 +89,16 @@ my morning routine go?"; it reads the same runs with `list_routines`.
 
 ## What each run starts from
 
-Each run of a routine starts fresh, from the routine's instruction. Its Bot is sent what you said in
-the conversation it posts in, and its answers to you, but never the runs before it: no earlier
-run's steps, results or answers. So a routine that runs every fifteen minutes costs the same on its
-hundredth run as on its first, and never fills its conversation until the model can't take it. The
-conversation still shows every run. Anything every run should know (what to skip, where to post)
-belongs in the instruction, or in what you tell the Bot in that conversation.
+Each run of a routine picks up where the last one left off. Its Bot is sent the conversation the
+routine posts in: what you said there, its answers to you, and the runs before it, with what they
+found and reported. So an instruction like "report only what's new since last time" works, and a
+run doesn't redo what an earlier one already did. When the conversation grows past what the model
+can take, OpenBot condenses its older part into a summary, as it does for any long conversation,
+and later runs go on from that summary.
 
-This is how Claude Code's scheduled tasks, Cursor's automations and ChatGPT's standalone scheduled
-tasks run: each run is a new session.
+This is how a scheduled task that belongs to a conversation runs in Claude Code (a loop in a
+session, or a project's thread), ChatGPT (a task scheduled in a chat) and Codex (a thread
+automation): each run returns to the same conversation with its context.
 
 Routine runs are not on your Chief of Staff's lists: **Made** lists the artifacts your Bots made for
 you, and **Done** on **All tasks** is what on that list was finished today. Both link here.
@@ -343,12 +344,41 @@ reconnecting."). The routine's next run ends it the same way, and runs with the 
 connected by then. A connector only an admin can give, or actions the Bot wasn't given, wait for the next
 run.
 
+### When every model is at its daily limit
+
+Some AI providers limit how much you can use each model in a day. When every model a routine's Bot
+can use is at its limit, and the provider's reset time is known, the routine waits. Its conversation
+says so once, with when it starts again: "Google Gemini's daily limit is used up for every model this
+Bot can use. Scheduled work starts again by itself after midnight Pacific time."
+
+Until then, each run that comes due ends before it starts, shows in **Runs** as failed with that
+reason, and doesn't count toward switching the routine off. After the reset, the routine runs at its
+next scheduled time. If only one model is at its limit and the Bot can move to another, the routine
+runs on that one.
+
+You can still send the Bot a message yourself, and it tries. To start the routine sooner, add a new
+key for that AI under **AI providers** in **Settings**, or raise the limit with your provider and send
+the Bot a message. Once a model that was at its limit answers, the routine stops waiting. On your
+organization's AI, an admin does this.
+
+This covers AIs connected in OpenBot. It doesn't cover a key set in the configuration of an OpenBot
+your company runs itself, or a Bot you connected that calls its own provider directly. For an AI that
+stops for another reason, see
+[Using OpenBot, "When your AI can't answer"](using-openbot.md#when-your-ai-cant-answer).
+
 ### When its conversation was deleted
 
 A routine reports into one conversation. If you delete that conversation, the routine's next start
 doesn't make a new one behind your back: the routine pauses, and that start is in its **Runs**,
 skipped, with why: "Paused: its conversation was deleted". Turn it back on, or press **Run now**, and it starts a fresh conversation
 named after the routine and reports there from then on.
+
+### When a run is refused before it starts
+
+A run can be refused before it starts: an admin has turned off **Use Bots**, or the Bot's model isn't
+one your organization allows, for example. Its conversation then says **Routine didn't run**, with
+why. That stays at the point in the conversation where it happened: once the routine runs again, its
+newest reply is below it. In a long conversation, scroll back to see an old one.
 
 ## The fatigue rule
 

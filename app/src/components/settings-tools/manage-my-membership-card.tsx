@@ -11,6 +11,7 @@ import {
 } from "@/components/icons";
 import { roleInSentence, roleName } from "@/lib/organizations/words";
 import { ASK_SECTION, HELD_BACK_SECTION } from "@/lib/plan/people-words";
+import { ADDRESS_NEEDED } from "@/lib/plan/words";
 import { relativeTime } from "@/lib/relative-time";
 import { OwnRow, OwnSection } from "./own-rows";
 import type { SettingsToolCardProps } from "./registry";
@@ -63,6 +64,12 @@ export type MembershipOutput = {
     admins?: PlanPerson[];
     heldBack?: PlanPerson[];
     heldBackCount?: number;
+    /** Whether a card is saved that pays by itself. Absent from an older server. */
+    cardOnFile?: boolean;
+    /** Only to an owner or an admin, while the billing address is missing. */
+    billingAddressNeeded?: boolean;
+    /** For an owner or an admin: the last card was declined. */
+    cardDeclined?: boolean;
   };
   organizations?: Organization[];
   invitations?: Invitation[];
@@ -203,6 +210,8 @@ function PlanPeople({
   const plan = output.plan;
   const held = plan?.heldBack;
   const admins = plan?.admins;
+  // A saved card whose payment failed keeps nobody's Bots running: never "Nobody's Bots stop" under that.
+  const failed = plan?.status === "past_due";
   const title = held
     ? HELD_BACK_SECTION.title
     : admins
@@ -267,6 +276,58 @@ function PlanPeople({
       ) : admins ? (
         <OwnSection empty="Nobody to name yet." title={title}>
           {admins.map((person) => row(person, true))}
+        </OwnSection>
+      ) : null}
+      {plan?.cardOnFile || plan?.cardDeclined || plan?.billingAddressNeeded ? (
+        <OwnSection empty="No card is saved." title="Billing">
+          {[
+            ...(plan.cardOnFile
+              ? [
+                  <OwnRow
+                    description={
+                      failed
+                        ? "The last payment on it didn't go through."
+                        : "Nobody's Bots stop when they use up their own free Bot runs."
+                    }
+                    id="card"
+                    key="card"
+                    media={<IconCreditCard />}
+                    tag={
+                      failed ? (
+                        <Badge tone="caution">Payment failed</Badge>
+                      ) : (
+                        <Badge>Saved</Badge>
+                      )
+                    }
+                    title="Card"
+                  />,
+                ]
+              : []),
+            ...(plan.cardDeclined
+              ? [
+                  <OwnRow
+                    description="Add another card to keep everyone's Bots running."
+                    id="card"
+                    key="card"
+                    media={<IconCreditCard />}
+                    tag={<Badge tone="caution">Declined</Badge>}
+                    title="Card"
+                  />,
+                ]
+              : []),
+            ...(plan.billingAddressNeeded
+              ? [
+                  <OwnRow
+                    description={ADDRESS_NEEDED.said}
+                    id="billing-address"
+                    key="billing-address"
+                    media={<IconBuilding />}
+                    tag={<Badge>Missing</Badge>}
+                    title="Billing address"
+                  />,
+                ]
+              : []),
+          ]}
         </OwnSection>
       ) : null}
     </SettingsReadCard>

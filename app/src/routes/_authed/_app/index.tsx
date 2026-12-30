@@ -20,7 +20,10 @@ import {
   type ComposerDraft,
   toAgentOptions,
 } from "@/components/channels/composer";
-import { heldFileOf } from "@/components/channels/composer/attachments";
+import {
+  heldFileOf,
+  refusedHeldAttachments,
+} from "@/components/channels/composer/attachments";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import {
   handDraftOn,
@@ -60,6 +63,7 @@ import {
 } from "@/lib/deployment/queries";
 import { editionOf } from "@/lib/edition-guard";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
+import { useReadOnly } from "@/lib/licence/read-only";
 import {
   type Failure,
   failureOf,
@@ -260,6 +264,7 @@ function RouteComponent() {
     (mentioned ? agents?.find((agent) => agent.id === mentioned) : undefined);
   /** The default Bot: who a message with no `@` goes to. */
   const fallback = fallbackBot(agents);
+  const readOnly = useReadOnly();
   // How the conversation will ask, picked before it exists and saved before its first message runs.
   const goesTo = (addressed ?? fallback)?.id;
   const skipApprovals = useDraftSkipApprovals(
@@ -420,8 +425,13 @@ function RouteComponent() {
                 caught,
                 "Couldn't start the conversation. Try again.",
               ),
+              // Every file but one the server refused, whose sentence is the error.
               files: [
                 ...draft.attachments
+                  .filter(
+                    (attachment) =>
+                      !refusedHeldAttachments(caught).has(attachment.id),
+                  )
                   .map(heldFileOf)
                   .filter((file) => file !== undefined),
                 ...after.files,
@@ -538,14 +548,15 @@ function RouteComponent() {
              * names the default Bot, who a message with no `@` goes to. One line, cut short rather
              * than wrapped, so a long name can't move the heading. Not said with a Bot in the box
              * for good: that Bot answers everything there. Words that speak to a Bot by name, or
-             * its `@`, change who it names: the Bot the message will go to.
+             * its `@`, change who it names: the Bot the message will go to. Nor while OpenBot is
+             * read-only: nobody answers then, and the box says why.
              */}
             <p
               className={cn(
                 "w-full truncate text-sm font-light text-muted-foreground text-center",
-                (!fallback || lockedBot) && "invisible",
+                (!fallback || lockedBot || readOnly) && "invisible",
               )}
-              data-answers={(addressed ?? fallback)?.id}
+              data-answers={readOnly ? undefined : (addressed ?? fallback)?.id}
             >
               {(addressed ?? fallback)?.name ?? "Your Bot"} answers. Type @ to
               choose.

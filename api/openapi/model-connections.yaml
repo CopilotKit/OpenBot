@@ -523,6 +523,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AiConnectAttempt'
       requestBody:
         required: true
         content:
@@ -743,6 +744,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AiConnectAttempt'
       requestBody:
         required: true
         content:
@@ -883,6 +885,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AiConnectAttempt'
       requestBody:
         required: true
         content:
@@ -1155,6 +1158,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AiConnectAttempt'
       requestBody:
         required: true
         content:
@@ -1391,6 +1395,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AiConnectAttempt'
       requestBody:
         required: true
         content:
@@ -1622,6 +1627,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AiConnectAttempt'
       requestBody:
         required: true
         content:
@@ -1811,6 +1817,22 @@ paths:
           $ref: './common.yaml#/components/responses/UnexpectedError'
 components:
   parameters:
+    AiConnectAttempt:
+      name: OpenBot-Connect-Attempt
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 64
+      description: >-
+        Which try at connecting an AI this request is part of, for counting where
+        people stop: where it started, a slash and an opaque ID, as in
+        onboarding/5b2f4c1e-0000-4000-8000-000000000000. Where is onboarding or
+        settings. In onboarding the ID is the onboarding attempt's
+        (onboardingAttemptId); in settings it is a new random UUID for each
+        time the person chooses a provider. OpenBot puts it on the product
+        events about the connection. It changes nothing about the answer: left
+        out, or anything else, reads as not known, and is never refused.
     AiConnectionId:
       name: connectionId
       in: path

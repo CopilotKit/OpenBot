@@ -41,6 +41,7 @@ import { desktopKeys } from "@/lib/desktop/queries";
 import { inBackground } from "@/lib/in-background";
 import { modelKeys } from "@/lib/models/queries";
 import { optimistically } from "@/lib/optimistic";
+import { attemptHeader, type ConnectAttempt } from "./attempt";
 import type { DescribedConnection } from "./describe";
 import { prepareAiConnection, settleAiConnection } from "./desktop";
 import {
@@ -59,6 +60,8 @@ export type ConnectVariables = {
   /** In an OpenBot Desktop that changes the connection in place: it starts and settles engines. */
   desktop: boolean;
   onPhase?: (phase: ConnectPhase) => void;
+  /** The try it is part of (attempt.ts). */
+  attempt?: ConnectAttempt;
 };
 
 /** What a switch ends with: the connection in use, and anything Desktop couldn't finish after it. */
@@ -93,6 +96,7 @@ export async function connectAi({
   input,
   desktop,
   onPhase,
+  attempt,
 }: ConnectVariables): Promise<Connected> {
   try {
     if (desktop && input.login === "plan") {
@@ -103,7 +107,10 @@ export async function connectAi({
     const connection = await replaceAiConnection(
       organizationId(),
       input,
-      { "Idempotency-Key": idempotencyKey() },
+      {
+        "Idempotency-Key": idempotencyKey(),
+        ...(await attemptHeader(attempt)),
+      },
       { fallback: FALLBACK },
     );
     let desktopProblem: string | null = null;
@@ -265,12 +272,18 @@ const PERSONAL_FALLBACK = "Couldn't connect your AI. Try again.";
  */
 export function connectPersonalAiMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async ({ input }: ConnectVariables): Promise<Connected> => {
+    mutationFn: async ({
+      input,
+      attempt,
+    }: ConnectVariables): Promise<Connected> => {
       const personal = await replacePersonalAiConnection(
         organizationId(),
         "me",
         input,
-        { "Idempotency-Key": idempotencyKey() },
+        {
+          "Idempotency-Key": idempotencyKey(),
+          ...(await attemptHeader(attempt)),
+        },
         { fallback: PERSONAL_FALLBACK },
       );
       return {
@@ -312,6 +325,9 @@ export function removePersonalAiMutationOptions(queryClient: QueryClient) {
   });
 }
 
+/** What a sign-in's start may carry: Desktop's port, and the try it is part of (attempt.ts). */
+export type SignInStart = { loopbackPort?: number; attempt?: ConnectAttempt };
+
 /**
  * A sign-in to an AI provider that the server runs itself, for the person's own AI. Not a cached
  * read nor a write somebody asked to keep: a step on the way to connecting, so plain functions.
@@ -324,10 +340,10 @@ export function removePersonalAiMutationOptions(queryClient: QueryClient) {
  * `loopbackPort`, for Claude inside OpenBot Desktop: the port Desktop listens on for Claude's
  * redirect (sign-in-redirect.ts), so the person pastes nothing.
  */
-export function startPersonalSignIn(
+export async function startPersonalSignIn(
   provider: AiConnectionProvider,
   method?: AiSignInInputMethod,
-  options?: { loopbackPort?: number },
+  options?: SignInStart,
 ): Promise<AiSignIn> {
   return startPersonalAiSignIn(
     organizationId(),
@@ -339,7 +355,10 @@ export function startPersonalSignIn(
         ? { loopbackPort: options.loopbackPort }
         : {}),
     },
-    { "Idempotency-Key": idempotencyKey() },
+    {
+      "Idempotency-Key": idempotencyKey(),
+      ...(await attemptHeader(options?.attempt)),
+    },
     { fallback: "Couldn't start the sign-in. Try again." },
   );
 }
@@ -374,7 +393,7 @@ export type SignInSteps = {
   start: (
     provider: AiConnectionProvider,
     method?: AiSignInInputMethod,
-    options?: { loopbackPort?: number },
+    options?: SignInStart,
   ) => Promise<AiSignIn>;
   read: (signInId: string) => Promise<AiSignInStatus>;
   finish: (signInId: string, code: string) => Promise<AiSignInStatus>;
@@ -391,7 +410,7 @@ export const personalSignInSteps: SignInSteps = {
  * hands back is kept for the organization, and connected with connectAiConnection.
  */
 export const organizationSignInSteps: SignInSteps = {
-  start: (provider, method, options) =>
+  start: async (provider, method, options) =>
     startAiSignIn(
       organizationId(),
       {
@@ -401,7 +420,10 @@ export const organizationSignInSteps: SignInSteps = {
           ? { loopbackPort: options.loopbackPort }
           : {}),
       },
-      { "Idempotency-Key": idempotencyKey() },
+      {
+        "Idempotency-Key": idempotencyKey(),
+        ...(await attemptHeader(options?.attempt)),
+      },
       { fallback: "Couldn't start the sign-in. Try again." },
     ),
   read: (signInId) =>
@@ -446,22 +468,29 @@ export function addAiConnectionMutationOptions(
       input,
       desktop,
       onPhase,
+      attempt,
     }: ConnectVariables): Promise<Connected> => {
       if (scope === "organization" && desktop && input.login === "plan")
-        return addDesktopPlan(input, onPhase);
+        return addDesktopPlan(input, onPhase, attempt);
       const connection =
         scope === "organization"
           ? await connectAiConnection(
               organizationId(),
               input,
-              { "Idempotency-Key": idempotencyKey() },
+              {
+                "Idempotency-Key": idempotencyKey(),
+                ...(await attemptHeader(attempt)),
+              },
               { fallback: FALLBACK },
             )
           : await connectPersonalAiConnection(
               organizationId(),
               "me",
               input,
-              { "Idempotency-Key": idempotencyKey() },
+              {
+                "Idempotency-Key": idempotencyKey(),
+                ...(await attemptHeader(attempt)),
+              },
               { fallback: PERSONAL_FALLBACK },
             );
       return {
@@ -492,6 +521,7 @@ export function addAiConnectionMutationOptions(
 async function addDesktopPlan(
   input: AiConnectionInput,
   onPhase?: (phase: ConnectPhase) => void,
+  attempt?: ConnectAttempt,
 ): Promise<Connected> {
   try {
     onPhase?.("starting");
@@ -500,7 +530,10 @@ async function addDesktopPlan(
     const added = await connectAiConnection(
       organizationId(),
       input,
-      { "Idempotency-Key": idempotencyKey() },
+      {
+        "Idempotency-Key": idempotencyKey(),
+        ...(await attemptHeader(attempt)),
+      },
       { fallback: FALLBACK },
     );
     const connection = added.isDefault

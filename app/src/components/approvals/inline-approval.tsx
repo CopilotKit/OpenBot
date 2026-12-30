@@ -1,3 +1,4 @@
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { answeredWords, choiceWords } from "@openbot/shared/approval-choices";
 import { offeredChoices } from "@openbot/shared/standing-rule";
@@ -236,7 +237,11 @@ export function InlineApproval({
               answer={answered ? doneWords(answered) : undefined}
               caption={caption}
               error={decision.error}
-              onSubmit={(value) => decision.mutate(value as ApprovalDecision)}
+              onSubmit={(value) => {
+                // Any answer but no sends the Bot on with its work.
+                if (value !== "deny" && stopIfReadOnly()) return;
+                decision.mutate(value as ApprovalDecision);
+              }}
               options={choices.map((choice) => ({
                 value: choice,
                 label:

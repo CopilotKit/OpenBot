@@ -31,6 +31,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
+import { exitWritten } from "./exit-written";
 import { GH } from "./gh";
 import { staleTools } from "./installed-tools";
 
@@ -806,6 +807,6 @@ if (import.meta.main) {
       }
       for (const note of check.notes ?? []) process.stderr.write(`${note}\n`);
     }
-    process.exit(failed ? 1 : 0);
+    await exitWritten(failed ? 1 : 0);
   }
 }

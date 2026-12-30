@@ -4235,6 +4235,11 @@ components:
         createdAt:
           type: string
           format: date-time
+        moveHold:
+          type: boolean
+          description: >-
+            This rule holds the Bot until the move is confirmed. It can be
+            removed when custom rules are off.
     PersonApprovalRulePage:
       type: object
       required: [approvalRules, nextCursor]
@@ -4275,6 +4280,11 @@ components:
         createdAt:
           type: string
           format: date-time
+        moveHold:
+          type: boolean
+          description: >-
+            This rule holds the Bot until an admin removes it. It can't be
+            changed, only removed.
     ApprovalRulePage:
       type: object
       required: [approvalRules, nextCursor]

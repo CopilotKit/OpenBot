@@ -25,7 +25,14 @@ import { BotSkipApprovals } from "./skip-approvals";
  * rows ending in the row that adds one. Rules for every Bot are in Settings → Approvals. A rule's
  * `botId` is the Bot's id, or a pattern covering it.
  */
-export function BotApprovalRules({ agentId }: { agentId: string }) {
+export function BotApprovalRules({
+  agentId,
+  mayChangeBot,
+}: {
+  agentId: string;
+  /** Whether the person may change this Bot (`canEditBot`). */
+  mayChangeBot: boolean;
+}) {
   const inbox = useQuery(approvalSettingsOptions());
   const addRule = useMutation(createApprovalRuleMutationOptions(queryClient));
   const changeRule = useMutation(
@@ -101,6 +108,7 @@ export function BotApprovalRules({ agentId }: { agentId: string }) {
                 <RuleRow
                   {...rowWrites(rule.id)}
                   locked={rulesOff}
+                  mayChangeBot={mayChangeBot}
                   onChange={(behaviour) =>
                     changeRule.mutate({ id: rule.id, behaviour })
                   }

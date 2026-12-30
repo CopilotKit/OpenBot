@@ -1,7 +1,5 @@
 import { describe, expect } from "bun:test";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { AGENT_ORB_CSS } from "../../shared/agent-orb";
 import { BOOKING_CALENDAR_ORIGIN } from "../../shared/openbot-for-business";
 import {
   closedWithItsTest,
@@ -804,50 +802,12 @@ describe.concurrent.skipIf(!asked)(
             await page.screenshot({ path: `${shots}/welcome-on-${theme}.png` });
           }
           /*
-           * OpenBot for Business picked: its page, the way it runs, Book a demo and what it adds, all
-           * of it inside the page with no scrollbar. Book a demo opens the booking step, its heading
-           * at the top and focused, and the calendar held to the room left, still with no scrollbar.
+           * OpenBot for Business picked: its page, the way it runs, the calendar right on the page in
+           * full view, and what it adds under it, which the page scrolls to. Nothing sideways, and
+           * the sidebar never scrolls.
            */
           await page
             .getByText("Your own cloud or on-prem. Book a demo.")
-            .click();
-          await page
-            .getByRole("button", { name: "Book a demo", exact: true })
-            .waitFor();
-          await page.waitForTimeout(200);
-          if (shots)
-            await page.screenshot({
-              path: `${shots}/welcome-on-business-${theme}.png`,
-            });
-          const business = await page.evaluate(() => {
-            const card = document.querySelector("main > .sheet") as HTMLElement;
-            const view = card.getBoundingClientRect();
-            const book = [...card.querySelectorAll("button")]
-              .find((button) => button.textContent === "Book a demo")
-              ?.getBoundingClientRect();
-            const more = card
-              .querySelector(".business-all")
-              ?.getBoundingClientRect();
-            return {
-              overflow: card.scrollHeight - card.clientHeight <= 0,
-              book: !!book && book.bottom <= view.bottom,
-              more: !!more && more.bottom <= view.bottom,
-              marks: card.querySelectorAll(".cloud-mark").length,
-              calendar: !!card.querySelector(
-                'iframe[title="Booking calendar"]',
-              ),
-            };
-          });
-          // Wider artifact radio rows leave a narrower detail column. Features may scroll;
-          // the primary booking action stays visible and all feature copy remains present.
-          expect(business.book).toBe(true);
-          expect(business.marks).toBe(4);
-          expect(business.calendar).toBe(false);
-          await expectSettled(() =>
-            page.getByText("And tons more…", { exact: true }).count(),
-          ).toBe(1);
-          await page
-            .getByRole("button", { name: "Book a demo", exact: true })
             .click();
           await page
             .locator(
@@ -857,54 +817,42 @@ describe.concurrent.skipIf(!asked)(
           await page.waitForTimeout(200);
           if (shots)
             await page.screenshot({
-              path: `${shots}/welcome-on-business-booker-${theme}.png`,
+              path: `${shots}/welcome-on-business-${theme}.png`,
             });
-          const booker = await page.evaluate(() => {
+          const business = await page.evaluate(() => {
             const card = document.querySelector(
               "main > .rail + .sheet",
             ) as HTMLElement;
             const rail = document.querySelector("main > .rail") as HTMLElement;
             const view = card.getBoundingClientRect();
-            const frame = document
-              .querySelector('iframe[title="Booking calendar"]')
-              ?.getBoundingClientRect();
-            const heading = document
-              .querySelector("#book-a-demo-title")
+            const surface = card
+              .querySelector(".business-calendar > .setup-booking-surface")
               ?.getBoundingClientRect();
             return {
               page: document.documentElement.scrollHeight <= window.innerHeight,
-              overflow: card.scrollHeight - card.clientHeight <= 0,
               sideways: card.scrollWidth - card.clientWidth <= 0,
-              focused: document.activeElement?.id === "book-a-demo-title",
-              heading: !!heading && heading.top >= view.top,
-              // The calendar fills its reserved surface below the heading.
               calendar:
-                !!frame &&
-                !!heading &&
-                frame.top >= heading.bottom &&
-                frame.bottom <= view.bottom &&
-                frame.height > 400,
-              features: !!document.querySelector(".business-features"),
-              // The sidebar never scrolls: only the page does, when anything does.
+                !!surface &&
+                surface.top >= view.top &&
+                surface.bottom <= view.bottom &&
+                surface.height >= 420,
+              book: [...card.querySelectorAll("button")].some(
+                (button) => button.textContent === "Book a demo",
+              ),
+              marks: card.querySelectorAll(".cloud-mark").length,
+              features: !!card.querySelector(".business-features"),
               railScrolls: rail.scrollHeight > rail.clientHeight + 1,
             };
           });
-          expect(booker).toEqual({
+          expect(business).toEqual({
             page: true,
-            overflow: true,
             sideways: true,
-            focused: true,
-            heading: true,
             calendar: true,
-            features: false,
+            book: false,
+            marks: 4,
+            features: true,
             railScrolls: false,
           });
-          // Back: the features again.
-          await page.getByRole("button", { name: "Back", exact: true }).click();
-          await page.locator(".business-features").waitFor();
-          await expectSettled(() =>
-            page.locator('iframe[title="Booking calendar"]').count(),
-          ).toBe(0);
           // Self-Contained opened at the foot: what this computer needs and Install, still without a
           // scrollbar.
           await page
@@ -958,18 +906,16 @@ describe.concurrent.skipIf(!asked)(
 
     /*
      * OpenBot for Business books a call: either of its two ways to run, picked, is its own page, what
-     * that way means, Book a demo and what it adds, where it used to show an address field. All of it
-     * fits the window at 1000x760, the default size less a title bar, and the booking step does too:
-     * the calendar fills a reserved surface below its heading. At the
-     * window's least size, 720x560, the body may scroll while Back remains in its footer.
+     * that way means, the calendar right on the page and what it adds under it, where it used to
+     * show an address field. Nothing runs sideways; the page scrolls to the rows when the window is
+     * too short for all of it.
      */
     for (const [width, height] of [
       [1000, 760],
       [720, 560],
     ] as const) {
-      test(`at ${width}x${height}, OpenBot for Business shows each way's page and books a demo as its own step, and no address field`, async () => {
+      test(`at ${width}x${height}, OpenBot for Business shows each way's page with the calendar on it, and no address field`, async () => {
         const page = await browser.newPage({ viewport: { width, height } });
-        const roomy = width === 1000;
         try {
           await routeCalendar(page);
           await open(page);
@@ -979,6 +925,11 @@ describe.concurrent.skipIf(!asked)(
               .locator(`label:has(input[value="business-${way}"])`)
               .click();
             await page.locator(".tile-option.chosen").waitFor();
+            await page
+              .locator(
+                '.booking-calendar[data-ready] iframe[title="Booking calendar"]',
+              )
+              .waitFor();
             await settled(page);
           };
           const shape = () =>
@@ -987,8 +938,8 @@ describe.concurrent.skipIf(!asked)(
                 "main > .sheet",
               ) as HTMLElement;
               const view = card.getBoundingClientRect();
-              const book = [...card.querySelectorAll("button")]
-                .find((button) => button.textContent === "Book a demo")
+              const surface = card
+                .querySelector(".business-calendar > .setup-booking-surface")
                 ?.getBoundingClientRect();
               const wider = [...card.querySelectorAll("*")].filter(
                 (element) =>
@@ -997,27 +948,15 @@ describe.concurrent.skipIf(!asked)(
               return {
                 page:
                   document.documentElement.scrollHeight <= window.innerHeight,
-                cardScrolls: card.scrollHeight > card.clientHeight + 1,
                 sideways: card.scrollWidth - card.clientWidth,
                 wider: wider.map((element) => element.className),
-                book: !!book && book.bottom <= view.bottom,
+                calendar: !!surface && surface.top < view.bottom,
+                book: [...card.querySelectorAll("button")].some(
+                  (button) => button.textContent === "Book a demo",
+                ),
                 marks: card.querySelectorAll(".cloud-mark").length,
                 way: card.querySelector("#business-way")?.textContent,
                 rows: card.querySelectorAll(".business-row").length,
-                // From the rows' top hairline to the full list's last line, and whether that is in view.
-                ...(() => {
-                  const rows = card
-                    .querySelector(".business-features")
-                    ?.getBoundingClientRect();
-                  const all = card
-                    .querySelector(".business-all")
-                    ?.getBoundingClientRect();
-                  return {
-                    features:
-                      rows && all ? Math.round(all.bottom - rows.top) : 0,
-                    inView: !!all && all.bottom <= view.bottom,
-                  };
-                })(),
               };
             });
           await pick("own-cloud");
@@ -1033,25 +972,24 @@ describe.concurrent.skipIf(!asked)(
             [cloud, "We run OpenBot for you on OpenBot Cloud.", 0],
           ] as const) {
             expect(seen.page).toBe(true);
-            if (!roomy) expect(seen.cardScrolls).toBe(true);
             expect(seen.sideways).toBeLessThanOrEqual(0);
             expect(seen.wider).toEqual([]);
-            expect(seen.book).toBe(true);
+            expect(seen.calendar).toBe(true);
+            expect(seen.book).toBe(false);
             expect(seen.way).toBe(way);
             expect(seen.marks).toBe(marks);
             expect(seen.rows).toBe(3);
           }
-          // The artifact's wider radio column gives the feature copy a narrower, scrollable pane.
-          // Its primary action remains immediately reachable, and the last feature stays reachable.
+          // The last row is reachable: the page scrolls to it.
           await page.evaluate(() =>
             document
-              .querySelector(".business-all")
+              .querySelector(".business-features")
               ?.lastElementChild?.scrollIntoView({ block: "nearest" }),
           );
           expect(
             await page.evaluate(() => {
               const last = document
-                .querySelector(".business-all")
+                .querySelector(".business-features")
                 ?.lastElementChild?.getBoundingClientRect();
               const card = document
                 .querySelector("main > .sheet")!
@@ -1069,45 +1007,7 @@ describe.concurrent.skipIf(!asked)(
           await expectSettled(() =>
             page.getByRole("button", { name: "Connect", exact: true }).count(),
           ).toBe(0);
-          await expectSettled(() =>
-            page.getByText("A full audit trail, with export").count(),
-          ).toBe(1);
-          await expectSettled(() =>
-            page.locator('iframe[title="Booking calendar"]').count(),
-          ).toBe(0);
-          // The booking step.
-          await page
-            .getByRole("button", { name: "Book a demo", exact: true })
-            .click();
-          await page
-            .locator(
-              '.booking-calendar[data-ready] iframe[title="Booking calendar"]',
-            )
-            .waitFor();
-          await settled(page);
-          const booking = await page.evaluate(() => {
-            const card = document.querySelector("main > .sheet") as HTMLElement;
-            const frame = document.querySelector(
-              'iframe[title="Booking calendar"]',
-            ) as HTMLElement;
-            return {
-              page: document.documentElement.scrollHeight <= window.innerHeight,
-              cardScrolls: card.scrollHeight > card.clientHeight + 1,
-              sideways: card.scrollWidth - card.clientWidth,
-              frame: frame.getBoundingClientRect().height,
-              focused: document.activeElement?.id === "book-a-demo-title",
-            };
-          });
-          expect(booking.page).toBe(true);
-          expect(booking.sideways).toBeLessThanOrEqual(0);
-          expect(booking.focused).toBe(true);
-          // The full reported frame is scaled into the remaining height; no outer scroll.
-          expect(booking.cardScrolls).toBe(false);
-          expect(booking.frame).toBeGreaterThan(roomy ? 400 : 220);
-          expect(booking.frame).toBeLessThan(height);
-          // Back to the features, and the way to connect is still under the rows.
-          await page.getByRole("button", { name: "Back", exact: true }).click();
-          await page.locator(".business-features").waitFor();
+          // The way to connect is still under the rows.
           await page.getByRole("button", { name: "Connect to it" }).click();
           await page
             .getByLabel("Your company's OpenBot address", { exact: true })
@@ -1217,11 +1117,8 @@ describe.concurrent.skipIf(!asked)(
           await page
             .getByRole("radio", { name: /^OpenBot for Business/ })
             .click();
-          await page
-            .getByRole("button", { name: "Book a demo", exact: true })
-            .click();
           await page.locator('iframe[title="Booking calendar"]').waitFor();
-          await check(".booking-back");
+          await check(".business-calendar");
           expect(
             await page.evaluate(() => {
               const frame = document
@@ -1799,7 +1696,10 @@ const PROVIDERS_AFTER_MORE = [
   "Privatemode AI",
   "Amazon Bedrock",
 ];
-/** Named alone: their owners give no mark a product may use (shared/ai-provider-brands.ts). */
+/**
+ * No mark: their owners give none a product may use (shared/ai-provider-brands.ts), so each gets
+ * OpenBot's neutral sparkles in the tile, never an empty space (OB-DESIGN-11).
+ */
 const NAMED_ALONE = ["Google Gemini", "Grok", "Amazon Bedrock"];
 const PROVIDERS = [...PROVIDERS_FIRST, ...PROVIDERS_AFTER_MORE];
 
@@ -1965,13 +1865,15 @@ describe.concurrent.skipIf(!asked)(
                 const box = tile.getBoundingClientRect();
                 return {
                   name: tile.querySelector(".tile-name")?.textContent ?? "",
-                  // A vendored picture that loaded, or the endpoint row's own drawn icon.
+                  // A vendored picture that loaded, or OpenBot's own icon in the tile: the endpoint
+                  // row's cloud, or the sparkles of a provider with no mark we may use.
                   mark: image
                     ? image.complete && image.naturalWidth > 0
                       ? "drawn"
                       : "empty"
                     : tile.querySelector(".mark-tile svg")
-                      ? "icon"
+                      ? (tile.querySelector<HTMLElement>(".mark-tile")?.dataset
+                          .icon ?? "icon")
                       : "none",
                   inBody:
                     !!bounds &&
@@ -2003,9 +1905,9 @@ describe.concurrent.skipIf(!asked)(
             });
           const markOf = (name: string) =>
             name === "Any OpenAI-compatible endpoint"
-              ? "icon"
+              ? "cloud"
               : NAMED_ALONE.includes(name)
-                ? "none"
+                ? "sparkles"
                 : "drawn";
           try {
             await toTheAiStep(page);
@@ -2132,7 +2034,7 @@ describe.concurrent.skipIf(!asked)(
             const bedrock = await look();
             expect(
               bedrock.rows.map(({ name, mark }) => ({ name, mark })),
-            ).toEqual([{ name: "Amazon Bedrock", mark: "none" }]);
+            ).toEqual([{ name: "Amazon Bedrock", mark: "sparkles" }]);
             expect(bedrock.overflow).toBe(false);
           } finally {
             await page.close();
@@ -4341,12 +4243,8 @@ describe.concurrent("the bundled window's Content Security Policy", () => {
     expect(directives.get("default-src")).toEqual(["'self'"]);
     // Nothing inline and nothing evaluated: Tauri adds its own scripts by hash.
     expect(directives.get("script-src")).toEqual(["'self'"]);
-    // The shared orb is React's one inline stylesheet; allow only its exact contents.
-    const orbHash = createHash("sha256").update(AGENT_ORB_CSS).digest("base64");
-    expect(directives.get("style-src")).toEqual([
-      "'self'",
-      `'sha256-${orbHash}'`,
-    ]);
+    // No inline stylesheet: the window's styles are its own files, and OpenBot's orb needs none.
+    expect(directives.get("style-src")).toEqual(["'self'"]);
     expect(directives.get("object-src")).toEqual(["'none'"]);
     expect(directives.get("base-uri")).toEqual(["'self'"]);
     expect(directives.get("frame-ancestors")).toEqual(["'none'"]);
@@ -4403,9 +4301,6 @@ describe.concurrent.skipIf(!asked)(
           .click();
         await page.locator(".tile-option.chosen").waitFor();
         await page.locator('label:has(input[value="business-cloud"])').click();
-        await page
-          .getByRole("button", { name: "Book a demo", exact: true })
-          .click();
         await page
           .locator(
             '.booking-calendar[data-ready] iframe[title="Booking calendar"]',

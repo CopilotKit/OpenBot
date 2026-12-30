@@ -348,6 +348,9 @@
     "_authed/admin/components/index.tsx": {
       "screen": "admin_components"
     },
+    "_authed/admin/components/new.tsx": {
+      "screen": "admin_new_component"
+    },
     "_authed/admin/computers.tsx": {
       "screen": "admin_computers"
     },
@@ -395,7 +398,7 @@
       "screen": "admin_permissions_describe"
     },
     "_authed/admin/playground.tsx": {
-      "screen": "admin_playground"
+      "oldAddress": true
     },
     "_authed/admin/plugins/$key.tsx": {
       "screen": "admin_app"
@@ -559,6 +562,14 @@
     },
     "_authed/settings/organization.tsx": {
       "screen": "organization"
+    },
+    "_authed/settings/organization_.cancel-plan.tsx": {
+      "partOf": "organization",
+      "why": "Canceling the plan, opened from the Organization page's Cancel plan row, and its job there."
+    },
+    "_authed/settings/organization_.invoices.tsx": {
+      "partOf": "organization",
+      "why": "The plan's invoices, opened from the Organization page's Invoices row, and its job there."
     },
     "_authed/settings/passwords.tsx": {
       "oldAddress": true

@@ -262,6 +262,9 @@ Ask any of your Bots, in a conversation, built in or connected:
   you**, and teaches the Bot it came from that it was worth raising. It shows you the item on a card
   and asks first, and does it once: asking again changes nothing.
 
+Ask in [a conversation of your own](how-openbot-works.md#what-a-bot-shows-only-to-you): in one other
+people read, a Bot doesn't show these or raise anything.
+
 Each Bot that looks has the day's looks for each person (24 unless an admin set another), counted
 over the last 24 hours, and the same again for **Run now**, so pressing Run now never costs a look
 on the schedule:

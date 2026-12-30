@@ -37,7 +37,7 @@ export function PluginsPage({
       action={<PluginsNavigation active={active} />}
       className="@container"
       stableGutter
-      title={active === "apps" ? "Connectors" : "Plugins"}
+      title="Plugins"
     >
       <div
         className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_8rem] items-center gap-2 bg-background py-2"

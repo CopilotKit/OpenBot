@@ -103,17 +103,134 @@ fn read<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Saved {
         .unwrap_or_default()
 }
 
-/// The server a sync would go to now, without asking it or the engine anything.
+/// What `destination` names the OpenBot this app runs on this computer, which is also what its
+/// yes is kept under.
+const THIS_COMPUTER: &str = agent_sync::THIS_COMPUTER;
+
+/// The server a sync would go to now, without asking it or the engine anything: the name the
+/// person's yes to it is kept under.
 fn server<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
     if let Some(address) = desktop_connected::connected_address(app) {
         return agent_sync::server_of(&address);
     }
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    if let Some(native) = native_server(app) {
+        return native.map(|(_, key)| key);
+    }
     let ports = crate::ports_for_shell(app).ok()?;
-    agent_sync::server_of(&format!("http://127.0.0.1:{}", ports.server))
+    agent_sync::this_computer(&format!("http://127.0.0.1:{}", ports.server))
+}
+
+/// The name the person's yes is kept under for requests to `address`, the OpenBot on this
+/// computer: in native Self-Contained, its installation's own (`native_server`), only when
+/// `address` is where the native server this app started answers now; otherwise this computer's
+/// (`agent_sync::this_computer`).
+fn this_computers<R: tauri::Runtime>(app: &tauri::AppHandle<R>, address: &str) -> Option<String> {
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    if let Some(native) = native_server(app) {
+        let (ours, key) = native?;
+        return (agent_sync::server_of(address)? == ours).then_some(key);
+    }
+    #[cfg(not(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )))]
+    let _ = app;
+    agent_sync::this_computer(address)
+}
+
+/// The native installation's identity, by its name in that installation's credential store.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+const IDENTITY: &str = "AGENT_SYNC_INSTALLATION_ID";
+
+/**
+The native installation at `root`'s own identity: 32 random bytes the app made, kept in that
+installation's credential store (`vault`). Made now when there is none there, or what is there is
+not one, so a new installation, or one made again by a reset, gets a new one, and the person is
+asked again. `None` when the store can't be read or written: then nothing is sent.
+*/
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn installation_identity(root: &std::path::Path) -> Option<String> {
+    use openbot_desktop_lib::vault;
+    let made_here = |id: &str| {
+        id.len() == 64
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    };
+    // From the store, never the process's cache, which still holds the identity of an installation
+    // a reset in this session replaced.
+    match vault::recall_from_the_store(root, IDENTITY) {
+        Ok(Some(id)) if made_here(&id) => return Some(id),
+        Ok(_) => {}
+        Err(problem) => {
+            log::warn!(
+                "[agent-sync] couldn't read this installation's identity: {}",
+                problem.said
+            );
+            return None;
+        }
+    }
+    let bytes: [u8; 32] = rand::random();
+    let id: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    match vault::remember(root, IDENTITY, &id) {
+        Ok(()) => Some(id),
+        Err(problem) => {
+            log::warn!(
+                "[agent-sync] couldn't keep this installation's identity: {}",
+                problem.said
+            );
+            None
+        }
+    }
+}
+
+/**
+Native Self-Contained: `None` when the OpenBot on this computer is not native. Otherwise the native
+OpenBot server this app started in this session, while it runs: where it answers
+(`agent_sync::server_of` of its address), and the name a yes to it is kept under, `THIS_COMPUTER`
+then its installation's own identity (`installation_identity`). Never its address, which is a new
+port at every Start and Restart, and never anything the server says about itself. `Some(None)` while
+it doesn't run, or its installation has no identity: nothing is sent then.
+*/
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn native_server<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Option<(String, String)>> {
+    let shell = app.try_state::<crate::Shell>()?;
+    let local = shell.local();
+    let crate::local_openbot::LocalOpenBot::Native { root } = &local else {
+        return None;
+    };
+    let running = || {
+        let api = local.server_api(&shell).ok()?;
+        let origin = agent_sync::server_of(&api.url)?;
+        let id = installation_identity(root)?;
+        Some((origin, format!("{THIS_COMPUTER}:{id}")))
+    };
+    Some(running())
 }
 
 /// The dialog's words for `server`.
 fn question(server: &str) -> (String, String) {
+    let server = if server.starts_with(THIS_COMPUTER) {
+        "OpenBot on this computer"
+    } else {
+        server
+    };
     (
         format!("Send your coding agent history to {server}?"),
         format!(
@@ -508,7 +625,7 @@ fn destination<R: tauri::Runtime>(
         return Ok(None);
     }
     match desktop_move::local_api(app) {
-        Ok(api) => Ok(Some((api, "this-computer".to_owned()))),
+        Ok(api) => Ok(Some((api, THIS_COMPUTER.to_owned()))),
         // Not running: the next turn tries again.
         Err(_) => Ok(None),
     }
@@ -582,7 +699,12 @@ pub(crate) fn run_due<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         }
     };
     // Where the requests really go, whatever the window shows by now.
-    let Some(server) = agent_sync::server_of(api.address()) else {
+    let server = if name == THIS_COMPUTER {
+        this_computers(app, api.address())
+    } else {
+        agent_sync::server_of(api.address())
+    };
+    let Some(server) = server else {
         return;
     };
     for source in due {
@@ -655,6 +777,193 @@ pub(crate) fn run_due<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         if let Err(error) = saved.write(&dir) {
             log::warn!("[agent-sync] couldn't keep what the sync did: {error}");
         }
+    }
+}
+
+/// Native Self-Contained, with its OpenBot server running: agent sync sends there.
+#[allow(
+    clippy::mixed_attributes_style,
+    reason = "the guards pass over a test module only when `#[cfg(test)]` comes right before `mod`"
+)]
+#[cfg(test)]
+mod native_server_tests {
+    #![cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+
+    use super::*;
+
+    /// Not connected elsewhere, a sync goes to the native server running here, with the install's
+    /// token. It is never skipped as if OpenBot weren't running.
+    #[test]
+    fn a_sync_goes_to_the_running_native_server() {
+        let (app, server) = crate::local_openbot::testing::native_app("agent-sync-native");
+        let found = destination(app.handle())
+            .unwrap_or_else(|detail| panic!("agent sync couldn't open OpenBot's API: {detail}"));
+        let Some((mut api, name)) = found else {
+            panic!("agent sync was skipped with native OpenBot running");
+        };
+        assert_eq!(name, "this-computer");
+        if let Err(detail) = openbot_desktop_lib::move_to_cloud::Local::estimate(&mut api) {
+            panic!("the native server didn't answer: {detail}");
+        }
+        assert_eq!(
+            server.authorized(),
+            ["/api/v2/organizations/default/export-estimate"]
+        );
+    }
+
+    /// The import requests a stand-in server was sent with the install's token.
+    #[cfg(not(windows))]
+    fn imports(server: &crate::local_openbot::testing::StandIn) -> usize {
+        server
+            .authorized()
+            .iter()
+            .filter(|path| path.contains("/assistant-imports"))
+            .count()
+    }
+
+    /**
+    The person's yes to the native OpenBot this app started holds when a Restart puts that server
+    on a new port, with nothing asked again; the server left on the old port, which is no longer
+    this app's, gets nothing. On a home folder of the test's own with one Claude Code conversation,
+    through the page's own steps (`set`, `sync_now`) and the schedule's turn (`run_due`).
+    */
+    #[cfg(not(windows))] // Windows finds the home folder through the system, never the environment.
+    #[test]
+    fn a_yes_follows_this_apps_server_to_a_new_port_and_no_other_server() {
+        const NAME: &str = "desktop_agent_sync::native_server_tests::\
+                            a_yes_follows_this_apps_server_to_a_new_port_and_no_other_server";
+        if crate::test_support::isolated_process(NAME) {
+            return;
+        }
+        let home = a_home_with_one_conversation("agent-sync-native-home");
+
+        let (app, before) = crate::local_openbot::testing::native_app("agent-sync-new-port");
+        app.manage(State::default());
+        let asked = std::sync::Arc::new(Mutex::new(0usize));
+        let counted = asked.clone();
+        answer_for_test(app.handle(), move |_, _| {
+            *counted.lock().unwrap() += 1;
+            MessageDialogResult::Custom(SEND.into())
+        });
+        let turned_on = set(app.handle(), "claude-code", Some(true), None, None).map(|_| ());
+        run_due(app.handle());
+        let sent_before = imports(&before);
+
+        // Restart: this app's server answers on a new port now. The one on the old port keeps
+        // answering, as any program that took that port would, and is not this app's.
+        let (moved_to, after) = crate::local_openbot::testing::stand_in();
+        app.state::<crate::Shell>()
+            .native_serving_for_test
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .url = moved_to;
+        let synced_now = sync_now(app.handle(), None).map(|_| ());
+        run_due(app.handle());
+        let sent_after = imports(&after);
+        let old_port_later = imports(&before) - sent_before;
+        let asked = *asked.lock().unwrap();
+        println!(
+            "NEW_PORT turned_on={turned_on:?} sent_before={sent_before} sync_now={synced_now:?} \
+             sent_after={sent_after} old_port_later={old_port_later} asked={asked}"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+
+        assert!(turned_on.is_ok(), "the yes was refused: {turned_on:?}");
+        assert!(sent_before > 0, "nothing was sent after the yes");
+        assert!(
+            sent_after > 0,
+            "the yes was lost when the server moved to a new port"
+        );
+        assert_eq!(asked, 1, "asked again after a restart on a new port");
+        assert_eq!(
+            old_port_later, 0,
+            "the server on the old port was sent the history"
+        );
+    }
+
+    /**
+    A reset makes the installation again, with a credential store of its own. In the same session,
+    the yes to the installation before it doesn't carry over: nothing is sent until the person is
+    asked again.
+    */
+    #[cfg(not(windows))] // Windows finds the home folder through the system, never the environment.
+    #[test]
+    fn a_reset_in_the_same_session_sends_nothing_until_asked_again() {
+        const NAME: &str = "desktop_agent_sync::native_server_tests::\
+                            a_reset_in_the_same_session_sends_nothing_until_asked_again";
+        if crate::test_support::isolated_process(NAME) {
+            return;
+        }
+        let home = a_home_with_one_conversation("agent-sync-reset-home");
+        let (app, server) = crate::local_openbot::testing::native_app("agent-sync-reset");
+        app.manage(State::default());
+        answer_for_test(app.handle(), |_, _| {
+            MessageDialogResult::Custom(SEND.into())
+        });
+        let turned_on = set(app.handle(), "claude-code", Some(true), None, None).map(|_| ());
+        run_due(app.handle());
+        let sent_before = imports(&server);
+
+        // Reset: the installation and its credential store are made again, in this session.
+        let root = app
+            .state::<crate::Shell>()
+            .native_serving_for_test
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .root
+            .clone();
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let synced_now = sync_now(app.handle(), None).map(|_| ());
+        run_due(app.handle());
+        let sent_after_reset = imports(&server) - sent_before;
+        println!(
+            "RESET turned_on={turned_on:?} sent_before={sent_before} sync_now={synced_now:?} \
+             sent_after_reset={sent_after_reset}"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+
+        assert!(turned_on.is_ok(), "the yes was refused: {turned_on:?}");
+        assert!(sent_before > 0, "nothing was sent after the yes");
+        assert_eq!(
+            sent_after_reset, 0,
+            "the installation made again was sent the history without asking"
+        );
+    }
+
+    /// A home folder of the test's own, with one Claude Code conversation from now, set as this
+    /// process's (the test runs in a process of its own: `isolated_process`).
+    #[cfg(not(windows))]
+    fn a_home_with_one_conversation(label: &str) -> std::path::PathBuf {
+        let home = crate::test_support::temp_root(label);
+        let project = home.join(".claude").join("projects").join("-work-shed");
+        std::fs::create_dir_all(&project).unwrap();
+        let now = time::OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap();
+        std::fs::write(
+            project.join("11111111-aaaa.jsonl"),
+            format!(
+                "{}\n",
+                serde_json::json!({
+                    "type": "user", "uuid": "u1", "sessionId": "11111111-aaaa",
+                    "timestamp": now,
+                    "message": { "role": "user", "content": "a made-up conversation" },
+                })
+            ),
+        )
+        .unwrap();
+        std::env::set_var("HOME", &home);
+        std::env::set_var("XDG_CONFIG_HOME", home.join(".config"));
+        std::env::set_var("DO_NOT_TRACK", "1");
+        home
     }
 }
 

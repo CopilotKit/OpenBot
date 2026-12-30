@@ -1,3 +1,5 @@
+import { WorkButton } from "@/components/licence/work-button";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
@@ -70,7 +72,7 @@ function useOpenedItem(itemId: string, onLeave?: () => void) {
    */
   const send = (text: string) => {
     const words = text.trim();
-    if (!item || !words || sending.current) return;
+    if (!item || !words || sending.current || stopIfNeedsCard()) return;
     sending.current = true;
     reply.mutate(
       { id: item.id, reply: words },
@@ -294,7 +296,7 @@ function ItemBody({ opened, item }: { opened: Opened; item: CheckInItem }) {
       {open && !replying && item.nextSteps?.length ? (
         <div className="flex flex-col gap-1.5 pl-9" data-slot="item-steps">
           {item.nextSteps.map((step) => (
-            <Button
+            <WorkButton
               className="h-auto min-h-10 justify-between whitespace-normal py-2 text-left"
               key={step}
               onClick={() => send(step)}
@@ -302,7 +304,7 @@ function ItemBody({ opened, item }: { opened: Opened; item: CheckInItem }) {
             >
               {step}
               <IconChevronRight aria-hidden className="size-4 shrink-0" />
-            </Button>
+            </WorkButton>
           ))}
         </div>
       ) : null}
@@ -501,6 +503,7 @@ function ItemComposer({ opened, item }: { opened: Opened; item: CheckInItem }) {
         key={kept ?? ""}
         label={`Reply to ${name}`}
         onSubmit={(draft: ComposerDraft) => send(draft.text)}
+        offWords="You can't reply right now."
         placeholder={`Reply to ${name}…`}
         {...(kept ? { initialValue: kept } : {})}
       />

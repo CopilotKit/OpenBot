@@ -2,8 +2,13 @@ import { describe, expect } from "bun:test";
 import { ownBrowsersAsked } from "./browser-engines";
 import {
   ADD_CARD,
+  BILLING_STATES,
+  DEFAULT_WIDTH,
+  ENDING,
   NARROWEST_WIDTH,
+  RUNNING,
   SCENES,
+  SENT_BACK,
   STATES,
   shot,
   sideways,
@@ -31,7 +36,7 @@ import { expectSettled } from "../../tests/support/settled-read";
  */
 // Opens its own browsers, so it runs where Chromium is selected (browser-engines.ts).
 const asked = ownBrowsersAsked();
-const { open } = await withPlanBrowser(
+const { open, restyle } = await withPlanBrowser(
   asked,
   "plan-notices-layout.fixture.tsx",
 );
@@ -41,6 +46,94 @@ describe.concurrent.skipIf(!asked)(
   "an organization's plan, where people see it",
   () => {
     endWaitsAfterAll();
+    // The card and the billing address, and what inviting costs, wide and on a phone.
+    for (const state of BILLING_STATES)
+      for (const width of [DEFAULT_WIDTH, NARROWEST_WIDTH])
+        test(`the card on the settings, ${state.name}, ${width}px`, async () => {
+          const page = await open("settings", state, { width });
+          try {
+            await shot(page, `billing-${state.name}-${width}`);
+            const links = page.locator("a[href*='hosted/billing']");
+            await expectSettled(() => links.count()).toBe(
+              state.billing === "address" ? 2 : 1,
+            );
+            expect(await sideways(page)).toBe(false);
+            await page.getByRole("button", { name: /^Invite/ }).click();
+            const cost = page.locator("[data-slot=invite-seat-cost]");
+            await expectSettled(() => cost.textContent()).toContain("$12.50");
+            await restyle(page, `invite:${state.name}`);
+            await shot(page, `billing-invite-${state.name}-${width}`);
+            expect(await sideways(page)).toBe(false);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+    // Back with no payment page opened: too big to buy the plan, or something failed.
+    for (const [scene, state] of SENT_BACK)
+      for (const width of [DEFAULT_WIDTH, NARROWEST_WIDTH])
+        for (const theme of THEMES)
+          test(`sent back from the payment page: ${scene}, ${state.name}, ${theme}, ${width}px`, async () => {
+            const page = await open(scene, state, { width, theme });
+            try {
+              await shot(page, `back-${scene}-${state.name}-${theme}-${width}`);
+              const sales = page.getByRole("link", { name: "Contact Sales" });
+              await expectSettled(() => sales.count()).toBe(
+                state.cameBack === "contact-sales" ? 1 : 0,
+              );
+              expect(await sideways(page)).toBe(false);
+            } finally {
+              await page.close();
+            }
+          }, 60_000);
+    // Ending the plan: its rows on the settings, the screens they open, and the plan canceled.
+    for (const width of [DEFAULT_WIDTH, NARROWEST_WIDTH])
+      for (const theme of THEMES)
+        for (const [scene, state, ready] of [
+          ["settings", RUNNING, "a[href$='/cancel-plan']"],
+          ["settings", ENDING, "button:has-text('Keep plan')"],
+          ["cancel", RUNNING, "button:has-text('Cancel plan')"],
+          ["cancel", ENDING, "[data-slot=empty]"],
+          ["invoices", RUNNING, "a[href*='invoice.example']"],
+        ] as const)
+          test(`ending the plan: ${scene}, ${state.name}, ${theme}, ${width}px`, async () => {
+            const page = await open(scene, state, { width, theme, ready });
+            try {
+              await shot(
+                page,
+                `ending-${scene}-${state.name}-${theme}-${width}`,
+              );
+              expect(await sideways(page)).toBe(false);
+              // Every row's words are whole, and beside its button, never under it.
+              expect(
+                await page.evaluate(() =>
+                  [...document.querySelectorAll("[data-slot=item]")]
+                    .filter((row) => {
+                      const words = row
+                        .querySelector("[data-slot=item-content]")
+                        ?.getBoundingClientRect();
+                      const act = row
+                        .querySelector("[data-slot=item-actions]")
+                        ?.getBoundingClientRect();
+                      const said = row.querySelector(
+                        "[data-slot=item-description]",
+                      );
+                      const cut =
+                        !!said && said.scrollHeight > said.clientHeight + 1;
+                      const over =
+                        !!words &&
+                        !!act &&
+                        words.right > act.left + 0.5 &&
+                        words.bottom > act.top + 0.5 &&
+                        act.bottom > words.top + 0.5;
+                      return cut || over;
+                    })
+                    .map((row) => row.textContent),
+                ),
+              ).toEqual([]);
+            } finally {
+              await page.close();
+            }
+          }, 60_000);
     for (const scene of SCENES)
       for (const state of STATES)
         test(`${scene}, ${state.name}`, async () => {

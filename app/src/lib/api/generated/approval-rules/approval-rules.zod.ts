@@ -571,6 +571,12 @@ export const ListApprovalRulesResponse = zod.object({
               "The id of the administrator who made it, where that is known.",
             ),
           createdAt: zod.iso.datetime({ offset: true }),
+          moveHold: zod
+            .boolean()
+            .optional()
+            .describe(
+              "This rule holds the Bot until an admin removes it. It can't be changed, only removed.",
+            ),
         })
         .describe("A rule the organization set for everybody's Bots' actions."),
     )
@@ -709,6 +715,12 @@ export const CreateApprovalRuleResponse = zod
         "The id of the administrator who made it, where that is known.",
       ),
     createdAt: zod.iso.datetime({ offset: true }),
+    moveHold: zod
+      .boolean()
+      .optional()
+      .describe(
+        "This rule holds the Bot until an admin removes it. It can't be changed, only removed.",
+      ),
   })
   .describe("A rule the organization set for everybody's Bots' actions.");
 
@@ -842,6 +854,12 @@ export const UpdateApprovalRuleResponse = zod
         "The id of the administrator who made it, where that is known.",
       ),
     createdAt: zod.iso.datetime({ offset: true }),
+    moveHold: zod
+      .boolean()
+      .optional()
+      .describe(
+        "This rule holds the Bot until an admin removes it. It can't be changed, only removed.",
+      ),
   })
   .describe("A rule the organization set for everybody's Bots' actions.");
 

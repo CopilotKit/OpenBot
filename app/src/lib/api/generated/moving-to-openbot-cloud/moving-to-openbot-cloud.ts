@@ -28,6 +28,8 @@ import type {
   ExportInput,
   ExportNotFoundResponse,
   ExportNotReadyResponse,
+  GetImportHeaders,
+  GetImportVerificationHeaders,
   IdempotencyConflictResponse,
   Import,
   ImportBundleRefusedResponse,
@@ -1545,11 +1547,13 @@ export const getGetImportUrl = (organizationId: string, importId: string) => {
 export const getImport = async (
   organizationId: string,
   importId: string,
+  headers?: GetImportHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Import> => {
   return apiRequest<Import>(getGetImportUrl(organizationId, importId), {
     ...options,
     method: "GET",
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -1582,6 +1586,7 @@ export const getGetImportQueryOptions = <
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>
@@ -1596,7 +1601,8 @@ export const getGetImportQueryOptions = <
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getImport>>> = ({
     signal,
-  }) => getImport(organizationId, importId, { signal, ...requestOptions });
+  }) =>
+    getImport(organizationId, importId, headers, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -1637,6 +1643,7 @@ export function useGetImport<
 >(
   organizationId: string,
   importId: string,
+  headers: undefined | GetImportHeaders,
   options: {
     query: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>
@@ -1670,6 +1677,7 @@ export function useGetImport<
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>
@@ -1703,6 +1711,7 @@ export function useGetImport<
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>
@@ -1728,6 +1737,7 @@ export function useGetImport<
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>
@@ -1741,6 +1751,7 @@ export function useGetImport<
   const queryOptions = getGetImportQueryOptions(
     organizationId,
     importId,
+    headers,
     options,
   );
 
@@ -2035,12 +2046,13 @@ export const getGetImportVerificationUrl = (
 };
 
 /**
- * Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. OpenBot Desktop removes nothing on the person's computer until it does. Also lists the apps to connect again.
+ * Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. Without the OpenBot-Move-Notes header, a second try of a move from a computer never matches, and a first try does not match while any note names something not carried over, different, not compared or needing action. A note of a kind not known here counts as naming something. A first try with nothing changed and no notes still matches. For every move from a computer, a match with before-remove leaves the moved routines off until this call is made again with confirmed and matches. This call is safe to repeat. Without that second call the routines stay off. Moves between organizations are not affected. OpenBot Desktop removes nothing on the person's computer until it matches. Also lists the apps to connect again.
  * @summary Check that everything arrived
  */
 export const getImportVerification = async (
   organizationId: string,
   importId: string,
+  headers?: GetImportVerificationHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ImportVerification> => {
   return apiRequest<ImportVerification>(
@@ -2048,6 +2060,7 @@ export const getImportVerification = async (
     {
       ...options,
       method: "GET",
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -2083,6 +2096,7 @@ export const getGetImportVerificationQueryOptions = <
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportVerificationHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -2103,7 +2117,7 @@ export const getGetImportVerificationQueryOptions = <
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getImportVerification>>
   > = ({ signal }) =>
-    getImportVerification(organizationId, importId, {
+    getImportVerification(organizationId, importId, headers, {
       signal,
       ...requestOptions,
     });
@@ -2142,7 +2156,7 @@ export type GetImportVerificationQueryError =
   | UnexpectedErrorResponse;
 
 /**
- * Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. OpenBot Desktop removes nothing on the person's computer until it does. Also lists the apps to connect again.
+ * Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. Without the OpenBot-Move-Notes header, a second try of a move from a computer never matches, and a first try does not match while any note names something not carried over, different, not compared or needing action. A note of a kind not known here counts as naming something. A first try with nothing changed and no notes still matches. For every move from a computer, a match with before-remove leaves the moved routines off until this call is made again with confirmed and matches. This call is safe to repeat. Without that second call the routines stay off. Moves between organizations are not affected. OpenBot Desktop removes nothing on the person's computer until it matches. Also lists the apps to connect again.
  * @summary Check that everything arrived
  */
 export function useGetImportVerification<
@@ -2157,6 +2171,7 @@ export function useGetImportVerification<
 >(
   organizationId: string,
   importId: string,
+  headers: undefined | GetImportVerificationHeaders,
   options: {
     query: Partial<
       UseQueryOptions<
@@ -2184,7 +2199,7 @@ export function useGetImportVerification<
   >;
 };
 /**
- * Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. OpenBot Desktop removes nothing on the person's computer until it does. Also lists the apps to connect again.
+ * Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. Without the OpenBot-Move-Notes header, a second try of a move from a computer never matches, and a first try does not match while any note names something not carried over, different, not compared or needing action. A note of a kind not known here counts as naming something. A first try with nothing changed and no notes still matches. For every move from a computer, a match with before-remove leaves the moved routines off until this call is made again with confirmed and matches. This call is safe to repeat. Without that second call the routines stay off. Moves between organizations are not affected. OpenBot Desktop removes nothing on the person's computer until it matches. Also lists the apps to connect again.
  * @summary Check that everything arrived
  */
 export function useGetImportVerification<
@@ -2199,6 +2214,7 @@ export function useGetImportVerification<
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportVerificationHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -2226,7 +2242,7 @@ export function useGetImportVerification<
   >;
 };
 /**
- * Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. OpenBot Desktop removes nothing on the person's computer until it does. Also lists the apps to connect again.
+ * Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. Without the OpenBot-Move-Notes header, a second try of a move from a computer never matches, and a first try does not match while any note names something not carried over, different, not compared or needing action. A note of a kind not known here counts as naming something. A first try with nothing changed and no notes still matches. For every move from a computer, a match with before-remove leaves the moved routines off until this call is made again with confirmed and matches. This call is safe to repeat. Without that second call the routines stay off. Moves between organizations are not affected. OpenBot Desktop removes nothing on the person's computer until it matches. Also lists the apps to connect again.
  * @summary Check that everything arrived
  */
 export function useGetImportVerification<
@@ -2241,6 +2257,7 @@ export function useGetImportVerification<
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportVerificationHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -2260,7 +2277,7 @@ export function useGetImportVerification<
   >;
 };
 /**
- * Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. OpenBot Desktop removes nothing on the person's computer until it does. Also lists the apps to connect again.
+ * Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. Without the OpenBot-Move-Notes header, a second try of a move from a computer never matches, and a first try does not match while any note names something not carried over, different, not compared or needing action. A note of a kind not known here counts as naming something. A first try with nothing changed and no notes still matches. For every move from a computer, a match with before-remove leaves the moved routines off until this call is made again with confirmed and matches. This call is safe to repeat. Without that second call the routines stay off. Moves between organizations are not affected. OpenBot Desktop removes nothing on the person's computer until it matches. Also lists the apps to connect again.
  * @summary Check that everything arrived
  */
 export function useGetImportVerification<
@@ -2275,6 +2292,7 @@ export function useGetImportVerification<
 >(
   organizationId: string,
   importId: string,
+  headers?: GetImportVerificationHeaders,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -2296,6 +2314,7 @@ export function useGetImportVerification<
   const queryOptions = getGetImportVerificationQueryOptions(
     organizationId,
     importId,
+    headers,
     options,
   );
 

@@ -29,6 +29,7 @@ import {
   readToolName,
 } from "@openbot/shared/tool-name";
 import { SEARCH_TOOLS } from "@openbot/shared/tool-search";
+import { onlyForwarded } from "@openbot/shared/tool-steps";
 import {
   readTurnOrigin,
   TURN_ORIGIN_ACTIVITY,
@@ -387,6 +388,11 @@ type ChatTranscriptProps = {
    * Already the conversation on screen, so they do not slide in as a conversation opened afresh does.
    */
   kept?: boolean;
+  /**
+   * Steps from before the last message that the server is still doing: ones the person allowed after
+   * the conversation had gone on. They read as under way while the Bot works, wherever they sit.
+   */
+  carriedCalls?: readonly string[];
   /**
    * The conversation's older messages are still to be read: a long conversation opens at its newest
    * and reads each older page as the person scrolls back to the top of what is drawn. Absent, the
@@ -2903,7 +2909,8 @@ const ToolCallBody = memo(function ToolCallBody({
       ? null
       : renderToolCall({
           toolCall,
-          ...(result === undefined
+          // Handed to the page and waiting there is not answered: a question would be drawn as over.
+          ...(result === undefined || onlyForwarded(result)
             ? {}
             : {
                 toolMessage: {
@@ -3800,6 +3807,8 @@ function stepsShape(item: TranscriptItem): "list" | "line" {
   return item.kind === "tools" ? "list" : "line";
 }
 
+const NO_CALLS_CARRIED: readonly string[] = [];
+
 export function ChatTranscript({
   threadId,
   conversationId,
@@ -3816,6 +3825,7 @@ export function ChatTranscript({
   onReadThrough,
   readOnly = false,
   kept = false,
+  carriedCalls = NO_CALLS_CARRIED,
   older,
   newer,
   stopped,
@@ -4675,7 +4685,13 @@ export function ChatTranscript({
           expanded={expanded}
           folds={item.kind === "tools"}
           id={item.id}
-          inFlight={busy && index >= turnStart}
+          inFlight={
+            busy &&
+            (index >= turnStart ||
+              (item.kind === "tools" ? item.steps : [item]).some((step) =>
+                carriedCalls.includes(step.toolCall.id),
+              ))
+          }
           latest={index >= latestIndex}
           spokeAfter={lastBotWords > index}
           steps={item.kind === "tools" ? item.steps : [item]}

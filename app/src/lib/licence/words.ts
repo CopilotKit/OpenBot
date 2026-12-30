@@ -12,7 +12,16 @@ export const LICENSE_SENTENCE =
 /** The page's sentence on a paid license, whose end is its key's. */
 export const PAID_LICENSE_SENTENCE =
   "See when this OpenBot's license key ends, ask for more time, and put in a new key.";
+/** The page's sentence where the license has a billing state. */
+export const PLAN_LICENSE_SENTENCE =
+  "See where this OpenBot's license stands, and add or update its card.";
 export const LICENSE_PATH = "/admin/license";
+/** Where a new key comes from, in a browser. */
+export const KEY_PAGE_URL =
+  "https://dashboard.operations.copilotkit.ai/openbot/license";
+/** The section of the guide a company installs OpenBot from with the steps for a new key, in full. */
+export const KEY_GUIDE_URL =
+  "https://open.bot/resources/enterprise-agent-guide#when-the-trial-is-ending";
 
 /*
  * A paid license works by keys, each issued for a while and replaced by the next, so the end OpenBot
@@ -29,6 +38,10 @@ export const PLAN_MAY_RUN_LONGER = "Your plan may run longer than this key.";
 /** What an ended license means: OpenBot runs on, until something restarts it. */
 export const WHEN_ENDED =
   "OpenBot won't start again after its next restart until a new key is in.";
+
+/** The same where a card is what it needs, and no new key. */
+export const WHEN_ENDED_UNTIL_THEN =
+  "Until then, OpenBot won't start again after its next restart.";
 
 /** Who to write to for a new key once a license has ended. */
 export const LICENSE_CONTACT = "sales@copilotkit.ai";

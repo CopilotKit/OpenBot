@@ -1,0 +1,6 @@
+# One sandbox user, with its own group, per folder-operation slot (host-share-agent.py's
+# SANDBOX_USERS): operations that run at once never share a uid.
+u openbot-share-0 - "OpenBot shared folder sandbox, slot 0" /nonexistent /usr/sbin/nologin
+u openbot-share-1 - "OpenBot shared folder sandbox, slot 1" /nonexistent /usr/sbin/nologin
+u openbot-share-2 - "OpenBot shared folder sandbox, slot 2" /nonexistent /usr/sbin/nologin
+u openbot-share-3 - "OpenBot shared folder sandbox, slot 3" /nonexistent /usr/sbin/nologin

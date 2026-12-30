@@ -22,6 +22,7 @@ pub mod early_images;
 pub mod engine;
 pub mod engine_versions;
 pub mod env;
+pub mod folder_share;
 pub mod harness;
 pub mod host_access;
 pub mod image_mirror;
@@ -36,10 +37,30 @@ pub mod logging;
 pub mod long_poll;
 pub mod loopback_redirect;
 pub mod machine_size;
+pub mod move_earlier;
+pub mod move_left_behind;
 pub mod move_to_cloud;
+pub mod move_waiting;
 #[cfg(target_os = "macos")]
 pub mod native_alert;
+pub mod native_dirs;
+pub mod native_engine_image;
+pub mod native_log;
+pub mod native_operator_license;
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+pub mod native_owned_front;
+pub mod native_part_progress;
+pub mod native_parts;
+#[cfg(target_os = "macos")]
+pub mod native_vnext_process;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+#[path = "native_vnext_process_windows.rs"]
+pub mod native_vnext_process;
 pub mod netavark_rules;
+pub mod network_path;
 pub mod onepassword;
 pub mod onepassword_helper_pin;
 pub mod own_machine;
@@ -62,6 +83,16 @@ pub mod registry;
 pub mod relaunch;
 pub mod release_images;
 pub mod saved_intent;
+pub mod scv1_computer_files;
+pub mod scv1_delivery;
+pub mod scv1_export;
+pub mod scv1_learning;
+pub mod scv1_move;
+pub mod scv1_profiles;
+pub mod scv1_secrets;
+pub mod scv1_set_aside;
+pub mod scv1_tables;
+pub mod scv1_triggers;
 pub mod security_floor;
 pub mod setup_cause;
 pub mod setup_finished;
@@ -80,6 +111,7 @@ pub mod upgrade;
 pub mod usage_data;
 pub mod vault;
 pub mod windows;
+pub mod wsl_grant;
 
 #[cfg(test)]
 pub(crate) mod test_support;

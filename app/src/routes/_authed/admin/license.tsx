@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { CopyButton } from "@/components/copy-button";
 import { IconKey } from "@/components/icons";
 import {
@@ -10,9 +10,9 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { AskForMoreTimeDialog } from "@/components/licence/ask-for-more-time";
+import { MoreTimeRow } from "@/components/licence/more-time-row";
+import { PlanRows } from "@/components/licence/plan-rows";
 import { ForANewKey, WhenEnded } from "@/components/licence/when-ended";
-import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -24,22 +24,32 @@ import { Separator } from "@/components/ui/separator";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { useNow } from "@/lib/elapsed";
+import { billingStatus } from "@/lib/licence/billing";
+import { useBilling } from "@/lib/licence/use-billing";
+import {
+  MANAGEMENT_PATH,
+  paidByNewKey,
+  trialOver,
+  withTrialKey,
+} from "@/lib/licence/billing-words";
 import {
   asksForLicence,
   licenceQueryOptions,
   licenceStanding,
 } from "@/lib/licence/queries";
-import { didToday, markToday } from "@/lib/licence/today";
 import {
   daysLeftText,
   endDay,
   endLabel,
+  KEY_GUIDE_URL,
+  KEY_PAGE_URL,
   KIND_WORDS,
   LICENSE_SENTENCE,
   LICENSE_TITLE,
   NEXT_KEY,
   NOTHING_NEEDED,
   PAID_LICENSE_SENTENCE,
+  PLAN_LICENSE_SENTENCE,
   PLAN_MAY_RUN_LONGER,
   RENEWS,
 } from "@/lib/licence/words";
@@ -49,12 +59,6 @@ export const Route = createFileRoute("/_authed/admin/license")({
   component: LicensePage,
 });
 
-/** The section of the guide a company installs OpenBot from whose steps these are, in full. */
-const GUIDE_URL =
-  "https://open.bot/resources/enterprise-agent-guide#when-the-trial-is-ending";
-/** The same key from a browser, where a company's network blocks the command. */
-const KEY_PAGE_URL =
-  "https://dashboard.operations.copilotkit.ai/openbot/license";
 const KEY_COMMAND = "npx --yes copilotkit@latest license --print";
 const SIGN_IN_COMMAND = "npx --yes copilotkit@latest login --mode openbot";
 /** The chart restarts OpenBot on a new key, and not the backend, so one paste does both. */
@@ -83,11 +87,40 @@ export function LicensePage() {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const asks = asksForLicence(capabilities.data, user?.role);
   const licence = useQuery({ ...licenceQueryOptions(), enabled: asks });
+  const { billing, isPending: billingPending } = useBilling();
   const now = useNow(60_000, Boolean(licence.data));
-  const [asking, setAsking] = useState(false);
 
-  if (capabilities.isPending || (asks && licence.isPending))
+  if (capabilities.isPending || (asks && (licence.isPending || billingPending)))
     return <PageShell title={LICENSE_TITLE}>{null}</PageShell>;
+  const moreTime =
+    user && licence.data?.canRequestMoreTime ? (
+      <MoreTimeRow action="Ask for more time" now={now} personId={user.id} />
+    ) : null;
+  // A license with a billing state: what it says stands in place of a key's end, which it has none of.
+  const plan = billing && withTrialKey(billing, licence.data);
+  const status = billingStatus(plan);
+  if (asks && user && plan?.canPay && status !== "none") {
+    const trial = status === "trial";
+    const over = trial && trialOver(plan, now);
+    return (
+      <PageShell description={PLAN_LICENSE_SENTENCE} title={LICENSE_TITLE}>
+        <PlanRows
+          billing={plan}
+          moreTime={moreTime}
+          now={now}
+          status={status}
+        />
+        {plan.connected && !plan.offered ? null : (
+          // A running trial's terms approve its connection; anything else is approved by an admin.
+          <NewKeySteps
+            afterCard={over}
+            approves={!plan.connected && (!trial || over)}
+            secondWay={!plan.connected && !paidByNewKey(plan, now)}
+          />
+        )}
+      </PageShell>
+    );
+  }
   if (asks && licence.error)
     return (
       <PageShell description={LICENSE_SENTENCE} title={LICENSE_TITLE}>
@@ -110,7 +143,6 @@ export function LicensePage() {
       </PageShell>
     );
 
-  const asked = didToday("asked", user.id, now);
   const rows: { title: string; description?: ReactNode; value: ReactNode }[] = [
     { title: "License", value: KIND_WORDS[standing.kind] },
     ...(standing.renews
@@ -165,44 +197,11 @@ export function LicensePage() {
             </Item>
           </div>
         ))}
-        {licence.data?.canRequestMoreTime ? (
-          <div>
-            <Separator />
-            <Item size="sm">
-              <ItemContent>
-                <ItemTitle>Need longer?</ItemTitle>
-                <ItemDescription className="line-clamp-none">
-                  {asked ? (
-                    <span role="status">
-                      You asked today. OpenBot by CopilotKit will answer you by
-                      email.
-                    </span>
-                  ) : (
-                    "Ask OpenBot by CopilotKit, which answers you by email."
-                  )}
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <Button
-                  onClick={() => setAsking(true)}
-                  size="sm"
-                  variant="outline"
-                >
-                  Ask for more time
-                </Button>
-              </ItemActions>
-            </Item>
-          </div>
-        ) : null}
+        {moreTime}
       </PageRows>
       {standing.kind === "evaluation" ? null : (
         <NewKeySteps ended={standing.ended} />
       )}
-      <AskForMoreTimeDialog
-        onOpenChange={setAsking}
-        onSent={() => markToday("asked", user.id, Date.now())}
-        open={asking}
-      />
     </PageShell>
   );
 }
@@ -210,33 +209,44 @@ export function LicensePage() {
 /**
  * The guide's three steps for a new key: get it, put it in, upgrade. Once the license has ended the
  * command has no key to give until there is more time on it, so the first step says who to write to.
+ * On the monthly plan the key comes after the card, and the connection it makes is approved once: the
+ * second way there, for an OpenBot that Connect on Managed updates doesn't work on.
  */
-function NewKeySteps({ ended }: { ended: boolean }) {
+function NewKeySteps({
+  ended = false,
+  afterCard = false,
+  approves = false,
+  secondWay = false,
+}: {
+  ended?: boolean;
+  /** An ended trial of the monthly plan: its new key is there once a card is. */
+  afterCard?: boolean;
+  /** An admin approves the connection the new key makes, as the last step. */
+  approves?: boolean;
+  /** Connecting comes first, and brings the license by itself. */
+  secondWay?: boolean;
+}) {
   return (
     <PageSection
-      description="When OpenBot is connected under Managed updates, a renewed license arrives by itself. Otherwise, whoever installed OpenBot puts the new key in."
+      description={
+        secondWay
+          ? "Connect managed updates first, and your license arrives by itself. If this OpenBot can't connect, whoever installed it puts in a new key with these steps."
+          : "When OpenBot is connected under Managed updates, a renewed license arrives by itself. Otherwise, whoever installed OpenBot puts the new key in."
+      }
       title="Put in a new key"
     >
       <PageCard className="mt-2">
         <ol className="flex flex-col gap-6">
           <Step number={1} title="Get the key">
-            {ended ? (
+            {afterCard ? (
               <p>
-                <ForANewKey />
+                Add a card first. Then create a new key on{" "}
+                <Outside href={KEY_PAGE_URL}>your OpenBot license page</Outside>{" "}
+                and copy it: it's shown once.
               </p>
-            ) : null}
-            <p>
-              {ended
-                ? "Already have more time or a new plan? Run this on a computer signed in to the account your license is under, or use the key you were sent."
-                : "Run this on a computer signed in to the account your license is under, or use the key you were sent."}
-            </p>
-            <Command label="Copy the key command" text={KEY_COMMAND} />
-            <p>
-              Not signed in? Run <InlineCode>{SIGN_IN_COMMAND}</InlineCode>{" "}
-              first. If your terminal can't connect, copy the key from{" "}
-              <Outside href={KEY_PAGE_URL}>the license key page</Outside> in
-              your browser.
-            </p>
+            ) : (
+              <GetTheKey ended={ended} />
+            )}
           </Step>
           <Step number={2} title="Put it in your secrets file">
             <p>
@@ -269,13 +279,53 @@ function NewKeySteps({ ended }: { ended: boolean }) {
               Once OpenBot has restarted, run the last line.
             </p>
           </Step>
+          {approves ? (
+            <Step number={4} title="Approve the connection">
+              <p>
+                Go to Admin, then{" "}
+                <Link
+                  className="underline underline-offset-2"
+                  to={MANAGEMENT_PATH}
+                >
+                  Managed updates
+                </Link>
+                , and approve the code. An admin of the organization your
+                license belongs to does this once.
+              </p>
+            </Step>
+          ) : null}
         </ol>
         <p className="mt-6 text-muted-foreground text-sm">
           The install guide has{" "}
-          <Outside href={GUIDE_URL}>these steps in full</Outside>.
+          <Outside href={KEY_GUIDE_URL}>these steps in full</Outside>.
         </p>
       </PageCard>
     </PageSection>
+  );
+}
+
+/** The key from the command, or from a browser where a company's network blocks it. */
+function GetTheKey({ ended }: { ended: boolean }) {
+  return (
+    <>
+      {ended ? (
+        <p>
+          <ForANewKey />
+        </p>
+      ) : null}
+      <p>
+        {ended
+          ? "Already have more time or a new plan? Run this on a computer signed in to the account your license is under, or use the key you were sent."
+          : "Run this on a computer signed in to the account your license is under, or use the key you were sent."}
+      </p>
+      <Command label="Copy the key command" text={KEY_COMMAND} />
+      <p>
+        Not signed in? Run <InlineCode>{SIGN_IN_COMMAND}</InlineCode> first. If
+        your terminal can't connect, copy the key from{" "}
+        <Outside href={KEY_PAGE_URL}>the license key page</Outside> in your
+        browser.
+      </p>
+    </>
   );
 }
 

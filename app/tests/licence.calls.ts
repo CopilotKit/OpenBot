@@ -118,6 +118,71 @@ export const LICENCE_CALLS: LicenceCall[] = [
   }),
 ];
 
+/** `get_license` on a license with a billing state, in each state a Bot can be asked about. */
+const billed = (
+  id: string,
+  ask: string,
+  billing: Record<string, unknown>,
+): LicenceCall =>
+  read(id, ask, {
+    billing: {
+      status: "paid",
+      since: "2026-12-10T17:00:00.000Z",
+      trialEndsAt: null,
+      locksAt: null,
+      ...billing,
+    },
+  });
+export const BILLING_CALLS: LicenceCall[] = [
+  billed("call-billing-trial", "How long is left on our trial?", {
+    status: "trial",
+    trialEndsAt: TRIAL_ENDS,
+    locksAt: TRIAL_ENDS,
+  }),
+  read("call-billing-over", "Has our trial ended?", {
+    expiresAt: "2026-12-19T09:00:00.000Z",
+    daysLeft: 0,
+    endedHelp:
+      "Add a card, then connect managed updates. Open License for the button and the steps.",
+    billing: {
+      status: "trial",
+      since: "2026-12-05T09:00:00.000Z",
+      trialEndsAt: "2026-12-19T09:00:00.000Z",
+      locksAt: "2026-12-19T09:00:00.000Z",
+    },
+  }),
+  read("call-billing-over-earlier", "And the one we started in November?", {
+    expiresAt: "2026-12-19T09:00:00.000Z",
+    daysLeft: 0,
+    ended: true,
+    endedHelp: "Add a card to keep using OpenBot. Open License for the button.",
+    billing: null,
+  }),
+  billed("call-billing-on-file", "I've added a card. Are we set?", {
+    status: "trial",
+    trialEndsAt: TRIAL_ENDS,
+  }),
+  billed("call-billing-paid", "Is our license paid?", {}),
+  read("call-billing-paid-not-connected", "Does it need anything from us?", {
+    endedHelp:
+      "Connect managed updates: that's how your license renews. Open License for the button.",
+    billing: {
+      status: "paid",
+      since: "2026-12-10T17:00:00.000Z",
+      trialEndsAt: null,
+      locksAt: null,
+    },
+  }),
+  billed("call-billing-ends", "What happens now that we cancelled?", {
+    locksAt: "2027-01-10T17:00:00.000Z",
+  }),
+  billed("call-billing-failed", "Why is there a notice about a payment?", {
+    status: "payment_failed",
+    since: "2026-12-20T17:00:00.000Z",
+    locksAt: "2026-12-30T17:00:00.000Z",
+  }),
+];
+
 /** The approvals the page asks the server for: the request waiting on the admin. */
 export function licenceApprovals(): unknown[] {
   return LICENCE_CALLS.filter((call) => call.waiting).map((call) => ({
