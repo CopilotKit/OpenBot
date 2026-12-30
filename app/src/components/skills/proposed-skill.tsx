@@ -2,10 +2,13 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Badge, GalleryFrame } from "@/components/gallery/frame";
 import { Button } from "@/components/ui/button";
+import { NOT_ANSWERED, unansweredLine } from "@/lib/copilot/unanswered";
+import { useSettledAnswer } from "@/lib/copilot/use-send-answer";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import type { SkillFormValues } from "@/lib/skills/form";
 import {
   checkProposal,
+  isSkillCardAnswer,
   type ProposedSkill,
   skillCardAnswer,
   wasSaved,
@@ -64,16 +67,33 @@ export function ProposedSkillCard({
    */
   const [refusal, setRefusal] = useState<Failure | null>(null);
 
-  if (result !== undefined) {
+  const { answered, over, settle } = useSettledAnswer(
+    result,
+    isSkillCardAnswer,
+  );
+
+  if (answered !== null) {
     return (
       <GalleryFrame
         action={<Badge tone="neutral">Done</Badge>}
         title={titleFor(args.slug, replaces)}
       >
-        <p className="text-sm">{result}</p>
-        {args.slug && wasSaved(result) && !personal ? (
+        <p className="text-sm">{answered}</p>
+        {args.slug && wasSaved(answered) && !personal ? (
           <PutItOnABot slug={args.slug} />
         ) : null}
+      </GalleryFrame>
+    );
+  }
+
+  // Over with a result that isn't the person's answer: nobody answered it (`unanswered.ts`).
+  if (over) {
+    return (
+      <GalleryFrame
+        action={<Badge tone="neutral">{NOT_ANSWERED}</Badge>}
+        title={titleFor(args.slug, replaces)}
+      >
+        <p className="text-muted-foreground text-sm">{unansweredLine()}</p>
       </GalleryFrame>
     );
   }
@@ -103,12 +123,12 @@ export function ProposedSkillCard({
       setRefusal(failureOf(cause, "Couldn't save the skill."));
       return;
     }
-    await answer(respond, skillCardAnswer.saved(values.slug));
+    await settle(respond, skillCardAnswer.saved(values.slug));
   };
 
   const decline = async () => {
     setSending("decline");
-    await answer(respond, skillCardAnswer.declined());
+    await settle(respond, skillCardAnswer.declined());
   };
 
   return (

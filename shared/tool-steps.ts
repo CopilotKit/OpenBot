@@ -104,17 +104,22 @@ export function stepOf(
   return undefined;
 }
 
+/**
+ * Whether a call's result is only the transport's note that it handed the call to the page ("Forwarded
+ * to client", as the AG-UI adapters for LangGraph and Claude's SDK write it): the call still waits.
+ */
+export function onlyForwarded(result: unknown): boolean {
+  if (typeof result !== "string") return false;
+  const text = result.trim();
+  return text === "Forwarded to client" || text === '"Forwarded to client"';
+}
+
 /** An answer that is a real one, not a stand-in the transport put there while the call waits. */
 function settled(result: string | undefined): boolean {
   // A connected Bot's result can arrive as a list of parts; one that is not text is an answer.
   if (result !== undefined && typeof result !== "string") return true;
   const text = result?.trim();
-  return (
-    !!text &&
-    text !== "Forwarded to client" &&
-    text !== '"Forwarded to client"' &&
-    text !== '{"waiting":true}'
-  );
+  return !!text && !onlyForwarded(text) && text !== '{"waiting":true}';
 }
 
 /**
