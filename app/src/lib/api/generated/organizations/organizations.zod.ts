@@ -1061,6 +1061,12 @@ export const GetOrganizationPlanResponse = zod
       .describe(
         "True when the organization's billing address is missing or can't be recognized, so sales tax can't be worked out. Nothing stops for it: Bots run and people can be invited. Ask an owner or an admin for the address, which they give at billingUrl. Sent only to an owner or an admin, and only while it is needed; absent otherwise, and from a server that predates it.",
       ),
+    cardDeclined: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True when the last saved card was declined as the plan was to start on it, and no other card has been saved since. cardOnFile is false then. Say so where you ask for a card, so the person uses another one. Sent only to an owner or an admin, and only while it is so; absent otherwise, and from a server that predates it.",
+      ),
     admins: zod
       .array(
         zod
@@ -1279,6 +1285,12 @@ export const CancelOrganizationPlanResponse = zod
       .describe(
         "True when the organization's billing address is missing or can't be recognized, so sales tax can't be worked out. Nothing stops for it: Bots run and people can be invited. Ask an owner or an admin for the address, which they give at billingUrl. Sent only to an owner or an admin, and only while it is needed; absent otherwise, and from a server that predates it.",
       ),
+    cardDeclined: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True when the last saved card was declined as the plan was to start on it, and no other card has been saved since. cardOnFile is false then. Say so where you ask for a card, so the person uses another one. Sent only to an owner or an admin, and only while it is so; absent otherwise, and from a server that predates it.",
+      ),
     admins: zod
       .array(
         zod
@@ -1496,6 +1508,12 @@ export const KeepOrganizationPlanResponse = zod
       .optional()
       .describe(
         "True when the organization's billing address is missing or can't be recognized, so sales tax can't be worked out. Nothing stops for it: Bots run and people can be invited. Ask an owner or an admin for the address, which they give at billingUrl. Sent only to an owner or an admin, and only while it is needed; absent otherwise, and from a server that predates it.",
+      ),
+    cardDeclined: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True when the last saved card was declined as the plan was to start on it, and no other card has been saved since. cardOnFile is false then. Say so where you ask for a card, so the person uses another one. Sent only to an owner or an admin, and only while it is so; absent otherwise, and from a server that predates it.",
       ),
     admins: zod
       .array(

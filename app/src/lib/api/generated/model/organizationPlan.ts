@@ -62,6 +62,8 @@ export interface OrganizationPlan {
   cardOnFile?: boolean;
   /** True when the organization's billing address is missing or can't be recognized, so sales tax can't be worked out. Nothing stops for it: Bots run and people can be invited. Ask an owner or an admin for the address, which they give at billingUrl. Sent only to an owner or an admin, and only while it is needed; absent otherwise, and from a server that predates it. */
   billingAddressNeeded?: boolean;
+  /** True when the last saved card was declined as the plan was to start on it, and no other card has been saved since. cardOnFile is false then. Say so where you ask for a card, so the person uses another one. Sent only to an owner or an admin, and only while it is so; absent otherwise, and from a server that predates it. */
+  cardDeclined?: boolean;
   /**
    * The organization's owners and then its admins, so a member whose runs are held back knows whom to ask and how to reach them. Present only to a reader who is neither an owner nor an admin, while required is true and the reader's own runs can't start until a card is added or updated: status is none, or past_due with every free run used (freeRunsUsedPercent 100), or past_due where this OpenBot gives no free runs. Absent otherwise, and from a server that predates it. Only ever the reader's own organization's people.
    * @maxItems 100
