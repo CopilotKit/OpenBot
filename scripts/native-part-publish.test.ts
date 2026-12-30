@@ -3066,6 +3066,8 @@ describe("the native runtime's app commit checks", () => {
   for (const file of [
     "desktop/scripts/native-app-commit.test.rb",
     "desktop/scripts/build-native-runtime.test.rb",
+    "desktop/scripts/build-native-mac-input.test.rb",
+    "desktop/scripts/check-mac-input-carrier.test.rb",
     "desktop/native-vnext/guest-image/check-recipe-sum.test.rb",
     "desktop/native-vnext/guest-image/check-release-pin.test.rb",
     "desktop/native-vnext/guest-image/release-guest-test.test.rb",

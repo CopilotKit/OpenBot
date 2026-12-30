@@ -12,8 +12,8 @@
 # Not checked here: base.qcow2. build-native-runtime.rb takes it out of the runtime; the guest that
 # ships is built by guest-image.yml on main and published only when its receipt matches
 # desktop/native-vnext/guest-image/pinned.json (native-part-publish.yml). The Intelligence-built
-# programs are pinned by the approved input's manifest sha256 (native-runtime-inputs.json), and the
-# Intelligence commit that manifest records must be the pinned one.
+# programs are pinned by the approved input's manifest sha256 (native-runtime-inputs.json); the
+# Intelligence commit that manifest records must be the one the licence helper was built with.
 #
 #   ruby check-mac-input-carrier.rb --repo DIR --input DIR --release-commit SHA
 require "digest"
@@ -76,20 +76,19 @@ end
 NativeInputSources.check(repo, helper["commit"], release, NativeInputSources::MAC, "Mac input")
 
 # The Intelligence-built programs manifest.json records (intelligence-api, the gateway, the
-# migrations, the web files): recorded at the pinned Intelligence commit, the release commit's
-# NativeInputSources::INTELLIGENCE, never another commit and never unrecorded.
+# migrations, the web files): recorded, and at the Intelligence commit rebuild-native-mac-input.rb
+# built the licence helper with.
 manifest = begin
     JSON.parse(File.read(File.join(input, "manifest.json")))
 rescue Errno::ENOENT, JSON::ParserError
     nil
 end
 built_from = manifest.is_a?(Hash) ? manifest["intelligence_commit"] : nil
-pin = NativeInputSources::INTELLIGENCE
-unless built_from == pin
+unless /\A[0-9a-f]{40}\z/.match?(built_from.to_s) && built_from == helper["intelligence_commit"]
     abort "The Mac input's manifest.json intelligence_commit is #{built_from.nil? ? 'missing' : built_from.to_s[0, 12]}, " \
-          "not the pinned Intelligence commit #{pin[0, 12]}: build the Mac input again from #{pin[0, 12]}"
+          "not the one its licence helper was built with (#{helper['intelligence_commit'].to_s[0, 12]}): build the Mac input again"
 end
-puts "The Mac input's Intelligence programs are at the pinned Intelligence commit (#{pin[0, 12]})"
+puts "The Mac input's Intelligence programs and licence helper are from one Intelligence commit (#{built_from[0, 12]})"
 
 # The server (openbot/bin/openbot): provenance.json records the backend commit
 # rebuild-native-mac-input.rb was given and the required commits it found in that commit's history.

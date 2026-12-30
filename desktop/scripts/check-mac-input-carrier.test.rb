@@ -47,6 +47,7 @@ MARKERS = {
     "computer-vm/recorder-runtime" => "recorder-vnext-trajectory-v1\n",
 }.freeze
 require_relative "native_input_sources"
+INTELLIGENCE = "a1" * 20
 OLD_INTELLIGENCE = "be3497456c" + "0" * 30
 BACKEND_RECORD = { "commit" => "b1fe7c9643" + "0" * 30, "contains" => NativeInputSources::BACKEND.keys }.freeze
 FINGERPRINTS = "6d3111dcbd850650a678fbe8de5502647c419986"
@@ -60,7 +61,7 @@ FINGERPRINTS = "6d3111dcbd850650a678fbe8de5502647c419986"
 # record of it).
 $inputs = 0
 def input_with(root, carrier_commit, helper_commit = carrier_commit, helper: NEW_HELPER_BYTES, recorded: nil,
-               source_sha: helper_commit, markers: MARKERS, intelligence: NativeInputSources::INTELLIGENCE,
+               source_sha: helper_commit, markers: MARKERS, intelligence: INTELLIGENCE,
                backend: BACKEND_RECORD)
     unpacked = File.join(root, "input-#{$inputs += 1}")
     input = File.join(unpacked, "openbot-native")
@@ -77,6 +78,7 @@ def input_with(root, carrier_commit, helper_commit = carrier_commit, helper: NEW
     record["backend"] = backend if backend
     if helper_commit
         record["operator_license"] = { "path" => "intelligence/bin/operator-license.mjs", "commit" => helper_commit,
+                                       "intelligence_commit" => INTELLIGENCE,
                                        "sha256" => recorded || Digest::SHA256.hexdigest(helper) }
     end
     File.write(File.join(input, "computer-vm/provenance.json"), JSON.generate(record))
@@ -131,8 +133,8 @@ Dir.mktmpdir("mac-input-carrier-") do |root|
     check("a helper recorded as built against another verifier pin is refused",
           !ok && out.include?(HELPER_BUILD), out)
 
-    # The Intelligence-built programs: recorded at the pinned Intelligence commit, never another
-    # one and never unrecorded.
+    # The Intelligence-built programs: recorded at the commit the licence helper was built with,
+    # never another one and never unrecorded.
     ok, out = run_check(repo, input_with(root, new_carrier, new_carrier, intelligence: OLD_INTELLIGENCE), new_carrier)
     check("an input whose intelligence-api is recorded from an older Intelligence commit is refused",
           !ok && out.include?("manifest.json") && out.include?(OLD_INTELLIGENCE[0, 12]), out)
@@ -140,8 +142,8 @@ Dir.mktmpdir("mac-input-carrier-") do |root|
     check("an input whose manifest records no Intelligence commit is refused",
           !ok && out.include?("manifest.json"), out)
     ok, out = run_check(repo, input_with(root, new_carrier, new_carrier), new_carrier)
-    check("an input whose every Intelligence part is at the pinned commit passes",
-          ok && out.include?("pinned Intelligence commit"), out)
+    check("an input whose every Intelligence part is from one commit passes",
+          ok && out.include?("one Intelligence commit"), out)
 
     # The server (openbot/bin/openbot): provenance.json records its backend commit and that it
     # contains every commit NativeInputSources::BACKEND lists.

@@ -2,13 +2,14 @@
 # on a machine that holds the three clones with their history:
 #
 #   ruby archive-native-windows-sources.rb --openbot REPO --openbot-commit SHA \
-#       --backend REPO --backend-commit SHA --intelligence REPO --intelligence-commit SHA --out DIR
+#       --backend REPO --backend-commit SHA --intelligence REPO --intelligence-commit SHA \
+#       --intelligence-contains SHA --out DIR
 #
 # Before it writes anything it checks, by git ancestry, that the backend commit contains every
-# commit the native server needs and the Intelligence commit every commit the native Intelligence
-# needs (REQUIRES below; the backend's list is NativeInputSources::BACKEND), and that the Intelligence licence
-# verifier is the revision OpenBot's helper was approved with. The backend's `openbot` submodule
-# is archived at the commit the backend commit pins.
+# commit the native server needs (NativeInputSources::BACKEND) and the Intelligence commit the one
+# --intelligence-contains names, and that the Intelligence licence verifier is the revision
+# OpenBot's helper was approved with. The backend's `openbot` submodule is archived at the commit
+# the backend commit pins.
 #
 # Each archive is `git archive` of the exact commit (its commit id is in the archive, which the
 # build reads back with `git get-tar-commit-id`), without what never builds anything: environment
@@ -22,12 +23,6 @@ require "optparse"
 require "rubygems/package"
 require_relative "native_input_sources"
 
-REQUIRES = {
-    "backend" => NativeInputSources::BACKEND,
-    "intelligence" => {
-        NativeInputSources::INTELLIGENCE => "native's Intelligence as merged, with PR 3458 (the Learning agent's folder made at each start) and PR 3456 with the withdrawn-Skill fix",
-    },
-}.freeze
 VERIFIER_PIN = "a52a20fcccad2ae508f3c9ce909087c64854b559"
 VERIFIER_INPUTS = %w[packages/license-verifier libs/license-catalog].freeze
 EXCLUDE = %w[
@@ -41,19 +36,16 @@ def git(repo, *args)
     output
 end
 
-def ancestor?(repo, commit, head)
-    system("git", "-C", repo, "merge-base", "--is-ancestor", commit, head, out: File::NULL, err: File::NULL)
-end
-
 options = {}
 OptionParser.new do |opts|
     %w[openbot backend intelligence].each do |name|
         opts.on("--#{name} REPO") { |value| options[name] = value }
         opts.on("--#{name}-commit SHA") { |value| options["#{name}_commit"] = value }
     end
+    opts.on("--intelligence-contains SHA") { |value| options["intelligence_contains"] = value }
     opts.on("--out DIR") { |value| options["out"] = value }
 end.parse!
-missing = %w[openbot openbot_commit backend backend_commit intelligence intelligence_commit out].reject { |key| options[key] }
+missing = %w[openbot openbot_commit backend backend_commit intelligence intelligence_commit intelligence_contains out].reject { |key| options[key] }
 abort "Missing #{missing.map { |key| "--#{key.tr('_', '-')}" }.join(', ')}" unless missing.empty?
 out = File.expand_path(options["out"])
 abort "The output must be an empty directory: #{out}" if File.exist?(out) && !(File.directory?(out) && Dir.empty?(out))
@@ -63,12 +55,8 @@ commits = {}
     commit = git(options[name], "rev-parse", "--verify", "#{options["#{name}_commit"]}^{commit}").strip
     commits[name] = commit
 end
-REQUIRES.each do |name, required|
-    required.each do |commit, why|
-        abort "#{name} #{commits[name][0, 12]} does not contain #{commit[0, 12]} (#{why})" unless
-            ancestor?(options[name], commit, commits[name])
-    end
-end
+NativeInputSources.check_backend(options["backend"], commits["backend"])
+NativeInputSources.check_intelligence(options["intelligence"], commits["intelligence"], options["intelligence_contains"])
 abort "The Intelligence licence verifier differs from #{VERIFIER_PIN}" unless
     system("git", "-C", options["intelligence"], "diff", "--quiet", VERIFIER_PIN, commits["intelligence"], "--", *VERIFIER_INPUTS)
 gitlink = git(options["backend"], "ls-tree", commits["backend"], "openbot").split
