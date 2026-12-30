@@ -824,6 +824,10 @@ asleep once it has been idle for the time your OpenBot sets, 30 minutes unless t
 nobody has taken it over or is recording on it. Idle counts from the last thing done with it: a
 Bot's step, someone taking control, a recording, or its screen open in OpenBot.
 
+What you had open is usually still there when it wakes. It can also start fresh, with your files kept
+and unsaved work gone: your OpenBot may be set to shut it down instead, and Windows or the cloud
+can't always bring everything back. So save your work before you leave it.
+
 You don't have to wake it for a Bot. When a Bot's step needs it, OpenBot wakes it and the step
 waits for it, up to about 3 minutes.
 
