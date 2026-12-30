@@ -148,8 +148,9 @@ type Place =
  * 2026: the one message a refused turn named never reached the thread, so it was drawn after
  * everything, below the later turn that worked. The same happened to a routine whose runs were
  * refused and then allowed: a long conversation opens at its newest page, which held none of the
- * messages before the refusals, so they stayed below every later reply. So the server says both sides of it, the messages the turn came after (`afterMessageIds`,
- * newest first) and the first ones since (`beforeMessageIds`, oldest first), and the turn goes:
+ * messages before the refusals, so they stayed below every later reply. So the server says both
+ * sides of it, the messages the turn came after (`afterMessageIds`, newest first) and the first ones
+ * since (`beforeMessageIds`, oldest first), and the turn goes:
  *
  * 1. right after the very message it came after, where that is held;
  * 2. before the turn of the first message since that is held;

@@ -1352,11 +1352,21 @@ describe.skipIf(!asked)("refused turns, then turns that ran", () => {
         await seenAgain();
         await expectSettled(drawn).toEqual(["Done: first.", "refusal"]);
 
+        // Refused again, which the conversation isn't told of: only the first of a stretch is news.
+        routineRefused(11);
+        await seenAgain();
+        await expectSettled(drawn).toEqual([
+          "Done: first.",
+          "refusal",
+          "refusal",
+        ]);
+
         routineRan("later-1", 20);
         spokenAt = at(20);
         await seenAgain();
         await expectSettled(drawn).toEqual([
           "Done: first.",
+          "refusal",
           "refusal",
           "Done: later-1.",
         ]);
