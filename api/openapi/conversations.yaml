@@ -4367,6 +4367,16 @@ components:
             - string
             - 'null'
           description: The Bot that said it, or null when a person did.
+        lastMessageIsNotice:
+          type: boolean
+          description: >-
+            True when lastMessage is a notice and not a message in the
+            conversation: a routine that failed, a step that was skipped, work
+            waiting for an answer. The conversation's messages hold no message
+            that says it, so an app doesn't look for one. Absent when it is a
+            message, and when the server can't say, which includes a server that
+            predates this field. An app reads absence and false alike: as a
+            message.
         lastTurnInitiator:
           type: [string, 'null']
           x-extensible-enum: [person, routine, task]
@@ -5794,7 +5804,8 @@ components:
             message of the thread's newest run before it, from the server's
             own record of its runs. Null where nothing before the turn is known
             (the first turn of a thread, or one whose earlier runs were never
-            recorded): draw it after the thread's messages.
+            recorded): draw it where beforeMessageIds says, or after the
+            thread's messages where that is absent or empty.
         afterMessageIds:
           type: array
           maxItems: 50
@@ -5813,10 +5824,30 @@ components:
             a reply's id may differ from the one the thread keeps, so a client
             draws the turn after the newest of these its thread holds: right
             after it where it is afterMessageId, otherwise at the end of that
-            message's turn, before the next message the person sent. Only where
-            the thread holds none of them is the turn drawn after the thread's
+            message's turn, before the next turn starts. Where the thread
+            holds none of them, beforeMessageIds says where the turn goes; only
+            where that is absent or empty is it drawn after the thread's
             messages. Empty where nothing before the turn is known. Absent from
             a server that keeps only afterMessageId.
+        beforeMessageIds:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+          description: >-
+            The ids of messages that came after the turn, oldest first, at most
+            10: from the server's own record of the thread's runs, for each of
+            the first five runs that started after the turn was refused and are
+            known to have left a message, the person's message it answered
+            (none for a run nobody typed, such as a routine's) and the last
+            message it left. Read when the list is, so a run that starts later
+            is in the next answer. A client whose thread doesn't hold
+            afterMessageId draws the turn before the run of the first of these
+            it holds. Where it holds none of them and has older messages still
+            to load, the turn belongs among those, and is drawn once they are
+            loaded. Empty where no such run is known: the turn is the newest
+            thing in its thread. Absent from a server that doesn't say, which
+            means nothing about what came after.
         message:
           oneOf:
             - $ref: '#/components/schemas/RefusedTurnMessage'

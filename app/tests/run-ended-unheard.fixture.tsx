@@ -23,6 +23,7 @@ import { BotOffers } from "@/lib/copilot/bot-offer";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { OwnBrowserTools } from "@/lib/copilot/own-browser-tools";
 import { askTimes, quietRunPeriod } from "@/lib/copilot/quiet-run";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
@@ -118,6 +119,11 @@ const router = createRouter({
     }),
   ]),
 });
+
+// What the server can do, held before the conversation is drawn (`?deploymentFirst=1`), as the app's
+// signed-in gate holds it: a long conversation is then read a page at a time from its first read.
+if (asked.has("deploymentFirst"))
+  await queryClient.ensureQueryData(deploymentCapabilitiesQueryOptions());
 
 const root = document.getElementById("root");
 if (root)

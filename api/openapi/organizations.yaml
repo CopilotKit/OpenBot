@@ -1548,8 +1548,8 @@ components:
           description: >-
             not_required when this OpenBot needs no plan. free when the
             organization isn't on the plan and the person reading has free
-            runs left, or works for the company that makes OpenBot
-            (copilotKitEmployee) and would otherwise read none. active on the
+            runs left (or, from an older OpenBot, copilotKitEmployee is true
+            and they would otherwise read none). active on the
             plan. past_due when a payment failed and
             the card needs updating. none when a card is needed: the person's
             free runs are used up, or there are none, or the plan ended.
@@ -1597,7 +1597,10 @@ components:
         copilotKitEmployee:
           type: boolean
           description: >-
-            True when the reading person works for the company that makes
+            Sent only by an older OpenBot. One that leaves it out treats
+            everybody alike, whoever they work for, so read it as false when
+            it is absent. From an older OpenBot:
+            true when the reading person works for the company that makes
             OpenBot: their verified email address is on the copilotkit.ai
             domain exactly. An employee's own runs are never refused for want
             of a plan, in any organization, whatever status says. status is
@@ -2396,7 +2399,7 @@ components:
             image: null
             role: owner
     OrganizationPlanCopilotKitEmployee:
-      summary: An employee of the company that makes OpenBot, past the free allowance, whose runs still go ahead.
+      summary: From an older OpenBot, an employee of the company that makes it, past the free allowance, whose runs still go ahead.
       value:
         required: true
         status: free

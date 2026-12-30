@@ -521,8 +521,42 @@ test("the OpenAI-compatible endpoint row shows a plain icon in a mark tile", asy
   expect(tile?.getAttribute("data-icon")).toBe("cloud");
   expect(tile?.getAttribute("aria-hidden")).toBe("true");
   expect(tile?.querySelector("svg")).toBeTruthy();
-  // The other rows keep their own marks; only the endpoint row gets the plain icon.
-  expect(view.container.querySelectorAll("[data-icon]").length).toBe(1);
+  // Only the endpoint row gets the cloud.
+  expect(view.container.querySelectorAll('[data-icon="cloud"]').length).toBe(1);
+});
+
+/*
+ * OB-DESIGN-11, found in the 1.3.4 Windows release check: Google Gemini and Grok publish no mark we
+ * may use, and their rows had an empty space where every other row has a logo. They get OpenBot's
+ * neutral icon in the same tile, as the web app draws them, and never their letter.
+ */
+test("a provider with no mark we may use gets the neutral icon in a mark tile", async () => {
+  const listed: Provider[] = [
+    { ...providers[0], mark: "openai" },
+    { ...keyOnly({ id: "google", name: "Google Gemini" }), mark: null },
+    { ...keyOnly({ id: "xai", name: "Grok" }), mark: null },
+  ];
+  invokeHandler = async (command) => {
+    if (command === "providers") return listed;
+    throw new Error(`unexpected command ${command}`);
+  };
+  const view = await renderPicker();
+
+  for (const name of ["Google Gemini", "Grok"]) {
+    const row = (
+      await view.findByRole("radio", { name: new RegExp(`^${name}`) })
+    ).closest("label");
+    const tile = row?.querySelector(".mark-tile");
+    expect(tile?.getAttribute("data-icon")).toBe("sparkles");
+    expect(tile?.getAttribute("aria-hidden")).toBe("true");
+    expect(tile?.querySelector("svg")).toBeTruthy();
+    expect(tile?.textContent).toBe("");
+  }
+  // A provider with its own mark keeps it.
+  const openAi = (await view.findByRole("radio", { name: /^OpenAI/ })).closest(
+    "label",
+  );
+  expect(openAi?.querySelector("[data-provider-no-mark]")).toBeNull();
 });
 
 test("a completed plan sign-in enables and submits only its issuing provider", async () => {

@@ -175,13 +175,17 @@ test("the compact provider list keeps less common options behind a disclosure", 
   expect(list).not.toBeNull();
   expect(list?.querySelectorAll("[data-slot=item]")).toHaveLength(4);
   expect(openAi.getAttribute("data-size")).toBe("xs");
-  // Gemini and Grok publish no mark we may show (shared/marks/README.md): their letter, not a logo.
-  expect(
-    (await button(view, "Gemini")).querySelector("[data-provider-letter]"),
-  ).not.toBeNull();
-  expect(
-    (await button(view, "Grok")).querySelector("[data-provider-letter]"),
-  ).not.toBeNull();
+  /*
+   * Gemini and Grok publish no mark we may show (shared/marks/README.md): OpenBot's neutral icon,
+   * never their letter, which reads as a logo we drew (OB-DESIGN-11).
+   */
+  for (const name of ["Gemini", "Grok"]) {
+    const tile = (await button(view, name)).querySelector(
+      "[data-provider-no-mark]",
+    );
+    expect(tile?.querySelector("svg")).not.toBeNull();
+    expect(tile?.textContent).toBe("");
+  }
   expect(view.queryByRole("button", { name: "OpenRouter" })).toBeNull();
 
   const more = await button(view, "More providers");

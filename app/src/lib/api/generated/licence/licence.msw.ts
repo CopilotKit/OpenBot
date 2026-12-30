@@ -35,6 +35,7 @@ export const getGetBillingResponseMock = (): Billing => ({
   lockReason: null,
   canPay: true,
   billingUrl: null,
+  cardExpiresOn: null,
   connected: false,
   noticeDue: false,
 });
@@ -50,6 +51,7 @@ export const getRefreshBillingResponseMock = (): Billing => ({
   lockReason: null,
   canPay: true,
   billingUrl: "https://billing.example.com/openbot",
+  cardExpiresOn: null,
   connected: true,
   noticeDue: false,
 });

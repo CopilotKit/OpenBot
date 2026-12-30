@@ -1696,7 +1696,10 @@ const PROVIDERS_AFTER_MORE = [
   "Privatemode AI",
   "Amazon Bedrock",
 ];
-/** Named alone: their owners give no mark a product may use (shared/ai-provider-brands.ts). */
+/**
+ * No mark: their owners give none a product may use (shared/ai-provider-brands.ts), so each gets
+ * OpenBot's neutral sparkles in the tile, never an empty space (OB-DESIGN-11).
+ */
 const NAMED_ALONE = ["Google Gemini", "Grok", "Amazon Bedrock"];
 const PROVIDERS = [...PROVIDERS_FIRST, ...PROVIDERS_AFTER_MORE];
 
@@ -1862,13 +1865,15 @@ describe.concurrent.skipIf(!asked)(
                 const box = tile.getBoundingClientRect();
                 return {
                   name: tile.querySelector(".tile-name")?.textContent ?? "",
-                  // A vendored picture that loaded, or the endpoint row's own drawn icon.
+                  // A vendored picture that loaded, or OpenBot's own icon in the tile: the endpoint
+                  // row's cloud, or the sparkles of a provider with no mark we may use.
                   mark: image
                     ? image.complete && image.naturalWidth > 0
                       ? "drawn"
                       : "empty"
                     : tile.querySelector(".mark-tile svg")
-                      ? "icon"
+                      ? (tile.querySelector<HTMLElement>(".mark-tile")?.dataset
+                          .icon ?? "icon")
                       : "none",
                   inBody:
                     !!bounds &&
@@ -1900,9 +1905,9 @@ describe.concurrent.skipIf(!asked)(
             });
           const markOf = (name: string) =>
             name === "Any OpenAI-compatible endpoint"
-              ? "icon"
+              ? "cloud"
               : NAMED_ALONE.includes(name)
-                ? "none"
+                ? "sparkles"
                 : "drawn";
           try {
             await toTheAiStep(page);
@@ -2029,7 +2034,7 @@ describe.concurrent.skipIf(!asked)(
             const bedrock = await look();
             expect(
               bedrock.rows.map(({ name, mark }) => ({ name, mark })),
-            ).toEqual([{ name: "Amazon Bedrock", mark: "none" }]);
+            ).toEqual([{ name: "Amazon Bedrock", mark: "sparkles" }]);
             expect(bedrock.overflow).toBe(false);
           } finally {
             await page.close();
