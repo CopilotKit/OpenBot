@@ -113,7 +113,7 @@ async function open(
   scene: string,
   theme: (typeof THEMES)[number],
   window: { width: number; height: number },
-  retention?: "warning" | "removed",
+  retention?: "warning" | "copies" | "removed",
 ): Promise<Page> {
   const page = await browser.newPage({
     viewport: window,
@@ -208,7 +208,7 @@ describe.skipIf(!asked)("a Bot's saved copies, drawn", () => {
        * When an unused computer is removed: warned in its last days, and said after it was, at the
        * top of the page under the card that says the computer is off, above the restore's own words.
        */
-      for (const retention of ["warning", "removed"] as const)
+      for (const retention of ["warning", "copies", "removed"] as const)
         test(`an unused computer ${retention}, ${at}`, async () => {
           const page = await open("list", theme, window, retention);
           try {
