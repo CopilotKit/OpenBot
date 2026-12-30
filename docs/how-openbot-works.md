@@ -446,12 +446,12 @@ Credentials as separate places.
 
 ## Plugins
 
-Open **Plugins** in the sidebar. The **Skills** tab is where you write, teach,
-and review reusable instructions. Switch to **Connectors** to browse services,
-connect an account, or manage the tools your Bots can use. **Search skills**
-filters skills, and **Search connectors** filters connectors. Use **Add skill** to write or
-upload a skill, or **Add connector** to add a custom MCP server if you have permission.
-The command palette also opens Skills and Connectors directly.
+Open **Plugins** in the sidebar. It opens on the **Connectors** tab, where you browse
+services, connect an account, or manage the tools your Bots can use. Switch to **Skills** to
+write, teach, and review reusable instructions. **Search connectors** filters connectors, and
+**Search skills** filters skills. Use **Add connector** to add a custom MCP server if you have
+permission, or **Add skill** to write or upload a skill.
+The command palette also opens Connectors and Skills directly.
 
 ## Open Settings and Admin settings
 
