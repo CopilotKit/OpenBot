@@ -34,6 +34,7 @@ import {
   IconPlus,
 } from "@/components/icons";
 import { IconWaveform } from "@/components/icons/waveform";
+import { ReadOnlyNotice } from "@/components/licence/read-only";
 import { TrialNote } from "@/components/plan/trial-note";
 import { useTouchTyping } from "@/hooks/use-touch-typing";
 import {
@@ -52,6 +53,7 @@ import { cancelUpload, wasCancelled } from "@/lib/channels/upload-progress";
 import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import { useTypeToFocus, writeAtCaret } from "@/lib/hotkeys/type-to-focus";
+import { useReadOnly } from "@/lib/licence/read-only";
 import { newId } from "@/lib/new-id";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { onAppleMobile } from "@/lib/web-push/browser";
@@ -489,6 +491,8 @@ export type ComposerProps = {
    * then the same words the empty box shows, so hearing it and seeing it say one thing.
    */
   label?: string;
+  /** What can't be done here while OpenBot is read-only for want of a payment: "You can't reply right now." */
+  offWords?: string;
   /** False leaves the microphone out, for a box whose words are not a message (Routines). */
   dictates?: boolean;
   /**
@@ -597,7 +601,69 @@ const PASTE_IN_BOX_NOTICE = "Your paste is back in the message box.";
 const PASTE_UNREADABLE_REASON =
   "couldn't be put back in the message box. Try again.";
 
+/**
+ * The message box, or while OpenBot is read-only for want of a payment, why nothing can be sent and
+ * what to do about it, in the box's own place.
+ *
+ * A box that was open when that happened stays, out of sight, so what is typed in it is there again the
+ * moment somebody has paid. A Bot still working on an earlier message can still be stopped, and a
+ * question it asked can still be read.
+ */
 export function Composer({
+  offWords = "You can't send messages right now.",
+  ...props
+}: ComposerProps) {
+  const off = useReadOnly();
+  const [opened, setOpened] = useState(!off);
+  if (!off && !opened) setOpened(true);
+  const stops =
+    off && props.onStop && (props.stoppable ?? props.pending) === true;
+  return (
+    <>
+      {off ? (
+        <div
+          className={cn(
+            !props.compact && "w-xl",
+            "flex flex-col",
+            props.className,
+          )}
+        >
+          {props.answerPrompt ? (
+            <div className="mb-2 rounded-xl border border-border bg-muted/35">
+              {props.answerPrompt.content}
+            </div>
+          ) : null}
+          <ReadOnlyNotice what={offWords}>
+            {stops ? (
+              <Button onClick={props.onStop} size="sm" variant="outline">
+                Stop
+              </Button>
+            ) : null}
+          </ReadOnlyNotice>
+        </div>
+      ) : null}
+      {off ? (
+        opened ? (
+          <MessageBox
+            {...props}
+            answerPrompt={undefined}
+            autoFocus={false}
+            disabled
+            dropArea={undefined}
+            outOfSight
+            takesPageTyping={false}
+            voiceCall={undefined}
+          />
+        ) : null
+      ) : (
+        <MessageBox {...props} />
+      )}
+    </>
+  );
+}
+
+function MessageBox({
+  outOfSight = false,
   placeholder: emptyPlaceholder = "Ask anything",
   label = "Message",
   dictates = true,
@@ -637,7 +703,10 @@ export function Composer({
   queuedAttachmentCount = 0,
   draftKey,
   takesPageTyping = false,
-}: ComposerProps) {
+}: Omit<ComposerProps, "offWords"> & {
+  /** Kept with everything in it, and drawn for nobody. */
+  outOfSight?: boolean;
+}) {
   const startsConversation =
     !channelId && (holdsFilesUntilSent || startsConversationAsked);
   /*
@@ -2837,7 +2906,12 @@ export function Composer({
        * that box is already pinned to the bottom of the pane — so the reasons appeared in the gap
        * under it, furthest from the drop that caused them.
        */
-      <div className="flex flex-col" ref={containerRef} {...dropZone}>
+      <div
+        className="flex flex-col"
+        hidden={outOfSight}
+        ref={containerRef}
+        {...dropZone}
+      >
         <RejectedFiles onDismiss={dismissRejections} rejected={rejected} />
         {tooManyStagedNotice}
         <LiveDictationNotice dictation={dictation} />
@@ -2945,6 +3019,7 @@ export function Composer({
     // to whatever holds the ref, so a branch without it can be pasted into and nothing happens.
     <div
       className={cn("flex w-xl flex-col", className)}
+      hidden={outOfSight}
       ref={containerRef}
       {...dropZone}
     >

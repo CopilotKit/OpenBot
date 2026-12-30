@@ -1,3 +1,4 @@
+import { WorkRow } from "@/components/licence/work-button";
 import type { LearningProposal } from "@openbot/shared/learning";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -307,7 +308,7 @@ export function LearningReview({
                   className="cursor-pointer text-left focus-visible:bg-muted"
                   size="sm"
                   render={
-                    <button
+                    <WorkRow
                       type="button"
                       disabled={busy}
                       onClick={() => learnNowFor(group)}

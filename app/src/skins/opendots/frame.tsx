@@ -29,6 +29,7 @@ import { LicenceBanner } from "@/components/layout/licence-banner";
 import { OpenBotVersion } from "@/components/layout/openbot-version";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { SupportSessionBanner } from "@/components/layout/support-session-banner";
+import { BillingBanner } from "@/components/licence/billing-bar";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
 import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
@@ -567,6 +568,7 @@ export function OpenDotsFrame({ children }: { children: ReactNode }) {
           place={place}
         />
         <SupportSessionBanner />
+        <BillingBanner />
         <ConnectionBanner />
         <MovedAppsBanner />
         <MovedBotKeysBanner />

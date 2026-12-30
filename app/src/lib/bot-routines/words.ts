@@ -1,5 +1,6 @@
 import { formatDate, formatTime } from "@openbot/shared/time-text";
 import { objectWords, possessiveWords } from "@/lib/bot-admin/viewer-words";
+import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { runSourceLabel } from "@/lib/routines/run-source";
 import type { BotRoutineRecord, BotRoutineRunRecord } from "./queries";
 
@@ -194,17 +195,25 @@ function lastWords(item: BotRoutineRecord, timeZone?: string): string {
 
 /**
  * The status line at the foot of an item: paused or completed says only that; otherwise how the
- * newest run went, then when it runs next, or "Listening" for one an event starts.
+ * newest run went, then when it runs next, "Listening" for one an event starts, or that it is off while
+ * OpenBot is read-only.
  */
-export function statusLine(item: BotRoutineRecord, timeZone?: string): string {
+export function statusLine(
+  item: BotRoutineRecord,
+  timeZone?: string,
+  /** Whether OpenBot is read-only for want of a payment (`useReadOnly`), when nothing starts it. */
+  readOnly = false,
+): string {
   if (item.state === "paused") return "Paused";
   if (item.state === "completed") return "Completed";
   if (item.state !== "on") return "Paused";
-  const next = item.nextRunAt
-    ? `Next run ${nextWords(item.nextRunAt, timeZone)}`
-    : startsOnEvent(item)
-      ? "Listening"
-      : null;
+  const next = readOnly
+    ? OFF_WHILE_READ_ONLY
+    : item.nextRunAt
+      ? `Next run ${nextWords(item.nextRunAt, timeZone)}`
+      : startsOnEvent(item)
+        ? "Listening"
+        : null;
   return [lastWords(item, timeZone), next].filter(Boolean).join(" · ");
 }
 

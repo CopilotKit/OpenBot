@@ -353,6 +353,29 @@ test("a change to the organization says once what can't be undone, and a rename 
   expect(running?.getByText("Changing")).toBeTruthy();
 });
 
+test("the plan's invoices read as Invoices does, and canceling it says when it ends before anybody approves", async () => {
+  const view = draw("org-plan");
+  const waiting = await waitingCard(view);
+  expect(waiting.getByText("Cancel Northwind Freight's plan")).toBeTruthy();
+  expect(waiting.getByText("Ends on January 28, 2099")).toBeTruthy();
+  expect(waiting.getByText(/Nothing is deleted/)).toBeTruthy();
+
+  await view.findByText("Keep Northwind Freight's plan");
+  const [invoices, canceled, kept] = cardsOf(view.container).map((card) =>
+    within(card),
+  );
+  expect(invoices?.getByText("3 invoices")).toBeTruthy();
+  expect(invoices?.getByText("$1,088.75")).toBeTruthy();
+  expect(invoices?.getByText("Not paid yet")).toBeTruthy();
+  expect(invoices?.getByText("Paid")).toBeTruthy();
+  expect(invoices?.getByText("Partial refund of $5.44")).toBeTruthy();
+  for (const card of [canceled, kept]) {
+    expect(card?.getByText("Changed")).toBeTruthy();
+    expect(card?.getByText("Renews every month")).toBeTruthy();
+    expect(card?.getByText("Open Organization settings")).toBeTruthy();
+  }
+});
+
 test("people's lists read as Members and Invitations, with the search and a line when there's more", async () => {
   const view = draw("people-lists");
   const waiting = await waitingCard(view);

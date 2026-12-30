@@ -42,6 +42,7 @@ import { queryClient } from "@/query-client";
  * - `spend`: the same, with the Spend row's limit form to open (the test presses it).
  * - `skills`, `routines`, `connectors`, `sharing`, `activity`: its other tabs, each as its route
  *   mounts it.
+ * - `home-monthly`, `activity-monthly`: those two on the monthly plan, whose footnote says more.
  *
  * `&publishing=1` makes the Support desk Bot the viewer's own, private and shared with nobody, and
  * this page's server publishes it to everyone and unpublishes it as the real one does.
@@ -49,7 +50,9 @@ import { queryClient } from "@/query-client";
  * Every read a screen makes is answered here; one that isn't is listed in `window.unanswered` and
  * fails the test, so no screenshot shows a "Couldn't load" the real product wouldn't.
  */
-const view = new URLSearchParams(location.search).get("view") ?? "home";
+const asked = new URLSearchParams(location.search).get("view") ?? "home";
+const monthly = asked.endsWith("-monthly");
+const view = asked.replace(/-monthly$/, "");
 const publishing = new URLSearchParams(location.search).has("publishing");
 const now = Date.now();
 const ago = (days: number) => new Date(now - days * 86_400_000).toISOString();
@@ -615,7 +618,7 @@ const answers: Record<string, unknown> = {
       estimatedUsd: 412.5,
       previousUsd: 350.1,
       mostlyModel: "claude-sonnet-5-5",
-      unpricedRequests: 0,
+      unpricedRequests: 14,
     },
     perDay: Array.from({ length: 30 }, (_, index) => ({
       date: ago(29 - index).slice(0, 10),
@@ -637,7 +640,7 @@ const answers: Record<string, unknown> = {
       estimatedUsd: 498.75,
       previousUsd: 410.2,
       mostlyModel: "claude-sonnet-5-5",
-      unpricedRequests: 0,
+      unpricedRequests: 26,
     },
     byBot: [
       {
@@ -655,6 +658,28 @@ const answers: Record<string, unknown> = {
         lastActiveAt: ago(1),
       },
     ],
+  },
+  // No plan of the organization's own: the usage footnote asks which kind it is on.
+  [`${ORG}/plan`]: {
+    required: false,
+    status: "not_required",
+    trialEndsAt: null,
+    renewsAt: null,
+    addCardUrl: null,
+  },
+  [`${ORG}/billing`]: {
+    status: "paid",
+    since: ago(40),
+    asOf: ago(0),
+    trialEndsAt: null,
+    trialDaysLeft: null,
+    locksAt: null,
+    daysUntilLock: null,
+    lockReason: null,
+    canPay: true,
+    billingUrl: "https://billing.example.com/openbot",
+    connected: true,
+    noticeDue: false,
   },
   // The person's own reads the Bot's pages make too (For you, their apps and approvals on it).
   [`${ORG}/bots/${BOT}/lifecycle`]: {
@@ -834,6 +859,7 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   selfHostBanner: false,
   localEvaluation: false,
   edition: "team",
+  ...(monthly ? { licenceStatus: true } : {}),
 });
 queryClient.setQueryData(deploymentKeys.botAdmin("default"), true);
 queryClient.setQueryData(authKeys.currentUser(), {

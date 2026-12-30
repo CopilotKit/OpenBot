@@ -1,3 +1,5 @@
+import { WorkButton } from "@/components/licence/work-button";
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import {
   APPROVAL_CHOICES,
   choiceWords,
@@ -139,13 +141,13 @@ function QuestionRow({
           placeholder="Your answer"
           value={text}
         />
-        <Button
+        <WorkButton
           disabled={answer.isPending || !text.trim()}
           onClick={() => answer.mutate({ id: question.id, response: text })}
           size="sm"
         >
           Send answer
-        </Button>
+        </WorkButton>
         {answer.error ? (
           <p role="alert" className="text-sm text-destructive">
             {failureSaid(answer.error)}
@@ -241,7 +243,11 @@ function answerProps(
   return (choice: ApprovalDecision) => ({
     "data-decision": choice,
     disabled: pending,
-    onClick: () => decide(choice),
+    onClick: () => {
+      // Any answer but no sends the Bot on with its work.
+      if (choice !== "deny" && stopIfReadOnly()) return;
+      decide(choice);
+    },
   });
 }
 
@@ -471,7 +477,7 @@ export function AnswerDialog({
   const name = bot?.name ?? "Your Bot";
   const ready = text.trim().length > 0 && !answer.isPending;
   const send = () => {
-    if (!ready) return;
+    if (!ready || stopIfReadOnly()) return;
     answer.mutate(
       { id: question.id, response: text },
       {

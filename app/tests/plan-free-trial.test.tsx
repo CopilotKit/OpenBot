@@ -21,7 +21,9 @@ import {
   fireEvent,
   render,
   waitFor,
+  within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { Composer } from "@/components/channels/composer/composer";
 import { PlanBanner } from "@/components/layout/plan-banner";
@@ -29,9 +31,13 @@ import { OrganizationSettingsPage } from "@/components/organizations/organizatio
 import { CardNeededDialog } from "@/components/plan/card-needed-dialog";
 import { GoalPage } from "@/components/responsibilities/goal-page";
 import { RoutinePage } from "@/components/routines/routine-page";
-import type { OrganizationPlan } from "@/lib/api/generated/model";
+import type {
+  OrganizationPlan,
+  OrganizationSeatPrice,
+} from "@/lib/api/generated/model";
 import { authKeys } from "@/lib/auth/queries";
 import { stoppedReason } from "@/lib/copilot/stopped-turn";
+import { billingQueryOptions } from "@/lib/licence/billing";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { organizationKeys } from "@/lib/organizations/queries";
 import {
@@ -68,6 +74,16 @@ let plan: OrganizationPlan;
 let refuseRuns = false;
 /** While set, the plan read waits for it: a server slow to answer. */
 let planHeld: Promise<void> | null = null;
+/**
+ * What the server says the seats cost: amounts no price list has, since the app must show the answer
+ * and hold none of its own. "unreachable" when the server couldn't read it.
+ */
+let price: OrganizationSeatPrice | null | "unreachable" = null;
+const SEVEN_SEATS = { seats: 7, monthlyCents: 7150, nextSeatCents: 1300 };
+/** While set, the price read waits for it. */
+let priceHeld: Promise<void> | null = null;
+/** How often the price was asked for. */
+let priceReads = 0;
 const writes: string[] = [];
 /** The organization's members, as the members list answers them. */
 let members: {
@@ -162,6 +178,9 @@ beforeEach(() => {
   writes.length = 0;
   refuseRuns = false;
   planHeld = null;
+  price = SEVEN_SEATS;
+  priceHeld = null;
+  priceReads = 0;
   members = [];
   bots = [];
   setCurrentOrganization(ORG);
@@ -193,6 +212,24 @@ beforeEach(() => {
       if (url.pathname === PLAN_PATH) {
         if (planHeld) await planHeld;
         return Response.json(plan);
+      }
+      if (url.pathname === `/api/v2/organizations/${ORG}/billing`)
+        return Response.json(
+          { status: 404, code: "NOT_FOUND" },
+          { status: 404 },
+        );
+      if (url.pathname === `${PLAN_PATH}/price`) {
+        priceReads += 1;
+        if (priceHeld) await priceHeld;
+        return price === "unreachable"
+          ? Response.json(
+              { status: 400, title: "Bad request", detail: "Not just now." },
+              {
+                status: 400,
+                headers: { "content-type": "application/problem+json" },
+              },
+            )
+          : Response.json({ price });
       }
       // Every list a screen here reads, empty but the members and the Bots.
       return Response.json({
@@ -560,7 +597,7 @@ test("with no admin to name, a member is still told to ask one", async () => {
   expect(view.queryAllByRole("link")).toHaveLength(0);
 });
 
-test("a failed payment says so, with no bar and no plan card, and Update card for an admin", async () => {
+test("on an older server a failed payment says so, with no bar and no plan card, and Update card for an admin", async () => {
   plan = {
     required: true,
     status: "past_due",
@@ -571,6 +608,8 @@ test("a failed payment says so, with no bar and no plan card, and Update card fo
   };
   const view = open(null);
   await planRead();
+  // Its `getBilling` has no such address, so the plan alone says whether Bots run.
+  await queryClient.fetchQuery(billingQueryOptions());
   await act(async () => {
     stopIfNeedsCard();
   });
@@ -1053,4 +1092,264 @@ test("the Plan row says what happens at 100%, and from 80% offers the card besid
   const pay = await late.findByRole("link", { name: "Add a card" });
   expect(pay.getAttribute("href")).toBe(ADD_CARD);
   expect(dialog()).toBeNull();
+});
+
+/** The organization's page as its owner sees it, at the address `search` brings them back to. */
+async function ownersPage(answer: Partial<OrganizationPlan>, search = "") {
+  plan = {
+    required: true,
+    status: "free",
+    freeRunsUsedPercent: 90,
+    trialEndsAt: null,
+    renewsAt: null,
+    addCardUrl: null,
+    ...answer,
+  };
+  queryClient.setQueryData(organizationKeys.mine(), {
+    organizations: [
+      {
+        id: ORG,
+        slug: "ana",
+        name: "Ana's organization",
+        role: "owner",
+        active: true,
+        personal: true,
+      },
+    ],
+    canCreate: true,
+    currentId: ORG,
+  });
+  window.history.replaceState(null, "", `/settings/organization${search}`);
+  const view = open(<OrganizationSettingsPage />);
+  await view.findByText("Pricing");
+  return view;
+}
+
+const BILLING = `/api/auth/hosted/billing?organizationId=${ORG}`;
+/** The payment page's link, told to come back to the organization's settings. */
+const billingBack = `${BILLING}&returnTo=${encodeURIComponent("http://openbot.invalid/settings/organization")}`;
+
+test("an owner adds a card before one is needed, and with one saved nothing says Bots will pause", async () => {
+  const none = await ownersPage({ cardOnFile: false, billingUrl: BILLING });
+  const add = none.getByRole("link", { name: "Add a card" });
+  expect(add.getAttribute("href")).toBe(billingBack);
+  // What saving it leads to, before they do: whose free runs start the plan, and the price.
+  const row = () => add.closest('[data-slot="item"]')?.textContent ?? "";
+  expect(row()).toContain("somebody here uses up their own free Bot runs");
+  await waitFor(() =>
+    expect(row()).toContain("Your 7 seats cost $71.50 a month, before tax."),
+  );
+  expect(none.container.textContent).toContain("Bots pause until a card");
+  cleanup();
+
+  await queryClient.invalidateQueries({ queryKey: planKeys.all });
+  queryClient.removeQueries({ queryKey: planKeys.all });
+  const saved = await ownersPage({ cardOnFile: true, billingUrl: BILLING });
+  expect(
+    saved.getByRole("link", { name: "Change card" }).getAttribute("href"),
+  ).toBe(billingBack);
+  expect(saved.queryByRole("link", { name: "Add a card" })).toBeNull();
+  expect(saved.container.textContent).not.toMatch(/pause/);
+});
+
+test("a missing billing address is asked for beside a saved card, and a payment page that didn't open says so", async () => {
+  const view = await ownersPage(
+    {
+      status: "active",
+      cardOnFile: true,
+      billingUrl: BILLING,
+      billingAddressNeeded: true,
+    },
+    "?planCheckout=unavailable",
+  );
+  expect(
+    view.getByRole("link", { name: "Add address" }).getAttribute("href"),
+  ).toBe(billingBack);
+  expect(view.getByRole("alert").textContent).toContain("payment page");
+});
+
+test("an admin whose organization is too big to buy the plan is sent to sales, wherever they come back to", async () => {
+  const sales = "mailto:sales@copilotkit.ai";
+  const linkTo = (view: ReturnType<typeof open>) =>
+    view.getByRole("link", { name: "Contact Sales" }).getAttribute("href");
+  const settings = await ownersPage(
+    { status: "active", cardOnFile: false, billingUrl: BILLING },
+    "?planCheckout=contact-sales",
+  );
+  expect(linkTo(settings)).toBe(sales);
+  cleanup();
+
+  // From the bar they come back to OpenBot's front page.
+  queryClient.removeQueries({ queryKey: planKeys.all });
+  plan = { ...usedUp(true), cardOnFile: false, billingUrl: BILLING };
+  await planRead();
+  const bar = open(<PlanBanner />);
+  await opened();
+  await dismiss();
+  await waitFor(() => expect(linkTo(bar)).toBe(sales));
+  const inBar = within(bar.getByRole("complementary", { name: "Plan" }));
+  expect(inBar.queryByRole("link", { name: "Add a card" })).toBeNull();
+});
+
+test("an organization that buys each seat first sees no card row, and one button while a card is needed", async () => {
+  // Sent back with a payment page's word in the address, too: it is about a page this one never opens.
+  const bought = await ownersPage(
+    { status: "active" },
+    "?planCheckout=unavailable",
+  );
+  expect(bought.queryByRole("link", { name: /card/i })).toBeNull();
+  expect(bought.queryByRole("alert")).toBeNull();
+  for (const row of ["Invoices", "Cancel plan", "Keep plan"])
+    expect(bought.queryByText(row), row).toBeNull();
+  cleanup();
+
+  // No tax is added there, and none is named, also in the dialog that stops an action.
+  queryClient.removeQueries({ queryKey: planKeys.all });
+  const stopped = async (
+    answer: Partial<OrganizationPlan>,
+    says: string,
+    admin = true,
+  ) => {
+    queryClient.removeQueries({ queryKey: planKeys.all });
+    plan = { ...usedUp(admin), ...answer };
+    await planRead();
+    open(<PlanBanner />);
+    await act(async () => {
+      stopIfNeedsCard();
+    });
+    await opened();
+    await waitFor(() => expect(dialog()?.textContent).toContain(says));
+    const said = dialog()?.textContent ?? "";
+    cleanup();
+    hideCardNeeded();
+    return said;
+  };
+  expect(await stopped({}, "$5 per member a month")).not.toMatch(
+    /before tax|adds a seat/,
+  );
+  expect(priceReads).toBe(0);
+  // With a card that can be saved, the whole amount, and what the next seat adds, as the server says.
+  const paysByCard = { cardOnFile: false, billingUrl: BILLING };
+  const total = await stopped(paysByCard, "$71.50 a month, before tax");
+  expect(total).toContain("Covers everyone in Ana's organization: 7 seats");
+  expect(total).toContain("Inviting somebody adds a seat: $13 more a month");
+  expect(total).not.toContain("$5");
+  expect(total).toContain("You've used all 500 of your own free Bot runs");
+  // Couldn't be read: no amount is made up, and the card can still be added.
+  price = "unreachable";
+  expect(await stopped(paysByCard, "The payment page says")).not.toContain("$");
+  // What the organization pays is for its owner and admins.
+  price = SEVEN_SEATS;
+  priceReads = 0;
+  expect(
+    await stopped(
+      { cardOnFile: false, billingUrl: null },
+      "Ask an admin",
+      false,
+    ),
+  ).not.toContain("$");
+  expect(priceReads).toBe(0);
+
+  queryClient.removeQueries({ queryKey: planKeys.all });
+  const needed = await ownersPage({
+    status: "none",
+    addCardUrl: ADD_CARD,
+    cardOnFile: false,
+    billingUrl: BILLING,
+  });
+  expect(
+    needed
+      .getAllByRole("link", { name: "Add a card" })
+      .map((link) => link.getAttribute("href")),
+  ).toEqual([ADD_CARD]);
+});
+
+const cost = () =>
+  document.querySelector('[data-slot="invite-seat-cost"]')?.textContent;
+/** The Invite dialog open on the organization's page, with an address typed. */
+async function inviting(answer: Partial<OrganizationPlan>) {
+  queryClient.removeQueries({ queryKey: planKeys.all });
+  const view = await ownersPage(answer);
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: /^Invite/ }));
+  });
+  await opened();
+  await userEvent
+    .setup({ document })
+    .type(view.getByLabelText("Email"), "new@example.com");
+  const press = () =>
+    [...(dialog()?.querySelectorAll("button") ?? [])].find(
+      (button) => button.textContent === "Invite",
+    ) as HTMLButtonElement;
+  return { view, press };
+}
+const ON_PLAN = { status: "active", cardOnFile: true, billingUrl: BILLING };
+
+test("the Invite dialog says what this seat adds and the new total, only where a saved card can add it", async () => {
+  await inviting(ON_PLAN);
+  await waitFor(() =>
+    expect(cost()).toContain("This adds a seat: $13 a month, before tax."),
+  );
+  expect(cost()).toContain("from $71.50 to $84.50 a month");
+  cleanup();
+
+  await inviting({ cardOnFile: true, billingUrl: BILLING });
+  await waitFor(() =>
+    expect(cost()).toContain(
+      "This adds a seat: $13 a month, before tax, once your paid plan starts.",
+    ),
+  );
+  cleanup();
+
+  // Past the seats that have a price, nothing is added, and nothing says "$0".
+  price = { ...SEVEN_SEATS, nextSeatCents: 0 };
+  await inviting(ON_PLAN);
+  await waitFor(() => expect(cost()).toContain("nothing to your bill"));
+  cleanup();
+
+  // Paying seat by seat: the server's refusal says the price, and nothing is said before it.
+  priceReads = 0;
+  await inviting({ status: "active" });
+  expect(cost()).toBeUndefined();
+  expect(priceReads).toBe(0);
+});
+
+test("nobody can invite before the seat's price is shown, also when somebody joined since it was last read", async () => {
+  let answer = () => {};
+  const { press, view } = await inviting(ON_PLAN);
+  await waitFor(() => expect(cost()).toContain("$13 a month"));
+  expect(press().disabled).toBe(false);
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+  });
+  await settled();
+
+  // The price moved. The next opening waits for the new one, and never shows the old.
+  price = { seats: 8, monthlyCents: 8450, nextSeatCents: 700 };
+  priceHeld = new Promise((resolve) => {
+    answer = resolve;
+  });
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: /^Invite/ }));
+  });
+  await opened();
+  await userEvent
+    .setup({ document })
+    .type(view.getByLabelText("Email"), "new@example.com");
+  expect(cost()).not.toContain("$");
+  expect(press().disabled).toBe(true);
+  await act(async () => {
+    fireEvent.submit(dialog()?.querySelector("form") as HTMLFormElement);
+  });
+  expect(writes).toEqual([]);
+  await act(async () => answer());
+  await waitFor(() => expect(cost()).toContain("$7 a month"));
+  expect(press().disabled).toBe(false);
+});
+
+test("a seat whose price can't be read says so, and inviting still works", async () => {
+  price = "unreachable";
+  const { press } = await inviting(ON_PLAN);
+  await waitFor(() => expect(cost()).toContain("couldn't check what it costs"));
+  expect(press().disabled).toBe(false);
 });

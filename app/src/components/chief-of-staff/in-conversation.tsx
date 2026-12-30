@@ -1,7 +1,7 @@
+import { WorkButton } from "@/components/licence/work-button";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { IconEye } from "@/components/icons";
-import { Button } from "@/components/ui/button";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { ProactivityOffNotice } from "./off-notice";
 import { useChiefOfStaff, useLookNow } from "./page-frame";
@@ -61,7 +61,7 @@ export function ChiefOfStaffActions() {
   // Under way, or queued by a press and not ended yet: it reads as working until it ends.
   const running = look.looking;
   return (
-    <Button
+    <WorkButton
       aria-busy={look.isPending || running}
       data-look-now
       disabled={!chief || look.isPending || running}
@@ -73,7 +73,7 @@ export function ChiefOfStaffActions() {
       <span className="@max-lg/conversation-header:sr-only">
         {look.isPending ? "Starting…" : running ? "Looking…" : "Look now"}
       </span>
-    </Button>
+    </WorkButton>
   );
 }
 

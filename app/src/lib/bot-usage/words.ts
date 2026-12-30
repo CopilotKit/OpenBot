@@ -78,10 +78,19 @@ export function skippedWords(skipped: number): string | null {
   return skipped > 0 ? `${count(skipped)} skipped by their condition` : null;
 }
 
-/** What to know about the numbers, under the tiles: days are UTC, and spend is an estimate. */
-export function footnote(unpricedRequests: number): string {
+/**
+ * What to know about the numbers, under the tiles: days are UTC, and spend is an estimate. A company
+ * on the monthly plan (`onPlan`) is billed for what the estimate leaves out, so it says at what price.
+ */
+export function footnote(unpricedRequests: number, onPlan = false): string {
   const base = "Days are UTC. Spend is estimated from each model's list price.";
   if (unpricedRequests <= 0) return base;
+  if (onPlan)
+    return `${base} ${count(unpricedRequests)} ${
+      unpricedRequests === 1
+        ? "request had no known price, so this estimate leaves it out. Where a model has no known price, the monthly plan's bill uses Claude Opus list prices."
+        : "requests had no known price, so this estimate leaves them out. Where a model has no known price, the monthly plan's bill uses Claude Opus list prices."
+    }`;
   return `${base} ${count(unpricedRequests)} ${
     unpricedRequests === 1
       ? "request had no known price, so it adds nothing."

@@ -1,3 +1,4 @@
+import { WorkButton } from "@/components/licence/work-button";
 import type { ScheduleClock } from "@openbot/shared/scheduled-time";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
@@ -797,7 +798,7 @@ function ItemActions({
   return (
     <>
       {opensInDialog ? null : (
-        <Button
+        <WorkButton
           disabled={act.isPending}
           onClick={() => {
             // Bots can't run until a card is added: the dialog says why, in place of a run.
@@ -808,7 +809,7 @@ function ItemActions({
           variant="outline"
         >
           {pressed === "start" ? "Starting…" : "Work on it"}
-        </Button>
+        </WorkButton>
       )}
       {holder && !compact ? (
         <ItemFeedback
