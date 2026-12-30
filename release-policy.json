@@ -1,6 +1,6 @@
 {
   "$schema": "./shared/release-policy.schema.json",
-  "version": "v1.4.4",
+  "version": "v1.4.5",
   "compatibility": {
     "launcherApi": 1,
     "configSchema": 1,
