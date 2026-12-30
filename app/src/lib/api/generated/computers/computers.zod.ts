@@ -603,7 +603,7 @@ export const GetComputerRetentionResponse = zod
       .datetime({ offset: true })
       .nullable()
       .describe(
-        "When its files, browser sign-ins and saved copies are removed if nothing uses it first. Null while it runs, when there is no computer, or when removeUnusedAfterDays is null.",
+        "When its files, browser sign-ins and saved copies are removed if nothing uses it first. Null while it runs, when there is no computer, when removeUnusedAfterDays is null, or while its removal is paused.",
       ),
     removedAt: zod.iso
       .datetime({ offset: true })
