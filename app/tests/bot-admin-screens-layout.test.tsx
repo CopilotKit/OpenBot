@@ -43,6 +43,8 @@ const VIEWS = {
   connectors: "Zendesk",
   sharing: "Shared with",
   activity: "Audit log",
+  "home-monthly": "Support desk",
+  "activity-monthly": "Audit log",
 } as const;
 type View = keyof typeof VIEWS;
 
@@ -233,6 +235,8 @@ async function open(
   try {
     await page.getByText(VIEWS[view]).first().waitFor();
     if (view === "home") await page.getByText("1,284").first().waitFor();
+    if (view.endsWith("-monthly"))
+      await page.getByText("Claude Opus list prices").waitFor();
     if (view === "overview" || view === "model" || view === "spend") {
       await page.getByText("Claude Sonnet 5.5", { exact: false }).waitFor();
       // Every row's answer is in: the last ones to arrive are Sharing's and the audit log's.

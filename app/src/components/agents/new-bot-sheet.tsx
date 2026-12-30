@@ -1,3 +1,5 @@
+import { ReadOnlyNotice } from "@/components/licence/read-only";
+import { useReadOnly } from "@/lib/licence/read-only";
 import type {
   BotTemplate,
   BotTemplateSkill,
@@ -158,13 +160,36 @@ export function NewBotSheet({
         variant="inset"
       >
         {/* Inside the popup, so it unmounts on close and a reopened sheet starts empty. */}
-        <NewBotFlow
-          onCreated={onCreated}
-          startAddress={agentAddress}
-          startFrom={template}
-        />
+        {useReadOnly() ? (
+          <NewBotOff />
+        ) : (
+          <NewBotFlow
+            onCreated={onCreated}
+            startAddress={agentAddress}
+            startFrom={template}
+          />
+        )}
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** While OpenBot is read-only for want of a payment: why no Bot can be made or connected now. */
+function NewBotOff() {
+  return (
+    <>
+      <SheetHeader className="p-6">
+        <SheetTitle className="text-2xl font-semibold tracking-tight">
+          New Bot
+        </SheetTitle>
+      </SheetHeader>
+      <div className="flex-1 px-6">
+        <ReadOnlyNotice what="You can't make or connect a Bot right now." />
+      </div>
+      <SheetFooter className="flex-row border-t border-border">
+        <SheetClose render={<Button variant="outline">Close</Button>} />
+      </SheetFooter>
+    </>
   );
 }
 

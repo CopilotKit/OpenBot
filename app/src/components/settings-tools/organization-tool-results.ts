@@ -226,7 +226,19 @@ export const ORGANIZATION_READS = new Set([
   "keys",
   "computers",
   "setup_check",
+  "invoices",
 ]);
+
+export type InvoiceRow = {
+  id: string;
+  /** When it was issued, as an ISO time. */
+  issuedAt: string;
+  /** Its total with tax, as the server writes it: "$10.88". */
+  total: string;
+  status: string;
+  /** What was given back, written like the total. Only on a refunded one. */
+  refunded?: string;
+};
 
 export type AiConnectionRow = {
   id: string;
@@ -273,6 +285,7 @@ export type OrganizationResult = {
   keys: KeyRow[];
   computers: ComputerRow[];
   setup: SetupCheckRow[];
+  invoices: InvoiceRow[];
   screens: AdminScreen[];
   /** What changed and who it reaches: a write's. A list has none. */
   change?: ChangeView;
@@ -336,6 +349,20 @@ export function organizationResultOf(
             required: row.required === true,
             detail: text(row.detail) ?? "",
             fix: screensOf([row.fix])[0] ?? null,
+          }
+        : undefined,
+    ),
+    invoices: rowsOf(parsed.invoices, (row) =>
+      typeof row.id === "string" &&
+      typeof row.total === "string" &&
+      typeof row.issuedAt === "string" &&
+      !Number.isNaN(Date.parse(row.issuedAt))
+        ? {
+            id: row.id,
+            issuedAt: row.issuedAt,
+            total: row.total,
+            status: text(row.status) ?? "",
+            refunded: text(row.refunded),
           }
         : undefined,
     ),

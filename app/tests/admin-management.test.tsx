@@ -34,9 +34,8 @@ import { settleReactWork } from "./settle-react-work";
 const { ManagementPage } = await import("@/routes/_authed/admin/management");
 const { useAdminSections } = await import("@/components/admin/admin-sections");
 const { managementQueryOptions } = await import("@/lib/management/queries");
-const { ALSO_SHARED, NEVER_SHARED, SHARED_ON_A_TRIAL } = await import(
-  "@/lib/management/sharing"
-);
+const { ALSO_SHARED, NEVER_SHARED, SHARED_FOR_THE_BILL, SHARED_ON_A_TRIAL } =
+  await import("@/lib/management/sharing");
 
 const NativeResponse = globalThis.Response;
 
@@ -1063,10 +1062,12 @@ test("what a trial is told it shares is what the docs say, item by item", async 
   const items = [...(list ?? "").matchAll(/^- \*\*(.+?):?\*\*/gm)].map(
     (item) => item[1],
   );
-  // What the runtime sends by itself is said on its own on the page: it can be turned off.
-  expect(
-    items.filter((item) => item !== "Events from CopilotKit's runtime"),
-  ).toEqual(SHARED_ON_A_TRIAL.map((row) => row.title));
+  // What the runtime sends by itself is said on its own on the page: it can be turned off. The monthly
+  // plan's row is on the page only on that plan (licence-billing.test.tsx).
+  const apart = ["Events from CopilotKit's runtime", SHARED_FOR_THE_BILL.title];
+  expect(items.filter((item) => !apart.includes(item ?? ""))).toEqual(
+    SHARED_ON_A_TRIAL.map((row) => row.title),
+  );
   expect(items).toContain("Requests for more time");
 });
 

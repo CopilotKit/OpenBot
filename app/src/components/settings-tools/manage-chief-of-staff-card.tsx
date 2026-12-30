@@ -37,6 +37,8 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { statusFill } from "@/components/ui/status-tint";
+import { useReadOnly } from "@/lib/licence/read-only";
+import { NOT_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import type { LastCheckIn } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { intervalLabel } from "@/lib/routines/merged";
@@ -385,6 +387,7 @@ function StatusCard({
 }) {
   const seeds = useBotSeeds();
   const clock = usePersonClock();
+  const readOnly = useReadOnly();
   const chief = output.chiefOfStaff;
   const bots = output.coverage ?? [];
   const paused = output.paused ?? chief?.paused;
@@ -421,9 +424,11 @@ function StatusCard({
           <SettingsRow label="Next look">
             {paused
               ? "None while it's paused."
-              : chief.nextSweepAt
-                ? lookWhen(chief.nextSweepAt, clock)
-                : "None while proactivity is off."}
+              : readOnly && !output.off
+                ? `${NOT_WHILE_READ_ONLY}.`
+                : chief.nextSweepAt
+                  ? lookWhen(chief.nextSweepAt, clock)
+                  : "None while proactivity is off."}
           </SettingsRow>
         </SettingsSection>
       ) : null}

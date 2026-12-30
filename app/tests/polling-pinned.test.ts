@@ -77,6 +77,10 @@ const POLLS: Record<string, number> = {
   "lib/learning/queries.ts": 1,
   // The license, for an admin where there is one to read: once an hour, as often as the server asks
   // CopilotKit for a renewed one, so the bar at the top drops the old end while the app stays open.
+  // The billing state of a license that has one, which changes on a clock and at a payment: once an
+  // hour, every five minutes behind on a payment, and once a minute while locked, when nothing else runs,
+  // or while an admin is asked to connect a paid one.
+  "lib/licence/billing.ts": 1,
   "lib/licence/queries.ts": 1,
   "lib/management/queries.ts": 1,
   // The sign-in's own tab, back from the provider: its connection until it is listed or has failed.

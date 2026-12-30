@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { OpenBotUpdateNotice } from "@/components/admin/openbot-update-notice";
 import { CopyButton } from "@/components/copy-button";
 import {
@@ -44,7 +44,16 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
-import { licenceQueryOptions } from "@/lib/licence/queries";
+import { useBilling } from "@/lib/licence/use-billing";
+import {
+  CONNECT,
+  needsConnecting,
+  newlyPaid,
+  STAYS_CONNECTED,
+} from "@/lib/licence/billing-words";
+import { licenceKeys, licenceQueryOptions } from "@/lib/licence/queries";
+import { LICENSE_PATH } from "@/lib/licence/words";
+import { inBackground } from "@/lib/in-background";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
   helmLines,
@@ -59,12 +68,16 @@ import {
 import {
   asksForManagement,
   type ManagementStatus,
+  managementKeys,
   managementQueryOptions,
 } from "@/lib/management/queries";
 import {
   ALSO_SHARED,
   NEVER_SHARED,
+  SHARED_FOR_THE_BILL,
   SHARED_ON_A_TRIAL,
+  type Shared,
+  sharedOnThePlan,
 } from "@/lib/management/sharing";
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
@@ -105,6 +118,15 @@ const TRIES_AGAIN = "OpenBot tries again every hour. Connect to try now.";
 const CONNECTING = "OpenBot is connecting. This page updates itself.";
 const CONNECTING_APPROVED =
   "The code is approved, and OpenBot is connecting. This page updates itself.";
+const PLAN_PAID = "Your plan is paid.";
+/** On the monthly plan, once it is paid: the last step, and what comes of it. */
+const PAID_CONNECT = `${PLAN_PAID} Press ${CONNECT}, then approve the code. Your license then renews by itself.`;
+/**
+ * How the server's sentence starts once the service has ended the connection. It comes with no code of its
+ * own, so it is known by its words: in any others it is shown as every failure is.
+ */
+const NO_LONGER_KNOWN =
+  "The managed updates service no longer knows this OpenBot.";
 const TURNED_OFF =
   "Managed updates are off, so OpenBot doesn't connect by itself. Connect to turn them back on.";
 const UPGRADES_NOT_SET_UP = "Needs a one-time setup in the cluster.";
@@ -142,10 +164,44 @@ export function ManagementPage() {
     enabled: readsLicence,
   });
   // A licence that couldn't be read hides nothing: the server refuses what a trial can't do.
-  const required = licence.data?.sharingRequired === true;
+  const trialRequires = licence.data?.sharingRequired === true;
+  // On a license with a billing state the same holds: a payment reaches this OpenBot through here.
+  const {
+    billing: plan,
+    status: billing,
+    isPending: billingPending,
+  } = useBilling();
+  const onPlan = billing !== "none";
+  const paidNotConnected = needsConnecting(plan);
+  // Its key has ended with nothing paid: Connect is refused until somebody pays.
+  const payFirst =
+    (billing === "locked" || billing === "trial") &&
+    plan?.connected === false &&
+    Date.parse(licence.data?.expiresAt ?? "") <= Date.now();
+  const required = trialRequires || onPlan;
+  // Locked because the trial ended is still a trial: nothing it shares changes until it is paid for.
+  const onPlanTrial =
+    billing === "trial" ||
+    (billing === "locked" && licence.data?.kind === "trial");
   const start = useMutation(startManagementMutationOptions(queryClient));
   const cancel = useMutation(cancelManagementMutationOptions(queryClient));
   const failure = start.error ?? cancel.error;
+  // A refusal said before the plan was paid, or before it locked, isn't true after: what this page holds is
+  // forgotten, and the server, which leaves out one that no longer holds, is asked again.
+  const { reset: forgetStart } = start;
+  const { reset: forgetCancel } = cancel;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `billing` is what it runs again for.
+  useEffect(() => {
+    if (!onPlan) return;
+    forgetStart();
+    forgetCancel();
+    inBackground(
+      queryClient.invalidateQueries(
+        { queryKey: managementKeys.all },
+        { cancelRefetch: false },
+      ),
+    );
+  }, [billing, forgetCancel, forgetStart, onPlan]);
   // Disconnect, and Stop once the code is approved or while connecting by itself, all ask first.
   const [confirming, setConfirming] = useState<Confirming | null>(null);
   // Whether this connection went through a code: the page showed one waiting for approval. Only
@@ -162,11 +218,27 @@ export function ManagementPage() {
         ? codeShown
         : false;
   if (shown !== codeShown) setCodeShown(shown);
+  // Approved while this page waited: the billing state says so too, and what asks to connect is gone.
+  const taken =
+    state === "waiting-for-agent" ||
+    state === "connecting" ||
+    state === "connected";
+  const unheard = plan?.connected === false;
+  useEffect(() => {
+    if (taken && unheard)
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: licenceKeys.all }),
+      );
+  }, [taken, unheard]);
 
   // Where the server would answer 404 (the personal edition, OpenBot Cloud, another organization):
   // said without asking it.
   const notHere = !capabilities.isPending && !asks;
-  if (!notHere && (management.isPending || (readsLicence && licence.isPending)))
+  if (
+    !notHere &&
+    (management.isPending ||
+      (readsLicence && (licence.isPending || billingPending)))
+  )
     return <PageShell title={TITLE}>{null}</PageShell>;
   if (!notHere && management.error)
     return (
@@ -224,13 +296,22 @@ export function ManagementPage() {
       {cancel.isPending ? "Cancelling…" : "Cancel"}
     </Button>
   );
+  // Just paid for, a connection that had ended is only why Connect is there to press: said under the good
+  // news, and no error. A press that fails still is one.
+  const endedBefore =
+    !failure &&
+    status.state === "not-connected" &&
+    paidNotConnected &&
+    newlyPaid(plan, Date.now()) &&
+    status.lastError?.startsWith(NO_LONGER_KNOWN) === true;
   // The not-entitled refusal is the state itself below, so it isn't said twice. A refused press is
   // drawn through the shared rule, so a hold is said calmly.
-  const notice = notEntitled
-    ? null
-    : failure
-      ? failureSaid(failure)
-      : status.lastError;
+  const notice =
+    notEntitled || endedBefore
+      ? null
+      : failure
+        ? failureSaid(failure)
+        : status.lastError;
 
   return (
     <PageShell description={DESCRIPTION} title={TITLE}>
@@ -317,11 +398,44 @@ export function ManagementPage() {
           title="Not connected"
         >
           {required ? null : `${CONSENT} ${WINDOW_AGREED} `}
-          {byChart ? TRIES_AGAIN : APPROVE_FLOW}
+          {payFirst ? (
+            <>
+              This OpenBot's license has ended, so pay for your plan first, from{" "}
+              <Link className="underline underline-offset-2" to={LICENSE_PATH}>
+                License
+              </Link>
+              . Then press {CONNECT} here.
+            </>
+          ) : paidNotConnected ? (
+            <>
+              {byChart ? PAID_CONNECT : `${PLAN_PAID} ${APPROVE_FLOW}`}
+              {endedBefore ? (
+                <span className="mt-2 block">
+                  {/* The line above already says to press Connect, where the chart installs the agent. */}
+                  {byChart ? NO_LONGER_KNOWN : status.lastError}
+                </span>
+              ) : null}
+            </>
+          ) : byChart ? (
+            TRIES_AGAIN
+          ) : (
+            APPROVE_FLOW
+          )}
         </PageEmpty>
       )}
-      {required ? (
-        <RequiredOnATrial paidNow={licence.data?.kind === "paid"} />
+      {trialRequires && (!onPlan || onPlanTrial) ? (
+        <RequiredOnATrial
+          onPlan={onPlan}
+          paidNow={!onPlan && licence.data?.kind === "paid"}
+        />
+      ) : onPlan ? (
+        <>
+          <SharedOnThePlan
+            startedOnATrial={trialRequires}
+            upgradesOn={status.upgrades === "on"}
+          />
+          <PageSection description={STAYS_CONNECTED} title="Disconnect" />
+        </>
       ) : null}
       <ConfirmDialog
         byChart={byChart}
@@ -396,21 +510,72 @@ function ConfirmDialog({
  * What a trial shares and never shares, where a paid licence has its way to turn it off. A trial that
  * became paid while OpenBot runs (`paidNow`) keeps to it until OpenBot next starts, so it says that.
  */
-function RequiredOnATrial({ paidNow }: { paidNow: boolean }) {
+function RequiredOnATrial({
+  onPlan,
+  paidNow,
+}: {
+  /** On the monthly plan's trial, which also shares what its bill is worked out from. */
+  onPlan: boolean;
+  paidNow: boolean;
+}) {
+  return (
+    <SharedWithCopilotKit
+      description={
+        paidNow
+          ? "Your license is paid now, but OpenBot started on a trial and still shares this with CopilotKit. Restart OpenBot once, and you can turn it off."
+          : onPlan
+            ? "On a trial license, OpenBot always shares this with CopilotKit."
+            : "On a trial license, OpenBot always shares this with CopilotKit, and a paid license can turn it off."
+      }
+      shared={
+        onPlan ? [...SHARED_ON_A_TRIAL, SHARED_FOR_THE_BILL] : SHARED_ON_A_TRIAL
+      }
+      title={paidNow ? "Shared until OpenBot restarts" : "Required on a trial"}
+    />
+  );
+}
+
+/**
+ * What the monthly plan goes on sharing once it is paid for: the report its bill is worked out from,
+ * and what every connected OpenBot does. The counts and health metrics a trial sends go on too until
+ * a server that started on the trial restarts, and wherever upgrades are set up.
+ */
+function SharedOnThePlan({
+  startedOnATrial,
+  upgradesOn,
+}: {
+  startedOnATrial: boolean;
+  upgradesOn: boolean;
+}) {
+  const countsToo = upgradesOn
+    ? " Upgrades are set up, so it shares health metrics, usage counts and token counts too, unless a setting in your install turns them off."
+    : startedOnATrial
+      ? " It started on a trial, so it shares health metrics, usage counts and token counts too, until it restarts."
+      : "";
+  return (
+    <SharedWithCopilotKit
+      description={`OpenBot shares this with CopilotKit for as long as it's on the monthly plan.${countsToo}`}
+      shared={sharedOnThePlan(upgradesOn || startedOnATrial)}
+      title="Shared on the monthly plan"
+    />
+  );
+}
+
+/** Everything OpenBot shares here, row by row, then what the runtime sends and what is never sent. */
+function SharedWithCopilotKit({
+  title,
+  description,
+  shared,
+}: {
+  title: string;
+  description: string;
+  shared: readonly Shared[];
+}) {
   return (
     <>
-      <PageSection
-        description={
-          paidNow
-            ? "Your license is paid now, but OpenBot started on a trial and still shares this with CopilotKit. Restart OpenBot once, and you can turn it off."
-            : "On a trial license, OpenBot always shares this with CopilotKit, and a paid license can turn it off."
-        }
-        title={
-          paidNow ? "Shared until OpenBot restarts" : "Required on a trial"
-        }
-      >
+      <PageSection description={description} title={title}>
         <PageRows>
-          {SHARED_ON_A_TRIAL.map((row, index) => (
+          {shared.map((row, index) => (
             <div key={row.title}>
               <Item size="sm">
                 <ItemContent>
@@ -420,7 +585,7 @@ function RequiredOnATrial({ paidNow }: { paidNow: boolean }) {
                   </ItemDescription>
                 </ItemContent>
               </Item>
-              {index !== SHARED_ON_A_TRIAL.length - 1 && <Separator />}
+              {index !== shared.length - 1 && <Separator />}
             </div>
           ))}
         </PageRows>
