@@ -46744,6 +46744,9 @@ components:
             - string
             - 'null'
           description: The Bot that said it, or null when a person did.
+        lastMessageIsNotice:
+          type: boolean
+          description: 'True when lastMessage is a notice and not a message in the conversation: a routine that failed, a step that was skipped, work waiting for an answer. The conversation''s messages hold no message that says it, so an app doesn''t look for one. Absent when it is a message, and when the server can''t say, which includes a server that predates this field. An app reads absence and false alike: as a message.'
         lastTurnInitiator:
           type:
             - string
