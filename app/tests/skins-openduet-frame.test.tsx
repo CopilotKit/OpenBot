@@ -386,7 +386,7 @@ describe("the frame reaches every OpenBot surface", () => {
       "/channel/new",
       "/s/tasks",
       "/bots",
-      "/skills",
+      "/connections",
       "/admin",
       "/settings",
     ])

@@ -76,6 +76,16 @@ const STEPS: ReadonlyMap<string, Words> = new Map([
       `The sign-in to ${app} took too long or was already used, so nothing was saved. Connect again.`,
   ],
   [
+    "other-person",
+    (app) =>
+      `This browser is signed in to a different OpenBot account than the one that started connecting ${app}, so nothing was saved. Switch to that account, then connect again.`,
+  ],
+  [
+    "other-organization",
+    (app) =>
+      `You can't connect ${app} in the organization where you started, so nothing was saved. Ask an admin of that organization.`,
+  ],
+  [
     "wrong-issuer",
     (app) =>
       `${app}'s sign-in came back from a different sign-in service than the one OpenBot sent you to, so OpenBot didn't trust it. Ask an admin to check the connector.`,
@@ -143,13 +153,16 @@ export type ConnectFailureNotice = {
   /**
    * Whether connecting again from here can help, so the screen offers Connect again in one press.
    * False where the next step is an admin's or the app's owner's (a sign-in that isn't set up, one
-   * from a different sign-in service, access the app won't give), which another press can't fix.
+   * from a different sign-in service, access the app won't give), which another press can't fix, and
+   * where this browser is somebody else's or in another organization, which would connect the wrong one.
    */
   retry: boolean;
 };
 
-/** The steps another press can't fix: they wait on an admin, or on the app's owner. */
+/** The steps another press here can't fix: they wait on an admin, the app's owner or another account. */
 const NOT_RETRIED_STEPS: ReadonlySet<string> = new Set([
+  "other-person",
+  "other-organization",
   "wrong-issuer",
   "not-set-up",
 ]);
