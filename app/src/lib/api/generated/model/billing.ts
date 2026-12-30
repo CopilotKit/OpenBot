@@ -54,7 +54,7 @@ export interface Billing {
    */
   billingUrl: string | null;
   /**
-   * The last day the card that pays for the plan can be charged, once that is a month away or less, so somebody can replace it in time. Whatever status is, none included. Nothing locks because of it. Null where no card is about to expire, and where canPay is false. Absent from a server older than this field: read it as null.
+   * The last day the card that pays for the plan can be charged, once that is a month away or less, so somebody can replace it in time. Whatever status is, none included. Nothing locks because of it. Null where no card is about to expire, and where canPay is false. Absent where the server can't tell whether a failed payment stops Bots, a server older than this field included. Status none says nothing about that then: go by getOrganizationPlan.
    * @nullable
    */
   cardExpiresOn?: string | null;

@@ -68847,7 +68847,7 @@ components:
             - string
             - 'null'
           format: date
-          description: 'The last day the card that pays for the plan can be charged, once that is a month away or less, so somebody can replace it in time. Whatever status is, none included. Nothing locks because of it. Null where no card is about to expire, and where canPay is false. Absent from a server older than this field: read it as null.'
+          description: 'The last day the card that pays for the plan can be charged, once that is a month away or less, so somebody can replace it in time. Whatever status is, none included. Nothing locks because of it. Null where no card is about to expire, and where canPay is false. Absent where the server can''t tell whether a failed payment stops Bots, a server older than this field included. Status none says nothing about that then: go by getOrganizationPlan.'
         connected:
           type: boolean
           description: Whether this OpenBot is connected for managed updates. While it is false, a change on the billing page still shows here, though it can take longer, and the licence doesn't renew by itself until an administrator connects it (startManagementEnrollment). True where the plan is the organization's own, which needs no connecting.
