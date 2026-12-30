@@ -3,10 +3,10 @@
  */
 
 /**
- * The billing state of a self-hosted licence, for the caller.
+ * The billing state of the plan an organization is on, for the caller.
  */
 export interface Billing {
-  /** none: the licence has no billing state, and getLicence says all there is to show. trial: it is on a trial. paid: it is paid. payment_failed: a payment failed, and Bots still run. locked: Bots don't run until the billing state changes. A later OpenBot may add a status; read one you don't know as none. */
+  /** none: there is no billing state to tell of, and getLicence or getOrganizationPlan says all there is to show. trial: it is on a trial. paid: it is paid. payment_failed: a payment failed, and Bots still run. locked: Bots don't run until the billing state changes. Where the plan is the organization's own, only none, payment_failed and locked are answered. A later OpenBot may add a status; read one you don't know as none. */
   status: string;
   /**
    * When this status began. For payment_failed, the first payment that failed. Null when status is none.
@@ -35,7 +35,7 @@ export interface Billing {
    */
   locksAt: string | null;
   /**
-   * Whole days until locksAt, rounded down. Null unless status is payment_failed.
+   * Whole days until locksAt, rounded down, and 0 once it has passed: status alone says whether it is locked. Null unless status is payment_failed, and where locksAt isn't known.
    * @minimum 0
    * @nullable
    */
@@ -45,16 +45,21 @@ export interface Billing {
    * @nullable
    */
   lockReason: string | null;
-  /** Whether the caller can settle it: an administrator of the organization `default`. Anybody else asks an admin. */
+  /** Whether the caller can settle it: an owner or an administrator of the organization asked about where the plan is the organization's own, and an administrator of the organization `default` where this OpenBot runs on a licence. Anybody else asks an admin. */
   canPay: boolean;
   /**
-   * The billing page, opened in the browser. Null where canPay is false, and while its address isn't known.
+   * The billing page, opened in the browser. Whatever status is, none included, so an address here doesn't mean anything has to be settled. Null where canPay is false, and where there is no billing page or its address isn't known.
    * @maxLength 2048
    * @nullable
    */
   billingUrl: string | null;
-  /** Whether this OpenBot is connected for managed updates. While it is false, a change on the billing page still shows here, though it can take longer, and the licence doesn't renew by itself until an administrator connects it (startManagementEnrollment). */
+  /**
+   * The last day the card that pays for the plan can be charged, once that is a month away or less, so somebody can replace it in time. Whatever status is, none included. Nothing locks because of it. Null where no card is about to expire, and where canPay is false. Absent where the server can't tell whether a failed payment stops Bots, a server older than this field included. Status none says nothing about that then: go by getOrganizationPlan.
+   * @nullable
+   */
+  cardExpiresOn?: string | null;
+  /** Whether this OpenBot is connected for managed updates. While it is false, a change on the billing page still shows here, though it can take longer, and the licence doesn't renew by itself until an administrator connects it (startManagementEnrollment). True where the plan is the organization's own, which needs no connecting. */
   connected: boolean;
-  /** Whether to show the caller the notice about a failed payment now. Once it is on screen, say so with recordBillingNoticeShown. */
+  /** Whether to show the caller the notice about a failed payment now: while status is payment_failed, when they haven't closed it in this organization since they signed in, or for a day. Showing it changes nothing: it stays true until they close it, which recordBillingNoticeShown records. */
   noticeDue: boolean;
 }

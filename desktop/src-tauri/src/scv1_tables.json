@@ -216,6 +216,10 @@
       "class": "history",
       "why": "When each person was last shown that this OpenBot's payment failed, so it is shown once a day. The bill is this OpenBot's own."
     },
+    "billing_notices_shown": {
+      "class": "history",
+      "why": "When each person last closed the notice that this OpenBot's payment failed, in each organization, so it comes back at a sign-in and a day later. The bill is this OpenBot's own."
+    },
     "bot_access_grants": {
       "class": "exported",
       "said": "who your Bots are shared with"

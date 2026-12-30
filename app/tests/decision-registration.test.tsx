@@ -4,11 +4,12 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { z } from "zod";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
-import {
-  useDecisionTool,
-  useForgetRenderOnUnmount,
-} from "@/lib/copilot/gallery-tools";
+import { useDecisionTool } from "@/lib/copilot/gallery-tools";
 import { createGrantStore } from "@/lib/copilot/grant-store";
+import {
+  NothingWaiting,
+  useForgetRenderOnUnmount,
+} from "@/lib/copilot/person-waits";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -245,4 +246,39 @@ test("a decision is in the tool list a run is sent", () => {
     core as unknown as { buildFrontendTools(): { name: string }[] }
   ).buildFrontendTools();
   expect(offered.map((entry) => entry.name)).toContain("askApproval");
+});
+
+test("an answer to a call that no longer waits fails, so its card can say so", async () => {
+  keyedAnswers.clear();
+  const registered: Registered[] = [];
+  const store = createGrantStore();
+  const held = new Map([["askApproval", "d"]]);
+  store.set({ grants: { status: "known", held } });
+  renderHook(() =>
+    useDecisionTool(
+      { ...spec, Component: KeyedDecision },
+      store,
+      held,
+      (tool) => {
+        registered.push(tool as Registered);
+      },
+    ),
+  );
+  const tool = registered.at(-1) as Registered;
+  const Render = tool.render as (
+    props: Record<string, unknown>,
+  ) => React.ReactNode;
+  const stop = new AbortController();
+  const asked = tool.handler(
+    {},
+    { toolCall: { id: "call-gone" }, signal: stop.signal },
+  );
+  render(<Render args={{}} status="executing" toolCallId="call-gone" />);
+  stop.abort();
+  await expect(asked).rejects.toThrow();
+
+  // It used to resolve, having told nobody, and the card said "Sending…" for good.
+  await expect(
+    keyedAnswers.get("call-gone")?.("approved"),
+  ).rejects.toBeInstanceOf(NothingWaiting);
 });
