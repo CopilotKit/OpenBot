@@ -611,6 +611,12 @@ export const GetComputerRetentionResponse = zod
       .describe(
         "When OpenBot last removed this computer because no Bot had used it, if that was in the last 30 days. Null otherwise.",
       ),
+    removesSavedCopiesAt: zod.iso
+      .datetime({ offset: true })
+      .nullish()
+      .describe(
+        "When there is no computer but saved copies of an earlier one are left, as after a reset: when those copies are deleted if no Bot uses the computer first. Null when there is a computer, whose copies go with it at removesAt, and when no copies are due to be deleted. Absent from a server that doesn't say.",
+      ),
   })
   .describe(
     "When OpenBot removes a computer that no Bot has used, and when it last did.",
