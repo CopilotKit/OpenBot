@@ -55,9 +55,14 @@ export function unshowablePicturesInWords(): string {
  * of a Bot and of its subagent is held to a ceiling (the server's e2e prefix budget). The other
  * refusals (an empty file, a file misnamed as a picture OpenBot shows, a PDF or an Office file, an
  * Office file OpenBot can't open) are rare, and each one's answer says why and what to do (the
- * server's `storeBotFile`), so the Bot is told them when one happens rather than up front. The one
- * refusal only `send_file` makes, of contents written as text that aren't, is said in its own
- * description (`SEND_FILE_CONTENTS_TOOL_DESCRIPTION`).
+ * server's `storeBotFile`), so the Bot is told them when one happens rather than up front. Of the
+ * refusals only `send_file` makes, the ones a Bot can avoid up front (contents written as text that
+ * aren't, a path given as the contents, and, for a Bot offered the upload, a file uploaded as text
+ * that isn't) are said in its own description (`sendFileContentsToolDescription`); the rest (both or
+ * neither of `content` and `fileId`, contents that aren't base64, an upload it can't find, an
+ * argument it doesn't take beside a `fileId`, an upload of text whose stored contents are gone) only
+ * in the answer to the call. An argument it doesn't take beside the contents is dropped, as it
+ * always was, and the call logged.
  */
 const SENDABLE_FILES = `You can send any file up to the size limit, except a picture OpenBot can't show (${unshowablePicturesInWords()}). If a file is refused, the answer says why and what to do.`;
 
@@ -79,6 +84,15 @@ export const SEND_FILE_TOOL_DESCRIPTION = `Send a file from your workspace to th
  *
  * Found by a customer's connected Bot, which said it had "no file-attachment channel" and told the
  * person to pick the file up from a path on its machine.
+ *
+ * A `fileId` may stand in for the contents: the id of a file the Bot's harness uploaded to
+ * `POST /api/agent-tools/files` (docs/agent-frameworks.md). Arguments stay in the run's history, so a
+ * large file goes over HTTP once and only its id goes through the model. Only a Bot that holds a
+ * callback token of its own is shown `fileId` and told so (`sendFileContentsToolDescription`): that
+ * token is known to be its harness's, and the upload needs a token and the run's signed statement,
+ * which only the harness holds, never a model. The server reads a `fileId` from any Bot's call, and
+ * finds only this Bot's own unsent upload for the run's person, in that run's conversation, while
+ * the person is still in it.
  */
 export const SEND_FILE_CONTENTS_TOOL = "send_file";
 
@@ -86,7 +100,45 @@ export const SEND_FILE_CONTENTS_TOOL = "send_file";
 export const SEND_FILE_ENCODINGS = ["text", "base64"] as const;
 export type SendFileEncoding = (typeof SEND_FILE_ENCODINGS)[number];
 
-export const SEND_FILE_CONTENTS_TOOL_DESCRIPTION = `Send a file you made to the person, into this conversation, where they and everyone in it can open and download it. Give its name with its extension, such as report.md or chart.png, and its whole contents: the text itself for a text file (Markdown, plain text, CSV, JSON, HTML), or the bytes in base64 with encoding "base64" for anything else (a PDF, a picture, a spreadsheet, a slide deck). \`content\` is the file itself, never a path or file name: OpenBot can't read your machine. Contents written as text (encoding "text", the default) are refused under the name of a file that is never text, such as a picture OpenBot shows (${acceptedImagesInWords()}), a PDF, an Office file (${officeExtensionsInWords()}), a sound or video file, or a zip, and, under a name of no type OpenBot reads, when they are the base64 of such a file: send those with encoding "base64". Use this whenever you made a file for them anywhere OpenBot can't reach, such as on your own machine, or wrote one out yourself: the person can't open any path on your machine, so never tell them to pick a file up from one. For a file in your OpenBot computer's workspace, use ${SEND_FILE_TOOL} with its path instead. ${SENDABLE_FILES} You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives.`;
+/**
+ * The sentence only a Bot offered the upload is told (above). The upload is the harness's: it holds
+ * the callback token and the run's signed statement, and the model holds neither, so the model is
+ * never asked to make it, nor told of a token or a header: told to, it would try a request it can't
+ * make. A harness that uploads names its own way in (a `path` argument, say);
+ * docs/agent-frameworks.md says how a harness uploads. The upload keeps its name: a Bot is told so
+ * before it calls (here, and in the schema's own text for fileId) and, when it gave another name,
+ * after (the answer's `note`).
+ */
+const UPLOAD_INSTEAD =
+  "A file on your own machine that your harness uploaded to OpenBot goes by the fileId it was given: pass that fileId instead of its contents. It is sent under the name it was uploaded under, so a name given with it isn't used. The upload is your harness's to make, with a credential you don't hold, so never make the upload yourself.";
+
+/**
+ * The text rule below, as the server holds an upload to it (the server's `uploadRefusedAsText`):
+ * told only to a Bot offered the upload. The bytes are the file
+ * the harness uploaded, so the model is told to have the file itself uploaded, not to change an
+ * encoding it never chose.
+ */
+const UPLOADED_AS_TEXT =
+  "A file uploaded as text is held to the same rule: text uploaded under such a name, or the base64 of such a file uploaded as text, is refused; have the file itself uploaded.";
+
+/**
+ * `send_file`'s description for one Bot. `uploads`: the Bot holds a callback token of its own, so its
+ * harness is known to hold what `POST /api/agent-tools/files` asks for, and its model is told a file
+ * the harness uploaded goes by its fileId. Every other Bot is told of no upload, and sends the
+ * contents: one proved only by a listed agent's token or the deployment-wide token can still reach
+ * the address, but is not offered it.
+ */
+export function sendFileContentsToolDescription(options: {
+  uploads: boolean;
+}): string {
+  const upload = options.uploads ? ` ${UPLOAD_INSTEAD}` : "";
+  const uploadedAsText = options.uploads ? ` ${UPLOADED_AS_TEXT}` : "";
+  return `Send a file you made to the person, into this conversation, where they and everyone in it can open and download it. Give its name with its extension, such as report.md or chart.png, and its whole contents: the text itself for a text file (Markdown, plain text, CSV, JSON, HTML), or the bytes in base64 with encoding "base64" for anything else (a PDF, a picture, a spreadsheet, a slide deck). \`content\` is the file itself, never a path or file name: OpenBot can't read your machine.${upload} Contents written as text (encoding "text", the default) are refused under the name of a file that is never text, such as a picture OpenBot shows (${acceptedImagesInWords()}), a PDF, an Office file (${officeExtensionsInWords()}), a sound or video file, or a zip, and, under a name of no type OpenBot reads, when they are the base64 of such a file: send those with encoding "base64".${uploadedAsText} Use this whenever you made a file for them anywhere OpenBot can't reach, such as on your own machine, or wrote one out yourself: the person can't open any path on your machine, so never tell them to pick a file up from one. For a file in your OpenBot computer's workspace, use ${SEND_FILE_TOOL} with its path instead. ${SENDABLE_FILES} You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives.`;
+}
+
+/** `send_file`'s description for a Bot not offered the upload: it sends the contents. */
+export const SEND_FILE_CONTENTS_TOOL_DESCRIPTION =
+  sendFileContentsToolDescription({ uploads: false });
 
 /**
  * What the person reads when a Bot's file was refused as a picture OpenBot can't show: the pictures

@@ -30,8 +30,9 @@ import {
 } from "./attachments";
 import {
   officeExtensionsInWords,
-  SEND_FILE_TOOL_DESCRIPTION,
   SEND_FILE_CONTENTS_TOOL_DESCRIPTION,
+  SEND_FILE_TOOL_DESCRIPTION,
+  sendFileContentsToolDescription,
   sendFileUnsupported,
   unshowablePicturesInWords,
 } from "./send-file";
@@ -303,7 +304,8 @@ describe("the one list of files OpenBot reads", () => {
     const sendable =
       "You can send any file up to the size limit, except a picture OpenBot can't show (AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF). If a file is refused, the answer says why and what to do.";
     expect(SEND_FILE_TOOL_DESCRIPTION).toContain(sendable);
-    expect(SEND_FILE_CONTENTS_TOOL_DESCRIPTION).toContain(sendable);
+    for (const uploads of [true, false])
+      expect(sendFileContentsToolDescription({ uploads })).toContain(sendable);
     expect(SEND_FILE_TOOL_DESCRIPTION).not.toContain(
       "anything else is refused",
     );
@@ -418,6 +420,64 @@ describe("eitherOf", () => {
     expect(eitherOf(["PNG"])).toBe("PNG");
     expect(eitherOf(["PNG", "JPEG"])).toBe("PNG or JPEG");
     expect(eitherOf(["PNG", "JPEG", "GIF"])).toBe("PNG, JPEG or GIF");
+  });
+});
+
+/*
+ * THE FILEID IS NAMED ONLY TO A BOT WHOSE HARNESS CAN UPLOAD. `POST /api/agent-tools/files` takes a
+ * callback token and the run's signed statement, which only a connected Bot's harness holds, never
+ * its model; a built-in Bot told of a fileId would invent one, and a model told to upload with "your
+ * callback token" would try a request it can't make. So the model is told only that a file its
+ * harness uploaded goes by its fileId, and never to make the upload itself.
+ */
+describe("send_file's description", () => {
+  test("tells a Bot whose harness can upload to send the fileId it was given", () => {
+    const description = sendFileContentsToolDescription({ uploads: true });
+    expect(description).toContain(
+      "A file on your own machine that your harness uploaded to OpenBot goes by the fileId it was given",
+    );
+    expect(description).toContain("never make the upload yourself");
+  });
+
+  // The server sends an upload under the name it was uploaded under (send-file-tool.ts `nameKept`).
+  test("tells a Bot offered the upload that a name given with a fileId isn't used, and no other Bot", () => {
+    const words = "a name given with it isn't used";
+    expect(sendFileContentsToolDescription({ uploads: true })).toContain(words);
+    expect(sendFileContentsToolDescription({ uploads: false })).not.toContain(
+      "fileId",
+    );
+  });
+
+  /*
+   * The server holds a file uploaded as text to the rule for contents written as text
+   * (send-file-tool.ts `uploadRefusedAsText`), so a Bot offered the upload is told so up front.
+   */
+  test("tells a Bot whose harness can upload that a file uploaded as text is held to the text rule", () => {
+    const description = sendFileContentsToolDescription({ uploads: true });
+    expect(description).toContain(
+      "A file uploaded as text is held to the same rule",
+    );
+    expect(description).toContain("have the file itself uploaded");
+  });
+
+  test("asks the model for no credential or header it doesn't hold", () => {
+    const description = sendFileContentsToolDescription({ uploads: true });
+    for (const held of [
+      "callback token",
+      "x-openbot-agent-token",
+      "x-openbot-run",
+      "x-openbot-file-name",
+      "POST /api/agent-tools/files",
+    ])
+      expect(description).not.toContain(held);
+  });
+
+  test("never names the upload to a Bot that can't reach it", () => {
+    const description = sendFileContentsToolDescription({ uploads: false });
+    expect(description).not.toContain("/api/agent-tools/files");
+    expect(description).not.toContain("fileId");
+    expect(description).not.toContain("upload");
+    expect(description).toContain("its whole contents");
   });
 });
 
