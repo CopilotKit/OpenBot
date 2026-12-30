@@ -154,6 +154,19 @@ sent when the turn ends.
 When a Bot stops to ask you before it uses a tool, see
 [Approvals, "When a Bot asks by itself"](approvals.md#when-a-bot-asks-by-itself).
 
+## When a question says "Not answered"
+
+A Bot can put a question in the conversation: something to approve, a choice, a form, or a Bot or
+skill to create. If the question ends before you answer it, its card says **Not answered**, whatever
+Bot asked:
+
+- **The conversation went on without an answer.** The Bot withdrew the question, its turn failed, or
+  someone pressed **Stop**.
+- **The Bot didn't take your answer.** You answered, and the Bot turned the answer down.
+
+If the Bot had already stopped waiting when you pressed the button, the card says it couldn't send
+your answer. Either way, send a message with what you want instead.
+
 ## See what a Bot is doing
 
 While a Bot works, the line under your message says what it's doing: the step it's on, or a short

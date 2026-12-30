@@ -1,4 +1,4 @@
-import { useFrontendTool, useHumanInTheLoop } from "@copilotkit/react-core/v2";
+import { useFrontendTool } from "@copilotkit/react-core/v2";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import {
@@ -21,6 +21,7 @@ import {
 } from "@/lib/agents/proposal";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { type OfferRule, useOfferedTo } from "@/lib/copilot/bot-offer";
+import { usePersonTool } from "@/lib/copilot/person-waits";
 import { grantPlugin, invalidatePlugins } from "@/lib/plugins/mutations";
 import { queryClient } from "@/query-client";
 
@@ -94,7 +95,7 @@ export function BotTools() {
     handler: async () => answerListBotSkills(queryClient),
   });
 
-  useHumanInTheLoop({
+  usePersonTool({
     name: "save_bot",
     description:
       "Put a finished coworker in front of the person to create. They see its name, its job, the whole of its standing instructions and the skills it will hold, and nothing is written unless they press the button. Call this once, at the end, after they have agreed to what the coworker will be told to do — not to check your draft.",

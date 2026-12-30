@@ -5,6 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
+import {
+  answerObject,
+  NOT_ANSWERED,
+  unansweredLine,
+} from "@/lib/copilot/unanswered";
+import { useSendAnswer } from "@/lib/copilot/use-send-answer";
+import { failureSaid } from "@/lib/load-failure";
 import { Badge, GalleryFrame } from "./frame";
 
 const Field = z
@@ -64,14 +71,8 @@ function isRespond(value: unknown): value is Respond {
   return typeof value === "function";
 }
 function readAnswer(result: unknown): FormAnswer | null {
-  try {
-    const parsed = Submitted.safeParse(
-      typeof result === "string" ? JSON.parse(result) : result,
-    );
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
+  const parsed = Submitted.safeParse(answerObject(result));
+  return parsed.success ? parsed.data : null;
 }
 
 /** Decision render props remain wrapped, just like askApproval and askChoice. */
@@ -164,11 +165,14 @@ function FormEntry({
   const prefix = useId();
   const [values, setValues] = useState(new Map<string, string>());
   const [errors, setErrors] = useState(new Map<string, string>());
-  const [failure, setFailure] = useState(false);
-  const [sending, setSending] = useState(false);
+  const { sending, error, send } = useSendAnswer(
+    respond,
+    "Couldn't send your answers. Try again.",
+  );
   const [submitted, setSubmitted] = useState<FormAnswer | null>(null);
   const sendingRef = useRef(false);
-  const answer = result ?? submitted;
+  // Once the call is over its result is the record, whatever was sent from here.
+  const answer = complete ? result : submitted;
   const finished = complete || answer !== null;
 
   async function submit(form: HTMLFormElement) {
@@ -212,21 +216,12 @@ function FormEntry({
       return;
     }
     sendingRef.current = true;
-    setSending(true);
-    setFailure(false);
     const response: FormAnswer = {
       status: "submitted",
       values: Object.fromEntries(entries),
     };
-    try {
-      await respond(response);
-      setSubmitted(response);
-    } catch {
-      sendingRef.current = false;
-      setFailure(true);
-    } finally {
-      setSending(false);
-    }
+    if (await send(response)) setSubmitted(response);
+    else sendingRef.current = false;
   }
 
   return (
@@ -234,8 +229,8 @@ function FormEntry({
       title={args.title}
       caption={args.description}
       action={
-        <Badge tone={finished ? "positive" : "caution"}>
-          {finished ? "Submitted" : "Waiting on you"}
+        <Badge tone={answer ? "positive" : finished ? "neutral" : "caution"}>
+          {answer ? "Submitted" : finished ? NOT_ANSWERED : "Waiting on you"}
         </Badge>
       }
       // Under the fields, outside the fold: a long form still shows the button that sends it.
@@ -274,7 +269,7 @@ function FormEntry({
             </dl>
           ) : (
             <p className="text-sm text-muted-foreground">
-              This form has been completed. Its saved answers are unavailable.
+              {unansweredLine(submitted !== null)}
             </p>
           )}
         </div>
@@ -380,9 +375,9 @@ function FormEntry({
               </div>
             );
           })}
-          {failure && (
+          {error && (
             <p role="alert" className="text-sm text-destructive">
-              Couldn't send your answers. Try again.
+              {failureSaid(error)}
             </p>
           )}
         </form>

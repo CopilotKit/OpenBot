@@ -67,6 +67,7 @@ export function DecisionCard({
   answer,
   onSubmit,
   submitting = false,
+  disabled = false,
   error,
   submitLabel,
   className,
@@ -85,6 +86,8 @@ export function DecisionCard({
   onSubmit: (value: string, text: string) => void;
   /** An answer is on its way: everything holds still. */
   submitting?: boolean;
+  /** Drawn, but not answerable yet: nothing is on its way, so nothing says it is. */
+  disabled?: boolean;
   /** Why the last answer didn't go, kept whole so a hold is drawn calmly (lib/load-failure.tsx). */
   error?: Failure | null;
   /** The button's label when it shouldn't echo the picked answer. */
@@ -101,12 +104,13 @@ export function DecisionCard({
   const field = useRef<HTMLInputElement>(null);
   const card = useRef<HTMLElement>(null);
   const waiting = !answer;
-  const keyed = useNewestDecision(id, waiting && !submitting);
+  const held = submitting || disabled;
+  const keyed = useNewestDecision(id, waiting && !held);
 
   const values = [...options.map((option) => option.value)];
   if (other) values.push(OTHER);
   const pickedOption = options.find((option) => option.value === picked);
-  const canSend = !submitting && (picked !== OTHER || text.trim().length > 0);
+  const canSend = !held && (picked !== OTHER || text.trim().length > 0);
   const send = () => {
     if (canSend) onSubmit(picked, picked === OTHER ? text.trim() : "");
   };
@@ -234,7 +238,7 @@ export function DecisionCard({
                       aria-label={option.label}
                       checked={picked === option.value}
                       className="peer sr-only"
-                      disabled={submitting}
+                      disabled={held}
                       name={id}
                       onChange={() => pick(option.value)}
                       type="radio"
@@ -266,7 +270,7 @@ export function DecisionCard({
                       aria-label={other.placeholder}
                       checked={picked === OTHER}
                       className="peer sr-only"
-                      disabled={submitting}
+                      disabled={held}
                       name={id}
                       onChange={() => pick(OTHER)}
                       type="radio"
@@ -276,7 +280,7 @@ export function DecisionCard({
                     <input
                       aria-label="Your answer"
                       className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-                      disabled={submitting}
+                      disabled={held}
                       onChange={(event) => setText(event.target.value)}
                       onFocus={() => setPicked(OTHER)}
                       onKeyDown={(event) => {

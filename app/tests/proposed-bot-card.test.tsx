@@ -320,3 +320,47 @@ test("an answer written before Bot pages existed still links to the coworker it 
     ),
   ).toBe("agent_9");
 });
+
+/**
+ * A call that ended with a result this card never gave: the Bot refused it, its run failed, or its
+ * turn was stopped. It used to read "Done" over the refusal.
+ */
+test("a call the Bot refused itself is not answered, never done", async () => {
+  const view = routed(
+    <ProposedBotCard
+      args={DRAFT}
+      create={async () => MADE}
+      result="Error: The tool use was rejected."
+    />,
+  );
+
+  expect(await view.findByText("Not answered")).toBeTruthy();
+  expect(view.queryByText("Done")).toBeNull();
+  expect(view.queryByRole("button")).toBeNull();
+});
+
+test("a Bot made as its turn was stopped is still said to be made, with its link", async () => {
+  let refuse: (reason: Error) => void = () => {};
+  const card = (result?: string) => (
+    <ProposedBotCard
+      args={DRAFT}
+      create={async () => MADE}
+      respond={
+        result === undefined
+          ? () => new Promise<void>((_, reject) => (refuse = reject))
+          : undefined
+      }
+      result={result}
+    />
+  );
+  const view = routed(card());
+  await userEvent.click(await view.findByText("Create it"));
+  await waitFor(() => expect(view.getByText("Creating…")).toBeTruthy());
+
+  // Nothing waits for the answer any more: the card can't stay on "Creating…".
+  refuse(new Error("Nothing is waiting."));
+
+  const link = await view.findByText("Open Renewal Desk");
+  expect(link.closest("a")?.getAttribute("href")).toBe("/bots/agent_1");
+  expect(view.queryByText("Creating…")).toBeNull();
+});

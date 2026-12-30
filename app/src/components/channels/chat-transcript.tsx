@@ -29,6 +29,7 @@ import {
   readToolName,
 } from "@openbot/shared/tool-name";
 import { SEARCH_TOOLS } from "@openbot/shared/tool-search";
+import { onlyForwarded } from "@openbot/shared/tool-steps";
 import {
   readTurnOrigin,
   TURN_ORIGIN_ACTIVITY,
@@ -2908,7 +2909,8 @@ const ToolCallBody = memo(function ToolCallBody({
       ? null
       : renderToolCall({
           toolCall,
-          ...(result === undefined
+          // Handed to the page and waiting there is not answered: a question would be drawn as over.
+          ...(result === undefined || onlyForwarded(result)
             ? {}
             : {
                 toolMessage: {
