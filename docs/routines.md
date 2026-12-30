@@ -373,6 +373,13 @@ doesn't make a new one behind your back: the routine pauses, and that start is i
 skipped, with why: "Paused: its conversation was deleted". Turn it back on, or press **Run now**, and it starts a fresh conversation
 named after the routine and reports there from then on.
 
+### When a run is refused before it starts
+
+A run can be refused before it starts: an admin has turned off **Use Bots**, or the Bot's model isn't
+one your organization allows, for example. Its conversation then says **Routine didn't run**, with
+why. That stays at the point in the conversation where it happened: once the routine runs again, its
+newest reply is below it. In a long conversation, scroll back to see an old one.
+
 ## The fatigue rule
 
 A routine that fails posts exactly one message about it — the first failure after a success, not
