@@ -95,7 +95,7 @@ describe.concurrent.skipIf(!asked)(
               const taxed = state === TAXED || state === CARD_DECLINED;
               if (state.admin) {
                 await expectSettled(() => price.textContent()).toContain("$");
-                expect(
+                await expectSettled(async () =>
                   ((await price.textContent()) ?? "").includes("before tax"),
                 ).toBe(taxed);
                 expect(
