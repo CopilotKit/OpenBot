@@ -8,7 +8,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SkillsSettingsPage } from "@/components/skills/skills-settings-page";
 import { authKeys } from "@/lib/auth/queries";
@@ -193,6 +193,22 @@ test("your written and learned skills are one list, each marked with how it was 
   await user.type(search, "{Backspace>6/}");
   expect(within(yours).getByText("Weekly report")).toBeTruthy();
 });
+
+/*
+ * OB-DESIGN-6, found in dogfooding (19 Dec 2026): someone wanted one skill on one Bot and found
+ * nothing on Skills saying where. Your skills now says it, over the skills that open; the wording is
+ * what's under test here.
+ */
+for (const edition of ["team", "personal"] as const) {
+  test(`in the ${edition} edition, Your skills says to open a skill to choose which Bots use it`, async () => {
+    const view = draw(edition);
+    await view.findByRole("heading", { name: "Plugins" });
+    const yours = section(view, "Your skills");
+    await waitFor(() =>
+      expect(yours.textContent).toContain("choose which Bots use it."),
+    );
+  });
+}
 
 test("in the personal edition, the skills written for every Bot are yours too, and open their own page", async () => {
   const view = draw("personal");

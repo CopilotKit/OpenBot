@@ -83,6 +83,11 @@ follows them, without being asked, so a skill's one-liner should say when to use
 yourself, type `/` and choose it. A Bot you connect from elsewhere gets the same list and the same
 way to read a skill.
 
+To choose which Bots use a skill of yours, open it on **Skills** (under **Plugins** in the sidebar):
+each of your Bots has a switch there. The list says how many Bots use each skill ("All Bots",
+"2 of 5 Bots"), and a Bot's own **Skills** page has a switch per skill too. The skills your admin
+wrote for everyone are the admin's to assign.
+
 ### 5. It reads the sheet through a connector
 
 A **connector** is a service the Bot uses as you: Google Sheets, Gmail, Notion. You connect it once,
@@ -441,12 +446,12 @@ Credentials as separate places.
 
 ## Plugins
 
-Open **Plugins** in the sidebar. The **Skills** tab is where you write, teach,
-and review reusable instructions. Switch to **Connectors** to browse services,
-connect an account, or manage the tools your Bots can use. **Search skills**
-filters skills, and **Search connectors** filters connectors. Use **Add skill** to write or
-upload a skill, or **Add connector** to add a custom MCP server if you have permission.
-The command palette also opens Skills and Connectors directly.
+Open **Plugins** in the sidebar. It opens on the **Connectors** tab, where you browse
+services, connect an account, or manage the tools your Bots can use. Switch to **Skills** to
+write, teach, and review reusable instructions. **Search connectors** filters connectors, and
+**Search skills** filters skills. Use **Add connector** to add a custom MCP server if you have
+permission, or **Add skill** to write or upload a skill.
+The command palette also opens Connectors and Skills directly.
 
 ## Open Settings and Admin settings
 
