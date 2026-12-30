@@ -1242,6 +1242,13 @@ impl FolderIdentity {
     fn still_granted(&self, granted: &FolderIdentity) -> bool {
         self == granted
     }
+
+    /// Whether this may be `other`, by volume and file number alone, so whatever path each was
+    /// opened by. On a volume with no serial number, two folders can read the same: enough to
+    /// make one wait for the other, never to grant one.
+    pub fn may_be(&self, other: &FolderIdentity) -> bool {
+        (self.volume, self.node) == (other.volume, other.node)
+    }
 }
 
 /// Whether `path` is a network share's own root (`\\server\share`, `\\?\UNC\server\share\`): the
