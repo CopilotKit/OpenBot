@@ -216,6 +216,8 @@ test("what happened to an organization reads in words, and none of it as blocked
     "organization.member_joined": "Join an organization",
     "organization.member_removed": "Remove a member",
     "organization.member_role_changed": "Change a member's role",
+    "organization.plan_canceled": "Cancel the plan",
+    "organization.plan_kept": "Keep the plan",
   };
   const types = Object.keys(ORGANIZATION_WORDS);
   /*

@@ -45,6 +45,7 @@ import {
   chiefOfStaffAppsQueryOptions,
   type ReadApp,
 } from "@/lib/chief-of-staff/queries";
+import { useReadOnly } from "@/lib/licence/read-only";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
@@ -64,14 +65,17 @@ const firstLooksStarted = new Set<string>();
  * A Chief of Staff that has never looked (a read made it, and nobody has opened it yet) runs its
  * first look as the page opens, live in its conversation, as Set up did. Once per Chief of Staff per
  * page load: leaving and coming back while that look runs starts no second one. Not while
- * proactivity is off for the person or they paused it.
+ * proactivity is off for the person or they paused it, and not while OpenBot is read-only for want of a
+ * payment: it runs once somebody has paid.
  */
 export function useFirstLook(
   chiefOfStaff: Configured | null,
   off: string | null,
 ) {
   const firstLook = useMutation(firstLookMutationOptions(queryClient));
+  const readOnly = useReadOnly();
   const due =
+    !readOnly &&
     chiefOfStaff !== null &&
     chiefOfStaff.hasLooked === false &&
     off === null &&
@@ -106,6 +110,7 @@ export function PauseRow({
   off: string | null;
 }) {
   const pause = useMutation(pauseChiefOfStaffMutationOptions(queryClient));
+  const readOnly = useReadOnly();
   const paused = pause.isPending
     ? pause.variables
     : chiefOfStaff.paused === true;
@@ -119,7 +124,9 @@ export function PauseRow({
           <ItemDescription>
             {paused
               ? "It doesn't look until you switch this off. Your Bots look on their own schedules."
-              : "It looks on its schedule. Pause it to stop for a while."}
+              : readOnly
+                ? "It doesn't look while OpenBot is read-only."
+                : "It looks on its schedule. Pause it to stop for a while."}
           </ItemDescription>
           {pause.error ? (
             <p className="text-destructive text-sm" role="alert">

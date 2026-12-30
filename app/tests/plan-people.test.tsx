@@ -272,6 +272,37 @@ test("on the Organization page an admin whose runs go on sees every member who w
   expect(view.queryByText("Who can add a card")).toBeNull();
 });
 
+test("an admin whose last card was declined reads it in the dialog and on the Organization page", async () => {
+  signedInAs("admin");
+  plan = {
+    ...usedUpMember(),
+    admins: undefined,
+    addCardUrl: ADD_CARD,
+    billingUrl: "/api/auth/hosted/billing",
+    cardOnFile: false,
+    cardDeclined: true,
+    heldBack: [],
+    heldBackCount: 0,
+  };
+  const view = open(<OrganizationSettingsPage />);
+  await waitFor(() => expect(dialog()).not.toBeNull());
+  const told = within(dialog() as HTMLElement);
+  await waitFor(() =>
+    expect(told.getByRole("heading").textContent).toBe(
+      "Your last card was declined",
+    ),
+  );
+  expect(
+    told.getByRole("link", { name: "Add a card" }).getAttribute("href"),
+  ).toBe(ADD_CARD);
+  // The free trial isn't why Bots stopped, so its full bar isn't there.
+  expect(told.queryByRole("progressbar")).toBeNull();
+  const row = view
+    .getByText("Plan", { exact: true })
+    .closest("[data-slot=item]");
+  expect(row?.textContent).toContain("Your last card was declined");
+});
+
 test("nobody waiting, or a plan that names nobody, adds nothing to the Organization page", async () => {
   signedInAs("admin");
   plan = {

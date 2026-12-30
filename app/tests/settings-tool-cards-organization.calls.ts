@@ -34,6 +34,7 @@ export type Scene =
   | "components"
   | "org-reads"
   | "org-changes"
+  | "org-plan"
   | "people-lists"
   | "teams-more";
 
@@ -236,8 +237,7 @@ const SAVE: OrgChange = {
     },
     { label: "CSS", before: null, after: ".eta { display: flex; gap: 6px; }" },
   ],
-  affected:
-    "Nobody yet. A draft shows only in Playground until it's published.",
+  affected: "Nobody yet. Only admins see a draft until it's published.",
 };
 
 const COMPONENT_BOTS: OrgChange = {
@@ -314,6 +314,36 @@ const STOP: OrgChange = {
     count: 1,
     people: [{ ...PRIYA, effect: "changes" }],
   },
+};
+
+const CANCEL_PLAN: OrgChange = {
+  before: { planRenews: true },
+  after: { planRenews: false },
+  summary: "Cancel Northwind Freight's plan",
+  changes: [
+    {
+      label: "Plan",
+      before: "Renews every month",
+      after: "Ends on January 28, 2099",
+    },
+  ],
+  affected:
+    "Everyone in Northwind Freight keeps their Bots running until then. After that, people with free Bot runs left can use those. Nothing is deleted and nothing is refunded. Seats added this month are billed on one last invoice.",
+};
+
+const KEEP_PLAN: OrgChange = {
+  before: { planRenews: false },
+  after: { planRenews: true },
+  summary: "Keep Northwind Freight's plan",
+  changes: [
+    {
+      label: "Plan",
+      before: "Ends on January 28, 2099",
+      after: "Renews every month",
+    },
+  ],
+  affected:
+    "Everyone in Northwind Freight keeps their Bots running, and the plan is billed every month as before.",
 };
 
 const CANCEL: OrgChange = {
@@ -654,7 +684,12 @@ export const ORG_CALLS: OrgCall[] = [
         withheldFrom: 0,
       },
       code: (SAVE.after as { code: unknown }).code,
-      screens: [{ label: "Playground", path: "/admin/playground" }],
+      screens: [
+        {
+          label: "Shipment ETA",
+          path: "/admin/components/custom_shipment_eta",
+        },
+      ],
     },
   }),
 
@@ -874,6 +909,79 @@ export const ORG_CALLS: OrgCall[] = [
     args: { action: "update_computer", computer: "Scout" },
     state: "running",
   },
+
+  // The organization's plan: its invoices, canceling it and keeping it.
+  ran({
+    id: "call-invoices",
+    scene: "org-plan",
+    ask: "What have we been billed?",
+    tool: "manage_organization",
+    args: { action: "invoices" },
+    output: {
+      ...base("organization", "invoices"),
+      invoices: [
+        {
+          id: "in_dec",
+          issuedAt: "2026-12-28T12:00:00.000Z",
+          total: "$1,088.75",
+          status: "unpaid",
+        },
+        {
+          id: "in_nov",
+          issuedAt: "2026-11-28T12:00:00.000Z",
+          total: "$10.88",
+          status: "paid",
+        },
+        {
+          id: "in_oct",
+          issuedAt: "2026-10-28T12:00:00.000Z",
+          total: "$16.32",
+          status: "partially_refunded",
+          refunded: "$5.44",
+        },
+      ],
+      screens: [
+        { label: "Organization settings", path: "/settings/organization" },
+      ],
+    },
+  }),
+  waiting({
+    id: "call-cancel-plan-waiting",
+    scene: "org-plan",
+    ask: "Cancel our plan.",
+    tool: "manage_organization",
+    args: { action: "cancel_plan" },
+    change: CANCEL_PLAN,
+  }),
+  ran({
+    id: "call-cancel-plan-done",
+    scene: "org-plan",
+    ask: "Allowed.",
+    tool: "manage_organization",
+    args: { action: "cancel_plan" },
+    change: CANCEL_PLAN,
+    output: {
+      ...base("organization", "cancel_plan"),
+      planEndsAt: "2099-01-28T12:00:00.000Z",
+      screens: [
+        { label: "Organization settings", path: "/settings/organization" },
+      ],
+    },
+  }),
+  ran({
+    id: "call-keep-plan-done",
+    scene: "org-plan",
+    ask: "Actually, keep it.",
+    tool: "manage_organization",
+    args: { action: "keep_plan" },
+    change: KEEP_PLAN,
+    output: {
+      ...base("organization", "keep_plan"),
+      screens: [
+        { label: "Organization settings", path: "/settings/organization" },
+      ],
+    },
+  }),
 
   // manage_people's lists and canceling an invitation.
   ran({

@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { Fragment, useState } from "react";
-import { IconUsersGroup } from "@/components/icons";
+import { Fragment, type ReactNode, useState } from "react";
+import { IconUser, IconUsersGroup } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import { PeopleTypeahead } from "@/components/teams/people-typeahead";
@@ -26,7 +26,6 @@ import { Separator } from "@/components/ui/separator";
 import type {
   BotAccess,
   BotAccessCheck,
-  BotAccessGrant,
   BotAccessVia,
   BotViewerAccess,
 } from "@/lib/api/generated/model";
@@ -42,6 +41,11 @@ import {
   botAccessQueryOptions,
   checkBotAccessQueryOptions,
 } from "@/lib/bot-access/queries";
+import {
+  alsoReached,
+  publicationReach,
+  whoCanUseIt,
+} from "@/lib/bot-access/who-can-use";
 import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
 import {
   accessCheckWords,
@@ -49,7 +53,11 @@ import {
 } from "@/lib/bot-admin/viewer-words";
 import { failureSaid } from "@/lib/load-failure";
 import { personLabel } from "@/lib/people/deleted-user";
-import { teamPickerPagesQueryOptions } from "@/lib/teams/queries";
+import type { TeamBot } from "@/lib/team-bots";
+import {
+  type TeamSummary,
+  teamPickerPagesQueryOptions,
+} from "@/lib/teams/queries";
 import { queryClient } from "@/query-client";
 
 /** The two roles a person or team is given, as a person reads them. */
@@ -70,31 +78,28 @@ function grantRole(role: string): BotGrantRole {
   return role === "bot_admin" ? "bot_admin" : "user";
 }
 
-/** "1 team, 3 people": who a Bot is shared with, counted, teams first. */
-export function sharedWithCount(grants: readonly BotAccessGrant[]): string {
-  const teams = grants.filter(
-    (grant) => grant.principal.type === "team",
-  ).length;
-  const people = grants.length - teams;
-  const parts = [
-    teams > 0 ? `${teams} ${teams === 1 ? "team" : "teams"}` : null,
-    people > 0 ? `${people} ${people === 1 ? "person" : "people"}` : null,
-  ].filter((part) => part !== null);
-  return parts.length === 0 ? "Only the owner" : parts.join(", ");
-}
-
 /**
  * Who a Bot is shared with (Bot Admin): its owner, locked, then each person and team it is shared
  * with as a User or a Bot admin. Whoever may share it adds people and teams; whoever may manage its
  * access changes their role or takes it away; its owner or an admin gives it to someone else. Every
  * verdict is the server's (`viewerAccess`); the screen only draws it.
+ *
+ * The line at the top is everyone who can use it, publishing included, and the rows under it are the
+ * same people and teams, each saying what gives it to them.
  */
 export function SharedWithSection({
   botId,
   viewer,
+  isPublic,
+  published,
+  teams,
 }: {
   botId: string;
   viewer: BotViewerAccess;
+  isPublic: boolean;
+  published: TeamBot | undefined;
+  /** The teams it is published and assigned to, by id: null for one deleted since. */
+  teams: ReadonlyMap<string, TeamSummary | null>;
 }) {
   const access = useQuery(botAccessQueryOptions(botId));
   const put = useMutation(putBotAccessGrantMutationOptions(queryClient));
@@ -104,7 +109,7 @@ export function SharedWithSection({
   return (
     <PageSection
       description={
-        access.data ? sharedWithCount(access.data.grants) : undefined
+        access.data ? whoCanUseIt(access.data, published) : undefined
       }
       title="Shared with"
     >
@@ -131,8 +136,11 @@ export function SharedWithSection({
           <SharedWithRows
             access={access.data}
             busy={busy}
+            isPublic={isPublic}
             onRemove={(principal) => remove.mutate({ botId, principal })}
             onRole={(principal, role) => put.mutate({ botId, principal, role })}
+            published={published}
+            teams={teams}
             viewer={viewer}
           />
         </div>
@@ -227,15 +235,123 @@ function AddPeopleOrTeams({
   );
 }
 
-/** The owner's row, locked, then a row for each person and team, then everyone if it is open. */
+/** Why everyone in the organization can use it, on their row. */
+function everyoneNote(isPublic: boolean, published: TeamBot | undefined) {
+  switch (publicationReach(published).everyone) {
+    case "published":
+      return "Set by publishing it, below";
+    case "assigned":
+      return "Assigned to everyone by an admin";
+    default:
+      return isPublic ? "Set by its visibility, in Setup" : "Open to everyone";
+  }
+}
+
+/** One that publishing it gives it to: read here, changed where it is published. */
+function PublishedRow({
+  icon,
+  name,
+  note,
+}: {
+  icon: ReactNode;
+  name: string;
+  note: string;
+}) {
+  return (
+    <>
+      <Separator />
+      <Item size="sm">
+        <ItemMedia variant="icon">{icon}</ItemMedia>
+        <ItemContent className="min-w-0">
+          <ItemTitle className="w-auto [overflow-wrap:anywhere]">
+            {name}
+          </ItemTitle>
+          <ItemDescription>{note}</ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          <span className="text-muted-foreground text-sm">User</span>
+        </ItemActions>
+      </Item>
+    </>
+  );
+}
+
+/** Everyone publishing it gives it to, besides whoever has a role on it above. */
+function PublishedRows({
+  access,
+  isPublic,
+  published,
+  teams,
+}: {
+  access: BotAccess;
+  isPublic: boolean;
+  published: TeamBot | undefined;
+  teams: ReadonlyMap<string, TeamSummary | null>;
+}) {
+  const also = alsoReached(access, published);
+  const byPublishing = (listed: readonly string[] | undefined, one: string) =>
+    listed?.includes(one)
+      ? "Set by publishing it, below"
+      : "Assigned by an admin";
+  return (
+    <>
+      {also.teams.map((teamId) => (
+        <PublishedRow
+          icon={<IconUsersGroup />}
+          key={`team:${teamId}`}
+          name={teams.get(teamId)?.name ?? "A team"}
+          note={byPublishing(published?.teams, teamId)}
+        />
+      ))}
+      {also.people.map((email) => (
+        <PublishedRow
+          icon={<IconUser />}
+          key={`person:${email}`}
+          name={email}
+          note="Set by publishing it, below"
+        />
+      ))}
+      {also.groups.map((group) => (
+        <PublishedRow
+          icon={<IconUsersGroup />}
+          key={`group:${group}`}
+          name={`Group ${group}`}
+          note={byPublishing(published?.groups, group)}
+        />
+      ))}
+      {also.untold ? (
+        <PublishedRow
+          icon={<IconUsersGroup />}
+          name="Specific people and teams"
+          note="Set by publishing it, below"
+        />
+      ) : null}
+      {access.openToEveryone || publicationReach(published).everyone ? (
+        <PublishedRow
+          icon={<IconUsersGroup />}
+          name="Everyone in the organization"
+          note={everyoneNote(isPublic, published)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** The owner's row, locked, then a row for each person and team, then whoever publishing it adds. */
 function SharedWithRows({
   access,
+  isPublic,
+  published,
+  teams,
   viewer,
   busy,
   onRole,
   onRemove,
 }: {
   access: BotAccess;
+  isPublic: boolean;
+  published: TeamBot | undefined;
+  teams: ReadonlyMap<string, TeamSummary | null>;
   viewer: BotViewerAccess;
   busy: boolean;
   onRole: (principal: BotPrincipal, role: BotGrantRole) => void;
@@ -330,23 +446,12 @@ function SharedWithRows({
           </Fragment>
         );
       })}
-      {access.openToEveryone ? (
-        <>
-          <Separator />
-          <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconUsersGroup />
-            </ItemMedia>
-            <ItemContent>
-              <ItemTitle>Everyone in the organization</ItemTitle>
-              <ItemDescription>Set by publishing it, below</ItemDescription>
-            </ItemContent>
-            <ItemActions>
-              <span className="text-muted-foreground text-sm">User</span>
-            </ItemActions>
-          </Item>
-        </>
-      ) : null}
+      <PublishedRows
+        access={access}
+        isPublic={isPublic}
+        published={published}
+        teams={teams}
+      />
     </PageRows>
   );
 }

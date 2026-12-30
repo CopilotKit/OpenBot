@@ -5,6 +5,7 @@ import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { LicenceBanner } from "@/components/layout/licence-banner";
 import { SupportSessionBanner } from "@/components/layout/support-session-banner";
+import { BillingBanner } from "@/components/licence/billing-bar";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
@@ -77,6 +78,7 @@ export function OpenDuetFrame({ children }: { children: ReactNode }) {
         <BotsNavBadge />
       </div>
       <SupportSessionBanner />
+      <BillingBanner />
       <ConnectionBanner />
       <MovedAppsBanner />
       <MovedBotKeysBanner />

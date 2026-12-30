@@ -190,14 +190,35 @@ function folderWords(
 }
 
 /**
+ * Whether a rule is the one a Bot keeps after a move until the person confirms it: only where the
+ * server says so (`moveHold`).
+ */
+export function isMoveHoldRule(
+  rule: Pick<ApprovalRuleRow, "moveHold">,
+): boolean {
+  return rule.moveHold === true;
+}
+
+/** What the move rule's row says it does, in place of "Locked". */
+export const MOVE_HOLD_RULE_TEXT =
+  "This Bot asks before every change and can't reach the web or apps until its move is confirmed or you remove this rule.";
+
+/** What the move rule's row says when the rule is the organization's. */
+export const ORGANIZATION_MOVE_HOLD_RULE_TEXT =
+  "This Bot can't reach the web or apps until an admin removes the rule that asks before every change, in the organization's approval rules.";
+
+/**
  * One saved rule, as a row: what it matches, and what a Bot does about it. A locked rule — a team
  * rule seen by a member, or a personal rule the team has switched off — states its behaviour and
- * offers nothing to change.
+ * offers nothing to change. The move rule, the person's or the organization's, says what it does
+ * and never offers its behaviour. Whoever may change the Bot can remove the person's, locked or not;
+ * an admin can remove the organization's from its rules, and a member can't.
  */
 export function RuleRow({
   rule,
   team,
   locked,
+  mayChangeBot,
   disabled,
   onRevoke,
   onChange,
@@ -205,12 +226,17 @@ export function RuleRow({
   rule: ApprovalRuleRow;
   team?: boolean;
   locked?: boolean;
+  /** Whether the person may change the Bot this rule is for: only then is the move rule removable. */
+  mayChangeBot?: boolean;
   /** A write on this rule is out: it waits, and still applies, until the server has answered. */
   disabled: boolean;
   onRevoke: () => void;
   onChange: (behaviour: RuleBehaviour) => void;
 }) {
   const labels = team ? TEAM_BEHAVIOUR_LABELS : BEHAVIOUR_LABELS;
+  const held = isMoveHoldRule(rule);
+  const fixed = held || locked;
+  const removable = held && !team ? Boolean(mayChangeBot) : !locked;
   // The action in its approval card's words is the title ("Click", "Any action on Gmail"); the rest
   // of what the rule matches is the line beneath, never clamped, since two rules for one action
   // differ only there. The title already names an app's rule's place.
@@ -253,7 +279,13 @@ export function RuleRow({
             {match}
           </ItemDescription>
         ) : null}
-        {locked ? <ItemDescription>Locked</ItemDescription> : null}
+        {held ? (
+          <ItemDescription className="line-clamp-none">
+            {team ? ORGANIZATION_MOVE_HOLD_RULE_TEXT : MOVE_HOLD_RULE_TEXT}
+          </ItemDescription>
+        ) : locked ? (
+          <ItemDescription>Locked</ItemDescription>
+        ) : null}
       </ItemContent>
       {/*
        * A behaviour and Remove are too much beside a rule on a phone, so there they take a line of
@@ -263,35 +295,24 @@ export function RuleRow({
        */}
       <ItemActions className="max-sm:basis-full max-sm:flex-wrap">
         {/* Locked, the same select, shown and not changeable: one control on every row. */}
-        {locked ? (
-          <LabelSelect
-            className={PHONE_SELECT}
-            disabled
-            label={`Behaviour for ${title}`}
-            labels={labels}
-            onChange={() => undefined}
-            value={rule.behaviour}
-          />
-        ) : (
-          <>
-            <LabelSelect
-              className={PHONE_SELECT}
-              disabled={disabled}
-              label={`Behaviour for ${title}`}
-              labels={labels}
-              onChange={onChange}
-              value={rule.behaviour}
-            />
-            <Button
-              disabled={disabled}
-              onClick={onRevoke}
-              size="sm"
-              variant="outline"
-            >
-              Remove
-            </Button>
-          </>
-        )}
+        <LabelSelect
+          className={PHONE_SELECT}
+          disabled={fixed || disabled}
+          label={`Behaviour for ${title}`}
+          labels={labels}
+          onChange={fixed ? () => undefined : onChange}
+          value={rule.behaviour}
+        />
+        {removable ? (
+          <Button
+            disabled={disabled}
+            onClick={onRevoke}
+            size="sm"
+            variant="outline"
+          >
+            Remove
+          </Button>
+        ) : null}
       </ItemActions>
     </Item>
   );

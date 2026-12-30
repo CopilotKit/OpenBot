@@ -84,7 +84,7 @@ export function sectionRoutesFor(
     .flatMap((item) => {
       const route = { id: item.id, to: item.to };
       return item.id === "plugins"
-        ? [route, { ...route, to: "/connections" }]
+        ? [route, { ...route, to: "/skills" }]
         : [route];
     });
 }

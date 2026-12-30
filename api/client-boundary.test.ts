@@ -194,34 +194,283 @@ export function scriptHits(file: string, text: string): Hit[] {
   return hits;
 }
 
-/**
- * Every address in a Rust file's own code. Comments and every `#[cfg(test)] mod … { … }` block are
- * passed over, as the native text guard does (tests/no-intelligence-in-user-copy.test.ts).
- */
-export function nativeHits(file: string, text: string): Hit[] {
-  const token =
-    /#\[cfg\(test\)\]\s*mod \w+\s*\{|(?<!\w)b?r(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\])'|[{}]/g;
-  const hits: Hit[] = [];
-  let depth = 0;
-  let tests: number | null = null;
-  for (const match of text.matchAll(token)) {
-    const literal = match[0];
-    if (literal.startsWith("#")) {
-      tests ??= depth;
-      depth += 1;
+type RustToken = { kind: "string" | "word" | "punct"; text: string };
+
+/** A Rust file's tokens: strings (their contents), words and punctuation. Comments are dropped. */
+function rustTokens(text: string): RustToken[] {
+  const tokens: RustToken[] = [];
+  const at = (pattern: RegExp, from: number) => {
+    pattern.lastIndex = from;
+    return pattern.exec(text);
+  };
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i] as string;
+    if (/\s/.test(c)) {
+      i += 1;
       continue;
     }
-    if (literal === "{") depth += 1;
-    if (literal === "}") {
-      depth -= 1;
-      if (depth === tests) tests = null;
+    if (text.startsWith("//", i)) {
+      const end = text.indexOf("\n", i);
+      i = end === -1 ? text.length : end;
+      continue;
     }
-    if (tests !== null || !/^b?r?#*"/.test(literal)) continue;
-    const body = literal.replace(/^b?r?#*"|"#*$/g, "").replace(/\\\n\s*/g, "");
-    const address = addressIn(body);
-    if (address !== null) hits.push({ file, what: address });
+    if (text.startsWith("/*", i)) {
+      // Rust's block comments nest.
+      let depth = 0;
+      while (i < text.length) {
+        if (text.startsWith("/*", i)) {
+          depth += 1;
+          i += 2;
+        } else if (text.startsWith("*/", i)) {
+          depth -= 1;
+          i += 2;
+          if (depth === 0) break;
+        } else i += 1;
+      }
+      continue;
+    }
+    const raw = at(/[bc]?r(#*)"([\s\S]*?)"\1/y, i);
+    if (raw && !/\w/.test(text[i - 1] ?? "")) {
+      tokens.push({ kind: "string", text: raw[2] as string });
+      i += raw[0].length;
+      continue;
+    }
+    const quoted = at(/[bc]?"((?:\\[\s\S]|[^"\\])*)"/y, i);
+    if (quoted && !/\w/.test(text[i - 1] ?? "")) {
+      tokens.push({
+        kind: "string",
+        text: (quoted[1] as string).replace(/\\\n\s*/g, ""),
+      });
+      i += quoted[0].length;
+      continue;
+    }
+    // A character, or else a lifetime or a label, which is a word.
+    const character = at(
+      /b?'(?:\\(?:u\{[0-9a-fA-F_]*\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])'/y,
+      i,
+    );
+    if (character) {
+      i += character[0].length;
+      continue;
+    }
+    const word = at(/'?[A-Za-z0-9_]+/y, i);
+    if (word) {
+      tokens.push({ kind: "word", text: word[0] });
+      i += word[0].length;
+      continue;
+    }
+    tokens.push({ kind: "punct", text: c });
+    i += 1;
   }
-  return hits;
+  return tokens;
+}
+
+/** Whether a `cfg` predicate holds only when compiled for tests: `test`, or `all(…)` that needs it. */
+function needsTest(predicate: string): boolean {
+  if (predicate === "test") return true;
+  const call = /^(all|any|not)\((.*)\)$/.exec(predicate);
+  if (!call) return false;
+  if (call[1] === "not") return false;
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  const inner = call[2] as string;
+  for (let i = 0; i <= inner.length; i += 1) {
+    const c = inner[i];
+    if (c === "(") depth += 1;
+    if (c === ")") depth -= 1;
+    if (i === inner.length || (c === "," && depth === 0)) {
+      if (inner.slice(start, i) !== "") parts.push(inner.slice(start, i));
+      start = i + 1;
+    }
+  }
+  return call[1] === "all"
+    ? parts.some(needsTest)
+    : parts.length > 0 && parts.every(needsTest);
+}
+
+/** Whether an attribute's text (between `#[` and `]`, without spaces) makes its item test-only. */
+const isTestAttribute = (attribute: string) =>
+  /^(?:\w+::)*test$/.test(attribute) ||
+  (/^cfg\(.*\)$/.test(attribute) && needsTest(attribute.slice(4, -1)));
+
+/** Words that start an item, whose end is its `;` or the end of its `{ … }`. */
+const ITEM =
+  /^(?:pub|fn|mod|impl|struct|enum|union|trait|type|const|static|use|extern|async|unsafe|macro_rules)$/;
+
+type RustScan = {
+  /** The strings outside test-only code. */
+  strings: string[];
+  /** Modules declared in their own file, `mod name;`, at the top of this file. */
+  modules: { name: string; path: string | null; test: boolean }[];
+};
+
+/**
+ * A Rust file's strings outside test-only code. Test-only is what an attribute compiles only for
+ * tests: `#[test]`, `#[cfg(test)]` and `#[cfg(all(test, …))]`, on any item (a `mod tests { … }`, a
+ * function, a field, a statement or a match arm), and the rest of a block under `#![cfg(test)]`.
+ * `#[cfg(not(test))]` and `#[cfg(any(windows, test))]` code is read.
+ */
+function scanRust(text: string): RustScan {
+  const tokens = rustTokens(text);
+  const strings: string[] = [];
+  const modules: RustScan["modules"] = [];
+  const is = (i: number, punct: string) =>
+    tokens[i]?.kind === "punct" && tokens[i]?.text === punct;
+  /** The attribute starting at `i` (`#[…]` or `#![…]`), or null. */
+  const attributeAt = (i: number) => {
+    if (!is(i, "#")) return null;
+    const inner = is(i + 1, "!");
+    const open = inner ? i + 2 : i + 1;
+    if (!is(open, "[")) return null;
+    let depth = 0;
+    let body = "";
+    for (let k = open; k < tokens.length; k += 1) {
+      const token = tokens[k] as RustToken;
+      if (token.kind === "punct" && "([{".includes(token.text)) depth += 1;
+      if (token.kind === "punct" && ")]}".includes(token.text)) depth -= 1;
+      if (depth === 0) return { inner, end: k + 1, body: body.slice(1) };
+      body += token.kind === "string" ? JSON.stringify(token.text) : token.text;
+    }
+    return null;
+  };
+  /** Where the item, statement, field or arm that starts at `i` ends. */
+  const endOf = (i: number) => {
+    const first = tokens[i];
+    const item =
+      first?.kind === "word" && (ITEM.test(first.text) || is(i + 1, "!"));
+    let depth = 0;
+    for (let k = i; k < tokens.length; k += 1) {
+      const token = tokens[k] as RustToken;
+      if (token.kind !== "punct") continue;
+      if ("([{".includes(token.text)) depth += 1;
+      else if (")]}".includes(token.text)) {
+        depth -= 1;
+        if (depth < 0) return k;
+        if (depth === 0 && token.text === "}") {
+          if (item) return k + 1;
+          const next = tokens[k + 1];
+          if (next?.kind === "word" && next.text === "else") continue;
+          return is(k + 1, ";") || is(k + 1, ",") ? k + 2 : k + 1;
+        }
+      } else if (depth === 0 && token.text === ";") return k + 1;
+      else if (depth === 0 && token.text === "," && !item) return k + 1;
+    }
+    return tokens.length;
+  };
+  /** A `mod name;` at `i`, after its visibility, or null. */
+  const moduleAt = (i: number) => {
+    let k = i;
+    if (tokens[k]?.text === "pub") {
+      k += 1;
+      if (is(k, "(")) while (k < tokens.length && !is(k, ")")) k += 1;
+      if (is(k, ")")) k += 1;
+    }
+    if (tokens[k]?.text !== "mod" || tokens[k + 1]?.kind !== "word")
+      return null;
+    return is(k + 2, ";") ? (tokens[k + 1] as RustToken).text : null;
+  };
+  let depth = 0;
+  let i = 0;
+  while (i < tokens.length) {
+    const attribute = attributeAt(i);
+    if (attribute) {
+      // The item's attributes, then the item.
+      const attributes = [attribute];
+      let next = attribute.end;
+      for (let more = attributeAt(next); more && !more.inner; ) {
+        attributes.push(more);
+        next = more.end;
+        more = attributeAt(next);
+      }
+      const test = attributes.some((a) => isTestAttribute(a.body));
+      if (attribute.inner) {
+        if (!test) {
+          i = attribute.end;
+          continue;
+        }
+        // `#![cfg(test)]`: the rest of this block, or of the file.
+        let open = 0;
+        let k = attribute.end;
+        for (; k < tokens.length; k += 1) {
+          const token = tokens[k] as RustToken;
+          if (token.kind !== "punct") continue;
+          if ("([{".includes(token.text)) open += 1;
+          if (")]}".includes(token.text) && --open < 0) break;
+        }
+        i = k;
+        continue;
+      }
+      const name = depth === 0 ? moduleAt(next) : null;
+      if (name !== null) {
+        const path = attributes
+          .map((a) => /^path="((?:\\.|[^"\\])*)"$/.exec(a.body))
+          .find((m) => m !== null);
+        modules.push({
+          name,
+          path: path ? JSON.parse(`"${path[1]}"`) : null,
+          test,
+        });
+      }
+      if (test) {
+        i = endOf(next);
+        continue;
+      }
+      i = attribute.end;
+      continue;
+    }
+    const token = tokens[i] as RustToken;
+    if (token.kind === "string") strings.push(token.text);
+    if (token.kind === "punct" && token.text === "{") depth += 1;
+    if (token.kind === "punct" && token.text === "}") depth -= 1;
+    // A module without attributes (one with them was taken above). A `pub mod` is found twice.
+    const name = depth === 0 ? moduleAt(i) : null;
+    if (name !== null) modules.push({ name, path: null, test: false });
+    i += 1;
+  }
+  return { strings, modules };
+}
+
+/** Every address in a Rust file's own code, outside comments and test-only code (`scanRust`). */
+export function nativeHits(file: string, text: string): Hit[] {
+  return scanRust(text).strings.flatMap((body) => {
+    const address = addressIn(body);
+    return address === null ? [] : [{ file, what: address }];
+  });
+}
+
+/**
+ * The Rust files that are test-only modules: declared `#[cfg(test)] mod name;` (in `name.rs`,
+ * `name/mod.rs` or its `#[path]`), and every module those declare in turn.
+ */
+function testModuleFiles(files: string[]): Set<string> {
+  const declared = new Map<string, { file: string; test: boolean }[]>();
+  for (const file of files) {
+    const directory = file.slice(0, file.lastIndexOf("/"));
+    const base = /\/(?:mod|lib|main)\.rs$/.test(file)
+      ? directory
+      : file.slice(0, -".rs".length);
+    const modules = scanRust(readFileSync(join(REPO, file), "utf8")).modules;
+    declared.set(
+      file,
+      modules.flatMap(({ name, path, test }) =>
+        (path !== null
+          ? [`${directory}/${path}`]
+          : [`${base}/${name}.rs`, `${base}/${name}/mod.rs`]
+        ).map((child) => ({ file: child, test })),
+      ),
+    );
+  }
+  const tests = new Set<string>();
+  const mark = (file: string) => {
+    if (tests.has(file)) return;
+    tests.add(file);
+    for (const child of declared.get(file) ?? []) mark(child.file);
+  };
+  for (const children of declared.values())
+    for (const child of children) if (child.test) mark(child.file);
+  return tests;
 }
 
 /** Every address in a shell script's commands; comments are passed over. */
@@ -248,7 +497,8 @@ function allHits(): Hit[] {
   const files = new Set(
     ROOTS.flatMap((root) => [...sourceFiles(root.path, root.extensions)]),
   );
-  return [...files].flatMap(hitsIn);
+  const tests = testModuleFiles([...files].filter((f) => f.endsWith(".rs")));
+  return [...files].filter((file) => !tests.has(file)).flatMap(hitsIn);
 }
 
 const matches = (entry: Allowed, hit: Hit) =>
@@ -259,18 +509,27 @@ const matches = (entry: Allowed, hit: Hit) =>
 
 const ENTRIES = [...ALLOWED, ...TEMPORARY];
 
+function readApiDescription(file: "openapi.yaml" | "asyncapi.yaml") {
+  return parse(readFileSync(join(import.meta.dir, file), "utf8")) as {
+    paths?: Record<string, unknown>;
+    channels?: Record<
+      string,
+      { address?: string; servers?: { $ref: string }[] }
+    >;
+    servers?: Record<string, { description?: string }>;
+    components?: {
+      securitySchemes?: Record<string, { description?: string }>;
+    };
+  };
+}
+
 /** The operations and channels the API describes, each as a pattern of its address. */
 function describedAddresses(): RegExp[] {
-  const read = (file: string) =>
-    parse(readFileSync(join(import.meta.dir, file), "utf8")) as {
-      paths?: Record<string, unknown>;
-      channels?: Record<string, { address?: string }>;
-    };
   const addresses = [
-    ...Object.keys(read("openapi.yaml").paths ?? {}),
-    ...Object.values(read("asyncapi.yaml").channels ?? {}).flatMap((channel) =>
-      channel.address ? [channel.address] : [],
-    ),
+    ...Object.keys(readApiDescription("openapi.yaml").paths ?? {}),
+    ...Object.values(
+      readApiDescription("asyncapi.yaml").channels ?? {},
+    ).flatMap((channel) => (channel.address ? [channel.address] : [])),
   ];
   return addresses.map(
     (address) =>
@@ -322,6 +581,43 @@ test("every entry follows a named rule, and says why", () => {
  */
 const NOT_THE_SERVERS: Rule[] = ["transport", "third-party", "server-routes"];
 
+test("the native Recorder relay names the published capture socket", () => {
+  const captureSocket = {
+    file: "desktop/src-tauri/src/native_recorder.rs",
+    what: "/api/intelligence/client/websocket",
+  };
+  expect(hits()).toContainEqual(captureSocket);
+  const rules = ALLOWED.filter((entry) => matches(entry, captureSocket)).map(
+    (entry) => entry.rule,
+  );
+  expect(rules).toEqual(["socket"]);
+  expect(STAYS).toContainEqual(
+    expect.objectContaining({ path: captureSocket.what, rule: "socket" }),
+  );
+
+  const asyncapi = readApiDescription("asyncapi.yaml");
+  const capture = asyncapi.channels?.trajectoryCapture;
+  expect(capture?.servers).toContainEqual({
+    $ref: "#/servers/intelligenceGateway",
+  });
+  // The gateway's description names OpenBot's relay base. The channel gives the socket suffix.
+  // Keep the whole path token and strip only the comma used by the prose.
+  const relayBases =
+    asyncapi.servers?.intelligenceGateway?.description
+      ?.split(/\s+/)
+      .filter((token) => token.startsWith("/api/"))
+      .map((token) => token.replace(/,$/, "")) ?? [];
+  expect(relayBases.map((base) => `${base}${capture?.address}`)).toContain(
+    captureSocket.what,
+  );
+
+  const security =
+    readApiDescription("openapi.yaml").components?.securitySchemes;
+  const exactAddress = `\`${captureSocket.what}\``;
+  expect(security?.appOAuth?.description).toContain(exactAddress);
+  expect(security?.apiKey?.description).toContain(exactAddress);
+}, 60_000);
+
 test("an address allowed for good is one that stays outside the API", () => {
   const outside = hits()
     .filter((hit) =>
@@ -331,7 +627,12 @@ test("an address allowed for good is one that stays outside the API", () => {
     )
     .map((hit) => hit.what)
     .filter((what) => what.startsWith("/") && !what.startsWith("/api/v2/"))
-    .filter((what) => !STAYS.some((prefix) => what.startsWith(prefix.prefix)));
+    .filter(
+      (what) =>
+        !STAYS.some((entry) =>
+          "path" in entry ? what === entry.path : what.startsWith(entry.prefix),
+        ),
+    );
   expect(outside).toEqual([]);
 }, 60_000);
 
@@ -387,9 +688,31 @@ test("the scan finds what it is for", () => {
       `fn ping() { get(format!("http://127.0.0.1:{port}/api/capabilities")); }
        // "/api/commented"
        #[cfg(test)]
-       mod tests { fn t() { assert_eq!(p, "/api/in-a-test"); } }`,
+       mod tests { fn t() { assert_eq!(p, "/api/in-a-test"); } }
+       #[cfg(all(test, unix))]
+       #[allow(dead_code)]
+       mod unix_tests { fn t() { let c = '}'; let s = "/api/in-a-unix-test"; } }
+       #[test]
+       fn alone() { let _ = "/api/in-a-test-function"; }
+       struct S { #[cfg(test)] seen: &'static str, kept: u8 }
+       fn arms(s: S) -> &'static str {
+           match s.kept {
+               #[cfg(test)]
+               0 => "/api/in-a-test-arm",
+               _ => "/api/v2/after-the-arm",
+           }
+       }
+       #[cfg(not(test))]
+       fn released() { let _ = "/api/not-test"; }
+       #[cfg(any(windows, test))]
+       fn windows() { let _ = "/api/windows-or-test"; }`,
     ).map((hit) => hit.what),
-  ).toEqual(["/api/capabilities"]);
+  ).toEqual([
+    "/api/capabilities",
+    "/api/v2/after-the-arm",
+    "/api/not-test",
+    "/api/windows-or-test",
+  ]);
   expect(
     shellHits(
       "sample.sh",

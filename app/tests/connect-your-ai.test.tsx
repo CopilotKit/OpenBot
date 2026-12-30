@@ -416,6 +416,8 @@ class FakeServer {
   signOuts = 0;
   /** How each sign-in started from now on ends, in order; approved once these run out. */
   outcomes: Outcome[] = [];
+  /** What becomes of the next reads of a sign-in, in order: the connection dropped, or a status. */
+  lostReads: ("dropped" | 502 | 503)[] = [];
   /** The sign-in under way, as the server keeps it. */
   signIn: SignIn | null = null;
   /** Every code sent to finish a sign-in, as its body was checked. */
@@ -1309,8 +1311,9 @@ describe.skipIf(!asked)("The first task's move", () => {
       const page = await openTask(engine, WIDE);
       try {
         await phaseIs(page, "0");
-        // Styled once the Bot is drawn: the page is styled from the classes on it at that moment.
-        await page.locator("[data-first-task-who]").waitFor();
+        // Styled once the Bot is drawn, by its copy in the middle (the Bot itself is unseen there
+        // until it travels): the page is styled from the classes on it at that moment.
+        await page.locator("[data-first-task-who-middle]").waitFor();
         await style(page);
         const frames = await page.evaluate(async () => {
           const root = document.querySelector("[data-first-task-phase]");
@@ -1350,8 +1353,9 @@ describe.skipIf(!asked)("The first task's move", () => {
         const page = await openTask(engine, window);
         try {
           await phaseIs(page, "0");
-          // Styled once the Bot is drawn: the page is styled from the classes on it at that moment.
-          await page.locator("[data-first-task-who]").waitFor();
+          // Styled once the Bot is drawn, by its copy in the middle (the Bot itself is unseen there
+          // until it travels): the page is styled from the classes on it at that moment.
+          await page.locator("[data-first-task-who-middle]").waitFor();
           await style(page);
           await page.evaluate(
             () =>
@@ -1471,8 +1475,9 @@ describe.skipIf(!asked)("The first task's move", () => {
       const page = await openTask(engine, WIDE);
       try {
         await phaseIs(page, "0");
-        // Styled once the Bot is drawn: the page is styled from the classes on it at that moment.
-        await page.locator("[data-first-task-who]").waitFor();
+        // Styled once the Bot is drawn, by its copy in the middle (the Bot itself is unseen there
+        // until it travels): the page is styled from the classes on it at that moment.
+        await page.locator("[data-first-task-who-middle]").waitFor();
         await style(page);
         await page.setViewportSize({ width: 1000, height: 900 });
         await page.evaluate(
@@ -1933,6 +1938,48 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
     }, 90_000);
 
   for (const engine of engines)
+    for (const window of [WIDE, PHONE])
+      for (const theme of THEMES)
+        test(`a connection that can't run says why and what to do, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const server = new FakeServer("organization");
+          server.personal = GetPersonalAiConnectionResponse.parse(
+            example("PersonalAiConnectionExample"),
+          );
+          server.list = [
+            {
+              ...connectedEntry("openai", "api-key", null, true),
+              ready: false,
+              problem: {
+                code: "out-of-credit",
+                detail:
+                  "OpenAI says this account is out of credit or over its spending limit. Add credit or raise the limit, then check again.",
+              },
+            },
+          ];
+          const page = await open(
+            "/onboarding?step=ai",
+            server,
+            engine,
+            theme,
+            window,
+          );
+          try {
+            await page.getByRole("button", { name: "Add more" }).waitFor();
+            await shoot(page, "cannot-run", engine, theme, window);
+            await heading(page, "Your AI needs attention");
+            await page.getByText(/out of credit/).waitFor();
+            await page.getByRole("button", { name: "Check again" }).waitFor();
+            // The organization's AI works, but this person's Bots don't use it: not offered as theirs.
+            await expectSettled(() =>
+              page.getByText("Organization AI").count(),
+            ).toBe(0);
+            expect(await measured(page)).toEqual(FINE);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+  for (const engine of engines)
     test(`a failed connections refresh preserves the key form in ${engine}`, async () => {
       const server = new FakeServer("none", true);
       server.list = [];
@@ -2234,6 +2281,55 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await primary(page).click();
         await page.locator("[data-app-home]").waitFor();
         expect(new URL(page.url()).pathname).toBe("/");
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const engine of engines)
+    test(`regression: a dropped connection and a server restarting don't end a sign-in that waits, and approving it connects, in ${engine}`, async () => {
+      const server = new FakeServer("none", true);
+      server.lostReads = ["dropped", 503];
+      const page = await open(
+        "/onboarding?step=ai",
+        server,
+        engine,
+        "light",
+        WIDE,
+      );
+      await page.route(
+        (url) => url.pathname.startsWith(`${SIGN_INS}/`),
+        (route) => {
+          const lost =
+            route.request().method() === "GET"
+              ? server.lostReads.shift()
+              : undefined;
+          if (lost === undefined) return route.fallback();
+          if (lost === "dropped") return route.abort("connectionreset");
+          return route.fulfill({ status: lost, body: "" });
+        },
+      );
+      try {
+        await heading(page, YOUR_AI);
+        const chooser = chooserOf(page);
+        await chooser
+          .getByRole("button", { name: "ChatGPT", exact: true })
+          .click();
+        await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
+        await chooser
+          .getByRole("button", { name: "Sign in with ChatGPT", exact: true })
+          .click();
+        await chooser.getByText("VU3W-87566").waitFor();
+        await onboardingConnection(page).waitFor();
+        expect(server.lostReads).toEqual([]);
+        // One sign-in, never started again, and what it was approved for is connected.
+        expect(server.signIns).toEqual([
+          { provider: "openai", method: "device" },
+        ]);
+        expect(server.replaces).toEqual([
+          { provider: "openai", login: "plan" },
+        ]);
+        await expectSettled(() => chooser.getByRole("alert").count()).toBe(0);
       } finally {
         await page.close();
       }
@@ -3978,6 +4074,124 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await page.close();
       }
     }, 90_000);
+
+  /** Which try each request that connects an AI said it is part of, as it left the page. */
+  function attemptsOf(page: Page) {
+    const said: (string | null)[] = [];
+    const reports: unknown[] = [];
+    page.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+      if (pathname.endsWith("/onboarding-events"))
+        reports.push(
+          request.postDataJSON()?.properties?.onboardingAttemptId ?? null,
+        );
+      else if (
+        (request.method() === "POST" && /\/sign-ins$/.test(pathname)) ||
+        (["PUT", "POST"].includes(request.method()) &&
+          /\/ai-connections?$/.test(pathname))
+      )
+        said.push(request.headers()["openbot-connect-attempt"] ?? null);
+    });
+    return { said, reports };
+  }
+  const UUID = "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+
+  for (const engine of engines)
+    test(`onboarding says which try a sign-in and a connection are part of, the one its reports carry, across a switch of provider, in ${engine}`, async () => {
+      const server = new FakeServer("none", true);
+      server.outcomes = ["failed"];
+      const page = await open("/", server, engine, "light", WIDE);
+      const { said, reports } = attemptsOf(page);
+      await page.goto(`${ORIGIN}/onboarding?step=ai`);
+      try {
+        await heading(page, YOUR_AI);
+        const chooser = chooserOf(page);
+        await chooser.getByRole("button", { name: /^Grok/ }).click();
+        await chooser
+          .getByRole("button", {
+            name: "Sign in with your Grok account",
+            exact: true,
+          })
+          .click();
+        await chooser
+          .getByRole("button", { name: "Sign in with Grok", exact: true })
+          .click();
+        await chooser.getByRole("alert").waitFor();
+        // To another provider, with a key.
+        await chooser.getByRole("button", { name: "Back" }).click();
+        await chooser.getByRole("button", { name: "Back" }).click();
+        await chooser.getByRole("button", { name: "Claude" }).click();
+        await chooser.getByRole("button", { name: "Use an API key" }).click();
+        await chooser.getByLabel("Anthropic API key").fill("sk-typed-key");
+        await chooser.getByRole("button", { name: "Connect" }).click();
+        await onboardingConnection(page).waitFor();
+        expect(said).toHaveLength(2);
+        expect(said[0]).toMatch(new RegExp(`^onboarding/${UUID}$`));
+        expect(said[1]).toBe(said[0] ?? "");
+        // The same ID onboarding's own reports carry, so the two join.
+        expect(reports.length).toBeGreaterThan(0);
+        expect(new Set(reports.map((id) => `onboarding/${id}`))).toEqual(
+          new Set([said[0] ?? ""]),
+        );
+      } finally {
+        await page.close();
+      }
+    }, 90_000);
+
+  for (const engine of engines)
+    test(`Settings says its own try, a new one once something connected, and OpenBot Desktop says none unless usage data is shared, in ${engine}`, async () => {
+      const server = new FakeServer("organization", true);
+      server.list = [];
+      const page = await open(
+        "/settings/providers/new?owner=personal",
+        server,
+        engine,
+        "light",
+        WIDE,
+      );
+      const { said } = attemptsOf(page);
+      try {
+        await heading(page, "Connect another AI");
+        const chooser = chooserOf(page);
+        for (const [name, label] of [
+          [/^Google Gemini/, "Google Gemini API key"],
+          [/^OpenRouter/, "OpenRouter API key"],
+        ] as const) {
+          const row = chooser.getByRole("button", { name });
+          await row.click();
+          await chooser.getByLabel(label).fill("sk-typed-key");
+          await chooser.getByRole("button", { name: "Connect" }).click();
+          await row.getByRole("img", { name: "Connected" }).waitFor();
+        }
+        expect(said).toHaveLength(2);
+        for (const one of said)
+          expect(one).toMatch(new RegExp(`^settings/${UUID}$`));
+        expect(said[1]).not.toBe(said[0]);
+      } finally {
+        await page.close();
+      }
+
+      // Desktop answers that nothing is shared: the sign-in and the connection still work.
+      const quiet = new FakeServer("none", true);
+      const desktop = await open("/", quiet, engine, "light", WIDE, true);
+      const fromDesktop = attemptsOf(desktop);
+      await desktop.goto(`${ORIGIN}/onboarding?step=ai`);
+      try {
+        await heading(desktop, YOUR_AI);
+        const chooser = chooserOf(desktop);
+        await chooser
+          .getByRole("button", { name: "ChatGPT", exact: true })
+          .click();
+        await chooser.getByRole("button", { name: SIGN_IN_WITH_PLAN }).click();
+        await chooser
+          .getByRole("button", { name: "Sign in with ChatGPT", exact: true })
+          .click();
+        await onboardingConnection(desktop).waitFor();
+        expect(fromDesktop.said).toEqual([null, null]);
+      } finally {
+        await desktop.close();
+      }
+    }, 120_000);
 
   for (const engine of engines)
     test(`a failed or expired sign-in says why and signs in again, and leaving the row stops reading it, in ${engine}`, async () => {

@@ -91,6 +91,7 @@ export function Row({
   alert,
   chevron = true,
   accessibilityLabel,
+  wholeDescription = false,
 }: {
   icon?: TablerIcon;
   /** What leads the row when it isn't one of the app's glyphs: a provider's own mark. */
@@ -105,6 +106,8 @@ export function Row({
   /** False for a row that acts in place instead of opening a page: no chevron. */
   chevron?: boolean;
   accessibilityLabel?: string;
+  /** True where the description is a sentence to read in full, never cut at two lines. */
+  wholeDescription?: boolean;
 }) {
   const content = (
     <View className="min-h-14 flex-row items-center gap-3 px-3 py-2.5">
@@ -128,7 +131,11 @@ export function Row({
           {title}
         </Text>
         {description ? (
-          <Text variant="caption" tone="muted" numberOfLines={2}>
+          <Text
+            variant="caption"
+            tone="muted"
+            numberOfLines={wholeDescription ? undefined : 2}
+          >
             {description}
           </Text>
         ) : null}

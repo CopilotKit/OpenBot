@@ -736,7 +736,7 @@ export const getConnectAppUrl = (
 };
 
 /**
- * Start connecting a person's own account at an app, and say what happens next. consent answers the address of the app's own sign-in page: the client opens it, and the app sends the person back to the page returnTo names. form answers the boxes an app that takes a key asks for; sending them back as values connects it. connected means the account is connected already. Coming back from a sign-in page proves nothing by itself, so call confirmConnection when the person lands. Connecting over a standing connection asks for more permissions on the same account, unless anotherAccount asks for a second account beside it. Only the person themselves may connect their accounts, and an app with one shared account is connected by an administrator with connectSharedApp. The address and the values are never logged.
+ * Start connecting a person's own account at an app, and say what happens next. consent answers the address of the app's own sign-in page: the client opens it, and the app sends the person back to the page returnTo names. form answers the boxes an app that takes a key asks for; sending them back as values connects it. connected means the account is connected already. Coming back from a sign-in page proves nothing by itself, so call confirmConnection when the person lands. Connecting over a standing connection asks for more permissions on the same account, unless anotherAccount asks for a second account beside it. Only the person themselves may connect their accounts, and an app with one shared account is connected by an administrator with connectSharedApp. The address and the values are never logged. To OpenBot Mobile naming the capability browser-ticket, with returnTo mobile, consent also answers browserTicket, so the browser the app opens can finish the connection without signing in to OpenBot there.
  * @summary Start connecting a person's account at an app
  */
 export const connectApp = async (
@@ -843,7 +843,7 @@ export type ConnectAppMutationVariables = {
 };
 
 /**
- * Start connecting a person's own account at an app, and say what happens next. consent answers the address of the app's own sign-in page: the client opens it, and the app sends the person back to the page returnTo names. form answers the boxes an app that takes a key asks for; sending them back as values connects it. connected means the account is connected already. Coming back from a sign-in page proves nothing by itself, so call confirmConnection when the person lands. Connecting over a standing connection asks for more permissions on the same account, unless anotherAccount asks for a second account beside it. Only the person themselves may connect their accounts, and an app with one shared account is connected by an administrator with connectSharedApp. The address and the values are never logged.
+ * Start connecting a person's own account at an app, and say what happens next. consent answers the address of the app's own sign-in page: the client opens it, and the app sends the person back to the page returnTo names. form answers the boxes an app that takes a key asks for; sending them back as values connects it. connected means the account is connected already. Coming back from a sign-in page proves nothing by itself, so call confirmConnection when the person lands. Connecting over a standing connection asks for more permissions on the same account, unless anotherAccount asks for a second account beside it. Only the person themselves may connect their accounts, and an app with one shared account is connected by an administrator with connectSharedApp. The address and the values are never logged. To OpenBot Mobile naming the capability browser-ticket, with returnTo mobile, consent also answers browserTicket, so the browser the app opens can finish the connection without signing in to OpenBot there.
  * @summary Start connecting a person's account at an app
  */
 export const useConnectApp = <
@@ -1961,7 +1961,7 @@ export const getAuthorizeConnectionActionUrl = (
 };
 
 /**
- * Start a person's consent for one action of an app that grants access action by action, and answer the address of the app's consent page. The client opens it; the app sends the person back to the page returnTo names, where getConnectionAuthorizations shows the result. A person has one consent in progress at a time, and one left unfinished expires after fifteen minutes. The address is never logged. Only the person themselves may authorize for their accounts.
+ * Start a person's consent for one action of an app that grants access action by action, and answer the address of the app's consent page. The client opens it; the app sends the person back to the page returnTo names, where getConnectionAuthorizations shows the result. A person has one consent in progress at a time, and one left unfinished expires after fifteen minutes. The address is never logged. Only the person themselves may authorize for their accounts. browserTicket is answered as connectApp answers it.
  * @summary Start a person's consent for one action
  */
 export const authorizeConnectionAction = async (
@@ -2069,7 +2069,7 @@ export type AuthorizeConnectionActionMutationVariables = {
 };
 
 /**
- * Start a person's consent for one action of an app that grants access action by action, and answer the address of the app's consent page. The client opens it; the app sends the person back to the page returnTo names, where getConnectionAuthorizations shows the result. A person has one consent in progress at a time, and one left unfinished expires after fifteen minutes. The address is never logged. Only the person themselves may authorize for their accounts.
+ * Start a person's consent for one action of an app that grants access action by action, and answer the address of the app's consent page. The client opens it; the app sends the person back to the page returnTo names, where getConnectionAuthorizations shows the result. A person has one consent in progress at a time, and one left unfinished expires after fifteen minutes. The address is never logged. Only the person themselves may authorize for their accounts. browserTicket is answered as connectApp answers it.
  * @summary Start a person's consent for one action
  */
 export const useAuthorizeConnectionAction = <

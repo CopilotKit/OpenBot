@@ -1,5 +1,6 @@
+import { WorkButton } from "@/components/licence/work-button";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { type ComponentType, useState } from "react";
+import { type ComponentType, useEffect, useState } from "react";
 import {
   IconAdjustmentsHorizontal,
   IconAlertTriangle,
@@ -39,6 +40,7 @@ import {
 import type { AiConnectionProblem } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import type { AskAgain } from "@/lib/channels/ask-again";
 import { failureSaid } from "@/lib/load-failure";
 import { connectionOf } from "@/lib/models/connections";
 import {
@@ -48,6 +50,7 @@ import {
 } from "@/lib/models/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
+import { type Resend, useSendAsPerson } from "./send-as-person";
 import { useStoppedRow, useTakeStoppedRow } from "./stopped-row";
 
 /** Open the composer's model picker by pressing its trigger: one conversation is open at a time. */
@@ -79,6 +82,13 @@ const CHECKED_AGAIN: ReadonlySet<string> = new Set([
   "key-refused",
   "model-not-found",
 ]);
+
+/**
+ * The turns this card was drawn for, by the message each was for. Fixing a key or signing in again
+ * happens on another page, and back in the conversation the server no longer says anything is
+ * stopped: this is how the card knows the turn above it is the one that was, and offers to send it.
+ */
+const stoppedTurns = new Set<string>();
 
 /** The way on a card offers: a page in OpenBot, or the provider's own page in a new tab. */
 type Fix = { label: string; href: string; external?: boolean };
@@ -236,6 +246,13 @@ function drawn(
  * themselves and say what to fix: Claude Code's "Credit balance too low · Add funds" and "Invalid API
  * key · Fix external API key" (code.claude.com/docs/en/errors).
  *
+ * ONE PRESS TO GO ON, once it works: Send again for a message that was refused before it ran, or
+ * Continue for a turn that had already done something (`again`, lib/channels/ask-again.ts). It goes as
+ * a typed message does, once, so the task runs once and nothing it did is done twice. ChatGPT's failed
+ * answer offers Regenerate, and Claude Code goes on with the interrupted turn once a limit resets
+ * (help.openai.com/articles/7996703, code.claude.com/docs/en/errors). Offered too when the fix was made
+ * on another page, where nobody pressed Check again.
+ *
  * `onlyWhenSaid`: for a Bot that doesn't run on a model picked here (an agent connected over
  * AG-UI): draw only when the run ended in the server's very sentence, which the gateway refuses such
  * a Bot's model calls with. Plain AG-UI: the run's own error, nothing of the Bot's own.
@@ -247,8 +264,11 @@ export function StoppedConnectionNotice({
   onChooseModel,
   said = [],
   onlyWhenSaid = false,
+  again,
 }: {
   channelId: string;
+  /** What one press sends once the connection works. Absent where the words are the person's to send. */
+  again?: AskAgain & { resend?: Resend };
   /** Open the composer's model picker. Absent where the Bot takes no model pick. */
   onChooseModel?: () => void;
   /**
@@ -275,7 +295,16 @@ export function StoppedConnectionNotice({
     (stopped === null || check.variables.connectionId === stopped.connection)
       ? check.data
       : undefined;
-  const working = answer?.ready === true;
+  const sendAsPerson = useSendAsPerson();
+  const press = again ? sendAsPerson?.(again.text, again.resend) : undefined;
+  // Fixed on another page: the server said this turn's connection had stopped, and no longer does.
+  const fixedElsewhere =
+    choice !== undefined &&
+    stopped === null &&
+    again !== undefined &&
+    press !== undefined &&
+    (again.stoppedConnection || stoppedTurns.has(again.messageId));
+  const working = answer?.ready === true || fixedElsewhere;
   const connection = stopped?.connection ?? check.variables?.connectionId;
   const catalogue = useQuery(
     { ...modelCatalogueQueryOptions(), enabled: stopped !== null },
@@ -311,6 +340,11 @@ export function StoppedConnectionNotice({
   if (matches && !took) setTook(true);
   const takes = shown && (matches || took);
   useTakeStoppedRow(takes);
+  const turn = again?.messageId;
+  const drawnStopped = shown && !working;
+  useEffect(() => {
+    if (drawnStopped && turn !== undefined) stoppedTurns.add(turn);
+  }, [drawnStopped, turn]);
   if (!shown) return null;
 
   if (working || problem === null)
@@ -324,8 +358,17 @@ export function StoppedConnectionNotice({
         <IconCircleCheck />
         <AlertTitle>Working again.</AlertTitle>
         <AlertDescription>
-          Send your message again to carry on.
+          {again?.kind === "continue"
+            ? "Your Bot can carry on where it stopped."
+            : "Send your message again to carry on."}
         </AlertDescription>
+        {again && press ? (
+          <div className="col-start-2 mt-2">
+            <Button onClick={press} size="sm">
+              {again.kind === "continue" ? "Continue" : "Send again"}
+            </Button>
+          </div>
+        ) : null}
       </Alert>
     );
 
@@ -409,14 +452,14 @@ export function StoppedConnectionNotice({
             </a>
           ) : null}
           {checkable ? (
-            <Button
+            <WorkButton
               disabled={check.isPending}
               onClick={() => check.mutate({ ...checkable, channelId })}
               size="sm"
               variant="outline"
             >
               {check.isPending ? "Checking…" : "Check again"}
-            </Button>
+            </WorkButton>
           ) : null}
           {card.otherModel && onChooseModel ? (
             <Button onClick={onChooseModel} size="sm" variant="outline">

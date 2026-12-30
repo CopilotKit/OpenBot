@@ -440,6 +440,29 @@ test("Settings shows the count the server bills by, and a Pricing row that opens
   );
   cleanup();
 
+  // One that pays with a saved card, or whose payment failed, has no free runs left to speak of. One that
+  // buys its seats first reads what it always has.
+  for (const [status, byCard] of [
+    ["active", true],
+    ["past_due", true],
+    ["active", false],
+  ] as const) {
+    plan = {
+      required: true,
+      status,
+      trialEndsAt: null,
+      renewsAt: null,
+      addCardUrl: null,
+      ...(byCard ? { cardOnFile: true } : {}),
+    };
+    await queryClient.invalidateQueries({ queryKey: planKeys.all });
+    const paying = open(<OrganizationSettingsPage />);
+    await readAnswered();
+    const row = await paying.findByRole("link", { name: /Pricing/ });
+    expect(row.textContent?.includes("free Bot runs")).toBe(!byCard);
+    cleanup();
+  }
+
   // No plan required: no Plan row and no Pricing row.
   plan = {
     required: false,

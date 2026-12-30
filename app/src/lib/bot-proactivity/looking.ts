@@ -1,4 +1,5 @@
 import { botLookingBadge, botLookingState } from "@openbot/shared/bot-looking";
+import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import type { ProactiveSetting, ProactivityPause } from "@/lib/proactive";
 import { intervalLabel } from "@/lib/routines/merged";
 import { followsChiefOfStaff, isProactive, ownInterval } from "./queries";
@@ -18,22 +19,28 @@ export type ProactivityOff = "admin" | "self" | null;
  *   their Bots.
  * - `paused`: on, but nothing it raised got an answer for 14 days, so it stopped looking until the
  *   person turns it back on (`pause` is the server's, with its sentence why).
+ * - `read-only`: on, but nothing starts by itself while OpenBot is read-only for want of a payment.
+ *   Last of the reasons not to: the others are still there once somebody has paid.
  * - `on`: it looks, on its schedule.
  */
 export type BotLooking =
   | { state: "off" }
   | { state: "off-for-all"; by: "admin" | "self" }
   | { state: "paused"; pause: ProactivityPause }
+  | { state: "read-only" }
   | { state: "on"; checks: readonly ProactiveSetting[] };
 
 export function botLooking({
   checks,
   off,
   pause,
+  readOnly = false,
 }: {
   checks: readonly ProactiveSetting[];
   off: ProactivityOff;
   pause: ProactivityPause | null;
+  /** Whether OpenBot is read-only for want of a payment (`useReadOnly`). */
+  readOnly?: boolean;
 }): BotLooking {
   // The one rule every reader asks (shared/bot-looking.ts), with what each state carries here.
   switch (
@@ -50,7 +57,7 @@ export function botLooking({
     case "paused":
       return { state: "paused", pause: pause as ProactivityPause };
     case "on":
-      return { state: "on", checks };
+      return readOnly ? { state: "read-only" } : { state: "on", checks };
   }
 }
 
@@ -74,6 +81,7 @@ export const PROACTIVITY_PAUSED = botLookingBadge("paused")?.label ?? "";
 export function stoppedLabel(looking: BotLooking | null): string | null {
   if (looking?.state === "off-for-all") return OFF_FOR_ALL_LABEL[looking.by];
   if (looking?.state === "paused") return PAUSED_LABEL;
+  if (looking?.state === "read-only") return OFF_WHILE_READ_ONLY;
   return null;
 }
 
@@ -86,6 +94,8 @@ export function lookingLine(looking: BotLooking): string {
       return `${OFF_FOR_ALL_LABEL[looking.by]}. It looks again once proactivity is back on.`;
     case "paused":
       return "Paused. It doesn't look until you turn it back on.";
+    case "read-only":
+      return `${OFF_WHILE_READ_ONLY}.`;
     case "on":
       if (followsChiefOfStaff(looking.checks))
         return "Looks on your Chief of Staff's schedule and tells you when something needs you.";

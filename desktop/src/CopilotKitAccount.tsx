@@ -1,4 +1,3 @@
-import { IconFileText } from "./icons";
 import {
   type ReactNode,
   useCallback,
@@ -8,6 +7,7 @@ import {
 } from "react";
 import { CopilotKitSignInWait } from "./CopilotKitSignInWait";
 import { ExternalLink } from "./ExternalLink";
+import { IconFileText } from "./icons";
 import {
   cancelLocalEval,
   connectCopilotKitApps,
@@ -16,6 +16,7 @@ import {
   signInToCopilotKit,
 } from "./localEvalCli";
 import { engineTooSmallSaid } from "./localReadiness";
+import { REGULAR } from "./nativeBuild";
 import { PausePodman, PodmanGoAhead } from "./PodmanGoAhead";
 import { InlineFailure, type Problem } from "./Problem";
 import { Sections, SetupRail } from "./Sections";
@@ -574,8 +575,11 @@ export function CopilotKitAccount({
           it up, as Install's own row says it. While Docker Desktop starts or a password prompt is
           up, it says what the person may have to do in that window, whatever the step is at. The
           password prompt comes only on Continue in its card, and a closed one has Try again. */}
-      {goAhead && <PodmanGoAhead goAhead={goAhead} />}
-      {pauseOffer && <PausePodman key={pauseOffer} offer={pauseOffer} />}
+      {/* Regular's Podman machine only: a native build has none to ask about. */}
+      {REGULAR && goAhead && <PodmanGoAhead goAhead={goAhead} />}
+      {REGULAR && pauseOffer && (
+        <PausePodman key={pauseOffer} offer={pauseOffer} />
+      )}
       {/* Not while setup's failure is shown: the install that brings the engine up has stopped,
           and a spinner saying it is coming waited forever under it. Its Try again starts it. */}
       {waitingForEngine

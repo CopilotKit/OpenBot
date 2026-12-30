@@ -14,13 +14,25 @@ import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
-import { LOOKUPS_TURN, ROUTINE_TURN, TURN } from "./card-after-steps.replay";
+import {
+  LOOKUPS_TURN,
+  REPLACED_TURN,
+  ROUTINE_TURN,
+  TURN,
+  TWO_QUESTIONS_TURN,
+} from "./card-after-steps.replay";
 
 /**
  * Which turn the page draws: `?turn=lookups` for the Bot that looked things up before answering,
- * `?turn=routine` for the Bot that read the guide and then made the routine itself.
+ * `?turn=routine` for the Bot that read the guide and then made the routine itself, `?turn=replaced`
+ * for the Bot that asked the guide again, `?turn=two` for a person who asked two things.
  */
-const TURNS = { lookups: LOOKUPS_TURN, routine: ROUTINE_TURN } as const;
+const TURNS = {
+  lookups: LOOKUPS_TURN,
+  routine: ROUTINE_TURN,
+  replaced: REPLACED_TURN,
+  two: TWO_QUESTIONS_TURN,
+} as const;
 const DRAWN =
   TURNS[
     (new URLSearchParams(location.search).get("turn") ??

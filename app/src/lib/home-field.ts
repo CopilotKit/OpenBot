@@ -16,19 +16,19 @@ function rgb(hex: string): [number, number, number] {
 const unit = (color: Rgb): [number, number, number] =>
   color.map((channel) => channel / 255) as [number, number, number];
 
-const PERIWINKLE = OPENBOT_ORB.mesh;
+const OPENBOT = OPENBOT_ORB.mesh;
 const MINT = ORB_PALETTES[0].mesh;
 
 /**
  * The field's five colours, as 0–1 RGB for the shader, from the orb palettes (orb-palette.ts) so
- * the field is in the orbs' own colours: OpenBot's periwinkle orb's periwinkle (its bottom), sky
- * (its bottom right) and violet (its ground), AgentOrb's pink (`oklch(68% 0.21 350)`) and the mint
- * orb's green (its middle left).
+ * the field is in the orbs' own colours: OpenBot's orb's lavender (its bottom), cyan (its bottom
+ * right) and violet (its ground), a pink (`oklch(68% 0.21 350)`, the colour OpenBot's older orb
+ * carried) and the mint orb's green (its middle left).
  */
 export const HOME_FIELD_COLORS: readonly [number, number, number][] = [
-  unit(PERIWINKLE[7]),
-  unit(PERIWINKLE[8]),
-  unit(PERIWINKLE[4]),
+  unit(OPENBOT[7]),
+  unit(OPENBOT[8]),
+  unit(OPENBOT[4]),
   rgb("#f153aa"),
   unit(MINT[3]),
 ];

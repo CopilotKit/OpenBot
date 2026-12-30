@@ -1,0 +1,79 @@
+{
+  "recipe": 1,
+  "distribution": {
+    "id": "ubuntu",
+    "version": "24.04",
+    "codename": "noble",
+    "snapshot": "20261223T000000Z",
+    "mirror": "https://snapshot.ubuntu.com/ubuntu",
+    "suites": ["noble", "noble-updates", "noble-security"],
+    "components": ["main", "universe"],
+    "keyring": "keys/ubuntu-archive-2018.gpg",
+    "keyringSha256": "5ebbeeb474034b1fa7e50abbe6f136e177fc826219e01f314b3623f7b3097e96",
+    "keyFingerprint": "F6ECB3762474EDA9D21B7022871920D1991BC93C"
+  },
+  "kernel": "6.8.0-163-generic",
+  "packages": [
+    "systemd",
+    "systemd-sysv",
+    "systemd-resolved",
+    "udev",
+    "dbus",
+    "kmod",
+    "util-linux",
+    "mount",
+    "e2fsprogs",
+    "iproute2",
+    "nftables",
+    "netplan.io",
+    "cloud-init",
+    "curl",
+    "ca-certificates",
+    "python3",
+    "initramfs-tools",
+    "linux-image-6.8.0-163-generic",
+    "linux-modules-6.8.0-163-generic",
+    "linux-tools-common",
+    "linux-tools-6.8.0-163-generic",
+    "systemd-boot-efi"
+  ],
+  "architectures": {
+    "arm64": {
+      "console": "ttyAMA0",
+      "efiBoot": "BOOTAA64.EFI",
+      "systemdBoot": "systemd-bootaa64.efi"
+    },
+    "amd64": {
+      "console": "ttyS0",
+      "efiBoot": "BOOTX64.EFI",
+      "systemdBoot": "systemd-bootx64.efi"
+    }
+  },
+  "stockComputer": {
+    "image": "ghcr.io/copilotkit/openbot",
+    "release": "v1.3.4",
+    "commit": "d0de0c24b6b58b3e27d02ca79d596a4b9a0dc151",
+    "indexDigest": "sha256:d81503a7a847159a3a6b63e3ac3bdedf098d87e93dc4c62f0866806d15070094",
+    "cosignKey": "docs/cosign.pub",
+    "platforms": {
+      "arm64": {
+        "digest": "sha256:950c450d4a61dcede5f58b29d8c67b07476d4bec865da044762a069810455d7d",
+        "computerSha256": "02121361b768e338501417bf433a00ef7f387a02d4489f68d934b6c554f2bf04"
+      },
+      "amd64": {
+        "digest": "sha256:fc794dcda3c1d7f9288fbdc4399417c97b597e7742abd7910d92d090d37f6a68",
+        "computerSha256": "eea15729e93f1719fa37986b9c058696902d4aef2d866a40becd1630855a48a8"
+      }
+    }
+  },
+  "disk": {
+    "bytes": 19327352832,
+    "espMiB": 256,
+    "diskGuid": "8F3E2B4C-0B6E-4D1A-9C55-0E7B0A1F4D01",
+    "espPartuuid": "8F3E2B4C-0B6E-4D1A-9C55-0E7B0A1F4D02",
+    "rootPartuuid": "8F3E2B4C-0B6E-4D1A-9C55-0E7B0A1F4D03",
+    "rootFsUuid": "5d3c1a7e-2b4f-4e8a-9a61-7c0d4e2f8b31",
+    "rootHashSeed": "1b7e0c42-6a9d-4f3e-8d25-3c9f1e0a7b64",
+    "espVolumeId": "4F42E5F1"
+  }
+}

@@ -122,6 +122,7 @@ import { Route as AuthedAdminBoundariesIndexRouteImport } from './routes/_authed
 import { Route as AuthedAdminBoundariesNewRouteImport } from './routes/_authed/admin/boundaries_.new'
 import { Route as AuthedAdminComponentsIndexRouteImport } from './routes/_authed/admin/components/index'
 import { Route as AuthedAdminComponentsNameRouteImport } from './routes/_authed/admin/components/$name'
+import { Route as AuthedAdminComponentsNewRouteImport } from './routes/_authed/admin/components/new'
 import { Route as AuthedAdminCredentialsNewRouteImport } from './routes/_authed/admin/credentials_.new'
 import { Route as AuthedAdminHistorySyncSourceRouteImport } from './routes/_authed/admin/history-sync_.$source'
 import { Route as AuthedAdminPermissionsDescribeRouteImport } from './routes/_authed/admin/permissions_.describe'
@@ -146,6 +147,8 @@ import { Route as AuthedSettingsConnectedAccountsKeyRouteImport } from './routes
 import { Route as AuthedSettingsCredentialsNewRouteImport } from './routes/_authed/settings/credentials_.new'
 import { Route as AuthedSettingsImportSourceRouteImport } from './routes/_authed/settings/import_.$source'
 import { Route as AuthedSettingsImportsImportIdRouteImport } from './routes/_authed/settings/imports.$importId'
+import { Route as AuthedSettingsOrganizationCancelPlanRouteImport } from './routes/_authed/settings/organization_.cancel-plan'
+import { Route as AuthedSettingsOrganizationInvoicesRouteImport } from './routes/_authed/settings/organization_.invoices'
 import { Route as AuthedSettingsProvidersProviderRouteImport } from './routes/_authed/settings/providers_.$provider'
 import { Route as AuthedSettingsProvidersNewRouteImport } from './routes/_authed/settings/providers_.new'
 import { Route as AuthedSettingsTeamsTeamIdRouteImport } from './routes/_authed/settings/teams_.$teamId'
@@ -798,6 +801,12 @@ const AuthedAdminComponentsNameRoute =
     path: '/components/$name',
     getParentRoute: () => AuthedAdminRouteRoute,
   } as any)
+const AuthedAdminComponentsNewRoute =
+  AuthedAdminComponentsNewRouteImport.update({
+    id: '/components/new',
+    path: '/components/new',
+    getParentRoute: () => AuthedAdminRouteRoute,
+  } as any)
 const AuthedAdminCredentialsNewRoute =
   AuthedAdminCredentialsNewRouteImport.update({
     id: '/credentials_/new',
@@ -932,6 +941,18 @@ const AuthedSettingsImportsImportIdRoute =
   AuthedSettingsImportsImportIdRouteImport.update({
     id: '/imports/$importId',
     path: '/imports/$importId',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
+const AuthedSettingsOrganizationCancelPlanRoute =
+  AuthedSettingsOrganizationCancelPlanRouteImport.update({
+    id: '/organization_/cancel-plan',
+    path: '/organization/cancel-plan',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
+const AuthedSettingsOrganizationInvoicesRoute =
+  AuthedSettingsOrganizationInvoicesRouteImport.update({
+    id: '/organization_/invoices',
+    path: '/organization/invoices',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
 const AuthedSettingsProvidersProviderRoute =
@@ -1415,6 +1436,7 @@ export interface FileRoutesByFullPath {
   '/admin/boundaries/$index': typeof AuthedAdminBoundariesIndexRoute
   '/admin/boundaries/new': typeof AuthedAdminBoundariesNewRoute
   '/admin/components/$name': typeof AuthedAdminComponentsNameRoute
+  '/admin/components/new': typeof AuthedAdminComponentsNewRoute
   '/admin/credentials/new': typeof AuthedAdminCredentialsNewRoute
   '/admin/history-sync/$source': typeof AuthedAdminHistorySyncSourceRoute
   '/admin/permissions/describe': typeof AuthedAdminPermissionsDescribeRoute
@@ -1436,6 +1458,8 @@ export interface FileRoutesByFullPath {
   '/settings/credentials/new': typeof AuthedSettingsCredentialsNewRoute
   '/settings/import/$source': typeof AuthedSettingsImportSourceRoute
   '/settings/imports/$importId': typeof AuthedSettingsImportsImportIdRoute
+  '/settings/organization/cancel-plan': typeof AuthedSettingsOrganizationCancelPlanRoute
+  '/settings/organization/invoices': typeof AuthedSettingsOrganizationInvoicesRoute
   '/settings/providers/$provider': typeof AuthedSettingsProvidersProviderRoute
   '/settings/providers/new': typeof AuthedSettingsProvidersNewRoute
   '/settings/teams/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
@@ -1610,6 +1634,7 @@ export interface FileRoutesByTo {
   '/admin/boundaries/$index': typeof AuthedAdminBoundariesIndexRoute
   '/admin/boundaries/new': typeof AuthedAdminBoundariesNewRoute
   '/admin/components/$name': typeof AuthedAdminComponentsNameRoute
+  '/admin/components/new': typeof AuthedAdminComponentsNewRoute
   '/admin/credentials/new': typeof AuthedAdminCredentialsNewRoute
   '/admin/history-sync/$source': typeof AuthedAdminHistorySyncSourceRoute
   '/admin/permissions/describe': typeof AuthedAdminPermissionsDescribeRoute
@@ -1631,6 +1656,8 @@ export interface FileRoutesByTo {
   '/settings/credentials/new': typeof AuthedSettingsCredentialsNewRoute
   '/settings/import/$source': typeof AuthedSettingsImportSourceRoute
   '/settings/imports/$importId': typeof AuthedSettingsImportsImportIdRoute
+  '/settings/organization/cancel-plan': typeof AuthedSettingsOrganizationCancelPlanRoute
+  '/settings/organization/invoices': typeof AuthedSettingsOrganizationInvoicesRoute
   '/settings/providers/$provider': typeof AuthedSettingsProvidersProviderRoute
   '/settings/providers/new': typeof AuthedSettingsProvidersNewRoute
   '/settings/teams/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
@@ -1813,6 +1840,7 @@ export interface FileRoutesById {
   '/_authed/admin/boundaries_/$index': typeof AuthedAdminBoundariesIndexRoute
   '/_authed/admin/boundaries_/new': typeof AuthedAdminBoundariesNewRoute
   '/_authed/admin/components/$name': typeof AuthedAdminComponentsNameRoute
+  '/_authed/admin/components/new': typeof AuthedAdminComponentsNewRoute
   '/_authed/admin/credentials_/new': typeof AuthedAdminCredentialsNewRoute
   '/_authed/admin/history-sync_/$source': typeof AuthedAdminHistorySyncSourceRoute
   '/_authed/admin/permissions_/describe': typeof AuthedAdminPermissionsDescribeRoute
@@ -1834,6 +1862,8 @@ export interface FileRoutesById {
   '/_authed/settings/credentials_/new': typeof AuthedSettingsCredentialsNewRoute
   '/_authed/settings/import_/$source': typeof AuthedSettingsImportSourceRoute
   '/_authed/settings/imports/$importId': typeof AuthedSettingsImportsImportIdRoute
+  '/_authed/settings/organization_/cancel-plan': typeof AuthedSettingsOrganizationCancelPlanRoute
+  '/_authed/settings/organization_/invoices': typeof AuthedSettingsOrganizationInvoicesRoute
   '/_authed/settings/providers_/$provider': typeof AuthedSettingsProvidersProviderRoute
   '/_authed/settings/providers_/new': typeof AuthedSettingsProvidersNewRoute
   '/_authed/settings/teams_/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
@@ -2014,6 +2044,7 @@ export interface FileRouteTypes {
     | '/admin/boundaries/$index'
     | '/admin/boundaries/new'
     | '/admin/components/$name'
+    | '/admin/components/new'
     | '/admin/credentials/new'
     | '/admin/history-sync/$source'
     | '/admin/permissions/describe'
@@ -2035,6 +2066,8 @@ export interface FileRouteTypes {
     | '/settings/credentials/new'
     | '/settings/import/$source'
     | '/settings/imports/$importId'
+    | '/settings/organization/cancel-plan'
+    | '/settings/organization/invoices'
     | '/settings/providers/$provider'
     | '/settings/providers/new'
     | '/settings/teams/$teamId'
@@ -2209,6 +2242,7 @@ export interface FileRouteTypes {
     | '/admin/boundaries/$index'
     | '/admin/boundaries/new'
     | '/admin/components/$name'
+    | '/admin/components/new'
     | '/admin/credentials/new'
     | '/admin/history-sync/$source'
     | '/admin/permissions/describe'
@@ -2230,6 +2264,8 @@ export interface FileRouteTypes {
     | '/settings/credentials/new'
     | '/settings/import/$source'
     | '/settings/imports/$importId'
+    | '/settings/organization/cancel-plan'
+    | '/settings/organization/invoices'
     | '/settings/providers/$provider'
     | '/settings/providers/new'
     | '/settings/teams/$teamId'
@@ -2411,6 +2447,7 @@ export interface FileRouteTypes {
     | '/_authed/admin/boundaries_/$index'
     | '/_authed/admin/boundaries_/new'
     | '/_authed/admin/components/$name'
+    | '/_authed/admin/components/new'
     | '/_authed/admin/credentials_/new'
     | '/_authed/admin/history-sync_/$source'
     | '/_authed/admin/permissions_/describe'
@@ -2432,6 +2469,8 @@ export interface FileRouteTypes {
     | '/_authed/settings/credentials_/new'
     | '/_authed/settings/import_/$source'
     | '/_authed/settings/imports/$importId'
+    | '/_authed/settings/organization_/cancel-plan'
+    | '/_authed/settings/organization_/invoices'
     | '/_authed/settings/providers_/$provider'
     | '/_authed/settings/providers_/new'
     | '/_authed/settings/teams_/$teamId'
@@ -3312,6 +3351,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAdminComponentsNameRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
+    '/_authed/admin/components/new': {
+      id: '/_authed/admin/components/new'
+      path: '/components/new'
+      fullPath: '/admin/components/new'
+      preLoaderRoute: typeof AuthedAdminComponentsNewRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
     '/_authed/admin/credentials_/new': {
       id: '/_authed/admin/credentials_/new'
       path: '/credentials/new'
@@ -3478,6 +3524,20 @@ declare module '@tanstack/react-router' {
       path: '/imports/$importId'
       fullPath: '/settings/imports/$importId'
       preLoaderRoute: typeof AuthedSettingsImportsImportIdRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/organization_/cancel-plan': {
+      id: '/_authed/settings/organization_/cancel-plan'
+      path: '/organization/cancel-plan'
+      fullPath: '/settings/organization/cancel-plan'
+      preLoaderRoute: typeof AuthedSettingsOrganizationCancelPlanRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/organization_/invoices': {
+      id: '/_authed/settings/organization_/invoices'
+      path: '/organization/invoices'
+      fullPath: '/settings/organization/invoices'
+      preLoaderRoute: typeof AuthedSettingsOrganizationInvoicesRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
     '/_authed/settings/providers_/$provider': {
@@ -3954,6 +4014,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminBoundariesIndexRoute: typeof AuthedAdminBoundariesIndexRoute
   AuthedAdminBoundariesNewRoute: typeof AuthedAdminBoundariesNewRoute
   AuthedAdminComponentsNameRoute: typeof AuthedAdminComponentsNameRoute
+  AuthedAdminComponentsNewRoute: typeof AuthedAdminComponentsNewRoute
   AuthedAdminCredentialsNewRoute: typeof AuthedAdminCredentialsNewRoute
   AuthedAdminHistorySyncSourceRoute: typeof AuthedAdminHistorySyncSourceRoute
   AuthedAdminPermissionsDescribeRoute: typeof AuthedAdminPermissionsDescribeRoute
@@ -4006,6 +4067,7 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminBoundariesIndexRoute: AuthedAdminBoundariesIndexRoute,
   AuthedAdminBoundariesNewRoute: AuthedAdminBoundariesNewRoute,
   AuthedAdminComponentsNameRoute: AuthedAdminComponentsNameRoute,
+  AuthedAdminComponentsNewRoute: AuthedAdminComponentsNewRoute,
   AuthedAdminCredentialsNewRoute: AuthedAdminCredentialsNewRoute,
   AuthedAdminHistorySyncSourceRoute: AuthedAdminHistorySyncSourceRoute,
   AuthedAdminPermissionsDescribeRoute: AuthedAdminPermissionsDescribeRoute,
@@ -4086,6 +4148,8 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsCredentialsNewRoute: typeof AuthedSettingsCredentialsNewRoute
   AuthedSettingsImportSourceRoute: typeof AuthedSettingsImportSourceRoute
   AuthedSettingsImportsImportIdRoute: typeof AuthedSettingsImportsImportIdRoute
+  AuthedSettingsOrganizationCancelPlanRoute: typeof AuthedSettingsOrganizationCancelPlanRoute
+  AuthedSettingsOrganizationInvoicesRoute: typeof AuthedSettingsOrganizationInvoicesRoute
   AuthedSettingsProvidersProviderRoute: typeof AuthedSettingsProvidersProviderRoute
   AuthedSettingsProvidersNewRoute: typeof AuthedSettingsProvidersNewRoute
   AuthedSettingsTeamsTeamIdRoute: typeof AuthedSettingsTeamsTeamIdRoute
@@ -4130,6 +4194,10 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsCredentialsNewRoute: AuthedSettingsCredentialsNewRoute,
   AuthedSettingsImportSourceRoute: AuthedSettingsImportSourceRoute,
   AuthedSettingsImportsImportIdRoute: AuthedSettingsImportsImportIdRoute,
+  AuthedSettingsOrganizationCancelPlanRoute:
+    AuthedSettingsOrganizationCancelPlanRoute,
+  AuthedSettingsOrganizationInvoicesRoute:
+    AuthedSettingsOrganizationInvoicesRoute,
   AuthedSettingsProvidersProviderRoute: AuthedSettingsProvidersProviderRoute,
   AuthedSettingsProvidersNewRoute: AuthedSettingsProvidersNewRoute,
   AuthedSettingsTeamsTeamIdRoute: AuthedSettingsTeamsTeamIdRoute,

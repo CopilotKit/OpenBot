@@ -1,3 +1,4 @@
+import { WorkRow } from "@/components/licence/work-button";
 import type { LearningProposal } from "@openbot/shared/learning";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -307,7 +308,7 @@ export function LearningReview({
                   className="cursor-pointer text-left focus-visible:bg-muted"
                   size="sm"
                   render={
-                    <button
+                    <WorkRow
                       type="button"
                       disabled={busy}
                       onClick={() => learnNowFor(group)}
@@ -381,24 +382,31 @@ export function LearningReview({
         </PageSection>
       )}
       {autoApproveOn !== null && (
-        <PageRows>
-          <Item size="sm">
-            <ItemContent>
-              <ItemTitle>Approve new skills automatically</ItemTitle>
-              <ItemDescription>
-                New skills go to your Bots without waiting for your review.
-              </ItemDescription>
-            </ItemContent>
-            <ItemActions>
-              <Switch
-                aria-label="Approve new skills automatically"
-                checked={autoApproveOn}
-                disabled={saveAutoApprove.isPending}
-                onCheckedChange={(checked) => saveAutoApprove.mutate(checked)}
-              />
-            </ItemActions>
-          </Item>
-        </PageRows>
+        <>
+          <PageRows>
+            <Item size="sm">
+              <ItemContent>
+                <ItemTitle>Approve new skills automatically</ItemTitle>
+                <ItemDescription>
+                  New skills go to your Bots without waiting for your review.
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Switch
+                  aria-label="Approve new skills automatically"
+                  checked={autoApproveOn}
+                  disabled={saveAutoApprove.isPending}
+                  onCheckedChange={(checked) => saveAutoApprove.mutate(checked)}
+                />
+              </ItemActions>
+            </Item>
+          </PageRows>
+          <p className="mt-2 text-pretty text-muted-foreground text-sm">
+            Turning this off keeps the skills already published; remove one
+            under Your skills. On OpenBot Desktop, turning it back on doesn't
+            approve what was learned while it was off.
+          </p>
+        </>
       )}
       {stale ? (
         <p className="mt-4 text-muted-foreground text-sm" role="status">

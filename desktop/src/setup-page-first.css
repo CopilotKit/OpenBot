@@ -93,6 +93,21 @@ main > .sheet.standalone-layout {
   margin: 0;
 }
 
+/*
+ * A failure pinned in the foot, as the move's is: its help link and the action keep apart. A long
+ * one, its details opened, scrolls inside its own part of the foot: the action under it never
+ * leaves the window.
+ */
+.standalone-layout > .setup-footer > .inline-failure {
+  max-height: 32vh;
+  overflow-y: auto;
+}
+
+/* Whatever the foot says above its action (a failure, a status line) keeps apart from it. */
+.standalone-layout > .setup-footer > * + .row {
+  margin-top: 16px;
+}
+
 /* Cloud and existing-server sign-in share the same open task column. */
 main > .rail + .sheet.welcome.page-first {
   margin: 10px 10px 10px 0;
@@ -126,8 +141,13 @@ main > .rail + .sheet.welcome.page-first {
   margin-top: 48px;
 }
 
-.welcome.page-first .cloud-sign-in > .row {
-  margin-top: 80px;
+/*
+ * OpenBot Cloud's page is one block: its paragraph follows the heading's line as the next
+ * paragraph, not after the open space the Connect form starts under, and its button comes at the
+ * step Connect uses between its text and its action (dogfooding, Dec 28: the gaps read uneven).
+ */
+.welcome.page-first > .welcome-task:has(> .cloud-sign-in) {
+  padding-top: 16px;
 }
 
 .welcome.page-first .connect-to-openbot > .text-link {

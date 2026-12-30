@@ -11,6 +11,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { usePaymentStanding } from "@/lib/licence/read-only";
 import { personName, roleName } from "@/lib/organizations/words";
 import {
   adminsToAsk,
@@ -35,10 +36,12 @@ import { cn } from "@/lib/utils";
  */
 export function PlanPeopleSection() {
   const plan = usePlan();
+  const payment = usePaymentStanding();
   if (!plan?.required) return null;
-  const waiting = heldBack(plan);
+  const waiting = heldBack(plan, payment);
   if (waiting) return <HeldBackSection plan={plan} waiting={waiting} />;
-  const admins = needsCard(plan) && !plan.addCardUrl ? adminsToAsk(plan) : [];
+  const admins =
+    needsCard(plan, payment) && !plan.addCardUrl ? adminsToAsk(plan) : [];
   if (admins.length === 0) return null;
   return (
     <PageSection

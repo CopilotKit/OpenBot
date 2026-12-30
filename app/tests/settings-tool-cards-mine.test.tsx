@@ -309,8 +309,18 @@ test("your organizations and invitations, joining one, and a refused leave", asy
   expect(waiting.getByText("Join an organization")).toBeTruthy();
   expect(waiting.getByText("Invited as member")).toBeTruthy();
 
-  const [list, joined, refused] = cardsOf(view.container);
-  if (!list || !joined || !refused) throw new Error("missing a card");
+  const [list, planned, declined, joined, refused] = cardsOf(view.container);
+  if (!list || !planned || !declined || !joined || !refused)
+    throw new Error("missing a card");
+  // The bank refused the card: said as that, not as no card at all.
+  expect(within(declined).getByText("Card")).toBeTruthy();
+  expect(within(declined).getByText("Declined")).toBeTruthy();
+  // Asked about the plan: the card that is saved, and the billing address that isn't.
+  const billing = within(planned);
+  expect(billing.getByText("Card")).toBeTruthy();
+  expect(billing.getByText("Saved")).toBeTruthy();
+  expect(billing.getByText("Billing address")).toBeTruthy();
+  expect(billing.getByText("Missing")).toBeTruthy();
   const listed = within(list);
   expect(listed.getByText("This conversation")).toBeTruthy();
   expect(listed.getByText("Owner")).toBeTruthy();
@@ -600,6 +610,16 @@ test("asked who can add a card, or who waits on one, the card names them as the 
   expect(admin.getByText("cy@acme.test")).toBeTruthy();
   expect(admin.getByText("And 1 more")).toBeTruthy();
   expect(admin.queryByRole("link", { name: "bo@acme.test" })).toBeNull();
+  cleanup();
+  // A saved card whose payment failed: the card says so, and never that nobody's Bots stop.
+  const owed = drawPlan({
+    summary:
+      "The last payment didn't go through. Bots keep running until January 8, 2027.",
+    plan: { required: true, status: "past_due", cardOnFile: true },
+  });
+  await owed.findByText("Payment failed");
+  expect(owed.queryByText("Saved")).toBeNull();
+  expect(owed.container.textContent).not.toContain("Nobody's Bots stop");
 });
 
 test("creating your Windows computer waits on you with what it creates, then says it's being created, or why not", async () => {

@@ -1,5 +1,7 @@
+import { dateTimeFormat } from "@openbot/shared/time-text";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import { CopyButton } from "@/components/copy-button";
 import { useEdition } from "@/components/edition/for-a-team";
 import { IconChevronRight } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
@@ -63,6 +65,8 @@ import {
   windowsAllowlistQueryOptions,
 } from "@/lib/enterprise/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { relativeTime } from "@/lib/relative-time";
+import { cn } from "@/lib/utils";
 import { MISSING_TEAM, teamName } from "@/lib/teams/names";
 import { useDraft } from "@/lib/use-draft";
 import {
@@ -70,8 +74,14 @@ import {
   teamPickerPagesQueryOptions,
 } from "@/lib/teams/queries";
 import {
+  beingRemoved,
   createWindowsMachineMutationOptions,
   forgetWindowsMachineMutationOptions,
+  type LeftBehindFailed,
+  type LeftBehindMessage,
+  type LeftBehindWindowsVm,
+  leftBehindView,
+  leftBehindWindowsVmPagesQueryOptions,
   removeWindowsMachineMutationOptions,
   updateWindowsComputerSettingsMutationOptions,
   type WindowsComputerMachine,
@@ -449,6 +459,241 @@ export function WindowsComputersSection() {
 
 const WINDOWS_COMPUTERS_TITLE = "Windows computers";
 
+const LEFT_BEHIND_TITLE = "Left behind in Azure";
+
+/**
+ * The VMs OpenBot made and couldn't delete (`listLeftBehindWindowsVms`), so an admin can delete them in Azure before
+ * they keep costing money. Read-only: OpenBot's sweep tries them again on its own, a few each round, and one deleted in
+ * Azure leaves the list on a later round. Where OpenBot can't manage Windows computers anymore (the machines'
+ * `creation`), nothing checks them again, so one deleted in Azure stays listed, and the intro says so.
+ *
+ * The same gates as Windows computers above it: the team edition and `managedWindowsComputers`, so nothing is asked
+ * anywhere else. It never waits on the machines read, which only words the intro. What it shows (hidden, or the rows
+ * with at most one message, and which buttons) is {@link leftBehindView}'s alone.
+ */
+export function LeftBehindWindowsVmsSection() {
+  const edition = useEdition();
+  const managed = useManagesWindowsComputers();
+  const enabled = edition === "team" && managed;
+  // The same read as Windows computers above, so it costs no request of its own.
+  const machines = useQuery({ ...windowsMachinesQueryOptions(), enabled });
+  const retry = retryWording(
+    machines.isError ? undefined : machines.data?.creation,
+  );
+  const left = useInfiniteQuery({
+    ...leftBehindWindowsVmPagesQueryOptions(retry === "keeps-checking"),
+    enabled,
+  });
+  // Which read failed is told by the read last started (`isFetchNextPageError`), so it is only true once that read
+  // has settled: while the next is on its way, the one that settled last is kept.
+  const failed = useSettledFailure(
+    left.isFetching
+      ? undefined
+      : left.isError
+        ? {
+            read: !left.data
+              ? "first"
+              : left.isFetchNextPageError
+                ? "more"
+                : "again",
+            error: left.error,
+          }
+        : null,
+  );
+  const view = leftBehindView({
+    pages: left.data?.pages,
+    failed,
+    fetching: left.isFetching,
+    fetchingMore: left.isFetchingNextPage,
+    hasNextPage: left.hasNextPage,
+  });
+  if (!enabled || !view.shown) return null;
+  const { message, showMore, vms } = view;
+  const said = message ? (
+    <LeftBehindFailure
+      busy={left.isFetching}
+      error={failed?.error}
+      message={message}
+      onRetry={() => left.refetch()}
+    />
+  ) : null;
+  return (
+    <PageSection
+      description={
+        view.intro ? (
+          <span data-retry={retry}>
+            {retry === "keeps-checking"
+              ? "OpenBot couldn't delete these VMs. Delete them in the Azure portal; OpenBot keeps checking and takes each one off this list once it's gone."
+              : retry === "never"
+                ? "OpenBot couldn't delete these VMs and can't manage Windows computers on Azure anymore, so nothing checks them again: once you delete them in the Azure portal, they stay on this list."
+                : "OpenBot couldn't delete these VMs. Delete them in the Azure portal."}
+          </span>
+        ) : undefined
+      }
+      title={LEFT_BEHIND_TITLE}
+    >
+      {/* A failed first read or read again is said above the rows; a failed Show more or a loop, under them. */}
+      {message?.said === "first" || message?.said === "again" ? said : null}
+      {vms.length > 0 ? (
+        <PageRows>
+          {vms.map((vm, index) => (
+            <div data-vm={vm.vm} key={vm.vm}>
+              {index > 0 ? <Separator /> : null}
+              <LeftBehindVmRow vm={vm} />
+            </div>
+          ))}
+        </PageRows>
+      ) : null}
+      {message?.said === "more" || message?.said === "looped" ? said : null}
+      {showMore ? (
+        <Button
+          aria-label={
+            showMore.loading
+              ? "Loading more VMs left behind"
+              : "Show more VMs left behind"
+          }
+          className="mt-4"
+          disabled={showMore.disabled}
+          onClick={() => left.fetchNextPage()}
+          size="sm"
+          variant="outline"
+        >
+          {showMore.loading ? "Loading…" : "Show more"}
+        </Button>
+      ) : null}
+    </PageSection>
+  );
+}
+
+/**
+ * The read of the list that failed as it last settled: `now` when no read is on its way (null: the last one worked),
+ * or, while one is (`undefined`), the one kept from before it. Kept in state, set while drawing, as React's docs keep
+ * what an earlier draw saw.
+ */
+function useSettledFailure(
+  now: LeftBehindFailed | null | undefined,
+): LeftBehindFailed | null {
+  const [kept, keep] = useState<LeftBehindFailed | null>(null);
+  if (now === undefined) return kept;
+  if (now?.read !== kept?.read || now?.error !== kept?.error) keep(now);
+  return now;
+}
+
+const LEFT_BEHIND_SAID: Record<LeftBehindMessage["said"], string> = {
+  looped:
+    "OpenBot's server sent this list in a loop, so not all of it can be shown.",
+  first: "Couldn't load the VMs left behind. Try again in a moment.",
+  more: "Couldn't load more VMs left behind. Press Show more to try again.",
+  again:
+    "Couldn't check the VMs left behind again, so this list may be out of date. Try again in a moment.",
+};
+
+/**
+ * The section's one message, said in place: the server sending the list in a loop, which no retry mends, or the read
+ * that failed (`data-read`). A read OpenBot is holding off on (a 503 that says when to ask again) is said in the muted
+ * colours every screen uses for it, never the red kept for what failed (lib/load-failure.tsx), still as an alert as
+ * the sections beside it keep it. Try again, where the message has one, reads the list again, held while any read of
+ * the list is on its way (`busy`).
+ */
+function LeftBehindFailure({
+  busy,
+  error,
+  message,
+  onRetry,
+}: {
+  busy: boolean;
+  error: unknown;
+  message: LeftBehindMessage;
+  onRetry: () => void;
+}) {
+  const own = LEFT_BEHIND_SAID[message.said];
+  const looped = message.said === "looped";
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+      <p
+        className={cn(
+          "text-sm",
+          message.held ? "text-muted-foreground" : "text-destructive",
+        )}
+        data-failure={looped ? "looped" : message.held ? "held" : "failed"}
+        data-read={looped ? undefined : message.said}
+        role="alert"
+      >
+        {looped ? own : loadFailure(error, own)}
+      </p>
+      {message.tryAgain ? (
+        <Button
+          disabled={busy}
+          onClick={onRetry}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          Try again
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * What the intro says about OpenBot trying the VMs again, from the machines' `creation`: keeps checking where it can
+ * still delete them ("available"), never where it can't manage Windows computers anymore ("unavailable"). It treats
+ * anything else as unknown on purpose, where Windows computers reads all but "available" as unavailable: until that
+ * read answers, where it failed (Windows computers says so), or for a value this app doesn't know yet (`creation` is
+ * an extensible enum), the intro claims nothing about trying again.
+ */
+function retryWording(
+  creation: string | undefined,
+): "keeps-checking" | "never" | "unknown" {
+  switch (creation) {
+    case "available":
+      return "keeps-checking";
+    case "unavailable":
+      return "never";
+    default:
+      return "unknown";
+  }
+}
+
+const madeDay = dateTimeFormat({ dateStyle: "medium" });
+
+/** One VM: its name to copy into Azure, who it was for, when it was made and last tried, and why that try failed. */
+function LeftBehindVmRow({ vm }: { vm: LeftBehindWindowsVm }) {
+  // No person is both "none was recorded" and "deleted since": the API doesn't say which. One with neither a name nor
+  // an address has nothing to name either.
+  const named = vm.person?.name || vm.person?.email;
+  const who = named ? `For ${named}` : "No person on record";
+  // A time that isn't a date leaves its part out: never a bare "Made", nor the raw text after "Last tried".
+  const made = madeDay.format(vm.since);
+  const tried = Number.isFinite(Date.parse(vm.lastTriedAt))
+    ? relativeTime(vm.lastTriedAt)
+    : "";
+  return (
+    <Item size="sm">
+      <ItemContent>
+        {/* A VM's name has no space to break at. */}
+        <ItemTitle className="[overflow-wrap:anywhere]">{vm.vm}</ItemTitle>
+        {/* Each "·" stays with the part before it, so a line that wraps starts with a part, except where one part is
+            longer than the line: a long address with no space to break at breaks anywhere rather than run past the row
+            on a phone. */}
+        <ItemDescription className="line-clamp-none [overflow-wrap:anywhere]">
+          {[who, made && `Made ${made}`, tried && `Last tried ${tried}`]
+            .filter(Boolean)
+            .join("\u00a0· ")}
+        </ItemDescription>
+        {/* The provider's reason can be long, and an Azure id has no space to break at. */}
+        <ItemDescription className="line-clamp-none [overflow-wrap:anywhere]">
+          {vm.error}
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <CopyButton label={`Copy ${vm.vm}`} text={vm.vm} />
+      </ItemActions>
+    </Item>
+  );
+}
+
 const SELF_SERVICE_TITLE = "People make their own Windows computer";
 
 /**
@@ -468,7 +713,8 @@ function WindowsSelfService() {
   );
   if (!offered || settings.isPending) return null;
   // Where this OpenBot can't make Windows computers now (its cloud settings taken away), nobody can create one, so a
-  // switch saying a person can would be untrue; the section above already says it can't create them.
+  // switch saying a person can would be untrue; the intro of Windows computers, around it, says it can't create them
+  // (from the machines' `creation`, which this assumes agrees with the setting's `available`).
   if (settings.data?.available === false) return null;
   if (settings.error)
     return (
@@ -570,9 +816,7 @@ function WindowsComputerRow({
               Retry
             </Button>
           ) : null}
-          {available &&
-          machine.state === "removing" &&
-          !machine.error ? null : (
+          {available && beingRemoved(machine) ? null : (
             <Button
               aria-label={`${available ? "Remove" : "Forget"} ${name}'s Windows computer`}
               disabled={busy}

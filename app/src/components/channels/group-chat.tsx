@@ -1,3 +1,4 @@
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -280,6 +281,7 @@ export function GroupChat({
     respondSharedQuestionMutationOptions(queryClient, channelId),
   );
   const answerTo = async (text: string, asked: WaitingQuestion) => {
+    if (stopIfReadOnly()) return;
     if (shared)
       await answerShared.mutateAsync({ questionId: asked.id, response: text });
     else await answer.mutateAsync({ id: asked.id, response: text });

@@ -23,6 +23,7 @@ import { BotOffers } from "@/lib/copilot/bot-offer";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { OwnBrowserTools } from "@/lib/copilot/own-browser-tools";
 import { askTimes, quietRunPeriod } from "@/lib/copilot/quiet-run";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
@@ -44,6 +45,8 @@ const asksFaster = Number(asked.get("asksFaster") ?? 1);
 askTimes.retryMs /= asksFaster;
 askTimes.endingRetryMs /= asksFaster;
 
+/** A turn the server lists as the conversation's work, by its key (`?listed=`): a step it still has. */
+const listed = asked.get("listed");
 const CONVERSATION: AgentChannel = {
   id: "launch-conversation",
   name: "General Assistant",
@@ -51,6 +54,19 @@ const CONVERSATION: AgentChannel = {
   threadId: "launch-thread",
   active: true,
   lastMessageAt: "2026-11-25T18:00:00.000Z",
+  ...(listed
+    ? {
+        work: [
+          {
+            kind: "turn",
+            key: listed,
+            botId: "general-assistant",
+            botName: "General Assistant",
+            since: "2026-11-25T18:00:00.000Z",
+          } as never,
+        ],
+      }
+    : {}),
 };
 
 queryClient.setQueryDefaults(channelKeys.list(), { staleTime: Infinity });
@@ -103,6 +119,11 @@ const router = createRouter({
     }),
   ]),
 });
+
+// What the server can do, held before the conversation is drawn (`?deploymentFirst=1`), as the app's
+// signed-in gate holds it: a long conversation is then read a page at a time from its first read.
+if (asked.has("deploymentFirst"))
+  await queryClient.ensureQueryData(deploymentCapabilitiesQueryOptions());
 
 const root = document.getElementById("root");
 if (root)

@@ -1712,6 +1712,8 @@ describe("signed out in the shell", () => {
     expect(heard).toEqual([{ type: "signed-out" }]);
     expect(view.queryByRole("button")).toBeNull();
     expect(view.queryByRole("link")).toBeNull();
+    // OpenBot's orb and nothing else, as the page shows while it starts.
+    expect(view.container.querySelector('[data-orb="openbot"]')).not.toBeNull();
   });
 
   test("only ?native-sign-in=web asks for the web sign-in, and only in the shell", () => {

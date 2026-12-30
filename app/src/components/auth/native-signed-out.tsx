@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import AgentOrb from "@/components/agents/orb/agent-orb";
+import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import { tellShell } from "@/lib/native-shell/route-reports";
 
 /**
@@ -20,9 +20,7 @@ export function NativeSignedOut() {
       className="flex h-dvh w-full items-center justify-center"
       data-slot="native-signed-out"
     >
-      <div aria-hidden="true">
-        <AgentOrb size="56px" />
-      </div>
+      <OpenBotOrb size="56px" />
     </div>
   );
 }

@@ -6605,20 +6605,48 @@ function mimeTypesOf(kind) {
 var ACCEPTED_IMAGE_MIME = mimeTypesOf("image");
 var ACCEPTED_TEXT_MIME = mimeTypesOf("text");
 var ACCEPTED_DOCUMENT_MIME = mimeTypesOf("document");
-function acceptedFilesInWords() {
-  const names = (kind) => ACCEPTED_FILE_TYPES.filter((type) => type.kind === kind).map((type) => type.name);
-  const either = (words) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`;
-  const images = names("image");
-  const documents = names("document");
-  const texts = names("text");
-  const groups = [
-    images.length > 0 ? `images (${images.join(", ")})` : "",
-    ...documents.map((name) => `${name}s`),
-    texts.length > 0 ? `${either(texts)} files` : ""
-  ].filter(Boolean);
-  if (groups.length < 2)
-    return groups.join("");
-  return `${groups.slice(0, -1).join(", ")}, and ${groups[groups.length - 1]}`;
+var UNSHOWABLE_PICTURE_EXTENSIONS = {
+  avif: "image/avif",
+  bmp: "image/x-ms-bmp",
+  heic: "image/heic",
+  heics: "image/heic-sequence",
+  heif: "image/heif",
+  heifs: "image/heif-sequence",
+  ico: "image/x-icon",
+  jp2: "image/jp2",
+  jpg2: "image/jp2",
+  svg: "image/svg+xml",
+  svgz: "image/svg+xml",
+  tif: "image/tiff",
+  tiff: "image/tiff"
+};
+var UNSHOWABLE_PICTURE_ALIASES = {
+  "image/bmp": "image/x-ms-bmp",
+  "image/x-bmp": "image/x-ms-bmp",
+  "image/vnd.microsoft.icon": "image/x-icon",
+  "image/avif-sequence": "image/avif"
+};
+var UNSHOWABLE_PICTURE_TYPES = new Set([
+  ...Object.values(UNSHOWABLE_PICTURE_EXTENSIONS),
+  ...Object.keys(UNSHOWABLE_PICTURE_ALIASES)
+]);
+var UNSHOWABLE_PICTURE_NAMES = {
+  "image/avif": "AVIF",
+  "image/x-ms-bmp": "BMP",
+  "image/heic": "HEIC",
+  "image/heic-sequence": "HEIC",
+  "image/heif": "HEIF",
+  "image/heif-sequence": "HEIF",
+  "image/x-icon": "ICO",
+  "image/jp2": "JPEG 2000",
+  "image/svg+xml": "SVG",
+  "image/tiff": "TIFF"
+};
+function eitherOf(words) {
+  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`;
+}
+function acceptedImagesInWords() {
+  return eitherOf(ACCEPTED_FILE_TYPES.filter((type) => type.kind === "image").map((type) => type.name));
 }
 var MIME_NAMES_NOTHING = new Set([
   "application/octet-stream",
@@ -6773,9 +6801,24 @@ var RECALL_EARLIER_RESULTS = "recall_earlier_results";
 var RUN_PAUSED_TOOL = "openbot_run_paused";
 
 var SEND_FILE_TOOL = "computer_send_file";
-var SEND_FILE_TOOL_DESCRIPTION = `Send a file from your workspace to the person, into this conversation, where they and everyone in it can open and download it. Use this whenever you made a file for them (a chart, a report, a spreadsheet, a slide deck, a CSV, a PDF) instead of only saying where it is: they cannot reach your computer's files any other way. Give the path relative to your workspace, such as reports/august.pdf. You can send ${acceptedFilesInWords()}; anything else is refused. You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives, never its path on your computer, which nobody else can open. A file that isn't in your workspace goes with send_file instead, with its contents.`;
+function officeExtensionsInWords() {
+  return eitherOf(ACCEPTED_FILE_TYPES.filter((type) => ("mainPartType" in type)).map((type) => `.${type.extensions[0]}`));
+}
+function unshowablePicturesInWords() {
+  const names = Object.entries(UNSHOWABLE_PICTURE_EXTENSIONS).map(([extension, type]) => UNSHOWABLE_PICTURE_NAMES[type] ?? extension.toUpperCase());
+  return eitherOf([...new Set(names)]);
+}
+var SENDABLE_FILES = `You can send any file up to the size limit, except a picture OpenBot can't show (${unshowablePicturesInWords()}). If a file is refused, the answer says why and what to do.`;
+var SEND_FILE_TOOL_DESCRIPTION = `Send a file from your workspace to the person, into this conversation, where they and everyone in it can open and download it. Use this whenever you made a file for them (a chart, a report, a spreadsheet, a slide deck, a CSV, a PDF) instead of only saying where it is: they cannot reach your computer's files any other way. Give the path relative to your workspace, such as reports/august.pdf. ${SENDABLE_FILES} You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives, never its path on your computer, which nobody else can open. A file that isn't in your workspace goes with send_file instead, with its contents.`;
 var SEND_FILE_CONTENTS_TOOL = "send_file";
-var SEND_FILE_CONTENTS_TOOL_DESCRIPTION = `Send a file you made to the person, into this conversation, where they and everyone in it can open and download it. Give its name with its extension, such as report.md or chart.png, and its whole contents: the text itself for a text file (Markdown, plain text, CSV, JSON, HTML), or the bytes in base64 with encoding "base64" for anything else (a PDF, a picture, a spreadsheet, a slide deck). Use this whenever you made a file for them anywhere OpenBot can't reach, such as on your own machine, or wrote one out yourself: the person can't open any path on your machine, so never tell them to pick a file up from one. For a file in your OpenBot computer's workspace, use ${SEND_FILE_TOOL} with its path instead. You can send ${acceptedFilesInWords()}; anything else is refused, and so is a file over the size limit. You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives.`;
+var UPLOAD_INSTEAD = "A file on your own machine that your harness uploaded to OpenBot goes by the fileId it was given: pass that fileId instead of its contents. It is sent under the name it was uploaded under, so a name given with it isn't used. The upload is your harness's to make, with a credential you don't hold, so never make the upload yourself.";
+var UPLOADED_AS_TEXT = "A file uploaded as text is held to the same rule: text uploaded under such a name, or the base64 of such a file uploaded as text, is refused; have the file itself uploaded.";
+function sendFileContentsToolDescription(options) {
+  const upload = options.uploads ? ` ${UPLOAD_INSTEAD}` : "";
+  const uploadedAsText = options.uploads ? ` ${UPLOADED_AS_TEXT}` : "";
+  return `Send a file you made to the person, into this conversation, where they and everyone in it can open and download it. Give its name with its extension, such as report.md or chart.png, and its whole contents: the text itself for a text file (Markdown, plain text, CSV, JSON, HTML), or the bytes in base64 with encoding "base64" for anything else (a PDF, a picture, a spreadsheet, a slide deck). \`content\` is the file itself, never a path or file name: OpenBot can't read your machine.${upload} Contents written as text (encoding "text", the default) are refused under the name of a file that is never text, such as a picture OpenBot shows (${acceptedImagesInWords()}), a PDF, an Office file (${officeExtensionsInWords()}), a sound or video file, or a zip, and, under a name of no type OpenBot reads, when they are the base64 of such a file: send those with encoding "base64".${uploadedAsText} Use this whenever you made a file for them anywhere OpenBot can't reach, such as on your own machine, or wrote one out yourself: the person can't open any path on your machine, so never tell them to pick a file up from one. For a file in your OpenBot computer's workspace, use ${SEND_FILE_TOOL} with its path instead. ${SENDABLE_FILES} You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives.`;
+}
+var SEND_FILE_CONTENTS_TOOL_DESCRIPTION = sendFileContentsToolDescription({ uploads: false });
 
 var SUBAGENT_TOOL = "run_subagent";
 

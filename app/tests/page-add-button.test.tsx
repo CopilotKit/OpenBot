@@ -164,6 +164,7 @@ describe("every page's header", () => {
       "components/manage/credentials-page.tsx": /<PageAddButton/,
       "components/settings/api-keys.tsx": /<PageAddButton/,
       "routes/_authed/admin/boundaries.tsx": /<PageAddButton/,
+      "routes/_authed/admin/components/index.tsx": /<PageAddButton/,
       "routes/_authed/admin/identity-providers.tsx": /<PageAddButton/,
       "components/manage/plugins-list-page.tsx": /<PageAddButton/,
       "routes/_authed/_app/bots.$agentId.routines.tsx": /<NewRoutineButton/,
