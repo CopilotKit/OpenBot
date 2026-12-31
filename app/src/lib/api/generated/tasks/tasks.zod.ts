@@ -1271,7 +1271,7 @@ export const StopTaskResponse = zod.object({
 });
 
 /**
- * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list. An entry the person dismissed from review (dismissTaskListEntry) is left off, and out of the counts, until it changes or is brought back; listTaskListHistory lists it. One they saved for Later stays in Needs you with `later` set. "Today" is the person's business day, which the page states (`day`). Reading the list changes nothing and starts nothing.
  * @summary List a person's Tasks list
  */
 export const listTaskListEntriesPathOrganizationIdMin = 1;
@@ -1369,9 +1369,32 @@ export const listTaskListEntriesResponseCountsDoneMin = 0;
 
 export const listTaskListEntriesResponseCountsNowMin = 0;
 
+export const listTaskListEntriesResponseCountsLaterMin = 0;
+
 export const listTaskListEntriesResponseUnavailableItemTwoItemsMin = 1;
 
 export const ListTaskListEntriesResponse = zod.object({
+  day: zod
+    .object({
+      date: zod.iso
+        .date()
+        .describe("Today, YYYY-MM-DD, in the person's time zone."),
+      timeZone: zod
+        .string()
+        .describe(
+          "The IANA time zone the day is counted in, such as Europe/London.",
+        ),
+      startsAt: zod.iso
+        .datetime({ offset: true })
+        .describe("When today began in that zone."),
+      endsAt: zod.iso
+        .datetime({ offset: true })
+        .describe("When today ends in that zone, and tomorrow begins."),
+    })
+    .optional()
+    .describe(
+      "The person's business day as the server counts it: the calendar day it is now in their time zone (their saved one, else UTC). Done today and every entry's `day` are counted in it. A client reads the day from here, never from the device's clock or zone, and reads the list again at endsAt, when the day turns over.",
+    ),
   entries: zod
     .array(
       zod
@@ -1394,7 +1417,7 @@ export const ListTaskListEntriesResponse = zod.object({
           state: zod
             .string()
             .describe(
-              "Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a card a run is stopped on, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person's time zone.",
+              "Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a card a run is stopped on, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person's time zone; in listTaskListHistory, finished on any day. dismissed is one the person dismissed from review, only in listTaskListHistory and in dismissTaskListEntry's answer.",
             ),
           speed: zod
             .string()
@@ -1405,7 +1428,7 @@ export const ListTaskListEntriesResponse = zod.object({
             .int()
             .min(listTaskListEntriesResponseEntriesItemRankMin)
             .describe(
-              "Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read.",
+              "Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read. In listTaskListHistory, and on a dismissed entry, its place in that history, newest first.",
             ),
           title: zod.string().describe("The bottom line, in plain words."),
           detail: zod
@@ -1618,6 +1641,35 @@ export const ListTaskListEntriesResponse = zod.object({
             .describe(
               "On an item, what the person said of it, Useful or Not useful (the check-in item's own `feedback`, as giveCheckInItemFeedback saved it), so a list shows the rating it was given. Null until they said, and null on every other entry. Absent from a server that predates it.",
             ),
+          later: zod
+            .union([
+              zod
+                .object({
+                  at: zod.iso
+                    .datetime({ offset: true })
+                    .describe("When they saved it for Later."),
+                })
+                .describe(
+                  "The person saved this for Later (deferRequest) at the version it has now. A new version brings it back by itself.",
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "On an approval, a question or a card the person saved for Later (deferRequest; the request whose source is this entry's kind and sourceId), when: it stays in Needs you, and Inbox lists it under Later rather than for review (counts.later says how many). Bring it back with bringBackRequest. Null otherwise. Absent from a server that predates it.",
+            ),
+          dismissedAt: zod.iso
+            .datetime({ offset: true })
+            .nullish()
+            .describe(
+              "When the person dismissed it from review, on an entry whose state is dismissed; null otherwise. Absent from a server that predates it.",
+            ),
+          day: zod.iso
+            .date()
+            .nullish()
+            .describe(
+              "The person's business day it was done or dismissed on, YYYY-MM-DD in their time zone (TaskListDay), on an entry whose state is done or dismissed; null otherwise. Group by it, never by the device's day. Absent from a server that predates it.",
+            ),
         })
         .describe("One entry on a person's Tasks list."),
     )
@@ -1636,6 +1688,13 @@ export const ListTaskListEntriesResponse = zod.object({
         .int()
         .min(listTaskListEntriesResponseCountsNowMin)
         .describe("How many of Needs you are now."),
+      later: zod
+        .int()
+        .min(listTaskListEntriesResponseCountsLaterMin)
+        .optional()
+        .describe(
+          "How many of Needs you the person saved for Later (an entry's `later`): Inbox's For review count is needsYou less later. Absent from a server that predates it.",
+        ),
     })
     .describe(
       "How many entries the whole list has, whatever the page and the filters.",
@@ -1758,7 +1817,7 @@ export const KeepTaskOpenResponse = zod
     state: zod
       .string()
       .describe(
-        "Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a card a run is stopped on, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person's time zone.",
+        "Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a card a run is stopped on, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person's time zone; in listTaskListHistory, finished on any day. dismissed is one the person dismissed from review, only in listTaskListHistory and in dismissTaskListEntry's answer.",
       ),
     speed: zod
       .string()
@@ -1769,7 +1828,7 @@ export const KeepTaskOpenResponse = zod
       .int()
       .min(keepTaskOpenResponseRankMin)
       .describe(
-        "Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read.",
+        "Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read. In listTaskListHistory, and on a dismissed entry, its place in that history, newest first.",
       ),
     title: zod.string().describe("The bottom line, in plain words."),
     detail: zod
@@ -1967,6 +2026,35 @@ export const KeepTaskOpenResponse = zod
       .optional()
       .describe(
         "On an item, what the person said of it, Useful or Not useful (the check-in item's own `feedback`, as giveCheckInItemFeedback saved it), so a list shows the rating it was given. Null until they said, and null on every other entry. Absent from a server that predates it.",
+      ),
+    later: zod
+      .union([
+        zod
+          .object({
+            at: zod.iso
+              .datetime({ offset: true })
+              .describe("When they saved it for Later."),
+          })
+          .describe(
+            "The person saved this for Later (deferRequest) at the version it has now. A new version brings it back by itself.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "On an approval, a question or a card the person saved for Later (deferRequest; the request whose source is this entry's kind and sourceId), when: it stays in Needs you, and Inbox lists it under Later rather than for review (counts.later says how many). Bring it back with bringBackRequest. Null otherwise. Absent from a server that predates it.",
+      ),
+    dismissedAt: zod.iso
+      .datetime({ offset: true })
+      .nullish()
+      .describe(
+        "When the person dismissed it from review, on an entry whose state is dismissed; null otherwise. Absent from a server that predates it.",
+      ),
+    day: zod.iso
+      .date()
+      .nullish()
+      .describe(
+        "The person's business day it was done or dismissed on, YYYY-MM-DD in their time zone (TaskListDay), on an entry whose state is done or dismissed; null otherwise. Group by it, never by the device's day. Absent from a server that predates it.",
       ),
   })
   .describe("One entry on a person's Tasks list.");
@@ -2317,6 +2405,8 @@ export const getMorningBriefResponseCountsDoneMin = 0;
 
 export const getMorningBriefResponseCountsNowMin = 0;
 
+export const getMorningBriefResponseCountsLaterMin = 0;
+
 export const getMorningBriefResponseNeedsYouItemCurrentOneRankMin = 1;
 
 export const getMorningBriefResponseNeedsYouItemCurrentOneBotsMin = 1;
@@ -2360,6 +2450,13 @@ export const GetMorningBriefResponse = zod
           .int()
           .min(getMorningBriefResponseCountsNowMin)
           .describe("How many of Needs you are now."),
+        later: zod
+          .int()
+          .min(getMorningBriefResponseCountsLaterMin)
+          .optional()
+          .describe(
+            "How many of Needs you the person saved for Later (an entry's `later`): Inbox's For review count is needsYou less later. Absent from a server that predates it.",
+          ),
       })
       .describe(
         "How many entries the whole list has, whatever the page and the filters.",
@@ -2432,7 +2529,7 @@ export const GetMorningBriefResponse = zod
                     state: zod
                       .string()
                       .describe(
-                        "Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a card a run is stopped on, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person's time zone.",
+                        "Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a card a run is stopped on, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person's time zone; in listTaskListHistory, finished on any day. dismissed is one the person dismissed from review, only in listTaskListHistory and in dismissTaskListEntry's answer.",
                       ),
                     speed: zod
                       .string()
@@ -2443,7 +2540,7 @@ export const GetMorningBriefResponse = zod
                       .int()
                       .min(getMorningBriefResponseNeedsYouItemCurrentOneRankMin)
                       .describe(
-                        "Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read.",
+                        "Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read. In listTaskListHistory, and on a dismissed entry, its place in that history, newest first.",
                       ),
                     title: zod
                       .string()
@@ -2670,6 +2767,35 @@ export const GetMorningBriefResponse = zod
                       .describe(
                         "On an item, what the person said of it, Useful or Not useful (the check-in item's own `feedback`, as giveCheckInItemFeedback saved it), so a list shows the rating it was given. Null until they said, and null on every other entry. Absent from a server that predates it.",
                       ),
+                    later: zod
+                      .union([
+                        zod
+                          .object({
+                            at: zod.iso
+                              .datetime({ offset: true })
+                              .describe("When they saved it for Later."),
+                          })
+                          .describe(
+                            "The person saved this for Later (deferRequest) at the version it has now. A new version brings it back by itself.",
+                          ),
+                        zod.null(),
+                      ])
+                      .optional()
+                      .describe(
+                        "On an approval, a question or a card the person saved for Later (deferRequest; the request whose source is this entry's kind and sourceId), when: it stays in Needs you, and Inbox lists it under Later rather than for review (counts.later says how many). Bring it back with bringBackRequest. Null otherwise. Absent from a server that predates it.",
+                      ),
+                    dismissedAt: zod.iso
+                      .datetime({ offset: true })
+                      .nullish()
+                      .describe(
+                        "When the person dismissed it from review, on an entry whose state is dismissed; null otherwise. Absent from a server that predates it.",
+                      ),
+                    day: zod.iso
+                      .date()
+                      .nullish()
+                      .describe(
+                        "The person's business day it was done or dismissed on, YYYY-MM-DD in their time zone (TaskListDay), on an entry whose state is done or dismissed; null otherwise. Group by it, never by the device's day. Absent from a server that predates it.",
+                      ),
                   })
                   .describe("One entry on a person's Tasks list."),
                 zod.null(),
@@ -2751,7 +2877,7 @@ export const GetMorningBriefResponse = zod
                     state: zod
                       .string()
                       .describe(
-                        "Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a card a run is stopped on, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person's time zone.",
+                        "Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a card a run is stopped on, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person's time zone; in listTaskListHistory, finished on any day. dismissed is one the person dismissed from review, only in listTaskListHistory and in dismissTaskListEntry's answer.",
                       ),
                     speed: zod
                       .string()
@@ -2764,7 +2890,7 @@ export const GetMorningBriefResponse = zod
                         getMorningBriefResponseBeingHandledItemCurrentOneRankMin,
                       )
                       .describe(
-                        "Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read.",
+                        "Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read. In listTaskListHistory, and on a dismissed entry, its place in that history, newest first.",
                       ),
                     title: zod
                       .string()
@@ -2993,6 +3119,35 @@ export const GetMorningBriefResponse = zod
                       .describe(
                         "On an item, what the person said of it, Useful or Not useful (the check-in item's own `feedback`, as giveCheckInItemFeedback saved it), so a list shows the rating it was given. Null until they said, and null on every other entry. Absent from a server that predates it.",
                       ),
+                    later: zod
+                      .union([
+                        zod
+                          .object({
+                            at: zod.iso
+                              .datetime({ offset: true })
+                              .describe("When they saved it for Later."),
+                          })
+                          .describe(
+                            "The person saved this for Later (deferRequest) at the version it has now. A new version brings it back by itself.",
+                          ),
+                        zod.null(),
+                      ])
+                      .optional()
+                      .describe(
+                        "On an approval, a question or a card the person saved for Later (deferRequest; the request whose source is this entry's kind and sourceId), when: it stays in Needs you, and Inbox lists it under Later rather than for review (counts.later says how many). Bring it back with bringBackRequest. Null otherwise. Absent from a server that predates it.",
+                      ),
+                    dismissedAt: zod.iso
+                      .datetime({ offset: true })
+                      .nullish()
+                      .describe(
+                        "When the person dismissed it from review, on an entry whose state is dismissed; null otherwise. Absent from a server that predates it.",
+                      ),
+                    day: zod.iso
+                      .date()
+                      .nullish()
+                      .describe(
+                        "The person's business day it was done or dismissed on, YYYY-MM-DD in their time zone (TaskListDay), on an entry whose state is done or dismissed; null otherwise. Group by it, never by the device's day. Absent from a server that predates it.",
+                      ),
                   })
                   .describe("One entry on a person's Tasks list."),
                 zod.null(),
@@ -3096,7 +3251,7 @@ export const RestoreTaskListEntryResponse = zod
     state: zod
       .string()
       .describe(
-        "Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a card a run is stopped on, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person's time zone.",
+        "Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a card a run is stopped on, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person's time zone; in listTaskListHistory, finished on any day. dismissed is one the person dismissed from review, only in listTaskListHistory and in dismissTaskListEntry's answer.",
       ),
     speed: zod
       .string()
@@ -3107,7 +3262,7 @@ export const RestoreTaskListEntryResponse = zod
       .int()
       .min(restoreTaskListEntryResponseRankMin)
       .describe(
-        "Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read.",
+        "Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read. In listTaskListHistory, and on a dismissed entry, its place in that history, newest first.",
       ),
     title: zod.string().describe("The bottom line, in plain words."),
     detail: zod
@@ -3305,6 +3460,738 @@ export const RestoreTaskListEntryResponse = zod
       .optional()
       .describe(
         "On an item, what the person said of it, Useful or Not useful (the check-in item's own `feedback`, as giveCheckInItemFeedback saved it), so a list shows the rating it was given. Null until they said, and null on every other entry. Absent from a server that predates it.",
+      ),
+    later: zod
+      .union([
+        zod
+          .object({
+            at: zod.iso
+              .datetime({ offset: true })
+              .describe("When they saved it for Later."),
+          })
+          .describe(
+            "The person saved this for Later (deferRequest) at the version it has now. A new version brings it back by itself.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "On an approval, a question or a card the person saved for Later (deferRequest; the request whose source is this entry's kind and sourceId), when: it stays in Needs you, and Inbox lists it under Later rather than for review (counts.later says how many). Bring it back with bringBackRequest. Null otherwise. Absent from a server that predates it.",
+      ),
+    dismissedAt: zod.iso
+      .datetime({ offset: true })
+      .nullish()
+      .describe(
+        "When the person dismissed it from review, on an entry whose state is dismissed; null otherwise. Absent from a server that predates it.",
+      ),
+    day: zod.iso
+      .date()
+      .nullish()
+      .describe(
+        "The person's business day it was done or dismissed on, YYYY-MM-DD in their time zone (TaskListDay), on an entry whose state is done or dismissed; null otherwise. Group by it, never by the device's day. Absent from a server that predates it.",
+      ),
+  })
+  .describe("One entry on a person's Tasks list.");
+
+/**
+ * Return one page of what has left the person's Tasks list: with view done, every task they marked done, on any day; with view dismissed, everything they dismissed from review that is still dismissed (dismissTaskListEntry, and a check-in item dismissed with dismissCheckInItem). Nothing here is ever deleted for age, so a person can page back as far as they like. Newest first, by when it was done or dismissed, then by id. Each entry says the day it was done or dismissed on, in the person's time zone (`day`), so a client groups by the server's day, never its own clock. Reading it changes nothing and starts nothing. With botId, only entries that Bot holds or that came from it. A missing cursor starts at the newest, and nextCursor null ends the list. Offered only where getDeployment says inbox.
+ * @summary List what a person finished or dismissed, a page at a time
+ */
+export const listTaskListHistoryPathOrganizationIdMin = 1;
+
+export const listTaskListHistoryPathPersonIdMin = 1;
+export const listTaskListHistoryPathPersonIdMax = 200;
+
+export const listTaskListHistoryPathPersonIdRegExp = new RegExp("\\S");
+
+export const ListTaskListHistoryParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(listTaskListHistoryPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(listTaskListHistoryPathPersonIdMin)
+    .max(listTaskListHistoryPathPersonIdMax)
+    .regex(listTaskListHistoryPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const listTaskListHistoryQueryBotIdMin = 1;
+export const listTaskListHistoryQueryBotIdMax = 128;
+
+export const listTaskListHistoryQueryBotIdRegExp = new RegExp("\\S");
+export const listTaskListHistoryQueryLimitDefault = 50;
+export const listTaskListHistoryQueryLimitMin = 1;
+export const listTaskListHistoryQueryLimitMax = 100;
+
+export const listTaskListHistoryQueryCursorMin = 1;
+export const listTaskListHistoryQueryCursorMax = 4096;
+
+export const listTaskListHistoryQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListTaskListHistoryQueryParams = zod.object({
+  view: zod
+    .enum(["done", "dismissed"])
+    .describe(
+      "done for what the person marked done, dismissed for what they dismissed.",
+    ),
+  botId: zod
+    .string()
+    .min(listTaskListHistoryQueryBotIdMin)
+    .max(listTaskListHistoryQueryBotIdMax)
+    .regex(listTaskListHistoryQueryBotIdRegExp)
+    .optional()
+    .describe("Only entries this Bot holds, or that came from it."),
+  limit: zod
+    .int()
+    .min(listTaskListHistoryQueryLimitMin)
+    .max(listTaskListHistoryQueryLimitMax)
+    .default(listTaskListHistoryQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(listTaskListHistoryQueryCursorMin)
+    .max(listTaskListHistoryQueryCursorMax)
+    .regex(listTaskListHistoryQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const listTaskListHistoryResponseEntriesItemRankMin = 1;
+
+export const listTaskListHistoryResponseEntriesItemBotsMin = 1;
+
+export const listTaskListHistoryResponseEntriesItemPausedRunOneIdRegExp =
+  new RegExp("^[0-9a-f]{32}$");
+export const listTaskListHistoryResponseEntriesItemPausedRunOneStepsMin = 0;
+
+export const ListTaskListHistoryResponse = zod.object({
+  entries: zod
+    .array(
+      zod
+        .object({
+          id: zod
+            .string()
+            .describe(
+              "The entry's id on the list, stable while it is listed: its kind and its source's id (`item:<id>`, `approval:<id>`, `question:<id>`, `task:<id>`, `handoff:<id>`, `card:<id>`).",
+            ),
+          kind: zod
+            .string()
+            .describe(
+              "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task's own conversation is never an entry of its own: the task is listed, needing the person's input. A run paused at its limit is the exception: it is a card with `pausedRun` set, its `ask` is decision, it is answered with answerPausedRun wherever it ran (a scheduled check or a Chief of Staff's look has no conversation, and its `conversationId` is null), and a paused task is listed once, as this card, with the task's `taskId`. A client that doesn't know a kind reads it as other and opens its conversation.",
+            ),
+          sourceId: zod
+            .string()
+            .describe(
+              "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`, or, for a run paused at its limit, with answerPausedRun and `pausedRun.id`.",
+            ),
+          state: zod
+            .string()
+            .describe(
+              "Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a card a run is stopped on, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person's time zone; in listTaskListHistory, finished on any day. dismissed is one the person dismissed from review, only in listTaskListHistory and in dismissTaskListEntry's answer.",
+            ),
+          speed: zod
+            .string()
+            .describe(
+              "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals, questions and cards a run is stopped on are now; the rest are today.",
+            ),
+          rank: zod
+            .int()
+            .min(listTaskListHistoryResponseEntriesItemRankMin)
+            .describe(
+              "Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read. In listTaskListHistory, and on a dismissed entry, its place in that history, newest first.",
+            ),
+          title: zod.string().describe("The bottom line, in plain words."),
+          detail: zod
+            .string()
+            .nullable()
+            .describe("Why it is here and what the Bot found, or null."),
+          ask: zod
+            .string()
+            .describe(
+              "What it asks of the person, for its badge: for an item, the kind its detail starts with (Decision, Action, For information); for the rest, approve, answer, review, give input, try again, or nothing yet (working, waiting).",
+            ),
+          bots: zod
+            .array(
+              zod
+                .object({
+                  id: zod.string().describe("The Bot's id."),
+                  name: zod.string().describe("The Bot's name."),
+                  avatarSeed: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "What its orb is drawn from, or null for its id.",
+                    ),
+                  role: zod
+                    .string()
+                    .describe(
+                      "How a Bot is part of an entry: the Bot that holds it (raised the item, asks the question, works the task), or a Bot it came from (an item the Chief of Staff raised from what other Bots found).",
+                    ),
+                })
+                .describe("A Bot an entry belongs to."),
+            )
+            .min(listTaskListHistoryResponseEntriesItemBotsMin)
+            .describe(
+              "The Bots it belongs to: first the Bot that holds it, then any it came from.",
+            ),
+          taskId: zod
+            .string()
+            .nullable()
+            .describe(
+              "The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and null on a card, except a card a task's run paused at its limit on, which stands for the task.",
+            ),
+          conversationId: zod
+            .string()
+            .nullable()
+            .describe("Where it is answered or worked on, or null."),
+          link: zod
+            .string()
+            .nullable()
+            .describe(
+              "Where what it is about can be opened in its own app, or null.",
+            ),
+          sourceApp: zod
+            .string()
+            .nullable()
+            .describe("The app the Bot read it in, or null."),
+          waitingOn: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "For an entry being handled, what it is on: a Bot working, an app it waits on, another Bot it handed to, or an approval it set aside while it finished the rest.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "For an entry being handled, what it is on; null otherwise.",
+            ),
+          looksDone: zod
+            .union([
+              zod
+                .object({
+                  botId: zod.string().describe("The Bot that said so."),
+                  note: zod
+                    .string()
+                    .nullable()
+                    .describe(
+                      "Why it looks finished, in the Bot's words, or null.",
+                    ),
+                  at: zod.iso
+                    .datetime({ offset: true })
+                    .describe("When it said so."),
+                })
+                .describe(
+                  "A Bot's word that a task looks finished. The task moves to Done only when the person agrees.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "On a task, a Bot's word that it looks finished, until the person agrees (it moves to Done) or says it isn't (keepTaskOpen). Null otherwise.",
+            ),
+          returnedAt: zod.iso
+            .datetime({ offset: true })
+            .nullable()
+            .describe(
+              "On an approval nobody answered in time: when its task finished every step that didn't need it and brought it back here. Null otherwise.",
+            ),
+          raisedAt: zod.iso
+            .datetime({ offset: true })
+            .describe("When it first reached the list."),
+          updatedAt: zod.iso
+            .datetime({ offset: true })
+            .describe("When it last changed."),
+          doneAt: zod.iso
+            .datetime({ offset: true })
+            .nullable()
+            .describe(
+              "When it was done, for an entry in Done; null otherwise.",
+            ),
+          pausedRun: zod
+            .union([
+              zod
+                .object({
+                  id: zod
+                    .string()
+                    .regex(
+                      listTaskListHistoryResponseEntriesItemPausedRunOneIdRegExp,
+                    )
+                    .describe("The paused run's id, for answerPausedRun."),
+                  reason: zod
+                    .string()
+                    .describe(
+                      "Which limit the run reached: its step limit, or its spending (input token) limit. A client that doesn't know a reason reads it as a limit.",
+                    ),
+                  verdict: zod
+                    .string()
+                    .describe(
+                      "How the run was going, as OpenBot's check of its steps found it: still getting somewhere, done enough to use (`found` holds what it found), or going round in circles (`repeated` says what it kept doing). The entry's title is the heading for it. A client that doesn't know one reads it as progressing.",
+                    ),
+                  steps: zod
+                    .int()
+                    .min(
+                      listTaskListHistoryResponseEntriesItemPausedRunOneStepsMin,
+                    )
+                    .describe(
+                      "The steps it took since it was started or last kept going.",
+                    ),
+                  host: zod
+                    .object({
+                      kind: zod
+                        .string()
+                        .describe(
+                          "What the run was: a scheduled or event-woken check (a Chief of Staff's look among them), a routine, a goal, a task, or a turn of a conversation nobody was watching.",
+                        ),
+                      title: zod
+                        .string()
+                        .nullable()
+                        .describe(
+                          "The check's focus, the routine's or the goal's title, or the task's; null when it has none.",
+                        ),
+                    })
+                    .describe("What the paused run was doing it for."),
+                  summary: zod
+                    .string()
+                    .optional()
+                    .describe(
+                      "How far it got, in one line for the person, as its card in a conversation says it. Absent from a server that predates it: read the entry's `detail`.",
+                    ),
+                  found: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "What it found, in markdown, when the verdict is found; null otherwise. Absent from a server that predates it.",
+                    ),
+                  repeated: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "What it kept doing, when the verdict is looping; null otherwise. Absent from a server that predates it.",
+                    ),
+                })
+                .describe(
+                  "A run nobody was watching that paused at its limit and waits on the person to say whether it goes on (answerPausedRun).",
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "On a card a run paused at its limit is waiting on, the run: how far it got, what its check found, and the id answerPausedRun takes. Null on every other entry. Absent from a server that predates it, which lists such a card with its conversation to answer it in.",
+            ),
+          feedback: zod
+            .union([
+              zod
+                .object({
+                  verdict: zod.string().describe("useful or not_useful."),
+                  reasons: zod
+                    .array(zod.string())
+                    .describe(
+                      "Why it wasn't useful, from the reasons offered. Empty for useful, or when none was picked.",
+                    ),
+                  ownWords: zod
+                    .string()
+                    .nullable()
+                    .describe("Why, in the person's own words, or null."),
+                  at: zod.iso
+                    .datetime({ offset: true })
+                    .describe("When they said it."),
+                })
+                .describe(
+                  "Whether the person found an item useful and, for Not useful, why.",
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "On an item, what the person said of it, Useful or Not useful (the check-in item's own `feedback`, as giveCheckInItemFeedback saved it), so a list shows the rating it was given. Null until they said, and null on every other entry. Absent from a server that predates it.",
+            ),
+          later: zod
+            .union([
+              zod
+                .object({
+                  at: zod.iso
+                    .datetime({ offset: true })
+                    .describe("When they saved it for Later."),
+                })
+                .describe(
+                  "The person saved this for Later (deferRequest) at the version it has now. A new version brings it back by itself.",
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "On an approval, a question or a card the person saved for Later (deferRequest; the request whose source is this entry's kind and sourceId), when: it stays in Needs you, and Inbox lists it under Later rather than for review (counts.later says how many). Bring it back with bringBackRequest. Null otherwise. Absent from a server that predates it.",
+            ),
+          dismissedAt: zod.iso
+            .datetime({ offset: true })
+            .nullish()
+            .describe(
+              "When the person dismissed it from review, on an entry whose state is dismissed; null otherwise. Absent from a server that predates it.",
+            ),
+          day: zod.iso
+            .date()
+            .nullish()
+            .describe(
+              "The person's business day it was done or dismissed on, YYYY-MM-DD in their time zone (TaskListDay), on an entry whose state is done or dismissed; null otherwise. Group by it, never by the device's day. Absent from a server that predates it.",
+            ),
+        })
+        .describe("One entry on a person's Tasks list."),
+    )
+    .describe(
+      "Newest first, by when each was done (doneAt) or dismissed (dismissedAt), then by id. Each has its `day`.",
+    ),
+  nextCursor: zod
+    .string()
+    .nullable()
+    .describe("Pass as cursor for the next page; null on the last."),
+  day: zod
+    .object({
+      date: zod.iso
+        .date()
+        .describe("Today, YYYY-MM-DD, in the person's time zone."),
+      timeZone: zod
+        .string()
+        .describe(
+          "The IANA time zone the day is counted in, such as Europe/London.",
+        ),
+      startsAt: zod.iso
+        .datetime({ offset: true })
+        .describe("When today began in that zone."),
+      endsAt: zod.iso
+        .datetime({ offset: true })
+        .describe("When today ends in that zone, and tomorrow begins."),
+    })
+    .describe(
+      "The person's business day as the server counts it: the calendar day it is now in their time zone (their saved one, else UTC). Done today and every entry's `day` are counted in it. A client reads the day from here, never from the device's clock or zone, and reads the list again at endsAt, when the day turns over.",
+    ),
+});
+
+/**
+ * Take an entry that needs the person off their review, for them alone. It answers nothing, declines nothing and stops nothing: an approval or a question still waits in its conversation and in the person's requests (listRequests), and a task carries on as it was. A check-in item is dismissed as dismissCheckInItem does it, so its check-in doesn't raise the same thing again for 30 days. Anything else is left off the list until it changes (its updatedAt moves on), when it comes back by itself, or until restoreTaskListEntry brings it back. Either way listTaskListHistory lists it with view dismissed. Only an entry in Needs you can be dismissed; one being handled or done is refused 409 with TASK_LIST_ENTRY_NOT_DISMISSIBLE. One already dismissed is answered as it stands. Only the person themselves may, by me or by their own id; another person's entry is not found. Offered only where getDeployment says inbox.
+ * @summary Dismiss an entry from review
+ */
+export const dismissTaskListEntryPathOrganizationIdMin = 1;
+
+export const dismissTaskListEntryPathPersonIdMin = 1;
+export const dismissTaskListEntryPathPersonIdMax = 200;
+
+export const dismissTaskListEntryPathPersonIdRegExp = new RegExp("\\S");
+export const dismissTaskListEntryPathTaskListEntryIdMin = 3;
+export const dismissTaskListEntryPathTaskListEntryIdMax = 300;
+
+export const dismissTaskListEntryPathTaskListEntryIdRegExp = new RegExp(
+  "^[a-z_]+:\\S+$",
+);
+
+export const DismissTaskListEntryParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(dismissTaskListEntryPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(dismissTaskListEntryPathPersonIdMin)
+    .max(dismissTaskListEntryPathPersonIdMax)
+    .regex(dismissTaskListEntryPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+  taskListEntryId: zod
+    .string()
+    .min(dismissTaskListEntryPathTaskListEntryIdMin)
+    .max(dismissTaskListEntryPathTaskListEntryIdMax)
+    .regex(dismissTaskListEntryPathTaskListEntryIdRegExp)
+    .describe(
+      "The entry's id on the list, as TaskListEntry's id gives it: its kind and its source's id, such as item:<id> or approval:<id>.",
+    ),
+});
+
+export const dismissTaskListEntryHeaderIdempotencyKeyMin = 1;
+export const dismissTaskListEntryHeaderIdempotencyKeyMax = 128;
+
+export const DismissTaskListEntryHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(dismissTaskListEntryHeaderIdempotencyKeyMin)
+    .max(dismissTaskListEntryHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const dismissTaskListEntryResponseRankMin = 1;
+
+export const dismissTaskListEntryResponseBotsMin = 1;
+
+export const dismissTaskListEntryResponsePausedRunOneIdRegExp = new RegExp(
+  "^[0-9a-f]{32}$",
+);
+export const dismissTaskListEntryResponsePausedRunOneStepsMin = 0;
+
+export const DismissTaskListEntryResponse = zod
+  .object({
+    id: zod
+      .string()
+      .describe(
+        "The entry's id on the list, stable while it is listed: its kind and its source's id (`item:<id>`, `approval:<id>`, `question:<id>`, `task:<id>`, `handoff:<id>`, `card:<id>`).",
+      ),
+    kind: zod
+      .string()
+      .describe(
+        "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task's own conversation is never an entry of its own: the task is listed, needing the person's input. A run paused at its limit is the exception: it is a card with `pausedRun` set, its `ask` is decision, it is answered with answerPausedRun wherever it ran (a scheduled check or a Chief of Staff's look has no conversation, and its `conversationId` is null), and a paused task is listed once, as this card, with the task's `taskId`. A client that doesn't know a kind reads it as other and opens its conversation.",
+      ),
+    sourceId: zod
+      .string()
+      .describe(
+        "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`, or, for a run paused at its limit, with answerPausedRun and `pausedRun.id`.",
+      ),
+    state: zod
+      .string()
+      .describe(
+        "Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a card a run is stopped on, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person's time zone; in listTaskListHistory, finished on any day. dismissed is one the person dismissed from review, only in listTaskListHistory and in dismissTaskListEntry's answer.",
+      ),
+    speed: zod
+      .string()
+      .describe(
+        "How soon it matters. now is a decision or risk that can't wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`'s optional `speed`; left out, today. Approvals, questions and cards a run is stopped on are now; the rest are today.",
+      ),
+    rank: zod
+      .int()
+      .min(dismissTaskListEntryResponseRankMin)
+      .describe(
+        "Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read. In listTaskListHistory, and on a dismissed entry, its place in that history, newest first.",
+      ),
+    title: zod.string().describe("The bottom line, in plain words."),
+    detail: zod
+      .string()
+      .nullable()
+      .describe("Why it is here and what the Bot found, or null."),
+    ask: zod
+      .string()
+      .describe(
+        "What it asks of the person, for its badge: for an item, the kind its detail starts with (Decision, Action, For information); for the rest, approve, answer, review, give input, try again, or nothing yet (working, waiting).",
+      ),
+    bots: zod
+      .array(
+        zod
+          .object({
+            id: zod.string().describe("The Bot's id."),
+            name: zod.string().describe("The Bot's name."),
+            avatarSeed: zod
+              .string()
+              .nullish()
+              .describe("What its orb is drawn from, or null for its id."),
+            role: zod
+              .string()
+              .describe(
+                "How a Bot is part of an entry: the Bot that holds it (raised the item, asks the question, works the task), or a Bot it came from (an item the Chief of Staff raised from what other Bots found).",
+              ),
+          })
+          .describe("A Bot an entry belongs to."),
+      )
+      .min(dismissTaskListEntryResponseBotsMin)
+      .describe(
+        "The Bots it belongs to: first the Bot that holds it, then any it came from.",
+      ),
+    taskId: zod
+      .string()
+      .nullable()
+      .describe(
+        "The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and null on a card, except a card a task's run paused at its limit on, which stands for the task.",
+      ),
+    conversationId: zod
+      .string()
+      .nullable()
+      .describe("Where it is answered or worked on, or null."),
+    link: zod
+      .string()
+      .nullable()
+      .describe(
+        "Where what it is about can be opened in its own app, or null.",
+      ),
+    sourceApp: zod
+      .string()
+      .nullable()
+      .describe("The app the Bot read it in, or null."),
+    waitingOn: zod
+      .union([
+        zod
+          .string()
+          .describe(
+            "For an entry being handled, what it is on: a Bot working, an app it waits on, another Bot it handed to, or an approval it set aside while it finished the rest.",
+          ),
+        zod.null(),
+      ])
+      .describe("For an entry being handled, what it is on; null otherwise."),
+    looksDone: zod
+      .union([
+        zod
+          .object({
+            botId: zod.string().describe("The Bot that said so."),
+            note: zod
+              .string()
+              .nullable()
+              .describe("Why it looks finished, in the Bot's words, or null."),
+            at: zod.iso.datetime({ offset: true }).describe("When it said so."),
+          })
+          .describe(
+            "A Bot's word that a task looks finished. The task moves to Done only when the person agrees.",
+          ),
+        zod.null(),
+      ])
+      .describe(
+        "On a task, a Bot's word that it looks finished, until the person agrees (it moves to Done) or says it isn't (keepTaskOpen). Null otherwise.",
+      ),
+    returnedAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "On an approval nobody answered in time: when its task finished every step that didn't need it and brought it back here. Null otherwise.",
+      ),
+    raisedAt: zod.iso
+      .datetime({ offset: true })
+      .describe("When it first reached the list."),
+    updatedAt: zod.iso
+      .datetime({ offset: true })
+      .describe("When it last changed."),
+    doneAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe("When it was done, for an entry in Done; null otherwise."),
+    pausedRun: zod
+      .union([
+        zod
+          .object({
+            id: zod
+              .string()
+              .regex(dismissTaskListEntryResponsePausedRunOneIdRegExp)
+              .describe("The paused run's id, for answerPausedRun."),
+            reason: zod
+              .string()
+              .describe(
+                "Which limit the run reached: its step limit, or its spending (input token) limit. A client that doesn't know a reason reads it as a limit.",
+              ),
+            verdict: zod
+              .string()
+              .describe(
+                "How the run was going, as OpenBot's check of its steps found it: still getting somewhere, done enough to use (`found` holds what it found), or going round in circles (`repeated` says what it kept doing). The entry's title is the heading for it. A client that doesn't know one reads it as progressing.",
+              ),
+            steps: zod
+              .int()
+              .min(dismissTaskListEntryResponsePausedRunOneStepsMin)
+              .describe(
+                "The steps it took since it was started or last kept going.",
+              ),
+            host: zod
+              .object({
+                kind: zod
+                  .string()
+                  .describe(
+                    "What the run was: a scheduled or event-woken check (a Chief of Staff's look among them), a routine, a goal, a task, or a turn of a conversation nobody was watching.",
+                  ),
+                title: zod
+                  .string()
+                  .nullable()
+                  .describe(
+                    "The check's focus, the routine's or the goal's title, or the task's; null when it has none.",
+                  ),
+              })
+              .describe("What the paused run was doing it for."),
+            summary: zod
+              .string()
+              .optional()
+              .describe(
+                "How far it got, in one line for the person, as its card in a conversation says it. Absent from a server that predates it: read the entry's `detail`.",
+              ),
+            found: zod
+              .string()
+              .nullish()
+              .describe(
+                "What it found, in markdown, when the verdict is found; null otherwise. Absent from a server that predates it.",
+              ),
+            repeated: zod
+              .string()
+              .nullish()
+              .describe(
+                "What it kept doing, when the verdict is looping; null otherwise. Absent from a server that predates it.",
+              ),
+          })
+          .describe(
+            "A run nobody was watching that paused at its limit and waits on the person to say whether it goes on (answerPausedRun).",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "On a card a run paused at its limit is waiting on, the run: how far it got, what its check found, and the id answerPausedRun takes. Null on every other entry. Absent from a server that predates it, which lists such a card with its conversation to answer it in.",
+      ),
+    feedback: zod
+      .union([
+        zod
+          .object({
+            verdict: zod.string().describe("useful or not_useful."),
+            reasons: zod
+              .array(zod.string())
+              .describe(
+                "Why it wasn't useful, from the reasons offered. Empty for useful, or when none was picked.",
+              ),
+            ownWords: zod
+              .string()
+              .nullable()
+              .describe("Why, in the person's own words, or null."),
+            at: zod.iso
+              .datetime({ offset: true })
+              .describe("When they said it."),
+          })
+          .describe(
+            "Whether the person found an item useful and, for Not useful, why.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "On an item, what the person said of it, Useful or Not useful (the check-in item's own `feedback`, as giveCheckInItemFeedback saved it), so a list shows the rating it was given. Null until they said, and null on every other entry. Absent from a server that predates it.",
+      ),
+    later: zod
+      .union([
+        zod
+          .object({
+            at: zod.iso
+              .datetime({ offset: true })
+              .describe("When they saved it for Later."),
+          })
+          .describe(
+            "The person saved this for Later (deferRequest) at the version it has now. A new version brings it back by itself.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "On an approval, a question or a card the person saved for Later (deferRequest; the request whose source is this entry's kind and sourceId), when: it stays in Needs you, and Inbox lists it under Later rather than for review (counts.later says how many). Bring it back with bringBackRequest. Null otherwise. Absent from a server that predates it.",
+      ),
+    dismissedAt: zod.iso
+      .datetime({ offset: true })
+      .nullish()
+      .describe(
+        "When the person dismissed it from review, on an entry whose state is dismissed; null otherwise. Absent from a server that predates it.",
+      ),
+    day: zod.iso
+      .date()
+      .nullish()
+      .describe(
+        "The person's business day it was done or dismissed on, YYYY-MM-DD in their time zone (TaskListDay), on an entry whose state is done or dismissed; null otherwise. Group by it, never by the device's day. Absent from a server that predates it.",
       ),
   })
   .describe("One entry on a person's Tasks list.");
