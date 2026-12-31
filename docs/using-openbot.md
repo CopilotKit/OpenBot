@@ -1085,8 +1085,13 @@ before it changes anything. Skills you accepted in Platform 0.18 or later can't 
 stops before it starts, nothing is changed, and your earlier OpenBot works as before. The move also
 stops, and says why, when it can't check your Skills, when a change to a Skill isn't saved yet, or
 when Platform holds something this version of OpenBot doesn't know. Skills that were only suggested
-don't stop it. Recordings and tests of your Bots in Platform don't move. The screen says so when there
-are any.
+don't stop it.
+
+Some things don't move into OpenBot on this computer: recordings and tests of your Bots in Platform,
+things you made directly in the local Platform, the folders of the **Org library** and your Bots'
+places in them, and tasks of Bots you deleted. When there are any, the screen lists them, and your
+earlier OpenBot is removed only after you confirm. Copy what you want to keep first. When there are
+none, the move goes on by itself.
 
 File links in your Bots' files (a shortcut to another file, such as the ones a Bot's `npm install`
 or `python -m venv` makes) aren't carried. The files they point to inside a Bot's folder are moved.

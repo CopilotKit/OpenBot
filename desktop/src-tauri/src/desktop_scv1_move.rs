@@ -2885,6 +2885,7 @@ fn move_into_native(
         export_started: None,
         quarantine: None,
         found: None,
+        left_here: Vec::new(),
         learning_spaces: None,
         learned_from,
         person,
@@ -3074,6 +3075,8 @@ struct Scv1Here {
     quarantine: Option<platform_writers::QuarantineShown>,
     /// What its Platform holds that the export doesn't carry (`export_starting`). None until then.
     found: Option<openbot_desktop_lib::platform_contents::Found>,
+    /// What its own database holds that the export leaves out, a line each (`export_starting`).
+    left_here: Vec<String>,
     /// Each person's Learning container and whose it is, read as the export starts. None: not read.
     learning_spaces: Option<Vec<(String, String)>>,
     /// The containers the move read learned skills from (`regular_rows`). None until then.
@@ -4023,12 +4026,18 @@ impl moving::Here for Scv1Here {
         )?;
         self.export_started = Some(now);
         self.fingerprint_first = Some(Ok(first));
+        // After the fingerprint, so what is added later ends the move. Not read: it ends here.
+        let args = scv1_tables::left_here_psql_args(&self.held);
+        let mut argv = vec!["psql", "-U", "openbot", "-d", "openbot"];
+        argv.extend(args.iter().map(String::as_str));
+        self.left_here = stack::service_answer(engine, root, "postgres", &argv, DATABASE_WITHIN)
+            .and_then(|answer| scv1_tables::left_here(&self.held, &answer))?;
         Ok(())
     }
 
     /// What goes with it, a line each: the removal waits for the person to confirm them.
     fn stays_in_platform(&mut self) -> Vec<String> {
-        self.found.as_ref().map(goes_with_it).unwrap_or_default()
+        goes_with_it(self.found.as_ref(), &self.left_here)
     }
 
     /// Asked while it still runs, before it is stopped for the check, and kept for the removal.
@@ -5971,16 +5980,24 @@ fn left_out_screen(screen: &Mutex<LeftOutScreen>) -> std::sync::MutexGuard<'_, L
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// What of its Platform doesn't move and is deleted with it, for the person to confirm: its Skills
-/// with their numbers, and that there are Recordings or tests of Bots.
-fn goes_with_it(found: &openbot_desktop_lib::platform_contents::Found) -> Vec<String> {
-    let mut lines = found.left_out_lines();
-    if found.recordings() {
-        lines.push("Recordings in Platform".to_owned());
+/// What doesn't move and is deleted with it, for the person to confirm: of its Platform, its Skills
+/// with their numbers and that there are Recordings or tests of Bots; of its own database, what the
+/// export leaves out (`scv1_tables::left_here`).
+fn goes_with_it(
+    found: Option<&openbot_desktop_lib::platform_contents::Found>,
+    left_here: &[String],
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(found) = found {
+        lines.extend(found.left_out_lines());
+        if found.recordings() {
+            lines.push("Recordings in Platform".to_owned());
+        }
+        if found.bot_tests() {
+            lines.push("Tests of your Bots in Platform".to_owned());
+        }
     }
-    if found.bot_tests() {
-        lines.push("Tests of your Bots in Platform".to_owned());
-    }
+    lines.extend_from_slice(left_here);
     lines
 }
 
@@ -13528,21 +13545,23 @@ mod tests {
     }
 
     /**
-    Recordings or tests of Bots in the earlier OpenBot's Platform don't move: the removal waits until
-    the person confirmed them, and removes nothing before. With neither it goes on by itself.
+    Recordings or tests of Bots in the earlier OpenBot's Platform don't move, nor do the Org
+    library's folders, the Bots' places in it and the tasks of deleted Bots: the removal waits until
+    the person confirmed them, and removes nothing before. With none of them it goes on by itself.
     */
     #[test]
-    fn recordings_and_bot_tests_are_removed_only_once_the_person_confirmed() {
+    fn what_doesnt_move_is_removed_only_once_the_person_confirmed() {
         use openbot_desktop_lib::{move_left_behind, platform_contents, scv1_tables};
         // Of each: how often it was removed before a yes, and in all.
         let mut removed = Vec::new();
-        for (name, tables) in [
-            ("a Recording", "cpki.trajectories=true\n"),
-            ("a Bot test", "cpki.project_eval_cases=true\n"),
-            (
-                "neither",
-                "cpki.trajectories=false\ncpki.project_eval_cases=false\n",
-            ),
+        let nothing = "cpki.trajectories=false\ncpki.project_eval_cases=false\n";
+        for (name, tables, [folders, places, tasks]) in [
+            ("a Recording", "cpki.trajectories=true\n", [0, 0, 0]),
+            ("a Bot test", "cpki.project_eval_cases=true\n", [0, 0, 0]),
+            ("a folder", nothing, [1, 0, 0]),
+            ("a place", nothing, [0, 1, 0]),
+            ("a task", nothing, [0, 0, 1]),
+            ("none", nothing, [0, 0, 0]),
         ] {
             let found = platform_contents::found(&mut |_, query| {
                 if query == scv1_tables::DATABASES_QUERY {
@@ -13554,7 +13573,12 @@ mod tests {
                 }
             })
             .unwrap();
-            let staying = move_left_behind::with_platform(None, goes_with_it(&found));
+            let answer =
+                format!("bot_folders={folders}\nbot_folder_places={places}\nbot_tasks={tasks}\n");
+            let held = scv1_tables::held(&answer).unwrap();
+            let left_here = scv1_tables::left_here(&held, &answer).unwrap();
+            let staying =
+                move_left_behind::with_platform(None, goes_with_it(Some(&found), &left_here));
             let regular = FakeRegular::new(Some(true), true);
             let (base, scv1, folder, _native) = move_with_delivery(&regular);
             move_waiting::keep(
@@ -13612,7 +13636,10 @@ mod tests {
             [
                 ("a Recording", 0, 1),
                 ("a Bot test", 0, 1),
-                ("neither", 1, 1)
+                ("a folder", 0, 1),
+                ("a place", 0, 1),
+                ("a task", 0, 1),
+                ("none", 1, 1)
             ]
         );
     }

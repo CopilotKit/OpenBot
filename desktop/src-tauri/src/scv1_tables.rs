@@ -443,6 +443,88 @@ pub fn every_table_fingerprint_psql_args() -> Vec<String> {
     args
 }
 
+/**
+What the export leaves out without a word, for the person to confirm: how the list names it, the
+table it is in, and how many there are. A task goes with its runs, its waiting work and its Bot's
+place in the conversation, so only the task counts. A deleted conversation's tasks went with it.
+*/
+const LEFT_HERE: &[(&str, &str, &str)] = &[
+    (
+        "Folders in the Org library",
+        "bot_folders",
+        "select count(*) from bot_folders f where f.space = 'library'",
+    ),
+    (
+        "Your Bots' places in the Org library",
+        "bot_folder_places",
+        "select count(*) from bot_folder_places p where p.space = 'library' and exists (select 1 \
+         from agent_profiles b where b.agent_id = p.agent_id and to_jsonb(b) ->> 'deleted_at' is \
+         null)",
+    ),
+    (
+        "Tasks of deleted Bots, in conversations you still have",
+        "bot_tasks",
+        "select count(*) from bot_tasks t where exists (select 1 from channels c where c.id = \
+         t.channel_id and to_jsonb(c) ->> 'deleted_at' is null) and not exists (select 1 from \
+         agent_profiles b where b.agent_id = t.agent_id and to_jsonb(b) ->> 'deleted_at' is null)",
+    ),
+];
+
+/// Of `LEFT_HERE`, those whose table the earlier OpenBot has (`held` names every table): a version
+/// from before a table has none of it.
+fn left_here_asked(
+    held: &BTreeMap<String, u64>,
+) -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> + '_ {
+    LEFT_HERE
+        .iter()
+        .filter(|(_, table, _)| held.contains_key(*table))
+}
+
+/// psql's arguments for how many there are of each of `LEFT_HERE`, `table=rows` a line, after the
+/// login and the database, as `people_psql_args` are for theirs.
+pub fn left_here_psql_args(held: &BTreeMap<String, u64>) -> Vec<String> {
+    let mut args = vec![
+        "-v".to_owned(),
+        "ON_ERROR_STOP=1".to_owned(),
+        "-qtA".to_owned(),
+    ];
+    for setting in people_settings() {
+        args.extend(["-c".to_owned(), (*setting).to_owned()]);
+    }
+    for (_, table, count) in left_here_asked(held) {
+        args.extend(["-c".to_owned(), format!("select '{table}=' || ({count})")]);
+    }
+    args
+}
+
+/// A `left_here_psql_args` answer: a line for the person for each there is any of, with its number.
+/// Err unless every one asked for is answered: one that can't be read is never none.
+pub fn left_here(held: &BTreeMap<String, u64>, answer: &str) -> Result<Vec<String>, String> {
+    let mut counts = BTreeMap::new();
+    for line in answer
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
+        let count = line
+            .split_once('=')
+            .and_then(|(table, rows)| Some((table, rows.parse::<u64>().ok()?)));
+        let Some((table, rows)) = count else {
+            return Err("how much of it doesn't move couldn't be read".to_owned());
+        };
+        counts.insert(table, rows);
+    }
+    let mut lines = Vec::new();
+    for (what, table, _) in left_here_asked(held) {
+        match counts.get(table) {
+            None => return Err(format!("how much of {table} doesn't move wasn't answered")),
+            Some(0) => {}
+            Some(rows) => lines.push(format!("{what}: {rows}")),
+        }
+    }
+    Ok(lines)
+}
+
 /// The question for the databases a Platform database server holds, one name a line.
 pub const DATABASES_QUERY: &str =
     "select datname from pg_database where not datistemplate and datallowconn order by datname";
@@ -3065,6 +3147,78 @@ mod tests {
             Some(PEOPLE_UNREAD),
             "native's question read a filtered answer: {native:?}"
         );
+    }
+
+    /**
+    On a real PostgreSQL (`SCV1_TABLES_DATABASE_URL`, a scratch database), in a schema of its own:
+    what the export leaves out is counted, and what it carries, what is in a deleted conversation
+    and a deleted Bot's place aren't. Skipped without a database.
+    */
+    #[test]
+    fn what_the_export_leaves_out_is_counted_on_a_real_database() {
+        let Ok(url) = std::env::var("SCV1_TABLES_DATABASE_URL") else {
+            return;
+        };
+        let clean = "drop schema if exists scv1t_left cascade";
+        ask(&url, clean, false);
+        ask(
+            &url,
+            "create schema scv1t_left; set search_path = scv1t_left; \
+             create table agent_profiles (agent_id text, deleted_at timestamptz); \
+             create table channels (id text, deleted_at timestamptz); \
+             create table bot_folders (id text, space text); \
+             create table bot_folder_places (agent_id text, space text); \
+             create table bot_tasks (id text, agent_id text, channel_id text); \
+             insert into agent_profiles values ('here', null), ('gone', now()); \
+             insert into channels values ('open', null), ('closed', now()); \
+             insert into bot_folders values ('f1', 'library'), ('f2', 'library'), ('f3', 'mine'); \
+             insert into bot_folder_places values ('here', 'library'), ('here', 'mine'), \
+             ('gone', 'library'); \
+             insert into bot_tasks values ('t1', 'gone', 'open'), ('t2', 'here', 'open'), \
+             ('t3', 'gone', 'closed'), ('t4', 'purged', 'open'), ('t5', 'gone', 'open')",
+            false,
+        );
+        let answered = |held: &BTreeMap<String, u64>| {
+            let out = std::process::Command::new("psql")
+                .env("PGOPTIONS", "-c search_path=scv1t_left")
+                .arg(&url)
+                .args(left_here_psql_args(held))
+                .output()
+                .expect("psql runs");
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            left_here(held, &String::from_utf8(out.stdout).unwrap()).unwrap()
+        };
+        let every: BTreeMap<String, u64> = LEFT_HERE
+            .iter()
+            .map(|(_, table, _)| ((*table).to_owned(), 0))
+            .collect();
+        let some = answered(&every);
+        let before_them = answered(&BTreeMap::new());
+        ask(
+            &url,
+            "set search_path = scv1t_left; delete from bot_folders where space = 'library'; \
+             delete from bot_folder_places where agent_id = 'here' and space = 'library'; \
+             delete from bot_tasks where id in ('t1', 't4', 't5')",
+            false,
+        );
+        let none = answered(&every);
+        ask(&url, clean, false);
+        println!("some: {some:?}\nnone: {none:?}\nno such tables: {before_them:?}");
+        assert_eq!(
+            some,
+            [
+                "Folders in the Org library: 2",
+                "Your Bots' places in the Org library: 1",
+                "Tasks of deleted Bots, in conversations you still have: 3",
+            ]
+        );
+        assert!(none.is_empty() && before_them.is_empty());
+        assert!(left_here(&every, "bot_folders=0\nbot_tasks=0\n").is_err());
+        assert!(left_here(&every, "").is_err());
     }
 
     #[test]
