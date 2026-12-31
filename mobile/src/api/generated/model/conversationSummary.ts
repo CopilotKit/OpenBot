@@ -45,6 +45,11 @@ export interface ConversationSummary {
    * @nullable
    */
   lastMessageBotId: string | null;
+  /**
+   * The person who said the last thing in it, when that is somebody other than the caller: another person in a shared conversation. Null when a Bot said it, when the caller did (from any device), for a notice, and when the server can't say. Absent from a server that predates it. The conversation is unread while a Bot or another person said the last thing after the caller's lastReadAt; an app that reads null and absence alike keeps the rule from before this field, where only a Bot's message is unread.
+   * @nullable
+   */
+  lastMessagePersonId?: string | null;
   /** True when lastMessage is a notice and not a message in the conversation: a routine that failed, a step that was skipped, work waiting for an answer. The conversation's messages hold no message that says it, so an app doesn't look for one. Absent when it is a message, and when the server can't say, which includes a server that predates this field. An app reads absence and false alike: as a message. */
   lastMessageIsNotice?: boolean;
   /**
