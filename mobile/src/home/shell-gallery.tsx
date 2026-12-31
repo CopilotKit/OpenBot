@@ -13,8 +13,8 @@ import {
   IconBell,
   IconBook,
   IconBrain,
-  IconBuilding,
   IconBug,
+  IconBuilding,
   IconChecks,
   IconClock,
   IconHierarchy2,
@@ -24,7 +24,7 @@ import {
   IconSparkles,
   IconTrash,
 } from "../icons";
-import { HomeComposer, type HomeChoice } from "./home-composer";
+import { type HomeChoice, HomeComposer } from "./home-composer";
 import { HomeField } from "./home-field";
 
 /** Sample Bots, with the finishes the design's own phone Home and Bots captures show. */
@@ -116,7 +116,7 @@ export function ShellGallery({
             email="mike@example.com"
             onPress={() => {}}
           />
-          <AccountHeading>Preferences</AccountHeading>
+          <AccountHeading title="Preferences" />
           <AccountRow icon={IconSettings} title="General" onPress={() => {}} />
           <AccountRow
             icon={IconBell}
@@ -129,7 +129,7 @@ export function ShellGallery({
             value="Set up"
             onPress={() => {}}
           />
-          <AccountHeading>Your Bots</AccountHeading>
+          <AccountHeading title="Your Bots" />
           <AccountRow
             icon={IconSparkles}
             title="AI providers"
@@ -140,7 +140,7 @@ export function ShellGallery({
           <AccountRow icon={IconBrain} title="Memory" onPress={() => {}} />
           <AccountRow icon={IconBook} title="Skills" onPress={() => {}} />
           <AccountRow icon={IconPlug} title="Connectors" onPress={() => {}} />
-          <AccountHeading>Northstar</AccountHeading>
+          <AccountHeading title="Northstar" />
           <AccountRow
             icon={IconBuilding}
             title="Organizations"

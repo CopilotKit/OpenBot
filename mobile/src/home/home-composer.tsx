@@ -101,9 +101,7 @@ function Recipient({
 }) {
   const pill = (
     <View className="h-11 min-w-0 shrink flex-row items-center gap-[9px] rounded-full pr-[13px] pl-2.5">
-      {picked ? (
-        <BotOrb seed={picked.seed} name="" size={22} />
-      ) : null}
+      {picked ? <BotOrb seed={picked.seed} name="" size={22} /> : null}
       <Text
         numberOfLines={1}
         className="shrink font-medium text-[15px] leading-5"

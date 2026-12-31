@@ -49,12 +49,23 @@ const TODAY: readonly Tab[] = [
     },
     counts: false,
   },
-  { route: "(bots)", label: "Bots", labelShown: false, glyph: { kind: "orb" }, counts: false },
+  {
+    route: "(bots)",
+    label: "Bots",
+    labelShown: false,
+    glyph: { kind: "orb" },
+    counts: false,
+  },
   {
     route: "(notifications)",
     label: "Tasks",
     labelShown: false,
-    glyph: { kind: "symbol", sf: "checklist", sfSelected: "checklist.checked", md: "checklist" },
+    glyph: {
+      kind: "symbol",
+      sf: "checklist",
+      sfSelected: "checklist.checked",
+      md: "checklist",
+    },
     counts: true,
   },
   {
@@ -77,14 +88,24 @@ const REDESIGN: readonly Tab[] = [
     route: "(conversations)",
     label: "Subthreads",
     labelShown: true,
-    glyph: { kind: "symbol", sf: "text.bubble", sfSelected: "text.bubble.fill", md: "chat" },
+    glyph: {
+      kind: "symbol",
+      sf: "text.bubble",
+      sfSelected: "text.bubble.fill",
+      md: "chat",
+    },
     counts: false,
   },
   {
     route: "(bots)",
     label: "Bots",
     labelShown: true,
-    glyph: { kind: "symbol", sf: "square.grid.2x2", sfSelected: "square.grid.2x2.fill", md: "grid_view" },
+    glyph: {
+      kind: "symbol",
+      sf: "square.grid.2x2",
+      sfSelected: "square.grid.2x2.fill",
+      md: "grid_view",
+    },
     counts: false,
   },
   {
@@ -128,7 +149,9 @@ export function waitingBadge(waiting: number): string | null {
 
 /** What a screen reader says for a tab: its name, and how many need the person on the counting tab. */
 export function tabSpoken(tab: Tab, waiting: number): string {
-  return tab.counts && waiting > 0 ? `${tab.label}, ${waiting} need you` : tab.label;
+  return tab.counts && waiting > 0
+    ? `${tab.label}, ${waiting} need you`
+    : tab.label;
 }
 
 /** Where the header's Home button goes, in the new design. */

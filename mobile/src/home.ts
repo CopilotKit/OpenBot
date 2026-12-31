@@ -26,9 +26,7 @@ export function homeRecipient<T extends HomeBot>(
   remembered: string | null | undefined,
 ): T | null {
   const offered = bots.filter((bot) => !bot.hidden);
-  return (
-    offered.find((bot) => bot.id === remembered) ?? offered[0] ?? null
-  );
+  return offered.find((bot) => bot.id === remembered) ?? offered[0] ?? null;
 }
 
 /** Where a message from Home is delivered: the Bot's main chat, where the server serves them, else New chat's. */
@@ -97,7 +95,8 @@ export function fieldRings(): FieldDot[][] {
     const dots: FieldDot[] = [];
     for (let i = 0; i < pairs; i++) {
       const j = i + 97 * k;
-      const angle = ((i + k * 0.37 + 0.23 * (hash(j + 2) - 0.5)) * Math.PI) / pairs;
+      const angle =
+        ((i + k * 0.37 + 0.23 * (hash(j + 2) - 0.5)) * Math.PI) / pairs;
       const radius = 386 + 60 * k + 5 * (hash(j) - 0.5);
       const r = 1.2 + 1.42 * weight * hash(j * 1.7);
       const opacity = weight * (0.11 + 0.19 * hash(j * 3.3));

@@ -77,7 +77,7 @@ export function AccountRow({
 }
 
 /** The name over a group of Account's rows in the new design. */
-export function AccountHeading({ children }: { children: string }) {
+export function AccountHeading({ title }: { title: string }) {
   return (
     <Text
       tone="muted"
@@ -85,7 +85,7 @@ export function AccountHeading({ children }: { children: string }) {
       numberOfLines={1}
       className="px-[21px] pt-[22px] pb-[7px] font-medium text-[13px] leading-[18px]"
     >
-      {children}
+      {title}
     </Text>
   );
 }

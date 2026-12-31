@@ -7,7 +7,6 @@ import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { notificationDestination } from "../src/links";
-import { TASKS_TITLE } from "../src/task-list";
 import {
   HOME_HREF,
   tabOf,
@@ -15,8 +14,10 @@ import {
   tabsOf,
   waitingBadge,
 } from "../src/tabs-model";
+import { TASKS_TITLE } from "../src/task-list";
 
-const app = (...parts: string[]) => join(import.meta.dir, "..", "app", ...parts);
+const app = (...parts: string[]) =>
+  join(import.meta.dir, "..", "app", ...parts);
 
 test("off, the tabs are today's: Chats, Bots, Tasks and Account, icons with no words", () => {
   const tabs = tabsOf(false);

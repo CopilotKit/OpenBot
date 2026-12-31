@@ -65,7 +65,6 @@ import {
   TeamBotConsentCard,
 } from "../src/components/app-access-card";
 import { KeyFields, ProviderList } from "../src/connect-ai";
-import { ShellGallery } from "../src/home/shell-gallery";
 import {
   type Answer,
   DrawnCard,
@@ -73,6 +72,7 @@ import {
   type DrawnSetting,
   GALLERY_SAMPLES,
 } from "../src/gallery";
+import { ShellGallery } from "../src/home/shell-gallery";
 import {
   IconAlertCircle,
   IconBell,

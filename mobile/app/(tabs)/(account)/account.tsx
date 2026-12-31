@@ -150,7 +150,7 @@ export default function Account() {
             <Notice message={error} />
           </View>
         ) : null}
-        <AccountHeading>Preferences</AccountHeading>
+        <AccountHeading title="Preferences" />
         {YOU.map(redesignRow)}
         {chiefOfStaff.data ? (
           <AccountRow
@@ -160,11 +160,11 @@ export default function Account() {
             onPress={() => router.push("/chief-of-staff")}
           />
         ) : null}
-        <AccountHeading>Your Bots</AccountHeading>
+        <AccountHeading title="Your Bots" />
         {EVERY_BOT.map(redesignRow)}
         {listed.length > 0 ? (
           <>
-            <AccountHeading>{current?.name || "Organization"}</AccountHeading>
+            <AccountHeading title={current?.name || "Organization"} />
             <AccountRow
               icon={IconBuilding}
               title={listed.length > 1 ? "Organizations" : "Organization"}

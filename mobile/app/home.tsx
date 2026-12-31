@@ -12,13 +12,8 @@ import { authClient } from "../src/auth";
 import { finishOf, finishPaint } from "../src/bot-finish";
 import { orderBots } from "../src/bot-order";
 import { Notice, Screen, Text } from "../src/components";
-import {
-  fieldOpacity,
-  fieldSize,
-  fieldTint,
-  homeRecipient,
-} from "../src/home";
-import { HomeComposer, type HomeChoice } from "../src/home/home-composer";
+import { fieldOpacity, fieldSize, fieldTint, homeRecipient } from "../src/home";
+import { type HomeChoice, HomeComposer } from "../src/home/home-composer";
 import { HomeField } from "../src/home/home-field";
 import { keepHomeRecipient, readHomeRecipient } from "../src/home-recipient";
 import { sendFromHome } from "../src/home-send";
