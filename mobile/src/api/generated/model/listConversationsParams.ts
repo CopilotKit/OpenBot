@@ -23,7 +23,7 @@ export type ListConversationsParams = {
   botId?: string;
   /** false for only the conversations the caller hasn't archived, as a sidebar lists them; true for only the ones they archived, to find one again. Absent, both, as a server older than it lists them. A client sends it only where getDeployment says personalOrder. */
   archived?: boolean;
-  /** Only the conversations the caller drives (person) or a Bot drives (bot), as each one's driver says. Absent, both. A client sends it only where getDeployment says personalOrder. */
+  /** Only the conversations a person drives (person) or a Bot drives (bot), as each one's driver says. Absent, both. A client sends it only where getDeployment says personalOrder. */
   driver?: ConversationDriverFilter;
   /**
    * Most items in one page.
