@@ -518,7 +518,7 @@ function ProviderDetails({
                   <ItemDescription>
                     {changesInPlace
                       ? anotherModel
-                        ? "Change the model, or switch to another provider, plan or key. Runs that start after that use it."
+                        ? "Or switch provider, plan or key. Runs that start after that use it."
                         : "Switch to another provider, plan or key. Runs that start after that use it."
                       : anotherModel
                         ? "Change the model, or use another key."
