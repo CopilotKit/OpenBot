@@ -9,6 +9,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { cn } from "@/lib/utils";
 
 /**
  * Action permissions, on a connector's admin page, above its actions: who the settings here are for
@@ -54,7 +55,7 @@ export function ActionPermissionsSection({
           <ItemActions className="flex-wrap justify-end">
             {/* A link that looks like a button: it goes to the review's own screen, so it is a link to assistive technology too. */}
             <Link
-              className={buttonVariants({ size: "sm", variant: "outline" })}
+              className={cn(buttonVariants({ size: "sm", variant: "outline" }))}
               params={{ key: appId }}
               to="/admin/plugins/$key/read-only"
             >

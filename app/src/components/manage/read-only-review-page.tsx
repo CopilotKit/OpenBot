@@ -13,6 +13,7 @@ import { appsQueryOptions } from "@/lib/apps/queries";
 import { ClientError } from "@/lib/client";
 import { loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
+import { cn } from "@/lib/utils";
 import { applyOrganizationToolPermissionsMutationOptions } from "@/lib/tool-permissions/mutations";
 import {
   isCatalogUnavailable,
@@ -171,7 +172,9 @@ export function ReadOnlyReviewPage({ pluginKey: key }: { pluginKey: string }) {
               {/* Back goes to the connector's page without saving: a link that looks like a button. */}
               <Link
                 {...paths.plugin(key)}
-                className={buttonVariants({ size: "lg", variant: "outline" })}
+                className={cn(
+                  buttonVariants({ size: "lg", variant: "outline" }),
+                )}
               >
                 Back
               </Link>

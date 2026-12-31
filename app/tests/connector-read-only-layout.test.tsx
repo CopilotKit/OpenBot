@@ -191,6 +191,18 @@ async function fits(page: Page) {
   expect(scroll).toBeLessThanOrEqual(width);
 }
 
+/**
+ * A link drawn as an outline button keeps the outline: its border is drawn, not transparent. Drawn
+ * with the button's classes but without merging them (`cn`), the base's border-transparent beat the
+ * outline's border-border, and Review read-only setting lost its border (found in the journey's
+ * screenshots, 31 Dec 2026).
+ */
+async function outlined(link: Locator) {
+  expect(
+    await link.evaluate((element) => getComputedStyle(element).borderTopColor),
+  ).not.toBe("rgba(0, 0, 0, 0)");
+}
+
 /** Scroll a part of the page to the top of the window, for a picture of it. */
 async function toTop(page: Page, locator: Locator) {
   await locator.evaluate((element) =>
@@ -220,6 +232,7 @@ describe.skipIf(!asked)("Read only for a connector", () => {
           await styled(page);
           await toTop(page, page.getByText("Action permissions"));
           await fits(page);
+          await outlined(review);
           await shoot(page, `connector-off-${at}.png`);
 
           await review.click();
@@ -229,6 +242,7 @@ describe.skipIf(!asked)("Read only for a connector", () => {
           await changes.waitFor();
           await styled(page);
           await fits(page);
+          await outlined(page.getByRole("link", { name: "Back", exact: true }));
           await shoot(page, `review-on-${at}.png`);
 
           await changes.click();
@@ -245,6 +259,7 @@ describe.skipIf(!asked)("Read only for a connector", () => {
           await styled(page);
           await toTop(page, page.getByText("Action permissions"));
           await fits(page);
+          await outlined(off);
           await shoot(page, `connector-on-${at}.png`);
 
           await off.click();
