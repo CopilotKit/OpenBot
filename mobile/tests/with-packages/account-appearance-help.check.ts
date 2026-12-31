@@ -13,6 +13,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createElement, Fragment, type ReactNode, useEffect } from "react";
 import { waitUntil } from "../../../tests/support/wait-until";
 import appConfig from "../../app.config";
+import { iconFakes } from "./icon-fakes";
 
 /** Whether the stand-in OpenBot offers the new design. */
 let offered = true;
@@ -150,23 +151,7 @@ mock.module("../../src/components", () => ({
   Text: nothing,
 }));
 // Each glyph Account and its Appearance row draw (Tabler's draw with react-native-svg, which needs a phone).
-mock.module("../../src/icons", () => ({
-  IconBell: nothing,
-  IconBook: nothing,
-  IconBrain: nothing,
-  IconBug: nothing,
-  IconBuilding: nothing,
-  IconChecks: nothing,
-  IconClock: nothing,
-  IconColorFilter: nothing,
-  IconHelpCircle: nothing,
-  IconHierarchy2: nothing,
-  IconLogout: nothing,
-  IconPlug: nothing,
-  IconSettings: nothing,
-  IconSparkles: nothing,
-  IconTrash: nothing,
-}));
+mock.module("../../src/icons", () => iconFakes(nothing));
 mock.module("../../src/account/account-list", () => ({
   AccountHeading: nothing,
   AccountPerson: nothing,

@@ -1984,11 +1984,19 @@ Where your OpenBot offers the new design, OpenBot Mobile shows it too. Without i
 Tasks was, and its badge counts what needs you (99+ past 99). Every link and notification that opened Tasks or Chats
 opens the same tab under its new name. Each tab's header starts with **Home**: OpenBot's orb and one message box, with
 the Bot it goes to inside it. Tap the Bot to pick another; Send takes that Bot's colour, and your message goes to your
-chat with it. Home remembers the Bot you last sent to. **Account** adds **Appearance** and **Help** under Preferences (below).
+chat with it. Home remembers the Bot you last sent to. Beside the Bot, **+** adds photos from your library or files,
+and **@** tags other Bots: the line at the top of the box says what Send will do, such as "New Subthread with Sales and
+Finance", and Send starts a subthread from your chat with the Bot, with the Bots you tagged, and opens it. Your files
+go with your message, wherever it goes. On a narrow phone, such as an iPhone SE, **@** is in the **+** menu as **Tag a
+Bot**. Where your OpenBot doesn't keep a chat per Bot, Home has no **@**, and **+** only where your OpenBot sends files
+with a message. **Account** adds **Appearance**, **Account access**, **Import** and **Help** under Preferences (below).
 
 **Your Bots, in your own order.** The Bots tab lists your Bots in your order, with your groups and pins. Nobody else
 sees it, and changing it changes nothing about a Bot, its chats or who can use it.
 
+- Every row has its grip at the left, its orb, its name, and a round speech-bubble button at the right. A pinned Bot
+  shows a pin after its name. Where you can't reorder right now (while you search, or on an older OpenBot), the grip is
+  hidden but the orbs stay lined up. A thin rule under a group's last Bot sets the group apart.
 - Tap a Bot to open your chat with it. The button at the end of its row opens **Subthreads for** that Bot.
 - **Needs your input** under a Bot's name, and a small mark on its orb, mean it's waiting on you. Something you put off
   for later doesn't light it.
@@ -2019,7 +2027,10 @@ or discarded, and is never sent to the changed request.
 **Subthreads**, with **You're driving**, **Bots are driving** or **All subthreads** at its heading. Pins keep your own
 order: sort them with the grip, or **Move up** and **Move down** in a row's menu (up to 50 pins). Swipe a row left to
 show **Pin**, then tap it. **Archive**, in the row's menu, takes it off the list with **Undo** for a few seconds;
-search finds archived ones under **Archived**.
+search finds archived ones under **Archived**. A subthread that waits on you carries a small solid mark in its Bot's
+colour at the row's end: a shield when a Bot needs your approval, a speech bubble when it asked you a question. The
+title turns heavier only while there is something you haven't read. With two or more pins, each pinned row has a grip
+at its start. On an iPad, the subthread open beside the list is filled in its Bot's colour.
 
 **Inbox** is where your Bots bring you work, in three tabs: **For review** (what can't wait under **Now**, the rest
 under **Today**, and what you saved under **Later**), **In progress**, and **Done today**, with **Done before today**
@@ -2047,6 +2058,31 @@ refuses (say someone else made a change first), the sheet says why in OpenBot's 
 System follows your phone's own light or dark setting, and is where everybody starts. Your choice changes the whole
 app at once, its bars and menus included, and stays the same the next time you open it. It applies to this device
 only: OpenBot on your computer, and on your other phones, keeps its own.
+
+**Account access**, under Preferences after Notifications, keeps your sign-ins, your keys and your saved logins apart,
+each a row of its own:
+
+- **Vault** says how many website logins you've saved and opens them. Swipe one to remove it.
+- **Where you're signed in** lists every browser and device signed in to your account, this phone first, marked
+  **This device**, each with when it was last active. Tap **Sign out** on another one, then **Sign out** again: it's
+  signed out right away. **Sign out of all other devices**, under the list, signs out every one but this phone. To
+  sign out this phone, use **Sign out** on Account.
+- **API keys** lists the keys you made for scripts and programs, each with **Revoke**. A new key is shown only once,
+  to copy into the program that uses it, so you make keys in OpenBot in your browser: **Create key** opens that page.
+
+If your OpenBot keeps sign-ins and keys to OpenBot in a browser, the screen says so and **Open in browser** opens the
+page there, signed in as you. The count beside a row shows only where the phone can read it.
+
+**Import**, under Preferences, brings your history from another assistant. Pick **ChatGPT**, **Claude** or **Grok**
+under **Import from**: the screen gives that assistant's steps to ask for your export, with a link to the right place
+in it. When the zip file arrives, tap **Choose file** and pick it in Files. Nothing is uploaded yet: the screen shows
+the file, its size, where it's from, and that everything in it comes in as yours, in the organization you work in,
+where only you can see it. Tap **Import** to send it, or **Choose another file**. Keep OpenBot open while it uploads;
+if the upload stops, tap **Try again** and it carries on from where it stopped, without starting a second import. The
+import's own screen then shows what it brought: how many conversations, Bots, routines, skills and memories are new,
+updated or unchanged, and anything to reconnect. **Latest import** opens the newest import from the assistant you
+picked, and **Remind me to import again** turns the reminder on or off. A Claude export that came as several zip files
+is added from OpenBot on your computer, which puts them together.
 
 **Help** is the last row under Preferences. It opens a page with:
 

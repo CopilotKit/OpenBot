@@ -1243,6 +1243,8 @@ export default function Gallery() {
         {/* Import, from Account in the new design (src/imports/gallery.tsx). */}
         <Part only={params.only} title="Import">
           <ImportGallery />
+        </Part>
+
         {/* Account access, new design (src/account-access/gallery.tsx). */}
         <Part only={params.only} title="Account access">
           <AccountAccessGallery />

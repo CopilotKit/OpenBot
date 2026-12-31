@@ -252,6 +252,8 @@ test("a change to who is in it is a line of its own, with an action that can gro
     "joined",
     // The owner hands the conversation over to another member (makeSharedConversationOwner).
     "owner_changed",
+    // A person takes over a shared conversation from whoever was driving it (takeOverConversation).
+    "took_over",
   ]);
   expect(event.properties.action.enum).toBeUndefined();
 });
