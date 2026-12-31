@@ -1,3 +1,7 @@
+import { WorkButton } from "@/components/licence/work-button";
+import { useReadOnly } from "@/lib/licence/read-only";
+import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
   type ScheduleClock,
   sayClock,
@@ -40,7 +44,7 @@ export const BACK_TO_SETTINGS = {
 
 /** The page's one sentence, under its title. */
 export const CHIEF_OF_STAFF_SENTENCE =
-  "Looks across your Bots and apps and tells you what needs you.";
+  "Looks across your Bots and connectors and tells you what needs you.";
 
 type Configured = NonNullable<ChiefOfStaffAnswer["chiefOfStaff"]>;
 
@@ -75,6 +79,8 @@ export function clockTime(iso: string, clock: ScheduleClock = {}): string {
 export function statusLine(
   chief: Configured,
   clock: ScheduleClock = {},
+  /** Whether OpenBot is read-only for want of a payment, when it doesn't look. */
+  readOnly = false,
 ): string {
   const run = chief.lastRun;
   const bots = `${chief.covered} ${chief.covered === 1 ? "Bot" : "Bots"}`;
@@ -88,11 +94,13 @@ export function statusLine(
           : `Last looked ${clockTime(run.startedAt, clock)}`,
     chief.paused
       ? "Paused"
-      : chief.nextSweepAt
-        ? `Next at ${clockTime(chief.nextSweepAt, clock)}`
-        : null,
+      : readOnly
+        ? OFF_WHILE_READ_ONLY
+        : chief.nextSweepAt
+          ? `Next at ${clockTime(chief.nextSweepAt, clock)}`
+          : null,
     seesApps(chief)
-      ? `${bots}, ${chief.apps} ${chief.apps === 1 ? "app" : "apps"}`
+      ? `${bots}, ${chief.apps} ${chief.apps === 1 ? "connector" : "connectors"}`
       : bots,
   ]
     .filter(Boolean)
@@ -162,7 +170,8 @@ function HeaderActions({ chief }: { chief: Configured | null }) {
         <IconSettings />
         <span className="max-sm:sr-only">Settings</span>
       </Button>
-      <Button
+      <WorkButton
+        starts={!running}
         aria-busy={look.isPending || running}
         data-look-now
         disabled={!chief || look.isPending}
@@ -175,7 +184,7 @@ function HeaderActions({ chief }: { chief: Configured | null }) {
       >
         <IconEye />
         {look.isPending ? "Starting…" : running ? "Looking…" : "Look now"}
-      </Button>
+      </WorkButton>
     </div>
   );
 }
@@ -201,7 +210,8 @@ export function useLookNow(chief: Configured | null | undefined) {
     looking: lookRunning(chief?.lastRun) || followed,
     open,
     press: () => {
-      if (!chief) return;
+      // Bots can't run until a card is added: the dialog says why, in place of a look.
+      if (!chief || stopIfNeedsCard()) return;
       const before = chief.lastRun?.startedAt ?? null;
       const pressedAt = Date.now();
       look.mutate(chief.checkInId, {
@@ -234,7 +244,7 @@ export function StatusLine({ chief }: { chief: Configured }) {
       data-last-look-at={chief.lastRun?.startedAt}
       data-slot="chief-of-staff-status"
     >
-      {statusLine(chief, clock)}
+      {statusLine(chief, clock, useReadOnly())}
     </span>
   );
 }

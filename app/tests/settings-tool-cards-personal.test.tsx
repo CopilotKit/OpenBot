@@ -411,8 +411,8 @@ describe.skipIf(!asked)("the personal settings cards", () => {
               "Open Approvals",
               "Open Import",
               "Open Setup",
-              "Open Apps",
-              "Open Apps",
+              "Open Connectors in this Bot’s settings",
+              "Open Connectors in this Bot’s settings",
             ]);
             for (const link of links)
               expect(link).toMatchObject({
@@ -447,7 +447,10 @@ describe.skipIf(!asked)("the personal settings cards", () => {
               state: "done",
               title: "Scout",
               badge: "Changed",
-              link: { text: "Open Apps", href: "/bots/bot-scout/apps" },
+              link: {
+                text: "Open Connectors in this Bot’s settings",
+                href: "/bots/bot-scout/apps",
+              },
             });
             expect(apps?.rows).toEqual([
               { label: "Send email", was: "Off", now: "On" },
@@ -487,7 +490,10 @@ describe.skipIf(!asked)("the personal settings cards", () => {
               state: "done",
               title: "Ledger",
               rows: [{ label: "Notion", was: "Can use", now: "Can't use" }],
-              link: { text: "Open Apps", href: "/bots/bot-ledger/apps" },
+              link: {
+                text: "Open Connectors in this Bot’s settings",
+                href: "/bots/bot-ledger/apps",
+              },
             });
             // Still running: the Bot the call names, and what it asks for, in the rows' words.
             expect(cards["apps-running"]).toMatchObject({

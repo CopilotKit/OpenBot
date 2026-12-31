@@ -33,7 +33,7 @@ const WHY: Record<SharedUseRequestReason, string> = {
     "An action was blocked. This Bot reaches more people than approved.",
   publish: "Its owner widened who can reach it.",
   trigger: "Its owner added a trigger that lets outside messages steer it.",
-  grant: "It was given the app's actions.",
+  grant: "It can use the connector's actions.",
 };
 
 /**

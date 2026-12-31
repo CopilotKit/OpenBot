@@ -235,7 +235,10 @@ export function BoardRow({
           </div>
         ) : null}
       </div>
-      {open && more ? <div className="pl-10">{more}</div> : null}
+      {/* Lined up with the words: past the icon and its gap, which the sheet's quiet row draws smaller. */}
+      {open && more ? (
+        <div className={quiet ? "pl-8" : "pl-10"}>{more}</div>
+      ) : null}
     </div>
   );
 }

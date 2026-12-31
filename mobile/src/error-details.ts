@@ -15,7 +15,7 @@ export const ID_PARAMS: Record<string, string> = {
   agentId: "Bot",
   routineId: "Routine",
   requestId: "Approval",
-  appId: "App",
+  appId: "Connector",
 };
 
 export type DetailsContext = {

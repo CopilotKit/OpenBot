@@ -12,7 +12,7 @@ answers a single question.
 | | Routines | When does it work without being asked? |
 | **Learns** | Memory | What does it know about me and my work? |
 | | Skills | What does it know how to do? |
-| **Uses** | Apps | Which of my services can it reach? |
+| **Uses** | Connectors | Which of my services can it reach? |
 | | Computer | Where does it browse, run commands and keep files? |
 | **Answers to you** | Approvals | When does it stop and ask me? |
 | | Activity | What did it do? |
@@ -31,6 +31,12 @@ A **conversation** is where you give a Bot work and where it reports back. You c
 send a file. A conversation can hold more than one Bot, and each takes the part of the work that is
 its job. A conversation can also be shared with other people: then its Bots work for the conversation,
 everyone in it reads every reply, and a Bot there uses nobody's own accounts.
+
+When a Bot asks one written question in the web app or OpenBot Desktop, it appears inside the
+message box. Type your reply there and press **Send answer** (on a phone, the arrow). If the Bot
+offers choices, select one in the card above the message box or write your own answer there. For
+multiple questions, press **Next** to move through them. Press **Dismiss question** to put the
+question aside and keep writing a new message.
 
 ### 2. It becomes a routine
 
@@ -61,7 +67,8 @@ You can also make one on the Routines page, by answering the same four parts.
 
 **Memory** is what a Bot knows about you and your work: who is on your team, which sheet is "the
 sales sheet", how you like numbers shown. Facts you add are shared with all your Bots. Facts a Bot
-picks up while working stay with that Bot.
+picks up while working stay with that Bot. Ask a Bot what it remembers about you in a conversation of
+your own: it [shows your memories only to you](#what-a-bot-shows-only-to-you).
 
 ### 4. It follows a skill
 
@@ -77,16 +84,21 @@ follows them, without being asked, so a skill's one-liner should say when to use
 yourself, type `/` and choose it. A Bot you connect from elsewhere gets the same list and the same
 way to read a skill.
 
-### 5. It reads the sheet through an app
+To choose which Bots use a skill of yours, open it on **Skills** (under **Plugins** in the sidebar):
+each of your Bots has a switch there. The list says how many Bots use each skill ("All Bots",
+"2 of 5 Bots"), and a Bot's own **Skills** page has a switch per skill too. The skills your admin
+wrote for everyone are the admin's to assign.
 
-An **app** is a service the Bot uses as you: Google Sheets, Gmail, Notion. You connect an app once,
-on the Apps page.
-The Bot never sees your sign-in. A service that gives you an API key gets it with its app, on the
-Apps page: see [Where keys go](using-openbot.md#where-keys-go).
+### 5. It reads the sheet through a connector
+
+A **connector** is a service the Bot uses as you: Google Sheets, Gmail, Notion. You connect it once,
+on the Connectors page.
+The Bot never sees your sign-in. A service that gives you an API key gets it with its connector, on the
+Connectors page: see [Where keys go](using-openbot.md#where-keys-go).
 
 ### 6. It opens the dashboard on its computer
 
-One number lives on a website that has no app. The Bot has a **computer** with a browser, a command
+One number lives on a website that has no connector. The Bot has a **computer** with a browser, a command
 line and files that stay between tasks. It signs in with a login from your vault, which fills the
 page without the Bot reading it. When a page needs you, such as a passkey or a code on your phone, you take
 control, do that step, and hand it back. Folders on your own machine that you let a Bot use are part
@@ -99,8 +111,10 @@ time. Paying is always handed to you. Everything else follows your rules: you ca
 changes happen, or be asked about each one. The Bot shows what it is about to do, and you allow it
 or not. In Auto mode (on by default, except on an enterprise plan), OpenBot's safety check gives
 the go-ahead for safe sends and posts instead,
-and you can set one app action to always allow, always ask or never run (see
-[Approvals](approvals.md#approval-mode-manual-or-auto)).
+and you can set one connector action to always allow, always ask or never run (see
+[Approvals](approvals.md#approval-mode-manual-or-auto)). For work you don't want to be stopped for, you
+can let one conversation or one Bot [skip approvals](approvals.md#skip-approvals). The conversation
+says so the whole time, and the most serious actions still ask.
 
 ### 8. It is all on the record
 
@@ -154,7 +168,7 @@ conversation moves only when you press **Move to** on it. The Bot never moves it
 than one conversation matches the words you used, the Bot asks which one you mean.
 
 The Bot you move it to gets everything said so far, and answers from then on with its own
-instructions, apps and memory. This is how ChatGPT's **Move to project** and Claude's **Move chat**
+instructions, connectors and memory. This is how ChatGPT's **Move to project** and Claude's **Move chat**
 work: the chat keeps its history and takes on the project's instructions and files.
 
 - **Who can move it.** The person whose conversation it is: the first person in it. A conversation other people are in
@@ -165,7 +179,7 @@ work: the chat keeps its history and takes on the project's instructions and fil
 - **Routines go with it.** A routine that posts into the conversation moves with it and runs as the
   Bot it moved to from then on, as a scheduled task in ChatGPT belongs to its chat. The card says how many
   go.
-- **Proactive checks and goals stay.** They are the first Bot's own work, done with its apps. They
+- **Proactive checks and goals stay.** They are the first Bot's own work, done with its connectors. They
   stay with that Bot and report into your conversation with it from then on (OpenBot makes one if
   you have none).
 - **Memory stays with each Bot.** The first Bot keeps what it knows, and the Bot it moved to answers with its
@@ -187,7 +201,7 @@ work: the chat keeps its history and takes on the project's instructions and fil
 A shared conversation holds people from your organization and the Bots they bring. Its Bots work for
 the conversation, not for any one person in it, so they can't use anyone's own accounts, memory or
 saved sign-ins. Ask one for something that is only yours ("check my inbox") and it says so and
-suggests a conversation of your own, unless your organization has Bot admin (your own apps, below). Shared conversations are offered in some organizations only, as the
+suggests a conversation of your own, unless your organization has Bot admin (your own connectors, below). Shared conversations are offered in some organizations only, as the
 person who runs your OpenBot chooses (the same organizations that get Bot admin), to everyone in
 them, and an admin can turn them off for the whole organization (below). If you don't see them,
 your organization doesn't have them yet, or it turned them off. Only people in your organization
@@ -214,18 +228,17 @@ can be in one.
   question or decide what it asks to do. Everyone else sees that it is waiting, and on whom, as in
   Claude in Slack and Microsoft Teams. To stop it, press **Stop** on its reply, or **Cancel** while it
   is still waiting its turn. What it wrote so far stays, with a line saying who stopped it (**Stopped
-  by Ana.**, say). Its question waits above
-  the message box (**Atlas is waiting on your answer**, say): type your answer in the box and send it.
+  by Ana.**, say). You answer its questions in [the message box](#1-you-ask-in-a-conversation).
   What it asks to do waits above the box too, on a card: choose **Allow once** or **Don't allow**,
   then press the button that says the same. A shared conversation offers no standing answer, so it
   asks each time.
-- **Your own apps, where your organization has Bot admin.** There, a Bot in a shared conversation
-  can use your own apps for you, such as your own inbox: ask "@Atlas check my inbox". It uses only
+- **Your own connectors, where your organization has Bot admin.** There, a Bot in a shared conversation
+  can use your own connectors for you, such as your own inbox: ask "@Atlas check my inbox". It uses only
   your own account, never the account of whoever started the conversation or owns the Bot, and
   whoever asks next gets their own. The answer shows to you first, with a lock and **only you can see
-  this**; everyone else sees only that the Bot is checking your own apps. Press **Share with the
+  this**; everyone else sees only that the Bot is checking your own connectors. Press **Share with the
   chat** to show it to everyone, or **Keep to me** to keep it, and they're told you kept it. If you
-  haven't connected that app, you get a card to connect your own account, which only you see. What
+  haven't connected that connector, you get a card to connect your own account, which only you see. What
   the Bot asks you while it works, and what it asks before changing anything, waits for you alone.
   Only you can share your answer: no Bot can share it for you.
 - **People and Bots.** Press the number of people at the top to open **People in this conversation**,
@@ -269,6 +282,33 @@ can be in one.
   start or open one. On, everyone in your organization can, where your OpenBot offers them. You can also ask any Bot to turn
   it off or on; it shows a card, and asks you every time.
 
+### What a Bot shows only to you
+
+Some answers are about you, or are for an admin. A Bot gives them only in a conversation of your own:
+one with just you and that Bot. Ask there for:
+
+- **Your memories**: "What do you remember about me?"
+- **Usage**: "How many tokens have I used this month?"
+- **Activity**: "What did my Bots do yesterday?", or what a rule blocked.
+- **What your Bots looked at**: "What did my Bots look at today?", and what your Chief of Staff held
+  back. Asking it to raise one of those anyway works only there too.
+- **Your organization's invoices**, for owners and admins on OpenBot Cloud: "Show me our invoices."
+- **Your license**, for admins: "When does our license run out?", and asking for more time.
+- **A Bot in Bot Admin**, where your organization has it: how it's used, its monthly spend limit
+  (seeing it, or setting it), its audit log and its traces.
+
+Ask in a shared conversation or a group, and the Bot shows nothing and changes nothing. It says why,
+and where to ask instead: "Your memories are shown only to you, and other people read this
+conversation. Ask for them in a conversation of your own."
+
+- A group counts even while you're the only person in it.
+- In a shared conversation it also holds for an answer only you would see at first, because
+  **Share with the chat** can show that answer to everyone.
+- It holds when a Bot there asks another Bot for it, and for every Bot, built in or connected over
+  AG-UI.
+
+You can also see all of these yourself, on their own pages in OpenBot.
+
 ### Sharing a Bot's conversations and what it learns
 
 Where your OpenBot offers Bot admin, a Bot you manage (yours, one you're a Bot admin of, or any Bot
@@ -308,8 +348,8 @@ a Bot signed in, and a Bot never sees what is in it: OpenBot fills the page, and
 of the conversation and out of memory. In the personal edition it also holds the keys OpenBot itself
 runs on, such as an AI provider's key. In the team edition those are an admin's, under Admin → Vault.
 
-The vault is not the place for an API key a service gave you. That key goes with the app it is for,
-on the Apps page: see [Where keys go](using-openbot.md#where-keys-go).
+The vault is not the place for an API key a service gave you. That key goes with the connector it is for,
+on the Connectors page: see [Where keys go](using-openbot.md#where-keys-go).
 
 ### Fill a sign-in from 1Password
 
@@ -367,8 +407,8 @@ It remembers only while your Password manager is on, and **Forget** removes it.
 
 Each primitive can be set in two places, and nowhere else:
 
-- **Every Bot**: your default. An app you connect, a skill you write, a rule you set. What you make
-  and come back to (Routines, Memory, Skills and Apps) is in the main menu beside
+- **Every Bot**: your default. A connector you connect, a skill you write, a rule you set. What you make
+  and come back to (Routines, Memory, Skills and Connectors) is in the main menu beside
   Bots. What you set once (Computer, Approvals, Activity) is in Settings.
 - **This Bot**: what one Bot has that the others don't, or what it is kept from. These are on the
   Bot's page.
@@ -398,11 +438,11 @@ there:
 | --- | --- | --- | --- | --- |
 | Conversations | One Bot or several, messages, voice, files and results | The sidebar | The Bot's page | channel, group, chat |
 | Routines | One list. Each has what, starts, does and until | Routines, in the main menu | Routines | Goals, Check-ins, responsibilities, triggers |
-| Memory | Facts about you, facts a Bot learned, which apps it learns from | Memory, in the main menu | Memory | Capabilities |
-| Skills | Skills you wrote, skills you taught, skills OpenBot proposed and their review | Skills, in the main menu | Skills | Learning, What it can do, Skills and access |
-| Apps | Connected accounts and their tools | Apps, in the main menu | Apps | Plugins, Connections, connected accounts |
+| Memory | Facts about you, facts a Bot learned, which connectors it learns from | Memory, in the main menu | Memory | Capabilities |
+| Skills | Skills you wrote, skills you taught, skills OpenBot proposed and their review | Plugins → Skills | Skills | Learning, What it can do, Skills and access |
+| Connectors | Connected accounts and their tools | Plugins → Connectors | Connectors | Connections, connected accounts |
 | Computer | Browser, files, commands, and folders on your machine where OpenBot Desktop runs OpenBot on it (not on a server, or OpenBot Desktop connected to one) | Settings → Computer | Computer | Browsers, This computer |
-| Approvals | What always asks, your rules, auto-review | Settings → Approvals | Approvals | Approval rules, "Ask before making changes" |
+| Approvals | What always asks, your rules, auto-review, Skip approvals | Settings → Approvals | Approvals | Approval rules, "Ask before making changes" |
 | Activity | Everything allowed, refused and failed | Settings → Activity, or Admin → Activity for a team | The Bot's page | Audit |
 
 The names in the last column may stay as labels inside a page, and "goal" and "proactive check" stay as
@@ -417,7 +457,7 @@ Credentials as separate places.
 1. A new feature is described as a kind of one of the eight. If it can't be, it needs a strong case
    to become a ninth.
 2. One question has one answer. Two pages never answer the same question at the same scope.
-3. The order is fixed: Conversations, Routines, Memory, Skills, Apps, Computer, Approvals, Activity.
+3. The order is fixed: Conversations, Routines, Memory, Skills, Connectors, Computer, Approvals, Activity.
    A list may leave one out. It never reorders them or adds a row with nothing to set.
 4. One word per thing, in the app, in the docs and in the copy glossary.
 
@@ -431,3 +471,27 @@ Credentials as separate places.
   open in their own editor today. They are one list; whether they become one editor is not decided.
 - **The vault in the team edition.** An admin's shared credentials are Admin → Vault, apart from
   your own. Whether they become the "everyone" scope of one vault is not decided.
+
+## Plugins
+
+Open **Plugins** in the sidebar. It opens on the **Connectors** tab, where you browse
+services, connect an account, or manage the tools your Bots can use. Switch to **Skills** to
+write, teach, and review reusable instructions. **Search connectors** filters connectors, and
+**Search skills** filters skills. Use **Add connector** to add a custom MCP server if you have
+permission, or **Add skill** to write or upload a skill.
+The command palette also opens Connectors and Skills directly.
+
+## Open Settings and Admin settings
+
+The gear near the bottom of the sidebar rail opens **Settings**. Organization
+admins also have a shield above it that opens **Admin settings**. The rail
+stays beside both areas, so you can switch directly between them. Use **Chats**
+to return to your last conversation in this organization in the current tab,
+or use the OpenBot icon to go home. In a narrow window, open the sidebar drawer
+first.
+
+Where Bot admin is available, an organization admin can open **Admin settings**,
+then **Bots**, at the top of the menu, to manage the organization's Bots. The Admin
+settings sidebar stays in place. The Bot admin page has a **Folders** section
+for organizing Bots. If you manage an individual Bot, you can still open its
+settings from that Bot's page.

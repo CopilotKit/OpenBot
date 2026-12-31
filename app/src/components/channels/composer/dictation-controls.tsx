@@ -6,7 +6,12 @@ import {
   IconX,
 } from "@/components/icons";
 import { motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useEffect, useRef } from "react";
+import {
+  type MouseEventHandler,
+  type ReactNode,
+  useEffect,
+  useRef,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { LiveWaveform } from "@/components/ui/live-waveform";
 import { failureSaid } from "@/lib/load-failure";
@@ -183,14 +188,17 @@ export function DictationSurface({
   canSend,
   children,
   className,
+  onMouseDown,
 }: {
   dictation: Dictation;
   canSend: boolean;
   children: ReactNode;
   className?: string;
+  onMouseDown?: MouseEventHandler<HTMLDivElement>;
 }) {
   return (
-    <div className={cn("min-w-0", className)}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: a press here only moves the caret to the editor inside, which the keyboard reaches by itself.
+    <div className={cn("min-w-0", className)} onMouseDown={onMouseDown}>
       <div className="relative min-w-0">
         <div
           aria-hidden={dictation.busy || undefined}

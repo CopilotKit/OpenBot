@@ -1007,6 +1007,120 @@ export const ListWindowsComputersResponse = zod.object({
 });
 
 /**
+ * Return the VMs OpenBot made here whose Windows computer is gone and whose removal failed, whatever the cause, so they may still be running. OpenBot retries a failed one on a later round of its sweep (each round handles a limited number, oldest-tried first), so deleting one in the cloud provider clears it from this list on a later round. A removal that is still running, or one that failed to record its outcome, holds its claim on the record for 35 minutes and is not retried before that. The list does not include a VM an administrator told OpenBot to forget (that is logged as forgotten and its record is dropped). A record whose removal failed while a cloud provider was set up stays listed if the provider is later removed, and nothing retries it then; with no provider set up OpenBot tries no removal, so a VM is not newly listed. Only an administrator of the organization may read them. One page at a time, newest first by since. A missing cursor starts at the first page and nextCursor null ends the list; limit and cursor work as in the API's other lists. A page may hold fewer items than limit, even none, while nextCursor is still set: a record that cannot be described by this schema is left out (and logged by the server). Keep following nextCursor until it is null.
+ * @summary List the Windows VMs OpenBot left behind
+ */
+export const listLeftBehindWindowsVmsPathOrganizationIdMin = 1;
+
+export const ListLeftBehindWindowsVmsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(listLeftBehindWindowsVmsPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const listLeftBehindWindowsVmsQueryLimitDefault = 50;
+export const listLeftBehindWindowsVmsQueryLimitMin = 1;
+export const listLeftBehindWindowsVmsQueryLimitMax = 100;
+
+export const listLeftBehindWindowsVmsQueryCursorMin = 1;
+export const listLeftBehindWindowsVmsQueryCursorMax = 4096;
+
+export const listLeftBehindWindowsVmsQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListLeftBehindWindowsVmsQueryParams = zod.object({
+  limit: zod
+    .int()
+    .min(listLeftBehindWindowsVmsQueryLimitMin)
+    .max(listLeftBehindWindowsVmsQueryLimitMax)
+    .default(listLeftBehindWindowsVmsQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(listLeftBehindWindowsVmsQueryCursorMin)
+    .max(listLeftBehindWindowsVmsQueryCursorMax)
+    .regex(listLeftBehindWindowsVmsQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const listLeftBehindWindowsVmsResponseItemsItemVmMin = 1;
+export const listLeftBehindWindowsVmsResponseItemsItemVmMax = 256;
+
+export const listLeftBehindWindowsVmsResponseItemsMax = 100;
+
+export const listLeftBehindWindowsVmsResponseNextCursorMax = 4096;
+
+export const listLeftBehindWindowsVmsResponseNextCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListLeftBehindWindowsVmsResponse = zod.object({
+  items: zod
+    .array(
+      zod
+        .object({
+          vm: zod
+            .string()
+            .min(listLeftBehindWindowsVmsResponseItemsItemVmMin)
+            .max(listLeftBehindWindowsVmsResponseItemsItemVmMax)
+            .describe("The VM's name at the cloud provider."),
+          person: zod
+            .object({
+              email: zod
+                .string()
+                .describe(
+                  "The address they sign in with, as People stores it (the server sets no length limit).",
+                ),
+              name: zod
+                .string()
+                .nullable()
+                .describe(
+                  "What OpenBot calls them. Null when nothing has named them.",
+                ),
+            })
+            .optional()
+            .describe(
+              "Who it was for, as People names them. Absent when no person was recorded for the VM, and when the person it was recorded for no longer exists (for example, deleted).",
+            ),
+          since: zod.iso
+            .datetime({ offset: true })
+            .describe(
+              "When OpenBot first recorded the VM: the time of the first attempt to make it, kept across retries. For a VM adopted from a machine row an earlier OpenBot release made without a record, it is when that machine row was made by the earlier release. The list is ordered by this value, newest first.",
+            ),
+          lastTriedAt: zod.iso
+            .datetime({ offset: true })
+            .describe(
+              "When OpenBot last tried to delete it. Always set (never null): a VM is listed only after at least one removal failed.",
+            ),
+          error: zod
+            .string()
+            .describe(
+              "Why the last try failed, in OpenBot's own sentence. It usually quotes the first line of the cloud provider's message, so its length and wording then follow the provider's. A sign-in failure leaves the provider's text out on purpose, and any other unexpected error is the fixed sentence \"The Windows computer couldn't be removed.\" Always set (never null): a VM is listed only after at least one removal failed.",
+            ),
+        })
+        .describe(
+          "A VM OpenBot made here whose Windows computer is gone and which OpenBot couldn't delete yet.",
+        ),
+    )
+    .max(listLeftBehindWindowsVmsResponseItemsMax),
+  nextCursor: zod
+    .string()
+    .max(listLeftBehindWindowsVmsResponseNextCursorMax)
+    .regex(listLeftBehindWindowsVmsResponseNextCursorRegExp)
+    .nullable()
+    .describe(
+      "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+    ),
+});
+
+/**
  * Have OpenBot make the Windows computer of one person, so it connects by itself. It is made in the background: the answer, 202, says it is being created (state creating), and listWindowsComputers shows it become ready or fail. One that failed is made again in place, under the same names. A person has one: PERSON_NOT_FOUND when nobody with that id is in the organization, PERSON_ACCOUNT_BEING_DELETED while a deletion of their account that stopped partway is still finishing (a machine would stop it), WINDOWS_COMPUTER_EXISTS when they have one that has not failed, WINDOWS_COMPUTER_CONNECTED_BY_HAND when they connected their own with an enrollment code, and WINDOWS_COMPUTER_LIMIT when OpenBot is at its limit. Where OpenBot can't make Windows computers now, it is WINDOWS_COMPUTER_CREATION_UNAVAILABLE. Only an administrator of the organization may do this.
  * @summary Create a person's Windows computer
  */

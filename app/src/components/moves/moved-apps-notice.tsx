@@ -58,7 +58,7 @@ export function MovedAppsBanner() {
   if (here || remaining.length === 0) return null;
   return (
     <aside
-      aria-label="Apps to reconnect"
+      aria-label="Connectors to reconnect"
       className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
     >
       <p className="text-foreground">

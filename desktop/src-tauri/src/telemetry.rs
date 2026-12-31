@@ -1470,6 +1470,11 @@ pub enum EventData {
     WindowsStage {
         outcome: WindowsStageOutcome,
     },
+    /// Native Self-Contained's Windows check (`windows::native_blocker`), kept apart from
+    /// `WindowsStage`, which is Regular's WSL path: native asks no WSL question.
+    NativeWindowsStage {
+        outcome: NativeWindowsStageOutcome,
+    },
     /// One of the Windows readiness check's probes ran long or ran out of time (`windows::Heard`),
     /// and how long it took. A probe that answered in good time says nothing.
     WindowsProbe {
@@ -1818,6 +1823,7 @@ impl EventData {
             Self::EngineDetected { .. } => "oss.desktop.engine_detected",
             Self::EngineInstalled { .. } => "oss.desktop.engine_installed",
             Self::WindowsStage { .. } => "oss.desktop.windows_stage",
+            Self::NativeWindowsStage { .. } => "oss.desktop.native_windows_stage",
             Self::WindowsProbe { .. } => "oss.desktop.windows_probe",
             Self::ImagePull { .. } => "oss.desktop.image_pull",
             Self::SetupFailed { .. } => "oss.desktop.setup_failed",
@@ -2265,6 +2271,17 @@ pub enum WindowsStageOutcome {
     VirtualizationDisabled,
     NestedVirtualizationUnavailable,
     NotAdministrator,
+    CheckFailed,
+}
+
+/// What native Self-Contained's Windows check found (`windows::native_blocker`).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum NativeWindowsStageOutcome {
+    Ready,
+    VirtualizationDisabled,
+    NestedVirtualizationUnavailable,
+    HypervisorPlatformDisabled,
     CheckFailed,
 }
 
@@ -2790,6 +2807,7 @@ pub fn schema_json() -> serde_json::Value {
             "engine_detected": { "engine": ["docker", "podman", "none"], "responding": "bool" },
             "engine_installed": { "engine": ["docker", "podman", "none"], "outcome": ["success", "failure"] },
             "windows_stage": { "outcome": ["ready", "wsl_absent", "wsl_no_kernel", "virtual_machine_platform_disabled", "virtualization_disabled", "nested_virtualization_unavailable", "not_administrator", "check_failed"] },
+            "native_windows_stage": { "outcome": ["ready", "virtualization_disabled", "nested_virtualization_unavailable", "hypervisor_platform_disabled", "check_failed"] },
             "windows_probe": {
                 "probe": WindowsProbeKind::ALL.map(WindowsProbeKind::as_str),
                 "outcome": ["slow", "timed_out"],
@@ -3824,6 +3842,9 @@ mod tests {
             },
             EventData::WindowsStage {
                 outcome: WindowsStageOutcome::WslNoKernel,
+            },
+            EventData::NativeWindowsStage {
+                outcome: NativeWindowsStageOutcome::NestedVirtualizationUnavailable,
             },
             EventData::WindowsProbe {
                 probe: WindowsProbeKind::WslFeature,

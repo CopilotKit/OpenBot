@@ -103,8 +103,8 @@ test("a failed setup read renders an alert and never asks for the directory", as
   const view = renderPicker();
 
   const alert = await view.findByRole("alert");
-  expect(alert.textContent).toContain("Couldn't load the app settings");
-  expect(view.queryByLabelText("Search apps")).toBeNull();
+  expect(alert.textContent).toContain("Couldn't load the connector settings");
+  expect(view.queryByLabelText("Search connectors")).toBeNull();
   expect(requested).toContain(APP_SETUP_PATH);
   expect(requested).not.toContain(APP_DIRECTORY_PATH);
 });

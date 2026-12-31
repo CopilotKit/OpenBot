@@ -58,6 +58,7 @@ export { SearchField } from "./search-field";
 export { Section, SectionHeading } from "./section";
 export { Segmented } from "./segmented";
 export { SheetTitle } from "./sheet-title";
+export { SkipApprovalsButton, SkipApprovalsLine } from "./skip-approvals";
 export { type CardSwipe, SwipeCard } from "./swipe-card";
 export { type SwipeAction, SwipeRow } from "./swipe-row";
 export { Text, type TextVariant } from "./text";

@@ -25,6 +25,7 @@ import {
   withEventWhen,
 } from "@/lib/bot-routines/test-words";
 import { kindLabel, statusLine, summary } from "@/lib/bot-routines/words";
+import { useReadOnly } from "@/lib/licence/read-only";
 import { CardRows, ChangeRows } from "./admin-card-parts";
 import { changeViewOf } from "./admin-tool-results";
 import { botRoutineOf } from "./manage-bot-routines-card";
@@ -181,7 +182,8 @@ function EventCatalogue({
   if (catalogue.apps.length === 0)
     return (
       <p className="text-sm" data-events-note="" role="status">
-        {catalogue.note ?? "None of this Bot's apps can start a routine yet."}
+        {catalogue.note ??
+          "None of this Bot's connectors can start a routine yet."}
       </p>
     );
   return (
@@ -243,6 +245,7 @@ export function testOf(value: unknown): BotRoutineTestRecord | null {
 
 /** One routine as its open card on Routines & triggers says it: name, when and what, where it posts. */
 export function BuiltRoutine({ routine }: { routine: BotRoutineDetailRecord }) {
+  const readOnly = useReadOnly();
   const { item } = routine;
   return (
     <Item
@@ -287,7 +290,7 @@ export function BuiltRoutine({ routine }: { routine: BotRoutineDetailRecord }) {
           </Badge>
         ) : null}
         <span className="text-muted-foreground text-xs">
-          {statusLine(item)}
+          {statusLine(item, undefined, readOnly)}
         </span>
       </ItemFooter>
       {routine.draft ? (
@@ -324,9 +327,9 @@ function titleOf(
     case "test_result":
       return "Test result";
     case "events":
-      return "Apps that can start a routine";
+      return "Connectors that can start a routine";
     case "from_event":
-      if (!done) return "Draft a trigger from an app event";
+      if (!done) return "Draft a trigger from a connector event";
       return drafted ? "Drafted a trigger" : "Nothing drafted";
     default:
       return "Routine";

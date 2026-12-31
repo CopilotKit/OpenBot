@@ -587,11 +587,11 @@ describe.concurrent.skipIf(!asked)("approved layout: account", () => {
               mode: "fail",
               problem: {
                 said:
-                  "OpenBot couldn't connect your apps. " +
+                  "OpenBot couldn't set up your connectors. " +
                   "Check the internet connection and the organization's sign-in settings before trying again. ".repeat(
                     12,
                   ),
-                detail: "The connection was reset while connecting apps.",
+                detail: "The connection was reset while setting up connectors.",
               },
             });
             globalThis.__workbench!.setAnswer("local_eval_terms", {
@@ -600,7 +600,7 @@ describe.concurrent.skipIf(!asked)("approved layout: account", () => {
             });
           });
           await page
-            .getByRole("heading", { name: "Connect your apps" })
+            .getByRole("heading", { name: "Set up your connectors" })
             .waitFor();
           await shot("long-failure");
           await check(initial.titleY);
@@ -843,7 +843,7 @@ describe.concurrent.skipIf(!asked)("approved layout: agreement", () => {
           );
           await page.keyboard.press("Enter");
           await page
-            .getByRole("heading", { name: "Connect your apps" })
+            .getByRole("heading", { name: "Set up your connectors" })
             .waitFor();
           await settled(page);
           if (process.env.OPENBOT_APP_SHOTS)
@@ -889,7 +889,7 @@ describe.concurrent.skipIf(!asked)("approved layout: agreement", () => {
             }),
           );
           await page
-            .getByRole("button", { name: "Connect apps", exact: true })
+            .getByRole("button", { name: "Set up connectors", exact: true })
             .click();
           await page
             .getByRole("heading", { name: "Connect your AI" })
@@ -2305,6 +2305,72 @@ describe.concurrent.skipIf(!asked)("approved layout: finishing", () => {
       }, 60_000);
 });
 
+describe.concurrent.skipIf(!asked)("approved layout: first screen", () => {
+  /*
+   * Dogfooding (Sam, Dec 28): OpenBot Cloud's heading, paragraph and sign-in button floated apart
+   * in large, uneven gaps. The page reads as one block: the paragraph follows the subline as its
+   * next paragraph, and the button comes at the step the Connect page uses between its text and
+   * its action.
+   */
+  for (const [width, height] of [
+    [1000, 800],
+    [720, 560],
+  ] as const)
+    for (const colorScheme of ["light", "dark"] as const) {
+      test(`${width}x${height} ${colorScheme}: OpenBot Cloud reads as one block, spaced as Connect is`, async () => {
+        const page = await browser.newPage({
+          viewport: { width, height },
+          colorScheme,
+        });
+        const gaps = () =>
+          page.evaluate(() => {
+            const bottom = (element: Element) =>
+              element.getBoundingClientRect().bottom;
+            const top = (element: Element) =>
+              element.getBoundingClientRect().top;
+            const cloud = document.querySelector(".cloud-sign-in");
+            if (cloud) {
+              const subline = document.querySelector(".choice-head > p")!;
+              const lede = cloud.querySelector(".lede")!;
+              const row = cloud.querySelector(".row")!;
+              return {
+                text: top(lede) - bottom(subline),
+                action: top(row) - bottom(lede),
+                inView: bottom(row) <= window.innerHeight,
+              };
+            }
+            const form = document.querySelector(".connect-to-openbot")!;
+            const row = form.querySelector(":scope > .row")!;
+            const before = row.previousElementSibling!;
+            return { text: 0, action: top(row) - bottom(before), inView: true };
+          });
+        try {
+          await open(page, "", cloudBuilt);
+          await page.locator(".cloud-sign-in .row button").waitFor();
+          await settled(page);
+          if (process.env.OPENBOT_APP_SHOTS)
+            await page.screenshot({
+              path: `${process.env.OPENBOT_APP_SHOTS}/first-screen-cloud-${width}x${height}-${colorScheme}.png`,
+            });
+          const cloud = await gaps();
+          await page
+            .getByRole("button", { name: "Connect to it", exact: true })
+            .click();
+          await page.locator(".connect-to-openbot > .row").waitFor();
+          await settled(page);
+          const connect = await gaps();
+          expect(cloud.inView).toBe(true);
+          expect(cloud.text).toBeLessThanOrEqual(24);
+          expect(Math.abs(cloud.action - connect.action)).toBeLessThanOrEqual(
+            1,
+          );
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+    }
+});
+
 describe.concurrent.skipIf(!asked)("approved layout: booking", () => {
   const calendarMessage = async (
     page: Page,
@@ -2349,7 +2415,7 @@ describe.concurrent.skipIf(!asked)("approved layout: booking", () => {
     [720, 560],
   ] as const)
     for (const colorScheme of ["light", "dark"] as const) {
-      test(`${width}x${height} ${colorScheme}: loading, ready and fallback reserve the same surface and Back`, async () => {
+      test(`${width}x${height} ${colorScheme}: the calendar is on the page, and loading, ready and fallback keep its surface and the rows still`, async () => {
         const page = await browser.newPage({
           viewport: { width, height },
           colorScheme,
@@ -2358,122 +2424,79 @@ describe.concurrent.skipIf(!asked)("approved layout: booking", () => {
           await settled(page);
           if (process.env.OPENBOT_APP_SHOTS)
             await page.screenshot({
-              path: `${process.env.OPENBOT_APP_SHOTS}/booking-${state}-${width}x${height}-${colorScheme}.png`,
+              path: `${process.env.OPENBOT_APP_SHOTS}/business-${state}-${width}x${height}-${colorScheme}.png`,
             });
         };
         const geometry = () =>
           page.evaluate(() => {
-            const owner = document.querySelector<HTMLElement>(".booking-step")!;
-            const body = owner.querySelector<HTMLElement>(".setup-body")!;
-            const surface = owner.querySelector<HTMLElement>(
-              ".setup-booking-surface",
-            )!;
-            const footer = owner.querySelector<HTMLElement>(".setup-footer")!;
-            const back = footer.querySelector<HTMLElement>("button")!;
-            const box = (element: HTMLElement) => {
+            const box = (element: Element) => {
               const { x, y, width, height } = element.getBoundingClientRect();
               return { x, y, width, height };
             };
-            const b = back.getBoundingClientRect();
-            const hit = document.elementFromPoint(
-              b.x + b.width / 2,
-              b.y + b.height / 2,
-            );
+            const surface = document.querySelector(
+              ".business-calendar > .setup-booking-surface",
+            )!;
+            const frame = surface.querySelector("iframe");
             return {
               surface: box(surface),
-              footer: box(footer),
-              back: box(back),
-              header: box(
-                owner.querySelector<HTMLElement>(".setup-header-block")!,
-              ),
-              body: box(body),
-              titleY: owner.querySelector("h2")!.getBoundingClientRect().y,
-              railY: document
-                .querySelector(".rail-title")!
-                .getBoundingClientRect().y,
-              pageHeight: document.documentElement.scrollHeight,
+              rows: box(document.querySelector(".business-features")!),
+              frame: frame ? box(frame) : null,
               pageWidth: document.documentElement.scrollWidth,
               sideways: [
-                ...owner.querySelectorAll<HTMLElement>(
-                  ".setup-body, .setup-booking-surface, .setup-footer",
+                ...document.querySelectorAll(
+                  ".business-page, .business-calendar, .setup-booking-surface",
                 ),
               ].some(
                 (element) => element.scrollWidth > element.clientWidth + 1,
               ),
-              frame: owner.querySelector<HTMLIFrameElement>("iframe")
-                ? box(owner.querySelector<HTMLIFrameElement>("iframe")!)
-                : null,
-              bodyScrolls: body.scrollHeight > body.clientHeight + 1,
-              hit: hit === back || back.contains(hit),
             };
           });
         const check = async () => {
           const now = await geometry();
-          expect(now.pageHeight).toBeLessThanOrEqual(height);
           expect(now.pageWidth).toBeLessThanOrEqual(width);
           expect(now.sideways).toBe(false);
-          // The calendar fills the available body rather than a short fixed-height crop.
-          expect(now.surface.height).toBeGreaterThan(
-            width === 1000 ? 480 : 240,
+          // The whole surface in view where the window has the room, never a short crop.
+          expect(now.surface.height).toBeGreaterThanOrEqual(420);
+          if (height >= 710)
+            expect(now.surface.y + now.surface.height).toBeLessThanOrEqual(
+              height,
+            );
+          expect(now.rows.y).toBeGreaterThanOrEqual(
+            now.surface.y + now.surface.height,
           );
-          expect(now.surface.y + now.surface.height).toBeLessThanOrEqual(
-            now.footer.y + 1,
-          );
-          expect(now.bodyScrolls).toBe(false);
           if (now.frame) {
             expect(now.frame.y).toBeGreaterThanOrEqual(now.surface.y);
             expect(now.frame.y + now.frame.height).toBeLessThanOrEqual(
-              now.surface.y + now.surface.height,
+              now.surface.y + now.surface.height + 1,
             );
           }
-          expect(now.hit).toBe(true);
-          expect(Math.abs(now.titleY - now.railY)).toBeLessThanOrEqual(1);
-          expect(now.body.y).toBeGreaterThanOrEqual(
-            now.header.y + now.header.height - 1,
-          );
-          expect(now.body.y + now.body.height).toBeLessThanOrEqual(
-            now.footer.y + 1,
-          );
-          expect(now.back.y + now.back.height).toBeLessThanOrEqual(height);
-          // The calendar and its footer both stay inside the window.
           return now;
         };
         try {
           await routeCalendar(page, false);
           await open(page, "", cloudBuilt);
+          await page.locator(".cloud-sign-in .row button").waitFor();
+          await settled(page);
+          // OpenBot Cloud is showing: no calendar frame, so nothing has gone to Calendly.
+          expect(
+            await page.evaluate(
+              () => document.querySelectorAll("iframe").length,
+            ),
+          ).toBe(0);
           await page.locator('label:has(input[value="business"])').click();
-          await page
-            .getByRole("button", { name: "Book a demo", exact: true })
-            .click();
           await page
             .getByText("Loading available times…", { exact: true })
             .waitFor();
+          await expectSettled(() =>
+            page
+              .getByRole("button", { name: "Book a demo", exact: true })
+              .count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Back", exact: true }).count(),
+          ).toBe(0);
           await shot("loading");
           const initial = await check();
-          expect(await page.evaluate(() => document.activeElement?.id)).toBe(
-            "book-a-demo-title",
-          );
-          // Parent-origin and wrong-source messages must not mark the calendar ready.
-          await page.evaluate(() => {
-            window.postMessage(
-              { event: "calendly.page_height", payload: { height: "1000px" } },
-              "*",
-            );
-            window.dispatchEvent(
-              new MessageEvent("message", {
-                origin: "https://calendly.com",
-                source: window,
-                data: {
-                  event: "calendly.page_height",
-                  payload: { height: "1000px" },
-                },
-              }),
-            );
-          });
-          await settled(page);
-          await expectSettled(() =>
-            page.locator(".booking-calendar[data-ready]").count(),
-          ).toBe(0);
           const protocol = await page.evaluate(() => {
             const frame = document.querySelector<HTMLIFrameElement>(
               'iframe[title="Booking calendar"]',
@@ -2484,36 +2507,19 @@ describe.concurrent.skipIf(!asked)("approved layout: booking", () => {
               path: url.pathname,
               embed: url.searchParams.get("embed_type"),
               domain: url.searchParams.get("embed_domain"),
-              details: url.searchParams.get("hide_event_type_details"),
-              gdpr: url.searchParams.get("hide_gdpr_banner"),
               sandbox: frame.getAttribute("sandbox"),
-              referrer: frame.referrerPolicy,
             };
           });
-          expect(protocol.origin).toBe("https://calendly.com");
-          expect(protocol.path).toBe("/d/dwfr-k64-8d2/openbot-for-business");
-          expect(protocol.embed).toBe("Inline");
-          expect(protocol.domain).toBe("openbot.test");
-          expect(protocol.details).toBe("1");
-          expect(protocol.gdpr).toBe("1");
-          expect(protocol.sandbox).toBe(
-            "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox",
-          );
-          expect(protocol.referrer).toBe("strict-origin-when-cross-origin");
-          await calendarMessage(page, "calendly.page_height", "26px");
-          await expectSettled(() =>
-            page.locator(".booking-calendar[data-ready]").count(),
-          ).toBe(0);
-          await shot("first-height");
-          const first = await check();
-          await calendarMessage(page, "calendly.event_type_viewed");
-          await page.locator(".booking-calendar[data-ready]").waitFor();
-          const viewed = await check();
+          expect(protocol).toEqual({
+            origin: "https://calendly.com",
+            path: "/d/dwfr-k64-8d2/openbot-for-business",
+            embed: "Inline",
+            domain: "openbot.test",
+            sandbox:
+              "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox",
+          });
           await calendarMessage(page, "calendly.page_height", "660px");
           await page.locator(".booking-calendar[data-ready]").waitFor();
-          await page
-            .getByText("Loading available times…", { exact: true })
-            .waitFor({ state: "hidden" });
           await shot("ready");
           const ready = await check();
           await calendarMessage(page, "calendly.page_height", "1200px");
@@ -2524,72 +2530,50 @@ describe.concurrent.skipIf(!asked)("approved layout: booking", () => {
               .dispatchEvent(new Event("error")),
           );
           await page
-            .getByText(
-              "Couldn't load the calendar. Book a demo opens it in your browser.",
-              { exact: true },
-            )
+            .locator(".business-calendar .book-a-demo-fallback")
             .waitFor();
           await shot("fallback");
           const failed = await check();
-          for (const now of [first, viewed, ready, tall, failed])
-            for (const key of ["surface", "footer", "back"] as const)
+          for (const now of [ready, tall, failed])
+            for (const key of ["surface", "rows"] as const)
               for (const dimension of ["x", "y", "width", "height"] as const)
                 expect(
                   Math.abs(now[key][dimension] - initial[key][dimension]),
                 ).toBeLessThanOrEqual(1);
-          await expectSettled(() =>
-            page.locator('iframe[title="Booking calendar"]').count(),
-          ).toBe(0);
-          expect(await page.evaluate(() => document.activeElement?.id)).toBe(
-            "book-a-demo-title",
-          );
-          // Reach fallback and Back through the keyboard, starting from the focused heading.
-          let reachedBack = false;
-          let reachedFallback = false;
-          for (let index = 0; index < 12; index++) {
-            await page.keyboard.press("Tab");
-            const focus = await page.evaluate(() => ({
-              back: document.activeElement?.classList.contains("booking-back"),
-              fallback:
-                document.activeElement?.closest(".book-a-demo-fallback") !==
-                null,
-            }));
-            if (focus.fallback) {
-              reachedFallback = true;
-              const link = await page.evaluate(() => {
-                const element = document.activeElement as HTMLAnchorElement;
-                const box = element.getBoundingClientRect();
-                const hit = document.elementFromPoint(
-                  box.x + box.width / 2,
-                  box.y + box.height / 2,
-                );
-                return {
-                  href: element.href,
-                  hit: element === hit || element.contains(hit),
-                };
-              });
-              expect(link).toEqual({
-                href: "https://open.bot/business",
-                hit: true,
-              });
-              await page.keyboard.press("Enter");
-              expect(
-                await page.evaluate(() => globalThis.__fake!.opened),
-              ).toEqual(["https://open.bot/business"]);
-            }
-            if (focus.back) {
-              reachedBack = true;
-              break;
-            }
-          }
-          expect(reachedFallback).toBe(true);
-          expect(reachedBack).toBe(true);
-          await check();
-          await page.keyboard.press("Enter");
-          await page.locator(".business-features").waitFor();
+          const link = page
+            .locator(".business-calendar")
+            .getByRole("link", { name: "Book a demo" });
+          // The way to the browser is in view without scrolling, at every size.
+          const linkBox = await link.boundingBox();
           expect(
-            await page.evaluate(() => document.activeElement?.textContent),
-          ).toBe("Book a demo");
+            (linkBox?.y ?? height) + (linkBox?.height ?? 0),
+          ).toBeLessThanOrEqual(height);
+          // The rows are reachable: the page scrolls to them.
+          await page.evaluate(() =>
+            document
+              .querySelector(".business-features")
+              ?.scrollIntoView({ block: "nearest" }),
+          );
+          const rowsBox = await page
+            .locator(".business-features")
+            .boundingBox();
+          expect(
+            (rowsBox?.y ?? height) + (rowsBox?.height ?? 0),
+          ).toBeLessThanOrEqual(height);
+          await page.evaluate(() =>
+            document.querySelector(".sheet")?.scrollTo({ top: 0 }),
+          );
+          expect(
+            await page.evaluate(() =>
+              document
+                .querySelector(".business-calendar a")
+                ?.getAttribute("href"),
+            ),
+          ).toBe("https://open.bot/business");
+          await link.click();
+          expect(await page.evaluate(() => globalThis.__fake!.opened)).toEqual([
+            "https://open.bot/business",
+          ]);
         } finally {
           await page.close();
         }

@@ -200,7 +200,8 @@ test("signed shell builds sign only the dispatched tag the protected environment
   const checkouts = (signing?.steps ?? []).filter((step) =>
     step.uses?.startsWith("actions/checkout@"),
   );
-  expect(checkouts).toHaveLength(1);
+  // One checkout, and its second try (scripts/ci-downloads.test.ts).
+  expect(checkouts).toHaveLength(2);
   for (const checkout of checkouts)
     expect(checkout.with?.ref).toBe(["$", "{{ github.sha }}"].join(""));
 

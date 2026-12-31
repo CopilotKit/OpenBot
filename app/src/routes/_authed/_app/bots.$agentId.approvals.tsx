@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { BotApprovalRules } from "@/components/approvals/bot-rules";
 import { BotSubpage } from "@/components/bot-profile/bot-subpage";
+import { canEditBot } from "@/lib/bot-admin/can-edit";
 import { openInBotAdmin } from "@/lib/bot-admin/redirect";
 
 /** This Bot's Approvals: the rules for when it stops and asks you, in both editions. */
@@ -22,7 +23,9 @@ function ApprovalsPage() {
       description="Choose which actions this Bot can take without your approval."
       title="Approvals"
     >
-      {(agent) => <BotApprovalRules agentId={agent.id} />}
+      {(agent) => (
+        <BotApprovalRules agentId={agent.id} mayChangeBot={canEditBot(agent)} />
+      )}
     </BotSubpage>
   );
 }

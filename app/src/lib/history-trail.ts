@@ -267,13 +267,14 @@ export function isOutsideApp(pathname: string): boolean {
  * this window's history (Settings opened from a link, in a new window), for the caller to go to its
  * usual place instead.
  */
-export function goBackToApp(router: AnyRouter): boolean {
+export function goBackToApp(router: AnyRouter, expected?: string): boolean {
   const here = stepOf(router.history.location)[0];
   // Down to a step before the router's first, where a whole page load left one (`load`).
   for (let index = here - 1; trail.has(index); index--) {
     const step = trail.get(index);
     if (!step) return false;
     if (!isOutsideApp(step.pathname)) {
+      if (expected && step.pathname !== expected) return false;
       router.history.go(index - here);
       return true;
     }
@@ -357,10 +358,13 @@ function followsHere(event: React.MouseEvent): boolean {
  * The press for a "Back to app" link: back to the page the person left the app from, or, with
  * none in this window's history, the link's own address.
  */
-export function useBackToApp(): (event: React.MouseEvent) => void {
+export function useBackToApp(
+  expected?: string,
+): (event: React.MouseEvent) => void {
   const router = useRouter();
   return (event) => {
-    if (followsHere(event) && goBackToApp(router)) event.preventDefault();
+    if (followsHere(event) && goBackToApp(router, expected))
+      event.preventDefault();
   };
 }
 

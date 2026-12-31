@@ -326,7 +326,7 @@ export function setHostTokenMutationOptions(queryClient: QueryClient) {
         });
       const now = (await freshApps()).find((app) => app.id === id);
       // Removed since the screen opened: replaceApp would add it again.
-      if (!now?.address) throw new Error("This app isn't here any more.");
+      if (!now?.address) throw new Error("This connector isn't here any more.");
       const body: ReplaceAppRequest = {
         hostToken: hostToken === null ? null : hostTokenFor(hostToken, now),
       };
@@ -409,7 +409,7 @@ export function addDirectoryAppMutationOptions(queryClient: QueryClient) {
             ...(input.connectsWith ? { connectsWith: input.connectsWith } : {}),
           },
           { "Idempotency-Key": idempotencyKey() },
-          { fallback: "That app could not be added." },
+          { fallback: "That connector could not be added." },
         );
         /*
          * On the list of apps as the server answered it, before the press goes on: the page a press
@@ -536,7 +536,7 @@ export function setOwnerGrantsMutationOptions(queryClient: QueryClient) {
         variables.serverId,
         { ownerGrants: variables.ownerGrants },
         { "Idempotency-Key": idempotencyKey() },
-        { fallback: "Couldn't change who can give this app." },
+        { fallback: "Couldn't change who can give this connector." },
       );
     },
     // The switch moves when pressed, and goes back with the server's reason on a refusal.
@@ -596,7 +596,7 @@ export function setEveryBotMutationOptions(queryClient: QueryClient) {
         variables.serverId,
         { everyBot: variables.everyBot },
         { "Idempotency-Key": idempotencyKey() },
-        { fallback: "Couldn't change which Bots can use this app." },
+        { fallback: "Couldn't change which Bots can use this connector." },
       );
     },
     /*

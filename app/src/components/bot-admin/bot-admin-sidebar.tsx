@@ -1,8 +1,10 @@
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import {
   DEFAULT_BOT_ENGINE,
   OPENBOT_HARNESS_NAME,
 } from "@openbot/shared/harnesses";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import {
   createContext,
   type ReactNode,
@@ -83,13 +85,28 @@ import { queryClient } from "@/query-client";
  */
 export function BotAdminSidebar(props: {
   currentBotId?: string;
-  onHome(): void;
+  onHome?(): void;
   onPickBot(botId: string): void;
   onNewBot(botId: string): void;
 }) {
   const botAdmin = useBotAdmin();
   if (!botAdmin) return null;
   return <BotAdminTree {...props} />;
+}
+
+/** A new Bot starts private. Its Sharing tab is where its creator chooses who can use it. */
+export function useBotAdminNavigation() {
+  const navigate = useNavigate();
+  return {
+    onHome: () => void navigate({ to: "/bot-admin" }),
+    onPickBot: (id: string) =>
+      void navigate({ to: "/bot-admin/$botId", params: { botId: id } }),
+    onNewBot: (id: string) =>
+      void navigate({
+        to: "/bot-admin/$botId/sharing",
+        params: { botId: id },
+      }),
+  };
 }
 
 /**
@@ -148,7 +165,7 @@ function BotAdminTree({
   onNewBot,
 }: {
   currentBotId?: string;
-  onHome(): void;
+  onHome?(): void;
   onPickBot(botId: string): void;
   onNewBot(botId: string): void;
 }) {
@@ -243,6 +260,7 @@ function BotAdminTree({
       }, "Couldn't make that folder.");
     },
     newBot: (space, folderId) => {
+      if (stopIfReadOnly()) return;
       if (folderId) open(folderId);
       void attempt(async () => {
         const bot = await createBot.mutateAsync(NEW_BOT);
@@ -295,18 +313,23 @@ function BotAdminTree({
 
   return (
     <nav aria-label="Bot admin" className="flex min-w-0 flex-col gap-4 p-2">
-      <button
-        aria-current={currentBotId === undefined ? "page" : undefined}
-        className={cn(
-          ROW,
-          "gap-2.5 pl-2.5 aria-[current=page]:bg-foreground/5 aria-[current=page]:font-medium",
-        )}
-        onClick={onHome}
-        type="button"
-      >
-        <IconHome aria-hidden="true" className="size-4 text-muted-foreground" />
-        Home
-      </button>
+      {onHome ? (
+        <button
+          aria-current={currentBotId === undefined ? "page" : undefined}
+          className={cn(
+            ROW,
+            "gap-2.5 pl-2.5 aria-[current=page]:bg-foreground/5 aria-[current=page]:font-medium",
+          )}
+          onClick={onHome}
+          type="button"
+        >
+          <IconHome
+            aria-hidden="true"
+            className="size-4 text-muted-foreground"
+          />
+          Home
+        </button>
+      ) : null}
 
       {problem ? (
         <p className="px-2.5 text-destructive text-xs" role="alert">

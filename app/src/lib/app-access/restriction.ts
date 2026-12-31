@@ -18,7 +18,7 @@ export function restrictedByOf(error: unknown): string | undefined {
  * Only an admin gives it apps, because whatever it is given reaches everybody who uses it.
  */
 export const SHARED_BOT_APPS =
-  "This is a shared Bot. Apps given to it reach everyone who uses it, so an admin gives them.";
+  "This is a shared Bot. Connectors given to it reach everyone who uses it, so an admin gives them.";
 
 /** After {@link SHARED_BOT_APPS}, where the way on is the person's own Bot. */
 export const YOUR_OWN_BOT_INSTEAD = "Add it to your own Bot instead.";

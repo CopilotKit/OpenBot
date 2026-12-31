@@ -1,3 +1,5 @@
+// First, as `main.tsx` has it: Trusted Types' policies.
+import "@/lib/trusted-types";
 import type { Message } from "@ag-ui/core";
 import {
   CopilotChatConfigurationProvider,

@@ -44,6 +44,8 @@ type Output = {
     defaultModeSetByAdmin?: boolean;
     /** Whether members may use Auto. Missing from a server without approval modes. */
     autoModeAvailable?: boolean;
+    /** Whether members may skip approvals. Missing from a server without it. */
+    skipApprovalsAvailable?: boolean;
   } | null;
 };
 
@@ -182,6 +184,11 @@ export function GetOrganizationSettingsCard({
                 }
               </SettingsRow>
             </>
+          ) : null}
+          {typeof read.approvals.skipApprovalsAvailable === "boolean" ? (
+            <SettingsRow label="Let members use Skip approvals">
+              {onOff(read.approvals.skipApprovalsAvailable)}
+            </SettingsRow>
           ) : null}
           <SettingsRow label="Require auto-review for everyone">
             {onOff(read.approvals.autoReviewEnforced)}

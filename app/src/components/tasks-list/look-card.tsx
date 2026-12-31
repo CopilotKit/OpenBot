@@ -61,7 +61,7 @@ function wokenBy(args: LookCardArgs): { words: string; icon: Icon } {
       return {
         words: args.event
           ? eventWords(args.event.app, args.event.name)
-          : "Something happened in an app",
+          : "A connector sent an event",
         icon: IconBolt,
       };
     case "bot_report":

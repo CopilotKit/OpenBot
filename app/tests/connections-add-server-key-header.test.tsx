@@ -139,7 +139,9 @@ describe("Add custom MCP, Key header", () => {
       "Leave it empty to send the key as Authorization: Bearer.",
     );
     await person.type(header, "x-consumer-api-key");
-    await person.click(view.getByRole("button", { name: "Add custom MCP" }));
+    await person.click(
+      view.getByRole("button", { name: "Add custom MCP connector" }),
+    );
     await waitFor(() =>
       expect(added).toEqual([
         {
@@ -164,7 +166,9 @@ describe("Add custom MCP, Key header", () => {
     await fillNameAndAddress(view, person);
     await person.type(view.getByLabelText(/^Key/), "sk-live-123");
     await view.findByLabelText(/^Key header/);
-    await person.click(view.getByRole("button", { name: "Add custom MCP" }));
+    await person.click(
+      view.getByRole("button", { name: "Add custom MCP connector" }),
+    );
     await waitFor(() =>
       expect(added).toEqual([
         {
@@ -183,7 +187,9 @@ describe("Add custom MCP, Key header", () => {
     await fillNameAndAddress(view, person);
     await person.type(view.getByLabelText(/^Key/), "sk-live-123");
     await person.type(await view.findByLabelText(/^Key header/), "x api key");
-    await person.click(view.getByRole("button", { name: "Add custom MCP" }));
+    await person.click(
+      view.getByRole("button", { name: "Add custom MCP connector" }),
+    );
     await view.findByText(
       "A header name is letters, numbers and hyphens, such as x-api-key.",
     );

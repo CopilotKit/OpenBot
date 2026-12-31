@@ -410,6 +410,7 @@ const WAITING: Record<string, { title: string; protection: string }[]> = {
       protection: "tightens",
     },
   ],
+  skip: [{ title: "Turn on Skip approvals", protection: "loosens" }],
   boundaries: [
     { title: "Add a boundary", protection: "tightens" },
     { title: "Turn on trial mode for boundaries", protection: "loosens" },
@@ -433,6 +434,7 @@ const scene = (name: string, ready: string): Screen => ({
 const SCREENS: Screen[] = [
   scene("approvals", "Make shared Bots ask again before they use your apps."),
   scene("allows", "Allowed in your conversations"),
+  scene("skip", "And have Scout ask me again."),
   scene(
     "boundaries",
     "It would have stopped 3 of the last 240 recorded actions.",

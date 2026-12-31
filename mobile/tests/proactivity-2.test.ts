@@ -557,7 +557,7 @@ describe("a Bot's Proactivity at a phone's size", () => {
         waitingForSecret: true,
       }),
     ).toEqual({
-      title: "An app event",
+      title: "A connector event",
       description: "Every time · Off · Waiting for its signing secret",
     });
   });

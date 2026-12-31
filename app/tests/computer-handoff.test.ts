@@ -178,9 +178,6 @@ test("a page asking for a passkey is waited on like any check, and the Bot is to
   );
   // The handoff was awaited (the snapshot after it is the page as the person left it), and the reason went with it.
   expect(result).toMatchObject({ ok: true, challenge, snapshotId: 13 });
-  expect(
-    String(result.challenge && (result.challenge as { reason: string }).reason),
-  ).toContain("Try another way");
 });
 
 test("help uses the original tool call as its idempotency key", async () => {

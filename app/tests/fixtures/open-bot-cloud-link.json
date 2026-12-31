@@ -1,0 +1,4 @@
+{
+  "_about": "open.bot's link into OpenBot Cloud for a visit with every first-touch field and a download, copied unchanged from the website's tests/fixtures/cloud-link.json, where a test holds the website's own link builder to it (test values only). app/tests/cloud-sign-in-ad-click.test.tsx lands with this exact link.",
+  "link": "https://my.open.bot/?ref=openbot.co&ft_utm_source=google&ft_utm_medium=cpc&ft_utm_campaign=Spring+Sale+2027%21&ft_utm_term=ai%2Bagents&ft_utm_content=Hero_A&ft_gclid=Test_Click-1&ft_gbraid=Test_Gb-1&ft_wbraid=Test_Wb-1&ft_fbclid=Test_Fb-1&ft_li_fat_id=Test_Li-1&ft_rdt_cid=Test_Rd-1&ft_landing_path=%2Fdownload&ft_referrer_host=search.example&ft_first_seen_at=2026-12-01T10%3A00%3A00.000Z&ft_download_id=6f1c1b2a-3d4e-4f50-8a6b-7c8d9e0f1a2b"
+}

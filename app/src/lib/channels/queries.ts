@@ -126,6 +126,11 @@ export type ChannelSummary = AgentChannel & {
   lastMessage: string | null;
   lastMessageAgentId: string | null;
   /**
+   * True when the last message is a notice ("This routine failed"), which the conversation's history
+   * never holds. Absent for a message, and from a server that can't say, which reads as a message.
+   */
+  lastMessageIsNotice?: boolean;
+  /**
    * Who started the turn the last message belongs to: `person`, `routine` (a routine, check-in or
    * goal) or `task`, or another the server adds later. Null or absent when the server can't say, or
    * predates saying it (`routineSpokeLast`).

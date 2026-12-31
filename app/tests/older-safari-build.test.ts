@@ -580,7 +580,7 @@ describe.concurrent.skipIf(!asked)("the built app in Safari 16.0", () => {
     test(`an app page draws with Safari 16.0's regular expressions, ${engine}`, async () => {
       const opened = await open(engine, "/connections");
       try {
-        await drawn(opened, "Apps", "connections", engine);
+        await drawn(opened, "Connectors", "connections", engine);
       } finally {
         await opened.page.context().close();
       }
@@ -601,7 +601,9 @@ describe.concurrent.skipIf(!asked)("the built app in Safari 16.0", () => {
       try {
         await page.getByLabel("Name").fill("Figma");
         await page.getByLabel("Server address").fill("mcp.figma.com/mcp");
-        await page.getByRole("button", { name: "Add custom MCP" }).click();
+        await page
+          .getByRole("button", { name: "Add custom MCP connector" })
+          .click();
         await drawn(
           opened,
           "Enter the full address, starting with https://.",
@@ -609,7 +611,9 @@ describe.concurrent.skipIf(!asked)("the built app in Safari 16.0", () => {
           engine,
         );
         await page.getByLabel("Server address").fill("ftp://mcp.figma.com/mcp");
-        await page.getByRole("button", { name: "Add custom MCP" }).click();
+        await page
+          .getByRole("button", { name: "Add custom MCP connector" })
+          .click();
         await page
           .getByText("Enter a web address that starts with https://.")
           .waitFor({ timeout: 30_000 });

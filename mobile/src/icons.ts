@@ -77,6 +77,8 @@ export { default as IconRoute } from "@tabler/icons-react-native/IconRoute";
 export { default as IconSearch } from "@tabler/icons-react-native/IconSearch";
 export { default as IconSelector } from "@tabler/icons-react-native/IconSelector";
 export { default as IconSettings } from "@tabler/icons-react-native/IconSettings";
+export { default as IconShieldCheck } from "@tabler/icons-react-native/IconShieldCheck";
+export { default as IconShieldExclamation } from "@tabler/icons-react-native/IconShieldExclamation";
 export { default as IconSparkles } from "@tabler/icons-react-native/IconSparkles";
 export { default as IconSubtask } from "@tabler/icons-react-native/IconSubtask";
 export { default as IconSunrise } from "@tabler/icons-react-native/IconSunrise";

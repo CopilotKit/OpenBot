@@ -152,7 +152,8 @@ paths:
         createConversationJoinToken says the conversation has no run going,
         to tell a run that finished from one that stopped part way. outcome
         is null while the run is going, and for a run that ended without
-        saying how (its server stopped under it). A run this server keeps no
+        saying how (its server stopped under it). A run that failed says why
+        in failure, where the reason can be read. A run this server keeps no
         record of, or one of another conversation, is not found. Only a
         person in the conversation may ask, about the thread they see there.
       security:
@@ -174,6 +175,8 @@ paths:
               examples:
                 finished:
                   $ref: '#/components/examples/ConversationRunResponseExample'
+                failed:
+                  $ref: '#/components/examples/ConversationRunFailedExample'
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -2081,10 +2084,22 @@ paths:
         - Conversations
       operationId: uploadConversationAttachment
       summary: Attach a file to the next message
-      description: Upload one file to send with the caller's next message in the
+      description: >-
+        Upload one file to send with the caller's next message in the
         conversation. The file is held until that message is sent, or removed,
-        or a day has passed. OpenBot refuses a file no Bot could read, and says
-        what the file was. A message takes up to 8 files.
+        or a day has passed. Any file can be attached but these, which are
+        refused: an empty file (400); a picture OpenBot can't show: AVIF, BMP,
+        HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF (415); a file named as a picture
+        OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn't one
+        (415); a file named .docx, .xlsx or .pptx that OpenBot can't open as
+        one, such as an older Office file renamed, one with a password or
+        macros, a template or a slide show (415), or one too large once it's
+        unpacked (413); and a file larger than the deployment's
+        attachmentLimits take for its kind (413). A file no Bot reads, also one
+        some programs call an image, such as a DWG drawing or a Photoshop file,
+        is kept as a download, and a Bot is told its name, type and size; one
+        whose contents are text, such as a DXF drawing, is read as text. A
+        message takes up to 8 files.
       security:
         - webSession: []
         - appOAuth:
@@ -2323,8 +2338,12 @@ paths:
         uploadConversationAttachment holds one, and refused for the same
         reasons. A part that has not arrived is refused (409, naming it); send
         it and complete again. Completing an upload that was already completed
-        answers the same file again. A refusal for the file itself (its type
-        or its size) ends the upload and removes its parts.
+        answers the same file again. A refusal for the file itself (it is
+        empty, or of a type or a size OpenBot refuses) ends the upload and
+        removes its parts. An empty file is answered 400 and a refusal for its
+        type 415, as uploadConversationAttachment answers them; one for its
+        size, also once it's unpacked, is answered 422 (ATTACHMENT_TOO_LARGE)
+        where uploadConversationAttachment answers 413.
       security:
         - webSession: []
         - appOAuth:
@@ -3582,6 +3601,202 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/attribution/first-touch:
+    post:
+      tags:
+        - Product events
+      operationId: recordFirstTouch
+      summary: Record which visit to OpenBot's website brought a new OpenBot Desktop installation
+      description: >-
+        Tell OpenBot Cloud which visit to OpenBot's website brought a new
+        OpenBot Desktop installation, so the installation's later sign-in to
+        OpenBot Cloud can be counted for the campaign that brought it. On its
+        first launch, while the person shares usage data, OpenBot Desktop
+        opens the website's welcome page once with the installation's random
+        usage-data id. The page sends that id here, with the first visit it
+        kept, only after the person accepts attribution on the website (no
+        choice yet counts as no): without that it sends nothing, and with
+        attribution accepted and no visit kept it sends the id alone, so an
+        installation is counted even when the website kept no visit for it
+        (which does not mean no campaign brought it). Nobody is signed in, so
+        the report names nobody: OpenBot
+        attaches no person and no organization to it. When the installation's
+        first sign-in to OpenBot Cloud reports the same id
+        (recordDesktopInstallation), OpenBot joins the two once and says so
+        with its product telemetry, whichever arrives second: OpenBot Desktop
+        reports the installation only when the person signs in, never when a
+        launch resumes a saved sign-in, so OpenBot Cloud keeps that sign-in
+        for 30 days, or, when a report still kept came before it, to the end
+        of that report's 30 days, and a report that arrives after it joins at
+        once. The
+        first report for an installation is
+        the one kept: a later one is accepted and changes nothing. A report
+        that never joins is deleted after 30 days, or sooner when a sign-in
+        still kept came before it: with that sign-in, when the sign-in's own 30 days end.
+        One that joined is then cut
+        down to the installation id, when it joined and the account's id, and
+        kept until the account is deleted, so a report or a sign-in after
+        that never counts the installation again. OpenBot Cloud only,
+        with its product telemetry on: anywhere else, and on OpenBot Cloud
+        with telemetry off, a valid report is accepted and dropped. It is best
+        effort: the page sends it once with keepalive, waits on nothing, and
+        shows nothing whatever the answer. Only the website's own origin may
+        send it from a browser: a browser on any other site is refused with
+        403, and the answer carries CORS headers for the website alone. A body
+        over 4 KiB (4,096 bytes of UTF-8 JSON) is refused with 413; the
+        website fits what it kept under that before it sends. OpenBot limits how many it takes
+        from one address and in all, per server, and answers 429 past either. The
+        Idempotency-Key is required as on every write, and the answer is
+        never kept.
+      security: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: >-
+            Made by the page for each report, 1 to 128 characters, as on every
+            write. Nothing is kept under it: the answer is never replayed, and
+            the same key with another body is no conflict. A report is told
+            from another by its installation, and the first report for an
+            installation is the one kept, so one sent twice changes nothing
+            while the first is kept: 30 days at most, or, once it joined, until
+            the account is deleted. One sent after an unjoined report was deleted
+            is kept as a new one.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FirstTouchReport'
+            examples:
+              fromACampaign:
+                $ref: '#/components/examples/FirstTouchFromACampaign'
+              noVisitRecorded:
+                $ref: '#/components/examples/FirstTouchNoVisitRecorded'
+      responses:
+        '204':
+          description: The report is accepted, including where it is dropped and where an earlier report for the installation is kept.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/FirstTouchOriginRefused'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          description: >-
+            More reports than this server takes: ten a minute from one address,
+            or 300 a minute from every address together. Nobody is signed in,
+            so the limits are by address and per server, and reports from other
+            addresses can fill the second. Try again after the seconds
+            Retry-After gives.
+          headers:
+            Retry-After:
+              description: Whole seconds to wait before trying again.
+              schema:
+                type: integer
+                minimum: 0
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/attribution/tracking-choice:
+    post:
+      tags:
+        - Product events
+      operationId: recordTrackingChoice
+      summary: Record a tracking choice made on OpenBot's website
+      description: >-
+        Tell OpenBot Cloud that a person accepted tracking on OpenBot's
+        website, or withdrew it, after they already signed up. The website
+        sends it when the choice is made. A withdrawal applies to every
+        account and OpenBot Desktop installation recorded with `choiceId`,
+        and, when the request carries a signed-in OpenBot session, to that
+        account. An acceptance applies only to the signed-in account, only
+        when that account had withdrawn, and only when the request carries
+        the website's own cookie for the acceptance. Send choices one at a
+        time, in the order they were made. Send a withdrawal again with the
+        same body until it is answered 204: one sent twice changes nothing
+        more. Send an acceptance once, when the person makes it, with the new
+        `choiceId` made for it, and never again: one with no `choiceId` does
+        nothing. The answer is 204 whether or not anything matched, and never
+        says which. Only the website's own origin may send it: any other
+        request, one with no Origin included, is refused with 403, and the
+        answer carries CORS headers, with credentials allowed, for the
+        website alone. OpenBot Cloud only: anywhere else a valid choice is
+        accepted and dropped. A body over 1 KiB (1,024 bytes) is refused with
+        413. OpenBot limits how many it takes from one address and in all, per
+        server, and answers 429 past either.
+      security: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: >-
+            Made by the page for each choice, 1 to 128 characters, as on every
+            write. Nothing is kept under it: the answer is never replayed, and
+            the same key with another body is no conflict.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrackingChoice'
+            examples:
+              withdrawn:
+                $ref: '#/components/examples/TrackingChoiceWithdrawn'
+              acceptedAgain:
+                $ref: '#/components/examples/TrackingChoiceAccepted'
+      responses:
+        '204':
+          description: The choice is accepted, including where nothing matched it and where it is dropped.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/TrackingChoiceOriginRefused'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          description: >-
+            More choices than this server takes: ten a minute from one address,
+            or 300 a minute from every address together. Send a withdrawal
+            again after the seconds Retry-After gives, and never an
+            acceptance.
+          headers:
+            Retry-After:
+              description: Whole seconds to wait before trying again.
+              schema:
+                type: integer
+                minimum: 0
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yaml#/components/schemas/Problem'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/onboarding-events:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -3824,6 +4039,40 @@ components:
           type: [string, 'null']
           format: date-time
           description: When the run ended, or null while outcome is null.
+        failure:
+          $ref: '#/components/schemas/ConversationRunFailure'
+    ConversationRunFailure:
+      type: object
+      description: >-
+        Why a run failed, as the conversation said it when it did: for a client
+        that opens the conversation without hearing the run's RUN_ERROR.
+        getConversationRun gives it for a run whose outcome is failed. Absent
+        for any other run, where the reason can't be read, from
+        createConversationJoinToken's lastRun and stopConversationRun, and from
+        a server before it said this: say then only that the run stopped before
+        it finished.
+      required: [message, code]
+      properties:
+        message:
+          type: string
+          minLength: 1
+          description: >-
+            The sentence the run ended with, as everybody in the conversation
+            was shown it. Never more than they were shown: what a Bot itself
+            said as it failed is not here.
+          example: >-
+            OpenBot hit an error while sending this conversation to Claude.
+            This is a problem in OpenBot, and it has been reported. Start a new
+            conversation to keep going.
+        code:
+          type: [string, 'null']
+          description: >-
+            What kind of failure it was, in one word: the kind of refusal
+            where a model or its provider refused the run (declined,
+            usage_limit, malformed_request), otherwise the code its RUN_ERROR
+            carried (BOT_KEY_REFUSED). Null where the run named neither. More
+            words may come: read one you don't know as null.
+          example: malformed_request
     ConversationRunResponse:
       type: object
       required: [run]
@@ -3917,8 +4166,8 @@ components:
             keeps no record of a run in the thread. Absent from a server
             before it said this. A client that opens the conversation without
             replaying its runs to the end reads here whether the last one
-            failed, so it can say so and offer to carry on, as it would had it
-            heard the run's RUN_ERROR.
+            failed, so it can say so, as it would had it heard the run's
+            RUN_ERROR; getConversationRun says why it failed.
         realtime:
           type: object
           description: Where to use the token.
@@ -4121,6 +4370,16 @@ components:
             - string
             - 'null'
           description: The Bot that said it, or null when a person did.
+        lastMessageIsNotice:
+          type: boolean
+          description: >-
+            True when lastMessage is a notice and not a message in the
+            conversation: a routine that failed, a step that was skipped, work
+            waiting for an answer. The conversation's messages hold no message
+            that says it, so an app doesn't look for one. Absent when it is a
+            message, and when the server can't say, which includes a server that
+            predates this field. An app reads absence and false alike: as a
+            message.
         lastTurnInitiator:
           type: [string, 'null']
           x-extensible-enum: [person, routine, task]
@@ -4768,6 +5027,194 @@ components:
             `deployment_id`. Desktop makes a new one when usage data is turned
             off and on again, or when the account it is tied to changes or
             signs out. Any other UUID version is refused.
+    FirstTouchReport:
+      type: object
+      description: >-
+        A new OpenBot Desktop installation and the first visit to OpenBot's
+        website that brought it, as the website kept it with the person's
+        consent. Names nothing about the computer or the person.
+      additionalProperties: false
+      required:
+        - installationId
+      properties:
+        installationId:
+          type: string
+          format: uuid
+          pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
+          description: >-
+            The random (version 4) UUID OpenBot Desktop sends its usage data
+            under, as it opened the welcome page with it: the same id its
+            first sign-in to OpenBot Cloud reports (recordDesktopInstallation).
+            Any other UUID version is refused.
+        downloadId:
+          type: string
+          format: uuid
+          pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
+          description: >-
+            The random (version 4) UUID the website made when the person
+            clicked to download OpenBot Desktop, if it kept one.
+        downloadedAt:
+          type: string
+          format: date-time
+          description: When the website saw that download click, if it kept one.
+        hutk:
+          type: string
+          pattern: '^[0-9a-fA-F]{32}$'
+          description: >-
+            Accepted and ignored: never kept and never forwarded. A link to
+            the welcome page can name any installation, so a visitor token
+            sent from a browser could tie one person's visits to someone
+            else's. Kept in the schema so a page that sends it is not
+            refused.
+        firstTouch:
+          $ref: '#/components/schemas/FirstTouch'
+    TrackingChoice:
+      type: object
+      description: A choice about tracking a person made on OpenBot's website.
+      additionalProperties: false
+      required:
+        - choice
+      properties:
+        choice:
+          type: string
+          enum:
+            - accepted
+            - withdrawn
+          description: What the person chose.
+        choiceId:
+          type: string
+          format: uuid
+          pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
+          description: >-
+            The random (version 4) UUID the website made for the acceptance
+            this choice is about: the new acceptance, or the one withdrawn. A
+            withdrawal leaves it out when the website has none; an acceptance
+            without it does nothing. Any other UUID version is refused.
+    FirstTouch:
+      type: object
+      description: >-
+        The first visit to OpenBot's website that a campaign brought, or the
+        first visit at all when no campaign did: its campaign tags, ad click
+        ids, the page it landed on and the site it came from, each as the
+        visit's address or referrer said it. A field the visit did not have
+        is left out, never sent empty.
+      additionalProperties: false
+      properties:
+        utmSource:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: '^[^\x00-\x1F\x7F-\x9F]+$'
+          description: >-
+            The visit's `utm_source` as the visit sent it, case, spaces and
+            punctuation kept: at most 150 characters, with no control
+            characters (the website trims it, removes them and cuts it).
+        utmMedium:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: '^[^\x00-\x1F\x7F-\x9F]+$'
+          description: >-
+            The visit's `utm_medium` as the visit sent it, case, spaces and
+            punctuation kept: at most 150 characters, with no control
+            characters (the website trims it, removes them and cuts it).
+        utmCampaign:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: '^[^\x00-\x1F\x7F-\x9F]+$'
+          description: >-
+            The visit's `utm_campaign` as the visit sent it, case, spaces and
+            punctuation kept: at most 150 characters, with no control
+            characters (the website trims it, removes them and cuts it).
+        utmTerm:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: '^[^\x00-\x1F\x7F-\x9F]+$'
+          description: >-
+            The visit's `utm_term` as the visit sent it, case, spaces and
+            punctuation kept: at most 150 characters, with no control
+            characters (the website trims it, removes them and cuts it).
+        utmContent:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: '^[^\x00-\x1F\x7F-\x9F]+$'
+          description: >-
+            The visit's `utm_content` as the visit sent it, case, spaces and
+            punctuation kept: at most 150 characters, with no control
+            characters (the website trims it, removes them and cuts it).
+        gclid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^[A-Za-z0-9._~-]+$'
+          description: >-
+            Google Ads' click id, `gclid`, as the visit's address had it: at most 256 letters,
+            digits and `._~-` (the website keeps no other).
+        gbraid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^[A-Za-z0-9._~-]+$'
+          description: >-
+            Google Ads' app click id, `gbraid`, as the visit's address had it: at most 256 letters,
+            digits and `._~-` (the website keeps no other).
+        wbraid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^[A-Za-z0-9._~-]+$'
+          description: >-
+            Google Ads' web click id, `wbraid`, as the visit's address had it: at most 256 letters,
+            digits and `._~-` (the website keeps no other).
+        fbclid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^[A-Za-z0-9._~-]+$'
+          description: >-
+            Meta's click id, `fbclid`, as the visit's address had it: at most 256 letters,
+            digits and `._~-` (the website keeps no other).
+        liFatId:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^[A-Za-z0-9._~-]+$'
+          description: >-
+            LinkedIn's click id, `li_fat_id`, as the visit's address had it: at most 256 letters,
+            digits and `._~-` (the website keeps no other).
+        rdtCid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^[A-Za-z0-9._~-]+$'
+          description: >-
+            Reddit's click id, `rdt_cid`, as the visit's address had it: at most 256 letters,
+            digits and `._~-` (the website keeps no other).
+        landingPath:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^/(?:[A-Za-z0-9._~!$&''()*+,;=:/-]|%(?!40)[0-9A-Fa-f]{2})*$'
+          description: >-
+            The path of the page the visit landed on, starting with `/`,
+            without its query or fragment: at most 256 characters of a URL
+            path's own, never an `@` (plain or as `%40`), so no address
+            rides in it (the website keeps no other).
+        referrerHost:
+          type: string
+          minLength: 1
+          maxLength: 253
+          pattern: '^[A-Za-z0-9.-]+$'
+          description: >-
+            The host name of the site the visit came from, if any: letters,
+            digits, `.` and `-` only, never a path, port or address.
+        firstSeenAt:
+          type: string
+          format: date-time
+          description: When the website first saw the visit.
     AppError:
       type: object
       description: An error the app hit and did not handle, as the app saw it.
@@ -5220,7 +5667,8 @@ components:
             - passed-on
             - carried-on
           description: >-
-            item, the person pressed Work on it on an item; routine, one of
+            item, the person pressed Work on it on an item, or replied on its
+            own page; routine, one of
             their routines ran; task, their Bot handed a piece of work out of
             their conversation into a task; handoff, another Bot asked this one
             for something on their behalf; follow-up, a follow-up the Bot
@@ -5234,6 +5682,12 @@ components:
         title:
           type: string
           description: For an item, the item's title. For a task, the task's title.
+        reply:
+          type: string
+          description: >-
+            For an item, what the person replied on the item's own page, which
+            an app draws as their own words. Absent when the turn began from
+            Work on it, and from a server older than it.
         taskId:
           type: string
           description: >-
@@ -5353,7 +5807,8 @@ components:
             message of the thread's newest run before it, from the server's
             own record of its runs. Null where nothing before the turn is known
             (the first turn of a thread, or one whose earlier runs were never
-            recorded): draw it after the thread's messages.
+            recorded): draw it where beforeMessageIds says, or after the
+            thread's messages where that is absent or empty.
         afterMessageIds:
           type: array
           maxItems: 50
@@ -5372,10 +5827,30 @@ components:
             a reply's id may differ from the one the thread keeps, so a client
             draws the turn after the newest of these its thread holds: right
             after it where it is afterMessageId, otherwise at the end of that
-            message's turn, before the next message the person sent. Only where
-            the thread holds none of them is the turn drawn after the thread's
+            message's turn, before the next turn starts. Where the thread
+            holds none of them, beforeMessageIds says where the turn goes; only
+            where that is absent or empty is it drawn after the thread's
             messages. Empty where nothing before the turn is known. Absent from
             a server that keeps only afterMessageId.
+        beforeMessageIds:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+          description: >-
+            The ids of messages that came after the turn, oldest first, at most
+            10: from the server's own record of the thread's runs, for each of
+            the first five runs that started after the turn was refused and are
+            known to have left a message, the person's message it answered
+            (none for a run nobody typed, such as a routine's) and the last
+            message it left. Read when the list is, so a run that starts later
+            is in the next answer. A client whose thread doesn't hold
+            afterMessageId draws the turn before the run of the first of these
+            it holds. Where it holds none of them and has older messages still
+            to load, the turn belongs among those, and is drawn once they are
+            loaded. Empty where no such run is known: the turn is the newest
+            thing in its thread. Absent from a server that doesn't say, which
+            means nothing about what came after.
         message:
           oneOf:
             - $ref: '#/components/schemas/RefusedTurnMessage'
@@ -6598,6 +7073,54 @@ components:
             - deny
           description: Allow the one action, or refuse it. A shared conversation offers no standing answer.
   responses:
+    TrackingChoiceOriginRefused:
+      description: >-
+        The request did not come from OpenBot's website (PERMISSION_DENIED): a
+        browser on another site, or a request with no Origin. Nothing in it
+        was read or kept.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            anotherSite:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only OpenBot's website may send this.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    FirstTouchOriginRefused:
+      description: >-
+        The request came from a browser on a site other than OpenBot's
+        website (PERMISSION_DENIED). Nothing in it was read or kept. A
+        request with no Origin (no browser) is not refused for this.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            anotherSite:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only OpenBot's website may send this from a browser.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     ConversationNotJoinable:
       description: >-
         The conversation has nothing to join: no Bot has run in it yet, or it
@@ -6875,8 +7398,12 @@ components:
                 requestId: req_example
                 traceId: trace_example
     AttachmentTooLarge:
-      description: The file is larger than this OpenBot takes for a file of its
-        kind (the deployment's attachmentLimits). Nothing was kept.
+      description: The file is larger than this OpenBot takes. Starting an
+        upload (createAttachmentUpload), it is larger than the largest file of
+        any kind the deployment's attachmentLimits take, and no part was sent.
+        Completing one (completeAttachmentUpload), it is larger than they take
+        for a file of its kind, or it is a Word, Excel or PowerPoint file too
+        large once it's unpacked; nothing was kept.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -6890,7 +7417,7 @@ components:
                 type: https://open.bot/errors/attachment-too-large
                 title: The file is larger than OpenBot takes.
                 status: 422
-                detail: "'budget.xlsx' is larger than the 8MB limit for spreadsheets."
+                detail: "'budget.xlsx' is larger than the 8MB limit for Excel workbooks."
                 code: ATTACHMENT_TOO_LARGE
                 category: validation
                 retryable: false
@@ -7003,7 +7530,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     UnsupportedFile:
-      description: The file is not a type OpenBot can read.
+      description: "The file is of a kind this operation refuses: for an attachment, a picture OpenBot can't show (AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF), a file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn't one, or a file named .docx, .xlsx or .pptx that OpenBot can't open as one (not one at all, an older Office file, one with a password or macros, a template or a slide show); for a transcription, a recording that isn't WebM, MP4 or WAV audio."
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -7018,6 +7545,17 @@ components:
                 title: That media type is not supported.
                 status: 415
                 detail: This recording format is not supported. Use WebM, MP4, or WAV audio.
+                code: UNSUPPORTED_MEDIA_TYPE
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            officeFile:
+              value:
+                type: https://open.bot/errors/unsupported-media-type
+                title: Unsupported media type.
+                status: 415
+                detail: "'budget.xlsx' is an older Office file or has a password. Save it as a .xlsx without a password and attach it again."
                 code: UNSUPPORTED_MEDIA_TYPE
                 category: validation
                 retryable: false
@@ -7399,6 +7937,19 @@ components:
           id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
           outcome: succeeded
           endedAt: '2026-11-14T12:04:10.000Z'
+    ConversationRunFailedExample:
+      summary: A run its model's provider refused
+      value:
+        run:
+          id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          outcome: failed
+          endedAt: '2026-11-14T12:04:10.000Z'
+          failure:
+            message: >-
+              OpenBot hit an error while sending this conversation to Claude.
+              This is a problem in OpenBot, and it has been reported. Start a
+              new conversation to keep going.
+            code: malformed_request
     ConversationRunStoppingExample:
       summary: A run being stopped
       value:
@@ -7501,6 +8052,18 @@ components:
     ProductEventViewed:
       summary: "An answer the caller saw in the web app."
       value: {"kind": "result_viewed", "threadId": "6f3d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a", "messageId": "msg_0b1c6f0e", "surface": "web"}
+    TrackingChoiceWithdrawn:
+      summary: "A person withdrew the acceptance the website made this id for."
+      value: {"choice": "withdrawn", "choiceId": "5c0e7f1a-2b64-4d39-8a17-6f3b9d20c4e5"}
+    TrackingChoiceAccepted:
+      summary: "A person who had withdrawn accepted again, under a new id."
+      value: {"choice": "accepted", "choiceId": "e81b3a90-47cd-4f26-9b05-1d7c62f8ae34"}
+    FirstTouchFromACampaign:
+      summary: "A new installation a campaign brought, downloaded from the website."
+      value: {"installationId": "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88", "downloadId": "9b1d4c2e-6f3a-4e8b-b7c5-2a9e1f0d3c47", "downloadedAt": "2026-12-14T10:02:11Z", "firstTouch": {"utmSource": "newsletter", "utmMedium": "email", "utmCampaign": "launch", "landingPath": "/", "firstSeenAt": "2026-12-14T10:00:05Z"}}
+    FirstTouchNoVisitRecorded:
+      summary: "A new installation the website kept no visit for (attribution accepted, nothing recorded): the id alone. An ad may still have brought it."
+      value: {"installationId": "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88"}
     DesktopInstallationSignedIn:
       summary: "The caller signed in to OpenBot Cloud from OpenBot Desktop."
       value: {"installationId": "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88"}

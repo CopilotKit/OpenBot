@@ -3,10 +3,10 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { addStyle } from "./page-style";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * What the plan notices' browser test files share (plan-notices-layout.test.tsx and
@@ -29,12 +29,97 @@ export const THEMES = ["light", "dark"] as const;
 export const ADD_CARD =
   "/api/auth/hosted/checkout?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe";
 
+/** Every reason the server gives for no payment page opening. */
+const NO_PAGE = [
+  "contact-sales",
+  "unavailable",
+  "refused",
+  "admins-only",
+] as const;
+
 export type State = {
   name: string;
   plan: string;
   admin: boolean;
-  employee?: boolean;
-  pays?: boolean;
+  /** The people the plan names: the admins to ask, or the members who wait (the fixture's `people`). */
+  people?: boolean;
+  /** A card that can be saved before one is needed (the fixture's `billing`). */
+  billing?: "none" | "saved" | "address" | "ending" | "declined";
+  /** Why no payment page opened, as the server marks the address the person comes back to. */
+  cameBack?: (typeof NO_PAGE)[number];
+};
+/** The plan naming people: a member told who to ask, and an admin told who waits. */
+export const PEOPLE_STATES: State[] = [
+  { name: "none-member-named", plan: "none", admin: false, people: true },
+  {
+    name: "past-due-member-named",
+    plan: "past_due",
+    admin: false,
+    people: true,
+  },
+  { name: "free-admin-waiting", plan: "free", admin: true, people: true },
+  { name: "none-admin-waiting", plan: "none", admin: true, people: true },
+];
+/** An organization that can save a card early: none yet, one saved, and one with no address. */
+export const BILLING_STATES: State[] = [
+  { name: "free-no-card", plan: "free", admin: true, billing: "none" },
+  { name: "free-card-saved", plan: "free", admin: true, billing: "saved" },
+  {
+    name: "active-address-needed",
+    plan: "active",
+    admin: true,
+    billing: "address",
+  },
+];
+/** On the plan with a card saved, and the same plan canceled and still running. */
+export const RUNNING: State = {
+  name: "active-card-saved",
+  plan: "active",
+  admin: true,
+  billing: "saved",
+};
+export const ENDING: State = {
+  name: "active-ending",
+  plan: "active",
+  admin: true,
+  billing: "ending",
+};
+/** Sent back from the payment page, with the bar over the page and on the settings without it. */
+export const SENT_BACK: [Scene, State][] = NO_PAGE.flatMap((cameBack) => [
+  [
+    "shell",
+    {
+      name: `none-${cameBack}`,
+      plan: "none",
+      admin: true,
+      billing: "none",
+      cameBack,
+    },
+  ],
+  [
+    "settings",
+    {
+      name: `free-${cameBack}`,
+      plan: "free",
+      admin: true,
+      billing: "none",
+      cameBack,
+    },
+  ],
+]);
+/** The free runs used up where a card can be saved early: sales tax is added to that price. */
+export const TAXED: State = {
+  name: "none-admin-taxed",
+  plan: "none",
+  admin: true,
+  billing: "none",
+};
+/** The bank refused the card that was saved, as the plan was to start on it. */
+export const CARD_DECLINED: State = {
+  name: "none-admin-card-declined",
+  plan: "none",
+  admin: true,
+  billing: "declined",
 };
 export const STATES: State[] = [
   { name: "free", plan: "free", admin: true },
@@ -43,20 +128,15 @@ export const STATES: State[] = [
   { name: "past-due-admin", plan: "past_due", admin: true },
   { name: "active", plan: "active", admin: true },
   { name: "not-required", plan: "not_required", admin: true },
+  CARD_DECLINED,
 ];
-/** A CopilotKit employee past the free allowance: still free, never a card, never blocked. */
-export const EMPLOYEE: State = {
-  name: "employee",
-  plan: "free",
-  admin: true,
-  employee: true,
-};
-export const EMPLOYEE_LINE =
-  "Free because you're a CopilotKit employee. Thanks, Uncle Atai!";
-export const SENTRY_ALT =
-  "Sentry, a white golden retriever, sitting on a rock above a mountain meadow";
 export const SCENES = ["shell", "settings", "chat"] as const;
-export type Scene = (typeof SCENES)[number] | "dialog" | "signin";
+export type Scene =
+  | (typeof SCENES)[number]
+  | "dialog"
+  | "signin"
+  | "cancel"
+  | "invoices";
 
 function packageDir(name: string): string {
   const dir = [
@@ -146,8 +226,12 @@ export async function withPlanBrowser(
           Buffer.from(await output.arrayBuffer()),
         );
     script = await entry.text();
-    const { chromium } = await import("playwright-core");
-    browser = await chromium.launch({ channel: "chromium" });
+    const { chromium, webkit } = await import("playwright-core");
+    // OPENBOT_PLAN_ENGINE=webkit draws the same scenes in Safari's engine, for a look side by side.
+    browser =
+      process.env.OPENBOT_PLAN_ENGINE === "webkit"
+        ? await webkit.launch()
+        : await chromium.launch({ channel: "chromium" });
   }
 
   afterAll(async () => {
@@ -215,7 +299,7 @@ export async function withPlanBrowser(
       return route.fulfill({ status: 404 });
     });
     await page.goto(
-      `${ORIGIN}/?scene=${scene}&plan=${state.plan}&admin=${state.admin ? 1 : 0}&employee=${state.employee ? 1 : 0}&pays=${state.pays ? 1 : 0}&width=${width}&theme=${theme}`,
+      `${ORIGIN}/?scene=${scene}&plan=${state.plan}&admin=${state.admin ? 1 : 0}&people=${state.people ? 1 : 0}&billing=${state.billing ?? ""}&planCheckout=${state.cameBack ?? ""}&width=${width}&theme=${theme}`,
     );
     await page.waitForFunction(
       () => (document.getElementById("root")?.textContent?.length ?? 0) > 0,
@@ -232,16 +316,6 @@ export async function shot(page: Page, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: join(shots, `plan-${name}.png`) });
-}
-
-/** Waits for Sentry's photo to have loaded and been drawn. */
-export async function sentryDrawn(page: Page) {
-  await page.waitForFunction((alt) => {
-    const img = document.querySelector(
-      `img[alt="${alt}"]`,
-    ) as HTMLImageElement | null;
-    return img?.complete === true && img.naturalWidth > 0;
-  }, SENTRY_ALT);
 }
 
 /** Whether anything on the page runs off its right edge. */

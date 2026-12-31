@@ -30,6 +30,7 @@ import {
   beforeCapabilities,
   navigationFor,
   onTheStrip,
+  sidebarNavigation,
 } from "@/lib/navigation";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -222,9 +223,9 @@ test("the strip has the rows the real one starts with, and no Memory", async () 
   // Before the edition is known the real strip lists neither Memory nor Teams (`useNavigationItems`).
   const view = await openAt("/");
   // The strip's icons: the Chief of Staff is a row in Conversations, not one of them (`onTheStrip`).
-  const sections = beforeCapabilities(navigationFor(undefined)).filter(
-    onTheStrip,
-  );
+  const sections = sidebarNavigation(
+    beforeCapabilities(navigationFor(undefined)),
+  ).filter(onTheStrip);
   expect(sections.some((item) => item.id === "memory")).toBe(false);
   expect(stripOf(view)?.querySelectorAll("nav > *").length).toBe(
     sections.length + 1,

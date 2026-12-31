@@ -1376,7 +1376,7 @@ const END_PAGE_STYLE: &str = r#"
   --card: oklch(1 0 0);
   --muted-foreground: oklch(0.46 0.0078 272);
   --border: oklch(0.179 0.0108 272 / 10%);
-  --sidebar: oklch(0.911 0.006 272);
+  --sidebar: oklch(0.96 0.004 272);
   /* end of tokens/src/scheme.ts */
   --shadow: 0 1px 2px oklch(0.108 0.042 264.7 / 4%), 0 24px 64px -16px oklch(0.45 0.12 276 / 22%);
   --glow: oklch(0.82 0.08 285 / 55%);

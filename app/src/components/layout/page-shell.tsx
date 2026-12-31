@@ -48,6 +48,7 @@ export function PageShell({
   media,
   title,
   width = "prose",
+  stableGutter,
   backButton: ownBackButton,
   close,
 }: {
@@ -63,6 +64,7 @@ export function PageShell({
   learnMore?: React.ReactNode;
   title: string;
   width?: ShellWidth;
+  stableGutter?: boolean;
   backButton?: {
     linkProps: LinkProps;
     label: string;
@@ -160,7 +162,12 @@ export function PageShell({
   return (
     <>
       {barRow}
-      <PageColumn bar={bar} className={className} page={page}>
+      <PageColumn
+        bar={bar}
+        className={className}
+        page={page}
+        stableGutter={stableGutter}
+      >
         {header}
         {children}
       </PageColumn>

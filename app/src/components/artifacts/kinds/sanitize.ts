@@ -2,6 +2,7 @@ import DOMPurify, { type Config } from "dompurify";
 import {
   cssWithoutOutsideLoads,
   isOwnAddress,
+  namesOutsideAddress,
   ownSrcset,
 } from "@/lib/web-resources";
 
@@ -101,6 +102,31 @@ function keepsAddress(name: string, node: Element, value: string): boolean {
   return local || raster || web;
 }
 
+/**
+ * A `style` attribute checked again as the browser reads it: its declarations as the browser's own
+ * CSS parser keeps them, written out the browser's way (every address quoted, every string closed).
+ * If one of those still loads from another host, the attribute becomes that text with it taken out;
+ * otherwise it stays as it was, so Mermaid's own styles are not rewritten.
+ */
+function asDeclared(css: string): string {
+  const declared = document.createElement("div").style;
+  declared.cssText = css;
+  const read = declared.cssText;
+  const clean = cssWithoutOutsideLoads(read);
+  return clean === read ? css : clean;
+}
+
+/** Every block of declarations in a stylesheet, at any depth. */
+function* declarationBlocks(
+  rules: CSSRuleList,
+): Generator<CSSStyleDeclaration> {
+  for (const rule of rules) {
+    if ("style" in rule) yield (rule as CSSStyleRule).style;
+    if ("cssRules" in rule)
+      yield* declarationBlocks((rule as CSSGroupingRule).cssRules);
+  }
+}
+
 function instance() {
   if (purifier) return purifier;
   purifier = DOMPurify(window);
@@ -159,7 +185,8 @@ function instance() {
     for (const attribute of [...node.attributes]) {
       if (WORDS.has(attribute.name) || !MAY_LOAD_CSS.test(attribute.value))
         continue;
-      const clean = cssWithoutOutsideLoads(attribute.value);
+      let clean = cssWithoutOutsideLoads(attribute.value);
+      if (attribute.name === "style") clean = asDeclared(clean);
       if (clean !== attribute.value) node.setAttribute(attribute.name, clean);
     }
     if (tag === "a" && node.getAttribute("href")) {
@@ -230,26 +257,138 @@ export function sanitizeHtml(html: string, options?: SanitizeOptions): string {
 export type SanitizedSvg = { svg: string; held: number };
 
 /**
+ * The rules a diagram's own stylesheet may keep, at any depth: style rules (and the declarations
+ * nested in them), and the conditions around them. Every other rule names something the whole page
+ * shares, or reaches past the diagram: a font (`@font-face`), an animation (`@keyframes`), a
+ * property, a layer, a counter style, a fallback position, a page, or a scope of its own.
+ */
+function keptRule(rule: CSSRule): boolean {
+  return (
+    rule instanceof CSSStyleRule ||
+    rule instanceof CSSMediaRule ||
+    rule instanceof CSSSupportsRule ||
+    // Only where the browser nests CSS.
+    (typeof CSSNestedDeclarations !== "undefined" &&
+      rule instanceof CSSNestedDeclarations)
+  );
+}
+
+/** A list of rules with only the kept ones left, inside every condition and style rule too. */
+function keepOnly(owner: CSSStyleSheet | CSSGroupingRule): void {
+  for (let index = owner.cssRules.length - 1; index >= 0; index -= 1) {
+    const rule = owner.cssRules[index] as CSSRule;
+    if (!keptRule(rule)) owner.deleteRule(index);
+    else if ("cssRules" in rule) keepOnly(rule as CSSGroupingRule);
+  }
+}
+
+/**
+ * Each style rule's selector, made to keep its meaning inside `@scope`.
+ *
+ * In `@scope` a selector without `:scope` is read from the scope's root down, so one that names the
+ * `<svg>` itself (Mermaid's `#<diagram id> .node rect`) would match nothing. Wrapped as
+ * `:where(:scope):is(S), :where(:scope) :is(S)`, the selector is read as written and what it styles
+ * must still be the `<svg>` or inside it. The selector list is the browser's own, set back through
+ * the CSSOM, so no selector is split by hand. One the browser refuses to wrap (a pseudo-element can't
+ * go in `:is()`) keeps its own selector, still confined, read from the root down.
+ */
+function rootInclusive(rules: CSSRuleList): void {
+  for (const rule of rules) {
+    if (rule instanceof CSSStyleRule) {
+      const selector = rule.selectorText;
+      rule.selectorText = `:where(:scope):is(${selector}), :where(:scope) :is(${selector})`;
+    } else if (rule instanceof CSSMediaRule || rule instanceof CSSSupportsRule)
+      rootInclusive(rule.cssRules);
+  }
+}
+
+/**
+ * A diagram's own stylesheet, confined to the diagram.
+ *
+ * A diagram is drawn in the app's own page, and a `<style>` there styles the whole page: a Bot's
+ * rule could hide, relabel or restyle anything around it. So the browser reads the stylesheet, its
+ * style rules are written back out as the browser serialises them (so nothing in them can close the
+ * block they are put in), and they go inside one `@scope` with no start, which the browser limits
+ * to the `<style>`'s parent: the diagram's `<svg>`, where the `<style>` is moved. Anything else in
+ * it (`@font-face`, `@keyframes`, `@property`, `@layer`), at any depth, names things the whole page
+ * shares, and goes (`keptRule`).
+ */
+function confined(css: string): string {
+  const sheet = new CSSStyleSheet();
+  try {
+    sheet.replaceSync(css);
+  } catch {
+    return "";
+  }
+  keepOnly(sheet);
+  rootInclusive(sheet.cssRules);
+  // Checked again as the browser read it: a declaration the text filter could have misread is now
+  // written out the browser's way, and one that still loads from another host is taken out.
+  for (const block of declarationBlocks(sheet.cssRules)) {
+    const read = block.cssText;
+    const clean = cssWithoutOutsideLoads(read);
+    if (clean !== read) block.cssText = clean;
+  }
+  // The last pass again over each rule as it is written out, its selector and conditions included. A
+  // rule goes whole: taking out a part could take a brace with it and end the `@scope` early.
+  const rules = [...sheet.cssRules]
+    .map((rule) => rule.cssText)
+    .filter((rule) => !namesOutsideAddress(rule));
+  return rules.length > 0 ? `@scope {\n${rules.join("\n")}\n}` : "";
+}
+
+/**
+ * Every `<style>` in a sanitised SVG made its outermost `<svg>`'s first child, with its rules
+ * confined to that `<svg>`. One outside any `<svg>` has nothing to style and goes.
+ */
+function confineStyles(body: Element): string {
+  for (const style of [...body.querySelectorAll("style")]) {
+    let root: Element | null = null;
+    for (let at = style.parentElement; at && at !== body; at = at.parentElement)
+      if (at.localName === "svg") root = at;
+    const css = confined(style.textContent ?? "");
+    if (!root || !css) {
+      style.remove();
+      continue;
+    }
+    style.textContent = css;
+    root.prepend(style);
+  }
+  return body.innerHTML;
+}
+
+function sanitizedSvg(
+  svg: string,
+  config: Config,
+  options: SanitizeOptions | undefined,
+): SanitizedSvg {
+  const { value, held } = sanitizing(options, "svg", () =>
+    confineStyles(
+      instance().sanitize(svg, { ...config, RETURN_DOM: true }) as Element,
+    ),
+  );
+  return { svg: value, held };
+}
+
+/**
  * An SVG document, for a diagram. Keeps an SVG's own `<style>` (Mermaid draws with one) with any
- * address in it removed.
+ * address in it removed, and its rules confined to the diagram.
  */
 export function sanitizeSvgHolding(
   svg: string,
   options?: SanitizeOptions,
 ): SanitizedSvg {
-  const config: Config = {
-    USE_PROFILES: { svg: true, svgFilters: true },
-    ADD_TAGS: ["style"],
-    FORBID_TAGS,
-    FORBID_ATTR: ["style"],
-    ...parsing(),
-  };
-  const { value, held } = sanitizing(
+  return sanitizedSvg(
+    svg,
+    {
+      USE_PROFILES: { svg: true, svgFilters: true },
+      ADD_TAGS: ["style"],
+      FORBID_TAGS,
+      FORBID_ATTR: ["style"],
+      ...parsing(),
+    },
     options,
-    "svg",
-    () => instance().sanitize(svg, config) as string,
   );
-  return { svg: value, held };
 }
 
 export function sanitizeSvg(svg: string, options?: SanitizeOptions): string {
@@ -261,18 +400,16 @@ export function sanitizeMermaidSvgHolding(
   svg: string,
   options?: SanitizeOptions,
 ): SanitizedSvg {
-  const config: Config = {
-    USE_PROFILES: { svg: true, svgFilters: true },
-    ADD_TAGS: ["style"],
-    FORBID_TAGS,
-    ...parsing(),
-  };
-  const { value, held } = sanitizing(
+  return sanitizedSvg(
+    svg,
+    {
+      USE_PROFILES: { svg: true, svgFilters: true },
+      ADD_TAGS: ["style"],
+      FORBID_TAGS,
+      ...parsing(),
+    },
     options,
-    "svg",
-    () => instance().sanitize(svg, config) as string,
   );
-  return { svg: value, held };
 }
 
 export function sanitizeMermaidSvg(svg: string): string {

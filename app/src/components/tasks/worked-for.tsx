@@ -448,6 +448,6 @@ function stepsDoing(
   if (underWay.every((step) => step.kind === "connector"))
     return apps.length === 1
       ? `Using ${apps[0]}…`
-      : `Using ${apps.length} apps…`;
+      : `Using ${apps.length} connectors…`;
   return `${first.label}…`;
 }

@@ -239,7 +239,7 @@ test("a member adds a rule with one of the four behaviours", async () => {
   const user = userEvent.setup({ document });
   await user.click(view.getByRole("button", { name: /Add a rule/ }));
   await user.type(
-    await view.findByRole("textbox", { name: "Tool or app" }),
+    await view.findByRole("textbox", { name: "Tool or connector" }),
     "mcp/slack/*",
   );
   // Rules here apply to every Bot, so there is no Bot to name.
@@ -271,7 +271,7 @@ test("a rule that is not saved keeps the dialog open, with what was typed and wh
   const user = userEvent.setup({ document });
   await user.click(view.getByRole("button", { name: /Add a rule/ }));
   await user.type(
-    await view.findByRole("textbox", { name: "Tool or app" }),
+    await view.findByRole("textbox", { name: "Tool or connector" }),
     "mcp/nowhere/*",
   );
   await user.click(view.getByRole("button", { name: "Save rule" }));
@@ -282,7 +282,7 @@ test("a rule that is not saved keeps the dialog open, with what was typed and wh
   expect(
     (
       within(dialog).getByRole("textbox", {
-        name: "Tool or app",
+        name: "Tool or connector",
       }) as HTMLInputElement
     ).value,
   ).toBe("mcp/nowhere/*");
@@ -573,7 +573,7 @@ test.each(["team", "personal"] as const)(
     await view.findByText("Rules for every Bot");
     const said = view.container.textContent ?? "";
     for (const sentence of [
-      "Bots ask for your approval before deleting, sending, sharing, posting, or paying in your apps or on websites. You can allow each one once, for a conversation, or always.",
+      "Bots ask for your approval before deleting, sending, sharing, posting, or paying through your connectors or on websites. You can allow each one once, for a conversation, or always.",
       "They also ask before every edit or command in a folder on your own computer.",
       "Bots leave changing a password on a website for you to do yourself.",
       "Bots can create, edit, and delete files in their own workspace without asking, unless your settings or rules say so.",

@@ -250,7 +250,7 @@ describe.skipIf(!asked)("Teach a Bot's Back to Skills", () => {
             expect(backBox.y).toBeGreaterThanOrEqual(0);
             expect(backBox.y + backBox.height).toBeLessThanOrEqual(titleBox.y);
             await back.click();
-            await page.getByRole("heading", { name: "Skills" }).waitFor();
+            await page.getByRole("heading", { name: "Plugins" }).waitFor();
             expect(new URL(page.url()).pathname).toBe("/skills");
           } finally {
             await page.close();

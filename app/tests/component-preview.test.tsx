@@ -119,10 +119,10 @@ test("admin previews asynchronously loaded published source with saved samples i
       agent: null,
       message: null,
       content: {
-        // Whole, so drawn with the frame's policy first (lib/copilot/sandboxed-frame.tsx).
+        // Whole, so drawn with the frame's policy first, then the focus rule (lib/copilot/sandboxed-frame.tsx).
         html: [
           expect.stringMatching(
-            /^<html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; [^"]*img-src http:\/\/localhost[^"]* data: blob:; media-src [^"]*; connect-src 'none'"><\/head><body><p id="title">Published<\/p><\/body><\/html>$/,
+            /^<html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; [^"]*img-src http:\/\/localhost[^"]* data: blob:; media-src [^"]*; connect-src 'none'"><script>\(function[^<]*document\.hasFocus\(\)[^<]*<\/script><\/head><body><p id="title">Published<\/p><\/body><\/html>$/,
           ),
         ],
         css: PUBLISHED.publishedCss,
@@ -150,9 +150,7 @@ test("unpublished or never-published source does not reach the renderer", () => 
       sandboxed={{ ...PUBLISHED, published: false }}
     />,
   );
-  expect(
-    view.getByText("Publish in the playground to see a preview."),
-  ).toBeTruthy();
+  expect(view.getByText("Publish it to see a preview.")).toBeTruthy();
   view.rerender(
     <ComponentPreview
       kind={PLAYGROUND_KIND}
@@ -167,7 +165,7 @@ test("read-only galleries identify playground components without fetching admini
   const view = render(
     <ComponentPreview kind={PLAYGROUND_KIND} name={PUBLISHED.name} />,
   );
-  expect(view.getByText("Published in the playground.")).toBeTruthy();
+  expect(view.getByText("Published by an admin.")).toBeTruthy();
   expect(view.queryByText("This build cannot draw this.")).toBeNull();
   expect(fetcher).not.toHaveBeenCalled();
   expect(renderer).not.toHaveBeenCalled();

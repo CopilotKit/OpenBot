@@ -1,18 +1,19 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Server } from "bun";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotDelegationResponseMock } from "@/lib/api/generated/agents/agents.msw";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { RUN_ENDED_UNHEARD } from "@/lib/copilot/quiet-run";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { addStyle } from "./page-style";
 import { test } from "./renderer-crash";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * A turn that ended in an error says so, with Continue, however the person comes back to it: in a
@@ -33,6 +34,11 @@ import { browserBuild } from "./browser-bundle";
  * conversation came back with nothing said. A reload on a slow link was the same, with no agent
  * kept to have heard anything: the server now names the thread's last run and how it ended on the
  * join token (`lastRun`), so a last run that failed is said there too.
+ *
+ * Most of each test is waiting: for a run to break while the person is elsewhere, and for a notice
+ * that may still come (`settled`). So each test has a thread and a server of its own (`stage`), and
+ * they wait side by side: one after another they took 2.8 minutes, past the 2.5 a file may take
+ * (scripts/browser-timings.ts, MAX_FILE_MINUTES).
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/stopped-turn-return-browser.test.tsx
  *
@@ -65,6 +71,12 @@ const TOOL = "GOOGLECALENDAR_FREE_BUSY_QUERY";
 /** The server's sentence for a model connection that dropped part way (provider-refusal.ts). */
 const DROPPED = "The connection to OpenAI dropped. Ask the Bot to carry on.";
 
+/** Its sentence for a request the provider refuses every time (provider-refusal.ts). */
+const REFUSED =
+  "Claude couldn't read this conversation. Start a new conversation to keep going.";
+/** And for a model that declined to answer. */
+const DECLINED = "Claude declined to answer this.";
+
 const BOT = {
   ...getGetBotResponseMock().bot,
   id: BOT_ID,
@@ -91,9 +103,30 @@ type Scene = {
   breaksAfterMs: number;
   /** Whether the server names the thread's last run on a join token (`lastRun`), as one from 1.2.12 does. */
   saysLastRun: boolean;
+  /** Whether it says why a run failed (getConversationRun's `failure`), as one from 1.3.3 does. */
+  saysWhy: boolean;
+  /** What the run's RUN_ERROR says of its refusal (`metadata.refusalKind`), if anything. */
+  refusalKind: string | null;
   /** The last run, as the server keeps it. */
-  last: { id: string; outcome: "failed" | "cancelled" } | null;
+  last: { id: string; outcome: "failed" | "cancelled" | "succeeded" } | null;
+  /** The run going as the page opens, of which nothing but its start is heard before Stop. */
+  opening: Opening | null;
+  /** Whether the next run finishes, rather than ending in `ending`. */
+  finishes: boolean;
 };
+/** A conversation opened while its Bot works: what was asked, Stop, and its history, held back. */
+type Opening = {
+  runId: string;
+  going: boolean;
+  stopped: PromiseWithResolvers<void>;
+  history: PromiseWithResolvers<void>;
+};
+const opened = (): Opening => ({
+  runId: "run-going",
+  going: true,
+  stopped: Promise.withResolvers<void>(),
+  history: Promise.withResolvers<void>(),
+});
 const fresh = (over: Partial<Scene> = {}): Scene => ({
   runs: 0,
   recorded: [],
@@ -102,10 +135,13 @@ const fresh = (over: Partial<Scene> = {}): Scene => ({
   replayAfterMs: 0,
   breaksAfterMs: 0,
   saysLastRun: true,
+  saysWhy: true,
+  refusalKind: null,
   last: null,
+  opening: null,
+  finishes: false,
   ...over,
 });
-let scene: Scene = fresh();
 
 const json = (body: unknown, status = 200) =>
   Response.json(body, {
@@ -135,16 +171,45 @@ function stream(events: unknown[], at: number, ms: number): Response {
   );
 }
 
+/** The join of a conversation whose run is going: its start, and nothing more until it is stopped. */
+function joinGoing(opening: Opening): Response {
+  const encoder = new TextEncoder();
+  return new Response(
+    new ReadableStream({
+      async start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            frame({
+              type: "RUN_STARTED",
+              threadId: "launch-thread",
+              runId: opening.runId,
+            }),
+          ),
+        );
+        await opening.stopped.promise;
+        // Gone already where the page let go of the join as it stopped the run.
+        try {
+          controller.close();
+        } catch {}
+      },
+    }),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+
 /**
  * The Bot's run: it says what it will do, takes a step, says what it found and what it will do
  * next, starts its next step, and its model's stream breaks, so the run ends in the scene's
  * sentence. Recorded as the runtime records it, for the join to replay.
  */
-function run(input: {
-  threadId: string;
-  runId: string;
-  messages: { id: string; role: string }[];
-}): Response {
+function run(
+  scene: Scene,
+  input: {
+    threadId: string;
+    runId: string;
+    messages: { id: string; role: string }[];
+  },
+): Response {
   scene.runs += 1;
   const { threadId, runId } = input;
   const opening = `opening-${runId}`;
@@ -192,19 +257,31 @@ function run(input: {
       toolCallId: next,
       content: "Free 10:00-10:30 and 13:00-13:30.",
     },
-    scene.ending === null
-      ? {
-          type: "RUN_FINISHED",
-          threadId,
-          runId,
-          outcome: { type: "cancelled" },
-        }
-      : { type: "RUN_ERROR", message: scene.ending },
+    scene.finishes
+      ? { type: "RUN_FINISHED", threadId, runId }
+      : scene.ending === null
+        ? {
+            type: "RUN_FINISHED",
+            threadId,
+            runId,
+            outcome: { type: "cancelled" },
+          }
+        : {
+            type: "RUN_ERROR",
+            message: scene.ending,
+            ...(scene.refusalKind
+              ? { metadata: { refusalKind: scene.refusalKind } }
+              : {}),
+          },
   ];
   scene.recorded.push(...events);
   scene.last = {
     id: runId,
-    outcome: scene.ending === null ? "cancelled" : "failed",
+    outcome: scene.finishes
+      ? "succeeded"
+      : scene.ending === null
+        ? "cancelled"
+        : "failed",
   };
   const known = new Set(
     scene.stored.map((message) => (message as { id: string }).id),
@@ -262,7 +339,10 @@ function run(input: {
 }
 
 /** What the server answers at the API's and the runtime's addresses. */
-async function answer(request: Request): Promise<Response | undefined> {
+async function answer(
+  scene: Scene,
+  request: Request,
+): Promise<Response | undefined> {
   const path = new URL(request.url).pathname;
   if (path === "/api/copilotkit/info")
     return json({
@@ -274,13 +354,21 @@ async function answer(request: Request): Promise<Response | undefined> {
   // Joining the thread replays every run's events, as the runtime's runners do: here as slowly
   // as the scene says, as a long thread's replay reaches a phone.
   if (path.endsWith("/connect")) {
+    if (scene.opening?.going) return joinGoing(scene.opening);
     if (scene.replayAfterMs > 0) await sleep(scene.replayAfterMs);
     return stream(scene.recorded, scene.recorded.length, 0);
   }
-  if (path.endsWith("/run")) return run(await request.json());
+  if (path.endsWith("/run")) return run(scene, await request.json());
   if (path.startsWith(`${ORGANIZATION}/people/me/approval-modes/`))
     return json({ asksEveryStep: false });
-  if (/\/agent\/[^/]+\/stop\//.test(path)) return json({ stopped: true });
+  if (/\/agent\/[^/]+\/stop\//.test(path)) {
+    if (scene.opening) {
+      scene.opening.going = false;
+      scene.last = { id: scene.opening.runId, outcome: "cancelled" };
+      scene.opening.stopped.resolve();
+    }
+    return json({ stopped: true });
+  }
   if (path === `${BOT_PATH}/delegation`) return json(DELEGATION);
   if (path === BOT_PATH) return json({ bot: BOT });
   if (path === `${ORGANIZATION}/bots`)
@@ -317,14 +405,14 @@ async function answer(request: Request): Promise<Response | undefined> {
   if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
     return json({ refusedTurns: [], nextCursor: null });
   if (/\/conversations\/[^/]+\/work$/.test(path)) return json({ work: [] });
-  // No run going in the conversation.
+  // No run going in the conversation, but for one it was opened during.
   if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/join-tokens`)
     return json(
       {
         joinToken: "jt",
         expiresAt: new Date(Date.now() + 30_000).toISOString(),
         threadId: "launch-thread",
-        runId: null,
+        runId: scene.opening?.going ? scene.opening.runId : null,
         // The thread's last run and how it ended, from a server that says it.
         ...(scene.saysLastRun
           ? {
@@ -347,10 +435,16 @@ async function answer(request: Request): Promise<Response | undefined> {
         id: decodeURIComponent(ran[1] ?? ""),
         outcome: scene.last?.outcome ?? "failed",
         endedAt: new Date().toISOString(),
+        // Why it failed, from a server that says it.
+        ...(scene.saysWhy && scene.last?.outcome === "failed"
+          ? { failure: { message: scene.ending, code: scene.refusalKind } }
+          : {}),
       },
     });
-  if (/\/threads\/[^/]+\/messages$/.test(path))
+  if (/\/threads\/[^/]+\/messages$/.test(path)) {
+    await scene.opening?.history.promise;
     return json({ messages: scene.stored });
+  }
   return undefined;
 }
 
@@ -424,14 +518,16 @@ async function stylesheet(classes: string[]): Promise<string> {
 }
 
 const browsers = new Map<string, Browser>();
-let server: Server<undefined> | undefined;
-let origin = "";
+let script = "";
+let inter = "";
 
-beforeAll(async () => {
-  if (!asked) return;
-  const script = await bundle();
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
-  server = Bun.serve({
+/**
+ * A test's own thread, and a server of its own answering for it: the page, and the API's and the
+ * runtime's addresses. No test reads or resets another's, so they run side by side.
+ */
+function stage(over: Partial<Scene> = {}) {
+  const scene = fresh(over);
+  const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     idleTimeout: 0,
@@ -445,7 +541,9 @@ beforeAll(async () => {
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
-        return (await answer(request)) ?? json({ detail: "Not found." }, 404);
+        return (
+          (await answer(scene, request)) ?? json({ detail: "Not found." }, 404)
+        );
       const theme = new URL(request.url).searchParams.get("theme") ?? "light";
       return new Response(
         `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/conversation.js"></script></body></html>`,
@@ -453,7 +551,17 @@ beforeAll(async () => {
       );
     },
   });
-  origin = `http://127.0.0.1:${server.port}`;
+  return {
+    origin: `http://127.0.0.1:${server.port}`,
+    scene,
+    stop: () => server.stop(true),
+  };
+}
+
+beforeAll(async () => {
+  if (!asked) return;
+  script = await bundle();
+  inter = join(packageDir("@fontsource-variable/inter"), "files");
   const playwright = await import("playwright-core");
   for (const engine of engines) {
     const type: BrowserType = playwright[engine];
@@ -467,7 +575,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-  await server?.stop(true);
 }, BROWSER_TEARDOWN_MS);
 
 async function shoot(page: Page, name: string) {
@@ -476,7 +583,7 @@ async function shoot(page: Page, name: string) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await still(page);
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
@@ -554,7 +661,8 @@ async function quietStop(page: Page) {
   };
 }
 
-describe.skipIf(!asked)("a turn that ended in an error", () => {
+describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
+  endWaitsAfterAll();
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
       for (const window of [
@@ -563,7 +671,7 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
       ])
         test(`says so with Continue when the person comes back after it failed, the join slow, and after a reload, in ${engine}, ${theme}, ${window.width}px`, async () => {
           // The model's stream breaks three seconds into the run, while the person is elsewhere.
-          scene = fresh({ breaksAfterMs: 3_000 });
+          const { origin, scene, stop } = stage({ breaksAfterMs: 3_000 });
           const browser = browsers.get(engine);
           if (!browser) throw new Error(`no ${engine}`);
           const page = await browser.newPage({
@@ -607,33 +715,113 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
             });
 
             // Opened again from nothing on a slow link, the replay past the join's deadline: the
-            // server says the last run failed, and the turn says it stopped part way.
+            // server says the last run failed and why, and the turn says the same again.
             scene.replayAfterMs = 2_500;
             await page.goto(`${origin}${HERE}?quietMs=400&theme=${theme}`);
             await settled(page);
             await shoot(page, name("3-reloaded-slow"));
             expect(await notice(page)).toEqual({
               count: 1,
-              said: RUN_ENDED_UNHEARD,
+              said: DROPPED,
               carryOn: 1,
             });
           } finally {
             await page.close();
+            await stop();
           }
         }, 120_000);
 
   /** A page for the checks below, which hold at any size: phone width, light. */
-  async function phone(engine: string) {
+  async function phone(engine: string, theme: "light" | "dark" = "light") {
     const browser = browsers.get(engine);
     if (!browser) throw new Error(`no ${engine}`);
     const page = await browser.newPage({
       viewport: { width: 390, height: 844 },
-      colorScheme: "light",
+      colorScheme: theme,
       reducedMotion: "reduce",
     });
     page.on("pageerror", (error) => console.error(error));
     return page;
   }
+
+  /*
+   * FOUND ON OPENBOT CLOUD, 22 DEC 2026. The provider refused each of a conversation's runs. Live, the
+   * turn said why. Opened again on a slow link, it said only "The Bot stopped before it finished",
+   * with Continue, which sent the same conversation to be refused again. The same turn reads the
+   * same live, after a reload, and after a reload on a slow link.
+   */
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const [kind, ending, refusalKind, drawn] of [
+        ["refused", REFUSED, "malformed", "failed"],
+        ["declined", DECLINED, "declined", "declined"],
+      ] as const)
+        test(`a run its provider ${kind} says why, live and after a slow reload, in ${engine}, ${theme}`, async () => {
+          const { origin, scene, stop } = stage({ ending, refusalKind });
+          const page = await phone(engine, theme);
+          const shown = async () => ({
+            ...(await notice(page)),
+            ending: (await quietStop(page)).ending,
+            // The way on its sentence asks for, where it asks for one.
+            newConversation: await page
+              .getByTestId("transcript-stopped")
+              .getByRole("link", { name: "New conversation" })
+              .count(),
+          });
+          const why = {
+            count: 1,
+            said: ending,
+            carryOn: 0,
+            ending: drawn,
+            newConversation: kind === "refused" ? 1 : 0,
+          };
+          try {
+            await page.goto(`${origin}${HERE}?quietMs=400&theme=${theme}`);
+            await send(page, ASKED);
+            await settled(page);
+            await shoot(page, `run-says-why-${kind}-1-live-${engine}-${theme}`);
+            expect(await shown()).toEqual(why);
+            for (const [step, replayAfterMs] of [
+              ["2-reloaded", 0],
+              ["3-reloaded-slow", 2_500],
+            ] as const) {
+              scene.replayAfterMs = replayAfterMs;
+              await page.goto(`${origin}${HERE}?quietMs=400&theme=${theme}`);
+              await settled(page);
+              await shoot(
+                page,
+                `run-says-why-${kind}-${step}-${engine}-${theme}`,
+              );
+              expect(await shown()).toEqual(why);
+            }
+          } finally {
+            await page.close();
+            await stop();
+          }
+        }, 120_000);
+
+  /* A server from before it said why a run failed: the turn says it stopped part way, as before. */
+  for (const engine of engines)
+    test(`against a server that doesn't say why, a slow reload says the turn stopped part way, in ${engine}`, async () => {
+      const { origin, scene, stop } = stage({ saysWhy: false });
+      const page = await phone(engine);
+      try {
+        await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+        await send(page, ASKED);
+        await settled(page);
+        scene.replayAfterMs = 2_500;
+        await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+        await settled(page);
+        expect(await notice(page)).toEqual({
+          count: 1,
+          said: RUN_ENDED_UNHEARD,
+          carryOn: 1,
+        });
+      } finally {
+        await page.close();
+        await stop();
+      }
+    }, 120_000);
 
   /*
    * A run stopped on the server ends the turn stopped, and says so once, quietly: a status, never an
@@ -642,7 +830,7 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
    */
   for (const engine of engines)
     test(`a run that was stopped says so quietly, live and after a slow reload, in ${engine}`, async () => {
-      scene = fresh({ ending: null });
+      const { origin, scene, stop } = stage({ ending: null });
       const page = await phone(engine);
       try {
         await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
@@ -668,8 +856,78 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
         });
       } finally {
         await page.close();
+        await stop();
       }
     }, 120_000);
+
+  /*
+   * STOP PRESSED BEFORE THE CONVERSATION'S MESSAGES ARE IN. Opened again while its Bot works, a
+   * conversation has Stop up before anything is drawn. Pressed then, the Stop reached the run and the
+   * turn ended part way with nothing said, because the page had no message yet to say it under.
+   */
+  const PART = "I found the Ely invite and I'm checking";
+  const midTurn = () =>
+    stage({
+      opening: opened(),
+      // Nor does the server name the last run, which would say the stop by itself.
+      saysLastRun: false,
+      stored: [
+        { id: "asked-before", role: "user", content: ASKED },
+        { id: "part", role: "assistant", content: PART },
+      ],
+    });
+  /** Opens the conversation and presses Stop with none of its messages on the page. */
+  async function stopUnread(page: Page, origin: string) {
+    await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+    const stop = page.getByRole("button", { name: "Stop the Bot" });
+    await stop.waitFor({ timeout: 15_000 });
+    // at once: what is proven is that Stop is up with no message drawn yet, the history held back.
+    expect(await page.getByText(ASKED).count()).toBe(0);
+    await stop.click();
+    await composer(page);
+    // at once: the history is held back still, so Stop was pressed with no message on the page.
+    expect(await page.getByText(ASKED).count()).toBe(0);
+  }
+  for (const engine of engines) {
+    test(`a Stop pressed before the messages are in is said under the turn it ended, in ${engine}`, async () => {
+      const { origin, scene, stop } = midTurn();
+      const page = await phone(engine);
+      try {
+        await stopUnread(page, origin);
+        scene.opening?.history.resolve();
+        await page.getByText(PART).first().waitFor({ timeout: 15_000 });
+        await sleep(4_000);
+        await shoot(page, `stopped-turn-return-stopped-unread-${engine}`);
+        expect(await quietStop(page)).toEqual({
+          count: 1,
+          ending: "stopped",
+          statuses: 1,
+          alerts: 0,
+          carryOn: 0,
+        });
+      } finally {
+        await page.close();
+        await stop();
+      }
+    }, 120_000);
+
+    test(`a Stop pressed before the messages are in is never said under the next turn, in ${engine}`, async () => {
+      const { origin, scene, stop } = midTurn();
+      const page = await phone(engine);
+      try {
+        await stopUnread(page, origin);
+        scene.finishes = true;
+        await send(page, "Never mind, only check Friday.");
+        scene.opening?.history.resolve();
+        await settled(page);
+        expect(scene.runs).toBe(1);
+        expect((await quietStop(page)).count).toBe(0);
+      } finally {
+        await page.close();
+        await stop();
+      }
+    }, 120_000);
+  }
 
   /*
    * A server from before `lastRun` (an app is often newer than its server): coming back to the
@@ -678,7 +936,10 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
    */
   for (const engine of engines)
     test(`against a server that doesn't name the last run, coming back still says so, in ${engine}`, async () => {
-      scene = fresh({ breaksAfterMs: 3_000, saysLastRun: false });
+      const { origin, scene, stop } = stage({
+        breaksAfterMs: 3_000,
+        saysLastRun: false,
+      });
       const page = await phone(engine);
       try {
         await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
@@ -700,6 +961,7 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
         expect((await notice(page)).count).toBe(0);
       } finally {
         await page.close();
+        await stop();
       }
     }, 120_000);
 });

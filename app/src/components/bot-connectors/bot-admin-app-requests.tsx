@@ -28,9 +28,9 @@ export function BotAdminAppRequests() {
     if (inbox.error instanceof ClientError && inbox.error.status === 403)
       return null;
     return (
-      <PageSection title="Requests">
+      <PageSection title="Connector requests">
         <p className="mt-2 text-destructive text-sm" role="alert">
-          {loadFailure(inbox.error, "Couldn't load the requests.")}
+          {loadFailure(inbox.error, "Couldn't load connector requests.")}
         </p>
       </PageSection>
     );
@@ -40,7 +40,7 @@ export function BotAdminAppRequests() {
       action={<WaitingCount count={inbox.data.waitingTotal} />}
       description={REQUESTS_DESCRIPTION}
       id="requests"
-      title="Requests"
+      title="Connector requests"
     >
       <RequestRows inbox={inbox.data} withBot />
     </PageSection>

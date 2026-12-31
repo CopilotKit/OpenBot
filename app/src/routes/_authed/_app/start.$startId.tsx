@@ -107,7 +107,7 @@ function RouteComponent() {
   return (
     <div className="flex flex-col flex-1 min-h-0">
       <div
-        className="min-h-12 border-b border-border sticky top-0 flex flex-row flex-wrap items-center justify-between px-3 py-2 gap-2"
+        className="sticky top-0 flex flex-row flex-wrap justify-between gap-2 min-h-12 items-center px-3 py-2 md:min-h-14 md:px-5"
         data-slot="conversation-header"
       >
         <div className="flex min-w-0 items-center gap-1.5">
@@ -125,8 +125,8 @@ function RouteComponent() {
               className={cn("flex min-w-0 items-center gap-1.5", arrives)}
               key={agentId}
             >
-              <ChannelAvatar participantIds={[agentId]} size={22} />
-              <span className="min-w-0 text-sm tracking-tight truncate">
+              <ChannelAvatar participantIds={[agentId]} size={24} />
+              <span className="min-w-0 truncate font-medium text-sm">
                 {bot?.name ?? ""}
               </span>
             </span>

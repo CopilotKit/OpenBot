@@ -8,6 +8,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
+import { PageArrival } from "@/components/layout/page-arrival";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { UpdateAppRequest } from "@/lib/api/generated/model";
 import { identityKeys } from "@/lib/identity/queries";
@@ -326,7 +327,11 @@ const authed = createRoute({
 const shell = createRoute({
   id: "/_app",
   getParentRoute: () => authed,
-  component: Outlet,
+  component: () => (
+    <PageArrival>
+      <Outlet />
+    </PageArrival>
+  ),
 });
 const routed = (route: unknown, path: string) =>
   (route as { update: (o: unknown) => unknown }).update({

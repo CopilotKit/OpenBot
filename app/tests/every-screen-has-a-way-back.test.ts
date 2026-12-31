@@ -65,6 +65,8 @@ const NO_BACK_NEEDED: Record<string, string> = {
   "group/$channelId.tsx": "a group conversation",
   "group/new.tsx": "a new group conversation",
   "start.$startId.tsx": "a conversation being started",
+  "items.$itemId.tsx":
+    "something a Bot found, read as a conversation until the first reply starts one",
   "s/$screen.tsx": "a skin's own top-level screen, in its rail",
   "reconnect.tsx":
     "a task list after a move or an import, whose way out is its own Go to OpenBot",

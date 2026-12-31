@@ -2,7 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useParams, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
-import AgentOrb from "@/components/agents/orb/agent-orb";
+import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import {
   BotsNavBadge,
   useWaitingCount,
@@ -21,6 +21,7 @@ import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { LicenceBanner } from "@/components/layout/licence-banner";
 import { SupportSessionBanner } from "@/components/layout/support-session-banner";
+import { BillingBanner } from "@/components/licence/billing-bar";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
@@ -36,6 +37,7 @@ import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { appConfig } from "@/lib/generated/application-config";
 import { loadFailureText } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
+import { useFollowTheKeyboard } from "@/lib/visible-screen";
 import { BotsSheet } from "./bots-sheet";
 import { chooseBot, useChosenBotId } from "./chosen-bot";
 import { FuseContext, type FuseSheetKind } from "./context";
@@ -53,7 +55,7 @@ const TABS: { id: FuseTab; label: string; icon: FuseIcon }[] = [
   { id: "activity", label: "Activity", icon: IconTable },
   { id: "ideas", label: "Ideas", icon: IconBulb },
   { id: "goals", label: "Routines", icon: IconSquareCheck },
-  { id: "apps", label: "Apps", icon: IconTriangleSquareCircle },
+  { id: "apps", label: "Connectors", icon: IconTriangleSquareCircle },
 ];
 
 /**
@@ -64,6 +66,8 @@ const TABS: { id: FuseTab; label: string; icon: FuseIcon }[] = [
 export function OpenFuseFrame({ children }: { children: ReactNode }) {
   // The roster's socket. OpenBot opens it in its sidebar, which this frame replaces.
   useChannelEvents();
+  // One screen tall: while the keyboard is up, it is the part of the screen above it.
+  useFollowTheKeyboard();
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
@@ -146,10 +150,11 @@ export function OpenFuseFrame({ children }: { children: ReactNode }) {
       }}
     >
       <div
-        className="openfuse-frame flex h-svh flex-col overflow-hidden bg-background text-foreground"
+        className="openfuse-frame flex screen-frame h-svh flex-col overflow-hidden bg-background text-foreground"
         data-openfuse-tab={tab ?? "none"}
       >
         <SupportSessionBanner />
+        <BillingBanner />
         <ConnectionBanner />
         <MovedAppsBanner />
         <MovedBotKeysBanner />
@@ -201,7 +206,7 @@ export function OpenFuseFrame({ children }: { children: ReactNode }) {
                       size={52}
                     />
                   ) : (
-                    <AgentOrb size="100%" />
+                    <OpenBotOrb size="100%" />
                   )}
                 </span>
                 <span className="flex max-w-full items-center gap-1 font-semibold text-[16px] text-foreground tracking-[-0.4px]">

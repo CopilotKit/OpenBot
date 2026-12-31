@@ -170,7 +170,7 @@ async function connectionsListed() {
       (section) => (section as HTMLElement).dataset.section,
     ),
   ).toEqual([
-    "Apps",
+    "Connectors",
     "Your AI",
     "API keys",
     "Saved logins",
@@ -178,7 +178,9 @@ async function connectionsListed() {
     "Folders on this computer",
   ]);
   expect(card.getByText("Gmail")).toBeTruthy();
-  expect(card.getByText("Needs attention. Reconnect it on Apps.")).toBeTruthy();
+  expect(
+    card.getByText(/^Reconnect .+ in Connectors in the sidebar\.$/),
+  ).toBeTruthy();
   // The apps added for Dana that she hasn't connected, as Apps lists them: Not connected, Connect.
   for (const [id, name] of [
     ["google-drive", "Google Drive"],
@@ -202,7 +204,9 @@ async function connectionsListed() {
   ).toBeTruthy();
   expect(card.getByText("Invoices 2026")).toBeTruthy();
   expect(card.getByText("Scout · Read-only")).toBeTruthy();
-  expect(card.getByText("Open Apps")).toBeTruthy();
+  expect(
+    card.getByRole("link", { name: "Open Connectors" }).getAttribute("href"),
+  ).toBe("/connections");
   // Labels only: nothing on the card reads as a key, a token or a password.
   expect(list.textContent ?? "").not.toMatch(SECRET);
 }
@@ -305,8 +309,18 @@ test("your organizations and invitations, joining one, and a refused leave", asy
   expect(waiting.getByText("Join an organization")).toBeTruthy();
   expect(waiting.getByText("Invited as member")).toBeTruthy();
 
-  const [list, joined, refused] = cardsOf(view.container);
-  if (!list || !joined || !refused) throw new Error("missing a card");
+  const [list, planned, declined, joined, refused] = cardsOf(view.container);
+  if (!list || !planned || !declined || !joined || !refused)
+    throw new Error("missing a card");
+  // The bank refused the card: said as that, not as no card at all.
+  expect(within(declined).getByText("Card")).toBeTruthy();
+  expect(within(declined).getByText("Declined")).toBeTruthy();
+  // Asked about the plan: the card that is saved, and the billing address that isn't.
+  const billing = within(planned);
+  expect(billing.getByText("Card")).toBeTruthy();
+  expect(billing.getByText("Saved")).toBeTruthy();
+  expect(billing.getByText("Billing address")).toBeTruthy();
+  expect(billing.getByText("Missing")).toBeTruthy();
   const listed = within(list);
   expect(listed.getByText("This conversation")).toBeTruthy();
   expect(listed.getByText("Owner")).toBeTruthy();
@@ -524,6 +538,88 @@ test("an older server's answer, without the newer fields, still draws in the scr
       { notifications: { destinations: [] } },
     ),
   ).toBeNull();
+});
+
+test("asked who can add a card, or who waits on one, the card names them as the Organization page does", async () => {
+  const drawPlan = (output: Record<string, unknown>) =>
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider
+          router={
+            createRouter({
+              history: createMemoryHistory({ initialEntries: ["/"] }),
+              routeTree: createRootRoute({
+                component: () => (
+                  <ManageMyMembershipCard
+                    args={{ action: "plan" }}
+                    output={{
+                      action: "plan",
+                      screen: {
+                        label: "Organization",
+                        path: "/settings/organization",
+                      },
+                      ...output,
+                    }}
+                    state="done"
+                    tool="manage_my_membership"
+                  />
+                ),
+              }),
+            }) as never
+          }
+        />
+      </QueryClientProvider>,
+    );
+  // A member whose Bots can't run: the owners and admins, each address a link to write to them.
+  const member = drawPlan({
+    summary: "Your Bots can't run until a card is added. Ask Dana Reyes.",
+    plan: {
+      required: true,
+      status: "none",
+      admins: [
+        {
+          id: "dana",
+          email: "dana@acme.test",
+          name: "Dana Reyes",
+          role: "owner",
+        },
+      ],
+    },
+  });
+  await member.findByText("Dana Reyes");
+  expect(
+    member.getByRole("link", { name: "dana@acme.test" }).getAttribute("href"),
+  ).toMatch(/^mailto:dana@acme\.test/);
+  expect(member.getByText("Owner")).toBeTruthy();
+  cleanup();
+  // An admin: the members who wait, and how many past the ones named; no address to write to.
+  const admin = drawPlan({
+    summary: "3 people can't run Bots until a card is added.",
+    plan: {
+      required: true,
+      status: "free",
+      heldBack: [
+        { id: "bo", email: "bo@acme.test", name: "Bo Park", role: "member" },
+        { id: "cy", email: "cy@acme.test", name: null, role: "member" },
+      ],
+      heldBackCount: 3,
+    },
+  });
+  await admin.findByText("Bo Park");
+  expect(admin.getByText("bo@acme.test")).toBeTruthy();
+  expect(admin.getByText("cy@acme.test")).toBeTruthy();
+  expect(admin.getByText("And 1 more")).toBeTruthy();
+  expect(admin.queryByRole("link", { name: "bo@acme.test" })).toBeNull();
+  cleanup();
+  // A saved card whose payment failed: the card says so, and never that nobody's Bots stop.
+  const owed = drawPlan({
+    summary:
+      "The last payment didn't go through. Bots keep running until January 8, 2027.",
+    plan: { required: true, status: "past_due", cardOnFile: true },
+  });
+  await owed.findByText("Payment failed");
+  expect(owed.queryByText("Saved")).toBeNull();
+  expect(owed.container.textContent).not.toContain("Nobody's Bots stop");
 });
 
 test("creating your Windows computer waits on you with what it creates, then says it's being created, or why not", async () => {

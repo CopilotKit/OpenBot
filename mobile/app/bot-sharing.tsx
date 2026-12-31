@@ -284,7 +284,12 @@ export default function BotSharingScreen() {
             ) : (
               <Row
                 title="Not published"
-                description={value.mine ? "Only you can use it." : undefined}
+                // Bot Admin can share it without publishing it, which the phone isn't told.
+                description={
+                  value.mine && !value.viewerAccess
+                    ? "Only you can use it."
+                    : undefined
+                }
               />
             )}
           </Rows>
@@ -295,7 +300,7 @@ export default function BotSharingScreen() {
           <Text tone="muted" className="px-1 text-sm">
             {value.visibility === "public"
               ? "It's public already. Publish it to get a link to share."
-              : "Only the people and teams you publish it to can use it. You can unpublish at any time."}
+              : "The people and teams you publish it to can use it. You can unpublish at any time."}
           </Text>
           <Rows>
             <Row
@@ -412,7 +417,7 @@ export default function BotSharingScreen() {
           </Rows>
         )}
         <Text tone="muted" className="px-1 text-sm">
-          {visibilitySentence(value, context.organizationName)}
+          {visibilitySentence(value, teamBot, context.organizationName)}
         </Text>
       </Section>
       {apps.length > 0 ? (

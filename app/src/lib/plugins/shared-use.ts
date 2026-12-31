@@ -99,7 +99,7 @@ export function botSharedAppsQueryOptions(botId: string) {
     queryFn: ({ signal }): Promise<BotSharedApps> =>
       getBotSharedUse(organizationId(), botId, {
         signal,
-        fallback: "Couldn't load this Bot's shared apps.",
+        fallback: "Couldn't load this Bot's shared connectors.",
       }),
   });
 }

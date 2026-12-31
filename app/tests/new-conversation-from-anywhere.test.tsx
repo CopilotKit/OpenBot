@@ -3,14 +3,15 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
+import { test } from "./renderer-crash";
 
 /**
  * New conversation opens a new conversation from every page on the strip.
@@ -196,9 +197,9 @@ const PAGES = [
   { from: "/bots", name: "Bots", heading: "Bots" },
   { from: "/routines", name: "Routines", heading: "Routines" },
   { from: "/memory", name: "Memory", heading: "Memory" },
-  { from: "/skills", name: "Skills", heading: "Skills" },
+  { from: "/skills", name: "Skills", heading: "Plugins" },
   { from: "/artifacts", name: "Artifacts", heading: "Artifacts" },
-  { from: "/connections", name: "Apps", heading: "Apps" },
+  { from: "/connections", name: "Connectors", heading: "Plugins" },
 ] as const;
 
 describe.concurrent.skipIf(!asked)("New conversation from every page", () => {
@@ -302,3 +303,127 @@ describe.concurrent.skipIf(!asked)("New conversation from every page", () => {
     }, 60_000);
   }
 });
+
+test.skipIf(!asked)(
+  "the Plugins toolbar stays steady without replaying the page entrance when switching tabs",
+  async () => {
+    const page = await open("/skills");
+    try {
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      const skillsSearch = page.getByRole("searchbox", {
+        name: "Search skills",
+      });
+      const appsSearch = page.getByRole("searchbox", {
+        name: "Search connectors",
+      });
+      const tabs = page.getByRole("tablist", { name: "Plugins" });
+      const apps = page.getByRole("tab", { name: "Connectors", exact: true });
+      const measure = async (search: typeof skillsSearch) => {
+        const heading = page.getByRole("heading", {
+          name: "Plugins",
+          level: 1,
+        });
+        await heading.waitFor();
+        await style(page);
+        const box = await steadyBox(heading);
+        return {
+          heading: box && { x: box.x, y: box.y, height: box.height },
+          search: await steadyBox(search),
+          tabs: await steadyBox(tabs),
+          gutter: await heading.evaluate((element) => {
+            for (
+              let ancestor = element.parentElement;
+              ancestor;
+              ancestor = ancestor.parentElement
+            ) {
+              const css = getComputedStyle(ancestor);
+              if (css.overflowY === "auto") return css.scrollbarGutter;
+            }
+            return null;
+          }),
+        };
+      };
+
+      await skillsSearch.fill("notion");
+      const skills = await measure(skillsSearch);
+      const arrival = await page.locator(".page-arrival").elementHandle();
+      await apps.click();
+      await page
+        .getByRole("tab", { name: "Connectors", selected: true })
+        .waitFor();
+      expect(await arrival.evaluate((element) => element.isConnected)).toBe(
+        true,
+      );
+      await expectSettled(() => appsSearch.inputValue()).toBe("");
+      await appsSearch.fill("notion");
+      expect(skills.heading).not.toBeNull();
+      expect(skills.search).not.toBeNull();
+      expect(skills.gutter).toBe("stable both-edges");
+      expect(skills.tabs?.x ?? 0).toBeGreaterThan(skills.heading?.x ?? 0);
+      expect(await measure(appsSearch)).toEqual(skills);
+
+      await tabs.getByRole("tab", { name: "Skills", exact: true }).click();
+      await tabs.getByRole("tab", { name: "Skills", selected: true }).waitFor();
+      expect(await arrival.evaluate((element) => element.isConnected)).toBe(
+        true,
+      );
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+/*
+ * REPORTED (2026-12-29, OpenBot Desktop): Plugins opened on Skills, with Connectors second, and
+ * nobody thinks of a skill as a plugin. Plugins opens on Connectors, which comes first. Skills is
+ * one press away at its own address, and reload, back and forward keep the tab the person is on.
+ */
+test.skipIf(!asked)(
+  "Plugins opens on Connectors, and Skills keeps its address through reload, back and forward",
+  async () => {
+    const page = await open("/bots");
+    try {
+      const plugins = page
+        .getByRole("navigation", { name: "Sections" })
+        .getByRole("link", { name: "Plugins", exact: true });
+      const tabs = page
+        .getByRole("tablist", { name: "Plugins" })
+        .getByRole("tab");
+      /** The page at `path` is up: its tab the selected one, one title, Plugins lit on the strip. */
+      const on = async (path: string, tab: string) => {
+        await page.waitForURL(`${ORIGIN}${path}`);
+        await page
+          .getByRole("tab", { name: tab, exact: true, selected: true })
+          .waitFor();
+        await page
+          .getByRole("heading", { name: "Plugins", level: 1, exact: true })
+          .waitFor();
+        await expectSettled(() => tabs.allTextContents()).toEqual([
+          "Connectors",
+          "Skills",
+        ]);
+        await expectSettled(() => plugins.getAttribute("aria-current")).toBe(
+          "page",
+        );
+      };
+
+      await plugins.click({ timeout: PAGE_CODE_MS * 3 });
+      await on("/connections", "Connectors");
+      await tabs.nth(1).click();
+      await on("/skills", "Skills");
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await on("/skills", "Skills");
+      await page.goBack();
+      await on("/connections", "Connectors");
+      await page.goForward();
+      await on("/skills", "Skills");
+      // Pressed again from Skills, it still means Plugins as a whole.
+      await plugins.click();
+      await on("/connections", "Connectors");
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);

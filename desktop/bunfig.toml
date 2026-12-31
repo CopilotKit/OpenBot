@@ -15,6 +15,7 @@
 # tests/bunfig-preload.test.ts fails if this list stops being part of the root one, and
 # desktop/workbench/desktopOnlyInstall.test.ts fails if it does not load with only desktop/ installed.
 preload = [
+  "../tests/support/test-temp-folder.ts",
   "../tests/support/one-react.ts",
   "../tests/support/webkit-guard-preload.ts",
   "../tests/support/playwright-in-order-preload.ts",

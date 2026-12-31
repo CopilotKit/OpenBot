@@ -46,7 +46,7 @@ const BASIS_WORDS: Record<string, string> = {
 
 /** The page each control's setting is on, as the sidebar names it. */
 const PAGE_WORDS: Record<string, string> = {
-  "/admin/plugins": "Open Apps",
+  "/admin/plugins": "Open Admin → Connectors",
   "/admin/permissions": "Open Permissions",
   "/admin/computers": "Open Computers",
   "/admin/boundaries": "Open Boundaries",
@@ -88,10 +88,10 @@ function ActionChips({
     ["Bot", action.bot],
     ["Runs as", action.who],
     ["Started by", action.started || null],
-    ["Uses", action.surface === "app" ? "An app" : "Its computer"],
+    ["Uses", action.surface === "app" ? "A connector" : "Its computer"],
     ...(action.surface === "app"
       ? ([
-          ["App", action.app],
+          ["Connector", action.app],
           // In words without the app it is on, which the chip before it names: "Send email".
           [
             "Tool",

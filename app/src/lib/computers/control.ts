@@ -59,9 +59,12 @@ export function botsReason(control: ControlState | null): string | undefined {
     : undefined;
 }
 
-/** What a person holding the wheel is told when the page in front of them asks for a passkey. */
+/**
+ * What a person holding the wheel is told when the page in front of them asks for a passkey. It names no button: each
+ * site has its own other ways to sign in, under its own words.
+ */
 export const PASSKEY_NOTICE =
-  "This page is asking for a passkey. A passkey on your own device can't be used here, so choose Try another way on the page to sign in with a password or a code.";
+  "This page asked for a passkey. A passkey on your own device can't be used here, so sign in another way if the page offers one, such as a password or a code.";
 
 /**
  * The page asked for a passkey while this request was open (`request.passkey`): said to whoever holds the wheel, in

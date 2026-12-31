@@ -15,6 +15,7 @@ import {
   beginSignIn,
   CHATGPT_NO_CODE,
   copyAndContinue,
+  readMayPass,
   SIGN_IN_DIDNT_FINISH,
   type SignInProvider,
   signedInConnection,
@@ -32,6 +33,7 @@ import {
   startAiSignIn,
 } from "./setup-api";
 import { OUTSIDE_STEPS } from "./shared-copy/outside-steps";
+import { readUntilOver } from "./shared-copy/sign-in-wait";
 import { closeSignIn, openSignIn } from "./sign-in-browser";
 
 const wait = (seconds: number) =>
@@ -96,21 +98,18 @@ export function AiSignInPanel({
         return;
       }
       // Read where it stands until the person approves it in the browser.
-      let interval = signIn.interval;
-      for (;;) {
-        await wait(interval);
-        if (mine !== run.current) return;
-        const status = await readAiSignIn(signIn.id);
-        if (mine !== run.current) return;
-        if (status.status === "approved") {
-          // Approved on the provider's page, which never comes back by itself: it closes, and the app goes on.
-          closeSignIn();
-          break;
-        }
-        if (status.status === "failed" || status.status === "expired")
-          throw new Error(status.detail ?? SIGN_IN_DIDNT_FINISH);
-        interval = status.interval;
-      }
+      const over = await readUntilOver({
+        interval: signIn.interval,
+        read: () => readAiSignIn(signIn.id),
+        wait,
+        wanted: () => mine === run.current,
+        mayPass: readMayPass,
+      });
+      if (!over) return;
+      if (over.status !== "approved")
+        throw new Error(over.detail ?? SIGN_IN_DIDNT_FINISH);
+      // Approved on the provider's page, which never comes back by itself: it closes, and the app goes on.
+      closeSignIn();
       await connected();
     } catch (failure) {
       if (mine !== run.current) return;

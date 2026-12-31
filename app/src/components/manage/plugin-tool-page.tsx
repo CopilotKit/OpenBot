@@ -12,6 +12,7 @@ import {
   switchedOn,
   useBotCalled,
 } from "@/components/manage/bot-switch-rows";
+import { ToolKindLabel } from "@/components/manage/app-tool-rows";
 import { PagedBots } from "@/components/manage/paged-bots";
 import {
   Item,
@@ -29,6 +30,7 @@ import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { setPluginGrantMutationOptions } from "@/lib/plugins/mutations";
+import { toolKind } from "@/lib/plugins/tool-kind";
 import { toolName as toolInWordsName } from "@/lib/plugins/tool-words";
 
 /** Said under a connected Bot that holds the tool and has no key: see `mayNeedKey`. */
@@ -99,7 +101,7 @@ export function PluginToolPage({
   const tool = server?.tools.find((row) => row.name === toolName);
 
   const back = {
-    label: server?.title ?? "App",
+    label: server?.title ?? "Connector",
     linkProps: paths.plugin(key),
   };
 
@@ -120,7 +122,7 @@ export function PluginToolPage({
         <p className="mt-12 text-destructive text-sm" role="alert">
           {loadFailure(
             plugins.error,
-            "Couldn't load plugins. Try again in a moment.",
+            "Couldn't load connectors. Try again in a moment.",
           )}
         </p>
       </PageShell>
@@ -164,9 +166,11 @@ export function PluginToolPage({
 
       <PageSection
         description={
-          tool.effect === "write"
-            ? "This tool changes something at the vendor. Boundaries about writes apply to it."
-            : "This tool only reads. Boundaries about writes don't apply to it."
+          toolKind(tool) === "delete"
+            ? "The connector says this tool can delete or destroy something. Boundaries about writes apply to it."
+            : toolKind(tool) === "write"
+              ? "This tool changes something at the vendor. Boundaries about writes apply to it."
+              : "This tool only reads. Boundaries about writes don't apply to it."
         }
         title="What it does"
       >
@@ -185,15 +189,7 @@ export function PluginToolPage({
               </ItemDescription>
             </ItemContent>
             <ItemActions>
-              <span
-                className={
-                  tool.effect === "write"
-                    ? "text-warning text-xs"
-                    : "text-muted-foreground text-xs"
-                }
-              >
-                {tool.effect === "write" ? "changes things" : "reads"}
-              </span>
+              <ToolKindLabel tool={tool} />
             </ItemActions>
           </Item>
           <Separator />

@@ -120,7 +120,7 @@ async function group(tabId: number, session: BotSession): Promise<void> {
       return;
     }
   }
-  await changeSession(session.sessionId, (stored) => {
+  await changeSession(session, (stored) => {
     stored.groupId = groupId;
   });
   if (groupId !== session.groupId) await nameGroup(groupId, session.botName);
@@ -135,7 +135,7 @@ export async function openTab(
   const tab = await chrome.tabs.create({ url, active: false });
   const tabId = tab.id;
   if (tabId === undefined) throw new TaskRefused(REFUSED.tabGone);
-  await changeSession(session.sessionId, (stored) => {
+  await changeSession(session, (stored) => {
     if (!stored.tabIds.includes(tabId)) stored.tabIds.push(tabId);
   });
   session.tabIds.push(tabId);

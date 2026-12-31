@@ -3,18 +3,20 @@ import { equalJitter } from "@openbot/shared/retry-wait";
 import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { LastConversationProvider } from "@/lib/sections";
 import { BotLookProvider } from "../components/agents/bot-look";
 import { AppOpenedReport } from "../components/auth/app-opened";
-import { UsagePixel } from "../components/auth/usage-pixel";
 import { BeingDeletedGate } from "../components/auth/being-deleted-page";
 import { HeldOutGate } from "../components/auth/company-sign-in-page";
 import { SignedOutWatch } from "../components/auth/signed-out-watch";
+import { UsagePixel } from "../components/auth/usage-pixel";
 import { WebPushKeeper } from "../components/delivery/web-push-keeper";
 import { OpenFromApp } from "../components/desktop/open-from-app";
 import { TeamFeaturesDialog } from "../components/edition/team-features-dialog";
 import { AppFrameSkeleton } from "../components/layout/app-frame-skeleton";
 import { ConnectionBanner } from "../components/layout/connection-banner";
 import { SupportSessionLayer } from "../components/layout/support-session-banner";
+import { BillingLayer } from "../components/licence/billing-bar";
 import { CommandMenu } from "../components/navigation/command-menu";
 import { NewOrganizationDialog } from "../components/organizations/new-organization-dialog";
 import { OrganizationBoundary } from "../components/organizations/organization-boundary";
@@ -27,17 +29,25 @@ import { showBeingDeleted } from "../lib/account-deletion/being-deleted";
 import { deletionUnfinished } from "../lib/account-deletion/queries";
 import { aiConnectionRequired } from "../lib/ai-connection/queries";
 import {
+  forgetSignUpClick,
+  keepSignUpClick,
+  signsInThroughCloud,
+  signUpClickApart,
+  withSignUpAttributionAsSent,
+} from "../lib/auth/hosted";
+import {
   connectedThroughDesktop,
   signInRefusedThroughDesktop,
 } from "../lib/auth/mutations";
 import {
   type AuthenticatedUser,
   authKeys,
+  authProvidersQueryOptions,
   needsOnboarding,
   refusedForNotBeingItsApp,
   signedInUser,
 } from "../lib/auth/queries";
-import { signInReturnPath } from "../lib/auth/resume";
+import { resumeUrlFor, signInReturnPath } from "../lib/auth/resume";
 import { fittedReturnPath } from "../lib/auth/return-address";
 import { forgetSignedIn, rememberSignedIn } from "../lib/auth/was-signed-in";
 import { CopilotProvider } from "../lib/copilot/provider";
@@ -55,6 +65,7 @@ import {
 import { ReportedErrorComponent } from "../lib/error-reporting";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
 import { standingInWhileLoadingAgain } from "../lib/load-again";
+import { firstBillingAnswer } from "../lib/licence/billing";
 import { PickerModeAccountSync } from "../lib/models/picker-mode-account-sync";
 import { onboardingDestination } from "../lib/onboarding/destination";
 import {
@@ -155,7 +166,10 @@ export const Route = createFileRoute("/_authed")({
       <BeingDeletedGate>
         {/* The held page in place of all of it, the moment the organization holds the person out while it is open. */}
         <HeldOutGate>
-          <AuthedApp />
+          {/* A failed payment on every page under here, and OpenBot read-only while its plan is locked. */}
+          <BillingLayer>
+            <AuthedApp />
+          </BillingLayer>
         </HeldOutGate>
       </BeingDeletedGate>
     </SupportSessionLayer>
@@ -228,13 +242,51 @@ async function guard({ context, location, preload }: GuardArgs) {
      * `?ask=`, the what-if page's action) goes as its path, its query kept in this tab until
      * sign-in brings them back (`fittedReturnPath`); a hover keeps nothing.
      */
-    const next = invitationIn(location.pathname)
-      ? undefined
-      : signInReturnPath(
-          preload ? location.href : fittedReturnPath(location.href),
-        );
+    let next: string | undefined;
+    if (preload)
+      next = invitationIn(location.pathname)
+        ? undefined
+        : signInReturnPath(location.href);
+    else if (
+      await signsInThroughCloud(
+        async () =>
+          (
+            await context.queryClient.ensureQueryData(
+              authProvidersQueryOptions(),
+            )
+          ).hosted,
+      )
+    ) {
+      const landing = invitationIn(location.pathname)
+        ? undefined
+        : signUpClickApart(
+            // An ad click goes as the visitor's address carried it, not as the router rewrote it.
+            withSignUpAttributionAsSent(location.href, window.location),
+            window.location.origin,
+          );
+      next = landing && signInReturnPath(fittedReturnPath(landing.path));
+      /*
+       * The click of a landing too long to carry waits in this tab for the sign-in screen returning
+       * to exactly this page (`keepSignUpClick`), not parked with the rest of its query; any other
+       * visit sent here forgets one kept before.
+       */
+      keepSignUpClick(
+        resumeUrlFor(window.location.origin, undefined, next),
+        landing?.attribution,
+      );
+    }
+    // Any other OpenBot (or none read): the page as it was, nothing of an ad click read or kept, and
+    // none kept by an earlier visit left for the sign-in screen.
+    else {
+      forgetSignUpClick();
+      next = invitationIn(location.pathname)
+        ? undefined
+        : signInReturnPath(fittedReturnPath(location.href));
+    }
     throw redirect({ to: "/sign", search: next ? { next } : {} });
   }
+  // Somebody is signed in: a click a long landing kept for the sign-in has gone with it.
+  if (!preload) forgetSignUpClick();
   /*
    * The last model list, Bots and apps this browser saw for this person, back in the cache before
    * any screen asks for them, so the composer and its model picker draw at once and refresh quietly
@@ -267,7 +319,7 @@ async function guard({ context, location, preload }: GuardArgs) {
   /*
    * The questions the gates below decide on go out together, so the wait is the slowest one and
    * not the sum of them. They are decided in the order they always were: an unfinished deletion,
-   * terms, onboarding, the AI connection, then the shortened tool names. A question an earlier gate
+   * the billing state, terms, onboarding, the AI connection, then the shortened tool names. A question an earlier gate
    * never reads, because it returned or redirected, must not become an unhandled rejection, so each
    * keeps a handler on a side reference; a failure is still thrown where its gate awaits it.
    */
@@ -278,9 +330,12 @@ async function guard({ context, location, preload }: GuardArgs) {
       ? aiConnectionRequired(context.queryClient)
       : null;
   const toolNames = learnShortenedToolNames(context.queryClient);
+  // The visit's to wait for: a hover draws nothing.
+  const billing = preload ? null : firstBillingAnswer(context.queryClient);
   terms.catch(() => undefined);
   ai?.catch(() => undefined);
   toolNames.catch(() => undefined);
+  billing?.catch(() => undefined);
   /*
    * An account still being deleted (a deletion that stopped partway), before everything else: the
    * app is only the page that says so and offers to finish it (`BeingDeletedGate`). A server that
@@ -297,6 +352,11 @@ async function guard({ context, location, preload }: GuardArgs) {
     }
     return;
   }
+  /*
+   * An OpenBot locked until its company pays (`BillingLayer`): waited for here, for a short fixed time,
+   * so it is read-only from the first thing drawn, and a message box is never taken from under somebody.
+   */
+  await billing;
   /*
    * Terms to agree to (OpenBot Cloud), before onboarding and everything else: from anywhere to
    * the terms screen, which remembers where they were headed. The terms screen itself is let
@@ -457,7 +517,9 @@ function AuthedApp() {
           <ResumeAccountDeletion />
           {/* A link into an organization the person isn't in says so, with the way home, wherever it opens. */}
           <OtherOrganizationGate>
-            <Outlet />
+            <LastConversationProvider>
+              <Outlet />
+            </LastConversationProvider>
           </OtherOrganizationGate>
         </SkinBotLook>
       </CopilotProvider>

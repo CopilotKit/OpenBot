@@ -37,6 +37,20 @@
       "min_cacheable_tokens": 512
     },
     {
+      "name": "Anthropic API key, Sonnet 5.6",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-6",
+      "route": "anthropic-api",
+      "min_cacheable_tokens": 512
+    },
+    {
+      "name": "Anthropic API key, Opus 5.6",
+      "provider": "anthropic",
+      "model": "claude-opus-5-6",
+      "route": "anthropic-api",
+      "min_cacheable_tokens": 512
+    },
+    {
       "name": "Anthropic API key, Sonnet 4.6",
       "base_url": "https://api.anthropic.com",
       "model": "claude-sonnet-4-6",
@@ -76,6 +90,13 @@
       "name": "Claude on Bedrock, global profile",
       "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
       "model": "global.anthropic.claude-opus-5-5-v1:0",
+      "route": "bedrock-claude",
+      "min_cacheable_tokens": 512
+    },
+    {
+      "name": "Claude on Bedrock, global profile, Sonnet 5.6",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "global.anthropic.claude-sonnet-5-6",
       "route": "bedrock-claude",
       "min_cacheable_tokens": 512
     },

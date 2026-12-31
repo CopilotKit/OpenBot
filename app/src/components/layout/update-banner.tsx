@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import {
   dismissAppUpdateMutationOptions,
   installAppUpdateMutationOptions,
+  restartOpenBotMutationOptions,
 } from "@/lib/desktop/mutations";
 import {
   type DesktopAppUpdate,
@@ -41,11 +42,13 @@ export function UpdateBanner() {
   const install = useMutation(installAppUpdateMutationOptions(queryClient));
 
   const version = offer.data?.version;
-  // No Desktop update to offer: on a test build that can't update itself and is behind this
-  // OpenBot, Download; otherwise the page's own bar, when the OpenBot serves a newer one. Never two
-  // at once, since Update and restart loads the page again too.
+  // No Desktop update to offer: an OpenBot update downloaded and ready, with Restart to update; on
+  // a test build that can't update itself and is behind this OpenBot, Download; otherwise the page's
+  // own bar, when the OpenBot serves a newer one. Never two at once, since Update and restart loads
+  // the page again too.
   if (!version) {
     if (offer.isLoading) return null;
+    if (offer.data?.restartToUpdate) return <RestartToUpdateBanner />;
     return offer.data ? (
       <DesktopDownloadBanner offer={offer.data} />
     ) : (
@@ -101,6 +104,48 @@ export function UpdateBanner() {
       {install.error && !busy && saysInstallFailure(movesFirst) ? (
         <p className="text-destructive" role="alert">
           Couldn't install the update: {reason(install.error)}
+        </p>
+      ) : null}
+    </aside>
+  );
+}
+
+/**
+ * The same bar, for an update to the OpenBot running here that is downloaded and ready: OpenBot
+ * Self-Contained downloads its own updates in the background, and its Restart (Settings → This
+ * computer's) switches to them, keeping every Bot, conversation and file. Restart to update is that
+ * Restart. It has no close button: the update waits for it, and the bar goes once it is applied.
+ */
+function RestartToUpdateBanner() {
+  const restart = useMutation(restartOpenBotMutationOptions(queryClient));
+  const said = "An OpenBot update is ready.";
+  return (
+    <aside
+      aria-label="OpenBot update"
+      className="flex shrink-0 flex-col border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
+    >
+      <div className="flex h-7 min-w-0 items-center gap-x-2">
+        <p className="min-w-0 truncate text-foreground" title={said}>
+          {said}
+        </p>
+        {restart.isPending ? (
+          <p className="shrink-0 text-muted-foreground" role="status">
+            Restarting…
+          </p>
+        ) : (
+          <Button
+            className="shrink-0 px-0 text-foreground underline"
+            onClick={() => restart.mutate()}
+            size="sm"
+            variant="link"
+          >
+            Restart to update
+          </Button>
+        )}
+      </div>
+      {restart.error && !restart.isPending ? (
+        <p className="text-destructive" role="alert">
+          Couldn't restart OpenBot: {reason(restart.error)}
         </p>
       ) : null}
     </aside>

@@ -81,9 +81,9 @@ test("the lines say what Bots do here, then the apps in two columns", async () =
   serveOnboarding("cloud-member");
   const view = openOnboarding("/onboarding?step=apps");
   await view.findByText(
-    "Your Bots can run routines, learn from past work and watch your apps for updates.",
+    "Your Bots can run routines, learn from past work and watch your connected accounts for updates.",
   );
-  await view.findByRole("heading", { name: "Connect your apps" });
+  await view.findByRole("heading", { name: "Connect your accounts" });
   const apps = await grid(view);
   expect(apps.className).toContain("sm:grid-cols-2");
   expect(
@@ -99,7 +99,7 @@ test("app tiles show their status and the scope of what Bots can do", async () =
   const column = apps.closest(".m-auto");
   expect(column?.className).toContain("max-w-md");
   const description = await view.findByText(
-    "Your Bots can run routines, learn from past work and watch your apps for updates.",
+    "Your Bots can run routines, learn from past work and watch your connected accounts for updates.",
   );
   expect(description.closest("[data-apps-description]")).toBeDefined();
   expect((await card(view, "Gmail")).textContent).toContain("Not connected");
@@ -109,7 +109,7 @@ test("without memory the line leaves out learning", async () => {
   serveOnboarding("desktop");
   const view = openOnboarding("/onboarding?step=apps");
   await view.findByText(
-    "Your Bots can run routines and watch your apps for updates.",
+    "Your Bots can run routines and watch your connected accounts for updates.",
   );
 });
 

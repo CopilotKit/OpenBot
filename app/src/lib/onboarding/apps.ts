@@ -281,7 +281,7 @@ export function appsSentence({
   const clauses = [
     "run routines",
     ...(memory ? ["learn from past work"] : []),
-    ...(proactive ? ["watch your apps for updates"] : []),
+    ...(proactive ? ["watch your connected accounts for updates"] : []),
   ];
   const last = clauses.pop();
   const listed = clauses.length ? `${clauses.join(", ")} and ${last}` : last;

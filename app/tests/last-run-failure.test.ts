@@ -34,6 +34,8 @@ function asked(
         endings.push(runId);
         return "stopped";
       },
+      // A server from before it said why a run failed.
+      why: async () => null,
       ...over,
     }),
   };
@@ -43,6 +45,31 @@ test("a last run that failed, heard by nobody here, is said as a turn that stopp
   expect(
     await asked({ id: "r2", outcome: "failed", endedAt: ENDED }).said,
   ).toEqual({ message: RUN_ENDED_UNHEARD });
+});
+
+test("a last run that failed, heard by nobody here, is said in the words the server keeps for it", async () => {
+  const REFUSED =
+    "Claude refused this request because the conversation is too long. Start a new conversation to keep going.";
+  const why: string[] = [];
+  expect(
+    await asked(
+      { id: "r2", outcome: "failed", endedAt: ENDED },
+      {
+        why: async (_conversation, runId) => {
+          why.push(runId);
+          return { message: REFUSED, ending: "failed", ofRun: runId };
+        },
+      },
+    ).said,
+  ).toEqual({ message: REFUSED, ending: "failed", ofRun: "r2" });
+  expect(why).toEqual(["r2"]);
+  // Kept as a refused turn: drawn under its own message, never a second time here.
+  expect(
+    await asked(
+      { id: "r2", outcome: "failed", endedAt: ENDED },
+      { why: async () => "refused" },
+    ).said,
+  ).toBeNull();
 });
 
 test("a last run that failed and was heard here is said in its own words, with its code", async () => {

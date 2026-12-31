@@ -1,0 +1,27 @@
+{
+  "comment": "The guest images native-part-publish.yml may publish. Each entry is copied from a successful Guest image run's receipt (guest-<arch>.receipt.json): its sha256, manifestSha256, stockComputer.release (stockComputerRelease) and workflowRun (the run publishing names as guest_run_id). A Desktop release accepts the channel's guest only when it is the one pinned here and its stockComputerRelease is the release recipe.json names (check-native-parts-release.rb).",
+  "arm64": {
+    "sha256": "7cb99aa55cff3fe7c351cd2fbb3e324c3a562391e0213d7369e42a5f73dda68c",
+    "manifestSha256": "d36ffb32596e9663e5147eac7ba70b1031a8a7c594f12eb6eb6e52e810d608f5",
+    "stockComputerRelease": "v1.4.5",
+    "workflowRun": {
+      "repository": "CopilotKit/OpenBot",
+      "runId": 52999431032,
+      "runAttempt": 3,
+      "commit": "ba61ef51a0ef1f55a720f59316950f8a49569f7d",
+      "ref": "refs/heads/main"
+    }
+  },
+  "amd64": {
+    "sha256": "a7cf25500956f2ce8252e95e6f7d18197309f438bf04fb2ce8dba9b0df702ec5",
+    "manifestSha256": "aa7d34083dba7f630aa9fca903c9e68848aeaa9b0eca25fe1b0b463dfd344764",
+    "stockComputerRelease": "v1.4.5",
+    "workflowRun": {
+      "repository": "CopilotKit/OpenBot",
+      "runId": 52999431032,
+      "runAttempt": 3,
+      "commit": "ba61ef51a0ef1f55a720f59316950f8a49569f7d",
+      "ref": "refs/heads/main"
+    }
+  }
+}

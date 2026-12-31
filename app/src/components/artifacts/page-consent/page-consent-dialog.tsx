@@ -58,9 +58,9 @@ export const CAPABILITY_WORDS: Record<
     icon: IconSparkles,
   },
   apps: {
-    name: "Use your apps",
-    question: "Let this page use your apps?",
-    gets: "It can use the apps one of your Bots uses, as you. Your organization's rules still apply, and anything that needs your approval is refused.",
+    name: "Use your connectors",
+    question: "Let this page use your connectors?",
+    gets: "It can use the connectors one of your Bots uses, as you. Your organization's rules still apply, and anything that needs your approval is refused.",
     icon: IconPlug,
   },
   user: {
@@ -137,11 +137,11 @@ export function PageConsentDialog({
             {apps ? (
               <DialogBody className="mt-4 flex flex-col gap-2">
                 <label className="font-medium text-sm" htmlFor={pickerId}>
-                  Use the apps of
+                  Use the connectors of
                 </label>
                 {readingDefault && !bot ? null : !bot ? (
                   <p className="text-muted-foreground text-sm">
-                    You have no Bots yet, so there are no apps to give it.
+                    You have no Bots yet, so there are no connectors to give it.
                   </p>
                 ) : (
                   <Popover onOpenChange={setPicking} open={picking}>
@@ -202,7 +202,7 @@ export function PageConsentDialog({
                                 ]
                               : []
                           }
-                          label="Bots whose apps it can use"
+                          label="Bots whose connectors it can use"
                           name="Search your Bots"
                           onChoose={(one) => {
                             setChosen(one);

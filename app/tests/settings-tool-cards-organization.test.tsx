@@ -168,12 +168,14 @@ test("the requests list reads as Apps' Requests, and an approval says who gets w
   ).toBeTruthy();
   expect(list?.getByText("You asked: “For the dispatch board.”")).toBeTruthy();
   expect(list?.getByText("3 waiting")).toBeTruthy();
-  expect(list?.getByText("Open Apps")).toBeTruthy();
+  expect(
+    list?.getByRole("link", { name: "Open Admin → Connectors" }),
+  ).toBeTruthy();
   // The approval made: the request it answered, then who it reaches.
   expect(approved?.getByText("Approve: Give Gmail to Scout")).toBeTruthy();
   expect(approved?.getByText("Changed")).toBeTruthy();
   expect(approved?.getByText("The request")).toBeTruthy();
-  expect(approved?.getByText("Northwind Freight · Apps")).toBeTruthy();
+  expect(approved?.getByText("Northwind Freight · Connectors")).toBeTruthy();
   // A refusal says why, in the server's words.
   expect(
     refused?.getByText(
@@ -271,7 +273,11 @@ test("publishing a component shows its code, in the approval and the card it lea
   expect(saved?.getByRole("region", { name: "HTML code" })).toBeTruthy();
   // A draft with no JavaScript shows no empty box for it.
   expect(saved?.queryByRole("region", { name: "JavaScript code" })).toBeNull();
-  expect(saved?.getByText("Open Playground")).toBeTruthy();
+  expect(
+    saved
+      ?.getByRole("link", { name: "Open Shipment ETA" })
+      .getAttribute("href"),
+  ).toBe("/admin/components/custom_shipment_eta");
 });
 
 test("the organization's lists read as AI providers, Keys, Computers and Setup do", async () => {
@@ -300,9 +306,11 @@ test("the organization's lists read as AI providers, Keys, Computers and Setup d
   expect(setup?.getByText("Not checked")).toBeTruthy();
   expect(setup?.getByText("Required")).toBeTruthy();
   // The screen that fixes a gap, linked as Setup links it.
-  expect(setup?.getByRole("link", { name: "Apps" }).getAttribute("href")).toBe(
-    "/admin/plugins",
-  );
+  expect(
+    setup
+      ?.getByRole("link", { name: "Admin → Connectors" })
+      .getAttribute("href"),
+  ).toBe("/admin/plugins");
   expect(setup?.getByText(/1 optional feature isn't set up yet/)).toBeTruthy();
 });
 
@@ -343,6 +351,29 @@ test("a change to the organization says once what can't be undone, and a rename 
   // Still running: the ask, and that it's under way.
   expect(running?.getByText("Update a computer")).toBeTruthy();
   expect(running?.getByText("Changing")).toBeTruthy();
+});
+
+test("the plan's invoices read as Invoices does, and canceling it says when it ends before anybody approves", async () => {
+  const view = draw("org-plan");
+  const waiting = await waitingCard(view);
+  expect(waiting.getByText("Cancel Northwind Freight's plan")).toBeTruthy();
+  expect(waiting.getByText("Ends on January 28, 2099")).toBeTruthy();
+  expect(waiting.getByText(/Nothing is deleted/)).toBeTruthy();
+
+  await view.findByText("Keep Northwind Freight's plan");
+  const [invoices, canceled, kept] = cardsOf(view.container).map((card) =>
+    within(card),
+  );
+  expect(invoices?.getByText("3 invoices")).toBeTruthy();
+  expect(invoices?.getByText("$1,088.75")).toBeTruthy();
+  expect(invoices?.getByText("Not paid yet")).toBeTruthy();
+  expect(invoices?.getByText("Paid")).toBeTruthy();
+  expect(invoices?.getByText("Partial refund of $5.44")).toBeTruthy();
+  for (const card of [canceled, kept]) {
+    expect(card?.getByText("Changed")).toBeTruthy();
+    expect(card?.getByText("Renews every month")).toBeTruthy();
+    expect(card?.getByText("Open Organization settings")).toBeTruthy();
+  }
 });
 
 test("people's lists read as Members and Invitations, with the search and a line when there's more", async () => {

@@ -218,7 +218,7 @@ test("the personal edition shows Routines, Skills, Apps, Computer, Approvals and
   expect(titles).toEqual([
     "Routines",
     "Skills",
-    "Apps",
+    "Connectors",
     "Computer",
     "Approvals",
     "Setup",
@@ -238,7 +238,7 @@ test("the team edition keeps the order, with Memory, then Sharing and Reaching y
     "Routines",
     "Memory",
     "Skills",
-    "Apps",
+    "Connectors",
     "Approvals",
     "Setup",
     "Sharing",

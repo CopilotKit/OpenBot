@@ -224,7 +224,7 @@ function connectorsLink(
           to: `/bots/${encodeURIComponent(bot.id)}/connectors${
             appId ? `?open=${encodeURIComponent(appId)}` : "#requests"
           }`,
-          label: "Open Connectors",
+          label: "Open Bot Admin → Connectors",
         },
       }
     : {};
@@ -254,7 +254,7 @@ export function ListBotAppRequestsCard({
         done: waiting > 0 ? `${waiting} waiting` : "None waiting",
         refused: "Not shown",
       }}
-      title={oneBot && named ? `Requests for ${named}` : "App requests"}
+      title={oneBot && named ? `Requests for ${named}` : "Connector requests"}
       {...(reason ? { reason } : {})}
       {...connectorsLink(oneBot ? answered : null, null, state)}
     >

@@ -60,6 +60,8 @@ import { stoppedLabel } from "@/lib/bot-proactivity/looking";
 import { conversationTitle } from "@/lib/channels/label";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { useReadOnly } from "@/lib/licence/read-only";
+import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { loadFailure } from "@/lib/load-failure";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
@@ -136,6 +138,8 @@ export function ActivityRow({
   const link = linkFor(item, agentId);
   const when = relativeTime(item.at);
   const upcoming = Date.parse(item.at) > Date.now();
+  // Lined up, and nothing starts by itself: it says so in place of when, whatever time is held.
+  const held = useReadOnly();
   // A routine or goal in the Routines page's words (`routine-row.tsx`): Running now, or On and when.
   const recurring = item.kind === "routine" || item.kind === "responsibility";
   const line =
@@ -144,15 +148,19 @@ export function ActivityRow({
       : schedule
         ? [
             KIND_LABEL[item.kind],
-            "On",
+            held ? OFF_WHILE_READ_ONLY : "On",
             schedule,
-            upcoming ? `next ${when}` : null,
+            upcoming && !held ? `next ${when}` : null,
           ]
         : item.status === "due" && when && !item.needsYou
           ? // A one-off lined up for a time: when it is due, or that it was, in one phrase.
             [
               KIND_LABEL[item.kind],
-              upcoming ? `due ${when}` : `was due ${when}`,
+              held
+                ? OFF_WHILE_READ_ONLY
+                : upcoming
+                  ? `due ${when}`
+                  : `was due ${when}`,
               item.detail,
             ]
           : [
@@ -391,6 +399,7 @@ function AllActivityItem({
   groups: readonly ActivityGroup[];
   title: string;
 }) {
+  const readOnly = useReadOnly();
   return (
     <Item
       render={<Link params={{ agentId }} to="/bots/$agentId/activity" />}
@@ -400,7 +409,7 @@ function AllActivityItem({
         <ItemTitle>{title}</ItemTitle>
         <ItemDescription>
           {activity
-            ? activitySummary(activity, groups)
+            ? activitySummary(activity, groups, readOnly)
             : loadFailure(error, "Couldn't load this Bot's activity.")}
         </ItemDescription>
       </ItemContent>
@@ -424,6 +433,7 @@ function AllActivityItem({
 export function activitySummary(
   activity: BotActivity,
   groups: readonly ActivityGroup[] = groupActivity({ activity, tasks: [] }),
+  readOnly = false,
 ): string {
   const onDemand = activity.onDemand?.length ?? 0;
   const count = (id: ActivityGroup["id"]) =>
@@ -433,6 +443,7 @@ export function activitySummary(
     inProgress ? `${inProgress} in progress` : null,
     activity.scheduled.length ? `${activity.scheduled.length} scheduled` : null,
     onDemand ? `${onDemand} on demand` : null,
+    activity.scheduled.length && readOnly ? OFF_WHILE_READ_ONLY : null,
   ].filter(Boolean);
   if (parts.length) return parts.join(" · ");
   return groups.length
@@ -457,6 +468,7 @@ export function routinesSummary(
     /** How many of the Bot's check-ins are on. */
     checkIns: number;
   } = { goalRoutineIds: new Set(), checkIns: 0 },
+  readOnly = false,
 ): string {
   const scheduled =
     activity.scheduled.filter(
@@ -471,6 +483,7 @@ export function routinesSummary(
   const parts = [
     scheduled ? `${scheduled} scheduled` : null,
     onDemand ? `${onDemand} on demand` : null,
+    scheduled && readOnly ? OFF_WHILE_READ_ONLY : null,
   ].filter(Boolean);
   return parts.length ? parts.join(" · ") : "No routines yet.";
 }
@@ -588,9 +601,10 @@ export function BotActivitySections({
     .filter((group) => FINISHED_GROUPS.has(group.id))
     .at(-1)?.id;
   const bots = useQuery(agentListQueryOptions());
-  // Its check rows say it doesn't look while it doesn't: off for all, or paused (`useBotLooking`).
+  // Its check rows say it doesn't look while it doesn't: off for all, paused, or read-only.
   const offForAll = useCheckInsBlocked();
   const looking = useBotLooking(agentId);
+  const readOnly = useReadOnly();
   const blocked = looking ? stoppedLabel(looking) : offForAll;
   if (pending || activity.isPending) return null;
   if (activity.error)
@@ -673,10 +687,11 @@ export function BotActivitySections({
                   <ItemContent>
                     <ItemTitle>Routines</ItemTitle>
                     <ItemDescription>
-                      {routinesSummary(activity.data, {
-                        goalRoutineIds,
-                        checkIns: ownCheckIns.length,
-                      })}
+                      {routinesSummary(
+                        activity.data,
+                        { goalRoutineIds, checkIns: ownCheckIns.length },
+                        readOnly,
+                      )}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
@@ -850,8 +865,8 @@ function BotActionsSection({ agentId }: { agentId: string }) {
           <ItemContent>
             <ItemTitle>Every action this Bot took</ItemTitle>
             <ItemDescription>
-              See the files, pages and apps it used, and which were allowed,
-              blocked or didn't happen.
+              See the files, pages and connectors it used, and which were
+              allowed, blocked or didn't happen.
             </ItemDescription>
           </ItemContent>
           <ItemActions>

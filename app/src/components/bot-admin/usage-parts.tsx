@@ -21,6 +21,7 @@ import {
   conversationsWords,
   dayName,
   dayTick,
+  footnote,
   perDaySummary,
   type Tile,
 } from "@/lib/bot-usage/words";
@@ -28,6 +29,7 @@ import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
 import { rowWords } from "@/lib/bot-admin/viewer-words";
 import { ClientError } from "@/lib/client";
 import { botAdminQueryOptions } from "@/lib/deployment/queries";
+import { useBilling } from "@/lib/licence/use-billing";
 import { loadFailure } from "@/lib/load-failure";
 import { modelNameIn } from "@/lib/models/names";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
@@ -48,6 +50,25 @@ import { cn } from "@/lib/utils";
 export function useModelName(): (id: string) => string {
   const catalogue = useQuery(modelCatalogueQueryOptions());
   return (id) => modelNameIn(catalogue.data, id);
+}
+
+/**
+ * What to know about the numbers, under the tiles. Requests with no known price are told of once it is
+ * known whether this OpenBot is on the monthly plan, so the sentence never changes as it is read.
+ */
+export function UsageFootnote({
+  unpricedRequests,
+}: {
+  unpricedRequests: number;
+}) {
+  const { status, cloud, isPending } = useBilling();
+  // The monthly plan is a license's. An organization's own plan has no model fee to tell of.
+  const monthly = status !== "none" && !cloud;
+  return (
+    <p className="text-muted-foreground text-xs" data-slot="usage-footnote">
+      {footnote(isPending && !cloud ? 0 : unpricedRequests, monthly)}
+    </p>
+  );
 }
 
 /**

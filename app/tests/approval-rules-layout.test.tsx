@@ -5,7 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import type { Bot } from "@/lib/api/generated/model";
 import type { RuleBehaviour } from "@/lib/approvals";
-import { ME_PATH, meResponse } from "./accounts-api";
+import { answerAccountMenu, ME_PATH, meResponse } from "./accounts-api";
 import {
   DEPLOYMENT_PATH,
   deploymentResponse,
@@ -242,7 +242,8 @@ function answer(method: string, url: URL): Response | undefined {
   if (path === `${BOTS_PATH}/expenses`) return botResponse(expenses);
   return (
     approvalInboxResponse(url.href, INBOX) ??
-    answerBotsList(url.href, { method }, { visible: BOTS, hidden: [] })
+    answerBotsList(url.href, { method }, { visible: BOTS, hidden: [] }) ??
+    answerAccountMenu(method, path)
   );
 }
 

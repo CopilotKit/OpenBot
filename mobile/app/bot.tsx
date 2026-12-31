@@ -598,7 +598,7 @@ export default function BotScreen() {
                   />
                   <Row
                     icon={IconPlug}
-                    title="Apps"
+                    title="Connectors"
                     description="The services it can reach."
                     onPress={() =>
                       router.push({ pathname: "/plugins", params: { botId } })
@@ -633,7 +633,7 @@ export default function BotScreen() {
                           ? undefined
                           : sharingSummary(
                               published.data ?? undefined,
-                              profile.visibility,
+                              profile,
                               context.organizationName,
                             )
                       }

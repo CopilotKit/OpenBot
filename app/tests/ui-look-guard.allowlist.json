@@ -48,18 +48,11 @@
   "components/channels/chat-transcript.tsx": {
     "cornerStep": 3
   },
-  "components/channels/coding-tool-cards.tsx": {
-    "corner": 1,
-    "text": 1
-  },
   "components/channels/composer/rejected-files.tsx": {
     "cornerStep": 1
   },
   "components/channels/conversation-intro.tsx": {
     "text": 1
-  },
-  "components/channels/group-chat.tsx": {
-    "cornerStep": 1
   },
   "components/channels/transcript-rail.tsx": {
     "cornerStep": 1
@@ -197,11 +190,11 @@
   "routes/_authed/admin/components/index.tsx": {
     "card": 1
   },
+  "routes/_authed/admin/components/new.tsx": {
+    "card": 1
+  },
   "routes/_authed/admin/management.tsx": {
     "cornerStep": 2
-  },
-  "routes/_authed/admin/playground.tsx": {
-    "card": 1
   },
   "routes/_authed/settings/components-gallery/$name.tsx": {
     "cornerStep": 1,

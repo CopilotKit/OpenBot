@@ -48,7 +48,7 @@ export const NOTE_MAX = 500;
 
 /** The section's sentence, the same wherever requests are listed. */
 export const REQUESTS_DESCRIPTION =
-  "People ask for an app from chat when a Bot doesn't have it. Bot admins review them here.";
+  "People ask for connectors from chat. Bot admins review requests here.";
 
 /** "3 waiting", muted as a section's count is, beside the section's title. Nothing while none wait. */
 export function WaitingCount({ count }: { count: number }) {
@@ -77,9 +77,12 @@ export function BotAppRequestsSection({ botId }: { botId: string }) {
     if (inbox.error instanceof ClientError && inbox.error.status === 403)
       return null;
     return (
-      <PageSection title="Requests">
+      <PageSection title="Connector requests">
         <p className="mt-2 text-destructive text-sm" role="alert">
-          {loadFailure(inbox.error, "Couldn't load this Bot's requests.")}
+          {loadFailure(
+            inbox.error,
+            "Couldn't load this Bot's connector requests.",
+          )}
         </p>
       </PageSection>
     );
@@ -89,7 +92,7 @@ export function BotAppRequestsSection({ botId }: { botId: string }) {
       action={<WaitingCount count={inbox.data.waitingTotal} />}
       description={REQUESTS_DESCRIPTION}
       id="requests"
-      title="Requests"
+      title="Connector requests"
     >
       <RequestRows inbox={inbox.data} />
     </PageSection>

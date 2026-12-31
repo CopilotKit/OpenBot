@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Frame, Page } from "playwright-core";
 import { waitUntil } from "../../tests/support/wait-until";
+import { appPolicyMeta } from "./app-policy";
 import { bundle } from "./artifacts-screens.harness";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -101,7 +102,7 @@ const server = asked
             });
           if (path === "/")
             return new Response(
-              `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"></head><body class="bg-background"><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
+              `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8">${appPolicyMeta()}</head><body class="bg-background"><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
               { headers: { "content-type": "text/html" } },
             );
           return new Response(null, { status: 404 });

@@ -1,0 +1,13 @@
+[Unit]
+Description=Report verified OpenBot guest policy to the private QEMU launch channel
+After=openbot-managed-computer.service
+ConditionPathExists=/dev/virtio-ports/openbot-vnext.ready
+
+# The Computer is asked every second until it answers, for as long as Desktop waits for a boot
+# (FIRST_BOOT_LIMIT, native_vnext_process_windows.rs). The start limit leaves room for the report.
+[Service]
+Type=oneshot
+TimeoutStartSec=320s
+StandardError=journal
+ExecStart=/usr/bin/curl --fail --silent --show-error --connect-timeout 1 --max-time 2 --retry 300 --retry-delay 1 --retry-all-errors --retry-max-time 300 -o /dev/null http://127.0.0.1:4100/health
+ExecStart=/usr/lib/openbot-vnext-qemu/guest-ready

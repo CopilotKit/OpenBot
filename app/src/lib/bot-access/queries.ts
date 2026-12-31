@@ -13,11 +13,16 @@ import { organizationId } from "@/lib/api/request";
  */
 export type { BotAccess, BotAccessCheck };
 
+/**
+ * Under the Bots' own key (`agentKeys.all`, lib/agents/queries.ts), as ["agents", <read>, <Bot id>],
+ * so whatever changes who can use a Bot reads these again with the Bot: publishing it, an admin's
+ * assignment, its visibility, a change made in another window, and deleting it. On a key of their
+ * own they kept the old answer until the page was reloaded.
+ */
 export const botAccessKeys = {
-  all: ["bot-access"] as const,
-  detail: (botId: string) => ["bot-access", "detail", botId] as const,
+  detail: (botId: string) => ["agents", "access", botId] as const,
   check: (botId: string, userId: string) =>
-    ["bot-access", "check", botId, { userId }] as const,
+    ["agents", "access-check", botId, { userId }] as const,
 };
 
 /** Who a Bot is shared with (getBotAccess). */

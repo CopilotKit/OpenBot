@@ -140,7 +140,7 @@ test("every failure gives a plain, non-empty sentence without its own name or In
 
 test("the reason and failure lists in this test match the source", () => {
   expect(new Set(reasons).size).toBe(23);
-  expect(localFailures.length).toBe(19);
+  expect(localFailures.length).toBe(21);
 });
 
 test("Docker reasons block the runtime when the probe has no answer", () => {
@@ -685,15 +685,15 @@ test("a licence that is not valid blocks a ready Intelligence", () => {
   });
   expect(row("missing")).toEqual({
     state: "blocked",
-    said: "OpenBot has no evaluation licence on this computer.",
+    said: "OpenBot has no evaluation license on this computer.",
   });
   expect(row("invalid")).toEqual({
     state: "blocked",
-    said: "The evaluation licence is not valid.",
+    said: "The evaluation license is not valid.",
   });
   expect(row("organization-mismatch")).toEqual({
     state: "blocked",
-    said: "The licence belongs to a different organization.",
+    said: "The license belongs to a different organization.",
   });
   expect(row("unknown").state).toBe("unknown");
 });

@@ -5,11 +5,11 @@ import {
   CopilotChatAssistantMessage,
   CopilotChatConfigurationProvider,
   CopilotKitProvider,
-  OpenGenerativeUIActivityRenderer,
 } from "@copilotkit/react-core/v2";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
+  createMemoryHistory,
   createRootRouteWithContext,
   createRouter,
   Outlet,
@@ -29,9 +29,11 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { askServedBuild } from "@/lib/chunk-recovery";
 import { generativeUiProviderOptions, OPENBOT_UI } from "@/lib/copilot/a2ui";
+import { SANDBOXED_FRAME_RENDERERS } from "@/lib/copilot/sandboxed-frame";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { parseSearchText } from "@/lib/search-text";
 import type { RouterContext } from "@/router-context";
+import { Route as NewComponentRoute } from "@/routes/_authed/admin/components/new";
 import { Route as SignRoute } from "@/routes/sign";
 import "@copilotkit/react-core/v2/styles.css";
 import { WatchedQueryClient } from "./watched-query-client";
@@ -45,7 +47,8 @@ import { WatchedQueryClient } from "./watched-query-client";
  *   ?surface=copilot     CopilotKit's own chat Markdown, with a Mermaid diagram it draws
  *   ?surface=gallery     gallery charts, and a card's Markdown text with maths in it
  *   ?surface=a2ui        an interface a Bot drew (A2UI, drawn by CopilotKit with Lit)
- *   ?surface=generative  a sandboxed generative UI frame whose own script writes `innerHTML`
+ *   ?surface=generative  an interface a Bot wrote, in a conversation, whose own script writes `innerHTML`
+ *   ?surface=playground  Admin's Playground, with its preview
  *   ?surface=mcp         an MCP app: CopilotKit's sandbox proxy frame, and the app's frame inside it
  *   ?surface=terminal    a computer's terminal (xterm.js)
  *   ?surface=sign        the sign-in screen
@@ -149,12 +152,17 @@ function a2uiSurface(): Message {
   } as Message;
 }
 
-/** An interface whose own script draws into it with `innerHTML`, as generated ones do. */
+/**
+ * An interface whose own script draws into it with `innerHTML`, as generated ones do. Its markup holds
+ * `<head>` and `</script>` where none belongs, ahead of its real head and after it: none of it may move or
+ * end what OpenBot and the sandbox put first in the frame. Its first script notes whether the focus rule was
+ * there before it.
+ */
 const GENERATIVE = {
   css: "body{font:14px system-ui;margin:0;padding:12px} .out{font-weight:600}",
   cssComplete: true,
   html: [
-    "<!DOCTYPE html><html><head></head><body><div class='out' id='out'>Waiting</div></body></html>",
+    `<!DOCTYPE html><!-- <head></head> --><html data-note="</script><head><script>window.moved=1</script>"><!-- <head></head></script> --><head class="own" data-note="<head>"><script>window.ruledFirst=!/native code/.test(HTMLElement.prototype.focus)</script><title>Own page</title></head><body data-note="<head>"><!-- </script><head> --><div class='out' id='out'>Waiting</div></body></html>`,
   ],
   htmlComplete: true,
   jsFunctions:
@@ -388,6 +396,29 @@ function signInRouter() {
   });
 }
 
+/**
+ * Admin's New UI component, as the app's route draws it, at its address: its way back to UI
+ * components is a link, which only draws inside a router.
+ */
+function newComponentRouter() {
+  const root = createRootRouteWithContext<RouterContext>()({
+    component: () => <Outlet />,
+  });
+  const path = "/admin/components/new";
+  const page = (
+    NewComponentRoute as unknown as {
+      update: (options: unknown) => typeof NewComponentRoute;
+    }
+  ).update({ id: path, path, getParentRoute: () => root });
+  return createRouter({
+    history: createMemoryHistory({ initialEntries: [path] }),
+    context: { queryClient },
+    routeTree: root.addChildren([page as never]),
+  });
+}
+const newComponent =
+  surface === "playground" ? newComponentRouter() : undefined;
+
 function Column({ children }: { children: ReactNode }) {
   return (
     <div
@@ -442,15 +473,25 @@ function Surface() {
       );
     case "generative":
       return (
-        <div className="p-4">
-          <OpenGenerativeUIActivityRenderer
-            activityType="open-generative-ui"
-            agent={null as never}
-            content={GENERATIVE as never}
-            message={null as never}
+        <CopilotChatConfigurationProvider agentId="default" threadId="tt">
+          <ChatTranscript
+            messages={[
+              { id: "u1", role: "user", content: "Draw it for me." },
+              {
+                id: "activity-generative",
+                role: "activity",
+                activityType: "open-generative-ui",
+                content: GENERATIVE,
+              } as Message,
+            ]}
+            restoring={false}
           />
-        </div>
+        </CopilotChatConfigurationProvider>
       );
+    case "playground":
+      return newComponent ? (
+        <RouterProvider router={newComponent as never} />
+      ) : null;
     case "mcp":
       return <McpApp />;
     case "terminal":
@@ -484,6 +525,7 @@ if (root)
         <CopilotKitProvider
           runtimeUrl="/api/copilotkit"
           {...generativeUiProviderOptions(true)}
+          renderActivityMessages={SANDBOXED_FRAME_RENDERERS}
         >
           <TooltipProvider>
             <Column>
