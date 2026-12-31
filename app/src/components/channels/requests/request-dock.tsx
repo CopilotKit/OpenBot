@@ -111,6 +111,8 @@ export type RequestDockOptions = {
   onStop?: (request: BotRequest) => void;
   /** Take the work over from the Bot (the main chat's `useTakeOver` for the request's conversation). */
   onTakeOver?: (request: BotRequest) => void;
+  /** Whether Take over is offered beside this request: only work a Bot drives in a subthread. */
+  canTakeOver?: (request: BotRequest) => boolean;
   /** Go to a request answered in the conversation itself (`answeredIn: conversation`). */
   onShowInConversation?: (request: BotRequest) => void;
 };
@@ -523,7 +525,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             )}
             <span>{inLater ? "Bring back" : "Later"}</span>
           </button>
-          {options.onTakeOver ? (
+          {options.onTakeOver && (options.canTakeOver?.(selected) ?? true) ? (
             <button
               aria-label="Take over"
               className="rd-take-over"

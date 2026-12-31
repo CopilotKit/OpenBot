@@ -240,6 +240,34 @@ export function useTakeOver(conversationId: string) {
   };
 }
 
+/**
+ * Take over the subthread a piece of work runs in, named when it is pressed: the dock's Take over, in a
+ * main chat that lists its subthreads' requests. It names the subthread's run as last read, reading it
+ * first if this tab hasn't, then opens the subthread, where the person now drives.
+ */
+export function useTakeOverWork() {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const mutation = useMutation(takeOverMutationOptions(queryClient));
+  return {
+    takeOver: async (conversationId: string) => {
+      const channel = await queryClient.ensureQueryData(
+        channelQueryOptions(conversationId),
+      );
+      await mutation.mutateAsync({
+        conversationId,
+        expectedRun: channel.run ?? 0,
+      });
+      await navigate({
+        params: { channelId: conversationId },
+        to: "/channel/$channelId",
+      });
+    },
+    pending: mutation.isPending,
+    error: mutation.error,
+  };
+}
+
 /** Hand a subthread back to its Bot, naming the run this tab last read. */
 export function useHandBack(conversationId: string) {
   const queryClient = useQueryClient();
