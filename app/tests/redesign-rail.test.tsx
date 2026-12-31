@@ -311,7 +311,8 @@ describe.skipIf(!asked)("the Bot rail", () => {
             .getAttribute("aria-description"),
         ).toBeTruthy();
         await rail.getByRole("button", { name: "Scout" }).click();
-        await page.waitForURL(`${ORIGIN}/bot?agent=scout`);
+        // Its main chat, the one conversation with it from every app.
+        await page.waitForURL(`${ORIGIN}/channel/main-scout`);
         await page.waitForFunction(
           () =>
             document
