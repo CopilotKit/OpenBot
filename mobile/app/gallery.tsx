@@ -19,6 +19,8 @@ import {
 } from "../src/approval-words";
 import { chatModelOptions } from "../src/chat-model";
 import { ItemCard } from "../src/check-ins";
+import { ImportGallery } from "../src/imports/gallery";
+import { InboxGallery } from "../src/inbox/inbox-gallery";
 import {
   AccessLost,
   BotOrb,
@@ -96,8 +98,6 @@ import {
   IconTool,
   IconTrash,
 } from "../src/icons";
-import { ImportGallery } from "../src/imports/gallery";
-import { InboxGallery } from "../src/inbox/inbox-gallery";
 import { MainChatGallery } from "../src/main-chat/gallery";
 import { BotRow, GripGlyph } from "../src/personal-order/bot-row";
 import { GroupHeading } from "../src/personal-order/group-heading";
