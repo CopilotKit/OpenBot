@@ -642,7 +642,7 @@ describe.skipIf(!asked)("the new design's message box", () => {
       await page.getByRole("button", { name: "Message options" }).click();
       await page.getByRole("menu").waitFor();
       const items = page.getByRole("menuitem");
-      expect(await items.allInnerTexts()).toEqual([
+      await expectSettled(() => items.allInnerTexts()).toEqual([
         "Attach a file",
         "Hand back to Travel desk",
       ]);
