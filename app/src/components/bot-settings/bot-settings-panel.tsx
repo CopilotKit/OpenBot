@@ -1,4 +1,4 @@
-import type { FinishName } from "@openbot/tokens/finishes";
+import { type FinishName, finishNamed } from "@openbot/tokens/finishes";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, type LinkComponentProps } from "@tanstack/react-router";
 import { type ComponentType, type ReactNode, useId, useState } from "react";
@@ -53,7 +53,6 @@ import {
 import type { AgentProfile } from "@/lib/agents/queries";
 import { useBotSharing } from "@/lib/agents/sharing";
 import { shownSubtitle } from "@/lib/agents/subtitle";
-import type { BotFinishName } from "@/lib/api/generated/model";
 import { approvalSettingsOptions, botSkipQueryOptions } from "@/lib/approvals";
 import { setBotPausedMutationOptions } from "@/lib/bot-lifecycle/mutations";
 import {
@@ -288,7 +287,7 @@ function Intro({
   const finish = useMutation(
     setAgentFinishMutationOptions(queryClient, bot.id),
   );
-  const chosen = botFinish(bot.avatarSeed, bot.finish).finish;
+  const chosen = botFinish(bot.avatarSeed, bot.finish ?? null).finish;
   const triggerId = `${paletteId}-orb`;
   const close = () => {
     setOpen(false);
@@ -301,7 +300,7 @@ function Intro({
           <FinishPickerTrigger
             controls={paletteId}
             expanded={open}
-            finish={bot.finish}
+            finish={bot.finish ?? null}
             id={triggerId}
             name={bot.name}
             onToggle={() => setOpen((now) => !now)}
@@ -309,7 +308,12 @@ function Intro({
             size={36}
           />
         ) : (
-          <BotOrb name={bot.name} seed={bot.avatarSeed} size={36} />
+          <BotOrb
+            finish={bot.finish ?? null}
+            name={bot.name}
+            seed={bot.avatarSeed}
+            size={36}
+          />
         )}
         <div>
           {title ? <strong>{title}</strong> : null}
@@ -324,13 +328,13 @@ function Intro({
             // The finish it has already: nothing to save, and the palette closes.
             if (name === chosen.name) return close();
             finish.reset();
-            finish.mutate(name as BotFinishName, {
+            finish.mutate(name, {
               onSuccess: () => setSaid(`${bot.name} · ${labelOf(name)}`),
             });
             setSaid(`${bot.name} · ${labelOf(name)}`);
           }}
           onClose={close}
-          value={chosen.name as FinishName}
+          value={chosen.name}
         />
       ) : null}
       {finish.error ? (
@@ -345,8 +349,8 @@ function Intro({
   );
 }
 
-function labelOf(name: string): string {
-  return botFinish("", name).finish.label;
+function labelOf(name: FinishName): string {
+  return finishNamed(name)?.label ?? name;
 }
 
 /** The Bot's profile page in the panel. */

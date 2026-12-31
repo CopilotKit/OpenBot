@@ -1,4 +1,4 @@
-import type { ComponentProps, ComponentType } from "react";
+import type { ComponentType } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { BotOrb } from "@/components/agents/bot-orb";
 import {
@@ -276,14 +276,6 @@ function HandoffRow({
   );
 }
 
-/*
- * The orb in a finish. BotOrb takes the finish to draw from the new design's orbs; this reads the
- * prop until that lands everywhere (as the finish picker does).
- */
-const Orb = BotOrb as ComponentType<
-  ComponentProps<typeof BotOrb> & { finish?: string | null }
->;
-
 /** The body of a done card: the row the action changed, as the Bot page draws it. */
 function Done({ result }: { result: ManageBotResult }) {
   const { state, action } = result;
@@ -332,8 +324,8 @@ function Done({ result }: { result: ManageBotResult }) {
             <ItemMedia>
               {/* In the new design the copy is drawn as its orb, in the finish it kept. */}
               {redesign ? (
-                <Orb
-                  finish={result.copy.finish}
+                <BotOrb
+                  finish={result.copy.finish ?? null}
                   name={result.copy.name}
                   seed={result.copy.avatarSeed}
                   size={28}
