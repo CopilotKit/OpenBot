@@ -44,7 +44,7 @@ export function SharedConversationsSection() {
             <ItemTitle>Shared conversations</ItemTitle>
             <ItemDescription className="line-clamp-none">
               {setting.data.enabled
-                ? "People it's offered to can start conversations with other people and Bots. Bots there can't use anyone's personal accounts."
+                ? "Everyone in the organization can start conversations with each other and Bots. A Bot there uses only the asker's own accounts."
                 : "Off. Nobody can start or open a shared conversation."}
             </ItemDescription>
           </ItemContent>

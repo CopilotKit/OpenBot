@@ -4223,7 +4223,7 @@ paths:
         - Conversations
       operationId: listConversations
       summary: List conversations
-      description: 'Return one page of the caller''s conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. archived and driver narrow the page in the same order, with q, botId or neither; left out, every conversation is listed as before, archived ones included. Pins keep this order too: pinRank says the order the caller put their pins in. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the caller''s conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order; where getDeployment says listFilters, q and botId go together, for a search of one Bot''s conversations. unread, needsInput, pinned and shared narrow the page the same way, with q, botId or neither, where getDeployment says listFilters; order title-first puts the conversations whose own name holds q first. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. archived and driver narrow the page in the same order, with q, botId or neither; left out, every conversation is listed as before, archived ones included. Pins keep this order too: pinRank says the order the caller put their pins in. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -4248,7 +4248,7 @@ paths:
             default: all
         - name: botId
           in: query
-          description: Only the conversations this Bot takes part in, one-Bot and group alike. A Bot the caller has no conversations with answers an empty page. Cannot be combined with q.
+          description: Only the conversations this Bot takes part in, one-Bot and group alike. A Bot the caller has no conversations with answers an empty page. Goes with q, for a search of this Bot's conversations, only where getDeployment says listFilters; a server older than it refuses the two together with 400.
           schema:
             type: string
             minLength: 1
@@ -4270,6 +4270,35 @@ paths:
           description: Only the conversations a person drives (person) or a Bot drives (bot), as each one's driver says. Absent, both. A client sends it only where getDeployment says personalOrder.
           schema:
             $ref: '#/components/schemas/ConversationDriverFilter'
+        - name: unread
+          in: query
+          description: 'true for only the conversations with something new to the caller, false for only the ones without: a message from a Bot or another person since they last read it, as the server decides unread for the caller''s sidebar, where a Bot saying it took work on or how far it got never counts. Absent, both. A client sends it only where getDeployment says listFilters.'
+          schema:
+            type: boolean
+        - name: needsInput
+          in: query
+          description: 'true for only the conversations where something waits on the caller: a request listRequests lists open for them there (a question, an approval, a run paused at its limit) that they haven''t put off with Later. false for only the ones where nothing does. Absent, both. A client sends it only where getDeployment says listFilters.'
+          schema:
+            type: boolean
+        - name: pinned
+          in: query
+          description: true for only the conversations the caller pinned, false for only the ones they didn't. Absent, both. A client sends it only where getDeployment says listFilters.
+          schema:
+            type: boolean
+        - name: shared
+          in: query
+          description: 'true for only the conversations the caller has with somebody else besides one Bot: another person (a shared or group conversation with people) or more than one Bot. false for only their conversations with one Bot and nobody else. Absent, both. A client sends it only where getDeployment says listFilters.'
+          schema:
+            type: boolean
+        - name: order
+          in: query
+          description: 'How a search page is ordered. recent, the default and what a server older than it always does: pinned first, then the most recently used. title-first, read only with q: the conversations whose own name (what they are called, as summary says) holds q come first, then the rest, each part the most recently used first, pins not leading. A cursor belongs to the order that made it. A client sends title-first only where getDeployment says listFilters.'
+          schema:
+            type: string
+            enum:
+              - recent
+              - title-first
+            default: recent
         - $ref: '#/components/parameters/ConversationLimit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -5624,7 +5653,7 @@ paths:
         - Conversations
       operationId: sendConversationMessage
       summary: Send a message for the server to answer
-      description: Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is for the people in it, and no Bot answers it. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held. Where getDeployment says sharedConversationAttachments, a message in a shared conversation carries files too, the ones attachmentIds names, or without it the files held for the next message as above. They are kept on the message for everyone in the conversation to read (its files, and listConversationFiles), and go to every Bot the message names as the sender's files. Whoever is no longer in the conversation can't read them, at any address.
+      description: 'Send the caller''s message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. The message''s id is the caller''s own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held. Where getDeployment says sharedConversationAttachments, a message in a shared conversation carries files too, the ones attachmentIds names, or without it the files held for the next message as above. They are kept on the message for everyone in the conversation to read (its files, and listConversationFiles), and go to every Bot the message names as the sender''s files. Whoever is no longer in the conversation can''t read them, at any address.'
       security:
         - webSession: []
         - appOAuth:
@@ -21912,7 +21941,7 @@ paths:
         - Bots
       operationId: duplicateBot
       summary: Duplicate a Bot
-      description: Make a private copy of a Bot the caller can see, owned by the caller, with its address and its key. The copy keeps a computer of its own only when the caller may give it one. Needs the caller's Bots switch.
+      description: 'Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original''s key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot''s auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller''s Bots switch.'
       security:
         - webSession: []
         - appOAuth:
@@ -33236,7 +33265,7 @@ paths:
         - Artifacts
       operationId: listArtifacts
       summary: List artifacts
-      description: 'Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search and kinds that made it.'
+      description: 'Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. botId narrows it to one Bot''s artifacts, as that Bot''s Artifacts page lists them, the caller''s pins first. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search, kinds and botId that made it.'
       security:
         - webSession: []
         - appOAuth:
@@ -33265,6 +33294,13 @@ paths:
             maxItems: 20
             items:
               $ref: '#/components/schemas/ArtifactKind'
+        - name: botId
+          in: query
+          description: 'Only the artifacts made in one of the caller''s own conversations that this Bot takes part in (its main chat, its subthreads and the group ones), among those the caller can open, with the ones the caller pinned first, then the most recently changed. A Bot the caller has no conversations with answers an empty page. A client sends it only where getDeployment says listFilters: a server older than it doesn''t read it and lists every artifact.'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -45258,6 +45294,9 @@ components:
         inbox:
           type: boolean
           description: 'Whether the server serves Inbox, the person''s work list across their Bots: dismissing an entry from review (dismissTaskListEntry), what they finished or dismissed a page at a time however long ago (listTaskListHistory), and on the Tasks list the person''s business day (`day`), what they saved for Later (`later`, counts.later) and each closed entry''s day. Reading any of it never starts a run. Absent from a server older than it, which serves none of them.'
+        listFilters:
+          type: boolean
+          description: 'Whether search and lists can be narrowed on the server: listConversations takes q and botId together, the unread, needsInput, pinned and shared filters and order title-first, and listArtifacts takes botId, a Bot''s own artifacts, with each artifact''s source naming the message that made it. Absent from a server older than it, which refuses q with botId and lists every artifact for botId.'
         listEntryChanges:
           type: boolean
           description: 'Whether a list can be changed an entry at a time, every entry not named kept as it is stored: updateTeamModels, updateAppTeamGrants, updateSkillTeamGrants, updateModelAllowlist, updateMcpAllowlist, and routingChanges on updateNotificationSettings. Absent from a server older than it, where an app sends the whole list as it last read it.'
@@ -49381,7 +49420,7 @@ components:
           description: The one Bot to answer. Needed in a conversation that is not a group; in a group, leave it out for every Bot or the ones the message names. In a shared conversation, send botIds instead.
         botIds:
           type: array
-          description: In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it. Not read in any other conversation.
+          description: 'In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it, unless its sender is the only person in the conversation and it has one Bot: then that Bot answers. Not read in any other conversation.'
           minItems: 1
           maxItems: 20
           uniqueItems: true
@@ -49419,7 +49458,7 @@ components:
           description: The message's id.
         queued:
           type: boolean
-          description: True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when the message named no Bot, so no Bot answers it.
+          description: 'True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when no Bot answers it: it named no Bot, and the conversation is not one person''s alone with one Bot.'
     RefusedTurnMessage:
       type: object
       description: The message a refused turn was for.
@@ -68846,6 +68885,12 @@ components:
             - string
             - 'null'
           description: The Bot's turn (its run) that made it, when known.
+        messageId:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+          description: 'The message in that conversation that made it, as the conversation''s messages name it: the Bot''s message that called the tool, or the reply a person made an artifact of. An app opens the conversation at it for Show in conversation. Null when it isn''t known (an artifact made before servers kept it, or not from a message). Absent from a server older than it, which an app reads as null.'
     ArtifactSummary:
       type: object
       description: One artifact, as a list shows it. The can fields are the server's verdicts about the caller.
@@ -68908,7 +68953,7 @@ components:
       properties:
         artifacts:
           type: array
-          description: Most recently changed first.
+          description: Most recently changed first; with botId, the caller's pins first, then the most recently changed.
           items:
             $ref: '#/components/schemas/ArtifactSummary'
         nextCursor:
@@ -68951,6 +68996,12 @@ components:
           maxLength: 200
           pattern: ^[^\x00]*[^\s\x00][^\x00]*$
           description: The Bot's turn (its run) in that conversation.
+        messageId:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: 'The message in that conversation it was made from, such as the reply a person made an artifact of, as the conversation''s messages name it. Kept as sent, for Show in conversation. A client sends it only where getDeployment says listFilters: a server older than it refuses it with 400.'
     CreateArtifactRequest:
       type: object
       additionalProperties: false

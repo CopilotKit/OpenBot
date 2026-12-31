@@ -122,6 +122,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether the server serves Inbox, the person's work list across their Bots: dismissing an entry from review (dismissTaskListEntry), what they finished or dismissed a page at a time however long ago (listTaskListHistory), and on the Tasks list the person's business day (`day`), what they saved for Later (`later`, counts.later) and each closed entry's day. Reading any of it never starts a run. Absent from a server older than it, which serves none of them.",
       ),
+    listFilters: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether search and lists can be narrowed on the server: listConversations takes q and botId together, the unread, needsInput, pinned and shared filters and order title-first, and listArtifacts takes botId, a Bot's own artifacts, with each artifact's source naming the message that made it. Absent from a server older than it, which refuses q with botId and lists every artifact for botId.",
+      ),
     listEntryChanges: zod
       .boolean()
       .optional()

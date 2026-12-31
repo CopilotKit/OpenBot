@@ -27,26 +27,25 @@ test("every palette a seed can pick has a finish of its name", () => {
     expect(finishNamed(palette.name)).toBeDefined();
 });
 
-test("the same seed gives the same finish and tilt as the web app", () => {
+test("the same seed gives the same finish as the web app", () => {
   for (const seed of SEEDS) {
     const phone = botFinish(seed);
     const web = webBotFinish(seed);
-    expect([seed, phone.finish.name, phone.tilt, phone.chosen]).toEqual([
+    expect([seed, phone.finish.name, phone.chosen]).toEqual([
       seed,
       web.finish.name,
-      web.tilt,
       web.chosen,
     ]);
   }
 });
 
-test("a saved finish wins, on both, with its own tilt", () => {
+test("a saved finish wins, on both", () => {
   for (const name of FINISH_NAMES) {
     const phone = botFinish("agent_seed-1", name);
     const web = webBotFinish("agent_seed-1", name);
     expect(phone.finish.name).toBe(name);
     expect(phone.chosen).toBe(true);
-    expect(phone.tilt).toBe(web.tilt);
+    expect(web.finish.name).toBe(name);
   }
 });
 

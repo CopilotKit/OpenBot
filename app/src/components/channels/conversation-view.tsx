@@ -64,8 +64,10 @@ import type { PartsNotLoaded } from "@/lib/copilot/parts-not-loaded";
 import type { Retrying } from "@/lib/copilot/reconnecting";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import type { Failure } from "@/lib/load-failure";
+import type { DividerLabel } from "@/lib/main-chat/unread-divider";
 import { useNotificationPermission } from "@/lib/notifications/permission";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
+import { isReplyDraftKey } from "@/lib/requests/dock-memory";
 import { newId } from "../../lib/new-id";
 import {
   type Resend,
@@ -101,6 +103,7 @@ export function ConversationView({
   attached,
   answerPrompt,
   composerPrompt,
+  dock,
   agents = [],
   commands,
   channelId,
@@ -144,7 +147,40 @@ export function ConversationView({
   draftKey,
   composerOpening,
   starting = false,
+  hiddenMessages,
+  divider,
+  onFollowing,
+  aboveComposer,
+  inPlaceOfComposer,
+  composerMenuRows,
+  onTaggedChange,
+  finish,
+  transcriptLabel,
 }: {
+  /** The transcript's name: "Chat with {Bot}" or "Subthread, {title}". Redesign only. */
+  transcriptLabel?: string;
+  /** The finish of the conversation's Bot (`finishAttributes`), set on the whole conversation. Redesign only. */
+  finish?: string;
+  /** Told every Bot tagged in the message box: forwarded to the composer. Redesign only. */
+  onTaggedChange?: ComposerProps["onTaggedChange"];
+  /** Rows under "Attach a file" in the message box's + menu: Hand back, in a subthread. */
+  composerMenuRows?: ComposerProps["menuRows"];
+  /** Told whether the transcript follows its end: forwarded to the transcript. Redesign only. */
+  onFollowing?: (following: boolean) => void;
+  /** A main chat's messages left out (`shownWork`): forwarded to the transcript. Redesign only. */
+  hiddenMessages?: ReadonlySet<string>;
+  /** A main chat's unread line: forwarded to the transcript. Redesign only. */
+  divider?: { at: string; label: DividerLabel };
+  /**
+   * Drawn right above the message box, in its column: in a main chat or subthread, the dock's slot
+   * and the line that says what Send will do (`MainChatStack`). Redesign only.
+   */
+  aboveComposer?: ReactNode;
+  /**
+   * Drawn in place of the message box: the bar of a subthread its Bot drives, with Take over.
+   * Redesign only.
+   */
+  inPlaceOfComposer?: ReactNode;
   messages: readonly Message[];
   threadId?: string;
   busy?: boolean;
@@ -161,6 +197,11 @@ export function ConversationView({
    * request: an answer to a Bot's question. Absent, the composer's own "Ask anything".
    */
   composerPrompt?: { placeholder: string; label: string };
+  /**
+   * The new design's decision dock, right above the message box: what the conversation's Bots wait
+   * on the person for, answered there and nowhere else (`useRequestDock`).
+   */
+  dock?: ReactNode;
   agents?: readonly AgentOption[];
   /**
    * The `/` menu for this Bot's granted skills, supplied by the route that owns grant loading.
@@ -1042,6 +1083,8 @@ export function ConversationView({
     <div
       className="flex flex-col flex-1 min-h-0"
       data-slot="conversation"
+      // The conversation's Bot's colour, for everything in it that takes one (`finishAttributes`).
+      {...(finish ? { "data-finish": finish } : {})}
       ref={dropArea}
     >
       <div className="flex flex-1 min-h-0">
@@ -1055,6 +1098,10 @@ export function ConversationView({
          */}
         <SendAsPersonContext.Provider value={sendAsPerson}>
           <ChatTranscript
+            {...(hiddenMessages ? { hiddenMessages } : {})}
+            {...(divider ? { divider } : {})}
+            {...(onFollowing ? { onFollowing } : {})}
+            {...(transcriptLabel ? { label: transcriptLabel } : {})}
             threadId={threadId}
             {...(channelId ? { conversationId: channelId } : {})}
             busy={busy}
@@ -1113,6 +1160,7 @@ export function ConversationView({
          */}
         {attached ||
         answerPrompt ||
+        dock ||
         disabled ||
         starting ||
         stopped ||
@@ -1128,90 +1176,97 @@ export function ConversationView({
           <Card className="mb-2 rounded-xl" data-slot="composer-drawer">
             {attached}
           </Card>
-        ) : answerPrompt ? null : (
+        ) : answerPrompt || dock ? null : (
           starterSuggestions
         )}
-        <Composer
-          answerPrompt={answerPrompt}
-          // Offer notifications after a first message, and give a pending question priority.
-          header={
-            !attached &&
-            !answerPrompt &&
-            messages.some((message) => message.role === "user") ? (
-              <NotifyPrompt />
-            ) : undefined
-          }
-          key={composerOpening}
-          modelPicker={modelPicker}
-          {...(composerPrompt ?? {})}
-          {...(draftKey ? { draftKey } : {})}
-          agents={agents}
-          autoFocus={autoFocus}
-          // Typing anywhere in the conversation writes here, as ChatGPT's does.
-          takesPageTyping
-          {...(channelId ? { channelId } : {})}
-          holdsFilesUntilSent={holdsFilesUntilSent}
-          // No channel yet: this box's Send makes the conversation (`/channel/new`).
-          startsConversation={channelId === undefined}
-          dropArea={dropArea}
-          severalAgents={severalAgents}
-          {...(attachmentLimits ? { attachmentLimits } : {})}
-          {...(commands ? { commands } : {})}
-          className="relative w-full mt-auto"
-          compact
-          voiceCall={voiceCall}
-          disabled={disabled}
-          {...(onSendHeld ? { onSendHeld } : {})}
-          {...(onAddressedChange ? { onAddressedChange } : {})}
-          droppedAttachments={droppedAttachments}
-          onQueue={
-            queueWhileBusy
-              ? (draft) => {
-                  submit(draft, true);
-                }
-              : undefined
-          }
-          onStop={onStop}
-          onSubmit={(draft) => submit(draft, false)}
-          /*
-           * `inFlight` rather than the `pending` this was given. A drained turn is started from the
-           * effect above rather than from the composer, so the composer's own send tracking knows
-           * nothing about it — told only `pending`, it would believe the conversation was idle for
-           * as long as the drained run took to start, and the next thing typed would open a third
-           * turn instead of joining the queue.
-           */
-          pending={inFlight}
-          /*
-           * THE HALF OF THE PER-MESSAGE CAP THE COMPOSER CANNOT SEE.
-           *
-           * The composer counts what is on its own strip, and parking a message empties it. The
-           * server counts every row this person has staged in that composer's `uploadGroup` that
-           * has not been sent, and parking a message changes nothing about those: `attachedAt` is
-           * written when the message really goes. So without this the two disagree by exactly the
-           * size of the queue, and a ninth pick behind eight parked files is accepted here and
-           * refused on arrival — a 409 the person was given no chance to avoid, phrased as a count
-           * against a strip they can see is empty.
-           *
-           * READ OFF THE QUEUE ON EVERY RENDER RATHER THAN ACCUMULATED, which is what makes it fall
-           * as well as rise. A running total would be right until somebody took a parked message
-           * back, and then it would hold slots that nothing occupies — the same refusal, now issued
-           * by their own client with no round trip to blame it on.
-           *
-           * `queued` and not `queuedIn`: this is a render, so the snapshot is the value React is
-           * drawing from, and the store read exists for the callbacks that cannot wait a render.
-           */
-          queuedAttachmentCount={queued.reduce(
-            (total, message) => total + message.attachments.length,
-            0,
-          )}
-          /*
-           * The caller's answer, not `inFlight`. `running` is true from the instant `start` is
-           * entered, which is before `onSubmit` has done anything at all, so a Stop drawn from
-           * `inFlight` appears while there is still nothing to stop — the press is swallowed and the
-           * message goes anyway.
-           */
-          stoppable={stoppable ?? pending}
-        />
+        {aboveComposer}
+        {dock}
+        {inPlaceOfComposer ?? (
+          <Composer
+            answerPrompt={answerPrompt}
+            // Offer notifications after a first message, and give a pending question priority.
+            header={
+              !attached &&
+              !answerPrompt &&
+              messages.some((message) => message.role === "user") ? (
+                <NotifyPrompt />
+              ) : undefined
+            }
+            // A reply to a request keeps a draft of its own: the box opens again on it, and back.
+            key={`${composerOpening ?? 0}:${draftKey && isReplyDraftKey(draftKey) ? draftKey : ""}`}
+            modelPicker={modelPicker}
+            {...(composerMenuRows ? { menuRows: composerMenuRows } : {})}
+            {...(onTaggedChange ? { onTaggedChange } : {})}
+            {...(composerPrompt ?? {})}
+            {...(draftKey ? { draftKey } : {})}
+            agents={agents}
+            autoFocus={autoFocus}
+            // Typing anywhere in the conversation writes here, as ChatGPT's does.
+            takesPageTyping
+            {...(channelId ? { channelId } : {})}
+            holdsFilesUntilSent={holdsFilesUntilSent}
+            // No channel yet: this box's Send makes the conversation (`/channel/new`).
+            startsConversation={channelId === undefined}
+            dropArea={dropArea}
+            severalAgents={severalAgents}
+            {...(attachmentLimits ? { attachmentLimits } : {})}
+            {...(commands ? { commands } : {})}
+            className="relative w-full mt-auto"
+            compact
+            voiceCall={voiceCall}
+            disabled={disabled}
+            {...(onSendHeld ? { onSendHeld } : {})}
+            {...(onAddressedChange ? { onAddressedChange } : {})}
+            droppedAttachments={droppedAttachments}
+            onQueue={
+              queueWhileBusy
+                ? (draft) => {
+                    submit(draft, true);
+                  }
+                : undefined
+            }
+            onStop={onStop}
+            onSubmit={(draft) => submit(draft, false)}
+            /*
+             * `inFlight` rather than the `pending` this was given. A drained turn is started from the
+             * effect above rather than from the composer, so the composer's own send tracking knows
+             * nothing about it — told only `pending`, it would believe the conversation was idle for
+             * as long as the drained run took to start, and the next thing typed would open a third
+             * turn instead of joining the queue.
+             */
+            pending={inFlight}
+            /*
+             * THE HALF OF THE PER-MESSAGE CAP THE COMPOSER CANNOT SEE.
+             *
+             * The composer counts what is on its own strip, and parking a message empties it. The
+             * server counts every row this person has staged in that composer's `uploadGroup` that
+             * has not been sent, and parking a message changes nothing about those: `attachedAt` is
+             * written when the message really goes. So without this the two disagree by exactly the
+             * size of the queue, and a ninth pick behind eight parked files is accepted here and
+             * refused on arrival — a 409 the person was given no chance to avoid, phrased as a count
+             * against a strip they can see is empty.
+             *
+             * READ OFF THE QUEUE ON EVERY RENDER RATHER THAN ACCUMULATED, which is what makes it fall
+             * as well as rise. A running total would be right until somebody took a parked message
+             * back, and then it would hold slots that nothing occupies — the same refusal, now issued
+             * by their own client with no round trip to blame it on.
+             *
+             * `queued` and not `queuedIn`: this is a render, so the snapshot is the value React is
+             * drawing from, and the store read exists for the callbacks that cannot wait a render.
+             */
+            queuedAttachmentCount={queued.reduce(
+              (total, message) => total + message.attachments.length,
+              0,
+            )}
+            /*
+             * The caller's answer, not `inFlight`. `running` is true from the instant `start` is
+             * entered, which is before `onSubmit` has done anything at all, so a Stop drawn from
+             * `inFlight` appears while there is still nothing to stop — the press is swallowed and the
+             * message goes anyway.
+             */
+            stoppable={stoppable ?? pending}
+          />
+        )}
       </ComposerColumn>
     </div>
   );

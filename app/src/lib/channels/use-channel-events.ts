@@ -149,6 +149,12 @@ export type ChannelActivityEvent = {
   lastMessageAt: string | null;
   lastMessageAgentId: string | null;
   /**
+   * The person who wrote the newest message when it is somebody other than this member, as the list's
+   * `lastMessagePersonId`. Null for a Bot's, this member's own, or a notice. Absent from a server
+   * older than this, and then the row knows nothing of it (`applyChannelEvent`).
+   */
+  lastMessagePersonId?: string | null;
+  /**
    * True when `lastMessage` is a notice and not a message, as the list's `lastMessageIsNotice`. It is
    * about this event's line only: absent, the line is a message.
    */
@@ -325,9 +331,15 @@ export function applyChannelEvent(
    * Who started the turn goes with the message it is about. An event that says nothing of it, from
    * a server older than `lastTurnInitiator`, leaves the row saying nothing either: the old message's
    * would be wrong for the new one. Whether the message was a notice goes with it too, always: an
-   * event says so of a notice and says nothing of a reply.
+   * event says so of a notice and says nothing of a reply. So does which other person wrote it: an
+   * event from an older server says nothing of a person, and the last one's would mark this member's
+   * own new message unread.
    */
-  const { lastMessageIsNotice: _notice, ...row } = previous;
+  const {
+    lastMessageIsNotice: _notice,
+    lastMessagePersonId: _person,
+    ...row
+  } = previous;
   const { lastTurnInitiator: _initiator, ...unsaid } = row;
   next[index] = {
     ...(activity.lastTurnInitiator === undefined ? unsaid : row),

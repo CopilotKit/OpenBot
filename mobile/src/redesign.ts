@@ -3,8 +3,9 @@
  *
  * One switch: `redesign` on what this OpenBot offers the person (getDeployment), offered to a deployment's test
  * organizations first, the way Bot Admin is, and read here as the web app reads it. Absent (a server from before it)
- * or false, the phone keeps today's app unchanged. True, the phone draws the new design, and each part that needs the
- * server shows only where the server says it serves it:
+ * or false, the phone keeps today's app unchanged; so does a phone not signed in, and one still waiting for the
+ * answer, so today's design never flickers away for somebody not offered the new one. True, the phone draws the new
+ * design, and each part that needs the server shows only where the server says it serves it:
  *
  * - `mainConversations`: a main chat per Bot, its subthreads, who drives each, work tags and unread from the server.
  * - `personalOrder`: the person's own Bot order and groups, pin order, archive and restore.
@@ -38,11 +39,18 @@ export const REDESIGN_OFF: RedesignOffer = {
   inbox: false,
 };
 
+/** Whether this answer offers the person the new design. Only an exact `true` does. */
+export function redesignOffered(
+  deployment: Deployment | undefined | null,
+): boolean {
+  return deployment?.redesign === true;
+}
+
 /** What of the new design a deployment answer offers. Only an exact `true` turns anything on. */
 export function redesignOffer(
   deployment: Deployment | undefined | null,
 ): RedesignOffer {
-  if (deployment?.redesign !== true) return REDESIGN_OFF;
+  if (!deployment || !redesignOffered(deployment)) return REDESIGN_OFF;
   return {
     on: true,
     mainConversations: deployment.mainConversations === true,

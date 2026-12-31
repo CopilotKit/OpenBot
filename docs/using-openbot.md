@@ -135,6 +135,35 @@ and nothing changes until you allow it. Deleting a conversation and adding someo
 you every time, and a routine or another Bot's hand-off can't do either. Moving a conversation to
 another Bot is its own card ("move this conversation to Scout").
 
+## Your chat with a Bot, and its subthreads
+
+Where your organization has the new design, each Bot has one chat with you: **Chat with** the Bot.
+It's the same chat on every device, and what you and the Bot said there stays. Open a Bot and you're
+in it.
+
+- **Start a subthread.** Tag another Bot with `@` in your chat with a Bot, and the line above the
+  message box says **New Subthread with** that Bot. Send, and the message starts a subthread of its
+  own, so your chat stays between you and the Bot. In a subthread, tagging a Bot that isn't there yet
+  says **Add to this subthread**, and Send adds it.
+- **Work the Bot does for you.** When a Bot works on something you asked, it says so in your chat and
+  links to the work. Only its latest word on a piece of work is a live link: an older progress line
+  is left out once a newer one arrives, and a question it moved past without your answer is left out
+  too. A question you answered stays, as what was asked. When one message of yours started several
+  pieces of work, the Bot reports once, when all of them are done.
+- **What's new.** Come back to the chat and a line marks **New since you left**. Something that arrives
+  while you read further up is marked **New messages**. The line stays until you send. A Bot saying
+  it has started, or how far it has got, doesn't count as new.
+- **Take over.** A subthread a Bot started for its work is the Bot's: the message box says the Bot
+  **is driving**. Press **Take over** to write in it yourself. Every message, file and Bot stays, and
+  anything the Bot asked you stays open until you answer it on its card.
+- **Hand back.** In a subthread you took over, the message box's **+** menu has **Hand back to** the
+  Bot. Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
+  reports back in your chat. You can't hand back during a call, or while a message of yours is still
+  queued.
+
+You can also ask a Bot: "take over the pricing subthread" or "hand it back to Ledger and tell it to
+send the draft". The Bot shows who drives the subthread now on a card.
+
 ## Write to a Bot while it works
 
 You don't have to wait for a Bot to finish. Type your message and send it while it works. It shows
@@ -1573,6 +1602,17 @@ You can also ask your Bot, for example "How many tokens have I used this month?"
 "How many tokens did each team use last month?". It shows the same numbers as the Usage page, as a
 card in the conversation with its own Export CSV. Only an admin's Bot can read the organization's
 usage, and a Bot shows usage only in a conversation of your own, never one other people read.
+
+## Choose the colour a Bot is drawn in
+
+Each Bot has a finish: the colour or metal its orb and its conversation are drawn in. Ask any of
+your Bots, for example "Draw yourself in Cobalt" or "Make Scout gold". You see the Bot's orb before
+and after on a card and approve it; then everybody who sees the Bot sees the new finish. There are
+sixteen: Ruby, Coral, Tangerine, Sun, Citron, Jade, Lagoon, Azure, Cobalt, Violet, Orchid, Marble,
+Silver, Gold, Bronze and Onyx. A Bot nobody chose one for keeps its own colour.
+
+You need to be the Bot's owner, or an admin for a Bot everyone can use, as for renaming it.
+[More about finishes](coworkers.md#a-bots-finish).
 
 ## Give every Bot in the organization the same instructions
 

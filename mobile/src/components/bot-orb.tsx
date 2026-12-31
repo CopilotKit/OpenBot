@@ -1,5 +1,5 @@
 import { useEffect, useId } from "react";
-import { View } from "react-native";
+import { useColorScheme, View } from "react-native";
 import Animated, {
   cancelAnimation,
   Easing,
@@ -9,8 +9,30 @@ import Animated, {
   withRepeat,
   withTiming,
 } from "react-native-reanimated";
-import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
-import { ORB_SHEEN, orbPalette, type Rgb } from "../orb-palette";
+import Svg, {
+  Circle,
+  ClipPath,
+  Defs,
+  G,
+  RadialGradient,
+  Rect,
+  Stop,
+} from "react-native-svg";
+import { finishLighting, type LightingLayer } from "../finish-lighting";
+import type { Finish } from "../finishes";
+import {
+  botFinish,
+  fadeToWhiteStops,
+  hexRgb,
+  ORB_FOOT_BOX,
+  ORB_GRADIENTS,
+  ORB_RIM_STOPS,
+  ORB_SHEEN,
+  type OrbPalette,
+  orbPalette,
+  type Rgb,
+} from "../orb-palette";
+import { useRedesign } from "../use-redesign";
 
 /**
  * Where each mesh color sits, in % of the orb: the 3×3 grid it was read off, as the web app's orb
@@ -42,16 +64,22 @@ const rgb = ([r, g, b]: Rgb) => `rgb(${r},${g},${b})`;
  */
 export function BotOrb({
   seed,
+  finish,
   name,
   size = 40,
   state = "idle",
 }: {
   seed: string;
+  /** The finish the Bot saved, if any: a name this app may not know, drawn as its seed's then. */
+  finish?: string | null;
   name: string;
   size?: number;
   state?: "idle" | "working";
 }) {
   const colors = orbPalette(seed);
+  const redesign = useRedesign().on;
+  const dark = useColorScheme() === "dark";
+  const drawn = redesign ? botFinish(seed, finish) : undefined;
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const reduceMotion = useReducedMotion();
   const breath = useSharedValue(1);
@@ -79,6 +107,136 @@ export function BotOrb({
       accessibilityLabel={name}
       style={[{ width: size, height: size }, working ? animated : undefined]}
     >
+      {drawn ? (
+        <FinishSphere finish={drawn.finish} dark={dark} id={id} size={size} />
+      ) : (
+        <TodaySphere colors={colors} id={id} size={size} />
+      )}
+    </Animated.View>
+  );
+}
+
+/**
+ * The orb in its finish, as the web app's draws it (app/src/components/agents/bot-orb.tsx), layer for
+ * layer: a sweep of the finish's two colors with a bright spot at the top left and a white light
+ * from the right, a pale rim and a light at the foot, in the paint for light or dark. A material
+ * (Marble and the metals) adds its lighting: a broad reflection, a glint and a lit edge. The web
+ * orb's silk folds aren't drawn: this one, like today's, is drawn without them.
+ */
+function FinishSphere({
+  finish,
+  dark,
+  id,
+  size,
+}: {
+  finish: Finish;
+  dark: boolean;
+  id: string;
+  size: number;
+}) {
+  const paint = dark ? finish.dark : finish.light;
+  const { from, to, hot, rim, glow, light } = paint.sphere;
+  const lighting = finishLighting(finish, paint);
+  const url = (part: string) => `url(#${id}${part})`;
+  const fill = (part: string, opacity?: number) => (
+    <Rect width="100" height="100" fill={url(part)} opacity={opacity} />
+  );
+  const layer = (part: string, place: LightingLayer) => (
+    <RadialGradient
+      id={`${id}${part}`}
+      {...(place.transform
+        ? { cx: "0.5", cy: "0.5", r: "0.5", gradientTransform: place.transform }
+        : {})}
+    >
+      {place.stops.map((stop) => (
+        <Stop
+          key={stop.offset}
+          offset={stop.offset}
+          stopColor={stop.color}
+          stopOpacity={stop.opacity}
+        />
+      ))}
+    </RadialGradient>
+  );
+  const at = (part: keyof typeof ORB_GRADIENTS) => ({
+    cx: "0.5",
+    cy: "0.5",
+    r: "0.5",
+    gradientTransform: ORB_GRADIENTS[part],
+  });
+  return (
+    <Svg width={size} height={size} viewBox="0 0 100 100">
+      <Defs>
+        <ClipPath id={`${id}c`}>
+          <Circle cx="50" cy="50" r="50" />
+        </ClipPath>
+        <RadialGradient id={`${id}s`} {...at("sweep")}>
+          <Stop offset="0" stopColor={from} />
+          <Stop offset="1" stopColor={to} />
+        </RadialGradient>
+        <RadialGradient id={`${id}h`} {...at("hot")}>
+          {fadeToWhiteStops(hexRgb(hot)).map((stop) => (
+            <Stop
+              key={stop.offset}
+              offset={stop.offset}
+              stopColor={stop.color}
+              stopOpacity={stop.opacity}
+            />
+          ))}
+        </RadialGradient>
+        <RadialGradient id={`${id}l`} {...at("light")}>
+          <Stop offset="0" stopColor={ORB_SHEEN} stopOpacity={light} />
+          <Stop offset="1" stopColor={ORB_SHEEN} stopOpacity="0" />
+        </RadialGradient>
+        <RadialGradient id={`${id}r`} {...at("rim")}>
+          {ORB_RIM_STOPS.map((stop) => (
+            <Stop
+              key={stop.offset}
+              offset={stop.offset}
+              stopColor={rim}
+              stopOpacity={stop.opacity}
+            />
+          ))}
+        </RadialGradient>
+        <RadialGradient id={`${id}f`} {...at("foot")}>
+          <Stop offset="0" stopColor={glow} />
+          <Stop offset="1" stopColor={glow} stopOpacity="0" />
+        </RadialGradient>
+        {lighting && layer("sweep", lighting.sweep)}
+        {lighting && layer("glint", lighting.glint)}
+        {lighting && layer("bevel", lighting.bevel)}
+      </Defs>
+      <G clipPath={url("c")}>
+        {fill("s")}
+        {fill("h")}
+        {fill("l")}
+        {lighting && fill("sweep", lighting.sweep.opacity)}
+        {fill("r")}
+        <Rect
+          width={ORB_FOOT_BOX.width}
+          height={ORB_FOOT_BOX.height}
+          transform={ORB_FOOT_BOX.transform}
+          fill={url("f")}
+        />
+        {lighting && fill("glint", lighting.glint.opacity)}
+        {lighting && fill("bevel", lighting.bevel.opacity)}
+      </G>
+    </Svg>
+  );
+}
+
+/** Today's orb: its palette's colors as a soft mesh, a shade, a shine and a frosted rim. */
+function TodaySphere({
+  colors,
+  id,
+  size,
+}: {
+  colors: OrbPalette;
+  id: string;
+  size: number;
+}) {
+  return (
+    <>
       <Svg width={size} height={size} viewBox="0 0 100 100">
         <Defs>
           {PAINT_ORDER.map((index) => (
@@ -139,6 +297,6 @@ export function BotOrb({
         pointerEvents="none"
         className="absolute inset-0 rounded-full border border-foreground/10"
       />
-    </Animated.View>
+    </>
   );
 }
