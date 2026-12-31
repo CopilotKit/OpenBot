@@ -750,6 +750,11 @@ export function settingsAsk(
           reopen: "reopen a task",
           retry: "try a task again",
           stop: "stop a task",
+          // The Inbox's own actions, as its buttons and the tool's card say them.
+          dismiss: "dismiss something from review",
+          restore: "bring something back to review",
+          put_off_request: "save a request for Later",
+          bring_back_request: "bring a request back from Later",
         }[String(asked)] ?? "change your Tasks list"
       );
     case "manage_morning_brief":

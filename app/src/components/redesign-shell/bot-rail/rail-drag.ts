@@ -28,9 +28,15 @@ import type { BotOrder } from "@/lib/sidebar-layout/types";
  * The rows are React's; this only sets attributes and inline translates on them during a drag, and
  * adds its own few marks (the insertion line, the vacancy ring, the pair hint, Ungroup), which it
  * removes when the drag ends.
+ *
+ * The same drag runs the phone's Bots list (`phone`), on the list it is given, as the design mounts
+ * one drag on either list: there a Bot's grip only sorts, its orb also pairs, a group moves by its
+ * grip on touch, and the list scrolls with the panel around it.
  */
 
 export type RailDragHooks = {
+  /** The phone's Bots list rather than the rail. */
+  phone?: boolean;
   /** The orbs-only rail: no names beside the orbs. */
   compact: () => boolean;
   /** Something modal is open: a press there is not a drag. */
@@ -75,7 +81,16 @@ const ROWS = ":scope > [data-bot-row], :scope > [data-group]";
 const quietMotion = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/** What scrolls the list: the list itself on the rail, the panel around it on a phone. */
+function viewportFor(el: HTMLElement): HTMLElement {
+  for (let n: HTMLElement | null = el; n; n = n.parentElement)
+    if (/auto|scroll/.test(getComputedStyle(n).overflowY)) return n;
+  return el;
+}
+
 export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
+  const phone = hooks.phone === true;
+  const fit = phone ? "phone" : "desktop";
   const effects = new WeakMap<Element, Animation>();
   let gesture: { lifted: boolean; cancel: () => void } | null = null;
   let pending: Pending | null = null;
@@ -240,11 +255,21 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
     const groupHandle = e.target.closest<HTMLElement>(
       ".rail-group-grip, .rail-group-caption, .rail-group-toggle",
     );
+    // On a phone a finger on a group's name scrolls the list; its grip moves it.
+    if (
+      groupHandle &&
+      phone &&
+      e.pointerType === "touch" &&
+      !groupHandle.matches(".rail-group-grip")
+    )
+      return;
     const handle =
       groupHandle ??
-      e.target.closest<HTMLElement>(".rail-orb") ??
+      e.target.closest<HTMLElement>("[data-grip], .rail-orb") ??
       (e.pointerType !== "touch"
-        ? e.target.closest<HTMLElement>("[data-bot-row]")
+        ? e.target.closest<HTMLElement>(
+            phone ? "[data-bot-press]" : "[data-bot-row]",
+          )
         : null);
     const found = handle?.closest<HTMLElement>(
       groupHandle ? "[data-sortable][data-group]" : "[data-bot-row]",
@@ -252,6 +277,8 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
     if (!handle || !found || found.parentElement !== root) return;
     const source: HTMLElement = found;
     const isGroup = groupHandle !== null;
+    // The grip only sorts; the orb itself can also pair, over the middle of another orb.
+    const sortOnly = phone && handle.matches("[data-grip]");
     const key = (isGroup ? source.dataset.group : source.dataset.botRow) ?? "";
     const pointer = e.pointerId;
     const controller = new AbortController();
@@ -265,6 +292,7 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
     const compact = hooks.compact();
     let rect: DOMRect;
     let box: DOMRect;
+    let viewport: HTMLElement = root;
     let startScroll = 0;
     let slots: (RailSlot & { el: HTMLElement })[] = [];
     let units: (RailSlot & {
@@ -388,9 +416,15 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
         if (compact) document.body.append(prompt);
       }
       root.setAttribute("data-reordering", "");
-      box = root.getBoundingClientRect();
-      startScroll = root.scrollTop;
-      limit = endY + 7;
+      viewport = viewportFor(root);
+      box = viewport.getBoundingClientRect();
+      startScroll = viewport.scrollTop;
+      // A phone's short list ends well above the tab bar: the blank below it is the last drop
+      // place, down to anything after the list (the hidden Bots).
+      limit = phone
+        ? (root.nextElementSibling?.getBoundingClientRect().top ??
+          Number.POSITIVE_INFINITY)
+        : endY + 7;
       // A neighbour caught mid-flight goes on from where it is, not from zero.
       if (!quietMotion())
         for (const s of slots) {
@@ -434,7 +468,7 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
         unchanged &&
         (isGroup ||
           same(drop, next) ||
-          Math.abs(y - anchorY) < AIM_STICKINESS.desktop)
+          Math.abs(y - anchorY) < AIM_STICKINESS[fit])
       )
         return;
       window.clearTimeout(waiting);
@@ -452,7 +486,7 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
     function showBlock(next: Hit | null) {
       if (!start) return;
       const target = next && next.kind === "block" ? next.item : undefined;
-      const size = (start.size ?? 0) + 8;
+      const size = (start.size ?? 0) + (phone ? 6 : 8);
       for (const row of slots) {
         if (moving.includes(row.el)) continue;
         let delta = 0;
@@ -508,7 +542,7 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
       guide.style.translate = `0 ${Math.round(line - origin - 1)}px`;
       // A little room from each neighbour leaves the incoming orb a clean landing.
       for (const dir of [-1, 1]) {
-        const spread = end ? start.h * 0.76 : GAP.desktop;
+        const spread = end ? start.h * (phone ? 1 : 0.76) : GAP[fit];
         const count = end ? Number.POSITIVE_INFINITY : 3;
         for (let k = 0; k < count; k++) {
           const neighbour = slots[dir === 1 ? seam + k : seam - k - 1];
@@ -553,7 +587,7 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
       if (next.kind === "pair") {
         el.setAttribute("data-pair-target", "");
         if (compact && prompt)
-          prompt.style.transform = `translate3d(${Math.round(rect.right + 6)}px,${Math.round(next.item.mid - (root.scrollTop - startScroll))}px,0) translateY(-50%)`;
+          prompt.style.transform = `translate3d(${Math.round(rect.right + 6)}px,${Math.round(next.item.mid - (viewport.scrollTop - startScroll))}px,0) translateY(-50%)`;
         hooks.announce(
           `Group ${hooks.nameOf(key)} with ${hooks.nameOf(next.item.bot ?? "")}`,
         );
@@ -603,7 +637,7 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
         lastT = event.timeStamp;
         lastY = screenY;
       }
-      const scroll = root.scrollTop - startScroll;
+      const scroll = viewport.scrollTop - startScroll;
       const y = screenY + scroll;
       const inside = x >= rect.left - 8 && x <= rect.right + 8;
       const onExit =
@@ -615,7 +649,7 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
       const valid =
         inside &&
         screenY >= box.top - 6 &&
-        screenY <= box.bottom + 6 &&
+        screenY <= box.bottom + (phone ? 0 : 6) &&
         y >= first.y - 7 &&
         y <= limit;
       if (isGroup) dragGroup(y, valid);
@@ -624,8 +658,8 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
           ? { kind: "exit" }
           : valid
             ? (railLocate(slots, start, y, {
-                phone: false,
-                sortOnly: false,
+                phone,
+                sortOnly,
                 paired: drop?.kind === "pair" ? drop.item : undefined,
                 endY,
               }) ?? null)
@@ -648,18 +682,20 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
       const now = performance.now();
       const dt = lastTime ? clamp(1, 34, now - lastTime) : 16;
       lastTime = now;
-      const step = railEdgeScroll(screenY, box, dt, false);
+      const step = railEdgeScroll(screenY, box, dt, phone);
       if (!step) return;
+      // A phone lets the list's bottom padding scroll into reach on a short screen.
+      const maxY = phone ? Math.min(limit, endY + 14) : endY;
       const amount =
         step > 0
-          ? Math.min(step, endY - scroll - box.bottom)
+          ? Math.min(step, maxY - scroll - box.bottom)
           : Math.max(step, first.y - scroll - box.top);
       if (Math.sign(amount) === Math.sign(step) && Math.abs(amount) > 0.4) {
         // One frame with the pointer: WebKit can round a fractional step to a stop.
-        const old = root.scrollTop;
-        root.scrollTop +=
+        const old = viewport.scrollTop;
+        viewport.scrollTop +=
           Math.sign(amount) * Math.max(1, Math.round(Math.abs(amount)));
-        if (old !== root.scrollTop)
+        if (old !== viewport.scrollTop)
           raf = requestAnimationFrame(() => track(event));
       }
     }

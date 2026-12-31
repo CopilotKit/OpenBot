@@ -72,9 +72,11 @@ test("a tab reports its place and puts the focus in no text field", () => {
 
 test("the tab bar's places: Home and the Inbox on the page, the lists their own, never a conversation", () => {
   expect(tabBarOnPage("/")).toBe(true);
-  expect(tabBarOnPage("/approvals")).toBe(true);
+  expect(tabBarOnPage("/inbox")).toBe(true);
   expect(tabBarOnPage("/channel/abc")).toBe(false);
-  expect(tabAt("/approvals", null)).toBe("inbox");
+  expect(tabAt("/inbox", null)).toBe("inbox");
+  // A finding's page is under Inbox, so Inbox stays the current tab there.
+  expect(tabAt("/inbox/findings/i-1", null)).toBe("inbox");
   expect(tabAt("/", null)).toBeNull();
   expect(tabAt("/", "chats")).toBe("subthreads");
   expect(tabAt("/channel/abc", "bots")).toBe("bots");

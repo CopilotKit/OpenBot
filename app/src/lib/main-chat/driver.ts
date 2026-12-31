@@ -32,15 +32,39 @@ export type DrivenChat = {
   run: number;
 };
 
-/** What waits on the person in a Bot-driven subthread, if anything. */
+/**
+ * What waits on the person in a Bot-driven subthread, if anything. `requestId` names the request
+ * (S2's) that Review brings forward.
+ */
 export type Waiting =
   | { kind: "none" }
-  | { kind: "question" }
-  | { kind: "approval" }
+  | { kind: "question"; requestId?: string }
+  | { kind: "approval"; requestId?: string }
   /** A run paused at its own limit ("Keep going?"). */
-  | { kind: "pause" }
+  | { kind: "pause"; requestId?: string }
   /** A request the person must handle themselves, or one a policy blocks. */
-  | { kind: "request" };
+  | { kind: "request"; requestId?: string };
+
+/** A request as far as the driver bar reads it (S2's `BotRequest`). */
+type WaitingRequest = { id: string; kind: string; canAnswer: boolean };
+
+/**
+ * What the driver bar says waits, from the conversation's open requests (newest raised first), as the
+ * design's `status` reads its subthread: a question first (the bar names the Bot, and the question is
+ * answered where it is asked); else the newest request: a run at its limit is a pause, an approval the
+ * person can answer is an approval, and one they can't answer here (theirs to do elsewhere, or one a
+ * policy blocks) or of a kind this app doesn't know is a request.
+ */
+export function waitingFrom(requests: readonly WaitingRequest[]): Waiting {
+  const question = requests.find((request) => request.kind === "question");
+  if (question) return { kind: "question", requestId: question.id };
+  const first = requests[0];
+  if (!first) return { kind: "none" };
+  if (first.kind === "run_limit") return { kind: "pause", requestId: first.id };
+  if (first.kind === "approval" && first.canAnswer)
+    return { kind: "approval", requestId: first.id };
+  return { kind: "request", requestId: first.id };
+}
 
 /** Whether the message box is locked: a subthread its Bot drives. */
 export function composerLocked(chat: DrivenChat): boolean {
@@ -79,15 +103,33 @@ export function canHandBack(chat: DrivenChat): boolean {
   return !chat.main && chat.tookOver && chat.driver === "person";
 }
 
-/** Why Hand back can't go ahead right now, or null when it can. */
+/** Everything that can hold up a hand back, read in one place (`useHandBackBlockers`). */
+export type HandBackBlockers = {
+  inCall: boolean;
+  /** Messages waiting in the subthread's queue. */
+  queued: number;
+  /** A Send the server has not yet confirmed as a message. */
+  sending: boolean;
+  /** Files on the message box still uploading. */
+  uploading: number;
+};
+
+/**
+ * Why Hand back can't go ahead right now, or null when it can: the design's "While an outgoing item
+ * is queued, committed without a receipt or still uploading, block Hand back with the precise
+ * reason", and a call.
+ */
 export function handBackBlocked({
   inCall,
   queued,
-}: {
-  inCall: boolean;
-  queued: number;
-}): string | null {
+  sending,
+  uploading,
+}: HandBackBlockers): string | null {
   if (inCall) return "End the call before handing back this subthread.";
+  if (sending)
+    return "Wait for your message to finish sending before handing back this subthread.";
+  if (uploading > 0)
+    return `Wait for your ${uploading === 1 ? "file" : "files"} to finish uploading, or remove ${uploading === 1 ? "it" : "them"}, before handing back this subthread.`;
   if (queued > 0)
     return "Send or remove queued messages before handing back this subthread.";
   return null;

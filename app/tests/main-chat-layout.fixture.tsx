@@ -56,11 +56,11 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   return Response.json({ detail: "Not found." }, { status: 404 });
 }) as typeof fetch;
 
-const LEDGER = { id: "ledger", name: "Ledger", seed: "ledger" };
+const LEDGER = { id: "ledger", name: "Ledger", seed: "ledger", finish: null };
 const BOTS = new Map([
   [LEDGER.id, LEDGER],
-  ["scout", { id: "scout", name: "Scout", seed: "scout" }],
-  ["atlas", { id: "atlas", name: "Atlas", seed: "atlas" }],
+  ["scout", { id: "scout", name: "Scout", seed: "scout", finish: null }],
+  ["atlas", { id: "atlas", name: "Atlas", seed: "atlas", finish: null }],
 ]);
 
 const MAIN: AgentChannel = {
@@ -161,7 +161,7 @@ function Conversation() {
     <div
       className="flex h-svh flex-col bg-background text-foreground"
       data-slot="conversation"
-      {...finishAttributes(LEDGER.seed)}
+      {...finishAttributes(LEDGER.seed, LEDGER.finish)}
     >
       <div
         className="@container/conversation-header sticky top-0 flex min-h-12 flex-row items-center justify-between gap-2 px-3 py-2 md:min-h-14 md:px-5"

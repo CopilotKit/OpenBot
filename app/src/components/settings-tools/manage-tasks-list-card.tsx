@@ -3,11 +3,14 @@ import { Link } from "@tanstack/react-router";
 import { type ComponentType, Fragment } from "react";
 import {
   IconAlertTriangle,
+  IconArchive,
   IconChecklist,
   IconCircleCheck,
   IconCircleDashed,
+  IconClock,
   IconFileCheck,
   IconHandStop,
+  IconInbox,
   IconMessageQuestion,
   IconPlayerStop,
   IconProgress,
@@ -48,12 +51,18 @@ import {
 } from "./admin-card-parts";
 import { type ChangeView, changeViewOf } from "./admin-tool-results";
 import {
-  isRequestRead,
-  REQUEST_ACTIONS,
+  changeLinesFrom,
+  EntryStanding,
+  entryNowOf,
+  entryPlace,
+  HistoryReadCard,
+  OpenEntryCard,
   RequestStanding,
   RequestsReadCard,
-  requestOf,
-} from "./manage-tasks-list-requests";
+  requestNowOf,
+  useListScreen,
+  usePlaceWords,
+} from "./inbox-card-parts";
 import { NothingListed, OrgChangeBody } from "./organization-card-parts";
 import type { SettingsToolCardProps } from "./registry";
 import { SettingsReadCard } from "./settings-read-card";
@@ -64,8 +73,6 @@ import { SettingsReadCard } from "./settings-read-card";
  * and after, then the task as its own row now reads it: the row's icon and dot, its status in the
  * row's words, the row's line under it (that a stop keeps what was done, why it couldn't finish) and
  * Open to its conversation. Reopen, Try again and Stop are the row's own buttons (task-row.tsx).
- * The requests the Bots wait on (read, put off, brought back) are drawn by
- * manage-tasks-list-requests.tsx, as the decision dock shows them.
  *
  * Everything comes from the tool's structured answer, so the card reads the same live and after a
  * reload. Stacked for the chat column: one section under another, full width.
@@ -82,10 +89,13 @@ const ACTIONS: Record<string, { icon: IconLike; asked: string }> = {
   mark_done: { icon: IconCircleCheck, asked: "Mark a task done" },
   keep_open: { icon: IconCircleDashed, asked: "Keep a task open" },
   say_looks_done: { icon: IconFileCheck, asked: "Say a task looks done" },
+  dismiss: { icon: IconArchive, asked: "Dismiss from review" },
+  restore: { icon: IconInbox, asked: "Bring back to review" },
+  put_off_request: { icon: IconClock, asked: "Save for Later" },
+  bring_back_request: { icon: IconInbox, asked: "Bring back from Later" },
 };
 
 const LIST_TITLE = "Tasks list";
-const TASKS_SCREEN = [{ label: "Tasks", path: TASKS_TAB }] as const;
 
 /* ------------------------------------------------------------------------------------------------
  * The tool's answer, read tolerantly: a field this app doesn't know is ignored.
@@ -198,48 +208,82 @@ export function ManageTasksListCard({
   reason,
 }: SettingsToolCardProps) {
   const action = text(args.action);
-  if (action === "read")
-    return (
-      <TasksReadCard
-        output={output}
-        state={state}
-        {...(reason ? { reason } : {})}
-      />
-    );
-  if (isRequestRead(action))
-    return (
-      <RequestsReadCard
-        output={output}
-        state={state}
-        {...(reason ? { reason } : {})}
-      />
-    );
-  const look = ACTIONS[action] ??
-    REQUEST_ACTIONS[action] ?? { icon: IconChecklist, asked: LIST_TITLE };
-  const change = changeViewOf(output);
+  const read = { output, state, ...(reason ? { reason } : {}) };
+  if (action === "read") return <TasksReadCard {...read} />;
+  if (action === "read_requests") return <RequestsReadCard {...read} />;
+  if (action === "read_history")
+    return <HistoryReadCard view={text(args.view)} {...read} />;
+  if (action === "open") return <OpenEntryCard {...read} />;
+  return (
+    <TasksChangeCard
+      action={action}
+      entryId={text(args.entryId)}
+      output={output}
+      state={state}
+      {...(reason ? { reason } : {})}
+    />
+  );
+}
+
+/**
+ * A change, done: its before and after, then what it changed as its own row now reads it (a task, an
+ * entry in Inbox, or a request), and the list it is on.
+ */
+function TasksChangeCard({
+  action,
+  entryId,
+  output,
+  state,
+  reason,
+}: {
+  action: string;
+  entryId: string;
+  output: Record<string, unknown> | null;
+  state: SettingsToolCardProps["state"];
+  reason?: string;
+}) {
+  const words = usePlaceWords();
+  const look = ACTIONS[action] ?? { icon: IconChecklist, asked: LIST_TITLE };
   const task = taskOf(output?.task);
-  const request = requestOf(output?.request);
+  const entry = entryNowOf(output?.entry);
+  const request = requestNowOf(output?.request);
+  // Inbox on the entry's own row while it is still listed; a dismissed one is no longer there.
+  const listed = entry && entryPlace(entry) !== "dismissed" ? entry.id : "";
+  const screen = useListScreen(listed || (entryId && !entry ? entryId : ""));
+  const view = changeViewOf(output);
+  const change = view && {
+    ...view,
+    changes:
+      view.changes.length > 0
+        ? view.changes
+        : changeLinesFrom(
+            output,
+            entry?.title ?? request?.subject ?? "",
+            words,
+          ),
+  };
   const done = state === "done";
+  const after = task ? (
+    <TaskStanding task={task} />
+  ) : entry ? (
+    <EntryStanding entry={entry} />
+  ) : request ? (
+    <RequestStanding request={request} />
+  ) : null;
   return (
     <AdminChangeCard
-      caption={LIST_TITLE}
+      caption={screen.path === TASKS_TAB ? LIST_TITLE : screen.label}
       footer={
         done && change ? (
           <OrgChangeBody
-            after={
-              task ? (
-                <TaskStanding task={task} />
-              ) : request ? (
-                <RequestStanding request={request} />
-              ) : null
-            }
+            after={after}
             change={change}
-            icon={IconChecklist}
+            icon={look.icon}
             made
-            screens={TASKS_SCREEN}
+            screens={[screen]}
           />
         ) : done ? (
-          <ScreenLinks screens={TASKS_SCREEN} />
+          <ScreenLinks screens={[screen]} />
         ) : null
       }
       icon={look.icon}
@@ -398,10 +442,11 @@ const KIND_ICONS: Record<string, IconLike> = {
 /** At most this many rows a part; the rest are on the Tasks tab. */
 const SHOWN = 5;
 
+/** The list's three parts, named as the list in use names them (`usePlaceWords`). */
 const PARTS = [
-  { state: "needs_you", title: "Needs you", count: "needsYou" },
-  { state: "being_handled", title: "Being handled", count: "beingHandled" },
-  { state: "done", title: "Done", count: "done" },
+  { state: "needs_you", place: "review", count: "needsYou" },
+  { state: "being_handled", place: "progress", count: "beingHandled" },
+  { state: "done", place: "done", count: "done" },
 ] as const;
 
 function TasksReadCard({
@@ -413,6 +458,8 @@ function TasksReadCard({
   state: SettingsToolCardProps["state"];
   reason?: string;
 }) {
+  const screen = useListScreen();
+  const words = usePlaceWords();
   const entries = entriesOf(output?.entries);
   const counts = countsOf(output?.counts);
   const total = counts
@@ -428,13 +475,13 @@ function TasksReadCard({
           : undefined
       }
       icon={IconChecklist}
-      link={{ to: TASKS_TAB, label: "Open Tasks" }}
+      link={{ to: screen.path, label: `Open ${screen.label}` }}
       state={state}
       title={LIST_TITLE}
       {...(reason ? { reason } : {})}
     >
       {total === 0 ? (
-        <NothingListed>Nothing on your Tasks list.</NothingListed>
+        <NothingListed>Nothing in {screen.label}.</NothingListed>
       ) : (
         PARTS.map((part) => {
           const rows = entries.filter((one) => one.state === part.state);
@@ -442,9 +489,10 @@ function TasksReadCard({
           if (count === 0) return null;
           const more = Math.max(0, count - Math.min(rows.length, SHOWN));
           return (
-            <section aria-label={part.title} key={part.state}>
+            <section aria-label={words[part.place]} key={part.state}>
               <CardLabel>
-                {part.title} <span className="tabular-nums">{count}</span>
+                {words[part.place]}{" "}
+                <span className="tabular-nums">{count}</span>
               </CardLabel>
               <CardRows>
                 {rows.slice(0, SHOWN).map((entry, index) => (
@@ -457,7 +505,7 @@ function TasksReadCard({
                   <>
                     {rows.length > 0 ? <Separator /> : null}
                     <p className="px-3 py-2.5 text-muted-foreground text-xs">
-                      And {more} more on your Tasks list.
+                      And {more} more in {screen.label}.
                     </p>
                   </>
                 ) : null}

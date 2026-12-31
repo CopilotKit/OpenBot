@@ -183,6 +183,8 @@ function ComputerMark({ computer }: { computer: ComputerProfile }) {
     return (
       <ItemMedia>
         <AbstractAvatar
+          // The Bot's saved finish; undefined only while the Bot list loads, drawn from its seed.
+          finish={bot?.finish}
           name={bot?.name ?? nameFor(computer.botId)}
           seed={bot?.avatarSeed ?? computer.botId}
           size={26}

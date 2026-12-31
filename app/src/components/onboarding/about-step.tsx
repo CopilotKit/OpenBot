@@ -1,6 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as React from "react";
-import { Button } from "@/components/ui/button";
 import {
   Field,
   FieldDescription,
@@ -12,6 +11,7 @@ import { updateProfileNameMutationOptions } from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { failureOf } from "@/lib/load-failure";
+import { trackOnboarding } from "@/lib/onboarding/telemetry";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { renameOrganizationMutationOptions } from "@/lib/organizations/mutations";
 import {
@@ -23,13 +23,13 @@ import { useSetup } from "./setup-context";
 import { Stage } from "./stage";
 import {
   StepActions,
+  StepBack,
   StepContinue,
   StepHeading,
   StepReveal,
 } from "./step-content";
 import type { StepProps } from "./step-props";
 import { WorkspacePreview } from "./workspace-preview";
-import { trackOnboarding } from "@/lib/onboarding/telemetry";
 
 /**
  * About you: draft changes are visible in the workspace preview.
@@ -104,6 +104,7 @@ export function AboutStep({ next, back }: StepProps) {
 
   return (
     <Stage
+      identity={{ name, organization: team ? organization : undefined }}
       panel={
         <WorkspacePreview
           identity={{
@@ -124,10 +125,11 @@ export function AboutStep({ next, back }: StepProps) {
                 ? undefined
                 : "Choose the name your Bots will use in this organization."
           }
-          title="Tell us about yourself."
+          title="What should we call you?"
         />
         <form
           className="contents"
+          id="onboarding-about"
           onSubmit={(event) => {
             event.preventDefault();
             if (ready && !saving) void save();
@@ -184,14 +186,15 @@ export function AboutStep({ next, back }: StepProps) {
             </p>
           ) : null}
           <StepActions>
-            <StepContinue disabled={!ready || saving} type="submit">
+            {/* Tied to the form by its id: in the new design's frame it is drawn in the footer. */}
+            <StepContinue
+              disabled={!ready || saving}
+              form="onboarding-about"
+              type="submit"
+            >
               Continue
             </StepContinue>
-            {back && (
-              <Button onClick={back} type="button" variant="ghost">
-                Back
-              </Button>
-            )}
+            {back && <StepBack onClick={back} />}
           </StepActions>
         </form>
       </div>

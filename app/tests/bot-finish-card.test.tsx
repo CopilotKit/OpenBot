@@ -235,7 +235,7 @@ function read(page: Page): Promise<Record<string, Drawn>> {
 
 describe.skipIf(!asked)("a Bot's finish, changed by asking a Bot", () => {
   // Scout has no finish of its own: it is drawn in the one its seed gives.
-  const scoutsOwn = botFinish("scout").finish;
+  const scoutsOwn = botFinish("scout", null).finish;
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
       for (const window of [

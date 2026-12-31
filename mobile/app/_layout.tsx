@@ -220,12 +220,25 @@ function Layout() {
           <Stack.Protected guard={signedIn} redirectTo="/sign-in">
             {/* The tabs, in the platform's tab bar: everything below opens over them. */}
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            {/* Home, in the new design: opened from the Home button at the start of each tab's header. */}
+            <Stack.Screen name="home" options={{ title: "" }} />
             <Stack.Screen name="conversation" options={{ title: "" }} />
             <Stack.Screen name="bot" options={{ title: "" }} />
+            {/* One Bot's subthreads, in the new design: the Subthreads button on a row in the Bots tab. */}
+            <Stack.Screen name="bot-subthreads" options={{ title: "" }} />
             <Stack.Screen
               name="new-conversation"
               options={{
                 title: "New chat",
+                ...SHEET,
+                sheetAllowedDetents: [0.6, SHEET_FULL],
+              }}
+            />
+            {/* Hand a subthread back to its Bot, from the message box's + menu (src/main-chat/). */}
+            <Stack.Screen
+              name="hand-back"
+              options={{
+                title: "Hand back",
                 ...SHEET,
                 sheetAllowedDetents: [0.6, SHEET_FULL],
               }}

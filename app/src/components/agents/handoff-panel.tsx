@@ -220,6 +220,7 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
               <Item size="sm">
                 <ItemMedia>
                   <AbstractAvatar
+                    finish={candidate.finish}
                     name={candidate.name}
                     seed={candidate.avatarSeed}
                     size={28}

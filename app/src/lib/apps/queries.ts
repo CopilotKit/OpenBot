@@ -12,6 +12,7 @@ import type {
   AppTool,
   CatalogueAppEntry,
   DirectoryAppEntry,
+  ListAppDirectoryParams,
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
 
@@ -200,13 +201,26 @@ export function directoryAppsQueryOptions(search: string) {
   });
 }
 
-/** One page of the wider directory, as Browse apps reads it. */
+/**
+ * One page of the wider directory, as Browse apps reads it. `matchedAction` on an app is the action
+ * a search matched, where the server says one (asked with `matchActions`); null or absent, the row
+ * shows the app's summary.
+ */
 export type DirectoryAppPage = {
   apps: DirectoryApp[];
   nextCursor: string | null;
   /** How many apps the whole list holds for this search, or null where the server doesn't say. */
   total: number | null;
+  /** Every category the directory holds, or null where the server doesn't say (an older one). */
+  categories: string[] | null;
 };
+
+/**
+ * What else a directory read narrows by: one of the server's categories, and whether the search
+ * also matches each app's categories and actions. A server sends `categories` only once it
+ * takes both, so neither is asked of one that hasn't said so (`directoryCategoriesQueryOptions`).
+ */
+export type DirectoryNarrowing = { category?: string; matchActions?: boolean };
 
 /** How many apps a page of Browse apps holds: enough to fill the screen, few enough to come at once. */
 const DIRECTORY_PAGE = 50;
@@ -215,34 +229,50 @@ async function directoryPage(
   search: string,
   cursor: string,
   signal: AbortSignal,
+  narrowing: DirectoryNarrowing = {},
+  limit = DIRECTORY_PAGE,
 ): Promise<DirectoryAppPage> {
-  const page = await listAppDirectory(
-    organizationId(),
-    {
-      source: "directory",
-      limit: DIRECTORY_PAGE,
-      /*
-       * And the apps this OpenBot can't connect, last, each saying why (`cannotConnect`), so a person
-       * who looks for one finds it marked not available here, as ChatGPT and Claude mark theirs,
-       * instead of finding nothing or a Connect that can't work.
-       */
-      unavailable: true,
-      ...(search ? { search } : {}),
-      ...(cursor ? { cursor } : {}),
-    },
-    {
-      signal,
-      fallback:
-        "Couldn't load the connectors you can connect. Try again in a moment.",
-    },
-  );
+  // `category` and `matchActions` are the server's newer parameters, asked only where it lists them.
+  const params: ListAppDirectoryParams = {
+    source: "directory",
+    limit,
+    /*
+     * And the apps this OpenBot can't connect, last, each saying why (`cannotConnect`), so a person
+     * who looks for one finds it marked not available here, as ChatGPT and Claude mark theirs,
+     * instead of finding nothing or a Connect that can't work.
+     */
+    unavailable: true,
+    ...(search ? { search } : {}),
+    ...(cursor ? { cursor } : {}),
+    ...(narrowing.category ? { category: narrowing.category } : {}),
+    ...(narrowing.matchActions ? { matchActions: true } : {}),
+  };
+  const page = await listAppDirectory(organizationId(), params, {
+    signal,
+    fallback:
+      "Couldn't load the connectors you can connect. Try again in a moment.",
+  });
   return {
     apps: page.entries.filter(
       (entry): entry is DirectoryAppEntry => entry.source === "directory",
     ),
     nextCursor: page.nextCursor,
     total: page.total ?? null,
+    categories: page.categories ?? null,
   };
+}
+
+/**
+ * The directory's categories, from a one-app read, or null from a server that doesn't list them.
+ * Also says whether the server takes `category` and `matchActions` at all.
+ */
+export function directoryCategoriesQueryOptions() {
+  return queryOptions({
+    queryKey: [...appKeys.all, "directory-categories"],
+    queryFn: async ({ signal }) =>
+      (await directoryPage("", "", signal, {}, 1)).categories,
+    staleTime: 5 * 60_000,
+  });
 }
 
 /** Popular picks need only the first page of an exact-name lookup. */
@@ -263,12 +293,18 @@ export function popularAppQueryOptions(name: string) {
  * server answers the pages in the order the screen draws them (apps you sign in to first, then
  * apps that take a key, each by title), so each page is drawn as it arrives and nothing moves.
  */
-export function directoryAppPagesQueryOptions(search: string) {
+export function directoryAppPagesQueryOptions(
+  search: string,
+  narrowing: DirectoryNarrowing = {},
+) {
+  const narrowed = narrowing.category || narrowing.matchActions;
   return infiniteQueryOptions({
-    queryKey: appKeys.directoryPages(search),
+    queryKey: narrowed
+      ? [...appKeys.directoryPages(search), narrowing]
+      : appKeys.directoryPages(search),
     initialPageParam: "",
     queryFn: ({ pageParam, signal }) =>
-      directoryPage(search, pageParam, signal),
+      directoryPage(search, pageParam, signal, narrowing),
     getNextPageParam: (page: DirectoryAppPage) => page.nextCursor ?? undefined,
   });
 }

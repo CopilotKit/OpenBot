@@ -1,4 +1,5 @@
 import type { Affected, ChangeLine } from "./admin-tool-results";
+import { type CardBot, cardBotOf } from "./card-bot";
 import {
   PROACTIVITY_ACTIONS,
   type ProactivityAction,
@@ -12,7 +13,11 @@ import {
  * the answer, so a card is the same live and after a reload, and asks the server nothing more.
  */
 
-export type BotRef = { id: string; name: string; avatarSeed: string };
+/**
+ * A Bot as a result names it, with its seed and saved finish where the server sends them
+ * (`card-bot.tsx`). Never seeded from its id: a result without them is drawn from the person's list.
+ */
+export type BotRef = CardBot;
 
 export type ManageBotAction =
   | "pause"
@@ -163,11 +168,8 @@ const texts = (value: unknown): string[] =>
     : [];
 
 export function botRefOf(value: unknown): BotRef | undefined {
-  if (!isRecord(value)) return undefined;
-  const id = text(value.id);
-  const name = text(value.name);
-  if (!id || name === undefined) return undefined;
-  return { id, name, avatarSeed: text(value.avatarSeed) ?? id };
+  if (!isRecord(value) || typeof value.id !== "string") return undefined;
+  return cardBotOf(value);
 }
 
 function screenOf(value: unknown): { label: string; path: string } {

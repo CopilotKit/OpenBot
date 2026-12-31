@@ -261,6 +261,13 @@ export type PluginConnection = {
    * sentences, while a missing gate and a closed gate are the same gate.
    */
   checkable?: boolean;
+  /**
+   * Who the account is at the app, such as an email address, on a person's own row. Absent where the
+   * server doesn't say (an older one), null where the app didn't.
+   */
+  accountName?: string | null;
+  /** The person's Bots that can use this connection now. Absent where the server doesn't say. */
+  botIds?: string[];
 };
 
 export type PluginConnections = {
@@ -276,7 +283,11 @@ export type PluginConnections = {
  * called EXPIRED (reported in dogfooding), with the Reconnect card in the conversation beside it.
  */
 export function personalRow(connection: Connection): PluginConnection {
+  // The server's newer fields: absent from an older server, so kept absent here.
+  const { accountName, botIds } = connection;
   return {
+    ...(accountName === undefined ? {} : { accountName }),
+    ...(Array.isArray(botIds) ? { botIds } : {}),
     serverId: connection.appId,
     scope: connection.scope ?? "",
     connectedAt: connection.connectedAt,

@@ -144,10 +144,13 @@ export const MessageDay = memo(function MessageDay({
  */
 export const MessageWorking = memo(function MessageWorking({
   seed,
+  finish,
   name,
   label,
 }: {
   seed: string;
+  /** The finish somebody chose for the Bot, drawn with its seed. */
+  finish: string | null | undefined;
   name: string;
   label: string;
 }) {
@@ -157,7 +160,13 @@ export const MessageWorking = memo(function MessageWorking({
       accessibilityLabel={`${name}: ${label}`}
       className="flex-row items-center gap-2 self-stretch py-0.5"
     >
-      <BotOrb seed={seed} name={name} size={20} state="working" />
+      <BotOrb
+        seed={seed}
+        finish={finish}
+        name={name}
+        size={20}
+        state="working"
+      />
       <Text variant="caption" tone="muted">
         {label}
       </Text>

@@ -74,11 +74,10 @@ paths:
         settings and share them. They can't read conversations, credentials
         or traces, and can't turn support access on themselves. Already on,
         its end moves to the new one, earlier or later. It ends by itself at
-        expiresAt, and an admin can turn it off before then. Every admin of
-        the organization is told, and it is recorded on the audit trail with
-        its end. Only an admin of the organization may turn it on, never a
-        support session. Where Bot Admin isn't offered to the caller, 403
-        BOT_ADMIN_OFF.
+        expiresAt, and an admin can turn it off before then. It is recorded on
+        the audit trail with its end. Only an admin of the organization may
+        turn it on, never a support session. Where Bot Admin isn't offered to
+        the caller, 403 BOT_ADMIN_OFF.
       security:
         - webSession: []
       parameters:

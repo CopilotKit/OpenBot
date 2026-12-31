@@ -82,9 +82,9 @@ import {
   CONNECTION_OPTIONS,
   declaredFramework,
   defaultInstructions,
+  giveNewBotApps,
   poweredBy,
   type Runtime,
-  settleNewBotApps,
 } from "@/lib/agents/new-bot";
 import { publicVisibilityWords } from "@/lib/agents/public-words";
 import { testAgentConnection } from "@/lib/agents/queries";
@@ -470,6 +470,8 @@ function NewBotFlow({
       // that runs here is made on. None for an agent somebody already runs, since nobody said what
       // is behind its address.
       ...(framework ? { harness: framework } : {}),
+      // None of the person's apps until the ones left on are given once it exists.
+      connectedApps: "none",
       // Only a Bot that runs here takes OpenBot's model; an agent somebody runs picks its own.
       ...(!managed && defaultPick
         ? { defaultModel: botDefaultFor(defaultPick, catalogue) }
@@ -503,7 +505,10 @@ function NewBotFlow({
       skillsToTell(brought.length, places),
     );
     giving.current = Promise.allSettled([
-      settleNewBotApps(agent.id, giveable, (app) => !leftOut.has(app)),
+      giveNewBotApps(
+        agent.id,
+        giveable.filter((app) => !leftOut.has(app.key)),
+      ),
       offering,
     ]).then(() => queryClient.invalidateQueries({ queryKey: pluginKeys.all }));
     setCreatedId(agent.id);

@@ -11,9 +11,9 @@ import {
   useState,
 } from "react";
 import {
+  forgetSavedDraft,
   readSavedDraft,
   savedDraftKey,
-  forgetSavedDraft,
 } from "@/components/channels/composer/saved-draft";
 import {
   IconArrowLeft,
@@ -32,8 +32,9 @@ import {
   IconX,
 } from "@/components/icons";
 import { showInChat } from "@/lib/channels/show-in-chat";
-import { finishAttributes } from "@/lib/finish";
 import { useRedesign } from "@/lib/deployment/queries";
+import { finishAttributes } from "@/lib/finish";
+import { failureSaid } from "@/lib/load-failure";
 import {
   rememberedSelection,
   rememberSelection,
@@ -56,7 +57,6 @@ import {
   openRequestsQueryOptions,
   useRequestsServed,
 } from "@/lib/requests/queries";
-import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 import { RequestCard, RequestMark } from "./request-card";
 
@@ -94,7 +94,7 @@ export type RequestDockOptions = {
   /** A Bot's avatar seed, which picks its finish until it has one of its own; else its id. */
   seedOf?: (botId: string) => string | undefined;
   /** The finish somebody chose for a Bot, which wins over its seed's; null or absent: none chosen. */
-  savedFinishOf?: (botId: string) => string | null | undefined;
+  savedFinishOf: (botId: string) => string | null | undefined;
   /** Whether the conversation can take answers: a deleted Bot's can't. */
   active: boolean;
   /**
@@ -140,6 +140,13 @@ export type RequestDock = {
   dock: ReactNode;
   /** The reply being written, while one is. */
   reply: RequestReply | null;
+  /** What waits on the person in this conversation, as the server lists it (newest raised first). */
+  requests: readonly BotRequest[];
+  /**
+   * Bring one request forward, as the driver bar's Review does: selected and open, its title takes the
+   * focus, and it lights in the Bot's tone for a moment (the design's `spotlight`).
+   */
+  review: (requestId: string) => void;
 };
 
 type Orphan = {
@@ -171,6 +178,8 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   const [state, dispatch] = useReducer(dockReducer, EMPTY_DOCK);
   const [orphan, setOrphan] = useState<Orphan | null>(null);
   const [news, setNews] = useState("");
+  // Each Review lights the request again: counted, so the same one asked twice lights twice.
+  const [spotlit, setSpotlit] = useState(0);
   const replyRef = useRef<{ id: string; version: number } | null>(null);
   const sentRef = useRef<string | null>(null);
   const dockRef = useRef<HTMLElement>(null);
@@ -235,6 +244,17 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       `${countWords(count)} pending.${selected ? ` ${selected.subject}` : ""}`,
     );
   }, [state.order.length, state.selectedId, byId]);
+
+  // Brought forward by Review: in view, and lit again from the start (the attribute is the page's).
+  useEffect(() => {
+    if (spotlit === 0) return;
+    const dock = dockRef.current;
+    if (!dock) return;
+    dock.scrollIntoView({ block: "nearest" });
+    dock.removeAttribute("data-spotlight");
+    void dock.offsetWidth;
+    dock.setAttribute("data-spotlight", "");
+  }, [spotlit]);
 
   // Each conversation remembers the request it had selected.
   useEffect(() => {
@@ -385,8 +405,15 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
           }
         : null;
 
+  const review = (requestId: string) => {
+    if (!byId.has(requestId)) return;
+    focusNext.current = true;
+    dispatch({ type: "select", id: requestId });
+    setSpotlit((count) => count + 1);
+  };
+
   if (!on || !options.active || (state.order.length === 0 && !orphan))
-    return { on, dock: null, reply };
+    return { on, dock: null, reply, requests, review };
 
   const later = new Set(state.later);
   const paging = dockPaging(state);
@@ -595,7 +622,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     const asker = request?.askingBotId ?? request?.botId ?? botId;
     return finishAttributes(
       options.seedOf?.(asker) ?? asker,
-      options.savedFinishOf?.(asker),
+      options.savedFinishOf(asker),
     );
   };
 
@@ -775,5 +802,5 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       </span>
     </div>
   );
-  return { on, dock, reply };
+  return { on, dock, reply, requests, review };
 }
