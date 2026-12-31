@@ -183,6 +183,7 @@ async function run(selection: ReturnType<typeof selectBrowserTest>) {
   const releaseLock = acquireBrowserLock(lock);
   let temporary: string | undefined;
   let cleanup: (() => void) | undefined;
+  let failure: { error: unknown } | undefined;
   const stop = new AbortController();
   const interrupt = () => stop.abort();
   process.on("SIGTERM", interrupt);
@@ -292,6 +293,8 @@ async function run(selection: ReturnType<typeof selectBrowserTest>) {
         .split("\n")
         .map((line) => line.split("=", 2)),
     );
+    if (!pin.url || !pin.extract || !pin.sha256)
+      throw new Error("The repository Bun pin is incomplete.");
     const zip = join(temporary, "bun.zip");
     capture(
       [
@@ -305,7 +308,7 @@ async function run(selection: ReturnType<typeof selectBrowserTest>) {
         "12",
         "--output",
         zip,
-        pin.url!,
+        pin.url,
       ],
       temporary,
     );
@@ -315,7 +318,7 @@ async function run(selection: ReturnType<typeof selectBrowserTest>) {
     )
       throw new Error("Bun archive did not match the repository pin.");
     capture(
-      ["unzip", "-p", zip, pin.extract!],
+      ["unzip", "-p", zip, pin.extract],
       temporary,
       systemEnv,
       join(context, "bun"),
@@ -410,21 +413,23 @@ async function run(selection: ReturnType<typeof selectBrowserTest>) {
     console.log(
       `Verified ${selection.engine}: ${selection.file} > ${selection.title}`,
     );
+  } catch (error) {
+    failure = { error };
   } finally {
     process.off("SIGTERM", interrupt);
     process.off("SIGINT", interrupt);
-    try {
-      cleanup?.();
-    } catch (error) {
-      // Another worktree may use the slot only after this guest is accounted for.
-      throw new Error(
-        `Could not verify cleanup. Retained the browser lock and ${temporary}.`,
-        { cause: error },
-      );
-    }
-    if (temporary) rmSync(temporary, { recursive: true, force: true });
-    releaseLock();
   }
+  try {
+    cleanup?.();
+  } catch (error) {
+    // Another worktree may use the slot only after this guest is accounted for.
+    const message = `Could not verify cleanup. Retained the browser lock and ${temporary}.`;
+    if (failure) throw new AggregateError([failure.error, error], message);
+    throw new Error(message, { cause: error });
+  }
+  if (temporary) rmSync(temporary, { recursive: true, force: true });
+  releaseLock();
+  if (failure) throw failure.error;
 }
 
 if (import.meta.main) {

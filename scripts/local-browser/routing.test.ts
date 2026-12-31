@@ -84,10 +84,10 @@ test("the runner requires a single exact pass on its first attempt", () => {
   ).not.toThrow();
   for (const output of [
     header + pass.replace("one", "other") + summary,
-    header + pass + " (attempt 2)" + summary,
-    header + "(skip) fixture > one result" + summary,
-    header + pass + "\n" + pass + summary,
-    "other.browser.test.ts:\n" + pass + summary,
+    `${header}${pass} (attempt 2)${summary}`,
+    `${header}(skip) fixture > one result${summary}`,
+    `${header}${pass}\n${pass}${summary}`,
+    `other.browser.test.ts:\n${pass}${summary}`,
   ]) {
     expect(() => requireSelectedPass(output, selection)).toThrow();
   }
