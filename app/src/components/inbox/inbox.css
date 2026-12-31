@@ -27,8 +27,11 @@
   background: var(--background);
   color: var(--foreground);
 
+  /* A finding's page: a narrower sheet, and its title tracked as the design's sub-page titles are. */
   &[data-finding] {
     --sheet: 676px;
+    --title-track: -0.015em;
+    --title-track-phone: -0.008em;
   }
 
   & .inbox-skip {
@@ -67,7 +70,7 @@
     min-width: 0;
     font-size: 28px;
     line-height: 1.18;
-    letter-spacing: -0.044em;
+    letter-spacing: var(--title-track, -0.044em);
     font-weight: 615;
     outline: none;
   }
@@ -155,7 +158,8 @@
     margin: 22px var(--row-inset) 7px;
     padding: 5px 0;
     font-size: 13px;
-    line-height: 1.35;
+    /* The page's own leading, as the design's subhead takes it from its list. */
+    line-height: 1.5;
     font-weight: 540;
     letter-spacing: -0.01em;
     color: var(--muted-foreground);
@@ -187,32 +191,33 @@
 
   /* A row. */
   & .inbox-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
     margin: 2px 0;
     border-radius: var(--radius-md);
     line-height: 1.5;
   }
-  & .inbox-row[data-expanded] {
-    background: color-mix(in srgb, var(--accent) 62%, transparent);
-  }
-  & .inbox-row-short {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    border-radius: var(--radius-md);
-  }
-  & .inbox-row-short[data-dismissable] {
+  /* Dismiss gets its own hit area, between the title and the action lane. */
+  & .inbox-row[data-dismissable] {
     grid-template-columns: minmax(0, 1fr) auto auto;
     column-gap: 4px;
   }
+  & .inbox-row[data-expanded] {
+    background: color-mix(in srgb, var(--accent) 62%, transparent);
+  }
   @media (hover: hover) and (pointer: fine) {
-    & .inbox-row-short:hover {
+    & .inbox-row:not([data-expanded]):hover {
       background: color-mix(in srgb, var(--accent) 64%, transparent);
     }
-    & .inbox-row-short:hover .inbox-review-toggle {
+    & .inbox-row:hover .inbox-review-toggle {
       color: var(--foreground);
     }
   }
+  /* Where each part sits on the row's grid: title, dismiss, action; then what opens, across it. */
   & .inbox-row-main {
+    grid-column: 1;
+    grid-row: 1;
     display: flex;
     align-items: center;
     gap: 14px;
@@ -255,6 +260,8 @@
   }
 
   & .inbox-dismiss {
+    grid-column: 2;
+    grid-row: 1;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -267,6 +274,9 @@
     width: 15px;
     height: 15px;
   }
+  & .inbox-dismiss span {
+    display: none;
+  }
   @media (hover: hover) and (pointer: fine) {
     & .inbox-dismiss {
       opacity: 0;
@@ -274,12 +284,14 @@
     & .inbox-dismiss:hover {
       color: var(--foreground);
     }
-    & .inbox-row-short:is(:hover, :has(:focus-visible)) .inbox-dismiss {
+    & .inbox-row:is(:hover, :has(:focus-visible)) .inbox-dismiss {
       opacity: 1;
     }
   }
 
   & .inbox-row-actions {
+    grid-column: -2;
+    grid-row: 1;
     display: flex;
     justify-content: flex-end;
     padding-inline-end: var(--row-inset);
@@ -310,12 +322,21 @@
   & .inbox-toggle-chevron {
     display: none;
   }
+  /* Open, the mark gives way to a chevron pointing up, beside Close. */
   & .inbox-review-toggle[aria-expanded="true"] .inbox-toggle-mark {
+    display: none;
+  }
+  & .inbox-review-toggle[aria-expanded="true"] .inbox-toggle-chevron {
+    display: block;
+    grid-column: 1;
+    grid-row: 1;
     rotate: 180deg;
   }
 
   /* What opens under a row. */
   & .inbox-answer {
+    grid-column: 1 / -1;
+    grid-row: 2;
     margin: 3px var(--row-inset) 18px var(--task-indent);
     font-size: 14px;
     line-height: 1.5;
@@ -324,9 +345,11 @@
     margin: 0 0 6px;
     font-size: 14px;
     font-weight: 550;
+  }
+  & .inbox-answer-focus {
     outline: none;
   }
-  & .inbox-answer-heading:focus-visible {
+  & .inbox-answer-focus:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
     border-radius: 2px;
@@ -452,6 +475,8 @@
   }
   & .inbox-finding h3 {
     margin: 20px 0 9px;
+    /* The design's headings keep their own inset; the finding's title takes it too. */
+    padding: 10px 12px 6px;
     font-size: 19px;
     line-height: 1.3;
     letter-spacing: -0.028em;
@@ -459,17 +484,54 @@
     outline: none;
   }
   & .inbox-finding-body {
+    margin-top: 11px;
     font-size: 14.5px;
+    line-height: 1.55;
+  }
+  & .inbox-finding-app {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 19px;
+    height: 19px;
+  }
+  & .inbox-finding-app :is(svg, img) {
+    width: 19px;
+    height: 19px;
+  }
+  & .inbox-send {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    background: var(--foreground);
+    color: var(--background);
+  }
+  & .inbox-send:disabled {
+    opacity: 0.35;
+  }
+  & .inbox-send svg {
+    width: 16px;
+    height: 16px;
+  }
+  /* The source: a filled box round a row, as the design's source sits in its box. */
+  & .inbox-finding-source-box {
+    margin: 16px 0 25px;
+    border-radius: var(--radius-md);
+    background: var(--accent);
   }
   & .inbox-finding-source {
     display: flex;
     align-items: center;
     gap: 10px;
-    margin: 16px 0 25px;
     padding: 10px;
     border-radius: var(--radius-md);
-    background: var(--accent);
     font-size: 13.5px;
+    line-height: 1.55;
   }
   & .inbox-finding-where {
     display: flex;
@@ -479,6 +541,7 @@
   }
   & .inbox-finding-source em {
     font-style: normal;
+    font-size: 12.5px;
     color: var(--muted-foreground);
     overflow-wrap: anywhere;
   }
@@ -531,8 +594,29 @@
   }
   & .inbox-finding-feedback {
     display: flex;
+    align-items: center;
     gap: 4px;
     margin-top: 20px;
+  }
+  & .inbox-finding-feedback button {
+    gap: 6px;
+    min-height: 34px;
+    padding: 7px 10px;
+    font-size: 12px;
+    font-weight: 450;
+    color: var(--muted-foreground);
+  }
+  /* Said once, it stays marked: the Bot's own colour as a dot, as the design marks it. */
+  & .inbox-finding-feedback button[aria-pressed="true"] {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+  & .inbox-finding-feedback button[aria-pressed="true"]::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--bot-ready, var(--foreground));
   }
 
   /* The phone layout. */
@@ -563,7 +647,7 @@
     }
     & .inbox-heading h1 {
       font-size: 20px;
-      letter-spacing: -0.034em;
+      letter-spacing: var(--title-track-phone, -0.034em);
     }
     & .inbox-glyph {
       width: 44px;
@@ -573,13 +657,26 @@
       padding-bottom: 44px;
       scroll-padding-block: 50px 16px;
     }
+    /* On a phone the three tabs share the width equally, each word centred, as the design's do. */
     & .inbox-tabs {
-      gap: clamp(14px, 4.75vw, 25px);
+      gap: 0;
       margin: 0 var(--row-inset) 10px;
     }
     & .inbox-tabs button {
+      flex: 1 1 0;
+      justify-content: center;
       gap: 5px;
       font-size: 13px;
+    }
+    & .inbox-finding-source {
+      font-size: 14.5px;
+    }
+    & .inbox-finding-feedback button {
+      min-height: 44px;
+    }
+    /* Answers under a row are thumb-sized. */
+    & .inbox-answer .inbox-act {
+      min-height: 44px;
     }
     & .inbox-count {
       min-width: 17px;
@@ -590,12 +687,34 @@
     & .inbox-subhead {
       margin-block: 16px 2px;
     }
-    & .inbox-row-short[data-dismissable] {
+    /* A swipe row slides over what's under it, so a row is painted the page's colour. */
+    & .inbox-row:not([data-expanded]) {
+      background: var(--background);
+    }
+    & .inbox-row[data-dismissable] {
       grid-template-columns: minmax(0, 1fr) auto;
       column-gap: 0;
     }
-    & .inbox-row-short > .inbox-dismiss {
+    & .inbox-row > .inbox-dismiss {
       display: none;
+    }
+    /* Under an open row, dismiss stands on its own line, in words. */
+    & .inbox-row[data-expanded] > .inbox-dismiss {
+      display: flex;
+      grid-column: 1 / -1;
+      grid-row: 3;
+      gap: 6px;
+      width: fit-content;
+      min-width: 44px;
+      height: auto;
+      min-height: 44px;
+      margin: 0 var(--row-inset) 6px;
+      padding: 0 6px;
+      font-size: 13px;
+      opacity: 1;
+    }
+    & .inbox-row[data-expanded] > .inbox-dismiss span {
+      display: inline;
     }
     & .inbox-row-main {
       gap: 10px;
@@ -619,6 +738,9 @@
     }
     & .inbox-answer {
       margin-left: var(--row-inset);
+    }
+    & .inbox-row[data-expanded][data-dismissable] > .inbox-answer {
+      margin-bottom: 4px;
     }
     & .inbox-undo {
       inset-inline-start: 50%;

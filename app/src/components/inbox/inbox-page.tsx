@@ -207,7 +207,7 @@ export function InboxPage({
     if (opening && byKey)
       requestAnimationFrame(() => {
         rowElement(page.current, entry.id)
-          ?.querySelector<HTMLElement>(".inbox-answer-heading")
+          ?.querySelector<HTMLElement>(".inbox-answer-focus")
           ?.focus();
       });
   };
@@ -237,6 +237,7 @@ export function InboxPage({
     const onLater = inReview ? saveForLater(entry) : undefined;
     return (
       <InboxRow
+        day={inbox.list.data?.day}
         entry={entry}
         expanded={expanded === entry.id}
         {...(frame ? { frame } : {})}

@@ -1,5 +1,4 @@
 import { useMutation } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import {
   ApprovalDetails,
   QuestionAnswers,
@@ -37,7 +36,8 @@ const settle = () =>
  * - A question: what it asks, and Answer.
  * - A task: what its Bot says, then Mark done and Keep open, or Try again.
  *
- * Its heading takes focus when the keyboard opened it, so the next key reads it, not Allow.
+ * Its first words take focus when the keyboard opened it (`.inbox-answer-focus`), so the next key
+ * reads them, not Allow. The row's title opens where it is worked on, so there is no Open here.
  */
 export function InboxAnswer({ entry }: { entry: TaskListEntry }) {
   const paused = entry.state === "needs_you" ? pausedEntry(entry) : null;
@@ -49,7 +49,7 @@ export function InboxAnswer({ entry }: { entry: TaskListEntry }) {
 
 function Heading({ children }: { children: string }) {
   return (
-    <h3 className="inbox-answer-heading" tabIndex={-1}>
+    <h3 className="inbox-answer-heading inbox-answer-focus" tabIndex={-1}>
       {children}
     </h3>
   );
@@ -126,7 +126,6 @@ function WaitBody({ entry }: { entry: TaskListEntry }) {
 }
 
 function TaskBody({ entry }: { entry: TaskListEntry }) {
-  const navigate = useNavigate();
   const resolve = useMutation({
     ...resolveTaskMutationOptions(queryClient),
     onSettled: settle,
@@ -138,16 +137,22 @@ function TaskBody({ entry }: { entry: TaskListEntry }) {
   });
   const busy = resolve.isPending || keep.isPending || retry.isPending;
   const error = resolve.error ?? keep.error ?? retry.error;
-  const place = entryPlace(entry);
   const isTask = entry.kind === "task";
+  const summary = entry.looksDone?.note || entry.detail;
+  // The row's title is right above, so what opens starts with what the Bot says (as the design's
+  // review does), and that takes the keyboard's focus. With nothing said, a heading for a screen
+  // reader takes it instead.
   return (
     <>
-      <Heading>{entry.title}</Heading>
-      {entry.looksDone?.note || entry.detail ? (
-        <p className="inbox-answer-summary">
-          {entry.looksDone?.note || entry.detail}
+      {summary ? (
+        <p className="inbox-answer-summary inbox-answer-focus" tabIndex={-1}>
+          {summary}
         </p>
-      ) : null}
+      ) : (
+        <h3 className="sr-only inbox-answer-focus" tabIndex={-1}>
+          {entry.title}
+        </h3>
+      )}
       <div className="inbox-answer-actions">
         {isTask && entry.ask === "retry" ? (
           <button
@@ -162,7 +167,6 @@ function TaskBody({ entry }: { entry: TaskListEntry }) {
         {isTask ? (
           <button
             className="inbox-act"
-            data-primary=""
             disabled={busy}
             onClick={() => resolve.mutate({ id: entry.sourceId, done: true })}
             type="button"
@@ -179,21 +183,6 @@ function TaskBody({ entry }: { entry: TaskListEntry }) {
             type="button"
           >
             Keep open
-          </button>
-        ) : null}
-        {place?.kind === "conversation" ? (
-          <button
-            className="inbox-act"
-            data-quiet=""
-            onClick={() =>
-              void navigate({
-                to: "/channel/$channelId",
-                params: { channelId: place.channelId },
-              })
-            }
-            type="button"
-          >
-            Open
           </button>
         ) : null}
         {error ? (

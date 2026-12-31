@@ -1,4 +1,53 @@
-import type { TaskListEntry } from "@/lib/api/generated/model";
+import type { TaskListDay, TaskListEntry } from "@/lib/api/generated/model";
+
+/** A moment as the person's day reads it, in the zone the server counts their day in. */
+function clock(
+  at: number,
+  zone: string | undefined,
+  shape: Intl.DateTimeFormatOptions,
+): string {
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      ...shape,
+      ...(zone ? { timeZone: zone } : {}),
+    }).format(at);
+  } catch {
+    // A zone this browser doesn't know: its own zone, rather than nothing.
+    return new Intl.DateTimeFormat(undefined, shape).format(at);
+  }
+}
+
+/**
+ * WHEN, ON A ROW'S SECOND LINE: the time of day for today ("10:51 AM"), Yesterday, or the date, as the
+ * design's rows say it. Today is the server's business day (`day`), never this device's clock, so a
+ * row raised just before the person's midnight doesn't read as today on a device in another zone.
+ */
+export function rowWhen(
+  entry: Pick<TaskListEntry, "doneAt" | "updatedAt">,
+  day: TaskListDay | null | undefined,
+): string {
+  const at = Date.parse(entry.doneAt ?? entry.updatedAt);
+  if (Number.isNaN(at)) return "";
+  const zone = day?.timeZone || undefined;
+  const start = day ? Date.parse(day.startsAt) : Number.NaN;
+  if (Number.isNaN(start) || at >= start)
+    return clock(at, zone, { hour: "numeric", minute: "2-digit" });
+  if (at >= start - 86_400_000) return "Yesterday";
+  return clock(at, zone, { day: "numeric", month: "short" });
+}
+
+/**
+ * What a row's second line says instead of when, where the entry's state is the news: a task its
+ * Bot says looks done, or one that couldn't finish. As the design's `meta`: a status replaces the time.
+ */
+export function rowNote(
+  entry: Pick<TaskListEntry, "state" | "kind" | "ask" | "looksDone">,
+): string {
+  if (entry.state !== "needs_you" || entry.kind !== "task") return "";
+  if (entry.looksDone) return "Ready for review";
+  if (entry.ask === "retry") return "Couldn’t finish";
+  return "";
+}
 
 /*
  * INBOX: THE PERSON'S ONE WORK LIST ACROSS EVERY BOT, AS RULES. The page (components/inbox) and the
@@ -142,7 +191,12 @@ export function rowAction(entry: TaskListEntry): RowAction {
       ? { label: "Review", mark: "alert", expands: true }
       : entry.ask === "input"
         ? { label: "Answer", mark: "question", expands: true }
-        : { label: "Review", mark: "task", expands: true };
+        : // A tick only where its Bot says it looks done, as the design marks a result ready to review.
+          {
+            label: "Review",
+            mark: entry.looksDone ? "task" : "alert",
+            expands: true,
+          };
   return { label: "Review", mark: "alert", expands: true };
 }
 

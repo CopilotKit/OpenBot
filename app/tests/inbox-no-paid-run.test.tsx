@@ -218,9 +218,7 @@ test("opening Inbox, every tab, a finding, a row by its address, a review and Ba
   expect(inboxReadsUnanswered(unanswered)).toEqual([]);
 }, 60_000);
 
-// Held until the old addresses' redirects are fused in (they come with the screen guide's branch):
-// switch this back to `test` then.
-test.skip("the old Chief of Staff addresses land on Inbox and start nothing either", async () => {
+test("the old Chief of Staff addresses land on Inbox and start nothing either", async () => {
   for (const [from, to] of [
     ["/chief-of-staff", "/inbox"],
     ["/chief-of-staff/tasks", "/inbox"],

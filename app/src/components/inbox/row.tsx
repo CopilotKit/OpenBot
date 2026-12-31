@@ -4,19 +4,25 @@ import { BotOrb } from "@/components/agents/bot-orb";
 import {
   IconAlertTriangle,
   IconArrowUpRight,
-  IconBulb,
-  IconChecklist,
   IconChevronDown,
-  IconMessageQuestion,
+  IconCircleCheck,
+  IconDeviceDesktop,
+  IconInbox,
+  IconMessage,
   IconShieldCheck,
   IconX,
 } from "@/components/icons";
 import { PlaceLink } from "@/components/tasks-list/place-link";
-import type { TaskListEntry } from "@/lib/api/generated/model";
+import type { TaskListDay, TaskListEntry } from "@/lib/api/generated/model";
 import { finishAttributes } from "@/lib/finish";
 import { pressedKey } from "@/lib/hotkeys/hotkeys";
-import { type RowAction, rowAction, rowBot } from "@/lib/inbox/model";
-import { relativeTime } from "@/lib/relative-time";
+import {
+  type RowAction,
+  rowAction,
+  rowBot,
+  rowNote,
+  rowWhen,
+} from "@/lib/inbox/model";
 import { entryPlace } from "@/lib/tasks-list/place";
 import { InboxAnswer } from "./answer";
 import { usePhone } from "./use-phone";
@@ -29,12 +35,13 @@ export type InboxSwipeActions = {
   dismiss?: () => void;
 };
 
-const MARKS: Record<RowAction["mark"], typeof IconChecklist> = {
+/** The design's marks: a tray for a finding, a shield for an approval, a bubble for a question. */
+const MARKS: Record<RowAction["mark"], typeof IconInbox> = {
   approval: IconShieldCheck,
-  question: IconMessageQuestion,
-  task: IconChecklist,
-  finding: IconBulb,
-  computer: IconChecklist,
+  question: IconMessage,
+  task: IconCircleCheck,
+  finding: IconInbox,
+  computer: IconDeviceDesktop,
   alert: IconAlertTriangle,
   open: IconArrowUpRight,
 };
@@ -56,7 +63,10 @@ export function InboxRow({
   onCollapse,
   onLater,
   frame,
+  day,
 }: {
+  /** The person's business day, from the list: what "today" means on the row's second line. */
+  day?: TaskListDay | null | undefined;
   /** Later, where a request stands behind the row: saved at the version the person saw. */
   onLater?: () => void;
   entry: TaskListEntry;
@@ -74,12 +84,8 @@ export function InboxRow({
   const orbSize = usePhone() ? 22 : 28;
   const answerId = useId();
   const Mark = MARKS[action.mark];
-  const meta = [
-    bot?.name,
-    entry.doneAt
-      ? `Done ${relativeTime(entry.doneAt)}`
-      : relativeTime(entry.updatedAt),
-  ]
+  // "Bot · 10:51 AM", or the state where it is the news: "Bot · Ready for review".
+  const meta = [bot?.name, rowNote(entry) || rowWhen(entry, day)]
     .filter(Boolean)
     .join(" · ");
   const findingHref =
@@ -136,7 +142,13 @@ export function InboxRow({
     );
   } else if (action.expands) {
     const press = (event: { detail: number }) => onToggle(event.detail === 0);
-    main = (
+    // The title opens where it is worked on, as every row's title does; Review or Answer opens it
+    // in place. With nowhere to go, the title opens it in place too.
+    main = place ? (
+      <PlaceLink className="inbox-row-main" place={place}>
+        {words}
+      </PlaceLink>
+    ) : (
       <button
         aria-controls={expanded ? answerId : undefined}
         aria-expanded={expanded}
@@ -190,26 +202,15 @@ export function InboxRow({
       data-entry-key={entry.id}
       data-entry-kind={entry.kind}
       data-expanded={expanded ? "" : undefined}
+      data-dismissable={onDismiss ? "" : undefined}
       data-speed={entry.speed}
       data-state={entry.state}
     >
-      <div
-        className="inbox-row-short"
-        data-dismissable={onDismiss ? "" : undefined}
-      >
-        {main}
-        {onDismiss ? (
-          <button
-            aria-label={`Dismiss from review · ${entry.title}`}
-            className="inbox-dismiss"
-            onClick={onDismiss}
-            type="button"
-          >
-            <IconX aria-hidden="true" />
-          </button>
-        ) : null}
-        <div className="inbox-row-actions">{toggle}</div>
-      </div>
+      {/* One grid, as the design's row: the title, then dismiss and the action on its line, what
+          opens under it across the row, then (on a phone, under an open row) dismiss in words. The
+          order is the reading order: title, action, what opened, dismiss. */}
+      {main}
+      <div className="inbox-row-actions">{toggle}</div>
       {expanded ? (
         // biome-ignore lint/a11y/useSemanticElements: what opens under a row is a named group of its answers, not a form's fieldset; Escape here closes it.
         <div
@@ -242,6 +243,18 @@ export function InboxRow({
             </div>
           ) : null}
         </div>
+      ) : null}
+      {onDismiss ? (
+        <button
+          aria-label={`Dismiss from review · ${entry.title}`}
+          className="inbox-dismiss"
+          onClick={onDismiss}
+          type="button"
+        >
+          <IconX aria-hidden="true" />
+          {/* Said beside the X on a phone, where it stands under an open row. */}
+          <span>Dismiss from review</span>
+        </button>
       ) : null}
     </article>
   );

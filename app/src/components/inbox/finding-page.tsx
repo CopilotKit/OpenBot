@@ -9,7 +9,13 @@ import {
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
-import { IconArrowLeft, IconArrowUpRight } from "@/components/icons";
+import { AppMark } from "@/components/chief-of-staff/sees-more";
+import {
+  IconArrowLeft,
+  IconArrowUp,
+  IconChevronRight,
+  IconSettings,
+} from "@/components/icons";
 import {
   ItemFeedback,
   useItemFeedback,
@@ -23,9 +29,12 @@ import {
 import { finishAttributes } from "@/lib/finish";
 import { pressedKey } from "@/lib/hotkeys/hotkeys";
 import { inBackground } from "@/lib/in-background";
-import { inboxTitle } from "@/lib/inbox/model";
+import { inboxTitle, rowWhen } from "@/lib/inbox/model";
 import { restoreFindingMutationOptions } from "@/lib/inbox/mutations";
-import { inboxOffersQueryOptions } from "@/lib/inbox/queries";
+import {
+  inboxCountQueryOptions,
+  inboxOffersQueryOptions,
+} from "@/lib/inbox/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { BotMarkdown } from "@/lib/markdown";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
@@ -34,8 +43,16 @@ import {
   replyToItemMutationOptions,
   resolveSuggestionMutationOptions,
 } from "@/lib/proactive";
-import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
+
+/** The site a link goes to, for a source row with nothing else to name it by. */
+function hostOf(link: string): string {
+  try {
+    return new URL(link).hostname.replace(/^www\./, "");
+  } catch {
+    return link;
+  }
+}
 
 /**
  * A FINDING, ON A PAGE OF ITS OWN IN INBOX: who found it and when, what it is, where it came from,
@@ -49,6 +66,8 @@ export function FindingPage({ itemId }: { itemId: string }) {
   const navigate = useNavigate();
   const read = useQuery(checkInItemQueryOptions(itemId));
   const roster = useQuery(agentListQueryOptions());
+  // The person's day, from the list Inbox already read: what "today" means beside the time.
+  const day = useQuery(inboxCountQueryOptions()).data?.day;
   const item = read.data;
   const title = useRef<HTMLHeadingElement>(null);
 
@@ -137,7 +156,7 @@ export function FindingPage({ itemId }: { itemId: string }) {
     });
 
   return (
-    <Frame>
+    <Frame botId={item.botId}>
       <article
         {...finishAttributes(seed)}
         aria-labelledby="inbox-finding-title"
@@ -150,7 +169,10 @@ export function FindingPage({ itemId }: { itemId: string }) {
           <span className="inbox-finding-who">
             <b>{botName}</b>
             <em>
-              {[item.foundBy, relativeTime(item.createdAt)]
+              {[
+                item.foundBy,
+                rowWhen({ doneAt: null, updatedAt: item.createdAt }, day),
+              ]
                 .filter(Boolean)
                 .join(" · ")}
             </em>
@@ -163,18 +185,34 @@ export function FindingPage({ itemId }: { itemId: string }) {
           <BotMarkdown>{item.detail}</BotMarkdown>
         </div>
         {item.sourceLink ? (
-          <a
-            className="inbox-finding-source"
-            href={item.sourceLink}
-            rel="noreferrer"
-            target="_blank"
-          >
-            <span className="inbox-finding-where">
-              <b>{item.sourceApp ?? "Where it was found"}</b>
-              <em>{item.sourceRef ?? item.sourceLink}</em>
-            </span>
-            <IconArrowUpRight aria-hidden="true" />
-          </a>
+          // What it was found in, then the app, as the design's source row: "Launch email · Test
+          // send" over "Google Drive". It opens in the app, in a new tab.
+          <div className="inbox-finding-source-box">
+            <a
+              className="inbox-finding-source"
+              href={item.sourceLink}
+              rel="noreferrer"
+              target="_blank"
+            >
+              {item.sourceApp ? (
+                <span aria-hidden="true" className="inbox-finding-app">
+                  <AppMark id={item.sourceApp} name={item.sourceApp} />
+                </span>
+              ) : null}
+              <span className="inbox-finding-where">
+                <b>
+                  {item.sourceRef ?? item.sourceApp ?? "Where it was found"}
+                </b>
+                <em>
+                  {item.sourceRef && item.sourceApp
+                    ? item.sourceApp
+                    : hostOf(item.sourceLink)}
+                </em>
+              </span>
+              <span className="sr-only">(opens in a new tab)</span>
+              <IconChevronRight aria-hidden="true" />
+            </a>
+          </div>
         ) : null}
         {isOpen ? (
           <>
@@ -227,9 +265,15 @@ export function FindingPage({ itemId }: { itemId: string }) {
                 Dismiss
               </button>
             </div>
-            <div className="inbox-finding-feedback">
+            {/* biome-ignore lint/a11y/useSemanticElements: a named pair of answer buttons, not a form's fieldset. */}
+            <div
+              aria-label="Was this useful?"
+              className="inbox-finding-feedback"
+              role="group"
+            >
               <ItemFeedback
                 give={give}
+                inWords
                 suggestion={{
                   id: item.id,
                   botId: item.botId,
@@ -330,18 +374,28 @@ function ReplyBox({
         value={text}
       />
       <button
-        className="inbox-act"
+        aria-label="Send"
+        className="inbox-send"
         disabled={disabled || !text.trim()}
         type="submit"
       >
-        Send
+        <IconArrowUp aria-hidden="true" />
       </button>
     </form>
   );
 }
 
-/** The page round a finding: Back to Inbox, the page's title, and the sheet. */
-function Frame({ children }: { children?: ReactNode }) {
+/**
+ * The page round a finding: Back to Inbox, the page's title, the sheet, and (once its Bot is known)
+ * a way to that Bot's proactive checks, as the design's gear: where to change what it looks for.
+ */
+function Frame({
+  children,
+  botId,
+}: {
+  children?: ReactNode;
+  botId?: string | undefined;
+}) {
   return (
     <main
       aria-labelledby="inbox-title"
@@ -361,6 +415,16 @@ function Frame({ children }: { children?: ReactNode }) {
         <h1 id="inbox-title" tabIndex={-1}>
           Finding
         </h1>
+        {botId ? (
+          <Link
+            aria-label="Proactive checks"
+            className="inbox-glyph"
+            params={{ agentId: botId }}
+            to="/bots/$agentId/proactivity"
+          >
+            <IconSettings aria-hidden="true" />
+          </Link>
+        ) : null}
       </header>
       <div className="inbox-body">{children}</div>
     </main>
