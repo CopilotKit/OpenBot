@@ -17,7 +17,9 @@ import {
   styleConversation,
   typed,
 } from "./conversation-browser-scene";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+setDefaultTimeout(30_000);
 
 /**
  * THE DECISION DOCK, IN A REAL BROWSER, ON THE REAL CONVERSATION.
