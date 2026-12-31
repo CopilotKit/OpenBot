@@ -162,7 +162,7 @@ export const CreateConversationJoinTokenResponse = zod
   );
 
 /**
- * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order; where getDeployment says listFilters, q and botId go together, for a search of one Bot's conversations. unread, needsInput, pinned and shared narrow the page the same way, with q, botId or neither, where getDeployment says listFilters; order title-first puts the conversations whose own name holds q first. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. archived and driver narrow the page in the same order, with q, botId or neither; left out, every conversation is listed as before, archived ones included. Pins keep this order too: pinRank says the order the caller put their pins in. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List conversations
  */
 export const listConversationsPathOrganizationIdMin = 1;
@@ -186,6 +186,7 @@ export const listConversationsQueryBotIdMax = 200;
 export const listConversationsQuerySubthreadsOfMin = 1;
 export const listConversationsQuerySubthreadsOfMax = 200;
 
+export const listConversationsQueryOrderDefault = `recent`;
 export const listConversationsQueryLimitDefault = 50;
 export const listConversationsQueryLimitMin = 1;
 export const listConversationsQueryLimitMax = 200;
@@ -218,7 +219,7 @@ export const ListConversationsQueryParams = zod.object({
     .max(listConversationsQueryBotIdMax)
     .optional()
     .describe(
-      "Only the conversations this Bot takes part in, one-Bot and group alike. A Bot the caller has no conversations with answers an empty page. Cannot be combined with q.",
+      "Only the conversations this Bot takes part in, one-Bot and group alike. A Bot the caller has no conversations with answers an empty page. Goes with q, for a search of this Bot's conversations, only where getDeployment says listFilters; a server older than it refuses the two together with 400.",
     ),
   subthreadsOf: zod
     .string()
@@ -227,6 +228,48 @@ export const ListConversationsQueryParams = zod.object({
     .optional()
     .describe(
       "Only the subthreads of this main chat (openMainConversation): the ones the caller started from it and the work its Bot handed out from it, most recently used first, including those the list leaves out otherwise. A conversation that is not the caller's main chat answers an empty page. Cannot be combined with q or botId. A client sends it only where getDeployment says mainConversations.",
+    ),
+  archived: zod
+    .boolean()
+    .optional()
+    .describe(
+      "false for only the conversations the caller hasn't archived, as a sidebar lists them; true for only the ones they archived, to find one again. Absent, both, as a server older than it lists them. A client sends it only where getDeployment says personalOrder.",
+    ),
+  driver: zod
+    .enum(["person", "bot"])
+    .optional()
+    .describe(
+      "Only the conversations a person drives (person) or a Bot drives (bot), as each one's driver says. Absent, both. A client sends it only where getDeployment says personalOrder.",
+    ),
+  unread: zod
+    .boolean()
+    .optional()
+    .describe(
+      "true for only the conversations with something new to the caller, false for only the ones without: a message from a Bot or another person since they last read it, as the server decides unread for the caller's sidebar, where a Bot saying it took work on or how far it got never counts. Absent, both. A client sends it only where getDeployment says listFilters.",
+    ),
+  needsInput: zod
+    .boolean()
+    .optional()
+    .describe(
+      "true for only the conversations where something waits on the caller: a request listRequests lists open for them there (a question, an approval, a run paused at its limit) that they haven't put off with Later. false for only the ones where nothing does. Absent, both. A client sends it only where getDeployment says listFilters.",
+    ),
+  pinned: zod
+    .boolean()
+    .optional()
+    .describe(
+      "true for only the conversations the caller pinned, false for only the ones they didn't. Absent, both. A client sends it only where getDeployment says listFilters.",
+    ),
+  shared: zod
+    .boolean()
+    .optional()
+    .describe(
+      "true for only the conversations the caller has with somebody else besides one Bot: another person (a shared or group conversation with people) or more than one Bot. false for only their conversations with one Bot and nobody else. Absent, both. A client sends it only where getDeployment says listFilters.",
+    ),
+  order: zod
+    .enum(["recent", "title-first"])
+    .default(listConversationsQueryOrderDefault)
+    .describe(
+      "How a search page is ordered. recent, the default and what a server older than it always does: pinned first, then the most recently used. title-first, read only with q: the conversations whose own name (what they are called, as summary says) holds q come first, then the rest, each part the most recently used first, pins not leading. A cursor belongs to the order that made it. A client sends title-first only where getDeployment says listFilters.",
     ),
   limit: zod
     .int()
@@ -244,6 +287,8 @@ export const ListConversationsQueryParams = zod.object({
       "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
     ),
 });
+
+export const listConversationsResponseConversationsItemPinRankMax = 200;
 
 export const listConversationsResponseConversationsItemLastReadMessageIdMax = 500;
 
@@ -324,6 +369,25 @@ export const ListConversationsResponse = zod.object({
           .datetime({ offset: true })
           .describe("When it was started."),
         pinned: zod.boolean().describe("Whether the caller pinned it."),
+        pinRank: zod
+          .string()
+          .max(listConversationsResponseConversationsItemPinRankMax)
+          .nullish()
+          .describe(
+            "Where the caller put it among their pins, which are one list across every Bot in the organization: a sort key compared as bytes, the smaller first. A new pin goes at the end, and future activity never moves a pin; placePinnedConversation moves one. Null when it isn't pinned, and for a pin made before pins had an order, which goes after the ones that have one, newest first. Absent from a server that predates it.",
+          ),
+        archivedAt: zod.iso
+          .datetime({ offset: true })
+          .nullish()
+          .describe(
+            "When the caller archived it, or null when they haven't. An archived conversation is out of their sidebar and counts as nothing unread there until they unarchive it. Absent from a server that predates it. An app reads null and absence alike: as not archived.",
+          ),
+        driver: zod
+          .string()
+          .optional()
+          .describe(
+            "Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task's own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
+          ),
         lastReadAt: zod.iso
           .datetime({ offset: true })
           .nullable()
@@ -446,12 +510,6 @@ export const ListConversationsResponse = zod.object({
           .optional()
           .describe(
             "For a subthread: the main chat it was started from, or that its Bot handed the work out from. Absent for a conversation that is no subthread.",
-          ),
-        driver: zod
-          .string()
-          .optional()
-          .describe(
-            "Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task's own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
           ),
         tookOver: zod
           .boolean()
@@ -776,6 +834,12 @@ export const CreateConversationResponse = zod.object({
         .describe(
           "Whether something in it is new to the caller, as the server decides it: a message from a Bot or another person since they last read it. A Bot saying it took a piece of work on, or how far it has got, is never new, so it doesn't make a conversation unread; its result, a question for the caller, or a failure does. Absent from a server that predates it, where an app decides from lastMessageAt and lastReadAt as before.",
         ),
+      archivedAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller archived it, or null when they haven't. Absent from a server that predates it. An app reads null and absence alike: as not archived.",
+        ),
     })
     .describe("A conversation between the caller and one or more Bots."),
   run: zod
@@ -1081,13 +1145,19 @@ export const GetConversationResponse = zod.object({
         .describe(
           "Whether something in it is new to the caller, as the server decides it: a message from a Bot or another person since they last read it. A Bot saying it took a piece of work on, or how far it has got, is never new, so it doesn't make a conversation unread; its result, a question for the caller, or a failure does. Absent from a server that predates it, where an app decides from lastMessageAt and lastReadAt as before.",
         ),
+      archivedAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller archived it, or null when they haven't. Absent from a server that predates it. An app reads null and absence alike: as not archived.",
+        ),
     })
     .describe("A conversation between the caller and one or more Bots."),
 });
 
 /**
- * Change what the conversation is called, whether the caller has it pinned, which Bot carries it on, or any of them. Only the person who started a conversation may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in. A client offers it only where getDeployment says conversationBotChange.
- * @summary Rename or pin a conversation, or change its Bot
+ * Change what the conversation is called, whether the caller has it pinned, whether they archived it, which Bot carries it on, or any of them. Only the person who started a conversation may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. A new pin goes at the end of the caller's pins (see pinRank and placePinnedConversation), and a person keeps at most 50 pins in an organization: one more is refused 409 with PIN_LIMIT_REACHED. An archive is the caller's own too: it takes the conversation out of their sidebar and nothing else. It stops no work, answers no request, leaves every member and Bot in it, and keeps its pin and pinRank. A routine keeps posting into it, and new messages don't bring it back: only archived false does, the Undo after archiving included. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in. A client offers it only where getDeployment says conversationBotChange, and archived only where it says personalOrder.
+ * @summary Rename, pin or archive a conversation, or change its Bot
  */
 export const updateConversationPathOrganizationIdMin = 1;
 
@@ -1141,6 +1211,12 @@ export const UpdateConversationBody = zod.object({
     .boolean()
     .optional()
     .describe("Whether the caller has it pinned."),
+  archived: zod
+    .boolean()
+    .optional()
+    .describe(
+      "Whether the caller has it archived: true takes it out of their sidebar, false brings it back where it was. Archiving an archived conversation, or bringing back one that isn't, changes nothing. Sent only where getDeployment says personalOrder.",
+    ),
   botId: zod
     .string()
     .min(updateConversationBodyBotIdMin)
@@ -1164,6 +1240,22 @@ export const UpdateConversationResponse = zod
       .boolean()
       .optional()
       .describe("Whether the caller has it pinned, when that was changed."),
+    pinRank: zod
+      .string()
+      .nullish()
+      .describe(
+        "Where it now stands among the caller's pins, when pinned was changed: the end for a new pin, null once unpinned.",
+      ),
+    archived: zod
+      .boolean()
+      .optional()
+      .describe("Whether the caller has it archived, when that was changed."),
+    archivedAt: zod.iso
+      .datetime({ offset: true })
+      .nullish()
+      .describe(
+        "When the caller archived it, when archived was changed; null once it is back.",
+      ),
     botIds: zod
       .array(zod.string())
       .optional()
@@ -1508,6 +1600,12 @@ export const OpenMainConversationResponse = zod.object({
         .describe(
           "Whether something in it is new to the caller, as the server decides it: a message from a Bot or another person since they last read it. A Bot saying it took a piece of work on, or how far it has got, is never new, so it doesn't make a conversation unread; its result, a question for the caller, or a failure does. Absent from a server that predates it, where an app decides from lastMessageAt and lastReadAt as before.",
         ),
+      archivedAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller archived it, or null when they haven't. Absent from a server that predates it. An app reads null and absence alike: as not archived.",
+        ),
     })
     .describe("A conversation between the caller and one or more Bots."),
   created: zod
@@ -1761,6 +1859,12 @@ export const CreateSubthreadResponse = zod.object({
         .optional()
         .describe(
           "Whether something in it is new to the caller, as the server decides it: a message from a Bot or another person since they last read it. A Bot saying it took a piece of work on, or how far it has got, is never new, so it doesn't make a conversation unread; its result, a question for the caller, or a failure does. Absent from a server that predates it, where an app decides from lastMessageAt and lastReadAt as before.",
+        ),
+      archivedAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller archived it, or null when they haven't. Absent from a server that predates it. An app reads null and absence alike: as not archived.",
         ),
     })
     .describe("A conversation between the caller and one or more Bots."),
@@ -4250,7 +4354,7 @@ export const ListConversationMessagesResponse = zod.object({
 });
 
 /**
- * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is for the people in it, and no Bot answers it. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held. Where getDeployment says sharedConversationAttachments, a message in a shared conversation carries files too, the ones attachmentIds names, or without it the files held for the next message as above. They are kept on the message for everyone in the conversation to read (its files, and listConversationFiles), and go to every Bot the message names as the sender's files. Whoever is no longer in the conversation can't read them, at any address.
+ * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held. Where getDeployment says sharedConversationAttachments, a message in a shared conversation carries files too, the ones attachmentIds names, or without it the files held for the next message as above. They are kept on the message for everyone in the conversation to read (its files, and listConversationFiles), and go to every Bot the message names as the sender's files. Whoever is no longer in the conversation can't read them, at any address.
  * @summary Send a message for the server to answer
  */
 export const sendConversationMessagePathOrganizationIdMin = 1;
@@ -4348,7 +4452,7 @@ export const SendConversationMessageBody = zod.object({
     .max(sendConversationMessageBodyBotIdsMax)
     .optional()
     .describe(
-      "In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it. Not read in any other conversation.",
+      "In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it, unless its sender is the only person in the conversation and it has one Bot: then that Bot answers. Not read in any other conversation.",
     ),
   mentions: zod
     .array(
@@ -4378,7 +4482,7 @@ export const SendConversationMessageResponse = zod.object({
   queued: zod
     .boolean()
     .describe(
-      "True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when the message named no Bot, so no Bot answers it.",
+      "True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when no Bot answers it: it named no Bot, and the conversation is not one person's alone with one Bot.",
     ),
 });
 

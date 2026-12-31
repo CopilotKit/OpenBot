@@ -240,6 +240,22 @@ pub fn add_learned_skills(scv1_root: &Path, rows: &mut Vec<Value>) -> Result<usi
     Ok(count)
 }
 
+/// Learned skills the move read, each by its container and name: never logged.
+pub type SkillsRead = Vec<(String, String)>;
+
+/// The learned skills among `rows`.
+pub fn skills_read(rows: &[Value]) -> SkillsRead {
+    rows.iter()
+        .filter(|record| record["t"] == "learned-skill")
+        .filter_map(|record| {
+            Some((
+                record["containerId"].as_str()?.to_owned(),
+                record["name"].as_str()?.to_owned(),
+            ))
+        })
+        .collect()
+}
+
 /// The question of scv1's database for each person's own Learning container, and whose it is.
 pub const SPACES_QUERY: &str =
     "select json_build_array(r.container_id, r.user_id)::text from learning_person_spaces r";
@@ -336,6 +352,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(".env"), env).unwrap();
         dir
+    }
+
+    /// The settings of an earlier OpenBot whose Platform answers at `port`.
+    fn settings_at(port: u16) -> String {
+        format!(
+            "INTELLIGENCE_API_URL=http://127.0.0.1:{port}\nCPK_INTELLIGENCE_API_KEY=made-up-key\n"
+        )
     }
 
     fn zip_of(files: &[(&str, &str)]) -> Vec<u8> {
@@ -537,6 +560,156 @@ mod tests {
             ])
         )
         .is_empty());
+    }
+
+    /// The record of a move whose check matched, from an earlier OpenBot with `settings` whose
+    /// Platform's database has `published` in use (project, container and name), with how many
+    /// Skills left.
+    fn moved(
+        settings: &str,
+        published: &[(&str, &str, &str)],
+    ) -> (crate::move_waiting::Waiting, usize) {
+        use crate::platform_contents::{found, TABLES_QUERY};
+        let mut rows = vec![json!({
+            "t": "row",
+            "table": "learning_person_spaces",
+            "row": { "userId": "person", "containerId": "user-abc" },
+        })];
+        let sent = add_learned_skills(&root(settings), &mut rows).unwrap();
+        let there = found(&mut |_, query| {
+            Ok(if query == crate::scv1_tables::DATABASES_QUERY {
+                "platform_app\n".to_owned()
+            } else if query == TABLES_QUERY {
+                "cpki.learning_skills=true\n".to_owned()
+            } else if query.contains("json_build_array") {
+                published
+                    .iter()
+                    .map(|skill| json!(skill).to_string() + "\n")
+                    .collect()
+            } else {
+                String::new()
+            })
+        })
+        .unwrap();
+        let spaces = [("user-abc".to_owned(), "person".to_owned())];
+        let mut record = crate::move_waiting::Waiting {
+            alone: true,
+            released: true,
+            complete: true,
+            left_out: Some(Vec::new()),
+            skills_not_read: there.skills_not_read(&skills_read(&rows), Some(&spaces), "person"),
+            skills_sent: sent > 0,
+            ..Default::default()
+        };
+        record.answered_with(&crate::move_to_cloud::Verification {
+            learned_skills: Some(json!({
+                "renamed": [], "leftOutNames": [], "leftOutOthers": 0
+            })),
+            ..verified(&[])
+        });
+        (record, sent)
+    }
+
+    /**
+    Every learned Skill in use in the earlier OpenBot came along, or the person's screen names it and
+    the earlier OpenBot stays: one in another project under the same container, and all of them when
+    none could be read. When every one came, or there is none, it goes.
+    */
+    #[test]
+    fn every_learned_skill_came_along_or_is_named_and_keeps_the_earlier_openbot() {
+        let weekly = ("o1:7", "user-abc", "weekly-report");
+        let elsewhere = ("o1:8", "openbot", "trip-plans");
+        let serving = || {
+            let (port, server) = serve(
+                zip_of(&[
+                    (
+                        "manifest.json",
+                        r#"{"schemaVersion":1,"revision":"native-r3-c7","skills":[{"name":"weekly-report","description":"How the report is written.","files":[{"path":"SKILL.md","size":1,"sha256":"x"}]}]}"#,
+                    ),
+                    ("weekly-report/SKILL.md", "# Weekly report\n"),
+                ]),
+                "made-up-key",
+            );
+            (settings_at(port), server)
+        };
+        let nothing_learned = || {
+            let (port, server) = answer_in_turn(vec![
+                (404, problem("CONTAINER_NOT_FOUND", "not_found")),
+                (404, problem("CONTAINER_NOT_FOUND", "not_found")),
+            ]);
+            (settings_at(port), server)
+        };
+        let reads_nothing = "CPK_INTELLIGENCE_API_KEY=made-up-key\n";
+        let mut wrong = Vec::new();
+        let mut look = |case: &str, settings: &str, in_use: &[_], sends: usize, named: &[&str]| {
+            let (mut record, sent) = moved(settings, in_use);
+            let logged = format!("{record:?} {:?}", record.skills_left_out);
+            let shown = record.to_confirm().skills_left_out.unwrap_or_default();
+            let mut goes = vec![crate::move_waiting::removal_allowed(&record)];
+            // The box starts unticked. Confirmed like that, then with it ticked.
+            assert!(!record.skills_let_go, "{case}");
+            record.confirmed = Some(record.key());
+            goes.push(crate::move_waiting::removal_allowed(&record));
+            record.skills_let_go = true;
+            goes.push(crate::move_waiting::removal_allowed(&record));
+            println!(
+                "{case}: {} in use, {sent} came along, named {:?}; the earlier OpenBot goes: \
+                 unasked {}, confirmed without the box {}, with it {}",
+                in_use.len(),
+                shown.own,
+                goes[0],
+                goes[1],
+                goes[2]
+            );
+            if sent != sends
+                || shown.own != named
+                || shown.others != 0
+                || goes != [named.is_empty(), named.is_empty(), true]
+                || in_use.iter().any(|(_, _, name)| logged.contains(name))
+            {
+                wrong.push(case.to_owned());
+            }
+        };
+
+        let (settings, server) = serving();
+        look("every one came", &settings, &[weekly], 1, &[]);
+        server.join().unwrap();
+        let (settings, server) = nothing_learned();
+        look(
+            "only in another project",
+            &settings,
+            &[elsewhere],
+            0,
+            &["trip-plans"],
+        );
+        server.join().unwrap();
+        let (settings, server) = serving();
+        look(
+            "the same name in another project too",
+            &settings,
+            &[weekly, ("o1:8", "user-abc", "weekly-report")],
+            1,
+            &["weekly-report"],
+        );
+        server.join().unwrap();
+        let (settings, server) = serving();
+        look(
+            "the same name in another container too",
+            &settings,
+            &[weekly, ("o1:7", "openbot", "weekly-report")],
+            1,
+            &["weekly-report"],
+        );
+        server.join().unwrap();
+        look(
+            "none came along",
+            reads_nothing,
+            &[weekly, ("o1:7", "openbot", "budget")],
+            0,
+            &["budget", "weekly-report"],
+        );
+        look("none came along, none learned", reads_nothing, &[], 0, &[]);
+        assert!(wrong.is_empty(), "{wrong:?}");
     }
 
     /// Skills that left and that the check says weren't brought are answered for; one it says nothing

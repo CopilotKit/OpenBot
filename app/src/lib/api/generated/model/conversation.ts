@@ -47,4 +47,9 @@ export interface Conversation {
   tookOver?: ConversationTookOver;
   run?: ConversationRunNumber;
   unread?: ConversationUnread;
+  /**
+   * When the caller archived it, or null when they haven't. Absent from a server that predates it. An app reads null and absence alike: as not archived.
+   * @nullable
+   */
+  archivedAt?: string | null;
 }
