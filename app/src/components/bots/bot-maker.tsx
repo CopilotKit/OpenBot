@@ -1106,8 +1106,8 @@ function MakerFlow({
       <>
         <p className="mk-explanation">
           {personal
-            ? "Every connector you turn on is available to every Bot. Manage them in Settings under Connectors."
-            : "Choose which accounts this Bot can use. Add accounts in Settings under Connectors."}
+            ? "Every connector you turn on is available to every Bot. Manage them in Connectors in the sidebar."
+            : "Choose which accounts this Bot can use. Add accounts in Connectors in the sidebar."}
         </p>
         {personal ? (
           <ul aria-label="Connectors it can use" className="mk-every">

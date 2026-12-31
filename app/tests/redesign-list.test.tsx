@@ -130,6 +130,9 @@ async function style(page: Page) {
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
 }
 
+/** The page's clock: a weekday's midday, so no fixture time crosses into another day. */
+const AT = new Date("2026-12-16T12:00:00Z");
+
 const launched = new Map<string, Promise<Browser>>();
 type Engine = "chromium" | "webkit";
 type Theme = "light" | "dark";
@@ -159,6 +162,8 @@ async function open(
     colorScheme: theme,
   });
   page.on("pageerror", (error) => console.error(error));
+  // The fixture's times are counted from now: a stated midday, so "today" and "yesterday" hold any hour.
+  await page.clock.install({ time: AT });
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/app.js")
@@ -495,8 +500,8 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
         await toast.waitFor();
         await style(page);
         await toast.hover();
-        // Timed on purpose: longer than the offer's 6.5 s, while the pointer rests on it.
-        await page.waitForTimeout(7_500);
+        // Longer than the offer's 6.5 s, on the page's clock, while the pointer rests on it.
+        await page.clock.runFor(7_500);
         await expectSettled(() => toast.count()).toBe(1);
         await page.locator(".undo-viewport .undo-action").click();
         await expectSettled(() => writes(page)).toContainEqual({
