@@ -5,6 +5,7 @@ import { FINISHES, FINISH_NAMES } from "@openbot/tokens/finishes";
 import { ADDED, SURFACES } from "@openbot/tokens/redesign";
 import Color from "colorjs.io";
 import { botFinish } from "@/lib/finish";
+import { orbLook } from "@/lib/orb-look";
 import { ORB_PALETTES, orbPalette } from "@/lib/orb-palette";
 
 /*
@@ -64,14 +65,15 @@ describe("every finish is readable in both themes", () => {
 
 describe("a Bot's finish", () => {
   test("every orb palette a seed can pick is a finish of the same name", () => {
-    for (const palette of ORB_PALETTES)
-      expect(FINISH_NAMES).toContain(palette.name);
+    const names: readonly string[] = FINISH_NAMES;
+    for (const palette of ORB_PALETTES) expect(names).toContain(palette.name);
   });
 
   test("a Bot nobody chose for keeps its seed's family and tilt", () => {
     for (const seed of ["general-assistant", "agent_1", "agent_2", "x"]) {
       const drawn = botFinish(seed);
-      expect(drawn.finish.name).toBe(orbPalette(seed).name);
+      expect<string>(drawn.finish.name).toBe(orbPalette(seed).name);
+      expect(drawn.tilt).toBe(orbLook(seed).tilt);
       expect(drawn.chosen).toBe(false);
     }
   });
@@ -82,7 +84,7 @@ describe("a Bot's finish", () => {
       chosen: true,
     });
     const unknown = botFinish("agent_1", "aurora");
-    expect(unknown.finish.name).toBe(orbPalette("agent_1").name);
+    expect<string>(unknown.finish.name).toBe(orbPalette("agent_1").name);
     expect(unknown.chosen).toBe(false);
   });
 });

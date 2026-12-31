@@ -33,14 +33,23 @@ function roleValue(paint: FinishPaint, field: string): string {
   if (field === "edge") return paint.edge ?? "transparent";
   const [head, tail] = field.split(".") as [keyof FinishPaint, string?];
   const value = paint[head];
-  if (tail) return (value as Record<string, string>)[tail] as string;
+  if (tail) return (value as unknown as Record<string, string>)[tail] as string;
   return value as string;
 }
 
-function finishLines(paint: FinishPaint, indent: string) {
-  return Object.entries(FINISH_ROLES).map(
-    ([role, field]) => `${indent}--${role}: ${roleValue(paint, field)};`,
-  );
+/**
+ * A quick reply under the pointer: the badge at 25% over the message box's face in light, 30% in
+ * dark, as the design mixes it.
+ */
+const CHOICE_HOVER: Record<Mode, string> = { light: "25%", dark: "30%" };
+
+function finishLines(paint: FinishPaint, mode: Mode, indent: string) {
+  return [
+    ...Object.entries(FINISH_ROLES).map(
+      ([role, field]) => `${indent}--${role}: ${roleValue(paint, field)};`,
+    ),
+    `${indent}--bot-choice-hover: color-mix(in srgb, ${paint.badge} ${CHOICE_HOVER[mode]}, ${ADDED["composer-face"]?.[mode]});`,
+  ];
 }
 
 function pairs(source: Record<string, Record<Mode, string>>, mode: Mode) {
@@ -57,10 +66,10 @@ export function redesignStylesheet() {
     const darkSelector = `${dark(`${ON} [data-finish="${finish.name}"]`)}, ${ON_DARK}[data-finish="${finish.name}"]`;
     return [
       `${selector} {`,
-      ...finishLines(finish.light, "  "),
+      ...finishLines(finish.light, "light", "  "),
       "}",
       `${darkSelector} {`,
-      ...finishLines(finish.dark, "  "),
+      ...finishLines(finish.dark, "dark", "  "),
       "}",
     ];
   });
@@ -89,6 +98,7 @@ export function redesignStylesheet() {
   --bot-choice: var(--secondary);
   --bot-choice-ink: var(--secondary-foreground);
   --bot-choice-edge: var(--border);
+  --bot-choice-hover: var(--muted);
   --soft: var(--muted-foreground);
   --rail: var(--sidebar);
   --enabled: var(--primary);
@@ -141,11 +151,17 @@ ${ON} body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Selected text is the Bot's colour at 25% over the canvas, in its finish (the focus indigo outside one). */
+${ON} ::selection {
+  background: color-mix(in srgb, var(--bot) 25%, var(--background));
+  color: var(--foreground);
+}
+
 /* The 16 finishes. */
 ${finishes.join("\n")}
 
 @theme inline {
-${Object.keys(FINISH_ROLES)
+${[...Object.keys(FINISH_ROLES), "bot-choice-hover"]
   .map((role) => `  --color-${role}: var(--${role});`)
   .join("\n")}
 ${Object.keys(ADDED)

@@ -22,6 +22,7 @@
   --bot-choice: var(--secondary);
   --bot-choice-ink: var(--secondary-foreground);
   --bot-choice-edge: var(--border);
+  --bot-choice-hover: var(--muted);
   --soft: var(--muted-foreground);
   --rail: var(--sidebar);
   --enabled: var(--primary);
@@ -134,6 +135,12 @@
   -webkit-font-smoothing: antialiased;
 }
 
+/* Selected text is the Bot's colour at 25% over the canvas, in its finish (the focus indigo outside one). */
+:root:where([data-redesign]:not([data-skin])) ::selection {
+  background: color-mix(in srgb, var(--bot) 25%, var(--background));
+  color: var(--foreground);
+}
+
 /* The 16 finishes. */
 :root:where([data-redesign]:not([data-skin])) [data-finish="ruby"], :root:where([data-redesign]:not([data-skin]))[data-finish="ruby"] {
   --bot: #A3074B;
@@ -152,6 +159,7 @@
   --bot-choice: #EFD5E0;
   --bot-choice-ink: #480D2A;
   --bot-choice-edge: #9D5869;
+  --bot-choice-hover: color-mix(in srgb, #A3074B 25%, #FFFFFF);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="ruby"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign]:not([data-skin]))[data-finish="ruby"] {
   --bot: #FC3B80;
@@ -170,6 +178,7 @@
   --bot-choice: #572B3B;
   --bot-choice-ink: #F4C6D8;
   --bot-choice-edge: #BF6A7F;
+  --bot-choice-hover: color-mix(in srgb, #FC3B80 30%, #262626);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="red"], :root:where([data-redesign]:not([data-skin]))[data-finish="red"] {
   --bot: #EA0E33;
@@ -188,6 +197,7 @@
   --bot-choice: #FBD6DC;
   --bot-choice-ink: #631021;
   --bot-choice-edge: #AB504E;
+  --bot-choice-hover: color-mix(in srgb, #EA0E33 25%, #FFFFFF);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="red"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign]:not([data-skin]))[data-finish="red"] {
   --bot: #FC7876;
@@ -206,6 +216,7 @@
   --bot-choice: #573938;
   --bot-choice-ink: #F4D5D6;
   --bot-choice-edge: #B27572;
+  --bot-choice-hover: color-mix(in srgb, #FC7876 30%, #262626);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="orange"], :root:where([data-redesign]:not([data-skin]))[data-finish="orange"] {
   --bot: #C56509;
@@ -224,6 +235,7 @@
   --bot-choice: #F5E5D5;
   --bot-choice-ink: #553111;
   --bot-choice-edge: #936444;
+  --bot-choice-hover: color-mix(in srgb, #C56509 25%, #FFFFFF);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="orange"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign]:not([data-skin]))[data-finish="orange"] {
   --bot: #FD964C;
@@ -242,6 +254,7 @@
   --bot-choice: #57402F;
   --bot-choice-ink: #F5DCCC;
   --bot-choice-edge: #AB7C5D;
+  --bot-choice-hover: color-mix(in srgb, #FD964C 30%, #262626);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="yellow"], :root:where([data-redesign]:not([data-skin]))[data-finish="yellow"] {
   --bot: #9B7C09;
@@ -260,6 +273,7 @@
   --bot-choice: #EEE9D5;
   --bot-choice-ink: #453A11;
   --bot-choice-edge: #7E6F46;
+  --bot-choice-hover: color-mix(in srgb, #9B7C09 25%, #FFFFFF);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="yellow"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign]:not([data-skin]))[data-finish="yellow"] {
   --bot: #F7C821;
@@ -278,6 +292,7 @@
   --bot-choice: #564B25;
   --bot-choice-ink: #F3E8C1;
   --bot-choice-edge: #9A864C;
+  --bot-choice-hover: color-mix(in srgb, #F7C821 30%, #262626);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="citron"], :root:where([data-redesign]:not([data-skin]))[data-finish="citron"] {
   --bot: #668308;
@@ -296,6 +311,7 @@
   --bot-choice: #E5EAD5;
   --bot-choice-ink: #313C11;
   --bot-choice-edge: #687749;
+  --bot-choice-hover: color-mix(in srgb, #668308 25%, #FFFFFF);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="citron"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign]:not([data-skin]))[data-finish="citron"] {
   --bot: #B4E422;
@@ -314,6 +330,7 @@
   --bot-choice: #475225;
   --bot-choice-ink: #E3EFC2;
   --bot-choice-edge: #7B924D;
+  --bot-choice-hover: color-mix(in srgb, #B4E422 30%, #262626);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="mint"], :root:where([data-redesign]:not([data-skin]))[data-finish="mint"] {
   --bot: #0A8D4B;
@@ -332,6 +349,7 @@
   --bot-choice: #D5ECE0;
   --bot-choice-ink: #0E402A;
   --bot-choice-edge: #4E7D5C;
+  --bot-choice-hover: color-mix(in srgb, #0A8D4B 25%, #FFFFFF);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="mint"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign]:not([data-skin]))[data-finish="mint"] {
   --bot: #21D978;
@@ -350,6 +368,7 @@
   --bot-choice: #254F39;
   --bot-choice-ink: #C0ECD6;
   --bot-choice-edge: #59986D;
+  --bot-choice-hover: color-mix(in srgb, #21D978 30%, #262626);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="teal"], :root:where([data-redesign]:not([data-skin]))[data-finish="teal"] {
   --bot: #0A8983;
@@ -368,6 +387,7 @@
   --bot-choice: #D5EBEA;
   --bot-choice-ink: #0E3F3F;
   --bot-choice-edge: #4D7A76;
+  --bot-choice-hover: color-mix(in srgb, #0A8983 25%, #FFFFFF);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="teal"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign]:not([data-skin]))[data-finish="teal"] {
   --bot: #22D5CD;
@@ -386,6 +406,7 @@
   --bot-choice: #254E4C;
   --bot-choice-ink: #C0EBEB;
   --bot-choice-edge: #589490;
+  --bot-choice-hover: color-mix(in srgb, #22D5CD 30%, #262626);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="sky"], :root:where([data-redesign]:not([data-skin]))[data-finish="sky"] {
   --bot: #0978D6;
@@ -404,6 +425,7 @@
   --bot-choice: #D5E8F8;
   --bot-choice-ink: #0D385F;
   --bot-choice-edge: #4A73A1;
+  --bot-choice-hover: color-mix(in srgb, #0978D6 25%, #FFFFFF);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="sky"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign]:not([data-skin]))[data-finish="sky"] {
   --bot: #69AFFC;
@@ -422,6 +444,7 @@
   --bot-choice: #354657;
   --bot-choice-ink: #D1E2F6;
   --bot-choice-edge: #6C8BAE;
+  --bot-choice-hover: color-mix(in srgb, #69AFFC 30%, #262626);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="cobalt"], :root:where([data-redesign]:not([data-skin]))[data-finish="cobalt"] {
   --bot: #332FFC;
@@ -440,6 +463,7 @@
   --bot-choice: #DCDCFE;
   --bot-choice-ink: #1D1C6D;
   --bot-choice-edge: #5068C3;
+  --bot-choice-hover: color-mix(in srgb, #332FFC 25%, #FFFFFF);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="cobalt"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign]:not([data-skin]))[data-finish="cobalt"] {
   --bot: #6D8BFB;
@@ -458,6 +482,7 @@
   --bot-choice: #363D57;
   --bot-choice-ink: #D2D9F6;
   --bot-choice-edge: #7485B9;
+  --bot-choice-hover: color-mix(in srgb, #6D8BFB 30%, #262626);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="lilac"], :root:where([data-redesign]:not([data-skin]))[data-finish="lilac"] {
   --bot: #8524FC;
@@ -476,6 +501,7 @@
   --bot-choice: #EADAFE;
   --bot-choice-ink: #3C186D;
   --bot-choice-edge: #775CB9;
+  --bot-choice-hover: color-mix(in srgb, #8524FC 25%, #FFFFFF);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="lilac"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign]:not([data-skin]))[data-finish="lilac"] {
   --bot: #B094FC;
@@ -494,6 +520,7 @@
   --bot-choice: #463F57;
   --bot-choice-ink: #E2DBF6;
   --bot-choice-edge: #8A7FAF;
+  --bot-choice-hover: color-mix(in srgb, #B094FC 30%, #262626);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="pink"], :root:where([data-redesign]:not([data-skin]))[data-finish="pink"] {
   --bot: #D40C95;
@@ -512,6 +539,7 @@
   --bot-choice: #F8D6ED;
   --bot-choice-ink: #5A0F46;
   --bot-choice-edge: #A24F7E;
+  --bot-choice-hover: color-mix(in srgb, #D40C95 25%, #FFFFFF);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="pink"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign]:not([data-skin]))[data-finish="pink"] {
   --bot: #FC71C2;
@@ -530,6 +558,7 @@
   --bot-choice: #57374A;
   --bot-choice-ink: #F4D3E8;
   --bot-choice-edge: #B07193;
+  --bot-choice-hover: color-mix(in srgb, #FC71C2 30%, #262626);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="white"], :root:where([data-redesign]:not([data-skin]))[data-finish="white"] {
   --bot: #70717C;
@@ -548,6 +577,7 @@
   --bot-choice: #E7E7E9;
   --bot-choice-ink: #34353D;
   --bot-choice-edge: #756E70;
+  --bot-choice-hover: color-mix(in srgb, #70717C 25%, #FFFFFF);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="white"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign]:not([data-skin]))[data-finish="white"] {
   --bot: #F8F8FA;
@@ -566,6 +596,7 @@
   --bot-choice: #565657;
   --bot-choice-ink: #F3F3F5;
   --bot-choice-edge: #888787;
+  --bot-choice-hover: color-mix(in srgb, #F8F8FA 30%, #262626);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="silver"], :root:where([data-redesign]:not([data-skin]))[data-finish="silver"] {
   --bot: #576A7F;
@@ -584,6 +615,7 @@
   --bot-choice: #E2E6E9;
   --bot-choice-ink: #2B333E;
   --bot-choice-edge: #68717C;
+  --bot-choice-hover: color-mix(in srgb, #576A7F 25%, #FFFFFF);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="silver"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign]:not([data-skin]))[data-finish="silver"] {
   --bot: #BBCCDF;
@@ -602,6 +634,7 @@
   --bot-choice: #484C51;
   --bot-choice-ink: #E5E9EF;
   --bot-choice-edge: #818991;
+  --bot-choice-hover: color-mix(in srgb, #BBCCDF 30%, #262626);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="gold"], :root:where([data-redesign]:not([data-skin]))[data-finish="gold"] {
   --bot: #966508;
@@ -620,6 +653,7 @@
   --bot-choice: #EDE5D5;
   --bot-choice-ink: #433111;
   --bot-choice-edge: #846C4A;
+  --bot-choice-hover: color-mix(in srgb, #966508 25%, #FFFFFF);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="gold"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign]:not([data-skin]))[data-finish="gold"] {
   --bot: #EBC062;
@@ -638,6 +672,7 @@
   --bot-choice: #534934;
   --bot-choice-ink: #F0E6D1;
   --bot-choice-edge: #98855E;
+  --bot-choice-hover: color-mix(in srgb, #EBC062 30%, #262626);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="bronze"], :root:where([data-redesign]:not([data-skin]))[data-finish="bronze"] {
   --bot: #95502A;
@@ -656,6 +691,7 @@
   --bot-choice: #EDE1DB;
   --bot-choice-ink: #43291E;
   --bot-choice-edge: #8B6755;
+  --bot-choice-hover: color-mix(in srgb, #95502A 25%, #FFFFFF);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="bronze"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign]:not([data-skin]))[data-finish="bronze"] {
   --bot: #E69A6A;
@@ -674,6 +710,7 @@
   --bot-choice: #524136;
   --bot-choice-ink: #EFDDD3;
   --bot-choice-edge: #A27F6A;
+  --bot-choice-hover: color-mix(in srgb, #E69A6A 30%, #262626);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="black"], :root:where([data-redesign]:not([data-skin]))[data-finish="black"] {
   --bot: #111114;
@@ -692,6 +729,7 @@
   --bot-choice: #D7D7D7;
   --bot-choice-ink: #101115;
   --bot-choice-edge: #726F70;
+  --bot-choice-hover: color-mix(in srgb, #111114 25%, #FFFFFF);
 }
 :root:where([data-redesign]:not([data-skin])) [data-finish="black"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign]:not([data-skin]))[data-finish="black"] {
   --bot: #A3A5AF;
@@ -710,6 +748,7 @@
   --bot-choice: #434346;
   --bot-choice-ink: #DFE0E3;
   --bot-choice-edge: #8B8687;
+  --bot-choice-hover: color-mix(in srgb, #A3A5AF 30%, #262626);
 }
 
 @theme inline {
@@ -729,6 +768,7 @@
   --color-bot-choice: var(--bot-choice);
   --color-bot-choice-ink: var(--bot-choice-ink);
   --color-bot-choice-edge: var(--bot-choice-edge);
+  --color-bot-choice-hover: var(--bot-choice-hover);
   --color-soft: var(--soft);
   --color-rail: var(--rail);
   --color-enabled: var(--enabled);

@@ -35,3 +35,14 @@ export function botFinish(
   if (!finish) throw new Error(`no finish named ${look.name}`);
   return { finish, tilt: look.tilt, chosen: false };
 }
+
+/**
+ * What puts an element in a Bot's finish: spread it on the conversation for its Bot, and on each
+ * row and request for the Bot that owns it, so another Bot's row or approval shows that Bot's colour.
+ */
+export function finishAttributes(
+  seed: string,
+  saved?: string | null | undefined,
+): { "data-finish": string } {
+  return { "data-finish": botFinish(seed, saved).finish.name };
+}
