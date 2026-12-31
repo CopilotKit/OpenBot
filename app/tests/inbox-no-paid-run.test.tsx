@@ -163,7 +163,9 @@ test("opening Inbox, every tab, a finding, a row by its address, a review and Ba
     ),
   );
   await waitFor(() =>
-    expect(document.querySelector("main[data-inbox-page] .inbox-finding")).not.toBeNull(),
+    expect(
+      document.querySelector("main[data-inbox-page] .inbox-finding"),
+    ).not.toBeNull(),
   );
   await settled();
   act(() => router.history.back());
@@ -172,7 +174,10 @@ test("opening Inbox, every tab, a finding, a row by its address, a review and Ba
 
   // A row by its address, its review opened, and Back.
   await act(() =>
-    router.navigate({ to: "/inbox", search: { entry: "task:targets" } } as never),
+    router.navigate({
+      to: "/inbox",
+      search: { entry: "task:targets" },
+    } as never),
   );
   const ready = await row("task:targets");
   const toggle = ready.querySelector<HTMLElement>(".inbox-review-toggle");

@@ -35,8 +35,16 @@ export const NOON = `${TODAY}T12:00:00.000Z`;
 const at = (time: string) => `${TODAY}T${time}:00.000Z`;
 
 const BOT = {
-  campaign: { id: "campaign", name: "Campaign Manager", avatarSeed: "campaign" },
-  operations: { id: "operations", name: "Operations", avatarSeed: "operations" },
+  campaign: {
+    id: "campaign",
+    name: "Campaign Manager",
+    avatarSeed: "campaign",
+  },
+  operations: {
+    id: "operations",
+    name: "Operations",
+    avatarSeed: "operations",
+  },
   growth: { id: "growth", name: "Growth Analyst", avatarSeed: "growth" },
   success: { id: "success", name: "Customer Success", avatarSeed: "success" },
   sales: { id: "sales", name: "Sales", avatarSeed: "sales" },
@@ -222,7 +230,11 @@ export function needsYou(scene: Scene): TaskListEntry[] {
             ask: "review",
             taskId: "fix_link",
             conversationId: "conv_fix_link",
-            looksDone: { botId: BOT.campaign.id, note: RESULT_NOTE, at: at("10:58") },
+            looksDone: {
+              botId: BOT.campaign.id,
+              note: RESULT_NOTE,
+              at: at("10:58"),
+            },
           },
           "campaign",
           "10:58",
@@ -300,8 +312,7 @@ export const DAY = {
 function historyPage(url: URL) {
   const view = url.searchParams.get("view");
   return {
-    entries:
-      view === "done" ? DONE.map((one) => ({ ...one, day: TODAY })) : [],
+    entries: view === "done" ? DONE.map((one) => ({ ...one, day: TODAY })) : [],
     nextCursor: null,
     day: DAY,
   };
@@ -331,7 +342,11 @@ export function planOf(usedUp: boolean): OrganizationPlan {
 
 /** What Work on it answers with a card on file: a conversation of its own, its Bot started on it. */
 export const WORK: CheckInItemWork = {
-  checkInItem: { ...FINDING, status: "started", conversationId: "conv_fix_link" },
+  checkInItem: {
+    ...FINDING,
+    status: "started",
+    conversationId: "conv_fix_link",
+  },
   task: null,
   conversation: { id: "conv_fix_link", message: FINDING.title, started: true },
 };
@@ -379,10 +394,10 @@ export type World = {
 };
 
 const problem = (status: number, code: string) =>
-  new Response(
-    JSON.stringify({ status, code, title: code, detail: code }),
-    { status, headers: { "content-type": "application/problem+json" } },
-  );
+  new Response(JSON.stringify({ status, code, title: code, detail: code }), {
+    status,
+    headers: { "content-type": "application/problem+json" },
+  });
 
 /**
  * The Inbox's own reads and writes, answered as the server would. Undefined leaves the request to
@@ -400,10 +415,20 @@ export function answerInbox(
     return Response.json(historyPage(url));
   // Later (deferRequest), from the requests the dock answers: none saved for Later here.
   if (path === `${PERSON}/requests` && method === "GET")
-    return Response.json({ requests: [], counts: { open: 0, later: 0 }, nextCursor: null });
-  if (path === `${ORGANIZATION}/check-in-items/${FINDING_ID}` && method === "GET")
+    return Response.json({
+      requests: [],
+      counts: { open: 0, later: 0 },
+      nextCursor: null,
+    });
+  if (
+    path === `${ORGANIZATION}/check-in-items/${FINDING_ID}` &&
+    method === "GET"
+  )
     return Response.json({ checkInItem: FINDING });
-  if (path === `${ORGANIZATION}/check-in-items/${FINDING_ID}/work-on` && method === "POST")
+  if (
+    path === `${ORGANIZATION}/check-in-items/${FINDING_ID}/work-on` &&
+    method === "POST"
+  )
     return Response.json(WORK);
   if (path === `${ORGANIZATION}/plan` && method === "GET")
     return Response.json(planOf(world.usedUp));

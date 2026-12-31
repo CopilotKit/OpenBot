@@ -335,9 +335,7 @@ export function srgb(colour: string): [number, number, number, number] | null {
     const slash = inside.split("/")[1];
     if (slash === undefined) return 1;
     const value = slash.trim();
-    return value.endsWith("%")
-      ? Number.parseFloat(value) / 100
-      : Number(value);
+    return value.endsWith("%") ? Number.parseFloat(value) / 100 : Number(value);
   };
   const encode = (linear: number) => {
     const clamped = Math.min(1, Math.max(0, linear));
@@ -400,7 +398,9 @@ function sameColour(expected: string, got: string): boolean {
   if (!one || !other) return false;
   if (one[3] === 0 && other[3] === 0) return true;
   return (
-    one.slice(0, 3).every((value, at) => Math.abs(value - (other[at] ?? 0)) <= 1) &&
+    one
+      .slice(0, 3)
+      .every((value, at) => Math.abs(value - (other[at] ?? 0)) <= 1) &&
     Math.abs(one[3] - other[3]) <= 1 / 255
   );
 }
@@ -568,9 +568,7 @@ describe.skipIf(!asked)("the Inbox", () => {
             world: WORLD,
           });
           await page.locator(`${REGION} .inbox-finding`).waitFor();
-          await page
-            .locator(`${REGION} .inbox-finding-source`)
-            .waitFor();
+          await page.locator(`${REGION} .inbox-finding-source`).waitFor();
           await restyle(page);
           const handoff = SCENES.finding?.[key] ?? {};
           const got = await measure(
@@ -600,9 +598,9 @@ describe.skipIf(!asked)("the Inbox", () => {
       await expectSettled(() => tabs.count()).toBe(3);
       for (const at of [1, 2, 0]) {
         await tabs.nth(at).click();
-        await expectSettled(() => tabs.nth(at).getAttribute("aria-pressed")).toBe(
-          "true",
-        );
+        await expectSettled(() =>
+          tabs.nth(at).getAttribute("aria-pressed"),
+        ).toBe("true");
         await still(page);
       }
       // The finding's page, from its row, and back.
@@ -637,8 +635,9 @@ describe.skipIf(!asked)("the Inbox", () => {
       expect(all.length).toBeGreaterThan(0);
       expect(writesIn(all)).toEqual([]);
       expect(
-        await page.evaluate(() =>
-          (window as unknown as { unanswered?: string[] }).unanswered ?? [],
+        await page.evaluate(
+          () =>
+            (window as unknown as { unanswered?: string[] }).unanswered ?? [],
         ),
       ).toEqual([]);
     }, 120_000);
@@ -660,7 +659,9 @@ describe.skipIf(!asked)("the Inbox", () => {
       await still(page);
       expect(writesIn(await requests())).toEqual([]);
       // Still on the finding: nothing opened in its place.
-      expect(new URL(page.url()).pathname).toBe(`/inbox/findings/${FINDING_ID}`);
+      expect(new URL(page.url()).pathname).toBe(
+        `/inbox/findings/${FINDING_ID}`,
+      );
     }, 120_000);
 
     test(`Work on it, with a card on file, sends one Work on it and opens its conversation, in ${engine}`, async () => {
