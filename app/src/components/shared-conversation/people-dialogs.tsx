@@ -17,7 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/search-input";
 import { type GroupPersonToAdd, SHARED_PEOPLE_MAX } from "@/lib/groups";
 import { personName } from "@/lib/organizations/words";
 import {
@@ -241,13 +241,12 @@ export function AddPeopleDialog({
       title="Add someone"
     >
       <PickerBody>
-        <Input
+        <SearchInput
           aria-label="Find someone"
           autoComplete="off"
           className="tap:min-h-11"
           onChange={(event) => setTyped(event.target.value)}
           placeholder="Name or email address"
-          type="search"
           value={typed}
         />
         {/* biome-ignore lint/a11y/useSemanticElements: a group of tickboxes with one name, as a fieldset would be, without its legend's box. */}
