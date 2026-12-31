@@ -95,6 +95,7 @@ import {
   IconTrash,
 } from "../src/icons";
 import { PHONE_PROVIDERS, startingForm } from "../src/setup";
+import { SubthreadsGallery } from "../src/subthreads/gallery";
 import {
   BotLine,
   Faces,
@@ -545,6 +546,9 @@ export default function Gallery() {
             />
             <BotTile name="Analyst" seed="analyst" onPress={() => {}} />
           </View>
+        </Part>
+        <Part only={params.only} title="Subthreads, in the new design">
+          <SubthreadsGallery />
         </Part>
         <Part only={params.only} title="A list's rows, to the screen's edges">
           <View className="-mx-4">

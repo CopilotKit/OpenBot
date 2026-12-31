@@ -97,3 +97,9 @@ export { default as IconUserPlus } from "@tabler/icons-react-native/IconUserPlus
 export { default as IconUsersGroup } from "@tabler/icons-react-native/IconUsersGroup";
 export { default as IconWorld } from "@tabler/icons-react-native/IconWorld";
 export { default as IconX } from "@tabler/icons-react-native/IconX";
+// The new design's Subthreads tab (src/subthreads).
+export { default as IconArchiveOff } from "@tabler/icons-react-native/IconArchiveOff";
+export { default as IconArrowDown } from "@tabler/icons-react-native/IconArrowDown";
+export { default as IconFilter } from "@tabler/icons-react-native/IconFilter";
+export { default as IconGripVertical } from "@tabler/icons-react-native/IconGripVertical";
+export { default as IconMessage } from "@tabler/icons-react-native/IconMessage";
