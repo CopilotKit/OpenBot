@@ -112,7 +112,7 @@ export const getGetBotOrderUrl = (organizationId: string) => {
 };
 
 /**
- * Return the caller's own sidebar order of the Bots they can see, top to bottom: the Bots and groups at the top level, and inside each group its Bots. It holds every Bot listBots lists for the caller (their own, the ones shared with them, the ones assigned to them and the ones that come with OpenBot), and none they hid. Within the top level and within each group, pinned Bots come first (a Bot an administrator assigned to the caller counts as pinned), then the Bots they haven't placed yet by newest activity, then the placed Bots and the groups by the place the caller gave them. A group with no Bot the caller can see is left out. One answer, never paged.
+ * Return the caller's own sidebar order of the Bots they can see, top to bottom: the Bots and groups at the top level, and inside each group its Bots. It holds every Bot listBots lists for the caller (their own, the ones shared with them, the ones assigned to them and the ones that come with OpenBot), and none they hid. Within the top level and within each group, pinned Bots come first (a Bot an administrator assigned to the caller counts as pinned), then the placed Bots and the groups by the place the caller gave them, then the Bots they haven't placed yet by newest activity. A group with no Bot the caller can see is left out. One answer, never paged.
  * @summary Read the caller's Bot order
  */
 export const getBotOrder = async (
@@ -201,7 +201,7 @@ export type GetBotOrderQueryError =
   | UnexpectedErrorResponse;
 
 /**
- * Return the caller's own sidebar order of the Bots they can see, top to bottom: the Bots and groups at the top level, and inside each group its Bots. It holds every Bot listBots lists for the caller (their own, the ones shared with them, the ones assigned to them and the ones that come with OpenBot), and none they hid. Within the top level and within each group, pinned Bots come first (a Bot an administrator assigned to the caller counts as pinned), then the Bots they haven't placed yet by newest activity, then the placed Bots and the groups by the place the caller gave them. A group with no Bot the caller can see is left out. One answer, never paged.
+ * Return the caller's own sidebar order of the Bots they can see, top to bottom: the Bots and groups at the top level, and inside each group its Bots. It holds every Bot listBots lists for the caller (their own, the ones shared with them, the ones assigned to them and the ones that come with OpenBot), and none they hid. Within the top level and within each group, pinned Bots come first (a Bot an administrator assigned to the caller counts as pinned), then the placed Bots and the groups by the place the caller gave them, then the Bots they haven't placed yet by newest activity. A group with no Bot the caller can see is left out. One answer, never paged.
  * @summary Read the caller's Bot order
  */
 export function useGetBotOrder<
@@ -235,7 +235,7 @@ export function useGetBotOrder<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotOrder>>, TError>;
 };
 /**
- * Return the caller's own sidebar order of the Bots they can see, top to bottom: the Bots and groups at the top level, and inside each group its Bots. It holds every Bot listBots lists for the caller (their own, the ones shared with them, the ones assigned to them and the ones that come with OpenBot), and none they hid. Within the top level and within each group, pinned Bots come first (a Bot an administrator assigned to the caller counts as pinned), then the Bots they haven't placed yet by newest activity, then the placed Bots and the groups by the place the caller gave them. A group with no Bot the caller can see is left out. One answer, never paged.
+ * Return the caller's own sidebar order of the Bots they can see, top to bottom: the Bots and groups at the top level, and inside each group its Bots. It holds every Bot listBots lists for the caller (their own, the ones shared with them, the ones assigned to them and the ones that come with OpenBot), and none they hid. Within the top level and within each group, pinned Bots come first (a Bot an administrator assigned to the caller counts as pinned), then the placed Bots and the groups by the place the caller gave them, then the Bots they haven't placed yet by newest activity. A group with no Bot the caller can see is left out. One answer, never paged.
  * @summary Read the caller's Bot order
  */
 export function useGetBotOrder<
@@ -269,7 +269,7 @@ export function useGetBotOrder<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotOrder>>, TError>;
 };
 /**
- * Return the caller's own sidebar order of the Bots they can see, top to bottom: the Bots and groups at the top level, and inside each group its Bots. It holds every Bot listBots lists for the caller (their own, the ones shared with them, the ones assigned to them and the ones that come with OpenBot), and none they hid. Within the top level and within each group, pinned Bots come first (a Bot an administrator assigned to the caller counts as pinned), then the Bots they haven't placed yet by newest activity, then the placed Bots and the groups by the place the caller gave them. A group with no Bot the caller can see is left out. One answer, never paged.
+ * Return the caller's own sidebar order of the Bots they can see, top to bottom: the Bots and groups at the top level, and inside each group its Bots. It holds every Bot listBots lists for the caller (their own, the ones shared with them, the ones assigned to them and the ones that come with OpenBot), and none they hid. Within the top level and within each group, pinned Bots come first (a Bot an administrator assigned to the caller counts as pinned), then the placed Bots and the groups by the place the caller gave them, then the Bots they haven't placed yet by newest activity. A group with no Bot the caller can see is left out. One answer, never paged.
  * @summary Read the caller's Bot order
  */
 export function useGetBotOrder<
@@ -295,7 +295,7 @@ export function useGetBotOrder<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotOrder>>, TError>;
 };
 /**
- * Return the caller's own sidebar order of the Bots they can see, top to bottom: the Bots and groups at the top level, and inside each group its Bots. It holds every Bot listBots lists for the caller (their own, the ones shared with them, the ones assigned to them and the ones that come with OpenBot), and none they hid. Within the top level and within each group, pinned Bots come first (a Bot an administrator assigned to the caller counts as pinned), then the Bots they haven't placed yet by newest activity, then the placed Bots and the groups by the place the caller gave them. A group with no Bot the caller can see is left out. One answer, never paged.
+ * Return the caller's own sidebar order of the Bots they can see, top to bottom: the Bots and groups at the top level, and inside each group its Bots. It holds every Bot listBots lists for the caller (their own, the ones shared with them, the ones assigned to them and the ones that come with OpenBot), and none they hid. Within the top level and within each group, pinned Bots come first (a Bot an administrator assigned to the caller counts as pinned), then the placed Bots and the groups by the place the caller gave them, then the Bots they haven't placed yet by newest activity. A group with no Bot the caller can see is left out. One answer, never paged.
  * @summary Read the caller's Bot order
  */
 export function useGetBotOrder<

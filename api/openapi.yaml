@@ -41544,7 +41544,7 @@ paths:
         - Personal order
       operationId: getBotOrder
       summary: Read the caller's Bot order
-      description: 'Return the caller''s own sidebar order of the Bots they can see, top to bottom: the Bots and groups at the top level, and inside each group its Bots. It holds every Bot listBots lists for the caller (their own, the ones shared with them, the ones assigned to them and the ones that come with OpenBot), and none they hid. Within the top level and within each group, pinned Bots come first (a Bot an administrator assigned to the caller counts as pinned), then the Bots they haven''t placed yet by newest activity, then the placed Bots and the groups by the place the caller gave them. A group with no Bot the caller can see is left out. One answer, never paged.'
+      description: 'Return the caller''s own sidebar order of the Bots they can see, top to bottom: the Bots and groups at the top level, and inside each group its Bots. It holds every Bot listBots lists for the caller (their own, the ones shared with them, the ones assigned to them and the ones that come with OpenBot), and none they hid. Within the top level and within each group, pinned Bots come first (a Bot an administrator assigned to the caller counts as pinned), then the placed Bots and the groups by the place the caller gave them, then the Bots they haven''t placed yet by newest activity. A group with no Bot the caller can see is left out. One answer, never paged.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -97977,11 +97977,6 @@ components:
               botId: general-assistant
               pinned: true
               placed: true
-          - kind: bot
-            bot:
-              botId: agent_5e1f0a7c-3b2d-4c9e-8f6a-1d2c3b4a5e6f
-              pinned: false
-              placed: false
           - kind: group
             group:
               id: bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr
@@ -97996,6 +97991,11 @@ components:
                   placed: true
               createdAt: '2026-12-31T10:01:15.000Z'
               updatedAt: '2026-12-31T10:01:15.000Z'
+          - kind: bot
+            bot:
+              botId: agent_5e1f0a7c-3b2d-4c9e-8f6a-1d2c3b4a5e6f
+              pinned: false
+              placed: false
     BotGroupChangeExample:
       summary: A group just made from two Bots.
       value:

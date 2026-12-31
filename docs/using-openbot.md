@@ -161,7 +161,7 @@ ask a Bot: "archive this conversation" or "unarchive the launch plan".
 
 Your Bots are in the order you choose, on every device you use: the web app, OpenBot Desktop and
 OpenBot Mobile. Drag a Bot to move it. Pinned Bots stay at the top. A Bot you haven't placed yet,
-such as one you just made or one someone just shared with you, shows above the ones you placed,
+such as one you just made or one someone just shared with you, shows below the ones you placed,
 newest first, until you move it.
 
 Put Bots that belong together in a group: drag one Bot onto another, then name the group. A group
