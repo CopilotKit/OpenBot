@@ -14,6 +14,7 @@ export * from "./destinations/destinations";
 export * from "./devices/devices";
 export * from "./event-wake-ups/event-wake-ups";
 export * from "./follow-ups/follow-ups";
+export * from "./imports/imports";
 export * from "./memory/memory";
 export * from "./models/models";
 export * from "./notification-settings/notification-settings";
