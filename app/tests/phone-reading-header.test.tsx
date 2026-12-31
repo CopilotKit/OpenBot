@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { PHONE } from "@openbot/tokens/redesign";
 import { act, cleanup, render } from "@testing-library/react";
 import { useRef } from "react";
 import { useReadingHeader } from "@/lib/phone/reading-header";
@@ -10,7 +11,19 @@ import { useReadingHeader } from "@/lib/phone/reading-header";
  * conversation screen it is not inside the transcript's own parent.
  */
 
-beforeAll(() => GlobalRegistrator.register({ width: 390, height: 844 }));
+beforeAll(() => {
+  GlobalRegistrator.register({ width: 390, height: 844 });
+  // happy-dom doesn't read the phone query's two conditions; a 390px window meets the first, as a
+  // browser reads it.
+  const native = window.matchMedia.bind(window);
+  window.matchMedia = (query: string) =>
+    query === PHONE
+      ? ({
+          ...native("all"),
+          matches: window.innerWidth <= 820,
+        } as MediaQueryList)
+      : native(query);
+});
 afterEach(() => cleanup());
 afterAll(() => GlobalRegistrator.unregister());
 
@@ -44,6 +57,11 @@ function readDown(transcript: HTMLElement) {
     transcript.dispatchEvent(new Event("scroll"));
   });
 }
+
+test("the test's window is a phone's", () => {
+  expect(window.innerWidth).toBe(390);
+  expect(window.matchMedia(PHONE).matches).toBe(true);
+});
 
 test("reading down hides the header; the message box taking the focus brings it back", () => {
   const view = render(<Conversation />);

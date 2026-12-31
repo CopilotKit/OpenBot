@@ -27,7 +27,7 @@ describe("pulling a sheet down", () => {
     expect(pullStart(6, 0, false)).toBe("wait");
     expect(pullStart(7, 0, false)).toBe("pull");
     expect(pullStart(10, 7.5, false)).toBe("wait");
-    expect(pullStart(10, 9, false)).toBe("cancel");
+    expect(pullStart(8, 9, false)).toBe("cancel");
     expect(pullStart(-8, 0, false)).toBe("cancel");
     // A sheet caught springing back can be pushed back up.
     expect(pullStart(-8, 0, true)).toBe("pull");
@@ -150,8 +150,12 @@ describe("the phone's keyboard states", () => {
     ).toBe(true);
   });
 
-  test("on its side the window is short; the message box goes to one line under 115px", () => {
-    expect(viewportState(sideways).short).toBe(true);
+  test("under 360px tall the window is short; the message box goes to one line under 115px", () => {
+    expect(viewportState(sideways).short).toBe(false);
+    expect(
+      viewportState({ ...sideways, innerHeight: 359, visibleHeight: 359 })
+        .short,
+    ).toBe(true);
     const typing = viewportState({
       ...sideways,
       keyboardOpen: true,
