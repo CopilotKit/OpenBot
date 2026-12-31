@@ -1993,6 +1993,8 @@ sees it, and changing it changes nothing about a Bot, its chats or who can use i
 - To make a group, tap the folder button in the header, name it (up to 48 characters, a name you don't already use)
   and tick its Bots. You can have up to 50. A group's **...** button has **Edit group**, **Move up**, **Move down** and
   **Remove group**; removing it keeps every Bot and chat. Tap a group's name to fold or unfold it.
+- A Bot you make with **New Bot**, or copy with **Duplicate**, starts with none of your connected apps, as on the
+  web. Give it the apps it needs on its page; it keeps them until you take them back.
 
 **A Bot's chat.** Each Bot has one chat with you, the same on every device; tap its name at the top to open the Bot.
 To bring other Bots in, tap **@** in the message box and pick them: the line above the box says what Send will do,
