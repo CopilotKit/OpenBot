@@ -392,6 +392,10 @@ test("someone added before they signed in is listed as pending, and taken out by
   const row = rowOf("pending_new") as HTMLElement;
   expect(row.hasAttribute("data-pending")).toBe(true);
   expect(row.textContent).toContain("Hasn't signed in yet");
+  // Their face is their address's first letter, in capitals.
+  expect(row.querySelector('[data-slot="person-face"]')?.textContent).toBe(
+    INVITED[0]?.toUpperCase(),
+  );
   // Not someone to hand it to until they sign in.
   expect(within(row).queryByRole("button", { name: /^Make owner/ })).toBeNull();
 

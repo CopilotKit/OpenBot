@@ -15,7 +15,7 @@ import {
   IconUsers,
 } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
-import { PersonFace } from "@/components/shared-conversation/person-face";
+import { PersonFace } from "@/components/shared-chat/person-face";
 import {
   Item,
   ItemContent,
@@ -486,7 +486,7 @@ function PeopleRows({
         >
           <ItemMedia>
             {redesign ? (
-              <PersonFace label={person.name} />
+              <PersonFace name={person.name} />
             ) : (
               <PersonAvatar
                 person={{ name: person.name, email: person.email, image: null }}

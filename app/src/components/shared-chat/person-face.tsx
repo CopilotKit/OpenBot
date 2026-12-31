@@ -1,13 +1,17 @@
 import { cn } from "@/lib/utils";
 
-/** A person's initials, as their face shows them: the first letter of each of the first two words. */
+/**
+ * A person's initials, as their face shows them: the first letter of each of the first two words, in
+ * capitals, so an address ("lena.koch@…", someone who hasn't signed in yet) reads "L", not "l".
+ */
 export function initialsOf(name: string): string {
   return name
     .trim()
     .split(/\s+/)
     .map((word) => [...word][0] ?? "")
     .join("")
-    .slice(0, 2);
+    .slice(0, 2)
+    .toLocaleUpperCase();
 }
 
 /**

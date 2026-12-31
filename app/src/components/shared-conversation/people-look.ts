@@ -1,14 +1,10 @@
 /**
  * How the new design draws who is in a shared conversation: the people panel, its form dialogs and
- * pickers, the faces of people, and the "N people · M Bots" line. Sizes, gaps and type are the
- * design's measured values (.groupMember, .personFace, .groupPicker, .contextLine and the form
- * dialog); colours, corners and shadows are its tokens; `phone:` and `tap:` are its small screen and
- * its 44px targets. Every one of these is drawn only under the new design.
+ * pickers, and the "N people · M Bots" line (a person's face is the conversation's own PersonFace).
+ * Sizes, gaps and type are the design's measured values (.groupMember, .groupPicker, .contextLine and
+ * the form dialog); colours, corners and shadows are its tokens; `phone:` and `tap:` are its small
+ * screen and its 44px targets. Every one of these is drawn only under the new design.
  */
-
-/** A person's initials in a 25px circle. */
-export const FACE =
-  "inline-flex size-[25px] flex-none items-center justify-center rounded-full bg-accent text-10 leading-none font-[550] tracking-normal text-muted-foreground";
 
 /** The panel's opening line. */
 export const COPY = "mx-2.5 mt-2 mb-3.5 text-muted-foreground phone:text-16";

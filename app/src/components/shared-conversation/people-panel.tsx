@@ -2,8 +2,8 @@ import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { ReadOnlyTag } from "@/components/bot-admin/sharing/read-only";
-import type { InvitableBot } from "@/components/channels/invite-field";
 import { IconPlus, IconUserPlus, IconX } from "@/components/icons";
+import { PersonFace } from "@/components/shared-chat/person-face";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
@@ -45,7 +45,6 @@ import {
   SUBHEAD,
   WHO,
 } from "./people-look";
-import { PersonFace } from "./person-face";
 
 /** What the panel is asking about, one question at a time. */
 type Asking =
@@ -123,9 +122,12 @@ export function SharedPeoplePanel({
   const iReadOnly = botAdmin && readOnlyMember(self);
   const full = people.length >= SHARED_PEOPLE_MAX;
   const botsIn = new Set(bots.map((bot) => bot.id));
-  const invitable: InvitableBot[] = mine.filter((bot) => !botsIn.has(bot.id));
-  const seedOf = (botId: string) =>
-    mine.find((bot) => bot.id === botId)?.avatarSeed ?? botId;
+  const invitable = mine.filter((bot) => !botsIn.has(bot.id));
+  const recordOf = (botId: string) => mine.find((bot) => bot.id === botId);
+  const seedOf = (botId: string) => recordOf(botId)?.avatarSeed ?? botId;
+  // A Bot in it the person can't list (somebody else's private one) has no record here: null draws
+  // it from its seed, as before a finish was chosen.
+  const finishOf = (botId: string) => recordOf(botId)?.finish ?? null;
   // The server's own rule: the owner or the Bot's owner, and one Bot always stays.
   const mayRemoveBot = (botId: string) =>
     bots.length > 1 &&
@@ -164,7 +166,7 @@ export function SharedPeoplePanel({
             data-owner={iOwn ? "" : undefined}
             data-person-id={self.userId}
           >
-            <PersonFace label="You" />
+            <PersonFace name="You" />
             <span className={WHO}>
               <b className={NAME}>You</b>
               {iOwn ? <small className={SMALL}>Owner</small> : null}
@@ -192,7 +194,7 @@ export function SharedPeoplePanel({
               data-person-id={person.userId}
               key={person.userId}
             >
-              <PersonFace label={nameOf(person)} />
+              <PersonFace name={nameOf(person)} />
               <span className={WHO}>
                 <b className={NAME} id={nameId}>
                   {nameOf(person)}
@@ -268,7 +270,12 @@ export function SharedPeoplePanel({
                 onClick={() => onMention(bot)}
                 type="button"
               >
-                <BotOrb name={bot.name} seed={seedOf(bot.id)} size={24} />
+                <BotOrb
+                  finish={finishOf(bot.id)}
+                  name={bot.name}
+                  seed={seedOf(bot.id)}
+                  size={24}
+                />
                 <span className={ROW_TEXT}>
                   <b className={ROW_BOT}>{bot.name}</b>
                   <em className={ROW_NOTE}>Mention in conversation</em>
@@ -276,7 +283,12 @@ export function SharedPeoplePanel({
               </button>
             ) : (
               <>
-                <BotOrb name={bot.name} seed={seedOf(bot.id)} size={24} />
+                <BotOrb
+                  finish={finishOf(bot.id)}
+                  name={bot.name}
+                  seed={seedOf(bot.id)}
+                  size={24}
+                />
                 <span className={WHO}>
                   <b className={NAME}>{bot.name}</b>
                 </span>

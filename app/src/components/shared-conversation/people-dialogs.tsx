@@ -6,6 +6,7 @@ import {
   type InvitableBot,
   useDebounced,
 } from "@/components/channels/invite-field";
+import { PersonFace } from "@/components/shared-chat/person-face";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -41,7 +42,6 @@ import {
   PICKER,
   PICKER_BODY,
 } from "./people-look";
-import { PersonFace } from "./person-face";
 
 /**
  * The new design's form dialogs for who is in a shared conversation: a confirmation before anybody
@@ -259,7 +259,7 @@ export function AddPeopleDialog({
               <PickerRow
                 checked={chosen.has(person.id)}
                 disabled={why !== null}
-                face={<PersonFace label={label} />}
+                face={<PersonFace name={label} />}
                 key={person.id}
                 label={label}
                 note={why}
@@ -270,7 +270,7 @@ export function AddPeopleDialog({
           {byAddress ? (
             <PickerRow
               checked={chosen.has(address)}
-              face={<PersonFace label={address} />}
+              face={<PersonFace name={address} />}
               label={address}
               note="Added by email address"
               onChange={(on) =>
@@ -288,7 +288,7 @@ export function AddPeopleDialog({
             .map((person) => (
               <PickerRow
                 checked
-                face={<PersonFace label={personName(person)} />}
+                face={<PersonFace name={personName(person)} />}
                 key={person.userId}
                 label={personName(person)}
                 onChange={(on) => toggle(person, on)}
@@ -316,6 +316,9 @@ function PickerBody({ children }: { children: ReactNode }) {
   return <div className={PICKER_BODY}>{children}</div>;
 }
 
+/** A Bot Add a Bot offers: as the invite field has it, with its saved finish. */
+export type OfferedBot = InvitableBot & { finish?: string | null };
+
 /**
  * Add a Bot: the person's own Bots not in it yet, each with its orb and a tickbox, then Add. A Bot
  * added works for everyone in the conversation, and one connected from outside OpenBot is told what
@@ -331,10 +334,11 @@ export function AddBotDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  bots: readonly InvitableBot[];
+  /** The person's own Bot records, each drawn in its saved finish. */
+  bots: readonly OfferedBot[];
   pending: boolean;
   error?: ReactNode;
-  onAdd: (bots: InvitableBot[]) => void;
+  onAdd: (bots: OfferedBot[]) => void;
 }) {
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
@@ -367,6 +371,7 @@ export function AddBotDialog({
               checked={chosen.has(bot.id)}
               face={
                 <BotOrb
+                  finish={bot.finish ?? null}
                   name={bot.name}
                   seed={bot.avatarSeed ?? bot.id}
                   size={24}
