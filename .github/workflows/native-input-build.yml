@@ -8,8 +8,6 @@ name: Native input build
 #   (desktop/scripts/build-native-mac-input.rb).
 # - Windows: `pgvector` builds pgvector on Windows; `windows` archives the three sources and builds
 #   everything else on Linux (desktop/scripts/build-native-windows-input.rb).
-#
-# A pull request that changes the pgvector build runs `pgvector` only.
 on:
   workflow_dispatch:
     inputs:
@@ -34,19 +32,12 @@ on:
       server_run_id:
         description: "Mac only: the run that built the server part"
         type: string
-  pull_request:
-    paths:
-      - .github/workflows/native-input-build.yml
-      - desktop/native-windows-pgvector-build.json
-      - desktop/scripts/build-native-windows-pgvector.rb
-      - desktop/scripts/native_windows_sources.rb
 
 permissions: {}
 
 concurrency:
-  group: native-input-build-${{ inputs.target || github.event.pull_request.number }}
-  # Only a newer push ends a pull request's run in progress (scripts/workflow-concurrency.test.ts).
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
+  group: native-input-build-${{ inputs.target }}
+  cancel-in-progress: false
 
 env:
   # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
@@ -61,7 +52,7 @@ jobs:
   mac:
     name: Build the Mac input
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.target == 'aarch64-apple-darwin' &&
+      inputs.target == 'aarch64-apple-darwin' &&
       github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
     environment: native-input-build
     runs-on: depot-macos-27
@@ -250,11 +241,9 @@ jobs:
   pgvector:
     name: Build pgvector for Windows
     if: >-
-      github.event_name == 'pull_request' ||
-      (inputs.target == 'x86_64-pc-windows-msvc' &&
-      github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main')
-    # A fork's pull request takes GitHub's own runner.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-2025' || 'depot-windows-2025-4' }}
+      inputs.target == 'x86_64-pc-windows-msvc' &&
+      github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
+    runs-on: depot-windows-2025-4
     timeout-minutes: 30
     permissions:
       contents: read
@@ -318,7 +307,7 @@ jobs:
     name: Build the Windows input
     needs: pgvector
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.target == 'x86_64-pc-windows-msvc' &&
+      inputs.target == 'x86_64-pc-windows-msvc' &&
       github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
     environment: native-input-build
     runs-on: depot-ubuntu-24.04-4
