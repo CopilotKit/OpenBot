@@ -14,15 +14,15 @@ import { GroupChat } from "@/components/channels/group-chat";
 import { HereNow } from "@/components/channels/here-now";
 import { SharedHeading } from "@/components/shared-chat/shared-heading";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { collaborationSettingKeys } from "@/lib/artifacts/collaboration-settings/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
 import {
+  answerGroupRead,
   conversationPath,
   type GroupFixture,
-  membersOf,
-  messagesOf,
 } from "./conversations-api";
 
 /**
@@ -39,6 +39,10 @@ document.documentElement.dataset.redesign = "";
 queryClient.setDefaultOptions({ queries: { retry: false } });
 queryClient.setQueryData(deploymentKeys.redesign("default"), true);
 queryClient.setQueryData(deploymentKeys.sharedConversationAttachments(), true);
+queryClient.setQueryData(collaborationSettingKeys.all, {
+  presence: true,
+  appsInPages: true,
+});
 
 const MORGAN = {
   userId: "morgan",
@@ -148,20 +152,24 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     return meResponse({
       user: { id: MORGAN.userId, role: "user", email: MORGAN.email },
     });
-  if (url.pathname.endsWith("/settings/artifact-collaboration"))
-    return Response.json({ presence: true, appsInPages: true });
-  if (scene && method === "GET") {
-    if (url.pathname === conversationPath(CHANNEL, "/members"))
-      return Response.json({ members: membersOf(scene), nextCursor: null });
-    if (url.pathname === conversationPath(CHANNEL, "/messages"))
-      return Response.json({ messages: messagesOf(scene), nextCursor: null });
-    if (url.pathname === conversationPath(CHANNEL, "/waits"))
-      return Response.json({ waits: [], nextCursor: null });
-    if (url.pathname === conversationPath(CHANNEL, "/presence"))
-      return Response.json({
-        people: [{ personId: INES.userId, name: INES.name, since: at(0) }],
-        nextCursor: null,
-      });
+  // Atlas's reply is still on its way: joining its live stream never finishes here.
+  if (url.pathname === conversationPath(CHANNEL, "/join-tokens"))
+    return new Promise<Response>(() => {});
+  // Ines has it open too: who has it open, as saying so answers.
+  if (
+    url.pathname === conversationPath(CHANNEL, "/presence") &&
+    method !== "DELETE"
+  )
+    return Response.json({
+      people: [
+        { personId: MORGAN.userId, name: MORGAN.name },
+        { personId: INES.userId, name: INES.name },
+      ],
+      nextCursor: null,
+    });
+  if (scene) {
+    const read = answerGroupRead(url, init, CHANNEL, scene);
+    if (read) return read;
   }
   if (method !== "GET") return new Response(null, { status: 204 });
   return Response.json({ detail: "Not found." }, { status: 404 });

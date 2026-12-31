@@ -262,11 +262,11 @@ describe.skipIf(!asked)("a shared conversation in the new design", () => {
 
               // #log .speaker: 13.5px at 560; .personFace 25px, 10px at 550.
               const speaker = await look(page, "[data-slot=speaker]");
-              expect([speaker.size, speaker.weight]).toEqual([
-                "13.5px",
-                "560",
-              ]);
-              const face = await look(page, "[data-slot=speaker] [data-slot=person-face]");
+              expect([speaker.size, speaker.weight]).toEqual(["13.5px", "560"]);
+              const face = await look(
+                page,
+                "[data-slot=speaker] [data-slot=person-face]",
+              );
               expect([face.width, face.height, face.size, face.weight]).toEqual(
                 [25, 25, "10px", "550"],
               );
@@ -293,6 +293,25 @@ describe.skipIf(!asked)("a shared conversation in the new design", () => {
               expect(answering.height).toBe(phone ? 44 : 38);
               const said = await look(page, "[data-slot=answering-line] > div");
               expect(said.size).toBe("14px");
+
+              // Mention someone opens the @ list, people first, as typing @ does.
+              await page
+                .getByRole("button", { name: "Mention someone" })
+                .click();
+              const options = page
+                .getByRole("listbox", { name: "@ suggestions" })
+                .getByRole("option");
+              await options.first().waitFor();
+              const offered = await options.allTextContents();
+              expect(
+                offered.map((name) =>
+                  name.includes("Ines Duarte")
+                    ? "person"
+                    : /Courier|Atlas/.test(name)
+                      ? "bot"
+                      : name,
+                ),
+              ).toEqual(["person", "bot", "bot"]);
             } finally {
               await page.close();
             }

@@ -133,7 +133,11 @@ beforeAll(() => {
       const file = init.body.get("file") as File;
       uploads.push(file.name);
       return Response.json(
-        { id: `stored-${uploads.length}`, name: file.name, mimeType: file.type },
+        {
+          id: `stored-${uploads.length}`,
+          name: file.name,
+          mimeType: file.type,
+        },
         { status: 201 },
       );
     }
@@ -299,34 +303,21 @@ test("an empty shared conversation shows its Bots and says to use @", async () =
   ).toHaveLength(2);
 });
 
-test("the box is a message to the group, and Mention someone lists the people, then the Bots", async () => {
+test("the box is a message to the group, and Mention someone writes @ in it", async () => {
   const view = await open(
     twoPeople([said("i1", INES.userId, "Morning, both.", 0)]),
   );
   const form = view.container.querySelector('form[data-slot="composer"]');
-  await waitFor(() =>
-    expect(form?.textContent).toContain("Message the group"),
-  );
+  await waitFor(() => expect(form?.textContent).toContain("Message the group"));
 
+  // Mention someone writes @ at the caret, as typing it does (a real browser's opening of the
+  // menu from it is held by shared-chat-layout.test.tsx).
   const mention = view.getByRole("button", { name: "Mention someone" });
   expect(mention.getAttribute("title")).toBe("Mention someone");
-  await userEvent.setup({ document }).click(mention);
-
-  const menu = await view.findByRole("listbox", {
-    hidden: true,
-    name: "@ suggestions",
-  });
-  const offered = [...menu.querySelectorAll('[role="option"]')].map(
-    (option) => option.textContent ?? "",
-  );
-  const order = offered.map((name) =>
-    name.includes(INES.name)
-      ? "person"
-      : name.includes(COURIER.name) || name.includes(ATLAS.name)
-        ? "bot"
-        : "other",
-  );
-  expect(order).toEqual(["person", "bot", "bot"]);
+  const user = userEvent.setup({ document });
+  await user.click(mention);
+  const box = view.getByRole("textbox", { name: "Message" });
+  await waitFor(() => expect(box.textContent).toBe("@"));
 });
 
 test("where the server takes files, a person's message carries the ones they attached", async () => {
@@ -385,7 +376,8 @@ test("where the server takes no files, the box says why and sends none", async (
       types: ["Files"],
     },
   });
-  await view.findByText(new RegExp(SHARED_NO_FILES.replace(".", "\\.")));
+  const refusal = await view.findByRole("alert", { hidden: true });
+  expect(refusal.textContent).toContain(`not attached. ${SHARED_NO_FILES}`);
   expect(uploads).toEqual([]);
 });
 
