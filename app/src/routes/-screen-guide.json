@@ -410,6 +410,10 @@
       "partOf": "admin_app",
       "why": "Reaching a connector's server as the person asking, opened from the connector's page."
     },
+    "_authed/admin/plugins/$key_.read-only.tsx": {
+      "partOf": "admin_app",
+      "why": "The review before making a connector read-only for everyone's Bots, or turning that off, opened from Action permissions on the connector's page."
+    },
     "_authed/admin/plugins/$key_.tools.$tool.tsx": {
       "screen": "admin_app_tool"
     },

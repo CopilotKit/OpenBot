@@ -1,0 +1,239 @@
+import { HttpResponse, http } from "msw";
+import {
+  ApplyOrganizationToolPermissionsBody,
+  ApplyOrganizationToolPermissionsResponse,
+  ReviewOrganizationToolPermissionsBody,
+  ReviewOrganizationToolPermissionsResponse,
+} from "@/lib/api/generated/approval-rules/approval-rules.zod";
+import type {
+  ToolPermissionsResult,
+  ToolPermissionsReview,
+  ToolPermissionsReviewRow,
+} from "@/lib/api/generated/model";
+import { actionGroupOf, type TodayServer } from "./apps-api";
+
+/**
+ * The server's review and save of many of one app's action permissions for everybody
+ * (reviewOrganizationToolPermissions, applyOrganizationToolPermissions), as MSW handlers that behave
+ * as the server does: the review works out every action from the app's whole catalog and writes
+ * nothing; the save works the review out again, refuses with REVIEW_OUTDATED when its token no longer
+ * matches, saves read-only and the levels all at once, and answers the same thing again for the same
+ * Idempotency-Key. Every request body and every answer is checked against the generated schema, so a
+ * fake that drifts from the contract fails here.
+ */
+
+/** What the server keeps for one app: the app itself (read-only on it) and the levels set for everybody. */
+export type ToolPermissionsServer = {
+  app: TodayServer & { organizationReadOnly: boolean };
+  /** The levels an admin set for everybody, by action name. Anything missing is members_choose. */
+  levels: Record<string, string>;
+  /** When set, the review answers this instead, once per entry: the catalog couldn't be read. */
+  catalogUnavailable: number;
+  /** Every request these handlers answered, in order. */
+  sent: { op: "review" | "apply"; body: unknown; key: string | null }[];
+  /** Saves already answered, by Idempotency-Key. */
+  answered: Map<string, unknown>;
+  operations: number;
+};
+
+const PATH =
+  "*/api/v2/organizations/:organizationId/tool-permissions/:appId/:op";
+
+function problem(status: number, code: string, detail: string) {
+  return HttpResponse.json(
+    {
+      type: `https://open.bot/errors/${code.toLowerCase().replaceAll("_", "-")}`,
+      title: detail,
+      status,
+      detail,
+      code,
+      category: status === 409 ? "conflict" : "dependency",
+      retryable: status === 503,
+      requestId: "req_test",
+    },
+    { status, headers: { "Content-Type": "application/problem+json" } },
+  );
+}
+
+/** One side of an action: what is set, what applies, and whether read-only blocks it. */
+function levelOf(level: string, readOnly: boolean, read: boolean) {
+  const blockedByReadOnly = readOnly && !read;
+  return {
+    stored: level,
+    effective: blockedByReadOnly ? "blocked" : level,
+    blockedByReadOnly,
+  };
+}
+
+const STRICTNESS: Record<string, number> = {
+  members_choose: 0,
+  always_ask: 1,
+  blocked: 2,
+};
+
+/** What a proposal would do, worked out as the server does, from what is set now. */
+export function reviewOf(
+  state: ToolPermissionsServer,
+  proposal: {
+    readOnly?: boolean;
+    changes?: { toolName: string; level: string }[];
+  },
+): ToolPermissionsReview {
+  const before = state.app.organizationReadOnly;
+  const after = proposal.readOnly ?? before;
+  const changed = new Map(
+    (proposal.changes ?? []).map((change) => [change.toolName, change.level]),
+  );
+  const rows: ToolPermissionsReviewRow[] = (state.app.tools ?? []).map(
+    (tool) => {
+      const group = actionGroupOf(tool);
+      const read = group === "read";
+      const stored = state.levels[tool.name] ?? "members_choose";
+      const was = levelOf(stored, before, read);
+      const will = levelOf(changed.get(tool.name) ?? stored, after, read);
+      const delta =
+        (STRICTNESS[will.effective] ?? 0) - (STRICTNESS[was.effective] ?? 0);
+      return {
+        toolName: tool.name,
+        ref: `${state.app.id}/${tool.name}`,
+        description: tool.description ?? "",
+        group,
+        before: was,
+        after: will,
+        transition:
+          delta > 0 ? "tightens" : delta < 0 ? "loosens" : "unchanged",
+        locked: null,
+      };
+    },
+  );
+  const reads = rows.filter((row) => row.group === "read").length;
+  const willChange = rows.filter(
+    (row) => row.transition !== "unchanged",
+  ).length;
+  return {
+    appId: state.app.id,
+    appName: state.app.title,
+    scope: "organization",
+    readOnly: { before, after },
+    totals: {
+      actions: rows.length,
+      reads,
+      changes: rows.length - reads,
+      willChange,
+      alreadyBlocked: rows.filter(
+        (row) => row.group !== "read" && row.before.effective === "blocked",
+      ).length,
+      unchanged: rows.length - willChange,
+    },
+    loosens: rows.some((row) => row.transition === "loosens"),
+    rows,
+    // Stands for the proposal and everything it was worked out from.
+    reviewToken: `review:${JSON.stringify([proposal, before, state.levels, (state.app.tools ?? []).length])}`,
+  };
+}
+
+/** The two handlers, answering for `state` and recording what they were sent. */
+export function toolPermissionsHandlers(state: ToolPermissionsServer) {
+  return [
+    http.post(PATH, async ({ request, params }) => {
+      if (params.appId !== state.app.id)
+        return HttpResponse.json({ detail: "No such app." }, { status: 404 });
+      const key = request.headers.get("idempotency-key");
+      const raw = await request.json();
+      if (params.op === "review") {
+        state.sent.push({ op: "review", body: raw, key });
+        const body = ReviewOrganizationToolPermissionsBody.parse(raw);
+        if (state.catalogUnavailable > 0) {
+          state.catalogUnavailable -= 1;
+          return problem(
+            503,
+            "CATALOG_UNAVAILABLE",
+            `Couldn't load ${state.app.title}'s actions, so nothing was changed. Try again in a moment.`,
+          );
+        }
+        return HttpResponse.json(
+          ReviewOrganizationToolPermissionsResponse.parse(
+            reviewOf(state, body),
+          ),
+        );
+      }
+      if (params.op !== "apply")
+        return HttpResponse.json({ detail: "Not here." }, { status: 404 });
+      state.sent.push({ op: "apply", body: raw, key });
+      if (!key)
+        return HttpResponse.json({ detail: "Key needed." }, { status: 400 });
+      const again = state.answered.get(key);
+      if (again) return HttpResponse.json(again);
+      const { reviewToken, ...proposal } =
+        ApplyOrganizationToolPermissionsBody.parse(raw);
+      const review = reviewOf(state, proposal);
+      if (review.reviewToken !== reviewToken)
+        return problem(
+          409,
+          "REVIEW_OUTDATED",
+          `${state.app.title}'s permissions changed since you reviewed them. Nothing was saved. Review the changes again.`,
+        );
+      // All of it at once: read-only, then every level.
+      if (proposal.readOnly !== undefined)
+        state.app.organizationReadOnly = proposal.readOnly;
+      for (const change of proposal.changes ?? [])
+        state.levels[change.toolName] = change.level;
+      state.operations += 1;
+      const saved: ToolPermissionsResult = {
+        operationId: `op_${state.operations}`,
+        review,
+      };
+      const answer = ApplyOrganizationToolPermissionsResponse.parse(saved);
+      state.answered.set(key, answer);
+      return HttpResponse.json(answer);
+    }),
+  ];
+}
+
+/**
+ * Google Calendar as the reported conversation had it: 50 actions, 22 confirmed reads, and two of the
+ * 28 changes already blocked for everybody.
+ */
+export function googleCalendar(): ToolPermissionsServer {
+  const tools: NonNullable<TodayServer["tools"]> = [];
+  for (let index = 1; index <= 22; index += 1)
+    tools.push({
+      name: `GOOGLECALENDAR_LIST_${String(index).padStart(2, "0")}`,
+      description: `Lists calendar things, number ${index}.`,
+      effect: "read",
+    });
+  for (let index = 1; index <= 28; index += 1)
+    tools.push({
+      name: `GOOGLECALENDAR_CHANGE_${String(index).padStart(2, "0")}`,
+      description: `Changes calendar things, number ${index}.`,
+      effect: "write",
+      destructive: index <= 3,
+    });
+  return {
+    app: {
+      id: "googlecalendar",
+      title: "Google Calendar",
+      vendor: "Google",
+      provenance: "composio",
+      authScheme: "OAUTH2",
+      hasCredential: true,
+      toolsRefreshedAt: null,
+      lastError: null,
+      addedBy: "admin@example.com",
+      tools,
+      withdrawn: [],
+      accountMode: "personal",
+      ownerGrants: "any",
+      ownerGrantsChosen: null,
+      organizationReadOnly: false,
+    },
+    levels: {
+      GOOGLECALENDAR_CHANGE_01: "blocked",
+      GOOGLECALENDAR_CHANGE_02: "blocked",
+    },
+    catalogUnavailable: 0,
+    sent: [],
+    answered: new Map(),
+    operations: 0,
+  };
+}

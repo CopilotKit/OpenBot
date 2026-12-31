@@ -236,6 +236,8 @@ function TeamTools({
                   <ToolAbout appName={appName} label={label} tool={tool} />
                 </ItemTitle>
                 {summary ? <ItemDescription>{summary}</ItemDescription> : null}
+                {/* Under its words: the row's actions are full on a phone already. */}
+                {tool.blockedByReadOnly ? <BlockedByReadOnly /> : null}
               </ItemContent>
               <ItemActions>
                 {countPending ? null : (
@@ -402,15 +404,32 @@ const TEAM_TOOL_LEVEL_MEANS: Record<TeamToolLevel, string> = {
  * stricter (Blocked under an admin's Always ask). One answer for the select and the info popover, so
  * the two never disagree.
  */
-function shownLevel(levels: ToolLevelsState, ref: string) {
+function shownLevel(
+  levels: ToolLevelsState,
+  ref: string,
+  blockedByReadOnly = false,
+) {
   if (levels.levelsFor === "everybody") {
     const level = levels.teamLevels[ref] ?? "members_choose";
     return {
       label: TEAM_TOOL_LEVEL_LABELS[level],
       means: TEAM_TOOL_LEVEL_MEANS[level],
       adminHolds: false,
+      blockedByReadOnly,
     };
   }
+  /*
+   * Read only holds over everything set for the action, the person's own and the admin's: the action
+   * is blocked for every Bot until an admin turns read-only off. What the person set is kept.
+   */
+  if (blockedByReadOnly)
+    return {
+      level: "blocked" as ToolLevel,
+      label: TOOL_LEVEL_LABELS.blocked,
+      means: READ_ONLY_MEANS,
+      adminHolds: true,
+      blockedByReadOnly,
+    };
   const byAdmin = levels.teamLevels[ref];
   const own = levels.levels[ref] ?? "needs_approval";
   const adminHolds =
@@ -423,7 +442,27 @@ function shownLevel(levels: ToolLevelsState, ref: string) {
     label: TOOL_LEVEL_LABELS[level],
     means: TOOL_LEVEL_MEANS[level],
     adminHolds,
+    blockedByReadOnly,
   };
+}
+
+/** Why an action is blocked on a member's list when the connector is read-only for everybody. */
+const READ_ONLY_MEANS =
+  "An admin made this connector read-only for everyone's Bots. No Bot can use an action that may change something.";
+
+/**
+ * On the admin's list, an action Read only blocks. Its select still shows its own setting, which
+ * applies again when read-only is turned off.
+ */
+function BlockedByReadOnly() {
+  return (
+    <span
+      className="font-medium text-muted-foreground text-xs"
+      data-blocked-by-read-only
+    >
+      Blocked by Read only
+    </span>
+  );
 }
 
 /**
@@ -438,7 +477,7 @@ function ToolLevelSelect({
   label,
 }: {
   appId: string;
-  tool: { name: string; ref: string };
+  tool: { name: string; ref: string; blockedByReadOnly?: boolean };
   label: string;
 }) {
   const levels = React.useContext(ToolLevelsContext);
@@ -456,11 +495,21 @@ function ToolLevelSelect({
         value={levels.teamLevels[tool.ref] ?? "members_choose"}
       />
     );
-  const { level, adminHolds } = shownLevel(levels, tool.ref);
+  const { level, adminHolds, blockedByReadOnly } = shownLevel(
+    levels,
+    tool.ref,
+    tool.blockedByReadOnly === true,
+  );
   return (
     <span className="relative z-10 flex items-center gap-2">
       {adminHolds ? (
-        <span className="text-muted-foreground text-xs">Set by your admin</span>
+        <span
+          className="text-muted-foreground text-xs"
+          data-blocked-by-read-only={blockedByReadOnly ? "" : undefined}
+          title={blockedByReadOnly ? READ_ONLY_MEANS : undefined}
+        >
+          Set by your admin
+        </span>
       ) : null}
       <LabelSelect
         disabled={levels.locked || adminHolds}
@@ -561,11 +610,14 @@ function ToolAbout({
     description: string;
     effect: string;
     destructive?: boolean;
+    blockedByReadOnly?: boolean;
   };
 }) {
   const levels = React.useContext(ToolLevelsContext);
   const kind = toolKind(tool);
-  const shown = levels?.offered ? shownLevel(levels, tool.ref) : null;
+  const shown = levels?.offered
+    ? shownLevel(levels, tool.ref, tool.blockedByReadOnly === true)
+    : null;
   // A vendor often wraps its description at a fixed width: its paragraphs, each read as one line.
   const paragraphs = tool.description
     .trim()
@@ -625,6 +677,12 @@ function ToolAbout({
                   Set by your admin.
                 </span>
               ) : null}
+            </p>
+          ) : null}
+          {shown?.blockedByReadOnly && levels?.levelsFor === "everybody" ? (
+            <p className="border-border border-t pt-3">
+              <span className="font-medium">Blocked by Read only:</span>{" "}
+              {`${appName} is read-only for everyone's Bots. This action's own setting applies again when read-only is turned off.`}
             </p>
           ) : null}
         </DialogBody>

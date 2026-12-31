@@ -68,6 +68,12 @@ export type TodayServer = {
   ownerGrants?: "any" | "admin";
   ownerGrantsChosen?: "any" | "admin" | null;
   everyBot?: boolean;
+  /**
+   * Whether an admin made the app read-only for everybody's Bots. Given, the app answers it and each
+   * action's `group` and `blockedByReadOnly`, as a server with read-only apps does; left out, as one
+   * from before them.
+   */
+  organizationReadOnly?: boolean;
   tools?: {
     name: string;
     ref?: string;
@@ -77,6 +83,8 @@ export type TodayServer = {
     grantedTo?: string[];
     serverId?: string;
     inputSchema?: Record<string, unknown>;
+    /** The server's group for the action. Left out: `read` for a read that doesn't destroy, else `other_change`. */
+    group?: string;
   }[];
   withdrawn?: { ref: string; name: string; grantedTo: string[] }[];
 };
@@ -244,9 +252,30 @@ export function appBody(server: TodayServer): App {
       effect: tool.effect ?? "write",
       destructive: tool.destructive ?? false,
       grantedTo: tool.grantedTo ?? [],
+      ...(server.organizationReadOnly === undefined
+        ? {}
+        : {
+            group: actionGroupOf(tool),
+            // Read only blocks every action that isn't a confirmed read, as the server decides it.
+            blockedByReadOnly:
+              server.organizationReadOnly && actionGroupOf(tool) !== "read",
+          }),
     })),
     withdrawn: server.withdrawn ?? [],
+    ...(server.organizationReadOnly === undefined
+      ? {}
+      : { organizationReadOnly: server.organizationReadOnly }),
   };
+}
+
+/** The server's group for an action: a confirmed read that destroys nothing is `read`, anything else a change. */
+export function actionGroupOf(tool: {
+  effect?: "read" | "write";
+  destructive?: boolean;
+  group?: string;
+}): string {
+  if (tool.group) return tool.group;
+  return tool.effect === "read" && !tool.destructive ? "read" : "other_change";
 }
 
 /**

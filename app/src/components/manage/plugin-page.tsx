@@ -25,6 +25,7 @@ import {
   AddedServerAudienceRow,
   AddedServerDeleteRow,
 } from "@/components/manage/added-server-rows";
+import { ActionPermissionsSection } from "@/components/manage/action-permissions-section";
 import { AppToolRows } from "@/components/manage/app-tool-rows";
 import { BotRows } from "@/components/manage/bot-switch-rows";
 import { ORGANIZATION_SWITCH } from "@/components/manage/organization-app-switch";
@@ -1880,6 +1881,17 @@ export function PluginPage({
             <KeyVersionOffer appId={key} title={server.title} />
           ) : null}
         </PageSection>
+      ) : null}
+
+      {/*
+       * Read only for everyone's Bots, above the actions it governs. Only in the team edition, where
+       * Admin sets things for everybody, and only from a server that says whether it is on.
+       */}
+      {!personal && server && server.organizationReadOnly !== undefined ? (
+        <ActionPermissionsSection
+          appId={key}
+          readOnly={server.organizationReadOnly}
+        />
       ) : null}
 
       {server ? (

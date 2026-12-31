@@ -1,0 +1,73 @@
+import { getResponse, HttpResponse } from "msw";
+import { ME_PATH, meResponse } from "./accounts-api";
+import { DEPLOYMENT_PATH, deploymentResponse } from "./admin-settings-api";
+import { approvalInboxResponse, approvalWriteResponse } from "./approvals-api";
+import { answerAppsApi } from "./apps-api";
+import {
+  APP_ACCESS_REQUESTS_PATH,
+  appAccessRequestsResponse,
+} from "./bot-grants-api";
+import { answerBotsList } from "./bots-api";
+import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
+import {
+  type ToolPermissionsServer,
+  toolPermissionsHandlers,
+} from "./tool-permissions-api";
+
+/**
+ * Everything a connector's admin page and its Read only page read, answered from one server state:
+ * review and apply by the contract's handlers (tool-permissions-api.ts), and the rest by each area's
+ * own helper. The levels set for everybody, read-only and the app's actions all come from `state`,
+ * so a save shows on the next read. Shared by connector-read-only.test.tsx and the browser fixture.
+ */
+export async function connectorPageAnswer(
+  state: ToolPermissionsServer,
+  request: Request,
+  role: "admin" | "member",
+): Promise<Response> {
+  const handled = await getResponse(toolPermissionsHandlers(state), request);
+  if (handled) return handled;
+  const init = {
+    method: request.method,
+    body:
+      request.method === "GET"
+        ? undefined
+        : (await request.text()) || undefined,
+    headers: request.headers,
+  };
+  const inbox = {
+    preferences: { mode: null },
+    teamToolPermissions: Object.entries(state.levels).map(([name, level]) => ({
+      toolRef: `${state.app.id}/${name}`,
+      level,
+    })),
+  };
+  const path = new URL(request.url).pathname;
+  if (path === DEPLOYMENT_PATH) return deploymentResponse({ edition: "team" });
+  if (path === ME_PATH)
+    return meResponse({
+      user: {
+        id: "user_me",
+        name: "Dana Whitfield",
+        email: "dana@example.com",
+        role,
+      },
+    });
+  if (path === MY_CONNECTIONS_PATH) return connectionPage([]);
+  if (path === APP_ACCESS_REQUESTS_PATH) return appAccessRequestsResponse([]);
+  return (
+    approvalWriteResponse(request.url, init, inbox) ??
+    approvalInboxResponse(request.url, inbox) ??
+    answerBotsList(request.url, init, { visible: [], hidden: [] }) ??
+    answerAppsApi(request.url, init, {
+      catalogue: [],
+      servers: [state.app],
+      botsMayCallBack: true,
+      redirectUri: null,
+      composioConfigured: true,
+      provider: "composio",
+      authorizesPerAction: false,
+    }) ??
+    HttpResponse.json({ detail: "Not here." }, { status: 404 })
+  );
+}
