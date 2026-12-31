@@ -98,6 +98,11 @@ export type MainChatView = {
   finish?: string;
   /** The transcript's name: "Chat with {Bot}" or "Subthread, {title}". */
   transcriptLabel?: string;
+  /**
+   * A main chat with nothing said in it yet: the Bot's first view goes at the top (`FirstGreeting`),
+   * as the design's `mainHistory` draws `firstView` for a chat with no turns.
+   */
+  greets?: boolean;
 };
 
 const OFF: MainChatView = {};
@@ -133,8 +138,12 @@ export function mainChatProps({
   scope: _readBySend,
   onSent: _calledOnSend,
   taggable: _readByThePicker,
+  greets: _drawnByTheScreen,
   ...props
-}: MainChatView): Omit<MainChatView, "scope" | "onSent" | "taggable"> {
+}: MainChatView): Omit<
+  MainChatView,
+  "scope" | "onSent" | "taggable" | "greets"
+> {
   return props;
 }
 
@@ -279,6 +288,7 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
     finish: finishAttributes(lead.seed, lead.finish)["data-finish"],
     transcriptLabel:
       place.kind === "main" ? `Chat with ${lead.name}` : `Subthread, ${title}`,
+    greets: place.kind === "main" && entries.length === 0,
     hiddenMessages: hidden,
     ...(divider && dividerAt
       ? { divider: { at: dividerAt, label: divider.label } }

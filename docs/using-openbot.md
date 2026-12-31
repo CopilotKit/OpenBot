@@ -216,6 +216,10 @@ Where your organization has the new design, each Bot has one chat with you: **Ch
 It's the same chat on every device, and what you and the Bot said there stays. Open a Bot and you're
 in it.
 
+Before anything is said in it, the chat opens on the Bot: its name, what it does, and three ways to
+start. Choose the first to send it as your first message, **Work with another Bot** to tag one with
+`@`, or **Open computer** to watch the Bot's computer.
+
 - **Start a subthread.** Tag another Bot with `@` in your chat with a Bot, and the line above the
   message box says **New Subthread with** that Bot. Send, and the message starts a subthread of its
   own, so your chat stays between you and the Bot. In a subthread, tagging a Bot that isn't there yet
