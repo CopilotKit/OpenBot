@@ -847,12 +847,16 @@ goes to the move's own event (`desktop_move::PROGRESS_EVENT`); scv1's start goes
 
 `accepted_eula_version`: the agreement the person accepted in the window just now, to renew scv1's
 licence with (`Done::licence_ended`). Never one accepted for anything else.
+
+`go_on`: the person chose to go on without what stopped the last tries (`CAN_GO_ON`). It counts only
+when this try stops at the same (`can_go_on`).
 */
 #[tauri::command]
 pub(crate) async fn scv1_move_run(
     app: tauri::AppHandle,
     root: String,
     accepted_eula_version: Option<String>,
+    go_on: Option<bool>,
 ) -> Result<Done, Problem> {
     let accepted = accepted_eula_version
         .as_deref()
@@ -992,6 +996,12 @@ pub(crate) async fn scv1_move_run(
         // A try after an earlier one is a Retry, on record before anything of this one starts: its
         // removal waits for the person.
         let retry = journal.tried;
+        // What stopped the try before this one, read before this one puts its own on record.
+        let last = LastTry {
+            retry,
+            kept_for: journal.kept_for.clone(),
+            go_on: go_on.unwrap_or(false),
+        };
         Journal::update(&folder, &scv1, |journal| {
             journal.tried = true;
             journal.under_way = true;
@@ -1078,9 +1088,10 @@ pub(crate) async fn scv1_move_run(
                 },
             )
         };
+        let trying = last.clone();
         let (moved, delivery, removal) =
             move_from_session(&scv1, session, restored, put_back_after, move |session| {
-                move_into_native(&handle, &source, session, retry)
+                move_into_native(&handle, &source, session, trying)
             })
             .await?;
         // A check that kept the earlier OpenBot takes the delivery back and puts it back: native
@@ -1099,9 +1110,8 @@ pub(crate) async fn scv1_move_run(
             )
         })
         .await
-        .map_err(|error| {
-            Problem::with("OpenBot couldn't do that. Try again.", error.to_string())
-        })??;
+        .map_err(|error| Problem::with("OpenBot couldn't do that. Try again.", error.to_string()))?
+        .map_err(|problem| last.offered(problem, &Journal::read(&folder).kept_for))?;
         // Moved and removed: the delivery is this OpenBot's alone, and its server starts again
         // with it, before the result says Done. A failed restart is its own step to try again;
         // the move stands.
@@ -1168,6 +1178,60 @@ pub(crate) async fn scv1_move_run(
     .await
     .map_err(|error| Problem::with("OpenBot couldn't do that. Try again.", error.to_string()))?
 }
+
+/// The problem's kind when the window may offer to go on without what couldn't be moved: the move
+/// done, and the earlier OpenBot kept whole and stopped (`Waiting::couldnt_read`).
+const CAN_GO_ON: &str = "earlier-can-stay";
+
+/// The tries of this move before this one, and what the person chose for it.
+#[derive(Clone, Debug, Default)]
+struct LastTry {
+    /// There was one: this is a Retry.
+    retry: bool,
+    /// What stopped the last one (`Journal::kept_for`).
+    kept_for: Vec<String>,
+    /// The person chose to go on without it.
+    go_on: bool,
+}
+
+impl LastTry {
+    /// `problem` with going on offered, when this try, stopped by `kept_for`, allows it.
+    fn offered(&self, mut problem: Problem, kept_for: &[String]) -> Problem {
+        if can_go_on(self, kept_for) {
+            problem.kind = Some(CAN_GO_ON);
+        }
+        problem
+    }
+}
+
+/// Whether the person may go on without what stopped this try (`now`): only on a Retry that stopped
+/// at exactly what the try before it stopped at, and only for files on the Bots' computers
+/// (`computer_kinds`). Anything of the database, or anyone else who uses it, never.
+fn can_go_on(last: &LastTry, now: &[String]) -> bool {
+    let before = &last.kept_for;
+    let same = now.iter().all(|kind| before.contains(kind))
+        && before.iter().all(|kind| now.contains(kind));
+    last.retry && same && !now.is_empty() && now.iter().all(|kind| on_computers(kind))
+}
+
+/// Whether `kind` is one `computer_kinds` names.
+fn on_computers(kind: &str) -> bool {
+    kind.starts_with(WORKSPACE_FILES_SHORT)
+        || [
+            COMPUTER_UNREAD,
+            OWN_COMPUTERS,
+            WORKSPACE_FILES_LEFT,
+            PROFILE_FILES_LEFT,
+        ]
+        .contains(&kind)
+}
+
+/// Said on the result of a move that went on without what couldn't be moved, which a note names
+/// (`move_left_behind::WENT_ON_STAYS`).
+const WENT_ON_SAID: &str =
+    "Your earlier OpenBot stays on this computer, complete and stopped, with \
+     its routines off. Nothing of it was deleted. You can remove it later in Settings, under \
+     Computer.";
 
 /// A move under way (`Journal::under_way`): off the record when it ends, however it ends in this
 /// process.
@@ -1275,8 +1339,14 @@ fn settle_after_move(
             Ok(())
         }
         // Settled as kept once its routines came here: the move is finished, as `finish` ends one.
+        // Kept because the person went on without what couldn't be moved, it is done.
         RemovalRan::Kept(said) if scv1_move::kept_after_move(folder, scv1) => {
             kept_settled(folder, scv1);
+            if this_moves_record(folder, scv1)
+                .is_some_and(|waiting| !waiting.couldnt_read.is_empty())
+            {
+                return Ok(());
+            }
             Err(Problem::plain(said))
         }
         RemovalRan::Kept(said) => {
@@ -2819,7 +2889,7 @@ fn move_into_native(
     app: &tauri::AppHandle,
     scv1: &Path,
     session: Scv1Session,
-    retry: bool,
+    last: LastTry,
 ) -> Result<(moving::Moved, scv1_delivery::Carried, RemovalRan), Problem> {
     let opened = |detail: String| {
         Problem::with(
@@ -2839,7 +2909,8 @@ fn move_into_native(
     // What no move carries yet keeps scv1 here, said before anything moves (`scv1_tables`).
     let held = scv1_cant_move_yet(&engine, scv1).map_err(|detail| {
         Problem::with(
-            "OpenBot couldn't check what your earlier OpenBot holds.",
+            "OpenBot couldn't read what your earlier OpenBot holds, so nothing was moved. Nothing \
+             was deleted: everything is still in your earlier OpenBot. Select Retry to try again.",
             detail,
         )
     })?;
@@ -2943,7 +3014,9 @@ fn move_into_native(
         settings: SettingsNamed::of(&delivery),
         status: &STATUS,
         removed: None,
-        retry,
+        retry: last.retry,
+        last,
+        without: Vec::new(),
         waiting_dir: folder.clone(),
         platform_turn: None,
         people: None,
@@ -3123,6 +3196,10 @@ struct Scv1Here {
     stays: Option<String>,
     /// What stopped it, by table where a table did (`scv1_tables::holders`), for the journal.
     holders: Vec<String>,
+    /// The try before this one, and whether the person chose to go on without what stopped it.
+    last: LastTry,
+    /// What the move goes on without, once `stays` found it may (`can_go_on`).
+    without: Vec<String>,
     /// Its database's clock as the export started (`export_starting`), in seconds.
     export_started: Option<String>,
     /// What its gateway quarantined, as the removal screen is told it (`export_starting`): never
@@ -4326,6 +4403,14 @@ impl moving::Here for Scv1Here {
             }
         }
         self.stays = stays_said(&kinds);
+        if self.last.go_on
+            && can_go_on(&self.last, &self.holders)
+            && kinds.iter().all(|kind| on_computers(kind))
+        {
+            log::info!("[scv1 move] the person chose to go on; the earlier OpenBot stays, stopped");
+            self.without.clone_from(&kinds);
+            self.stays = Some(WENT_ON_SAID.to_owned());
+        }
         if self.stays.is_some() {
             log::info!(
                 "[scv1 move] the check before removal didn't pass, so nothing was deleted: {}",
@@ -4333,6 +4418,10 @@ impl moving::Here for Scv1Here {
             );
         }
         self.stays.clone()
+    }
+
+    fn goes_on_without(&self) -> Vec<String> {
+        self.without.clone()
     }
 
     /// The record of the move into native, beside the journal (`move_waiting`). Not known whether a
@@ -10193,6 +10282,128 @@ mod tests {
         );
         assert!(ended.is_err());
         assert_eq!(failed_answers, vec!["Regular"]);
+    }
+
+    /**
+    Going on is offered only on a Retry that stopped at exactly what the try before it stopped at,
+    and only for files on the Bots' computers: not on the first try, not when the second stopped at
+    something else, more or less, and never for the database or someone else who uses it.
+    */
+    #[test]
+    fn going_on_is_offered_only_after_a_retry_that_stopped_at_the_same() {
+        let short = |path: &str| short_said(&[path.to_owned()]);
+        let unread = || vec![COMPUTER_UNREAD.to_owned()];
+        let both = || vec![COMPUTER_UNREAD.to_owned(), short("/workspace/a")];
+        let table = || vec!["artifact_policies".to_owned()];
+        let cases = [
+            ("first try", false, vec![], unread(), false),
+            ("first try, older record", false, unread(), unread(), false),
+            ("same", true, unread(), unread(), true),
+            ("same two", true, both(), both(), true),
+            (
+                "another file",
+                true,
+                vec![short("/workspace/a")],
+                vec![short("/workspace/b")],
+                false,
+            ),
+            ("one more", true, unread(), both(), false),
+            ("one less", true, both(), unread(), false),
+            ("nothing before", true, vec![], unread(), false),
+            ("nothing now", true, unread(), vec![], false),
+            ("the database", true, table(), table(), false),
+            (
+                "the database too",
+                true,
+                [unread(), table()].concat(),
+                [unread(), table()].concat(),
+                false,
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (case, retry, kept_for, now, expected) in cases {
+            let last = LastTry {
+                retry,
+                kept_for,
+                go_on: true,
+            };
+            let kind = last.offered(Problem::plain("Kept."), &now).kind;
+            let offered = kind == Some(CAN_GO_ON);
+            println!("{case}: offered {offered}");
+            if offered != expected {
+                wrong.push(case);
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    /**
+    A move that went on without what couldn't be read is done: the earlier OpenBot is never started
+    again and only native answers, and no later launch moves it again, puts it back or removes it,
+    nor does the launch's clean-up, even where the record says everything else is complete.
+    */
+    #[test]
+    fn after_going_on_only_native_answers_and_no_launch_removes_the_earlier_openbot() {
+        let regular = FakeRegular::new(Some(true), true);
+        let (base, scv1, folder, native) = move_with_delivery(&regular);
+        std::fs::write(scv1.join(preparation::FILE), b"{}").unwrap();
+        assert!(scv1_move::pending(std::slice::from_ref(&scv1), &folder).is_some());
+        let mut waiting = move_waiting::Waiting {
+            into: move_waiting::MovedInto::Native,
+            source: scv1.clone(),
+            import_id: "imp_1".to_owned(),
+            alone: true,
+            released: true,
+            complete: true,
+            left_out: Some(Vec::new()),
+            accounted: Some(vec![Default::default()]),
+            skills_left_out: Some(Default::default()),
+            skills_not_read: Some(Default::default()),
+            couldnt_read: vec![COMPUTER_UNREAD.to_owned()],
+            ..move_waiting::Waiting::default()
+        };
+        move_waiting::keep_settled(&folder, &mut waiting).unwrap();
+        let holders = [COMPUTER_UNREAD.to_owned()];
+        moved_on_record(&folder, &scv1, Some(WENT_ON_SAID), &holders, Some("1")).unwrap();
+        let settled = settle_after_move(
+            &folder,
+            &scv1,
+            &native,
+            &CARRIED,
+            RemovalRan::Kept(WENT_ON_SAID.to_owned()),
+            &mut regular.clone(),
+        );
+        let answers = who_answers(&regular, &scv1, &native);
+        let pending = scv1_move::pending(std::slice::from_ref(&scv1), &folder).is_some();
+        let put_back = put_back_due(&folder, &scv1);
+        let removals = std::cell::Cell::new(0);
+        let count = || removals.set(removals.get() + 1);
+        let _ = remove_if_allowed(&folder, &scv1, || {
+            count();
+            Removal::Removed(Vec::new())
+        });
+        let by_record = removals.get();
+        finish_leftovers(
+            &folder,
+            &scv1,
+            || {
+                count();
+                Vec::new()
+            },
+            || Ok(Vec::new()),
+        );
+        let raised = regular.raised();
+        let _ = std::fs::remove_dir_all(&base);
+        println!(
+            "went on: {settled:?}, answering {answers:?}, started {raised:?}, moves again {pending}, \
+             put back {put_back}, removed by the record {by_record}, in all {}",
+            removals.get()
+        );
+        assert!(settled.is_ok(), "{settled:?}");
+        assert_eq!(answers, vec!["native"]);
+        assert!(raised.is_empty(), "{raised:?}");
+        assert!(!pending && !put_back);
+        assert_eq!(removals.get(), 0, "the earlier OpenBot was removed");
     }
 
     /**

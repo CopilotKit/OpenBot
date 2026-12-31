@@ -429,6 +429,23 @@ pub fn with_platform(staying: Option<MoveNote>, mut items: Vec<String>) -> Optio
     Some(note)
 }
 
+/// Said above what stays when the person went on without what couldn't be moved
+/// (`Waiting::couldnt_read`): nothing of it is deleted until they remove the earlier OpenBot.
+pub const WENT_ON_STAYS: &str =
+    "These couldn't be moved, or OpenBot couldn't check them. They are \
+     still in your earlier OpenBot on this computer, and are deleted when you remove it. Copy what \
+     you want to keep first.";
+
+/// `staying` for a move that goes on without `couldnt_read`: named first, with what else stays.
+pub fn went_on_without(staying: Option<MoveNote>, couldnt_read: &[String]) -> Option<MoveNote> {
+    let mut note = with_platform(None, couldnt_read.to_vec())?;
+    note.text = WENT_ON_STAYS.to_owned();
+    with_platform(
+        Some(note),
+        staying.map(|note| note.items).unwrap_or_default(),
+    )
+}
+
 /// The declaration a manifest already carries (`leftBehind`), when it carries one that can be read.
 pub fn declared_in(manifest: &Value) -> Option<Vec<LeftBehind>> {
     serde_json::from_value(manifest.get("leftBehind")?.clone()).ok()

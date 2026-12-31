@@ -23,7 +23,10 @@ pub fn here_said(failure: &crate::move_to_cloud::Failure) -> &str {
         crate::move_to_cloud::Failure::Failed {
             stage: crate::move_to_cloud::Stage::Export,
             ..
-        } => failure.said(),
+        } => {
+            "OpenBot couldn't pack up your Bots and conversations on this computer. Nothing was \
+             deleted: everything is still in your earlier OpenBot. Try again."
+        }
         crate::move_to_cloud::Failure::Failed {
             stage: crate::move_to_cloud::Stage::Upload,
             ..
@@ -426,6 +429,17 @@ mod tests {
         for said in [here_said(&failure), failure.said()] {
             assert!(said.starts_with("Your earlier OpenBot may have been used in the meantime"));
         }
+    }
+
+    /// An export that fails offers only Retry, so its sentence says nothing was deleted.
+    #[test]
+    fn a_failed_export_says_nothing_was_deleted() {
+        let failure = moving::Failure::Failed {
+            stage: moving::Stage::Export,
+            detail: String::new(),
+        };
+        let said = here_said(&failure);
+        assert!(said.contains("Nothing was deleted"), "{said}");
     }
 
     /// A move on this computer never says OpenBot Cloud when it fails: nothing went there.

@@ -1184,6 +1184,15 @@ ask any of your Bots to add it. When there are none, the move goes on by itself.
 directly in Platform's own project for OpenBot, and extra Platform projects that hold only API keys,
 don't come along and aren't listed.
 
+If files on your Bots' computers can't be moved or checked, the move stops, nothing is deleted, and
+the screen offers **Retry**. If a Retry stops at exactly the same, you can also choose **Go on
+without them**. Everything else moves, and your routines run in this OpenBot. Your earlier OpenBot
+stays on this computer, complete and stopped, with its routines off, and OpenBot never removes it by
+itself. The screen names what didn't move. To remove the earlier OpenBot later, go to **Settings →
+Computer**, section **Earlier OpenBot on this computer**. OpenBot names what didn't move again
+before it removes anything. If OpenBot can't read your earlier OpenBot's database at all, nothing
+moves and everything stays where it is.
+
 File links in your Bots' files (a shortcut to another file, such as the ones a Bot's `npm install`
 or `python -m venv` makes) aren't carried. The files they point to inside a Bot's folder are moved.
 When the move is done, the screen says, for each Bot, how many links stayed behind and how many of

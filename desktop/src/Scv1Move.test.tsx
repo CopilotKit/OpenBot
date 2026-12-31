@@ -119,6 +119,32 @@ test("a move that isn't verified says one sentence and offers Retry alone", asyn
   );
 });
 
+test("going on without what can't be moved is offered only when the shell says so, and only that press asks for it", async () => {
+  const said =
+    "Some things couldn't be moved yet: files on your Bots' computers. Nothing was deleted. Select Retry to try again.";
+  const runs: unknown[] = [];
+  invokeHandler = async (command, args) => {
+    if (command !== "scv1_move_run") return null;
+    runs.push(args);
+    // The first try stops; the Retry stops at the same, as does the one after it.
+    throw runs.length === 1 ? { said } : { said, kind: "earlier-can-stay" };
+  };
+  const root = "/Users/someone/OpenBot";
+  const view = render(
+    <Scv1MoveRun root={root} starting={[]} onDone={() => {}} />,
+  );
+  await view.findByText(said);
+  expect(view.queryByRole("button", { name: "Go on without them" })).toBeNull();
+  await userEvent.click(view.getByRole("button", { name: "Retry" }));
+  await userEvent.click(
+    await view.findByRole("button", { name: "Go on without them" }),
+  );
+  await waitFor(() => expect(runs).toHaveLength(3));
+  await userEvent.click(await view.findByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(runs).toHaveLength(4));
+  expect(runs).toEqual([{ root }, { root }, { root, goOn: true }, { root }]);
+});
+
 test("the move's screen says what to connect again after the move, and keeps moving", async () => {
   const moving = deferred<unknown>();
   invokeHandler = async (command) =>

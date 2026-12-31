@@ -182,6 +182,12 @@ pub struct Waiting {
     /// A check of this import matched (`move_to_cloud::Cloud::matched_before`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub matched: bool,
+    /// What couldn't be moved or checked, by kind and by path where known, when the person chose to
+    /// go on without it: on record before the routines go. While it names anything, no move, finish
+    /// or launch removes the earlier OpenBot (`removal_allowed`); only the person's own Remove in
+    /// Settings does, which names it again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub couldnt_read: Vec<String>,
     /// The learned Skills the move leaves out, by the last check that matched: `skills_not_read`, and
     /// those the check says weren't brought. None: not known. Unless every one came, nothing is
     /// removed without the person's own choice (`skills_allowed`).
@@ -479,7 +485,7 @@ impl std::fmt::Debug for SkillsLeftOut {
 pub fn kept_why(waiting: &Waiting) -> &'static str {
     if ran_after_compare(waiting) {
         KEPT_AFTER_IT_RAN
-    } else if !waiting.complete || !waiting.all_known() {
+    } else if !waiting.complete || !waiting.all_known() || !waiting.couldnt_read.is_empty() {
         KEPT_NOT_COMPLETE
     } else if !waiting.skills_allowed() {
         KEPT_WITH_SKILLS
@@ -583,13 +589,15 @@ impl Waiting {
     /// The removal waits for the person: where a note asks them to act first, after the earlier
     /// OpenBot ran since it was stopped (`ran_since`), where parts of a conversation never reached
     /// its database (`quarantine` is "some"), and where anything isn't here or isn't up to date
-    /// (`numbers`, `skills_left_out`). A Retry with none of these asks nothing.
+    /// (`numbers`, `skills_left_out`). A Retry with none of these asks nothing, and neither does a
+    /// move that removes nothing (`couldnt_read`).
     pub fn person_needed(&self) -> bool {
-        self.ran_since
-            || self.notes.iter().any(|note| note.act_first)
-            || self.quarantine == Some(crate::platform_writers::QuarantineShown::Some)
-            || !self.numbers().is_empty()
-            || self.skills_behind().is_some()
+        self.couldnt_read.is_empty()
+            && (self.ran_since
+                || self.notes.iter().any(|note| note.act_first)
+                || self.quarantine == Some(crate::platform_writers::QuarantineShown::Some)
+                || !self.numbers().is_empty()
+                || self.skills_behind().is_some())
     }
 
     /// The removal may go ahead as far as the person goes: they confirmed, or it never waited on them.
@@ -634,8 +642,9 @@ without the field counts as not complete), nothing personal was left out without
 told (`left_out_told`; not known counts as no), the check said what became of every item and it adds
 up (`accounted_for`), every learned Skill came or the person chose otherwise (`skills_allowed`; not
 known counts as no), the person confirmed where they had to (`may_remove`),
-every note names all it is about (`all_listed`), and it didn't run after its look found it unchanged (`checked_then_ran`). Anything
-else, and nothing is removed.
+every note names all it is about (`all_listed`), it didn't run after its look found it unchanged
+(`checked_then_ran`), and the move didn't go on without anything (`couldnt_read`). Anything else, and
+nothing is removed.
 */
 pub fn removal_allowed(waiting: &Waiting) -> bool {
     alone_on_record(waiting)
@@ -647,6 +656,7 @@ pub fn removal_allowed(waiting: &Waiting) -> bool {
         && waiting.may_remove()
         && all_listed(waiting)
         && !waiting.checked_then_ran
+        && waiting.couldnt_read.is_empty()
 }
 
 /**
@@ -1076,8 +1086,10 @@ pub fn finish(dir: &Path, with: &mut dyn Finish) -> Finished {
         }
     }
     // Something may have been left out that the person wasn't told of, or learned Skills were and
-    // the person didn't choose to have them removed: the earlier OpenBot is kept.
-    if waiting.released && waiting.complete && !(waiting.all_known() && waiting.skills_allowed()) {
+    // the person didn't choose to have them removed, or the move went on without what couldn't be
+    // read: the earlier OpenBot is kept.
+    let told = waiting.all_known() && waiting.skills_allowed() && waiting.couldnt_read.is_empty();
+    if waiting.released && waiting.complete && !told {
         log::warn!("[move] what was left out keeps the earlier OpenBot, or isn't known");
         return not_complete(dir, &mut waiting);
     }

@@ -2071,13 +2071,28 @@ the comparison is missing; then once, that Remove deletes them.
 pub(crate) fn history_said(waiting: Option<&move_waiting::Waiting>) -> Option<String> {
     let ran = waiting.is_none_or(move_waiting::ran_after_compare);
     let unchecked = !waiting.is_some_and(move_waiting::history_checked);
-    if !ran && !unchecked {
+    let went_on = waiting.is_some_and(|waiting| !waiting.couldnt_read.is_empty());
+    if !ran && !unchecked && !went_on {
         return None;
     }
     // Into OpenBot on this computer: said of it, and with no minimum of OpenBot Cloud's to fall below.
     let here = waiting.is_some_and(moved_into_native);
     let below_minimum = !here && waiting.is_some_and(|waiting| removal_keeps(waiting).is_some());
+    // What the person went on without is named again: it may be nowhere else.
+    let couldnt_read = waiting
+        .map(|waiting| waiting.couldnt_read.join(", "))
+        .filter(|named| !named.is_empty())
+        .map(|named| {
+            format!(
+                "These couldn't be moved, or OpenBot couldn't check them, so they may be only in \
+                 the earlier OpenBot: {named}."
+            )
+        });
     let said: Vec<&str> = [
+        (
+            couldnt_read.is_some(),
+            couldnt_read.as_deref().unwrap_or_default(),
+        ),
         (
             ran,
             if here {

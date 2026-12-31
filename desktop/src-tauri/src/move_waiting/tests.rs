@@ -155,6 +155,60 @@ fn closed_before_confirming_asks_again_with_the_notes() {
 }
 
 /**
+A move that went on without what couldn't be read never removes the earlier OpenBot, read again
+from disk as a later start or a newer version reads it: closed before `confirmed`, after it was
+sent, after it was answered, even where everything else on the record would allow it, or the person
+confirmed. It is kept, and what couldn't be read stays on record. Settled, nothing is asked.
+*/
+#[test]
+fn what_couldnt_be_read_on_record_never_lets_the_earlier_openbot_go() {
+    let went_on = |sent: bool, released: bool| Waiting {
+        couldnt_read: vec!["files on your Bots' computers".to_owned()],
+        confirmed_sent: sent,
+        released,
+        ..waiting(&[])
+    };
+    let mut confirmed = went_on(true, true);
+    confirmed.confirmed = Some(confirmed.key());
+    let cases = [
+        ("before confirmed", went_on(false, false)),
+        ("confirmed sent", went_on(true, false)),
+        ("confirmed answered", went_on(true, true)),
+        ("the person confirmed", confirmed),
+    ];
+    let mut removed = Vec::new();
+    for (case, on_record) in cases {
+        let dir = folder("couldnt-read");
+        keep(
+            &dir,
+            &Waiting {
+                source: dir.clone(),
+                ..on_record
+            },
+        )
+        .unwrap();
+        let mut earlier = Earlier {
+            check: Some(Ok(checked(Vec::new()))),
+            confirmed: Some(Ok(checked(Vec::new()))),
+            ..Earlier::default()
+        };
+        let finished = finish(&dir, &mut earlier);
+        let again = finish(&dir, &mut earlier);
+        let record = read(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        println!("{case}: removed {}, {finished:?}", earlier.removed);
+        removed.push((case, earlier.removed));
+        if earlier.removed == 0 {
+            assert!(matches!(finished, Finished::Kept { .. }), "{finished:?}");
+            assert_eq!(again, Finished::Nothing, "{case}");
+            let record = record.unwrap().unwrap();
+            assert!(record.kept && !record.couldnt_read.is_empty(), "{case}");
+        }
+    }
+    assert!(removed.iter().all(|(_, times)| *times == 0), "{removed:?}");
+}
+
+/**
 The history counts as compared and complete only on a record whose check let the routines go, with
 conversations and messages among the kinds compared, every part of a conversation in the database
 the export read, and no run since. Each one short of that, or a record of an older version without

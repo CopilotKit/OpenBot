@@ -1576,6 +1576,8 @@ struct ComputerListed {
     folder: PathBuf,
     listing: String,
     changed: Vec<String>,
+    /// What the person chose to go on without (`Here::goes_on_without`).
+    without: Vec<String>,
 }
 
 impl ComputerListed {
@@ -1641,14 +1643,17 @@ impl Here for ComputerListed {
     fn stays(&mut self, _: &Verification) -> Option<String> {
         self.look().then(|| "a file didn't arrive".to_owned())
     }
+    fn goes_on_without(&self) -> Vec<String> {
+        self.without.clone()
+    }
     fn changed_since_copied(&mut self) -> Vec<String> {
         self.changed.clone()
     }
 }
 
 /// A server that answers `confirmed` as it answers the check, and reads the move's record as the
-/// check is asked.
-struct ReadsRecord(Confirming, PathBuf, Option<Waiting>);
+/// check is asked, and as each `confirmed` is.
+struct ReadsRecord(Confirming, PathBuf, Option<Waiting>, Vec<Waiting>);
 
 impl Cloud for ReadsRecord {
     fn create_import(&mut self, source_name: &str) -> Result<Import, Failure> {
@@ -1668,8 +1673,109 @@ impl Cloud for ReadsRecord {
         self.0.verification(id)
     }
     fn confirmed(&mut self, id: &str) -> Result<Verification, NotChecked> {
+        self.3.extend(crate::move_waiting::read(&self.1).unwrap());
         self.0.confirmed(id)
     }
+}
+
+/// A move into this OpenBot from `ComputerListed`, with everything but its files counted alike.
+fn move_listed(
+    folder: &Path,
+    listing: String,
+    without: Vec<String>,
+) -> (Result<Moved, Failure>, ReadsRecord, ComputerListed) {
+    let mut local = MemoryLocal::new(bundle(&[100, 50]));
+    local.counts = [
+        count("conversations", 1),
+        count("messages", 2),
+        count("files", 1),
+        count("settings", 1),
+        count(crate::scv1_profiles::KIND, 0),
+    ]
+    .into_iter()
+    .chain(nothing_else())
+    .collect();
+    let mut cloud = ReadsRecord(
+        Confirming(MemoryCloud {
+            verification: Some(Verification {
+                holds_routines: true,
+                ..verification(
+                    true,
+                    &[
+                        ("conversations", 1, 1, 0),
+                        ("messages", 2, 2, 0),
+                        ("files", 1, 1, 0),
+                        ("settings", 1, 1, 0),
+                    ],
+                )
+            }),
+            ..MemoryCloud::default()
+        }),
+        folder.to_path_buf(),
+        None,
+        Vec::new(),
+    );
+    let mut here = ComputerListed {
+        here: SameComputer(here()),
+        folder: folder.to_path_buf(),
+        listing,
+        changed: Vec::new(),
+        without,
+    };
+    let outcome = run(
+        &mut local,
+        &mut cloud,
+        &mut here,
+        &Asked {
+            target: Target::ThisComputer,
+            ..asked()
+        },
+        &mut Steps::default(),
+    );
+    (outcome, cloud, here)
+}
+
+/**
+The person goes on without a file that didn't come: the move is done and asks nothing, the routines
+are let go exactly once, and what is missing is on record before that and named on the result. The
+earlier OpenBot stays, settled as kept. Not chosen, the routines stay with it.
+*/
+#[test]
+fn going_on_without_a_file_moves_the_routines_once_and_keeps_the_earlier_openbot() {
+    let missing = "files that didn't come over complete (/workspace/other.md)".to_owned();
+    let listing = format!("3 {} /workspace/other.md\0", hex(&Sha256::digest(b"new")));
+    let mut ended = Vec::new();
+    for without in [vec![missing.clone()], Vec::new()] {
+        let folder = std::env::temp_dir().join(format!("move-goes-on-{}", uuid::Uuid::new_v4()));
+        let (outcome, cloud, here) = move_listed(&folder, listing.clone(), without.clone());
+        let record = crate::move_waiting::read(&folder).unwrap().unwrap();
+        let _ = std::fs::remove_dir_all(&folder);
+        let moved = outcome.unwrap();
+        println!(
+            "without {without:?}: confirmed {}, kept {}, removed {}, notes {:?}",
+            cloud.3.len(),
+            record.kept,
+            here.here.0.removed,
+            moved.notes
+        );
+        assert!(cloud.3.iter().all(|asked| asked.couldnt_read == without));
+        assert_eq!(record.couldnt_read, without);
+        assert!(moved.to_confirm.is_none());
+        ended.push((
+            cloud.3.len(),
+            record.released,
+            record.kept,
+            here.here.0.removed,
+            moved.notes.iter().any(|note| note.contains(&missing)),
+        ));
+    }
+    assert_eq!(
+        ended,
+        [
+            (1, true, true, false, true),
+            (0, false, false, false, false)
+        ]
+    );
 }
 
 /**
@@ -1699,52 +1805,7 @@ fn a_file_changed_after_it_was_copied_waits_for_the_person_and_a_missing_one_kee
     let mut ended = Vec::new();
     for (case, listing) in cases {
         let folder = std::env::temp_dir().join(format!("move-changed-{}", uuid::Uuid::new_v4()));
-        let mut local = MemoryLocal::new(bundle(&[100, 50]));
-        local.counts = [
-            count("conversations", 1),
-            count("messages", 2),
-            count("files", 1),
-            count("settings", 1),
-            count(crate::scv1_profiles::KIND, 0),
-        ]
-        .into_iter()
-        .chain(nothing_else())
-        .collect();
-        let mut cloud = ReadsRecord(
-            Confirming(MemoryCloud {
-                verification: Some(Verification {
-                    holds_routines: true,
-                    ..verification(
-                        true,
-                        &[
-                            ("conversations", 1, 1, 0),
-                            ("messages", 2, 2, 0),
-                            ("files", 1, 1, 0),
-                            ("settings", 1, 1, 0),
-                        ],
-                    )
-                }),
-                ..MemoryCloud::default()
-            }),
-            folder.clone(),
-            None,
-        );
-        let mut here = ComputerListed {
-            here: SameComputer(here()),
-            folder: folder.clone(),
-            listing,
-            changed: Vec::new(),
-        };
-        let outcome = run(
-            &mut local,
-            &mut cloud,
-            &mut here,
-            &Asked {
-                target: Target::ThisComputer,
-                ..asked()
-            },
-            &mut Steps::default(),
-        );
+        let (outcome, cloud, here) = move_listed(&folder, listing, Vec::new());
         let _ = std::fs::remove_dir_all(&folder);
         let names = |notes: &[MoveNote]| {
             notes.iter().any(|note| {

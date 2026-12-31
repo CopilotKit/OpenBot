@@ -508,6 +508,12 @@ function saysSomething(moved: Scv1Moved): boolean {
   );
 }
 
+/**
+ * The kind of a move that stopped at the same as the try before it, so the person may go on without
+ * it (`CAN_GO_ON` in desktop_scv1_move.rs).
+ */
+const CAN_GO_ON = "earlier-can-stay";
+
 /** What the move leaves out, and the shell told of it only once it is on the page. */
 function LeftOutLines({ left }: { left: LeftOut[] }) {
   // Read every second: the same numbers are reported once.
@@ -538,8 +544,9 @@ function PutBackLine({ putBack }: { putBack: Scv1PutBack }) {
 /**
  * The move, with this OpenBot running. `starting` are the earlier OpenBot's own start rows (its
  * engine, its update to this release), as Start's rows say them. A move that isn't verified says
- * why in one sentence and offers Retry, and nothing else: nothing of the earlier OpenBot was
- * deleted, and this one doesn't go on until the move is done.
+ * why in one sentence and offers Retry: nothing of the earlier OpenBot was deleted, and this one
+ * doesn't go on until the move is done. Only when a Retry stopped at the same (`CAN_GO_ON`) can the
+ * person go on without it, and then the earlier OpenBot stays.
  */
 export function Scv1MoveRun({
   root,
@@ -606,6 +613,8 @@ export function Scv1MoveRun({
   // The agreement accepted on that card, for the renewal it was accepted for and no other.
   const accepted = useRef<string | null>(null);
   const elsewhere = useRef(0);
+  // The person chose to go on without what can't be moved, for the next run and no other.
+  const goOn = useRef(false);
   const done = useRef(onDone);
   done.current = onDone;
 
@@ -614,6 +623,8 @@ export function Scv1MoveRun({
     if (fromPutBack || restoring) return;
     let alive = true;
     const carried = accepted.current;
+    const without = goOn.current;
+    goOn.current = false;
     setProblem(null);
     setLicence(null);
     setQuarantine((was) => (was === "unknown" ? null : was));
@@ -627,6 +638,7 @@ export function Scv1MoveRun({
     invoke<Scv1Moved>("scv1_move_run", {
       root,
       ...(carried === null ? {} : { acceptedEulaVersion: carried }),
+      ...(without ? { goOn: true } : {}),
     }).then(
       (moved) => {
         if (!alive) return;
@@ -740,6 +752,13 @@ export function Scv1MoveRun({
                   </StatusLine>
                 ))}
               {problem && <InlineFailure problem={problem} />}
+              {problem?.kind === CAN_GO_ON && (
+                <p>
+                  You can also go on without them. Everything else moves, and
+                  your earlier OpenBot stays on this computer, complete and
+                  stopped, until you remove it in Settings.
+                </p>
+              )}
               <div className="row">
                 <button
                   type="button"
@@ -748,6 +767,18 @@ export function Scv1MoveRun({
                 >
                   Retry
                 </button>
+                {problem?.kind === CAN_GO_ON && (
+                  <button
+                    type="button"
+                    disabled={restoring}
+                    onClick={() => {
+                      goOn.current = true;
+                      setAttempt((n) => n + 1);
+                    }}
+                  >
+                    Go on without them
+                  </button>
+                )}
               </div>
             </>
           )

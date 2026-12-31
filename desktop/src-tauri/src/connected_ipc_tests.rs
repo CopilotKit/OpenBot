@@ -3663,6 +3663,58 @@ fn remove_on_an_engine_holding_none_of_it_says_data_may_remain() {
     }
 
     /**
+    Kept because the person went on without what couldn't be read, the earlier OpenBot goes only by
+    Remove in Settings, whose one question names that again: Keep removes nothing, and Remove anyway
+    removes it and its record, though no move may (`move_waiting::removal_allowed`).
+    */
+    #[test]
+    fn remove_in_settings_names_what_couldnt_be_read_and_still_removes() {
+        let anyway = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let answer = anyway.clone();
+        let (shell, source, asked) = kept_for_settings(move |_| {
+            let removes = answer.load(std::sync::atomic::Ordering::SeqCst);
+            tauri_plugin_dialog::MessageDialogResult::Custom(
+                if removes { "Remove anyway" } else { "Keep" }.into(),
+            )
+        });
+        let mut kept = openbot_desktop_lib::move_waiting::read(&shell.config)
+            .unwrap()
+            .unwrap();
+        openbot_desktop_lib::move_waiting::clear(&shell.config).unwrap();
+        kept.into = openbot_desktop_lib::move_waiting::MovedInto::Native;
+        kept.couldnt_read = vec!["files that didn't come over (/workspace/plan.md)".to_owned()];
+        let folder = temp_root("openbot-native-went-on");
+        std::fs::create_dir_all(&folder).unwrap();
+        openbot_desktop_lib::move_waiting::keep_settled(&folder, &mut kept).unwrap();
+        *shell.app.state::<Shell>().root.lock().unwrap() = Some(temp_root("openbot-went-on-here"));
+        desktop_move::native_folder_for_test(shell.handle(), folder.clone());
+
+        let shown = serde_json::to_value(desktop_move::earlier_shown(shell.handle())).unwrap();
+        let at_keep = shell.ask(RELAY, "plugin:openbot-desktop|remove_earlier");
+        let after_keep = source.exists();
+        anyway.store(true, std::sync::atomic::Ordering::SeqCst);
+        let removed = shell.ask(RELAY, "plugin:openbot-desktop|remove_earlier");
+        let there = source.exists();
+        let record = openbot_desktop_lib::move_waiting::read(&folder);
+        let asked = asked.lock().unwrap().clone();
+        let _ = std::fs::remove_dir_all(&folder);
+        let _ = std::fs::remove_dir_all(&source);
+        println!(
+            "asked {asked:?}; Keep {at_keep:?}, there {after_keep}; Remove anyway {removed:?}, \
+             there {there}, record {record:?}"
+        );
+        assert_eq!(shown["openable"], false, "{shown}");
+        assert_eq!(asked.len(), 2, "{asked:?}");
+        assert!(
+            asked.iter().all(|said| said.contains("/workspace/plan.md")),
+            "{asked:?}"
+        );
+        assert!(after_keep, "Keep removed it");
+        assert!(removed.is_ok() && !there, "{removed:?}");
+        assert!(matches!(record, Ok(None)), "{record:?}");
+    }
+
+    /**
     An earlier OpenBot kept after its move into OpenBot on this computer (native) is always
     removable: Settings shows it, never naming OpenBot Cloud, and Remove asks once and removes it,
     then its record. Nothing of it opens here. While its record doesn't say the check was complete,

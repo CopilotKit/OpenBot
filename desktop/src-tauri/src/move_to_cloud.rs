@@ -1067,6 +1067,12 @@ pub trait Here {
     fn stays(&mut self, _verification: &Verification) -> Option<String> {
         None
     }
+    /// What keeps this OpenBot (`stays`), a line each, when the person chose to go on without it: the
+    /// routines go, and this OpenBot stays, stopped and whole (`Waiting::couldnt_read`). Empty: they
+    /// didn't, or may not. Asked once `stays` has answered.
+    fn goes_on_without(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// What no move carries and that doesn't keep this OpenBot, a line each for the result's notes.
     /// Asked once `stays` has answered.
     fn left_out(&mut self) -> Vec<String> {
@@ -2063,10 +2069,23 @@ fn moved_once_checked(
     let stays = here.stays(&verification);
     // On a move to OpenBot Cloud, only the removal is skipped: `confirmed` is sent as on every other,
     // after the person's OK where one is needed, so the routines run there, and the record holds
-    // this OpenBot stopped. On a move into native, what keeps it also holds the routines back.
-    let stays_hold_routines = stays.is_some() && asked.target != Target::Cloud;
+    // this OpenBot stopped. On a move into native, what keeps it also holds the routines back,
+    // unless the person chose to go on without it: then it is kept as on a move to Cloud, and only
+    // where a record can hold it.
+    let without = if stays.is_some() && record.is_some() && asked.target == Target::ThisComputer {
+        here.goes_on_without()
+    } else {
+        Vec::new()
+    };
+    let goes_on = asked.target == Target::Cloud || !without.is_empty();
+    let stays_hold_routines = stays.is_some() && !goes_on;
     let left_out = here.left_out();
     let staying = crate::move_left_behind::with_platform(staying, here.changed_since_copied());
+    let staying = if without.is_empty() {
+        staying
+    } else {
+        crate::move_left_behind::went_on_without(staying, &without)
+    };
     // The notes, kept on this computer before anything goes, and whether the person reads and
     // confirms them first (`Waiting::person_needed`).
     let notes = with_staying(
@@ -2099,6 +2118,7 @@ fn moved_once_checked(
             });
         }
         waiting.stays_here = staying.clone();
+        waiting.couldnt_read = without;
         waiting.notes = notes.clone();
         waiting.answered_with(&verification);
         waiting.waits = !stays_hold_routines && waiting.person_needed() && here.may_wait();
@@ -2204,10 +2224,10 @@ fn moved_once_checked(
             );
         }
     }
-    // Kept after the routines went to OpenBot Cloud: settled (`Waiting::kept`), so no later start
-    // stops at the finish, and the record goes on holding it. Nothing is removed, so nothing waits
-    // on the person either.
-    if stays.is_some() && released && asked.target == Target::Cloud {
+    // Kept after the routines went to OpenBot Cloud, or into native without what couldn't be read:
+    // settled (`Waiting::kept`), so no later start stops at the finish, and the record goes on
+    // holding it. Nothing is removed, so nothing waits on the person either.
+    if stays.is_some() && released && goes_on {
         if let Some((dir, waiting)) = record.as_mut() {
             crate::move_waiting::keep_settled(dir, waiting).map_err(|error| {
                 failed(Stage::Verify)(format!("the move's record couldn't be kept: {error}"))
