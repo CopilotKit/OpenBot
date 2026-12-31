@@ -6,4 +6,11 @@ export {
   PhoneShell,
   type PhoneShellProps,
 } from "./phone-shell";
+export {
+  dismissSwipeAction,
+  pinSwipeAction,
+  type SwipeAction,
+  SwipeRow,
+  type SwipeRowProps,
+} from "./swipe-row";
 export { type PhoneTab, PhoneTabBar, useForReview } from "./tab-bar";
