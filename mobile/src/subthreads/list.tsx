@@ -213,7 +213,7 @@ export function SubthreadList({
 
   /** Write a subthread's change into every list that shows it, then read them again for what the server made of it. */
   const changed = (id: string, change: Partial<ConversationSummary>) => {
-    const apply = (items: ConversationSummary[]) =>
+    const apply = (items: readonly ConversationSummary[]) =>
       items.map((item) => (item.id === id ? { ...item, ...change } : item));
     subthreads.patch(apply);
     archived.patch(apply);
@@ -299,7 +299,7 @@ export function SubthreadList({
         const ranks = new Map(
           order.pins.map((pin) => [pin.conversationId, pin.pinRank]),
         );
-        const apply = (items: ConversationSummary[]) =>
+        const apply = (items: readonly ConversationSummary[]) =>
           items.map((item) =>
             ranks.has(item.id)
               ? { ...item, pinRank: ranks.get(item.id) }
