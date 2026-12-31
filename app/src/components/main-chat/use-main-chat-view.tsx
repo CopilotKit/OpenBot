@@ -1,0 +1,371 @@
+import type { Message } from "@ag-ui/core";
+import type { AbstractAgent } from "@copilotkit/react-core/v2";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { BotOrb } from "@/components/agents/bot-orb";
+import type { ComposerMenuRow } from "@/components/channels/composer/message-options";
+import {
+  conversationQueueKey,
+  useQueuedCount,
+} from "@/components/channels/composer/queue-store";
+import {
+  conversationDraftKey,
+  hasUnsentDraft,
+} from "@/components/channels/composer/saved-draft";
+import { useOpenedUnread } from "@/lib/channels/mark-read";
+import type { AgentChannel } from "@/lib/channels/queries";
+import { useMainChats } from "@/lib/deployment/queries";
+import { finishAttributes } from "@/lib/finish";
+import { failureSaid } from "@/lib/load-failure";
+import {
+  canHandBack,
+  composerLocked,
+  type DrivenChat,
+  driverOf,
+  type Waiting,
+} from "@/lib/main-chat/driver";
+import { useWorkTags } from "@/lib/main-chat/live-work";
+import { useTakeOver } from "@/lib/main-chat/mutations";
+import {
+  type ChatPlace,
+  canTag,
+  type SendScope,
+  sendScope,
+} from "@/lib/main-chat/send-scope";
+import {
+  hiddenIds,
+  shownWork,
+  type WorkEntry,
+} from "@/lib/main-chat/shown-work";
+import {
+  type Divider,
+  type DividerLabel,
+  dividerRow,
+  nextDivider,
+} from "@/lib/main-chat/unread-divider";
+import { DriverBar } from "./driver-bar";
+import { HandBackDialog } from "./hand-back-dialog";
+import { MainChatStack } from "./main-chat-stack";
+import { type ScopeBot, SendScopeLine } from "./send-scope-line";
+
+export type MainChatViewInput = {
+  channel: AgentChannel;
+  agent: Pick<AbstractAgent, "subscribe">;
+  /** The transcript as drawn, oldest first. */
+  messages: readonly Readonly<Message>[];
+  /** The Bots the person can tag, by id. */
+  bots: ReadonlyMap<string, ScopeBot>;
+  /** The message is a reply to a job (the dock's reply band): the scope line gives way to it. */
+  replying?: boolean;
+  /** What waits on the person in this subthread. */
+  waiting?: Waiting;
+  computerStep?: boolean;
+  inCall?: boolean;
+  /** Whether a job is open work (`shownWork`). Until the jobs list is wired, every tagged job is. */
+  isOpen?: (jobId: string) => boolean;
+  /** Whether a request was decided anywhere (the requests API). */
+  isAnswered?: (requestId: string) => boolean;
+  /** Whether a request shows in the dock: its question doesn't count as unread. */
+  inDock?: (requestId: string) => boolean;
+  /** Scrolls the waiting card into view, for the driver bar's Review button. */
+  onReview?: () => void;
+};
+
+export type MainChatView = {
+  hiddenMessages?: ReadonlySet<string>;
+  divider?: { at: string; label: DividerLabel };
+  onFollowing?: (following: boolean) => void;
+  aboveComposer?: ReactNode;
+  /** The box's own top line: what Send will do with the tagged Bots. */
+  composerHeader?: ReactNode;
+  inPlaceOfComposer?: ReactNode;
+  /** Whether the message box may tag several Bots. */
+  severalAgents?: boolean;
+  /** Tell it the person sent: the unread line goes. */
+  onSent?: () => void;
+  /** Rows for the message box's + menu: Hand back, in a subthread the person took over. */
+  composerMenuRows?: readonly ComposerMenuRow[];
+  /** Told every Bot tagged in the box. */
+  onTaggedChange?: (agentIds: readonly string[]) => void;
+  /** What Send will do with the tagged Bots (`useMainChatSend`), or null for an ordinary message. */
+  scope?: SendScope | null;
+  /**
+   * Which Bots the box's @ offers (`canTag`): any of the person's Bots, not only the conversation's,
+   * since a tag here starts a subthread or adds a Bot. Absent: the conversation's own, as today.
+   */
+  taggable?: (botId: string) => boolean;
+  /** The finish of the chat's Bot, set on the whole conversation (`finishAttributes`). */
+  finish?: string;
+  /** The transcript's name: "Chat with {Bot}" or "Subthread, {title}". */
+  transcriptLabel?: string;
+};
+
+const OFF: MainChatView = {};
+const ALWAYS_OPEN = () => true;
+const NEVER = () => false;
+
+/** The Bots the person can tag, by id, from the Bot list the screen already reads. */
+export function scopeBots(
+  profiles:
+    | readonly {
+        id: string;
+        name: string;
+        avatarSeed?: string | null;
+        finish?: string | null;
+      }[]
+    | undefined,
+): ReadonlyMap<string, ScopeBot> {
+  return new Map(
+    (profiles ?? []).map((profile) => [
+      profile.id,
+      {
+        id: profile.id,
+        name: profile.name,
+        seed: profile.avatarSeed ?? profile.id,
+        finish: profile.finish ?? null,
+      },
+    ]),
+  );
+}
+
+/** What a conversation's screen takes from `useMainChatView`, without what it reads itself. */
+export function mainChatProps({
+  scope: _readBySend,
+  onSent: _calledOnSend,
+  taggable: _readByThePicker,
+  ...props
+}: MainChatView): Omit<MainChatView, "scope" | "onSent" | "taggable"> {
+  return props;
+}
+
+/** Where a conversation sits: a Bot's main chat, one of its subthreads, or neither. */
+export function chatPlaceOf(channel: AgentChannel): ChatPlace | null {
+  const lead = channel.agentIds[0];
+  if (lead === undefined) return null;
+  if (channel.main === true) return { kind: "main", lead };
+  if (channel.originConversationId)
+    return { kind: "subthread", lead, partners: channel.agentIds.slice(1) };
+  return null;
+}
+
+/**
+ * EVERYTHING A BOT'S MAIN CHAT AND ITS SUBTHREADS ADD TO A CONVERSATION'S SCREEN, IN ONE PLACE.
+ *
+ * Off (today's app, `useMainChats` false, or a conversation that is neither) it adds nothing. On, it
+ * gives the conversation's screen what to leave out of the transcript (`shownWork`), where the unread
+ * line goes (`nextDivider`), the message box's own top line (the line that says what Send will do), and in a subthread its Bot drives, the bar with Take over in place of the box.
+ */
+export function useMainChatView(input: MainChatViewInput): MainChatView {
+  const on = useMainChats();
+  const place = on ? chatPlaceOf(input.channel) : null;
+  const tags = useWorkTags(input.agent, input.channel.id, place !== null);
+  const takeOver = useTakeOver(input.channel.id);
+  const [handingBack, setHandingBack] = useState(false);
+  /*
+   * WHAT HAND BACK WAITS ON AND WHAT IT KEEPS, READ FROM THE CONVERSATION ITSELF. They were inputs the
+   * screen was to pass, and the screen never did: the dialog let a hand back go with messages still
+   * queued (the server then refused it) and never said the draft stays. Read here, from the stores the
+   * box keeps them in, under the names the box uses, no caller can leave them out.
+   */
+  const queued = useQueuedCount(conversationQueueKey(input.channel.id));
+  // Read as the dialog opens: the box is behind it until it closes.
+  const [unsent, setUnsent] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const [tagged, setTagged] = useState<readonly string[]>([]);
+  // Where the person left off, from the server's read of the conversation (`useOpenedUnread`).
+  const openedUnread = useOpenedUnread(input.channel.id);
+
+  const entries = useMemo<WorkEntry[]>(
+    () =>
+      input.messages
+        .filter(
+          (message) => message.role === "user" || message.role === "assistant",
+        )
+        .map((message) => ({
+          id: message.id,
+          from: message.role === "user" ? "person" : "bot",
+          tag: tags.get(message.id) ?? null,
+        })),
+    [input.messages, tags],
+  );
+
+  const shown = useMemo(
+    () =>
+      shownWork(
+        entries,
+        input.isOpen ?? ALWAYS_OPEN,
+        input.isAnswered ?? NEVER,
+      ),
+    [entries, input.isOpen, input.isAnswered],
+  );
+  const hidden = useMemo(() => hiddenIds(shown), [shown]);
+
+  /* The unread line: placed once when the history is first drawn, moved only by what arrives while
+   * the person reads further up, and gone when they send. */
+  const [divider, setDivider] = useState<Divider | null>(null);
+  const opened = useRef(false);
+  const seen = useRef(new Set<string>());
+  const following = useRef(true);
+  const inMain = place?.kind === "main";
+  const readThroughOnOpen = useRef(() => openedUnread().readThrough);
+  readThroughOnOpen.current = () => openedUnread().readThrough;
+  const inDock = useRef(input.inDock);
+  inDock.current = input.inDock;
+  useEffect(() => {
+    if (!inMain || entries.length === 0) return;
+    const dock = inDock.current ? { inDock: inDock.current } : {};
+    if (!opened.current) {
+      opened.current = true;
+      for (const entry of entries) seen.current.add(entry.id);
+      setDivider(
+        nextDivider(null, {
+          type: "opened",
+          entries,
+          readThrough: readThroughOnOpen.current(),
+          ...dock,
+        }),
+      );
+      return;
+    }
+    const arrived = entries
+      .map((entry) => entry.id)
+      .filter((id) => !seen.current.has(id));
+    if (arrived.length === 0) return;
+    for (const id of arrived) seen.current.add(id);
+    setDivider((held) =>
+      nextDivider(held, {
+        type: "arrived",
+        entries,
+        arrived,
+        atEnd: following.current,
+        ...dock,
+      }),
+    );
+  }, [entries, inMain]);
+  const onFollowing = useCallback((now: boolean) => {
+    following.current = now;
+  }, []);
+  const onSent = useCallback(() => {
+    setDivider((held) => nextDivider(held, { type: "sent" }));
+  }, []);
+
+  if (place === null) return OFF;
+
+  const lead = input.bots.get(place.lead) ?? {
+    id: place.lead,
+    name: input.channel.name,
+    seed: place.lead,
+  };
+  const chat: DrivenChat = {
+    main: place.kind === "main",
+    driver: driverOf(input.channel.driver),
+    tookOver: input.channel.tookOver === true,
+    run: input.channel.run ?? 0,
+  };
+  const waiting = input.waiting ?? { kind: "none" };
+  const scope = sendScope(place, tagged, {
+    replying: input.replying === true,
+  });
+  const dividerAt = dividerRow(
+    divider,
+    entries.map((entry) => entry.id),
+    (id) => !hidden.has(id),
+  );
+  const title = input.channel.name;
+
+  const takeOverNow = () => {
+    void takeOver
+      .takeOver()
+      .then(() =>
+        setAnnouncement(`You took over ${title}. You can send a message.`),
+      )
+      // Said above the bar, from the mutation's error.
+      .catch(() => undefined);
+  };
+
+  return {
+    // The finish somebody chose for the Bot, else its seed's.
+    finish: finishAttributes(lead.seed, lead.finish)["data-finish"],
+    transcriptLabel:
+      place.kind === "main" ? `Chat with ${lead.name}` : `Subthread, ${title}`,
+    hiddenMessages: hidden,
+    ...(divider && dividerAt
+      ? { divider: { at: dividerAt, label: divider.label } }
+      : {}),
+    onFollowing,
+    onSent,
+    severalAgents: true,
+    onTaggedChange: setTagged,
+    scope,
+    taggable: (botId) => canTag(place, botId),
+    aboveComposer: (
+      <MainChatStack announcement={announcement}>
+        {/* A take over the server refused, in its words: who drives it now is read again meanwhile. */}
+        {takeOver.error && composerLocked(chat) ? (
+          <p className="px-2.5 pb-2 text-destructive text-sm" role="alert">
+            {failureSaid(takeOver.error)}
+          </p>
+        ) : null}
+        {canHandBack(chat) ? (
+          <HandBackDialog
+            botName={lead.name}
+            computerStep={input.computerStep === true}
+            conversationId={input.channel.id}
+            inCall={input.inCall === true}
+            onHandedBack={() =>
+              setAnnouncement(`${lead.name} is driving this subthread.`)
+            }
+            onOpenChange={setHandingBack}
+            open={handingBack}
+            queued={queued}
+            unsent={unsent}
+            waiting={waiting}
+          />
+        ) : null}
+      </MainChatStack>
+    ),
+    // The design's `#scopeDraft`: the box's own top line, inside its frame.
+    ...(scope
+      ? {
+          composerHeader: <SendScopeLine bots={input.bots} scope={scope} />,
+        }
+      : {}),
+    ...(composerLocked(chat)
+      ? {
+          inPlaceOfComposer: (
+            <DriverBar
+              bot={lead}
+              computerStep={input.computerStep === true}
+              onTakeOver={takeOverNow}
+              {...(input.onReview ? { onReview: input.onReview } : {})}
+              pending={takeOver.pending}
+              waiting={waiting}
+            />
+          ),
+        }
+      : {}),
+    ...(canHandBack(chat)
+      ? {
+          composerMenuRows: [
+            {
+              id: "hand-back",
+              label: `Hand back to ${lead.name}`,
+              icon: <BotOrb name={lead.name} seed={lead.seed} size={20} />,
+              onSelect: () => {
+                setUnsent(
+                  hasUnsentDraft(conversationDraftKey(input.channel.id)),
+                );
+                setHandingBack(true);
+              },
+            },
+          ],
+        }
+      : {}),
+  };
+}

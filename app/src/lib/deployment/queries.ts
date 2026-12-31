@@ -5,11 +5,12 @@ import {
   RELEASE,
 } from "@openbot/shared/client-version";
 import {
-  type QueryClient,
+  QueryClient,
+  QueryClientContext,
   queryOptions,
   useQuery,
 } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import type { Deployment } from "@/lib/api/generated/model";
 import { getDeployment } from "@/lib/api/generated/organization-settings/organization-settings";
 import { listOrganizations } from "@/lib/api/generated/organizations/organizations";
@@ -115,6 +116,12 @@ export type DeploymentCapabilities = {
    * where Work on it makes tasks: an item then opens where it did before.
    */
   itemConversations?: boolean;
+  /**
+   * Whether each person has one main chat per Bot, with subthreads started from it and who drives
+   * each (openMainConversation, createSubthread, take over and hand back). Absent from a server older
+   * than it, where a Bot opens on a new conversation as before.
+   */
+  mainConversations?: boolean;
   /**
    * Whether the audit trail's list and export take `search`, so the Activity page's search box asks
    * the server over the whole trail and Export CSV holds what the table shows. Absent from a server
@@ -597,9 +604,10 @@ export function botAdminQueryOptions() {
 
 /**
  * Whether the server offers the new design to the person signed in (`redesign` on getDeployment):
- * true only in the organizations the deployment names for trying it. Its own read for the reason Bot
- * Admin has one: it is the organization's and can change while the tab stays open. Absent is no, and
- * today's design stays exactly as it is.
+ * Bot finishes, the glass message box and the screens built on them. Its own read for the reason Bot
+ * Admin has one: it is the organization's, offered to named organizations first, and can be turned
+ * off while the tab stays open. Absent is no: an older server, or a person not offered it, keeps
+ * today's design.
  */
 export function redesignQueryOptions() {
   const organization = currentOrganizationId();
@@ -618,10 +626,28 @@ export function redesignQueryOptions() {
   });
 }
 
-/** Whether to draw the new design: true only once the server has said so, false while it is asked. */
+/**
+ * Whether to draw the new design: true only once the server has said it offers it to this person.
+ * False while the answer is on its way, and wherever it says no, so today's design never flickers
+ * away for somebody not offered the new one.
+ *
+ * Drawn with no query client around it (a component's test, an embed's part), it asks nothing and
+ * says no, as a server that never answered would: the switch is off by default, so every component
+ * that branches on it can be drawn on its own, as `usePublicAppAddress` can.
+ */
 export function useRedesign(): boolean {
-  return useQuery(redesignQueryOptions()).data === true;
+  const client = useContext(QueryClientContext);
+  const options = redesignQueryOptions();
+  return (
+    useQuery(
+      { ...options, enabled: client !== undefined && options.enabled },
+      client ?? NO_CLIENT,
+    ).data === true
+  );
 }
+
+/** For a component drawn with no query client around it: it asks nothing. */
+const NO_CLIENT = new QueryClient();
 
 /**
  * Whether the server keeps each person's own order (`personalOrder` on getDeployment): their Bot
@@ -866,6 +892,7 @@ export function deploymentCapabilitiesQueryOptions() {
         midTurnMessages: body.midTurnMessages === true,
         eventWakeUps: body.eventWakeUps === true,
         itemConversations: body.itemConversations === true,
+        mainConversations: body.mainConversations === true,
         auditSearch: body.auditSearch === true,
         auditFacets: body.auditFacets === true,
         tokenUsage: body.tokenUsage === true,
@@ -1082,6 +1109,16 @@ export function useEventWakeUps(): boolean {
 export function useItemConversations(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.itemConversations === true;
+}
+
+/**
+ * Whether a Bot opens on the person's main chat with it, with subthreads, in the redesigned app:
+ * both the redesign switch and a server that keeps main chats. False while either answer is on its
+ * way, so nothing changes until both have said yes.
+ */
+export function useMainChats(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return useRedesign() && capabilities.data?.mainConversations === true;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */

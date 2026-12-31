@@ -377,8 +377,13 @@ paths:
         look. Setting up a person who has one already answers the one they
         have, with `coverage` and any `intervalMinutes` applied, and, when it
         has never looked yet (one made by a read), runs that first look now,
-        live, as a new one's does: a page opening it calls this. Refused
-        while Proactivity is off for them.
+        live, as a new one's does: a page opening it calls this. That first
+        look, a new one's included, is asked of the organization's plan
+        first, as runCheckIn is: while the plan can't start a run (no card
+        once the free runs are used, or OpenBot read-only for a payment), no
+        look starts, it still answers 200 with the Chief of Staff, and
+        `hasLooked` stays false until the first look runs. Refused while
+        Proactivity is off for them.
       security:
         - webSession: []
         - appOAuth: [check-ins:write]

@@ -61,19 +61,32 @@ const railSlot = (i: number, extra: Partial<RailSlot> = {}): RailSlot => ({
 });
 
 test("the rail's hit test: pair at an orb's centre, sort above or below it, join a group's heading", () => {
-  const slots = [railSlot(0), railSlot(1), railSlot(2, { bot: undefined, group: "g1" }), railSlot(3, { section: "g1" })];
+  const slots = [
+    railSlot(0),
+    railSlot(1),
+    railSlot(2, { bot: undefined, group: "g1" }),
+    railSlot(3, { section: "g1" }),
+  ];
   const start = slots[0] as RailSlot;
   const options = { phone: false, sortOnly: false, endY: 200 };
   expect(railLocate(slots, start, 75, options)?.kind).toBe("pair");
   // 15px is the pair radius on a desktop (0.3 of a 50px row is more).
   expect(railLocate(slots, start, 90, options)?.kind).toBe("pair");
-  expect(railLocate(slots, start, 91, options)).toMatchObject({ kind: "sort", before: false });
+  expect(railLocate(slots, start, 91, options)).toMatchObject({
+    kind: "sort",
+    before: false,
+  });
   // Just above the next Bot is where it already is.
   expect(railLocate(slots, start, 55, options)).toBeUndefined();
-  expect(railLocate(slots, start, 125, options)).toMatchObject({ kind: "join", group: "g1" });
+  expect(railLocate(slots, start, 125, options)).toMatchObject({
+    kind: "join",
+    group: "g1",
+  });
   expect(railLocate(slots, start, 20, options)).toBeUndefined();
   // A shown pair holds 3px further out.
-  expect(railLocate(slots, start, 93, { ...options, paired: slots[1] })?.kind).toBe("pair");
+  expect(
+    railLocate(slots, start, 93, { ...options, paired: slots[1] })?.kind,
+  ).toBe("pair");
 });
 
 test("settling: the rail's samples end at rest, the pinned row's spring comes to rest", () => {

@@ -93,7 +93,9 @@ export function shownBots(order: BotOrder, namesOpen: boolean): string[] {
 }
 
 /** A top-level place: a loose Bot or a group. */
-export type TopUnit = { kind: "bot"; id: string } | { kind: "group"; id: string };
+export type TopUnit =
+  | { kind: "bot"; id: string }
+  | { kind: "group"; id: string };
 
 export function topUnits(order: BotOrder): TopUnit[] {
   return order.entries.flatMap((e): TopUnit[] =>
@@ -130,9 +132,7 @@ export function moveRequest(
   if (from === to && (before ? j === i + 1 : j === i - 1)) return null;
   const anchor: BotOrderAnchor = { kind: "bot", id: target };
   const place = before ? { before: anchor } : { after: anchor };
-  return from === to
-    ? place
-    : { ...place, groupId: to === TOP ? null : to };
+  return from === to ? place : { ...place, groupId: to === TOP ? null : to };
 }
 
 /** Alt+Up or Alt+Down, and the menu's Move up / Move down: one place among the Bots shown. */
@@ -180,12 +180,13 @@ export function groupStepRequest(
   const i = units.findIndex((u) => u.kind === "group" && u.id === groupId);
   const over = units[i + direction];
   if (i < 0 || over === undefined) return null;
-  return direction < 0
-    ? { before: anchorOf(over) }
-    : { after: anchorOf(over) };
+  return direction < 0 ? { before: anchorOf(over) } : { after: anchorOf(over) };
 }
 
-/** The request that moves a group right before or after a top-level place (a dropped group). */
+/**
+ * The request that moves a group right before or after a top-level place (a dropped group); null when
+ * the group already sits there.
+ */
 export function groupMoveRequest(
   order: BotOrder,
   groupId: string,
@@ -193,6 +194,10 @@ export function groupMoveRequest(
   before: boolean,
 ): UpdateBotGroupRequest | null {
   if (over.kind === "group" && over.id === groupId) return null;
+  const units = topUnits(order);
+  const from = units.findIndex((u) => u.kind === "group" && u.id === groupId);
+  const at = units.findIndex((u) => u.kind === over.kind && u.id === over.id);
+  if (from >= 0 && at >= 0 && at === from + (before ? 1 : -1)) return null;
   return before ? { before: anchorOf(over) } : { after: anchorOf(over) };
 }
 
@@ -218,8 +223,7 @@ export function applyPlace(
   const moving = botEntry(order, botId);
   if (!moving) return order;
   const from = sectionOf(order, botId);
-  const to =
-    request.groupId === undefined ? from : (request.groupId ?? TOP);
+  const to = request.groupId === undefined ? from : (request.groupId ?? TOP);
   // Take the Bot out of where it is.
   let entries: BotOrderEntry[] = order.entries
     .filter((e) => e.bot?.botId !== botId)
@@ -255,8 +259,7 @@ export function applyPlace(
   // Pinned Bots head their section: a place above the last of them pins, below unpins, on the seam
   // itself keeps the pin.
   const split = section.filter((_, i) => pinnedAt(section, i)).length;
-  const pinned =
-    request.pinned ?? (at === split ? moving.pinned : at < split);
+  const pinned = request.pinned ?? (at === split ? moving.pinned : at < split);
   const placed: BotOrderBot = { ...moving, pinned, placed: true };
   if (to === TOP) {
     entries = insertAt(entries, at, { kind: "bot", bot: placed });

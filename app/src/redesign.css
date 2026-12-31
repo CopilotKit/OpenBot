@@ -34,12 +34,19 @@
   --draft-edge: var(--border);
   --float-tint: var(--card);
   --float-rim: transparent;
+  --page-active: var(--accent);
+  --page-pale: var(--muted);
+  --page-line: var(--border);
+  --page-field: var(--input);
+  --switch-thumb: var(--background);
+  --backdrop: color-mix(in srgb, black 50%, transparent);
   --saturation: 100%;
   --elevation-glaze: 0 3px 8px -4px #0e15231c, 0 14px 38px -10px #10152626;
   --elevation-draft: 0 2px 5px -3px #13162b18, 0 8px 25px -10px #13162b1a;
   --elevation-dialog: 0 14px 55px #0002;
   --elevation-desk: 0 6px 18px -4px #0001, 0 26px 88px -10px #10101640;
   --elevation-dock: 0 -3px 14px -9px #0002;
+  --elevation-thumb: 0 1px 2px #0001;
 }
 
 /*
@@ -75,12 +82,19 @@
   --draft-edge: #25273726;
   --float-tint: color-mix(in srgb, #101116 1.75%, #FFFFFF);
   --float-rim: #FFFFFFD9;
+  --page-active: color-mix(in srgb, #101116 7.2%, transparent);
+  --page-pale: color-mix(in srgb, #101116 4.1%, #FFFFFF);
+  --page-line: color-mix(in srgb, #101116 8.5%, transparent);
+  --page-field: color-mix(in srgb, #101116 18%, transparent);
+  --switch-thumb: #FFFFFF;
+  --backdrop: #0B0C132B;
   --saturation: 130%;
   --elevation-glaze: 0 3px 8px -4px #0e15231c, 0 14px 38px -10px #10152626;
   --elevation-draft: 0 2px 5px -3px #13162b18, 0 8px 25px -10px #13162b1a;
   --elevation-dialog: 0 14px 55px #0002;
   --elevation-desk: 0 6px 18px -4px #0001, 0 26px 88px -10px #10101640;
   --elevation-dock: 0 -3px 14px -9px #0002;
+  --elevation-thumb: 0 1px 2px #0001;
   /* Every rectilinear corner is 3px: rows, action fills, menus, panels (theme.css's scales). */
   --radius: 3px;
   --radius-sm-scale: 1;
@@ -120,12 +134,19 @@
   --draft-edge: #FFFFFF19;
   --float-tint: color-mix(in srgb, white 3.1%, #171719);
   --float-rim: #FFFFFF08;
+  --page-active: color-mix(in srgb, #F2F2F4 7.2%, transparent);
+  --page-pale: color-mix(in srgb, #F2F2F4 4.1%, #171719);
+  --page-line: color-mix(in srgb, #F2F2F4 8.5%, transparent);
+  --page-field: color-mix(in srgb, #F2F2F4 18%, transparent);
+  --switch-thumb: #171719;
+  --backdrop: #0B0C132B;
   --saturation: 128%;
   --elevation-glaze: 0 3px 7px -3px #0004, 0 16px 40px -10px #0008;
   --elevation-draft: 0 2px 5px -3px #0002, 0 10px 26px -9px #0005;
   --elevation-dialog: 0 14px 55px #0002;
   --elevation-desk: 0 6px 18px -4px #0001, 0 26px 88px -10px #10101640;
   --elevation-dock: 0 -3px 14px -9px #0002;
+  --elevation-thumb: 0 1px 2px #0001;
 }
 
 /* The body's type: 14px/1.42, tracked in slightly, as the design sets it. */
@@ -139,6 +160,18 @@
 /* The phone layout, one name for both of its conditions: `phone:rounded-composer-phone`. */
 @custom-variant phone {
   @media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+    @slot;
+  }
+}
+
+/* A touch screen at any width: `touch:`. A finger or a phone's window, where targets are 44px: `tap:`. */
+@custom-variant touch {
+  @media (pointer: coarse) {
+    @slot;
+  }
+}
+@custom-variant tap {
+  @media (max-width: 820px), (pointer: coarse) {
     @slot;
   }
 }
@@ -820,11 +853,18 @@
   --color-draft-edge: var(--draft-edge);
   --color-float-tint: var(--float-tint);
   --color-float-rim: var(--float-rim);
+  --color-page-active: var(--page-active);
+  --color-page-pale: var(--page-pale);
+  --color-page-line: var(--page-line);
+  --color-page-field: var(--page-field);
+  --color-switch-thumb: var(--switch-thumb);
+  --color-backdrop: var(--backdrop);
   --shadow-glaze: var(--elevation-glaze);
   --shadow-draft: var(--elevation-draft);
   --shadow-dialog: var(--elevation-dialog);
   --shadow-desk: var(--elevation-desk);
   --shadow-dock: var(--elevation-dock);
+  --shadow-thumb: var(--elevation-thumb);
 }
 
 @theme {
@@ -848,4 +888,63 @@
   --text-bubble--line-height: 1.58;
   --text-input: 1rem;
   --text-input--line-height: 1.5;
+  --text-heading: 15px;
+  --text-heading--line-height: 1.5;
+  --text-heading--letter-spacing: -0.028em;
+  --text-heading-phone: 16px;
+  --text-heading-phone--line-height: 1.3;
+  --text-heading-phone--letter-spacing: -0.02em;
+  --text-bot-name-phone: 16px;
+  --text-bot-name-phone--letter-spacing: -0.022em;
+  --text-driver: 14px;
+  --text-driver--line-height: 1.36;
+  --text-driver--letter-spacing: -0.013em;
+  --text-driver-narrow: 13px;
+  --text-driver-narrow--line-height: 1.36;
+  --text-driver-narrow--letter-spacing: -0.013em;
+  --text-driver-name: 12.5px;
+  --text-driver-name--line-height: 1.36;
+  --text-driver-name--letter-spacing: -0.013em;
+  --text-action: 13px;
+  --text-action--line-height: 1.25;
+  --text-action--letter-spacing: -0.012em;
+  --text-divider: 12px;
+  --text-divider--line-height: 17px;
+  --text-divider--letter-spacing: 0.005em;
+  --text-scope: 12px;
+  --text-scope--line-height: 21px;
+  --text-6\.25: 6.25px;
+  --text-8: 8px;
+  --text-9: 9px;
+  --text-9\.5: 9.5px;
+  --text-10: 10px;
+  --text-10\.5: 10.5px;
+  --text-11: 11px;
+  --text-11\.5: 11.5px;
+  --text-12: 12px;
+  --text-12\.3: 12.3px;
+  --text-12\.5: 12.5px;
+  --text-12\.7: 12.7px;
+  --text-12\.8: 12.8px;
+  --text-13: 13px;
+  --text-13\.5: 13.5px;
+  --text-14: 14px;
+  --text-14\.5: 14.5px;
+  --text-15: 15px;
+  --text-15\.5: 15.5px;
+  --text-16: 16px;
+  --text-17: 17px;
+  --text-18: 18px;
+  --text-19: 19px;
+  --text-20: 20px;
+  --text-21: 21px;
+  --text-22: 22px;
+  --text-23: 23px;
+  --text-24: 24px;
+  --text-26: 26px;
+  --text-28: 28px;
+  --text-30: 30px;
+  --text-32: 32px;
+  --text-35: 35px;
+  --text-40: 40px;
 }
