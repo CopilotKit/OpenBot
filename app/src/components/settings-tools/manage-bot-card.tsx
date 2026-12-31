@@ -1,5 +1,4 @@
 import type { ComponentType } from "react";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import {
   IconArrowsExchange,
   IconCopy,
@@ -43,6 +42,7 @@ import {
   placedSkillsOf,
   templateOf,
 } from "./bot-tool-results";
+import { CardBotOrb } from "./card-bot";
 import {
   HandedWorkRow,
   restoredCaption,
@@ -242,7 +242,7 @@ function HandoffRow({
         <CardRows>
           <Item size="sm">
             <ItemMedia>
-              <AbstractAvatar name={to.name} seed={to.avatarSeed} size={28} />
+              <CardBotOrb bot={to} size={28} />
             </ItemMedia>
             <ItemContent className="min-w-0">
               <ItemTitle>{to.name}</ItemTitle>
@@ -319,11 +319,7 @@ function Done({ result }: { result: ManageBotResult }) {
         <CardRows>
           <Item size="sm">
             <ItemMedia>
-              <AbstractAvatar
-                name={result.copy.name}
-                seed={result.copy.avatarSeed}
-                size={28}
-              />
+              <CardBotOrb bot={result.copy} size={28} />
             </ItemMedia>
             <ItemContent className="min-w-0">
               <ItemTitle>{result.copy.name}</ItemTitle>
