@@ -26,7 +26,7 @@ export const CONVERSATION = "launch-conversation";
 const THREAD = "launch-thread";
 const BOT_PATH = `${ORGANIZATION}/bots/${BOT_ID}`;
 
-const BOT = {
+export const BOT = {
   ...getGetBotResponseMock().bot,
   id: BOT_ID,
   name: "General Assistant",

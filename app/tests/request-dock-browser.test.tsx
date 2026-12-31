@@ -6,6 +6,7 @@ import { atTestEnd } from "../../tests/support/wait-until";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
+  BOT,
   BOT_ID,
   box,
   CONVERSATION,
@@ -105,6 +106,8 @@ const api = {
   answers: [] as { id: string; key: string | null; body: unknown }[],
   /** The next answer to this request is refused as closed: it was answered in another tab. */
   closedElsewhere: null as string | null,
+  /** The finish somebody chose for the conversation's Bot; null: none chosen. */
+  finish: null as string | null,
 };
 
 const json = (body: unknown, status = 200) =>
@@ -130,6 +133,12 @@ async function requestsAt(
       redesign: true,
       requests: true,
     });
+  // The Bot as the server sends it, with the finish somebody chose for it, or none.
+  const bot = { ...BOT, finish: api.finish ?? undefined };
+  if (path === "/api/v2/organizations/default/bots")
+    return json({ bots: [bot], nextCursor: null });
+  if (path === `/api/v2/organizations/default/bots/${BOT_ID}`)
+    return json({ bot });
   if (path === "/api/v2/organizations/default/people/me/approvals")
     return json({ approvals: [], nextCursor: null });
   if (path === "/api/v2/organizations/default/people/me/questions")
@@ -209,6 +218,7 @@ beforeEach(() => {
   api.requests = [];
   api.answers = [];
   api.closedElsewhere = null;
+  api.finish = null;
 });
 
 type Window = { width: number; height: number };
@@ -276,6 +286,35 @@ const measured = (page: Page, selector: string) =>
 
 describe.skipIf(!asked)("the decision dock", () => {
   for (const engine of engines) {
+    for (const theme of ["light", "dark"] as const) {
+      test(`draws Allow once in the finish somebody chose for the Bot, not its seed's, in ${engine}, ${theme}`, async () => {
+        api.finish = "gold";
+        api.requests = [approval("invite", "Send the invite to Sam")];
+        const page = await open(engine, LAPTOP, theme);
+        await docked(page);
+        const allow = page.locator(".request-dock .rd-primary");
+        await allow.waitFor();
+        const drawn = await allow.evaluate((button) => {
+          const card = button.closest("[data-finish]");
+          const probe = document.createElement("i");
+          probe.style.background = "var(--bot-action)";
+          card?.append(probe);
+          const finish = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          return {
+            finish: card?.getAttribute("data-finish") ?? null,
+            fill: getComputedStyle(button).backgroundColor === finish,
+          };
+        });
+        expect(drawn).toEqual({ finish: "gold", fill: true });
+        await shoot(
+          page,
+          shots,
+          `dock-approval-gold-${engine}-${theme}-${LAPTOP.width}`,
+        );
+      });
+    }
+
     test(`shows exactly what waits, answered there by id and never by typing, in ${engine}`, async () => {
       api.requests = [
         request({
