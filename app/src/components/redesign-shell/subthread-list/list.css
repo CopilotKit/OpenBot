@@ -4,7 +4,11 @@
  * row's Bot colours come from its finish (`data-finish` on the row).
  */
 
-#chatListRail {
+/* The column's list, and the phone's full-screen Subthreads (#phoneSubthreads): one look. */
+#chatListRail,
+#phoneSubthreads {
+  /* What the list is drawn on: the rail, or the phone's panel. */
+  --list-face: var(--rail);
   --list-radius: var(--radius);
   --list-hover: var(--accent);
   --list-muted: var(--muted-foreground);
@@ -17,18 +21,25 @@
    */
   --chosen: var(--bot-selected);
   display: flex;
-  flex: none;
   flex-direction: column;
-  width: var(--shell-list);
   min-width: 0;
   min-height: 0;
   height: 100%;
-  background: var(--rail);
   color: var(--foreground);
   font-size: var(--text-body);
 }
 
-#chatListRail button {
+#chatListRail {
+  flex: none;
+  width: var(--shell-list);
+  background: var(--list-face);
+}
+
+#phoneSubthreads {
+  --list-face: var(--background);
+}
+
+:is(#chatListRail, #phoneSubthreads) button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -43,19 +54,19 @@
   cursor: pointer;
 }
 
-#chatListRail button:focus-visible {
+:is(#chatListRail, #phoneSubthreads) button:focus-visible {
   outline: 2px solid var(--list-focus);
   outline-offset: -2px;
 }
 
-#chatListRail .icon {
+:is(#chatListRail, #phoneSubthreads) .icon {
   flex: none;
   width: 18px;
   height: 18px;
 }
 
 /* A Bot's main chat and its details: one tinted target, and the knob beside it. */
-#chatListRail .returnRow {
+:is(#chatListRail, #phoneSubthreads) .returnRow {
   display: flex;
   flex: none;
   align-items: center;
@@ -64,7 +75,7 @@
   margin: 8px 9px;
 }
 
-#chatListRail .botChat {
+:is(#chatListRail, #phoneSubthreads) .botChat {
   flex: 1;
   justify-content: flex-start;
   min-width: 0;
@@ -80,19 +91,19 @@
   container: chatTarget / inline-size;
 }
 
-#chatListRail .botChat > .icon {
+:is(#chatListRail, #phoneSubthreads) .botChat > .icon {
   display: none;
   width: 15px;
   height: 15px;
   margin-inline-start: auto;
 }
 
-#chatListRail .botChat .orbSlot {
+:is(#chatListRail, #phoneSubthreads) .botChat .orbSlot {
   display: inline-flex;
   flex: none;
 }
 
-#chatListRail .botChatTitle {
+:is(#chatListRail, #phoneSubthreads) .botChatTitle {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -101,39 +112,40 @@
 
 /* The Bot's name before the verb on a narrow column; voice and keyboard still hear the whole. */
 @container chatTarget (width < 16.2em) {
-  #chatListRail .botChat .chatWith {
+  :is(#chatListRail, #phoneSubthreads) .botChat .chatWith {
     display: none;
   }
-  #chatListRail .botChat > .icon {
+  :is(#chatListRail, #phoneSubthreads) .botChat > .icon {
     display: block;
     opacity: 0.75;
   }
 }
 
 @media (max-width: 1400px) {
-  #chatListRail #botConversation {
+  :is(#chatListRail, #phoneSubthreads) #botConversation {
     gap: 6px;
     padding-inline-end: 6px;
   }
-  #chatListRail #botConversation > .icon {
+  :is(#chatListRail, #phoneSubthreads) #botConversation > .icon {
     width: 14px;
     height: 14px;
   }
-  #chatListRail #botConversation .chatWith {
+  :is(#chatListRail, #phoneSubthreads) #botConversation .chatWith {
     padding-inline-start: 4px;
   }
 }
 
-#chatListRail .botChat:not([aria-current="page"]):is(:hover, :focus-visible) {
+:is(#chatListRail, #phoneSubthreads)
+  .botChat:not([aria-current="page"]):is(:hover, :focus-visible) {
   background: var(--list-hover);
 }
 
-#chatListRail .botChat[aria-current="page"] {
+:is(#chatListRail, #phoneSubthreads) .botChat[aria-current="page"] {
   background: var(--chosen);
   box-shadow: inset 0 0 0 1px var(--bot-edge);
 }
 
-#chatListRail .botConfig {
+:is(#chatListRail, #phoneSubthreads) .botConfig {
   display: grid;
   place-items: center;
   flex: none;
@@ -142,18 +154,19 @@
   color: var(--list-muted);
 }
 
-#chatListRail .botConfig > .icon {
+:is(#chatListRail, #phoneSubthreads) .botConfig > .icon {
   width: 16px;
   height: 16px;
 }
 
-#chatListRail .botConfig:is(:hover, :focus-visible, :active) {
+:is(#chatListRail, #phoneSubthreads)
+  .botConfig:is(:hover, :focus-visible, :active) {
   background: var(--list-hover);
   color: var(--foreground);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  #chatListRail :is(.botChat, .botConfig) {
+  :is(#chatListRail, #phoneSubthreads) :is(.botChat, .botConfig) {
     transition:
       background-color 0.15s ease-out,
       color 0.15s ease-out,
@@ -171,7 +184,7 @@
 }
 
 /* New Subthread: shares the 20px inset of the icons above and below it. */
-#chatListRail #newTopic {
+:is(#chatListRail, #phoneSubthreads) #newTopic {
   display: flex;
   flex: none;
   align-items: center;
@@ -199,21 +212,21 @@
   padding-inline: 11px;
 }
 
-#chatListRail #newTopic > .icon {
+:is(#chatListRail, #phoneSubthreads) #newTopic > .icon {
   width: 18px;
   height: 18px;
   color: var(--list-muted);
 }
 
-#chatListRail #newTopic:is(:hover, :focus-visible) {
+:is(#chatListRail, #phoneSubthreads) #newTopic:is(:hover, :focus-visible) {
   background: var(--list-hover);
 }
 
-#chatListRail [data-finish] {
+:is(#chatListRail, #phoneSubthreads) [data-finish] {
   --chosen: var(--bot-selected);
 }
 
-#chatListRail #newTopic:active {
+:is(#chatListRail, #phoneSubthreads) #newTopic:active {
   background: var(--chosen);
 }
 
@@ -230,7 +243,7 @@
   margin-block-start: 0;
 }
 
-#topicList {
+:is(#topicList, #phoneTopics) {
   flex: 1;
   min-height: 0;
   padding: 0 9px 20px;
@@ -241,16 +254,16 @@
   overflow-anchor: none;
 }
 
-#topicList .chatRows {
+:is(#topicList, #phoneTopics) .chatRows {
   isolation: isolate;
 }
 
-#topicList .chatSection:not(:last-child) {
+:is(#topicList, #phoneTopics) .chatSection:not(:last-child) {
   padding-block-end: 8px;
 }
 
 /* A section's heading: folds it, and on Subthreads holds the driver filter. */
-#chatListRail .listTitle {
+:is(#chatListRail, #phoneSubthreads) .listTitle {
   position: sticky;
   top: 0;
   z-index: 2;
@@ -259,7 +272,7 @@
   height: 44px;
   margin: 0;
   padding: 0;
-  background: var(--rail);
+  background: var(--list-face);
   color: color-mix(in srgb, var(--list-muted) 86%, transparent);
   font-size: var(--text-13);
   font-weight: 515;
@@ -269,11 +282,11 @@
   text-align: start;
 }
 
-:root.dark #chatListRail .listTitle {
+:root.dark :is(#chatListRail, #phoneSubthreads) .listTitle {
   color: color-mix(in srgb, var(--list-muted) 73%, transparent);
 }
 
-#chatListRail .listTitle > h2 {
+:is(#chatListRail, #phoneSubthreads) .listTitle > h2 {
   display: flex;
   flex: 1;
   align-items: center;
@@ -287,11 +300,11 @@
   text-transform: none;
 }
 
-#chatListRail .listTitle > h2:not(:has(button)) {
+:is(#chatListRail, #phoneSubthreads) .listTitle > h2:not(:has(button)) {
   padding-inline-start: 12px;
 }
 
-#chatListRail .listTitle [data-toggle-section] {
+:is(#chatListRail, #phoneSubthreads) .listTitle [data-toggle-section] {
   justify-content: flex-start;
   gap: 5px;
   width: 100%;
@@ -301,26 +314,33 @@
   text-align: start;
 }
 
-#chatListRail .listTitle [data-toggle-section] .icon {
+:is(#chatListRail, #phoneSubthreads) .listTitle [data-toggle-section] .icon {
   width: 13px;
   height: 13px;
   opacity: 0.86;
 }
 
-#chatListRail .listTitle [data-toggle-section][aria-expanded="true"] .icon {
+:is(#chatListRail, #phoneSubthreads)
+  .listTitle
+  [data-toggle-section][aria-expanded="true"]
+  .icon {
   transform: rotate(90deg);
 }
 
-#chatListRail .listTitle [data-toggle-section]:is(:hover, :focus-visible) {
+:is(#chatListRail, #phoneSubthreads)
+  .listTitle
+  [data-toggle-section]:is(:hover, :focus-visible) {
   color: var(--list-muted);
 }
 
-#chatListRail .listTitle [data-toggle-section]:focus-visible {
+:is(#chatListRail, #phoneSubthreads)
+  .listTitle
+  [data-toggle-section]:focus-visible {
   outline-offset: -3px;
 }
 
 /* An open section's arrow shows only when pointed at, except in the phone layout and on touch. */
-#topicList
+:is(#topicList, #phoneTopics)
   .listTitle
   [data-toggle-section][aria-expanded="true"]:not(:hover, :focus-visible)
   .icon {
@@ -333,7 +353,7 @@
   }
 }
 
-#chatListRail .listTitle .chatFilter {
+:is(#chatListRail, #phoneSubthreads) .listTitle .chatFilter {
   flex: none;
   width: 32px;
   height: 32px;
@@ -341,12 +361,12 @@
   color: var(--list-muted);
 }
 
-#chatListRail .listTitle .chatFilter > .icon {
+:is(#chatListRail, #phoneSubthreads) .listTitle .chatFilter > .icon {
   width: 16px;
   height: 16px;
 }
 
-#chatListRail
+:is(#chatListRail, #phoneSubthreads)
   .listTitle
   .chatFilter:is(:hover, :focus-visible, [aria-expanded="true"]) {
   background: var(--list-hover);
@@ -354,7 +374,7 @@
 }
 
 /* The filter keeps its place without showing until the heading is pointed at. Touch has no hover. */
-#chatListRail
+:is(#chatListRail, #phoneSubthreads)
   .listTitle:not(:hover, :has(:focus-visible))
   .chatFilter[aria-expanded="false"] {
   opacity: 0;
@@ -364,38 +384,38 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  #chatListRail .listTitle .chatFilter {
+  :is(#chatListRail, #phoneSubthreads) .listTitle .chatFilter {
     transition:
       opacity 0.13s ease,
       background-color 0.13s ease,
       color 0.13s ease;
   }
-  #chatListRail .listTitle button .icon {
+  :is(#chatListRail, #phoneSubthreads) .listTitle button .icon {
     transition:
       opacity 0.14s ease,
       transform 0.17s cubic-bezier(0.23, 1, 0.32, 1);
   }
 }
 
-#chatListRail .chatRows[inert] {
+:is(#chatListRail, #phoneSubthreads) .chatRows[inert] {
   height: 0;
   overflow: clip;
   visibility: hidden;
 }
 
-#chatListRail .chatSection:has(.chatRows[inert]) {
+:is(#chatListRail, #phoneSubthreads) .chatSection:has(.chatRows[inert]) {
   padding-block-end: 0;
 }
 
-#chatListRail .noHits {
+:is(#chatListRail, #phoneSubthreads) .noHits {
   margin: 8px 12px;
   color: var(--list-soft);
   font-size: var(--text-13);
 }
 
 /* One steady reading line per subthread. */
-#topicList .railItem {
-  --threadFace: var(--rail);
+:is(#topicList, #phoneTopics) .railItem {
+  --threadFace: var(--list-face);
   position: relative;
   display: flex;
   align-items: center;
@@ -403,22 +423,22 @@
   border-radius: var(--list-radius);
 }
 
-#topicList .railItem + .railItem {
+:is(#topicList, #phoneTopics) .railItem + .railItem {
   margin-block-start: 2px;
 }
 
-#topicList .railItem:has([aria-current="page"]) {
+:is(#topicList, #phoneTopics) .railItem:has([aria-current="page"]) {
   --threadFace: var(--chosen);
 }
 
-#topicList [data-topic] {
+:is(#topicList, #phoneTopics) [data-topic] {
   flex: 1;
   justify-content: flex-start;
   gap: 7px;
   min-width: 0;
   min-height: 36px;
   padding: 7px 12px;
-  color: color-mix(in srgb, var(--foreground) 87%, var(--rail));
+  color: color-mix(in srgb, var(--foreground) 87%, var(--list-face));
   font-size: var(--text-body);
   font-weight: 416;
   line-height: 1.5;
@@ -426,29 +446,31 @@
   text-align: start;
 }
 
-#topicList .railItem:has([aria-current="page"]) [data-topic] {
+:is(#topicList, #phoneTopics)
+  .railItem:has([aria-current="page"])
+  [data-topic] {
   background: var(--chosen);
   box-shadow: inset 0 0 0 1px var(--bot-edge);
 }
 
-#topicList .topic-title {
+:is(#topicList, #phoneTopics) .topic-title {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-#topicList .is-unread .topic-title {
+:is(#topicList, #phoneTopics) .is-unread .topic-title {
   color: var(--foreground);
   font-weight: 610;
 }
 
-#topicList [aria-current="page"] .topic-title {
+:is(#topicList, #phoneTopics) [aria-current="page"] .topic-title {
   color: var(--foreground);
   font-weight: 525;
 }
 
-#topicList .working-mark {
+:is(#topicList, #phoneTopics) .working-mark {
   display: flex;
   flex: none;
   align-items: center;
@@ -460,18 +482,18 @@
   color: var(--list-muted);
 }
 
-#topicList .working-mark .typing-dot {
+:is(#topicList, #phoneTopics) .working-mark .typing-dot {
   width: 3px;
   height: 3px;
   border-radius: 50%;
   background: currentColor;
 }
 
-#topicList .working-mark + .row-flag {
+:is(#topicList, #phoneTopics) .working-mark + .row-flag {
   margin-inline-start: 0;
 }
 
-#topicList .row-flag {
+:is(#topicList, #phoneTopics) .row-flag {
   --signal: var(--bot);
   display: flex;
   flex: none;
@@ -484,17 +506,17 @@
 }
 
 /* On the open row the mark is the finish's marker, deeper where its colour is too light. */
-#topicList [aria-current="page"] .row-flag {
+:is(#topicList, #phoneTopics) [aria-current="page"] .row-flag {
   --signal: var(--bot-marker);
 }
 
-#topicList .row-flag > .icon,
-#topicList .row-tools .icon {
+:is(#topicList, #phoneTopics) .row-flag > .icon,
+:is(#topicList, #phoneTopics) .row-tools .icon {
   width: 15px;
   height: 15px;
 }
 
-#topicList .row-flag > .unread-dot {
+:is(#topicList, #phoneTopics) .row-flag > .unread-dot {
   flex: none;
   width: 7px;
   height: 7px;
@@ -504,7 +526,7 @@
 }
 
 /* Options and Pin lie over the trailing status, so the row never shifts. */
-#topicList .row-tools {
+:is(#topicList, #phoneTopics) .row-tools {
   position: absolute;
   inset-inline-end: 4px;
   display: flex;
@@ -512,7 +534,7 @@
   pointer-events: none;
 }
 
-#topicList .row-tools::before {
+:is(#topicList, #phoneTopics) .row-tools::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -521,11 +543,11 @@
   opacity: 0;
 }
 
-#topicList .row-tools:dir(rtl)::before {
+:is(#topicList, #phoneTopics) .row-tools:dir(rtl)::before {
   transform: scaleX(-1);
 }
 
-#topicList .row-tools button {
+:is(#topicList, #phoneTopics) .row-tools button {
   position: relative;
   width: 31px;
   height: 30px;
@@ -533,7 +555,7 @@
   opacity: 0;
 }
 
-#topicList .row-tools button::before {
+:is(#topicList, #phoneTopics) .row-tools button::before {
   content: "";
   position: absolute;
   inset: 3px;
@@ -541,23 +563,23 @@
   pointer-events: none;
 }
 
-#topicList
+:is(#topicList, #phoneTopics)
   .row-tools
   button:is(:hover, :focus-visible, [aria-expanded="true"]) {
   color: var(--foreground);
 }
 
-#topicList
+:is(#topicList, #phoneTopics)
   .row-tools
   button:is(:hover, :focus-visible, [aria-expanded="true"])::before {
   background: var(--list-hover);
 }
 
-#topicList .row-tools button > .icon {
+:is(#topicList, #phoneTopics) .row-tools button > .icon {
   position: relative;
 }
 
-#topicList
+:is(#topicList, #phoneTopics)
   .railItem:is(:focus-within, :has([aria-expanded="true"]))
   .row-tools
   button {
@@ -565,28 +587,29 @@
   pointer-events: auto;
 }
 
-#topicList
+:is(#topicList, #phoneTopics)
   .railItem:is(:focus-within, :has([aria-expanded="true"]))
   .row-tools::before {
   opacity: 1;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  #topicList .railItem:hover .row-tools button {
+  :is(#topicList, #phoneTopics) .railItem:hover .row-tools button {
     opacity: 1;
     pointer-events: auto;
   }
-  #topicList .railItem:hover .row-tools::before {
+  :is(#topicList, #phoneTopics) .railItem:hover .row-tools::before {
     opacity: 1;
   }
-  #topicList .railItem:hover:not(:has([aria-current="page"])) {
-    --threadFace: color-mix(in srgb, var(--foreground) 5%, var(--rail));
+  :is(#topicList, #phoneTopics)
+    .railItem:hover:not(:has([aria-current="page"])) {
+    --threadFace: color-mix(in srgb, var(--foreground) 5%, var(--list-face));
   }
-  #topicList .railItem:hover [data-topic] {
+  :is(#topicList, #phoneTopics) .railItem:hover [data-topic] {
     background: var(--threadFace);
     color: var(--foreground);
   }
-  #topicList
+  :is(#topicList, #phoneTopics)
     .railItem:has(.row-tools button:is(:hover, :focus-visible))
     :is(.row-flag, .working-mark) {
     visibility: hidden;
@@ -594,26 +617,26 @@
 }
 
 /* Where a finger presses (`tap`): 44px targets, and the row's tools always shown beside it. */
-#topicList [data-topic] {
+:is(#topicList, #phoneTopics) [data-topic] {
   @variant tap {
     min-height: 44px;
     padding-inline-end: 5px;
   }
 }
-#topicList .row-tools {
+:is(#topicList, #phoneTopics) .row-tools {
   @variant tap {
     position: static;
     margin-inline-end: 3px;
   }
 }
-#topicList .row-tools::before,
-#topicList .railItem:not([data-pinned]) .pin-shortcut,
-#topicList .railItem:has(.row-flag) .pin-shortcut {
+:is(#topicList, #phoneTopics) .row-tools::before,
+:is(#topicList, #phoneTopics) .railItem:not([data-pinned]) .pin-shortcut,
+:is(#topicList, #phoneTopics) .railItem:has(.row-flag) .pin-shortcut {
   @variant tap {
     display: none;
   }
 }
-#topicList .row-tools button {
+:is(#topicList, #phoneTopics) .row-tools button {
   @variant tap {
     width: 32px;
     height: 44px;
@@ -621,45 +644,45 @@
     pointer-events: auto;
   }
 }
-#topicList .row-tools button::before {
+:is(#topicList, #phoneTopics) .row-tools button::before {
   @variant tap {
     inset: 7px 2px;
   }
 }
-#topicList [data-row-menu] .icon {
+:is(#topicList, #phoneTopics) [data-row-menu] .icon {
   @variant tap {
     rotate: 90deg;
   }
 }
-#topicList .railItem:has([aria-current="page"]) {
+:is(#topicList, #phoneTopics) .railItem:has([aria-current="page"]) {
   @variant tap {
     background: var(--chosen);
   }
 }
-#topicList .railItem [aria-current="page"] {
+:is(#topicList, #phoneTopics) .railItem [aria-current="page"] {
   @variant tap {
     background: none;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  #topicList .row-tools::before,
-  #topicList .row-tools button {
+  :is(#topicList, #phoneTopics) .row-tools::before,
+  :is(#topicList, #phoneTopics) .row-tools button {
     transition: opacity 0.115s ease-out;
   }
-  #topicList .row-tools button::before {
+  :is(#topicList, #phoneTopics) .row-tools button::before {
     transition: background-color 0.11s ease-out;
   }
 }
 
 @media (max-width: 365px) {
-  #topicList [data-topic] {
+  :is(#topicList, #phoneTopics) [data-topic] {
     padding-inline: 8px;
   }
 }
 
 /* The grip: shown on hover or focus with a mouse, always on touch, where it alone drags. */
-#topicList .railItem .pin-grip {
+:is(#topicList, #phoneTopics) .railItem .pin-grip {
   position: absolute;
   inset-inline-start: -4px;
   display: grid;
@@ -676,28 +699,30 @@
   transition: opacity 0.125s ease;
 }
 
-#topicList .railItem .pin-grip > * {
+:is(#topicList, #phoneTopics) .railItem .pin-grip > * {
   pointer-events: none;
 }
 
-#topicList .pin-grip .icon {
+:is(#topicList, #phoneTopics) .pin-grip .icon {
   width: 13px;
   height: 13px;
 }
 
-#topicList .railItem:is(:hover, :focus-within, [data-lifting]) .pin-grip {
+:is(#topicList, #phoneTopics)
+  :is(.railItem:is(:hover, :focus-within), [data-lifting])
+  .pin-grip {
   opacity: 0.84;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  #topicList .railItem .pin-grip {
+  :is(#topicList, #phoneTopics) .railItem .pin-grip {
     padding-inline-start: 4px;
   }
-  #topicList .railItem .pin-grip .icon {
+  :is(#topicList, #phoneTopics) .railItem .pin-grip .icon {
     width: 12px;
     height: 12px;
   }
-  #topicList
+  :is(#topicList, #phoneTopics)
     .chatRows[data-bucket="pinned"]
     .railItem:has(.pin-grip)
     [data-topic] {
@@ -708,7 +733,7 @@
 }
 
 /* On a touch screen only the grip drags (a finger on the row scrolls), so it is a full target. */
-#topicList .railItem .pin-grip {
+:is(#topicList, #phoneTopics) .railItem .pin-grip {
   @variant touch {
     position: static;
     flex: none;
@@ -717,30 +742,30 @@
     opacity: 1;
   }
 }
-#topicList .pin-grip .icon {
+:is(#topicList, #phoneTopics) .pin-grip .icon {
   @variant touch {
     width: 16px;
     height: 16px;
   }
 }
-#topicList .railItem:has(.pin-grip) > [data-topic] {
+:is(#topicList, #phoneTopics) .railItem:has(.pin-grip) > [data-topic] {
   @variant touch {
     padding-inline-start: 0;
   }
 }
 
-#topicList [data-reordering],
-#topicList [data-reordering] * {
+:is(#topicList, #phoneTopics) [data-reordering],
+:is(#topicList, #phoneTopics) [data-reordering] * {
   cursor: grabbing !important;
   user-select: none;
   -webkit-user-select: none;
 }
 
-#topicList .chatRows:has([data-lifting]) .row-tools {
+:is(#topicList, #phoneTopics) .chatRows:has([data-lifting]) .row-tools {
   visibility: hidden;
 }
 
-#topicList [data-reordering] > [data-lifting] {
+:is(#topicList, #phoneTopics) [data-reordering] > [data-lifting] {
   position: relative;
   z-index: 5;
   isolation: isolate;
@@ -752,22 +777,22 @@
   transition: none;
 }
 
-#topicList [data-lifting] [data-topic] {
+:is(#topicList, #phoneTopics) [data-lifting] [data-topic] {
   background: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  #topicList [data-reordering] > [data-chat-key]:not([data-lifting]) {
+  :is(#topicList, #phoneTopics) [data-reordering] > :not([data-lifting]) {
     transition: translate 0.135s cubic-bezier(0.2, 0.76, 0.26, 1);
   }
 }
 
 /* Subthreads: only the rows in sight are drawn, each at its place. */
-#topicList .virtual-rows {
+:is(#topicList, #phoneTopics) .virtual-rows {
   position: relative;
 }
 
-#topicList .virtual-line {
+:is(#topicList, #phoneTopics) .virtual-line {
   position: absolute;
   top: 0;
   left: 0;
@@ -893,9 +918,178 @@
   .undo-viewport .undo-toast {
     border: 1px solid CanvasText;
   }
-  #topicList .row-flag > .unread-dot,
-  #topicList .working-mark .typing-dot {
+  :is(#topicList, #phoneTopics) .row-flag > .unread-dot,
+  :is(#topicList, #phoneTopics) .working-mark .typing-dot {
     background: CanvasText;
     forced-color-adjust: none;
   }
+}
+
+/*
+ * THE PHONE'S SUBTHREADS, full screen in the side panel: whose subthreads (the title, which chooses
+ * another Bot), the Bot's tools, then the same sections and rows, each a finger's 44px.
+ */
+#phoneTopics {
+  padding: 0 0 20px;
+}
+
+#phoneSubthreads .phone-scope {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+  margin-block-end: 4px;
+}
+
+#phoneSubthreads .byBot {
+  justify-content: flex-start;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding-inline: 5px;
+  color: var(--foreground);
+  font-size: var(--text-16);
+  font-weight: 590;
+  line-height: 1.2;
+  letter-spacing: -0.023em;
+  text-align: start;
+}
+
+#phoneSubthreads .byBot > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#phoneSubthreads .byBot > .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--list-muted);
+}
+
+#phoneSubthreads .byBot:is(:hover, :focus-visible) {
+  background: var(--list-hover);
+}
+
+#phoneSubthreads .byBot:focus-visible {
+  outline-offset: -3px;
+}
+
+#phoneSubthreads .chatSpot {
+  margin: 4px 0 9px;
+}
+
+#phoneSubthreads .botHeader {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+#phoneSubthreads .chatSpot :is(.botChat, .botConfig, .phoneNewThread) {
+  height: 44px;
+  min-height: 44px;
+  font-size: var(--text-15);
+}
+
+#phoneSubthreads .chatSpot .botChat {
+  padding-inline: 10px;
+}
+
+#phoneSubthreads .chatSpot .botConfig {
+  width: 44px;
+}
+
+#phoneSubthreads .chatSpot .botConfig > .icon {
+  width: 18px;
+  height: 18px;
+}
+
+#phoneSubthreads .phoneNewThread {
+  justify-content: flex-start;
+  width: 100%;
+  gap: 13px;
+  margin-block: 3px 0;
+  padding-inline: 13px;
+  color: var(--foreground);
+  font-weight: 500;
+  letter-spacing: -0.017em;
+}
+
+#phoneSubthreads .phoneNewThread > .icon {
+  width: 18px;
+  height: 18px;
+  color: var(--list-muted);
+}
+
+#phoneSubthreads .phoneNewThread:is(:hover, :focus-visible) {
+  background: var(--list-hover);
+}
+
+#phoneSubthreads .phoneNewThread:active {
+  background: var(--chosen);
+}
+
+/* Choosing a Bot: All Bots, then each Bot, the one shown ticked. */
+.bot-choices .bot-choice-list {
+  gap: 2px;
+}
+
+.bot-choices .bot-choice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--text-15);
+  text-align: start;
+  cursor: pointer;
+}
+
+.bot-choices .bot-choice:is(:hover, :focus-visible) {
+  background: var(--accent);
+}
+
+.bot-choices .bot-choice:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.bot-choices .bot-choice[aria-current] {
+  font-weight: 550;
+}
+
+.bot-choices .choice-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--muted-foreground);
+}
+
+.bot-choices .choice-mark > .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.bot-choices .choice-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot-choices .bot-choice > .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
 }

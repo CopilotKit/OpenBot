@@ -1,5 +1,12 @@
 import { Toast as ToastPrimitive } from "@base-ui/react/toast";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 import {
   Toast,
   ToastAction,
@@ -34,7 +41,14 @@ function typing(target: EventTarget | null): boolean {
   );
 }
 
-export function useUndoToast(): { offer: Offer; toaster: ReactNode } {
+/**
+ * `container` keeps the toast inside a dialog the list is drawn in (a phone's full-screen panel):
+ * outside it, the dialog would leave the toast unreachable.
+ */
+export function useUndoToast(container?: RefObject<HTMLElement | null>): {
+  offer: Offer;
+  toaster: ReactNode;
+} {
   const shell = useShell();
   const manager = useMemo(() => ToastPrimitive.createToastManager(), []);
   const current = useRef<{ id: string; undo: () => void } | null>(null);
@@ -95,7 +109,7 @@ export function useUndoToast(): { offer: Offer; toaster: ReactNode } {
 
   const toaster = (
     <ToastProvider toastManager={manager}>
-      <ToastPortal>
+      <ToastPortal container={container}>
         <ToastViewport aria-live="off" className="undo-viewport">
           <UndoList
             countdown={countdown}

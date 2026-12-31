@@ -1,4 +1,4 @@
-import { type KeyboardEvent, memo, useState } from "react";
+import { type KeyboardEvent, memo, type ReactNode, useState } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,6 +23,16 @@ export type RowActions = {
   /** Move a pinned row up (-1) or down (1) among the pins shown. */
   shift: (row: ListRow, delta: -1 | 1) => void;
 };
+
+/**
+ * Something drawn around each row, such as a phone's swipe. It gets the row, whether it is pinned and
+ * a way to pin or unpin it; the row keeps its menu and every other change. A wrapped pinned row still
+ * moves by dragging and with Alt+Up/Down.
+ */
+export type WrapRow = (
+  row: ReactNode,
+  actions: { pinned: boolean; togglePin: () => void },
+) => ReactNode;
 
 /**
  * ONE SUBTHREAD IN THE LIST. A button that opens it, its title on one line, then what it's doing:

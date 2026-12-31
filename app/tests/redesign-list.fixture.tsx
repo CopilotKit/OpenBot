@@ -1,6 +1,18 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { RouterProvider } from "@tanstack/react-router";
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
+import { RedesignFrame } from "@/components/redesign-shell/frame";
+import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
+import {
+  PhoneSubthreadList,
+  phoneSubthreadListActions,
+} from "@/components/redesign-shell/subthread-list/phone-subthread-list";
+import type { WrapRow } from "@/components/redesign-shell/subthread-list/row";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
 
@@ -11,6 +23,9 @@ import { router } from "@/router";
  * listConversations with its Bot, archived, driver, limit and cursor; updateConversation's pinned and
  * archived; and placePinnedConversation. Every write is kept in `window.writes`, every list read's
  * query in `window.reads`, and anything it doesn't answer in `window.unanswered`.
+ *
+ * `?frame=phone` mounts the real frame around a page with one button, which opens the phone's
+ * Subthreads full screen in the side panel as the Subthreads tab will, each row in a stand-in swipe.
  */
 const ACME = { id: "org_acme", slug: "acme", name: "Acme" };
 type Wire = {
@@ -281,10 +296,72 @@ class OfflineWebSocket extends EventTarget {
 }
 globalThis.WebSocket = OfflineWebSocket as unknown as typeof WebSocket;
 
+/**
+ * A phone's swipe as the Subthreads tab will wrap each row in one: here its Pin action is a plain
+ * button at the row's end, so the test can take it.
+ */
+const swipe: WrapRow = (row, { pinned, togglePin }) => (
+  <div data-swipe="" style={{ position: "relative" }}>
+    {row}
+    <button
+      aria-label={pinned ? "Unpin" : "Pin"}
+      data-swipe-pin=""
+      onClick={togglePin}
+      style={{
+        position: "absolute",
+        insetInlineEnd: 0,
+        top: 0,
+        width: 4,
+        height: 4,
+        opacity: 0,
+      }}
+      type="button"
+    />
+  </div>
+);
+
+/** `?frame=phone`: the real frame, around a page whose button opens the phone's Subthreads. */
+function PhonePage() {
+  const panel = useSidePanel();
+  return (
+    <main className="p-16">
+      <button
+        id="open-subthreads"
+        onClick={() =>
+          panel.open(
+            { name: "subthreads", chat: null, bot: null },
+            "Subthreads",
+            <PhoneSubthreadList wrapRow={swipe} />,
+            { fullScreen: true, actions: phoneSubthreadListActions() },
+          )
+        }
+        type="button"
+      >
+        Subthreads
+      </button>
+    </main>
+  );
+}
+
+const frameRoot = createRootRoute({ component: RedesignFrame });
+const frameRouter = createRouter({
+  routeTree: frameRoot.addChildren([
+    createRoute({
+      getParentRoute: () => frameRoot,
+      path: "/",
+      component: PhonePage,
+    }),
+  ]),
+});
+
 const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} context={{ queryClient }} />
+      {new URLSearchParams(location.search).get("frame") === "phone" ? (
+        <RouterProvider router={frameRouter as never} />
+      ) : (
+        <RouterProvider router={router} context={{ queryClient }} />
+      )}
     </QueryClientProvider>,
   );

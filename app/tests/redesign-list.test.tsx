@@ -139,6 +139,7 @@ async function open(
   path: string,
   theme: Theme = "light",
   width = 1440,
+  ready = "#topicList button[data-topic]",
 ): Promise<Page> {
   const playwright = await import("playwright-core");
   let browser = launched.get(engine);
@@ -170,7 +171,7 @@ async function open(
     });
   });
   await page.goto(`${ORIGIN}${path}`, { waitUntil: "domcontentloaded" });
-  await page.locator("#topicList button[data-topic]").first().waitFor();
+  await page.locator(ready).first().waitFor();
   await style(page);
   await still(page);
   return page;
@@ -590,6 +591,121 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
           body: { after: c },
         });
         await expectSettled(() => rowsOf(page, "pinned")).toEqual([a, c, b]);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    test(`the phone's Subthreads chooses its Bot, and a row's wrapper pins it and still drags, in ${engine}`, async () => {
+      const page = await open(
+        engine,
+        "/?frame=phone",
+        "light",
+        390,
+        "#open-subthreads",
+      );
+      try {
+        await page.locator("#open-subthreads").click();
+        const panel = page.locator("#side-panel");
+        await panel
+          .locator("#phoneTopics button[data-topic]")
+          .first()
+          .waitFor();
+        await style(page);
+        await still(page);
+        const title = panel.locator("[data-choose-scope]");
+        await expectSettled(() => title.getAttribute("aria-haspopup")).toBe(
+          "dialog",
+        );
+        // All Bots: New Subthread is the head's, and there are no Bot tools.
+        await expectSettled(() =>
+          panel.locator(".side-panel-head [data-new-subthread]").count(),
+        ).toBe(1);
+        await expectSettled(() =>
+          panel.locator("#phoneTopics [data-bot-chat]").count(),
+        ).toBe(0);
+
+        // Choose Atlas: its list is read, its tools sit above it, and the head's button goes.
+        await title.click();
+        await page.locator('[data-bot-choice="bot_atlas"]').click();
+        await expectSettled(() => reads(page)).toContainEqual({
+          botId: "bot_atlas",
+          archived: "false",
+          driver: "person",
+        });
+        await panel.locator("#phoneTopics [data-bot-chat]").waitFor();
+        await expectSettled(() =>
+          panel.locator(".side-panel-head [data-new-subthread]").count(),
+        ).toBe(0);
+        await style(page);
+        await still(page);
+        for (const tool of [
+          "[data-bot-chat]",
+          "[data-bot-settings]",
+          "#phoneTopics [data-new-subthread]",
+          "#phoneTopics button[data-topic]",
+        ])
+          expect((await box(page, `#side-panel ${tool}`)).height).toBe(44);
+
+        // Every row is in its wrapper, and the wrapper's Pin action unpins it.
+        const pinned = (id: string | undefined) =>
+          panel.locator(
+            `#phoneTopics [data-bucket="pinned"] [data-swipe]:has([data-chat-key="${id}"])`,
+          );
+        const phoneRows = () =>
+          page.evaluate(() =>
+            [
+              ...document.querySelectorAll<HTMLElement>(
+                '#phoneTopics [data-bucket="pinned"] [data-chat-key]',
+              ),
+            ]
+              .sort(
+                (one, other) =>
+                  one.getBoundingClientRect().top -
+                  other.getBoundingClientRect().top,
+              )
+              .map((row) => row.dataset.chatKey),
+          );
+        await expectSettled(phoneRows).toEqual(PINS);
+        const [a, b, c] = PINS;
+
+        // A wrapped pin still drags into a new place: b goes to the end.
+        // Found on Dec 31: the drag only took rows that were the section's own children.
+        const top = await box(
+          page,
+          `#phoneTopics [data-bucket="pinned"] button[data-ref="${b}"]`,
+        );
+        const bottom = await box(
+          page,
+          `#phoneTopics [data-bucket="pinned"] button[data-ref="${c}"]`,
+        );
+        await page.mouse.move(top.x + 60, top.y + 22);
+        await page.mouse.down();
+        await page.mouse.move(top.x + 60, top.y + 34, { steps: 3 });
+        await page.mouse.move(top.x + 60, bottom.y + 34, { steps: 8 });
+        await page.mouse.up();
+        await expectSettled(() => writes(page)).toContainEqual({
+          method: "PUT",
+          path: `/api/v2/organizations/org_acme/conversations/${b}/pin-position`,
+          body: { after: c },
+        });
+        await expectSettled(phoneRows).toEqual([a, c, b]);
+        await still(page);
+
+        if (shots && engine === "chromium") {
+          mkdirSync(shots, { recursive: true });
+          await page.screenshot({
+            path: join(shots, "list-phone-subthreads-light-390.png"),
+          });
+        }
+
+        await pinned(a).locator("[data-swipe-pin]").click();
+        await expectSettled(() => writes(page)).toContainEqual({
+          method: "PATCH",
+          path: `/api/v2/organizations/org_acme/conversations/${a}`,
+          body: { pinned: false },
+        });
+        await expectSettled(phoneRows).toEqual([c, b]);
       } finally {
         await page.close();
       }

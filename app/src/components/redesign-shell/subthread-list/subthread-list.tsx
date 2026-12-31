@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
+  Fragment,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
@@ -51,6 +52,7 @@ import {
 import { delegatingConversationsQueryOptions } from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
 import { type ShellScope, useShell } from "../shell-state";
+import { useSidePanel } from "../side-panel/side-panel";
 import { ListIcon } from "./icons";
 import { lastPressWasKey } from "./modality";
 import {
@@ -61,7 +63,12 @@ import {
   startPinDrag,
   stopRow,
 } from "./pin-drag";
-import { type Group, type RowActions, SubthreadRowView } from "./row";
+import {
+  type Group,
+  type RowActions,
+  SubthreadRowView,
+  type WrapRow,
+} from "./row";
 import { type ListRow, orderOf, rowFinish } from "./rows";
 import { DriverFilterMenu, Section } from "./section";
 import { useUndoToast } from "./undo-toast";
@@ -110,17 +117,30 @@ function said(error: Error) {
  * THE SECOND COLUMN: the chosen Bot's subthreads, or every subthread at Home. A Bot's list starts
  * with its main chat and Bot details, then New Subthread, then Pinned, For review and Subthreads.
  */
-export function SubthreadList() {
+export function SubthreadList({ wrapRow }: { wrapRow?: WrapRow } = {}) {
   const { scope } = useShell();
   return (
     <nav aria-label="Subthreads" className="subthread-list" id="chatListRail">
-      <ScopedList key={scopeKey(scope)} scope={scope} />
+      <ScopedList key={scopeKey(scope)} scope={scope} wrapRow={wrapRow} />
     </nav>
   );
 }
 
-function ScopedList({ scope }: { scope: ShellScope }) {
+/**
+ * One scope's list: the column's, or with `phone` the phone's full-screen Subthreads, which puts the
+ * Bot's tools above the sections and closes the panel when it opens a page.
+ */
+export function ScopedList({
+  scope,
+  wrapRow,
+  phone = false,
+}: {
+  scope: ShellScope;
+  wrapRow?: WrapRow;
+  phone?: boolean;
+}) {
   const shell = useShell();
+  const panel = useSidePanel();
   const navigate = useNavigate();
   const openMain = useOpenMainChat();
   const bots = useQuery(agentListQueryOptions()).data;
@@ -135,9 +155,14 @@ function ScopedList({ scope }: { scope: ShellScope }) {
   const openId = useOpenSubthread();
   const delegating =
     useQuery(delegatingConversationsQueryOptions()).data ?? NONE_DELEGATING;
-  const { offer, toaster } = useUndoToast();
   const list = useRef<HTMLDivElement>(null);
+  const { offer, toaster } = useUndoToast(phone ? list : undefined);
   const newTopic = useRef<HTMLButtonElement>(null);
+  /** Away from the list to a page: the phone's panel closes, a small screen's rails close. */
+  const leave = () => {
+    if (phone) panel.close({ focus: false });
+    else if (shell.small) shell.setRailsOpen(false);
+  };
 
   const move = useMutation(movePinMutationOptions(queryClient));
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
@@ -272,7 +297,7 @@ function ScopedList({ scope }: { scope: ShellScope }) {
         : "/channel/$channelId",
       params: { channelId: row.id },
     });
-    if (shell.small) shell.setRailsOpen(false);
+    leave();
   };
 
   const actions: RowActions = {
@@ -326,142 +351,178 @@ function ScopedList({ scope }: { scope: ShellScope }) {
     home ? (botOf(row)?.name ?? row.channel.name) : undefined;
   const seedOf = (row: ListRow) => botOf(row)?.avatarSeed || row.botId;
 
-  const rowFor = (row: ListRow, group: Group, index: number) => (
-    <SubthreadRowView
-      actions={actions}
-      archive={personalOrder}
-      botName={botName(row)}
-      canMove={group === "pinned" && canMove}
-      current={row.id === openId}
-      draft={hasDraft(row.id)}
-      group={group}
-      index={index}
-      key={row.id}
-      pins={pinned.length}
-      row={row}
-      seed={seedOf(row)}
-      unread={isUnread(row.channel, openId)}
-      working={isWorking(row.channel, delegating)}
-    />
-  );
+  const rowFor = (row: ListRow, group: Group, index: number) => {
+    const view = (
+      <SubthreadRowView
+        actions={actions}
+        archive={personalOrder}
+        botName={botName(row)}
+        canMove={group === "pinned" && canMove}
+        current={row.id === openId}
+        draft={hasDraft(row.id)}
+        group={group}
+        index={index}
+        pins={pinned.length}
+        row={row}
+        seed={seedOf(row)}
+        unread={isUnread(row.channel, openId)}
+        working={isWorking(row.channel, delegating)}
+      />
+    );
+    return (
+      <Fragment key={row.id}>
+        {wrapRow
+          ? wrapRow(view, {
+              pinned: row.pinned,
+              togglePin: () => actions.togglePin(row),
+            })
+          : view}
+      </Fragment>
+    );
+  };
 
   const nothing =
     !subthreads.pending && !subthreads.error && shown === 0 ? (
       <p className="noHits">{DRIVER_FILTER_EMPTY[shownFilter]}</p>
     ) : null;
 
-  return (
-    <>
-      {scope.kind === "bot" ? (
-        <BotHeader
-          botId={scope.botId}
-          name={bot?.name ?? ""}
-          openDetails={() =>
+  const bucket = phone ? "phoneBucket" : "railBucket";
+  const botTools =
+    scope.kind === "bot"
+      ? {
+          botId: scope.botId,
+          name: bot?.name ?? "",
+          seed: bot?.avatarSeed || scope.botId,
+          openDetails: () => {
             void navigate({
               to: "/bots/$agentId",
               params: { agentId: scope.botId },
-            })
-          }
-          openMain={() => {
+            });
+            leave();
+          },
+          openMain: () => {
             void openMain.open(scope.botId);
-            if (shell.small) shell.setRailsOpen(false);
-          }}
-          seed={bot?.avatarSeed || scope.botId}
-        />
+            leave();
+          },
+        }
+      : null;
+  const startSubthread = () => {
+    void navigate(
+      scope.kind === "bot"
+        ? { to: "/channel/new", search: { agent: scope.botId } }
+        : { to: "/channel/new" },
+    );
+    leave();
+  };
+
+  const body = (
+    <>
+      {subthreads.error ? (
+        <p className="noHits" role="alert">
+          {loadFailure(subthreads.error, "Couldn't load your subthreads.")}
+        </p>
       ) : null}
-      <div id="railBody">
-        <button
-          id="newTopic"
-          onClick={() => {
-            void navigate(
-              scope.kind === "bot"
-                ? { to: "/channel/new", search: { agent: scope.botId } }
-                : { to: "/channel/new" },
+      {pinned.length > 0 ? (
+        <PinnedSection
+          bucket={bucket}
+          canMove={canMove}
+          move={(drop, ids) => {
+            const request = pinMoveRequest(ids, drop.key, drop.to);
+            if (!request) return false;
+            move.mutate(
+              {
+                channelId: drop.key,
+                request,
+                shown: reorderShown(ids, drop.key, drop.to),
+              },
+              { onError: said },
             );
-            if (shell.small) shell.setRailsOpen(false);
+            return true;
           }}
-          ref={newTopic}
-          type="button"
+          rows={pinned}
+          scope={scopeId}
+          scroller={list}
         >
-          <ListIcon.add aria-hidden="true" />
-          <span>New Subthread</span>
-        </button>
-        <div id="threadStack">
-          <div id="topicList" ref={list}>
-            {subthreads.error ? (
-              <p className="noHits" role="alert">
-                {loadFailure(
-                  subthreads.error,
-                  "Couldn't load your subthreads.",
-                )}
-              </p>
-            ) : null}
-            {pinned.length > 0 ? (
-              <PinnedSection
-                canMove={canMove}
-                move={(drop, ids) => {
-                  const request = pinMoveRequest(ids, drop.key, drop.to);
-                  if (!request) return false;
-                  move.mutate(
-                    {
-                      channelId: drop.key,
-                      request,
-                      shown: reorderShown(ids, drop.key, drop.to),
-                    },
-                    { onError: said },
-                  );
-                  return true;
-                }}
-                rows={pinned}
-                scope={scopeId}
-                scroller={list}
-              >
-                {(rows) => rows.map((row, i) => rowFor(row, "pinned", i))}
-              </PinnedSection>
-            ) : null}
-            {sections.review.length > 0 ? (
-              <Section
-                count={sections.review.length}
-                id={`railBucket-${scopeId}-review`}
-                scope={scopeId}
-                section="review"
-                title="For review"
-              >
-                {sections.review.map((row, i) => rowFor(row, "review", i))}
-              </Section>
-            ) : null}
-            <Section
-              count={sections.rest.length}
-              filter={
-                personalOrder ? (
-                  <DriverFilterMenu
-                    choose={choose}
-                    counts={subthreads.complete ? subthreads.counts : noCounts}
-                    value={filter}
-                  />
-                ) : null
-              }
-              id={`railBucket-${scopeId}-recent`}
-              scope={scopeId}
-              section="recent"
-              title="Subthreads"
-            >
-              {sections.rest.length > 0 ? (
-                <VirtualRows
-                  loadingMore={subthreads.loadingMore}
-                  more={subthreads.more}
-                  rows={sections.rest}
-                  scroller={list}
-                >
-                  {(row, i) => rowFor(row, "rest", i)}
-                </VirtualRows>
-              ) : (
-                nothing
-              )}
-            </Section>
-          </div>
+          {(rows) => rows.map((row, i) => rowFor(row, "pinned", i))}
+        </PinnedSection>
+      ) : null}
+      {sections.review.length > 0 ? (
+        <Section
+          count={sections.review.length}
+          id={`${bucket}-${scopeId}-review`}
+          scope={scopeId}
+          section="review"
+          title="For review"
+        >
+          {sections.review.map((row, i) => rowFor(row, "review", i))}
+        </Section>
+      ) : null}
+      <Section
+        count={sections.rest.length}
+        filter={
+          personalOrder ? (
+            <DriverFilterMenu
+              choose={choose}
+              counts={subthreads.complete ? subthreads.counts : noCounts}
+              value={filter}
+            />
+          ) : null
+        }
+        id={`${bucket}-${scopeId}-recent`}
+        scope={scopeId}
+        section="recent"
+        title="Subthreads"
+      >
+        {sections.rest.length > 0 ? (
+          <VirtualRows
+            loadingMore={subthreads.loadingMore}
+            more={subthreads.more}
+            rows={sections.rest}
+            scroller={list}
+          >
+            {(row, i) => rowFor(row, "rest", i)}
+          </VirtualRows>
+        ) : (
+          nothing
+        )}
+      </Section>
+    </>
+  );
+
+  return (
+    <>
+      {phone ? (
+        <div className="phone-topics" id="phoneTopics" ref={list}>
+          {botTools ? (
+            <PhoneBotTools
+              {...botTools}
+              newTopic={newTopic}
+              startSubthread={startSubthread}
+            />
+          ) : null}
+          {body}
         </div>
-      </div>
+      ) : (
+        <>
+          {botTools ? <BotHeader {...botTools} /> : null}
+          <div id="railBody">
+            <button
+              id="newTopic"
+              onClick={startSubthread}
+              ref={newTopic}
+              type="button"
+            >
+              <ListIcon.add aria-hidden="true" />
+              <span>New Subthread</span>
+            </button>
+            <div id="threadStack">
+              <div id="topicList" ref={list}>
+                {body}
+              </div>
+            </div>
+          </div>
+        </>
+      )}
       {toaster}
       {renaming ? (
         <RenameConversationDialog
@@ -552,6 +613,71 @@ function BotHeader({
 }
 
 /**
+ * A Bot's tools above its subthreads on a phone: its main chat and its settings, then New Subthread,
+ * each a finger's 44px.
+ */
+function PhoneBotTools({
+  botId,
+  name,
+  seed,
+  openMain,
+  openDetails,
+  startSubthread,
+  newTopic,
+}: {
+  botId: string;
+  name: string;
+  seed: string;
+  openMain: () => void;
+  openDetails: () => void;
+  startSubthread: () => void;
+  newTopic: RefObject<HTMLButtonElement | null>;
+}) {
+  const current = useMainChatOpen(botId);
+  return (
+    <div className="chatSpot" data-nav-bot={botId} {...rowFinish(seed)}>
+      <div className="botHeader">
+        <button
+          aria-current={current ? "page" : undefined}
+          className="botChat"
+          data-bot-chat=""
+          onClick={openMain}
+          type="button"
+        >
+          <span aria-hidden="true" className="orbSlot">
+            <BotOrb name={name} seed={seed} size={24} />
+          </span>
+          <span className="botChatTitle">
+            <span className="chatWith">Chat with </span>
+            <bdi>{name}</bdi>
+          </span>
+        </button>
+        <button
+          aria-label={`${name} settings`}
+          className="botConfig"
+          data-bot-settings=""
+          onClick={openDetails}
+          title={`${name} settings`}
+          type="button"
+        >
+          <ListIcon.details aria-hidden="true" />
+        </button>
+      </div>
+      <button
+        className="phoneNewThread"
+        data-new-subthread=""
+        onClick={startSubthread}
+        ref={newTopic}
+        type="button"
+      >
+        <ListIcon.add aria-hidden="true" />
+        <span>New Subthread</span>
+      </button>
+    </div>
+  );
+}
+
+/**
  * Pinned, in the person's own order, every row drawn. With two or more pins a row can be dragged or
  * moved with Alt+Up/Down. While a row is held the section keeps the rows it had, so nothing moves
  * under the pointer; once let go, the list draws the new order and the rows settle into it.
@@ -559,6 +685,7 @@ function BotHeader({
 function PinnedSection({
   rows,
   canMove,
+  bucket,
   scope,
   scroller,
   move,
@@ -566,6 +693,8 @@ function PinnedSection({
 }: {
   rows: ListRow[];
   canMove: boolean;
+  /** What the section's id starts with: each list's ids are its own. */
+  bucket: string;
   scope: string;
   scroller: RefObject<HTMLDivElement | null>;
   /** Asks for the drop's move; false when it changes nothing. */
@@ -634,7 +763,7 @@ function PinnedSection({
   return (
     <Section
       count={drawn.length}
-      id={`railBucket-${scope}-pinned`}
+      id={`${bucket}-${scope}-pinned`}
       onRowsPointerDown={down}
       rowsRef={(element) => {
         root.current = element;

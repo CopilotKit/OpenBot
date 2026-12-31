@@ -18,8 +18,23 @@ import {
  * changes nothing. The numbers are `drag-maths.ts`; this is the pointer handling around them.
  */
 
-/** A row's id, as the list marks it. */
-const KEY = "chatKey";
+/**
+ * A row's id, as the list marks it. A row may sit in a wrapper of its own (a phone's swipe): the
+ * wrapper is what moves, and the id is read from the row inside it.
+ */
+function keyOf(el: HTMLElement): string | undefined {
+  return (
+    el.dataset.chatKey ??
+    el.querySelector<HTMLElement>("[data-chat-key]")?.dataset.chatKey
+  );
+}
+
+/** What moves for the row `inner` is part of: the child of `root` it is in. */
+function slotIn(root: HTMLElement, inner: Element): HTMLElement | null {
+  let el: Element | null = inner;
+  while (el && el.parentElement !== root) el = el.parentElement;
+  return el instanceof HTMLElement ? el : null;
+}
 
 let active: { lifted: boolean } | null = null;
 
@@ -68,7 +83,7 @@ export function pinRows(root: HTMLElement): HTMLElement[] {
   return Array.from(root.children).filter(
     (el): el is HTMLElement =>
       el instanceof HTMLElement &&
-      el.dataset[KEY] !== undefined &&
+      keyOf(el) !== undefined &&
       !el.hidden &&
       el.getClientRects().length > 0,
   );
@@ -141,11 +156,11 @@ export function startPinDrag(
     (event.pointerType !== "touch"
       ? target.closest<HTMLElement>("button[data-topic]")
       : null);
-  const source = handle?.closest<HTMLElement>("[data-chat-key]");
+  const source = handle ? slotIn(root, handle) : null;
   if (
     !handle ||
     !source ||
-    source.parentElement !== root ||
+    keyOf(source) === undefined ||
     source.hidden ||
     target.closest(".row-tools")
   )
@@ -157,7 +172,7 @@ export function startPinDrag(
   const capture = { capture: true, signal: controller.signal };
   const drag = { lifted: false };
   active = drag;
-  const key = source.dataset[KEY] as string;
+  const key = keyOf(source) as string;
   const grabbedAt = event.clientY - source.getBoundingClientRect().top;
   let slots: (Slot & { el: HTMLElement; key: string })[] = [];
   let from = 0;
@@ -181,7 +196,7 @@ export function startPinDrag(
         return {
           ...slot(rect.top - top, rect.height),
           el,
-          key: el.dataset[KEY] as string,
+          key: keyOf(el) as string,
         };
       })
       .sort((a, b) => a.y - b.y);
@@ -340,7 +355,7 @@ export function settleRows(
   const rows = pinRows(root);
   for (const el of rows) stopRow(el);
   for (const el of rows) {
-    const id = el.dataset[KEY] as string;
+    const id = keyOf(el) as string;
     const was = prior.get(id);
     if (was === undefined) continue;
     settleRow(
