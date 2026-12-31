@@ -20,6 +20,7 @@ import {
   CREATOR_STAYS,
   conversationWaitingRequests,
   DELETE_UNATTENDED,
+  NOT_PINNED,
   NOT_STARTER,
 } from "./settings-tool-cards-conversations.calls";
 import { settleReactWork } from "./settle-react-work";
@@ -271,6 +272,44 @@ test("a group's people read as its People list says them; adding asks with who j
 
   expect(within(refused).getByText(CREATOR_STAYS)).toBeTruthy();
   expect(within(refused).getByText("Leave a group")).toBeTruthy();
+});
+
+test("archiving shows the conversation where it went, unarchiving shows it back, and a moved pin shows every pin in its new order; moving one that isn't pinned is refused", async () => {
+  const view = draw("conversations-archive");
+  await view.findByText("Your pins now");
+  const [archived, unarchived, moved, refused] = cardsOf(view.container);
+  if (!archived || !unarchived || !moved || !refused)
+    throw new Error("no cards");
+
+  for (const card of [archived, unarchived, moved])
+    expect(within(card).getByText("Changed")).toBeTruthy();
+  // Each opens the conversation it changed.
+  expect(
+    archived
+      .querySelector("[data-conversation-now] [data-conversation]")
+      ?.getAttribute("href"),
+  ).toBe("/channel/conv-invoices");
+  expect(
+    unarchived
+      .querySelector("[data-conversation-now] [data-conversation]")
+      ?.getAttribute("href"),
+  ).toBe("/channel/conv-invoices");
+
+  // Every pin in its new order, the one moved marked.
+  const pins = [
+    ...moved.querySelectorAll<HTMLElement>(
+      "[data-pins-now] [data-conversation]",
+    ),
+  ].map((row) => row.dataset.conversation);
+  expect(pins).toEqual(["conv-budget", "conv-offsite"]);
+  expect(
+    moved
+      .querySelector("[data-conversation-now] [data-conversation]")
+      ?.getAttribute("data-conversation"),
+  ).toBe("conv-budget");
+
+  expect(within(refused).getByText(NOT_PINNED)).toBeTruthy();
+  expect(within(refused).getByText("Not changed")).toBeTruthy();
 });
 
 test("a Bot taking over a subthread, and handing it back, shows who drives it now with the subthread's row", async () => {

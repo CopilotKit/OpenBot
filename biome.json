@@ -150,6 +150,7 @@
       "includes": [
         "app/index.html",
         "app/src/bot-markdown.css",
+        "app/src/components/bots/bot-maker.css",
         "app/src/components/channels/requests/request-dock.css",
         "app/src/components/message-box/message-box.css",
         "app/src/styles.css",

@@ -120,8 +120,9 @@ opening when you press it.
 
 A conversation's menu (its **⋯** in the sidebar, or the menu at the top of the conversation) renames,
 pins and deletes it. Only the person who started a conversation can rename it. A pinned conversation
-stays at the top of your list, for you alone. Deleting can't be undone, and a group conversation is
-deleted for everyone in it.
+stays at the top of your list, for you alone. Deleting can't be undone. In a conversation other
+people are in, deleting takes only you out, as leaving does: everyone else keeps it, with everything
+said in it, and is told you left.
 
 In a group conversation, **People in this group** lists who is in it. Anyone in the group can add
 someone from the organization, who then sees everything said in it so far. The person who started
@@ -135,13 +136,88 @@ and nothing changes until you allow it. Deleting a conversation and adding someo
 you every time, and a routine or another Bot's hand-off can't do either. Moving a conversation to
 another Bot is its own card ("move this conversation to Scout").
 
+### Order your pinned conversations
+
+Your pinned conversations are one list across all your Bots, in the order you choose. A conversation
+you pin goes to the end of it, and new messages never move a pin. Drag a pin to where you want it.
+You can keep up to 50 pinned conversations in an organization; unpin one to pin another. You can
+ask a Bot too: "move the Northwind invoices conversation to the top of my pins".
+
+### Archive a conversation
+
+Archiving takes a conversation out of your list, for you alone, and its unread messages stop
+counting. Nothing stops: a routine that posts there keeps posting, a task keeps running, and a
+question in it still waits for you. New messages don't bring it back. A pinned conversation keeps its
+pin and its place. Find it again in search, under **Archived**, and unarchive it there. You can also
+ask a Bot: "archive this conversation" or "unarchive the launch plan".
+
+## Arrange your Bots
+
+Your Bots are in the order you choose, on every device you use: the web app, OpenBot Desktop and
+OpenBot Mobile. Drag a Bot to move it. Pinned Bots stay at the top. A Bot you haven't placed yet,
+such as one you just made or one someone just shared with you, shows above the ones you placed,
+newest first, until you move it.
+
+Put Bots that belong together in a group: drag one Bot onto another, then name the group. A group
+name is up to 48 characters, and each of your groups has its own name. You can have up to 50 groups.
+Rename, fold or move a group from its menu. Removing a group deletes no Bot: its Bots go back where
+the group was. A group with no Bots left in it goes away on its own.
+
+Groups and the order are yours alone. Nobody else's list changes, and nobody gains or loses access to
+a Bot. You can also ask a Bot: "move Ledger to the top", "put Scout and Atlas in a group called
+Research", "fold Research" or "remove the Research group". It shows each change on a card first.
+
+## Your Bots and their subthreads (the new design)
+
+Where your OpenBot has the new design, the sidebar is two columns. The **Bot rail** on the left lists
+your Bots, and the column beside it lists the subthreads of the Bot you chose, or of every Bot on
+Home.
+
+### The Bot rail
+
+- The Bot rail shows each Bot's orb. Press the names button at the bottom of the rail to show their
+  names too. OpenBot remembers the choice on this computer.
+- Drag a Bot to move it, or focus it and press Alt+↑ or Alt+↓. Drop one Bot on another to make a
+  group. The order and groups work as in [Arrange your Bots](#arrange-your-bots).
+
+### Pin, archive and filter subthreads
+
+- Pinned subthreads stay at the top of the list. Drag a pin to change its place among your pins.
+- **Archive** takes a subthread out of the list without deleting it. **Undo** brings it straight
+  back. Find it later in Search, under **Archived**, and unarchive it there. A routine that posts to
+  an archived subthread doesn't bring it back.
+- The filter at the top of the list shows the subthreads you're driving, the ones a Bot is driving,
+  or both.
+
+### Make room for the conversation
+
+- ⌘B on a Mac, or Ctrl+B on Windows, hides the subthread list and keeps the Bot rail. Press it
+  again, or the button at the top left of the page, to bring the list back.
+- ⇧⌘B or Ctrl+Shift+B is **focus mode**: it hides both columns. Press it again, or **Exit focus
+  mode**, to bring them back. Focus mode is for a computer's screen; a phone has no room for it.
+- On a phone or a small window, the button at the top left opens your Bots and subthreads over the
+  page. Press outside them, or Escape, to close them.
+
+### The side panel
+
+Settings for a Bot, its files and other details open in a panel beside the conversation. A panel
+opened from inside another has a **Back** button that returns to the panel you came from, scrolled
+where you left it. **Close panel**, or Escape, closes it. On a wide screen, drag the panel's edge to
+make it wider or narrower, or press the edge to switch between wide and the usual width. On a
+smaller window the panel opens over the conversation.
+
+You can also ask a Bot: "show how my Bots are arranged", "move Atlas under Ledger", "group Scout and
+Atlas as Sales", "rename the Sales group to Revenue", "fold Sales", "archive this subthread",
+"unarchive the invoices one" or "move this pin to the top". The Bot shows each change on a card,
+with the order as it is afterwards.
+
 ## Your chat with a Bot, and its subthreads
 
 Where your organization has the new design, each Bot has one chat with you: **Chat with** the Bot.
 It's the same chat on every device, and what you and the Bot said there stays. Open a Bot and you're
 in it.
 
-- **Start a subthread.** Tag another Bot with `@` in your chat with a Bot, and the line above the
+- **Start a subthread.** Tag another Bot with `@` in your chat with a Bot, and the top line of the
   message box says **New Subthread with** that Bot. Send, and the message starts a subthread of its
   own, so your chat stays between you and the Bot. In a subthread, tagging a Bot that isn't there yet
   says **Add to this subthread**, and Send adds it.
@@ -155,11 +231,14 @@ in it.
   it has started, or how far it has got, doesn't count as new.
 - **Take over.** A subthread a Bot started for its work is the Bot's: the message box says the Bot
   **is driving**. Press **Take over** to write in it yourself. Every message, file and Bot stays, and
-  anything the Bot asked you stays open until you answer it on its card.
+  anything the Bot asked you stays open until you answer it on its card. Your chat with the Bot lists,
+  above the message box, everything its work is waiting on you for, its subthreads' included. Beside
+  a question from a subthread the Bot is driving, **Take over** takes that subthread over and opens
+  it.
 - **Hand back.** In a subthread you took over, the message box's **+** menu has **Hand back to** the
   Bot. Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
   reports back in your chat. You can't hand back during a call, or while a message of yours is still
-  queued.
+  queued: send it or remove it first. Anything you typed and haven't sent stays in the message box.
 
 You can also ask a Bot: "take over the pricing subthread" or "hand it back to Ledger and tell it to
 send the draft". The Bot shows who drives the subthread now on a card.
@@ -1021,7 +1100,8 @@ its keys on your computer. ⌘/ on a Mac, or Ctrl+/ on Windows, opens that list 
 | Command palette | ⌘K or Ctrl+K. Open a page, a Bot or a conversation by typing its name. |
 | Open Settings | ⌘, or Ctrl+, in OpenBot Desktop. |
 | Go back, go forward | ⌘[ and ⌘], or Alt+← and Alt+→, in OpenBot Desktop. |
-| Show or hide the sidebar | ⌘B or Ctrl+B. |
+| Show or hide the sidebar | ⌘B or Ctrl+B. In the new design, this hides the subthread list and keeps your Bots. |
+| Focus mode | ⇧⌘B or Ctrl+Shift+B, in the new design: hide your Bots and subthreads, then bring them back. |
 | Keyboard shortcuts | ⌘/ or Ctrl+/. |
 
 On a Mac, OpenBot Desktop's menu bar has them too, as other Mac apps do: **File → New

@@ -1145,6 +1145,10 @@
     "work_items": {
       "class": "exported",
       "said": "your tasks"
+    },
+    "bot_groups": {
+      "class": "exported",
+      "said": "your Bot groups"
     }
   }
 }

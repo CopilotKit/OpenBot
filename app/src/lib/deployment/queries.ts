@@ -5,11 +5,12 @@ import {
   RELEASE,
 } from "@openbot/shared/client-version";
 import {
-  type QueryClient,
+  QueryClient,
+  QueryClientContext,
   queryOptions,
   useQuery,
 } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import type { Deployment } from "@/lib/api/generated/model";
 import { getDeployment } from "@/lib/api/generated/organization-settings/organization-settings";
 import { listOrganizations } from "@/lib/api/generated/organizations/organizations";
@@ -470,6 +471,8 @@ export const deploymentKeys = {
     ["deployment", "bot-admin", organizationId ?? null] as const,
   redesign: (organizationId: string | undefined) =>
     ["deployment", "redesign", organizationId ?? null] as const,
+  personalOrder: (organizationId: string | undefined) =>
+    ["deployment", "personal-order", organizationId ?? null] as const,
   desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
   servedPage: () => ["deployment", "served-page"] as const,
   compatibility: (app: CompatibleApp) =>
@@ -627,9 +630,49 @@ export function redesignQueryOptions() {
  * Whether to draw the new design: true only once the server has said it offers it to this person.
  * False while the answer is on its way, and wherever it says no, so today's design never flickers
  * away for somebody not offered the new one.
+ *
+ * Drawn with no query client around it (a component's test, an embed's part), it asks nothing and
+ * says no, as a server that never answered would: the switch is off by default, so every component
+ * that branches on it can be drawn on its own, as `usePublicAppAddress` can.
  */
 export function useRedesign(): boolean {
-  return useQuery(redesignQueryOptions()).data === true;
+  const client = useContext(QueryClientContext);
+  const options = redesignQueryOptions();
+  return (
+    useQuery(
+      { ...options, enabled: client !== undefined && options.enabled },
+      client ?? NO_CLIENT,
+    ).data === true
+  );
+}
+
+/** For a component drawn with no query client around it: it asks nothing. */
+const NO_CLIENT = new QueryClient();
+
+/**
+ * Whether the server keeps each person's own order (`personalOrder` on getDeployment): their Bot
+ * order and groups, the order of their pins, archive, and the driver filter. Absent is no: the
+ * sidebar keeps today's order and offers none of those.
+ */
+export function personalOrderQueryOptions() {
+  const organization = currentOrganizationId();
+  return queryOptions({
+    queryKey: deploymentKeys.personalOrder(organization),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    enabled: organization !== undefined,
+    queryFn: async ({ signal }): Promise<boolean> =>
+      (
+        await readDeployment({
+          signal,
+          fallback: "Couldn't load what OpenBot offers you.",
+        })
+      ).personalOrder === true,
+  });
+}
+
+export function usePersonalOrder(): boolean {
+  return useQuery(personalOrderQueryOptions()).data === true;
 }
 
 /**

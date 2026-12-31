@@ -224,7 +224,7 @@ test("in the personal edition, Delete does not speak of everyone in the conversa
   expect(dialog.textContent).not.toContain("everyone");
 });
 
-test("in the team edition, Delete says it goes for everyone in the conversation", async () => {
+test("in the team edition, Delete says others in the conversation keep it", async () => {
   serving([summary("c1", false, "Kingfisher Back Colour")], "team");
   const view = draw();
 
@@ -237,7 +237,7 @@ test("in the team edition, Delete says it goes for everyone in the conversation"
   });
   await waitFor(() =>
     expect(dialog.textContent).toContain(
-      "This deletes the conversation and all its messages for everyone in it. The Bot stays. You can't undo this.",
+      "This deletes the conversation and all its messages. If other people are in it, only you leave, and they keep it. The Bot stays. You can't undo this.",
     ),
   );
 });
