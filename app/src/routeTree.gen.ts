@@ -70,12 +70,14 @@ import { Route as AuthedSettingsBrowsersRouteImport } from './routes/_authed/set
 import { Route as AuthedSettingsChiefOfStaffRouteImport } from './routes/_authed/settings/chief-of-staff'
 import { Route as AuthedSettingsComputerRouteImport } from './routes/_authed/settings/computer'
 import { Route as AuthedSettingsCredentialsRouteImport } from './routes/_authed/settings/credentials'
+import { Route as AuthedSettingsHelpRouteImport } from './routes/_authed/settings/help'
 import { Route as AuthedSettingsImportRouteImport } from './routes/_authed/settings/import'
 import { Route as AuthedSettingsLearningRouteImport } from './routes/_authed/settings/learning'
 import { Route as AuthedSettingsMemoryRouteImport } from './routes/_authed/settings/memory'
 import { Route as AuthedSettingsNotificationsRouteImport } from './routes/_authed/settings/notifications'
 import { Route as AuthedSettingsOrganizationRouteImport } from './routes/_authed/settings/organization'
 import { Route as AuthedSettingsPasswordsRouteImport } from './routes/_authed/settings/passwords'
+import { Route as AuthedSettingsProfileRouteImport } from './routes/_authed/settings/profile'
 import { Route as AuthedSettingsProvidersRouteImport } from './routes/_authed/settings/providers'
 import { Route as AuthedSettingsSessionsRouteImport } from './routes/_authed/settings/sessions'
 import { Route as AuthedSettingsSetupRouteImport } from './routes/_authed/settings/setup'
@@ -520,6 +522,11 @@ const AuthedSettingsCredentialsRoute =
     path: '/credentials',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
+const AuthedSettingsHelpRoute = AuthedSettingsHelpRouteImport.update({
+  id: '/help',
+  path: '/help',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
 const AuthedSettingsImportRoute = AuthedSettingsImportRouteImport.update({
   id: '/import',
   path: '/import',
@@ -550,6 +557,11 @@ const AuthedSettingsOrganizationRoute =
 const AuthedSettingsPasswordsRoute = AuthedSettingsPasswordsRouteImport.update({
   id: '/passwords',
   path: '/passwords',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
+const AuthedSettingsProfileRoute = AuthedSettingsProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
 const AuthedSettingsProvidersRoute = AuthedSettingsProvidersRouteImport.update({
@@ -1384,12 +1396,14 @@ export interface FileRoutesByFullPath {
   '/settings/chief-of-staff': typeof AuthedSettingsChiefOfStaffRoute
   '/settings/computer': typeof AuthedSettingsComputerRoute
   '/settings/credentials': typeof AuthedSettingsCredentialsRoute
+  '/settings/help': typeof AuthedSettingsHelpRoute
   '/settings/import': typeof AuthedSettingsImportRoute
   '/settings/learning': typeof AuthedSettingsLearningRoute
   '/settings/memory': typeof AuthedSettingsMemoryRoute
   '/settings/notifications': typeof AuthedSettingsNotificationsRoute
   '/settings/organization': typeof AuthedSettingsOrganizationRoute
   '/settings/passwords': typeof AuthedSettingsPasswordsRoute
+  '/settings/profile': typeof AuthedSettingsProfileRoute
   '/settings/providers': typeof AuthedSettingsProvidersRoute
   '/settings/sessions': typeof AuthedSettingsSessionsRoute
   '/settings/setup': typeof AuthedSettingsSetupRoute
@@ -1583,12 +1597,14 @@ export interface FileRoutesByTo {
   '/settings/chief-of-staff': typeof AuthedSettingsChiefOfStaffRoute
   '/settings/computer': typeof AuthedSettingsComputerRoute
   '/settings/credentials': typeof AuthedSettingsCredentialsRoute
+  '/settings/help': typeof AuthedSettingsHelpRoute
   '/settings/import': typeof AuthedSettingsImportRoute
   '/settings/learning': typeof AuthedSettingsLearningRoute
   '/settings/memory': typeof AuthedSettingsMemoryRoute
   '/settings/notifications': typeof AuthedSettingsNotificationsRoute
   '/settings/organization': typeof AuthedSettingsOrganizationRoute
   '/settings/passwords': typeof AuthedSettingsPasswordsRoute
+  '/settings/profile': typeof AuthedSettingsProfileRoute
   '/settings/providers': typeof AuthedSettingsProvidersRoute
   '/settings/sessions': typeof AuthedSettingsSessionsRoute
   '/settings/setup': typeof AuthedSettingsSetupRoute
@@ -1785,12 +1801,14 @@ export interface FileRoutesById {
   '/_authed/settings/chief-of-staff': typeof AuthedSettingsChiefOfStaffRoute
   '/_authed/settings/computer': typeof AuthedSettingsComputerRoute
   '/_authed/settings/credentials': typeof AuthedSettingsCredentialsRoute
+  '/_authed/settings/help': typeof AuthedSettingsHelpRoute
   '/_authed/settings/import': typeof AuthedSettingsImportRoute
   '/_authed/settings/learning': typeof AuthedSettingsLearningRoute
   '/_authed/settings/memory': typeof AuthedSettingsMemoryRoute
   '/_authed/settings/notifications': typeof AuthedSettingsNotificationsRoute
   '/_authed/settings/organization': typeof AuthedSettingsOrganizationRoute
   '/_authed/settings/passwords': typeof AuthedSettingsPasswordsRoute
+  '/_authed/settings/profile': typeof AuthedSettingsProfileRoute
   '/_authed/settings/providers': typeof AuthedSettingsProvidersRoute
   '/_authed/settings/sessions': typeof AuthedSettingsSessionsRoute
   '/_authed/settings/setup': typeof AuthedSettingsSetupRoute
@@ -1989,12 +2007,14 @@ export interface FileRouteTypes {
     | '/settings/chief-of-staff'
     | '/settings/computer'
     | '/settings/credentials'
+    | '/settings/help'
     | '/settings/import'
     | '/settings/learning'
     | '/settings/memory'
     | '/settings/notifications'
     | '/settings/organization'
     | '/settings/passwords'
+    | '/settings/profile'
     | '/settings/providers'
     | '/settings/sessions'
     | '/settings/setup'
@@ -2188,12 +2208,14 @@ export interface FileRouteTypes {
     | '/settings/chief-of-staff'
     | '/settings/computer'
     | '/settings/credentials'
+    | '/settings/help'
     | '/settings/import'
     | '/settings/learning'
     | '/settings/memory'
     | '/settings/notifications'
     | '/settings/organization'
     | '/settings/passwords'
+    | '/settings/profile'
     | '/settings/providers'
     | '/settings/sessions'
     | '/settings/setup'
@@ -2389,12 +2411,14 @@ export interface FileRouteTypes {
     | '/_authed/settings/chief-of-staff'
     | '/_authed/settings/computer'
     | '/_authed/settings/credentials'
+    | '/_authed/settings/help'
     | '/_authed/settings/import'
     | '/_authed/settings/learning'
     | '/_authed/settings/memory'
     | '/_authed/settings/notifications'
     | '/_authed/settings/organization'
     | '/_authed/settings/passwords'
+    | '/_authed/settings/profile'
     | '/_authed/settings/providers'
     | '/_authed/settings/sessions'
     | '/_authed/settings/setup'
@@ -2975,6 +2999,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsCredentialsRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/help': {
+      id: '/_authed/settings/help'
+      path: '/help'
+      fullPath: '/settings/help'
+      preLoaderRoute: typeof AuthedSettingsHelpRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/import': {
       id: '/_authed/settings/import'
       path: '/import'
@@ -3015,6 +3046,13 @@ declare module '@tanstack/react-router' {
       path: '/passwords'
       fullPath: '/settings/passwords'
       preLoaderRoute: typeof AuthedSettingsPasswordsRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/profile': {
+      id: '/_authed/settings/profile'
+      path: '/profile'
+      fullPath: '/settings/profile'
+      preLoaderRoute: typeof AuthedSettingsProfileRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
     '/_authed/settings/providers': {
@@ -4107,12 +4145,14 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsChiefOfStaffRoute: typeof AuthedSettingsChiefOfStaffRoute
   AuthedSettingsComputerRoute: typeof AuthedSettingsComputerRoute
   AuthedSettingsCredentialsRoute: typeof AuthedSettingsCredentialsRoute
+  AuthedSettingsHelpRoute: typeof AuthedSettingsHelpRoute
   AuthedSettingsImportRoute: typeof AuthedSettingsImportRoute
   AuthedSettingsLearningRoute: typeof AuthedSettingsLearningRoute
   AuthedSettingsMemoryRoute: typeof AuthedSettingsMemoryRoute
   AuthedSettingsNotificationsRoute: typeof AuthedSettingsNotificationsRoute
   AuthedSettingsOrganizationRoute: typeof AuthedSettingsOrganizationRoute
   AuthedSettingsPasswordsRoute: typeof AuthedSettingsPasswordsRoute
+  AuthedSettingsProfileRoute: typeof AuthedSettingsProfileRoute
   AuthedSettingsProvidersRoute: typeof AuthedSettingsProvidersRoute
   AuthedSettingsSessionsRoute: typeof AuthedSettingsSessionsRoute
   AuthedSettingsSetupRoute: typeof AuthedSettingsSetupRoute
@@ -4149,12 +4189,14 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsChiefOfStaffRoute: AuthedSettingsChiefOfStaffRoute,
   AuthedSettingsComputerRoute: AuthedSettingsComputerRoute,
   AuthedSettingsCredentialsRoute: AuthedSettingsCredentialsRoute,
+  AuthedSettingsHelpRoute: AuthedSettingsHelpRoute,
   AuthedSettingsImportRoute: AuthedSettingsImportRoute,
   AuthedSettingsLearningRoute: AuthedSettingsLearningRoute,
   AuthedSettingsMemoryRoute: AuthedSettingsMemoryRoute,
   AuthedSettingsNotificationsRoute: AuthedSettingsNotificationsRoute,
   AuthedSettingsOrganizationRoute: AuthedSettingsOrganizationRoute,
   AuthedSettingsPasswordsRoute: AuthedSettingsPasswordsRoute,
+  AuthedSettingsProfileRoute: AuthedSettingsProfileRoute,
   AuthedSettingsProvidersRoute: AuthedSettingsProvidersRoute,
   AuthedSettingsSessionsRoute: AuthedSettingsSessionsRoute,
   AuthedSettingsSetupRoute: AuthedSettingsSetupRoute,

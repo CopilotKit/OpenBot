@@ -58,6 +58,7 @@ import {
   BrowserIcon,
   BubbleChatIcon,
   Bug01Icon,
+  Building01Icon,
   Building03Icon,
   Building06Icon,
   BulbIcon,
@@ -76,6 +77,7 @@ import {
   CheckmarkBadge01Icon,
   CheckmarkCircle02Icon,
   CheckmarkSquare02Icon,
+  ChipIcon,
   CircleDashedIcon,
   ClipboardIcon,
   Clock01Icon,
@@ -86,6 +88,7 @@ import {
   CloudServerIcon,
   CloudUploadIcon,
   CoinsDollarIcon,
+  ColorsIcon,
   CompassIcon,
   ComputerArrowDownIcon,
   ComputerIcon,
@@ -195,6 +198,7 @@ import {
   Minimize01Icon,
   MinusSignCircleIcon,
   MinusSignIcon,
+  Moon02Icon,
   MoreHorizontalIcon,
   Mortarboard02Icon,
   MusicNote01Icon,
@@ -254,6 +258,8 @@ import {
   Share08Icon,
   ShieldCheckIcon,
   ShoppingCart01Icon,
+  Shield01Icon,
+  ShieldKeyIcon,
   SidebarLeftIcon,
   SlackIcon,
   SlidersHorizontalIcon,
@@ -803,6 +809,18 @@ export const IconTrendingUp = defineIcon("trending-up", ChartUpIcon);
 export const IconTrophy = defineIcon("trophy", TrophyIcon);
 export const IconTruck = defineIcon("truck", DeliveryTruck01Icon);
 export const IconWallet = defineIcon("wallet", Wallet01Icon);
+
+// The new design's Settings and Admin settings rows.
+export const IconActivity = defineIcon("activity", Activity01Icon);
+export const IconMagic = defineIcon("magic", AiMagicIcon);
+export const IconOrganization = defineIcon("organization", Building01Icon);
+export const IconCanvas = defineIcon("canvas", CanvasIcon);
+export const IconChip = defineIcon("chip", ChipIcon);
+export const IconColors = defineIcon("colors", ColorsIcon);
+export const IconMoon = defineIcon("moon", Moon02Icon);
+export const IconShield = defineIcon("shield", Shield01Icon);
+export const IconShieldKey = defineIcon("shield-key", ShieldKeyIcon);
+export const IconUserAccount = defineIcon("user-account", UserAccountIcon);
 
 /** The glyphs the new design's list draws, from the app's icon set, by the design's own names. */
 export const ListIcon = {

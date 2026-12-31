@@ -1,5 +1,5 @@
 import { Outlet } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import {
   DuplicateBotProvider,
   openDuplicateInMaker,
@@ -42,7 +42,12 @@ import { SubthreadList } from "./subthread-list/subthread-list";
  * rail, the list of the chosen Bot's subthreads, the page, and the side panel. Everywhere else the
  * app keeps today's frame, untouched.
  */
-export function RedesignFrame() {
+export function RedesignFrame({
+  list,
+}: {
+  /** What the second column holds in place of the subthread list: Settings' navigation. */
+  list?: ReactNode;
+} = {}) {
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.redesign = "";
@@ -56,7 +61,7 @@ export function RedesignFrame() {
       <DuplicateBotProvider open={openDuplicateInMaker}>
         <ShellProvider>
           <SidePanelProvider>
-            <Shell />
+            <Shell list={list} />
           </SidePanelProvider>
         </ShellProvider>
       </DuplicateBotProvider>
@@ -76,7 +81,7 @@ const swipeToPin: WrapRow = (row, { id, title, pinned, togglePin }) => (
   </SwipeRow>
 );
 
-function Shell() {
+function Shell({ list }: { list?: ReactNode }) {
   const shell = useShell();
   const panel = useSidePanel();
   const openPhoneList = useOpenPhoneList();
@@ -109,7 +114,7 @@ function Shell() {
           hidden={rails === "list-closed"}
           id={LIST_ID}
         >
-          <SubthreadList />
+          {list ?? <SubthreadList />}
         </div>
       </div>
       {overlay ? (
