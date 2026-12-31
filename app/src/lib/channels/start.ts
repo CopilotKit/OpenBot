@@ -2,6 +2,7 @@ import type { Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
 import {
   MutationObserver,
+  type QueryClient,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -30,10 +31,12 @@ import {
   type DeploymentCapabilities,
   deploymentKeys,
 } from "@/lib/deployment/queries";
+import { ClientError } from "@/lib/client";
 import {
   createGroupMutationOptions,
   createSharedConversationMutationOptions,
   groupQueryOptions,
+  holdsMessage,
   sendGroupMessageMutationOptions,
 } from "@/lib/groups";
 import { saveConversationModel } from "@/lib/models/mutations";
@@ -167,6 +170,8 @@ export async function startGroupWith(input: {
   /** Saves what was picked for the conversation before its first message, when something was. */
   prepare?: (() => Promise<unknown>) | undefined;
   send: (channelId: string, text: string) => Promise<void>;
+  /** Whether the first message is in the conversation after all, read when the send's outcome is unknown. */
+  arrived?: (channelId: string) => Promise<boolean>;
   discard: (channelId: string) => Promise<void>;
   open: (channelId: string) => Promise<void>;
 }): Promise<void> {
@@ -175,10 +180,34 @@ export async function startGroupWith(input: {
     await input.prepare?.();
     await input.send(group.id, input.text);
   } catch (error) {
+    if (await reachedTheServer(error, group.id, input.arrived)) {
+      await input.open(group.id);
+      return;
+    }
     await input.discard(group.id).catch(() => undefined);
     throw error;
   }
   await input.open(group.id);
+}
+
+/**
+ * WHETHER A FIRST MESSAGE THAT SEEMED TO FAIL REACHED THE SERVER ANYWAY.
+ *
+ * A refusal the server answered (a 4xx) is a known outcome: the message isn't there. Anything else (a
+ * dropped connection, a timeout, a server error) leaves it unknown: the server may have stored the
+ * message and lost only its answer. Discarding then deleted a conversation that already held the
+ * person's message, and with other people in it, deleted it for them too. So the conversation is read
+ * for the message's own id first, and kept when it is there. The server refuses the discard as well
+ * once a message is in (409 CONVERSATION_HAS_MESSAGES), so a read that fails can't lose it either.
+ */
+async function reachedTheServer(
+  error: unknown,
+  channelId: string,
+  arrived: ((channelId: string) => Promise<boolean>) | undefined,
+): Promise<boolean> {
+  if (!arrived) return false;
+  if (error instanceof ClientError && error.status < 500) return false;
+  return arrived(channelId).catch(() => false);
 }
 
 /**
@@ -212,6 +241,8 @@ export async function startSharedWith(input: {
     channelId: string,
     input: { text: string; agentIds: string[] },
   ) => Promise<void>;
+  /** Whether the first message is in the conversation after all, read when the send's outcome is unknown. */
+  arrived?: (channelId: string) => Promise<boolean>;
   discard: (channelId: string) => Promise<void>;
   open: (channelId: string) => Promise<void>;
 }): Promise<void> {
@@ -223,6 +254,10 @@ export async function startSharedWith(input: {
   try {
     await input.send(made.id, { text: input.text, agentIds: input.named });
   } catch (error) {
+    if (await reachedTheServer(error, made.id, input.arrived)) {
+      await input.open(made.id);
+      return;
+    }
     await input.discard(made.id).catch(() => undefined);
     throw error;
   }
@@ -276,6 +311,25 @@ function handOnWhatWasTyped(
 }
 
 /**
+ * What a group or shared conversation does when its first message seems not to have sent: look for
+ * the message by its own id, and discard the conversation only as a failed start.
+ *
+ * A failed start is a delete the server refuses once a message is in (409
+ * CONVERSATION_HAS_MESSAGES), and that, with other people in the conversation, takes only the caller
+ * out. A plain delete here once removed a shared conversation for everybody when the first send's
+ * answer was lost on the way back.
+ */
+export function failedStart(queryClient: QueryClient, messageId: string) {
+  const discard = deleteChannelMutationOptions(queryClient, true);
+  return {
+    arrived: (channelId: string) => holdsMessage(channelId, messageId),
+    discard: async (channelId: string) => {
+      await new MutationObserver(queryClient, discard).mutate(channelId);
+    },
+  };
+}
+
+/**
  * Start a channel from a just-submitted first message, then navigate there.
  *
  * Ordering matters: create, seed the channel cache, stash the first message, then navigate. That
@@ -304,7 +358,6 @@ export function useStartChannel(
   const router = useRouter();
   const createChannel = useMutation(createChannelMutationOptions(queryClient));
   const createGroup = useMutation(createGroupMutationOptions(queryClient));
-  const deleteChannel = useMutation(deleteChannelMutationOptions(queryClient));
   const discardFailedStart = useMutation(
     deleteChannelMutationOptions(queryClient, true),
   );
@@ -466,6 +519,8 @@ export function useStartChannel(
     agentId: string | null = null,
   ) => {
     let threadId = "";
+    // The first message's own id, so a send whose answer was lost can be looked for by it.
+    const messageId = newId();
     return startGroupWith({
       agentIds,
       text,
@@ -485,10 +540,8 @@ export function useStartChannel(
         new MutationObserver(
           queryClient,
           sendGroupMessageMutationOptions(queryClient, channelId),
-        ).mutate({ id: newId(), text: message, agentId }),
-      discard: async (channelId) => {
-        await deleteChannel.mutateAsync(channelId);
-      },
+        ).mutate({ id: messageId, text: message, agentId }),
+      ...failedStart(queryClient, messageId),
       open: async (channelId) => {
         // The server has the group's first message: the box it was typed in lets it go.
         if (sentFrom) forgetSavedDraft(sentFrom);
@@ -515,8 +568,10 @@ export function useStartChannel(
     text: string,
     named: string[],
     startedFrom?: string,
-  ) =>
-    startSharedWith({
+  ) => {
+    // The first message's own id, so a send whose answer was lost can be looked for by it.
+    const messageId = newId();
+    return startSharedWith({
       agentIds,
       people,
       text,
@@ -535,14 +590,12 @@ export function useStartChannel(
           queryClient,
           sendGroupMessageMutationOptions(queryClient, channelId),
         ).mutate({
-          id: newId(),
+          id: messageId,
           text: message.text,
           agentId: null,
           ...(message.agentIds.length ? { agentIds: message.agentIds } : {}),
         }),
-      discard: async (channelId) => {
-        await deleteChannel.mutateAsync(channelId);
-      },
+      ...failedStart(queryClient, messageId),
       open: async (channelId) => {
         if (sentFrom) forgetSavedDraft(sentFrom);
         await queryClient.prefetchQuery(groupQueryOptions(channelId));
@@ -553,6 +606,7 @@ export function useStartChannel(
         });
       },
     });
+  };
 
   return {
     pending: createChannel.isPending || createGroup.isPending,

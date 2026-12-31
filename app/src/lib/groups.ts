@@ -305,9 +305,10 @@ function membersOf(members: ConversationMember[]) {
 
 /**
  * Whether the conversation holds the message `messageId`: a send whose answer was lost may have been
- * stored anyway, and is settled by its id before it is said as not sent (`settleUnsent`). A message
- * just sent is among the newest few lines, so one short page is read. A verdict about this moment, so
- * no cache: it throws when the read fails, and the caller decides.
+ * stored anyway, and is settled by its id before it is said as not sent (`settleUnsent`), or before a
+ * failed start is discarded (`startGroupWith`). A message just sent is among the newest few lines, so
+ * one short page is read. A verdict about this moment, so no cache: it throws when the read fails, and
+ * the caller decides.
  */
 export async function holdsMessage(
   channelId: string,
