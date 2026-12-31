@@ -3810,6 +3810,16 @@ fn regular_rows(
         shipped.len()
     );
     records.extend(shipped);
+    // Which of the apps this OpenBot switches on by itself the person switched off there.
+    let apps_off = move_skills_left::apps_off(person, &mut |query| {
+        stack::database_answer(engine, root, query, DATABASE_WITHIN)
+    })
+    .map_err(|detail| format!("{} {detail}", move_skills_left::APPS_NOT_READ))?;
+    log::info!(
+        "[scv1 move] default apps switched off, read for the move: {}",
+        apps_off.len()
+    );
+    records.extend(apps_off);
     let (resealed, unreadable) = keys.counts();
     log::info!(
         "[scv1 move] read from the earlier OpenBot's database for the move: {} rows, {resealed} \
