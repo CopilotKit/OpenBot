@@ -462,6 +462,8 @@ export const deploymentKeys = {
     ["deployment", "shared-conversations", organizationId ?? null] as const,
   botAdmin: (organizationId: string | undefined) =>
     ["deployment", "bot-admin", organizationId ?? null] as const,
+  redesign: (organizationId: string | undefined) =>
+    ["deployment", "redesign", organizationId ?? null] as const,
   desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
   servedPage: () => ["deployment", "served-page"] as const,
   compatibility: (app: CompatibleApp) =>
@@ -589,6 +591,34 @@ export function botAdminQueryOptions() {
         })
       ).botAdmin === true,
   });
+}
+
+/**
+ * Whether the server offers the new design to the person signed in (`redesign` on getDeployment):
+ * true only in an organization the deployment's configuration names. Its own read for the reason
+ * Bot Admin has one: it is the organization's, and can be switched off while the tab stays open.
+ * Absent is no: an older server, or an organization not offered it, keeps today's design.
+ */
+export function redesignQueryOptions() {
+  const organization = currentOrganizationId();
+  return queryOptions({
+    queryKey: deploymentKeys.redesign(organization),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    enabled: organization !== undefined,
+    queryFn: async ({ signal }): Promise<boolean> =>
+      (
+        await readDeployment({
+          signal,
+          fallback: "Couldn't load what OpenBot offers you.",
+        })
+      ).redesign === true,
+  });
+}
+
+/** Whether to draw the new design: true only once the server has said it offers it here. */
+export function useRedesign(): boolean {
+  return useQuery(redesignQueryOptions()).data === true;
 }
 
 /**
