@@ -33,6 +33,7 @@ const shots = process.env.OPENBOT_APP_SHOTS;
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 const ATLAS = "/bot?agent=bot_atlas";
+const JUNO = "/bot?agent=bot_juno";
 const PINS = ["bot_atlas_c100", "bot_atlas_c102", "bot_atlas_c104"];
 
 async function bundle(): Promise<string> {
@@ -476,6 +477,43 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
       }
     }, 120_000);
 
+    test(`a row counts the mentions not yet read, 99+ past 99, and reading it clears the count, in ${engine}`, async () => {
+      const page = await open(engine, JUNO);
+      try {
+        const count = (id: string) =>
+          page.locator(`#topicList [data-chat-key="${id}"] .mention-count`);
+        await expectSettled(() =>
+          count("bot_juno_c0").getAttribute("data-mentions"),
+        ).toBe("3");
+        // The count is said as the pill says it: what's under test is the cap.
+        await expectSettled(() => count("bot_juno_c2").textContent()).toBe(
+          "99+",
+        );
+
+        // Opened, it is read: the server is told, and its count goes; the other's stays.
+        await page.locator('#topicList button[data-ref="bot_juno_c0"]').click();
+        await page.waitForURL(`${ORIGIN}/channel/bot_juno_c0`);
+        await expectSettled(() =>
+          writes(page).then((all) => all.map((write) => write.path)),
+        ).toContain(
+          "/api/v2/organizations/org_acme/conversations/bot_juno_c0/mark-read",
+        );
+        await expectSettled(() => count("bot_juno_c0").count()).toBe(0);
+        await expectSettled(() =>
+          count("bot_juno_c2").getAttribute("data-mentions"),
+        ).toBe("120");
+
+        // Read, not only open: it stays clear once another is open.
+        await page.locator('#topicList button[data-ref="bot_juno_c2"]').click();
+        await page.waitForURL(`${ORIGIN}/channel/bot_juno_c2`);
+        await still(page);
+        await expectSettled(() => count("bot_juno_c0").count()).toBe(0);
+        await expectSettled(() => count("bot_juno_c2").count()).toBe(0);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
     test(`archive offers Undo, which waits while pointed at, and Cmd/Ctrl+Z takes it, in ${engine}`, async () => {
       const page = await open(engine, ATLAS);
       try {
@@ -634,6 +672,14 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
         await title.click();
         const atlas = page.locator('[data-bot-choice="bot_atlas"]');
         await atlas.waitFor();
+        // The Bots come in the person's own order, as the rail has them: Juno above Atlas.
+        await expectSettled(() =>
+          page.evaluate(() =>
+            [
+              ...document.querySelectorAll<HTMLElement>("[data-bot-choice]"),
+            ].map((choice) => choice.dataset.botChoice),
+          ),
+        ).toEqual(["", "bot_juno", "bot_atlas"]);
         // The dialog's classes are compiled once it is drawn, as the toast's are above.
         await style(page);
         await still(page);

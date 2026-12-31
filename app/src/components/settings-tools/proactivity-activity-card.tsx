@@ -6,7 +6,6 @@ import {
   wakeUsageTitle,
 } from "@openbot/shared/proactivity-look-words";
 import type { ReactNode } from "react";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { HeldWhy } from "@/components/chief-of-staff/held-why";
 import { IconArrowUp, IconRadar } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +30,7 @@ import type {
 import { relativeTime } from "@/lib/relative-time";
 import { activityLookRun, lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
 import { CardLabel } from "./admin-card-parts";
+import { CardBotOrb, cardBotOf } from "./card-bot";
 import { OwnSection } from "./own-rows";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
 import {
@@ -84,9 +84,7 @@ const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
 
 function BotAvatar({ bot }: { bot: ProactivityBotRef }) {
-  return (
-    <AbstractAvatar name={bot.name} seed={bot.avatarSeed || bot.id} size={28} />
-  );
+  return <CardBotOrb bot={cardBotOf(bot) ?? bot} size={28} />;
 }
 
 /** One row: a Bot's avatar, a title with a badge, and a line or two under it. */

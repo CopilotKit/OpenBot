@@ -18,7 +18,7 @@ import {
 } from "@/lib/sidebar-layout/subthread-sections";
 import { queryClient } from "@/query-client";
 import type { ShellScope } from "../shell-state";
-import { type ListRow, listRow } from "./rows";
+import { type ListRow, listRow, oldestUnpinned, withSharedRows } from "./rows";
 
 /** Where this list's choices are remembered: "home", or the Bot's id. */
 export const scopeKey = (scope: ShellScope) =>
@@ -76,7 +76,8 @@ const live = (pages: Pages) =>
 /**
  * The subthreads this list shows. One Bot's, from the server, already narrowed to the filter's
  * driver and without archived ones where the server keeps personal order (and every one of the
- * Bot's otherwise). Home's are the roster's, every Bot's, with archived ones and other drivers left
+ * Bot's otherwise), with the shared conversations it takes part in added (`withSharedRows`). Home's
+ * are the roster's, every Bot's, shared ones included, with archived ones and other drivers left
  * out here: the server has no "every Bot, not archived" list.
  */
 export function useSubthreads(
@@ -93,41 +94,67 @@ export function useSubthreads(
     ...subthreadsInfiniteQueryOptions(botId, driver),
     enabled: known && personalOrder && scope.kind === "bot",
   });
+  // The Bot's plain list: its subthreads where the server keeps no personal order, and where it
+  // does, where its shared conversations come from (`withSharedRows`).
   const plain = useInfiniteQuery({
     ...botConversationsInfiniteQueryOptions(botId, SUBTHREAD_PAGE),
-    enabled: known && !personalOrder && scope.kind === "bot",
+    enabled: known && scope.kind === "bot",
   });
   const roster = useInfiniteQuery({
     ...channelListQueryOptions(),
     enabled: known && scope.kind === "home",
   });
   const query = scope.kind === "home" ? roster : personalOrder ? ranked : plain;
+  const addsShared = scope.kind === "bot" && personalOrder;
 
   const rows = useMemo(() => {
     if (!query.data) return NO_ROWS;
-    return query.data
-      .map(listRow)
-      .filter(
-        (row) =>
-          !personalOrder ||
-          (!row.archived &&
-            (scope.kind === "bot" || matchesDriver(filter, row))),
-      );
-  }, [query.data, personalOrder, scope.kind, filter]);
+    const listed = query.data.map(listRow);
+    return (
+      addsShared
+        ? withSharedRows(listed, plain.data, ranked.hasNextPage)
+        : listed
+    ).filter(
+      (row) => !personalOrder || (!row.archived && matchesDriver(filter, row)),
+    );
+  }, [
+    query.data,
+    personalOrder,
+    addsShared,
+    plain.data,
+    ranked.hasNextPage,
+    filter,
+  ]);
 
-  const done = !query.hasNextPage && query.data !== undefined;
+  const done =
+    !query.hasNextPage &&
+    query.data !== undefined &&
+    (!addsShared || (!plain.hasNextPage && plain.data !== undefined));
 
   return {
     personalOrder,
-    pending: !known || query.isPending,
-    error: query.error,
+    pending: !known || query.isPending || (addsShared && plain.isPending),
+    error: query.error ?? (addsShared ? plain.error : null),
     rows,
     complete: done,
     more: () => {
       if (query.hasNextPage && !query.isFetchingNextPage && !query.isError)
         void query.fetchNextPage();
+      // Shared rows are read as far back as the ranked rows reach, and on once those end.
+      if (
+        addsShared &&
+        plain.hasNextPage &&
+        !plain.isFetchingNextPage &&
+        !plain.isError &&
+        filter !== "bot" &&
+        (!ranked.hasNextPage ||
+          oldestUnpinned((plain.data ?? []).map(listRow)) >=
+            oldestUnpinned((ranked.data ?? []).map(listRow)))
+      )
+        void plain.fetchNextPage();
     },
-    loadingMore: query.isFetchingNextPage,
+    loadingMore:
+      query.isFetchingNextPage || (addsShared && plain.isFetchingNextPage),
     counts: () => {
       const counts: Record<DriverFilter, number | null> = {
         you: null,
@@ -147,21 +174,36 @@ export function useSubthreads(
         }
         return counts;
       }
+      // The shared conversations the Bot takes part in, once its whole plain list is read: under
+      // "You're driving" and "All subthreads", never "Bots are driving".
+      const botList = queryClient.getQueryData<Pages>(
+        botConversationsInfiniteQueryOptions(botId, SUBTHREAD_PAGE).queryKey,
+      );
+      const shared =
+        complete(botList) && botList
+          ? live(botList).filter((channel) => channel.shared === true).length
+          : null;
+      const unshared = (data: Pages) =>
+        live(data).filter((channel) => channel.shared !== true);
       for (const choice of DRIVER_FILTERS) {
         const data = queryClient.getQueryData<Pages>(
           subthreadsInfiniteQueryOptions(botId, driverParam(choice)).queryKey,
         );
-        if (complete(data) && data) counts[choice] = live(data).length;
+        if (complete(data) && data) counts[choice] = unshared(data).length;
       }
       // Every subthread read: the two drivers can be counted from it too.
       const all = queryClient.getQueryData<Pages>(
         subthreadsInfiniteQueryOptions(botId, undefined).queryKey,
       );
       if (complete(all) && all) {
-        const every = live(all).map(listRow);
+        const every = unshared(all).map(listRow);
         counts.you ??= every.filter((row) => matchesDriver("you", row)).length;
         counts.bot ??= every.filter((row) => matchesDriver("bot", row)).length;
       }
+      counts.you =
+        counts.you === null || shared === null ? null : counts.you + shared;
+      counts.all =
+        counts.all === null || shared === null ? null : counts.all + shared;
       return counts;
     },
   };

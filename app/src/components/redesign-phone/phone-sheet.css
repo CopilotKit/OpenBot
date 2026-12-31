@@ -110,7 +110,9 @@
   height: 62px;
   min-height: 62px;
   margin-inline: calc(-1 * var(--phone-sheet-inset));
-  padding: 9px var(--phone-sheet-inset) 0;
+  /* Every sheet's title starts 20px in, and its Close sits 8px from the edge (prototype 3969-3970,
+     5338-5341: the head's 8px and the title's 12px; the options sheet's 20px 8px). */
+  padding: 9px 8px 0 20px;
   font-size: 17px;
   letter-spacing: -0.021em;
   touch-action: pan-x pinch-zoom;
@@ -138,8 +140,12 @@
   }
 }
 
-:root[data-redesign] .phone-sheet[data-kind="menu"] .phone-sheet-head {
-  padding-inline-start: 10px;
+/* A short window (a phone on its side): a 54px header. */
+@media (max-height: 470px) {
+  :root[data-redesign] .phone-sheet-head {
+    height: 54px;
+    min-height: 54px;
+  }
 }
 
 :root[data-redesign] .phone-sheet-title {

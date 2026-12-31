@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ClientError } from "@/lib/client";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import {
   type GroupMessage,
@@ -91,6 +92,12 @@ export type SharedTurnStreams = {
   replies: ReadonlyMap<string, RunReply>;
   /** The lines whose words come live now: the transcript's refresh leaves them alone. */
   streamed: ReadonlySet<string>;
+  /**
+   * The server closed a followed run's socket because this person is no longer in the
+   * conversation (`gone`): every stream is left and none is joined again. The page shows that
+   * they no longer have access, without waiting for its next read.
+   */
+  gone?: true;
 };
 
 export function useSharedTurnStreams(
@@ -113,6 +120,8 @@ export function useSharedTurnStreams(
   const streams = useRef(new Map<string, Stream>());
   /** Lines given up on, by message and run: not joined again. */
   const gaveUp = useRef(new Set<string>());
+  /** The server said this person is no longer in the conversation: nothing is followed again. */
+  const closedForGood = useRef(false);
 
   const running = messages
     .filter(
@@ -158,6 +167,23 @@ export function useSharedTurnStreams(
       delivering(id, false);
     };
 
+    /**
+     * No longer in the conversation (a 4404 close, or a join token refused with 404): leave every
+     * run, join none again, and say so. `ended` has already left on its own.
+     */
+    const leaveForGood = (ended: Stream) => {
+      for (const followed of streams.current.values()) {
+        clearTimeout(followed.timer);
+        if (followed !== ended) followed.leave();
+      }
+      streams.current.clear();
+      closedForGood.current = true;
+      change(() => ({ replies: new Map(), streamed: new Set(), gone: true }));
+      void queryClient.invalidateQueries({
+        queryKey: groupKeys.detail(channelId),
+      });
+    };
+
     const open = (line: GroupMessage, quiet: number) => {
       const id = line.id;
       const runId = line.runId ?? "";
@@ -196,6 +222,10 @@ export function useSharedTurnStreams(
             onEnd: (why: RunEnd) => {
               if (!current()) return;
               delivering(id, false);
+              if (why === "gone") {
+                leaveForGood(stream);
+                return;
+              }
               if (why === "closed") {
                 const quietNow = stream.heard ? 0 : stream.quiet + 1;
                 if (quietNow > waits.length) {
@@ -224,15 +254,21 @@ export function useSharedTurnStreams(
             },
           });
         })
-        .catch(() => {
-          // No token: this turn grows by the refresh instead.
+        .catch((error: unknown) => {
           if (!current()) return;
+          // The server no longer has this person in the conversation: the same as a 4404 close.
+          if (error instanceof ClientError && error.status === 404) {
+            leaveForGood(stream);
+            return;
+          }
+          // No token: this turn grows by the refresh instead.
           streams.current.delete(id);
           delivering(id, false);
           withReply(id, null);
         });
     };
 
+    if (closedForGood.current) return;
     const wanted = new Map(toFollow.current.map((line) => [line.id, line]));
     for (const [id, stream] of [...streams.current])
       if (wanted.get(id)?.runId !== stream.runId) drop(id);

@@ -1,7 +1,9 @@
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import { IconHome } from "@/components/icons";
+import { inSettings } from "@/components/settings-frame/places";
 import { usePhoneViewport } from "@/lib/phone/phone-viewport";
+import { PhoneEdgeBack } from "./edge-back";
 import { type PhoneTab, PhoneTabBar } from "./tab-bar";
 
 /**
@@ -12,6 +14,9 @@ import { type PhoneTab, PhoneTabBar } from "./tab-bar";
  * at their head. A conversation has no tab bar: the message box has the foot of the screen.
  *
  * Moving between tabs never puts the focus in a text field, so the keyboard never rises on its own.
+ *
+ * In a subthread, a swipe to the right across the transcript goes Back (PhoneEdgeBack): the
+ * conversation marks its transcript `data-phone-transcript` and its Back button `data-phone-back`.
  *
  * The frame passes the way to open and close the lists (the side panel's), so this file depends on
  * nothing of the frame's own.
@@ -52,12 +57,15 @@ export function tabAt(
   if (list) return TAB_OF[list];
   if (pathname === INBOX_PATH || pathname.startsWith(`${INBOX_PATH}/`))
     return "inbox";
+  // Settings and Admin settings are Account's.
+  if (inSettings(pathname)) return "account";
   return null;
 }
 
 /** Where the tab bar shows at the foot of the page (not in a list, where the list draws its own). */
 export function tabBarOnPage(pathname: string): boolean {
-  return pathname === "/" || tabAt(pathname, null) === "inbox";
+  const tab = tabAt(pathname, null);
+  return pathname === "/" || tab === "inbox" || tab === "account";
 }
 
 function scrollToTop(element: Element | null) {
@@ -106,10 +114,16 @@ export function PhoneShell({
   onTabRef.current = (tab) => {
     const list = LIST_OF[tab];
     if (tab === current) {
+      // Account again, on a page under Settings: back to Settings' own list, as a tab bar pops to its root.
+      if (tab === "account" && pathname !== SETTINGS_PATH) {
+        void navigate({ to: SETTINGS_PATH });
+        return;
+      }
       scrollToTop(
         list
           ? document.getElementById("side-panel-body")
-          : document.scrollingElement,
+          : (document.querySelector("[data-slot=page-scroll]") ??
+              document.scrollingElement),
       );
       // Subthreads again: the list for every Bot, as it opens.
       if (list === "chats")
@@ -138,6 +152,7 @@ export function PhoneShell({
           {bar(current)}
         </div>
       ) : null}
+      <PhoneEdgeBack />
       <p
         aria-live="polite"
         className="phone-notice"

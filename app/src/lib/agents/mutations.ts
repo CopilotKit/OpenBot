@@ -18,6 +18,7 @@ import {
   updateBotModelGateway,
 } from "@/lib/api/generated/bots/bots";
 import type {
+  BotFinishName,
   CreateBotRequest,
   UpdateBotRequest,
 } from "@/lib/api/generated/model";
@@ -26,7 +27,7 @@ import { botAgentKeys } from "@/lib/bot-agents/queries";
 import { channelKeys } from "@/lib/channels/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
-import { optimistically } from "@/lib/optimistic";
+import { drawAnswer, optimistically } from "@/lib/optimistic";
 import { grantPlugin, revokePlugin } from "@/lib/plugins/mutations";
 import {
   type AgentProfile,
@@ -267,13 +268,57 @@ export function updateAgentMutationOptions(queryClient: QueryClient) {
   });
 }
 
+/**
+ * Draw one Bot in a finish from now on, for everybody who sees it (updateBot's `finish`). Shown at
+ * once on the Bot (`optimistically`), and taken back with the server's reason when it refuses. Only
+ * this Bot changes: its lists take the answer when it comes, and nothing is written to another Bot.
+ */
+export function setAgentFinishMutationOptions(
+  queryClient: QueryClient,
+  agentId: string,
+) {
+  const queryKey = agentKeys.detail(agentId);
+  return mutationOptions({
+    ...optimistically<BotFinishName, AgentProfile>(queryClient, {
+      mutationKey: [...queryKey, "finish"],
+      queryKey,
+      apply: (bot, finish) => ({ ...bot, finish }),
+      refresh: [queryKey, agentKeys.lists()],
+    }),
+    mutationFn: async (finish: BotFinishName): Promise<AgentProfile> =>
+      (
+        await updateBot(
+          organizationId(),
+          agentId,
+          await changeBody(queryClient, agentId, { finish }),
+          once(),
+          { fallback: FALLBACK },
+        )
+      ).bot,
+    onSuccess: (bot, _finish, kept) => {
+      drawAnswer(queryClient, queryKey, bot, kept);
+      changeEveryList(queryClient, (list) =>
+        list.map((each) => (each.id === bot.id ? bot : each)),
+      );
+    },
+  });
+}
+
+/**
+ * A private copy of a Bot. It starts with none of the person's connected apps (`connectedApps:
+ * "none"`, kept as their decision on the server); New Bot then gives it the ones they ticked.
+ */
 export function duplicateAgentMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (agentId: string): Promise<AgentProfile> =>
       (
-        await duplicateBot(organizationId(), agentId, once(), undefined, {
-          fallback: FALLBACK,
-        })
+        await duplicateBot(
+          organizationId(),
+          agentId,
+          once(),
+          { connectedApps: "none" },
+          { fallback: FALLBACK },
+        )
       ).bot,
     onSuccess: (bot) => {
       putNewBot(queryClient, bot);

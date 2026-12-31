@@ -111,6 +111,61 @@
   }
 }
 
+/*
+ * Ungroup, over the tabs while a grouped Bot is carried in the Bots list (prototype `.phoneRoutes
+ * .ungroupDrop`): the tabs fade, and the drop place fills the bar inside its padding.
+ */
+:root[data-redesign] [data-phone-tabs] {
+  position: relative;
+
+  &:has([data-phone-ungroup][data-offered]) > button {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  & [data-phone-ungroup] {
+    position: absolute;
+    inset: 6px 12px var(--phone-safe-bottom, 12px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 42px;
+    border-radius: var(--radius);
+    color: var(--muted-foreground);
+    background-color: var(--accent);
+    font-size: 14px;
+    font-weight: 520;
+    pointer-events: none;
+  }
+
+  & [data-phone-ungroup][data-offered] {
+    display: flex;
+  }
+
+  & [data-phone-ungroup][data-over] {
+    color: var(--foreground);
+    background: color-mix(
+      in srgb,
+      var(--carryColor, var(--foreground)) 18%,
+      transparent
+    );
+  }
+
+  & [data-phone-ungroup] > svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-redesign] [data-phone-tabs] :is(button, [data-phone-ungroup]) {
+    transition:
+      opacity 100ms ease-out,
+      background-color 100ms ease-out;
+  }
+}
+
 /* At the foot of Home and the Inbox: on the page's colour, and the page keeps room for it. */
 :root[data-redesign] .phone-tabs-dock {
   position: fixed;
@@ -196,6 +251,11 @@
     & [data-phone-tab-badge] {
       top: -6px;
       left: 13px;
+    }
+
+    & [data-phone-ungroup] {
+      inset: 1px 12px auto;
+      height: 42px;
     }
   }
 }

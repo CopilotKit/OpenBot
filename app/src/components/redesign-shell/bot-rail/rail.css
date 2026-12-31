@@ -6,6 +6,9 @@
  */
 /* biome-ignore-all lint/style/noDescendingSpecificity: states (names shown, dragging) are written after the base they change, as in app/src/styles.css, where this rule is off */
 
+/* The phone's Bots list: the same rows and drag, at the phone's sizes. */
+@import "./phone-bots.css";
+
 .redesign-shell .bot-rail {
   --rail-radius: var(--radius);
   --rail-row: 44px;
@@ -1112,8 +1115,8 @@
   display: none;
 }
 
-/* The menu anchor: a point at the rail's edge, level with the row whose menu is open. */
-.bot-rail .rail-menu-anchor {
+/* The menu anchor: a point at the list's edge, level with the row whose menu is open. */
+[data-rail-menu-frame] .rail-menu-anchor {
   position: absolute;
   right: 0;
   width: 0;

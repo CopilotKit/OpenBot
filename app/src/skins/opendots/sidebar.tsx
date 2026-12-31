@@ -274,6 +274,7 @@ function BotsSection({
                   {/* OpenBot's own avatar for the Bot; hidden so the row is named once. */}
                   <span aria-hidden className="contents">
                     <AbstractAvatar
+                      finish={agent.finish}
                       name={agent.name}
                       seed={agent.avatarSeed}
                       size={30}

@@ -329,6 +329,7 @@ export default function BotScreen() {
             <View className="items-center gap-3">
               <BotOrb
                 seed={bot.data?.bot.avatarSeed || botId}
+                finish={bot.data?.bot.finish}
                 name={name || "Bot"}
                 size={72}
               />

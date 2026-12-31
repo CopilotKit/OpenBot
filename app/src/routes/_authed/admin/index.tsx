@@ -9,6 +9,7 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import { StaggerItem } from "@/components/layout/stagger";
+import { AdminSettingsIndex } from "@/components/settings-frame/admin-index";
 import {
   Item,
   ItemContent,
@@ -28,6 +29,8 @@ import {
   asksForOpenBotUpdate,
   openbotUpdateQueryOptions,
 } from "@/lib/openbot-update/queries";
+import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { loadFirstScreenAfter } from "@/lib/route-data";
 
 export const Route = createFileRoute("/_authed/admin/")({
@@ -79,6 +82,20 @@ export const Route = createFileRoute("/_authed/admin/")({
  */
 function RouteComponent() {
   const sections = useAdminSections();
+  const redesign = useRedesignDrawn();
+  const organizationName = useCurrentOrganizationName();
+  // The new design: "Admin settings", a search over every page, and the design's groups.
+  if (redesign)
+    return (
+      <PageShell title="Admin settings">
+        <OpenBotUpdateNotice />
+        <SharedComputersNotice />
+        <AdminSettingsIndex
+          organizationName={organizationName}
+          sections={sections}
+        />
+      </PageShell>
+    );
   return (
     <PageShell
       description="Manage settings that apply to everyone and every Bot in this organization."

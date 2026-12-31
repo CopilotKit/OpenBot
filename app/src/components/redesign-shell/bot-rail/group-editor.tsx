@@ -189,6 +189,7 @@ export function GroupEditor({
                   <Orb
                     name={nameOf(botId)}
                     seed={profiles.get(botId)?.avatarSeed}
+                    finish={profiles.get(botId)?.finish}
                     size={21}
                   />
                   <bdi>{nameOf(botId)}</bdi>
@@ -249,6 +250,7 @@ export function GroupEditor({
                       <Orb
                         name={nameOf(botId)}
                         seed={profiles.get(botId)?.avatarSeed}
+                        finish={profiles.get(botId)?.finish}
                         size={23}
                       />
                     }
@@ -278,15 +280,17 @@ export function GroupEditor({
 function Orb({
   name,
   seed,
+  finish,
   size,
 }: {
   name: string;
   seed: string | undefined;
+  finish: string | null | undefined;
   size: number;
 }) {
   return (
     <span aria-hidden="true" className="rail-orb-mark">
-      <BotOrb name={name} seed={seed ?? name} size={size} />
+      <BotOrb finish={finish} name={name} seed={seed ?? name} size={size} />
     </span>
   );
 }

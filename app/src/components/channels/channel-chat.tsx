@@ -55,6 +55,9 @@ import {
 } from "@/components/channels/composer/kept-first-message";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
+import { FirstGreeting } from "@/components/bots/first-greeting";
+import { showComputerView } from "@/lib/computers/panel-view";
+import { writeInMessageBox } from "@/lib/hotkeys/type-to-focus";
 import { conversationQueueKey } from "@/components/channels/composer/queue-store";
 import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
@@ -264,6 +267,7 @@ import {
   deploymentCapabilitiesQueryOptions,
   useAttachmentLimits,
   useMidTurnMessages,
+  useNoBotComputers,
 } from "@/lib/deployment/queries";
 import {
   useConnectionLost,
@@ -4483,6 +4487,7 @@ export function ChannelChat({
       .some((message) => message.role === "assistant");
   const botName = botProfile?.name ?? channel.name;
   const botSeed = botProfile?.avatarSeed || runtimeAgentId;
+  const botFinishName = botProfile?.finish;
 
   const sayRef = useRef(say);
   sayRef.current = say;
@@ -4739,6 +4744,7 @@ export function ChannelChat({
       <QuestionNotice
         key={question.id}
         avatarSeed={botSeed}
+        finish={botFinishName}
         botName={botName}
         disabled={copyShown}
         onAnswered={answerTo}
@@ -5045,6 +5051,7 @@ export function ChannelChat({
     inCall: call.active,
   });
   const sendFromMainChat = useMainChatSend();
+  const noComputers = useNoBotComputers() === true;
 
   return (
     // Activity renderers resolve their agent through this SDK context. It must match useAgent's
@@ -5069,6 +5076,10 @@ export function ChannelChat({
               agentProfiles?.find((profile) => profile.id === runtimeAgentId)
                 ?.avatarSeed ?? runtimeAgentId
             }
+            finish={
+              agentProfiles?.find((profile) => profile.id === runtimeAgentId)
+                ?.finish
+            }
             taskRunning={agent.isRunning || runsInFlight > 0}
           />
           {canvas ? (
@@ -5088,7 +5099,7 @@ export function ChannelChat({
             <ConversationView
               // The Bot's colour for the new design's Send, quick replies and caret (lib/finish.ts);
               // a main chat or subthread names its own below.
-              finish={botFinish(botSeed).finish.name}
+              finish={botFinish(botSeed, botFinishName).finish.name}
               {...mainChatProps(mainChat)}
               // Remounted per conversation, so opening one puts the caret in its composer once.
               autoFocus
@@ -5142,6 +5153,38 @@ export function ChannelChat({
                   />
                 ) : undefined
               }
+              /*
+               * A Bot's empty main chat starts with its first view: its orb (where New Bot's orb
+               * lands), what it does, and what to do first. Not while the history is still read.
+               */
+              {...(mainChat.greets && !historyLoading && botProfile
+                ? {
+                    firstView: (
+                      <FirstGreeting
+                        bot={{
+                          id: botProfile.id,
+                          name: botProfile.name,
+                          avatarSeed: botProfile.avatarSeed ?? botProfile.id,
+                          finish: botProfile.finish ?? null,
+                          roleDescription: botProfile.roleDescription ?? "",
+                        }}
+                        onStart={async (text) => {
+                          await runModel.beforeSend();
+                          // The transcript already reports a failed turn through runError.
+                          await sayRef.current(text).catch(() => undefined);
+                        }}
+                        // The box's @, which in a main chat offers every Bot the person can work with.
+                        onWorkWithAnother={() => writeInMessageBox("@")}
+                        {...(noComputers
+                          ? {}
+                          : {
+                              onOpenComputer: () =>
+                                showComputerView(runtimeAgentId, "screen"),
+                            })}
+                      />
+                    ),
+                  }
+                : {})}
               intro={
                 /* From the roster this screen already reads; nothing while it loads. */
                 intro ??
@@ -5525,7 +5568,12 @@ export function ChannelChat({
                       <ProgressRow
                         label={`${botName} is reading your answer…`}
                         media={
-                          <BotOrb name={botName} seed={botSeed} size={20} />
+                          <BotOrb
+                            finish={botFinishName}
+                            name={botName}
+                            seed={botSeed}
+                            size={20}
+                          />
                         }
                       />
                     ) : null}

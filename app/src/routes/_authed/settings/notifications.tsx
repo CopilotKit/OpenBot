@@ -4,10 +4,12 @@ import { ChiefOfStaffSection } from "@/components/chief-of-staff/settings-row";
 import { PageShell } from "@/components/layout/page-shell";
 import { BrowserNotifications } from "@/components/settings/browser-notifications";
 import { NativeDevices, RecentDeliveries } from "@/components/settings/devices";
+import { NotificationsOverview } from "@/components/settings/notifications-overview";
 import {
   AppRequestRoutingSection,
   UpdateRoutingSection,
 } from "@/components/settings/update-routing";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 
 export const Route = createFileRoute("/_authed/settings/notifications")({
   component: NotificationsPage,
@@ -20,6 +22,21 @@ export const Route = createFileRoute("/_authed/settings/notifications")({
  * notifications, and the phones that get them. Each Bot's own page says how much.
  */
 function NotificationsPage() {
+  /*
+   * The new design: proactivity, the brief and the checks across Bots as rows that open their
+   * settings, then each kind of update with where it goes, opening its channels; this browser's push,
+   * the phones and the recent deliveries as today.
+   */
+  if (useRedesignDrawn())
+    return (
+      <PageShell phoneTitle="Notifications" title="Notifications">
+        <NotificationsOverview />
+        <UpdateRoutingSection />
+        <BrowserNotifications />
+        <NativeDevices />
+        <RecentDeliveries />
+      </PageShell>
+    );
   return (
     <PageShell
       description="Choose where you receive updates when you’re away."

@@ -9,6 +9,8 @@ export { default as IconAlertTriangle } from "@tabler/icons-react-native/IconAle
 export { default as IconArchive } from "@tabler/icons-react-native/IconArchive";
 export { default as IconArrowBackUp } from "@tabler/icons-react-native/IconArrowBackUp";
 export { default as IconArrowLeft } from "@tabler/icons-react-native/IconArrowLeft";
+export { default as IconArrowRight } from "@tabler/icons-react-native/IconArrowRight";
+export { default as IconAt } from "@tabler/icons-react-native/IconAt";
 export { default as IconArrowsExchange } from "@tabler/icons-react-native/IconArrowsExchange";
 export { default as IconArrowUp } from "@tabler/icons-react-native/IconArrowUp";
 export { default as IconArrowUpRight } from "@tabler/icons-react-native/IconArrowUpRight";
@@ -33,6 +35,7 @@ export { default as IconCircleCheck } from "@tabler/icons-react-native/IconCircl
 export { default as IconCircleCheckFilled } from "@tabler/icons-react-native/IconCircleCheckFilled";
 export { default as IconClock } from "@tabler/icons-react-native/IconClock";
 export { default as IconCopy } from "@tabler/icons-react-native/IconCopy";
+export { default as IconCornerDownLeft } from "@tabler/icons-react-native/IconCornerDownLeft";
 export { default as IconCornerDownRight } from "@tabler/icons-react-native/IconCornerDownRight";
 export { default as IconCpu } from "@tabler/icons-react-native/IconCpu";
 export { default as IconDeviceDesktop } from "@tabler/icons-react-native/IconDeviceDesktop";
@@ -47,9 +50,12 @@ export { default as IconFile } from "@tabler/icons-react-native/IconFile";
 export { default as IconFilePlus } from "@tabler/icons-react-native/IconFilePlus";
 export { default as IconFileText } from "@tabler/icons-react-native/IconFileText";
 export { default as IconFolder } from "@tabler/icons-react-native/IconFolder";
+// The Bots tab in the new design (src/personal-order): New group. Its grip is IconGripVertical, with Subthreads'.
+export { default as IconFolderPlus } from "@tabler/icons-react-native/IconFolderPlus";
 export { default as IconHandStop } from "@tabler/icons-react-native/IconHandStop";
 export { default as IconHierarchy2 } from "@tabler/icons-react-native/IconHierarchy2";
 export { default as IconHistory } from "@tabler/icons-react-native/IconHistory";
+export { default as IconHome } from "@tabler/icons-react-native/IconHome";
 export { default as IconInfoCircle } from "@tabler/icons-react-native/IconInfoCircle";
 export { default as IconKey } from "@tabler/icons-react-native/IconKey";
 export { default as IconLayoutGrid } from "@tabler/icons-react-native/IconLayoutGrid";
@@ -58,6 +64,8 @@ export { default as IconListCheck } from "@tabler/icons-react-native/IconListChe
 export { default as IconLock } from "@tabler/icons-react-native/IconLock";
 export { default as IconLogout } from "@tabler/icons-react-native/IconLogout";
 export { default as IconMail } from "@tabler/icons-react-native/IconMail";
+export { default as IconMenu2 } from "@tabler/icons-react-native/IconMenu2";
+export { default as IconMessage } from "@tabler/icons-react-native/IconMessage";
 export { default as IconMessages } from "@tabler/icons-react-native/IconMessages";
 export { default as IconMicrophone } from "@tabler/icons-react-native/IconMicrophone";
 export { default as IconPencil } from "@tabler/icons-react-native/IconPencil";
@@ -66,6 +74,7 @@ export { default as IconPin } from "@tabler/icons-react-native/IconPin";
 export { default as IconPinnedOff } from "@tabler/icons-react-native/IconPinnedOff";
 export { default as IconPlayerPause } from "@tabler/icons-react-native/IconPlayerPause";
 export { default as IconPlayerPlay } from "@tabler/icons-react-native/IconPlayerPlay";
+export { default as IconPlayerStop } from "@tabler/icons-react-native/IconPlayerStop";
 export { default as IconPlayerStopFilled } from "@tabler/icons-react-native/IconPlayerStopFilled";
 export { default as IconPlug } from "@tabler/icons-react-native/IconPlug";
 export { default as IconPlugOff } from "@tabler/icons-react-native/IconPlugOff";
@@ -80,6 +89,7 @@ export { default as IconSettings } from "@tabler/icons-react-native/IconSettings
 export { default as IconShieldCheck } from "@tabler/icons-react-native/IconShieldCheck";
 export { default as IconShieldExclamation } from "@tabler/icons-react-native/IconShieldExclamation";
 export { default as IconSparkles } from "@tabler/icons-react-native/IconSparkles";
+export { default as IconStack2 } from "@tabler/icons-react-native/IconStack2";
 export { default as IconSubtask } from "@tabler/icons-react-native/IconSubtask";
 export { default as IconSunrise } from "@tabler/icons-react-native/IconSunrise";
 export { default as IconTerminal2 } from "@tabler/icons-react-native/IconTerminal2";
@@ -91,3 +101,10 @@ export { default as IconUserPlus } from "@tabler/icons-react-native/IconUserPlus
 export { default as IconUsersGroup } from "@tabler/icons-react-native/IconUsersGroup";
 export { default as IconWorld } from "@tabler/icons-react-native/IconWorld";
 export { default as IconX } from "@tabler/icons-react-native/IconX";
+// The new design's Subthreads tab (src/subthreads).
+export { default as IconArchiveOff } from "@tabler/icons-react-native/IconArchiveOff";
+export { default as IconArrowDown } from "@tabler/icons-react-native/IconArrowDown";
+export { default as IconFilter } from "@tabler/icons-react-native/IconFilter";
+export { default as IconGripVertical } from "@tabler/icons-react-native/IconGripVertical";
+// Inbox (src/inbox): a row's kind, and its review button.
+export { default as IconInbox } from "@tabler/icons-react-native/IconInbox";

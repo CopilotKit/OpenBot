@@ -1,5 +1,9 @@
 import { Outlet, useRouterState } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
+import {
+  DuplicateBotProvider,
+  openDuplicateInMaker,
+} from "@/components/bot-settings/duplicate-bot";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ItemDialog } from "@/components/items/item-page";
@@ -38,7 +42,12 @@ import { SubthreadList } from "./subthread-list/subthread-list";
  * rail, the list of the chosen Bot's subthreads, the page, and the side panel. Everywhere else the
  * app keeps today's frame, untouched.
  */
-export function RedesignFrame() {
+export function RedesignFrame({
+  list,
+}: {
+  /** What the second column holds in place of the subthread list: Settings' navigation. */
+  list?: ReactNode;
+} = {}) {
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.redesign = "";
@@ -46,14 +55,16 @@ export function RedesignFrame() {
       delete root.dataset.redesign;
     };
   }, []);
-  // TODO(A6): wrap in DuplicateBotProvider open={(botId) => …} (duplicate-bot.tsx) once A6 is fused.
+  // Duplicate Bot, in Bot settings' Setup, opens New Bot as the copy.
   return (
     <KeptStateProvider>
-      <ShellProvider>
-        <SidePanelProvider>
-          <Shell />
-        </SidePanelProvider>
-      </ShellProvider>
+      <DuplicateBotProvider open={openDuplicateInMaker}>
+        <ShellProvider>
+          <SidePanelProvider>
+            <Shell list={list} />
+          </SidePanelProvider>
+        </ShellProvider>
+      </DuplicateBotProvider>
     </KeptStateProvider>
   );
 }
@@ -70,7 +81,7 @@ const swipeToPin: WrapRow = (row, { id, title, pinned, togglePin }) => (
   </SwipeRow>
 );
 
-function Shell() {
+function Shell({ list }: { list?: ReactNode }) {
   const shell = useShell();
   const panel = useSidePanel();
   const openPhoneList = useOpenPhoneList();
@@ -110,7 +121,7 @@ function Shell() {
           hidden={rails === "list-closed" || atInbox}
           id={LIST_ID}
         >
-          <SubthreadList />
+          {list ?? <SubthreadList />}
         </div>
       </div>
       {overlay ? (

@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * Who drives the subthread can't change this way. DRIVER_CHANGED: its run is no longer expectedRun, because somebody changed it since the caller read it; read it again and decide. NOT_A_SUBTHREAD: the conversation is a main chat or no subthread. NOT_TAKEN_OVER: hand back only a subthread that was taken over. HAND_BACK_BLOCKED: a message is still waiting for the Bot's next step. Or the Idempotency-Key was already used for a different request. getConversation reads the subthread's run as it is now.
+ * Who drives the subthread can't change this way. DRIVER_CHANGED: its run is no longer expectedRun, because somebody changed it since the caller read it; read it again and decide. In a shared conversation that is another member having taken it over first. NOT_A_SUBTHREAD: the conversation is a main chat, or neither a subthread nor shared. NOT_TAKEN_OVER: hand back only a subthread that was taken over, never a shared conversation. HAND_BACK_BLOCKED: a message is still waiting for the Bot's next step. Or the Idempotency-Key was already used for a different request. getConversation reads the subthread's run as it is now.
  */
 export type DriverConflictResponse = Problem;

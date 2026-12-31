@@ -95,6 +95,8 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "agent.escalation_failed": "Pass work to a person",
   "agent.question_answered": "Answer a Bot's question",
   "agent.question_dismissed": "Answer a Bot's question",
+  // A run that stopped at its step or spending limit, answered Keep going or Stop here.
+  "agent.paused_run_answered": "Answer a Bot that paused",
   "mcp.tools_discovered": "Choose tools for a run",
   "mcp.call_succeeded": "Use a connector",
   "mcp.call_rejected": "Use a connector",
@@ -388,6 +390,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "conversation.member_added": "Add a person to a conversation",
   "conversation.member_removed": "Remove a person from a conversation",
   "conversation.member_joined": "Join a conversation a Bot shares",
+  "conversation.owner_changed": "Make someone else a conversation's owner",
   "conversation.member_access_changed":
     "Change what a person may do in a conversation",
   "conversation.audience_changed":

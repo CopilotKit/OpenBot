@@ -315,6 +315,8 @@ A Bot's finish is the one color beyond the scheme, and it marks only what belong
   Send clear 4.5 by about 0.05, so the test never rounds
   ([`app/tests/finishes.test.ts`](../app/tests/finishes.test.ts)).
 - OpenBot Mobile keeps a written copy, `mobile/src/finishes.ts`, so a Bot has one color everywhere.
+  Its new-design surfaces come from `mobile/src/redesign-palette.ts` (`REDESIGN_PALETTE`), every
+  value in `tokens/src/redesign.ts` worked out to a hex it can draw.
 
 ## The rest of the look
 

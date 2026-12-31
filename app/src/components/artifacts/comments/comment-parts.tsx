@@ -34,6 +34,7 @@ export function CommentAuthorAvatar({
   if (author.kind === "bot" && author.botId)
     return (
       <BotOrb
+        finish={bot?.finish}
         name={author.botName ?? bot?.name ?? "Bot"}
         seed={bot?.avatarSeed ?? author.botId}
         size={pixels}

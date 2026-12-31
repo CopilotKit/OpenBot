@@ -85,7 +85,7 @@ describe("a Bot's finish", () => {
 
   test("a Bot nobody chose for keeps its seed's family and tilt", () => {
     for (const seed of ["general-assistant", "agent_1", "agent_2", "x"]) {
-      const drawn = botFinish(seed);
+      const drawn = botFinish(seed, null);
       expect<string>(drawn.finish.name).toBe(orbPalette(seed).name);
       expect(drawn.tilt).toBe(orbLook(seed).tilt);
       expect(drawn.chosen).toBe(false);

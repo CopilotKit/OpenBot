@@ -3,6 +3,7 @@
  */
 import type { CatalogueAppEntryAuth } from "./catalogueAppEntryAuth";
 import type { CatalogueAppEntrySource } from "./catalogueAppEntrySource";
+import type { DirectoryMatchedAction } from "./directoryMatchedAction";
 
 /**
  * An app in OpenBot's own catalogue.
@@ -29,4 +30,5 @@ export interface CatalogueAppEntry {
   perInstance: boolean;
   /** Whether connecting needs nothing typed first: no account at all, or a vendor OpenBot registers itself with. */
   oneStep: boolean;
+  matchedAction?: DirectoryMatchedAction | null;
 }

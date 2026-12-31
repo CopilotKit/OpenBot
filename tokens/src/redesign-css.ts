@@ -125,6 +125,8 @@ export function redesignStylesheet() {
   --alert: var(--destructive);
   --page-danger: var(--destructive);
   --composer-face: var(--card);
+  --dock-fill: var(--card);
+  --dock-edge: var(--border);
   --glass-base: var(--popover);
   --glass-light: transparent;
   --glass-edge: var(--border);

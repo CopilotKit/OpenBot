@@ -504,6 +504,7 @@ export function NewRoutinePage({
                                         className="contents"
                                       >
                                         <AbstractAvatar
+                                          finish={agent.finish}
                                           name={agent.name}
                                           seed={agent.avatarSeed}
                                           size={18}

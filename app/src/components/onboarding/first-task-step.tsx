@@ -387,7 +387,12 @@ export function FirstTaskStep({ finish }: StepProps) {
                 className="grid shrink-0 place-items-center"
                 data-first-task-orb=""
               >
-                <BotOrb name={bot.name} seed={bot.avatarSeed} size={22} />
+                <BotOrb
+                  finish={bot.finish}
+                  name={bot.name}
+                  seed={bot.avatarSeed}
+                  size={22}
+                />
               </span>
               <span className="min-w-0 text-sm tracking-tight">{bot.name}</span>
             </motion.div>
@@ -410,6 +415,7 @@ export function FirstTaskStep({ finish }: StepProps) {
               <span className="grid shrink-0 place-items-center">
                 <BotOrb
                   drawnAt={22 * middleCopy.zoom}
+                  finish={bot.finish}
                   name={bot.name}
                   seed={bot.avatarSeed}
                   size={22}
@@ -527,6 +533,7 @@ export function FirstTaskStep({ finish }: StepProps) {
                         >
                           <span className="flex shrink-0">
                             <BotOrb
+                              finish={bot.finish}
                               name={bot.name}
                               seed={bot.avatarSeed}
                               size={16}
