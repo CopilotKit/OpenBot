@@ -22,7 +22,7 @@ export const mainChatKeys = {
   subthreads: (mainId: string) => ["main-chat", "subthreads", mainId] as const,
 };
 
-/** How many subthreads one read brings. The handoff's thread list shows a Bot's recent ones. */
+/** How many subthreads one read brings. The design's thread list shows a Bot's recent ones. */
 export const SUBTHREAD_PAGE = 50;
 
 /**

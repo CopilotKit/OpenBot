@@ -344,6 +344,8 @@ type ChatTranscriptProps = {
   divider?: { at: string; label: DividerLabel };
   /** Told whether the view follows the end, as that changes: a main chat's "New messages" line. */
   onFollowing?: (following: boolean) => void;
+  /** The transcript's name for a screen reader: "Chat with {Bot}" or "Subthread, {title}". */
+  label?: string;
   /** Server-owned thread identity, used only to correlate rendered result messages. */
   threadId?: string;
   /**
@@ -3840,6 +3842,7 @@ export function ChatTranscript({
   hiddenMessages,
   divider,
   onFollowing,
+  label,
   threadId,
   conversationId,
   busy = false,
@@ -4988,6 +4991,7 @@ export function ChatTranscript({
                 <MessageScroller className="@container">
                   <TranscriptViewport
                     {...follow.viewportHandlers}
+                    {...(label ? { "aria-label": label } : {})}
                     data-following={follow.following}
                     onScroll={(event) => {
                       follow.viewportHandlers.onScroll?.(event);

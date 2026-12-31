@@ -16,7 +16,7 @@ import type { WorkTag } from "./work-tags";
  *   stays where it was, as history, without its controls;
  * - anything untagged is always shown, as it is: a missing tag never hides a message.
  *
- * The rules are the handoff's (its turn rendering and its main-chat replies); the facts come from the
+ * The rules are the design's (its turn rendering and its main-chat replies); the facts come from the
  * server's tags (`work-tags.ts`) and the jobs' own state, never from the words.
  */
 

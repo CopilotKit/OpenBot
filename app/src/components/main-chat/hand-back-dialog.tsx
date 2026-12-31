@@ -24,7 +24,7 @@ import { useHandBack } from "@/lib/main-chat/mutations";
  * Hand a subthread the person took over back to its Bot, with what it should do next if they want to
  * say. The Bot reports back in the main chat.
  *
- * The handoff's hand-back dialog: "Hand back to {Bot}?", what will happen (an approval still needs
+ * The design's hand-back dialog: "Hand back to {Bot}?", what will happen (an approval still needs
  * their decision, a question stays open, the computer stays as it is, the draft stays here), and an
  * optional instruction of up to 2000 characters. It can't go ahead during a call or with messages
  * still queued, and says which.

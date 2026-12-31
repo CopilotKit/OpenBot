@@ -1,7 +1,7 @@
 /**
  * WHAT SEND WILL DO, said on the line above the message box before the person sends.
  *
- * Tagging Bots means different things in different places (the handoff's composer scope):
+ * Tagging Bots means different things in different places (the design's composer scope):
  * - in a Bot's main chat, a tag starts a new subthread with the tagged Bots: "New Subthread with
  *   Sales and Finance";
  * - inside a subthread, a tag adds a Bot that isn't in it yet: "Add to this subthread · Sales", and

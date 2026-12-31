@@ -8,7 +8,7 @@ export type ScopeBot = { id: string; name: string; seed: string };
  * subthread with them (in a main chat), add them to this subthread, or message them. Hidden while
  * nothing is tagged, and while the message is a reply (the reply band says where it goes).
  *
- * The handoff's `#scopeDraft` and `.scopeLine`: 2px 10px 6px around a 24px line of 12px muted text,
+ * The design's `#scopeDraft` and `.scopeLine`: 2px 10px 6px around a 24px line of 12px muted text,
  * the tagged Bots' 16px orbs first, the words cut short with an ellipsis rather than wrapped.
  */
 export function SendScopeLine({

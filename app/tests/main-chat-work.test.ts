@@ -8,7 +8,7 @@ import { workFromEvent, workTagOf } from "@/lib/main-chat/work-tags";
 
 /**
  * A Bot's main chat shows each piece of work once (`shownWork`). The conversations here are the
- * handoff's own main-chat stories, tagged as the server tags them (`ConversationMessage.work`): the
+ * design's own main-chat stories, tagged as the server tags them (`ConversationMessage.work`): the
  * person asks, the Bot acknowledges and starts a subthread, reports progress, asks, is answered,
  * reports back. Each case says what the person sees, by message id, never by wording.
  */

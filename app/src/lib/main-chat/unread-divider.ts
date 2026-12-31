@@ -6,7 +6,7 @@ import type { WorkEntry } from "./shown-work";
  * "New since you left" when they come back to the chat with something waiting; "New messages" when
  * something arrives while they are here but reading further up. It stays where it was put, through
  * reading to the end and through more arrivals, until the person sends: what they missed is still
- * marked while they catch up, and gone once they reply (the handoff's main-chat updates).
+ * marked while they catch up, and gone once they reply (the design's main-chat updates).
  *
  * Only what needs reading counts, by the server's rule for unread (`ConversationSummary.unread`): an
  * acknowledgement ("I'll check the PRs") and progress never do, nor anything a person sent. A question

@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 /**
  * In place of the message box, in a subthread its Bot drives: who is driving, and Take over.
  *
- * The handoff's `#driverBar`: the Bot's 24px orb and "{Bot} is driving" in 14px muted words with the
+ * The design's `#driverBar`: the Bot's 24px orb and "{Bot} is driving" in 14px muted words with the
  * name in ink, and Take over as a 38px pill on the choice face. While the Bot waits on the person (an
  * approval, a pause, a request) a Review button shows that card in the transcript, in the Bot's own
  * signal color, and Take over goes quiet beside it: taking over answers nothing. On a phone every
@@ -36,12 +36,12 @@ export function DriverBar({
     // Its own container, so it narrows with the column it sits in, as the message box does.
     <div className="@container/composer w-full">
       <div
-        className="flex min-h-[38px] items-center justify-between gap-3 ps-[7px] @max-[490px]/composer:gap-2 @max-[490px]/composer:ps-[5px] max-md:min-h-11 max-md:gap-1.5 max-md:ps-2"
+        className="flex min-h-[38px] items-center justify-between gap-3 ps-[7px] @max-[490px]/composer:gap-2 @max-[490px]/composer:ps-[5px] max-[820px]:min-h-11 max-[820px]:gap-1.5 max-[820px]:ps-2 [@media(max-width:950px)_and_(max-height:500px)]:min-h-11 [@media(max-width:950px)_and_(max-height:500px)]:gap-1.5 [@media(max-width:950px)_and_(max-height:500px)]:ps-2"
         data-asks-user={asksUser || undefined}
         data-slot="driver-bar"
       >
         <div
-          className="flex min-w-0 items-center gap-2.5 text-[14px]/[1.36] tracking-[-.013em] text-muted-foreground @max-[490px]/composer:gap-2 @max-[490px]/composer:text-[13px] max-md:min-h-11 max-md:text-[14px]"
+          className="flex min-w-0 items-center gap-2.5 text-[14px]/[1.36] tracking-[-.013em] text-muted-foreground @max-[490px]/composer:gap-2 @max-[490px]/composer:text-[13px] max-[820px]:min-h-11 max-[820px]:text-[14px] [@media(max-width:950px)_and_(max-height:500px)]:min-h-11 [@media(max-width:950px)_and_(max-height:500px)]:text-[14px]"
           id={labelId}
         >
           <BotOrb name={bot.name} seed={bot.seed} size={24} />
@@ -55,9 +55,9 @@ export function DriverBar({
         <div className="flex shrink-0 items-center gap-1">
           {review ? (
             <button
-              className="min-h-9 rounded-full p-1 text-[13px] font-[560] max-md:min-h-11 max-md:min-w-11"
+              // The design's signal text is the Bot's colour kept readable; `text-bot` until A1 has it.
+              className="min-h-9 rounded-md p-1 text-[13px] font-[560] text-bot max-[820px]:min-h-11 max-[820px]:min-w-11 max-[820px]:px-0 [@media(max-width:950px)_and_(max-height:500px)]:min-h-11 [@media(max-width:950px)_and_(max-height:500px)]:min-w-11"
               onClick={onReview}
-              style={{ color: "var(--signal-text, var(--foreground))" }}
               type="button"
             >
               {review}
@@ -66,10 +66,10 @@ export function DriverBar({
           <button
             aria-describedby={labelId}
             className={cn(
-              "min-h-[38px] whitespace-nowrap rounded-full px-[17px] py-2 text-[13px]/[1.25] font-[560] tracking-[-.012em] transition-colors @max-[490px]/composer:px-[13px] @max-[370px]/composer:px-[11px] max-md:min-h-11 max-md:min-w-11 max-md:px-3.5 disabled:opacity-60",
+              "min-h-[38px] whitespace-nowrap rounded-full px-[17px] py-2 text-[13px]/[1.25] font-[560] tracking-[-.012em] transition-colors @max-[490px]/composer:px-[13px] @max-[370px]/composer:px-[11px] max-[820px]:min-h-11 max-[820px]:min-w-11 max-[820px]:px-3.5 [@media(max-width:950px)_and_(max-height:500px)]:min-h-11 [@media(max-width:950px)_and_(max-height:500px)]:min-w-11 [@media(max-width:950px)_and_(max-height:500px)]:px-3.5 disabled:opacity-60",
               asksUser
-                ? "bg-transparent text-muted-foreground hover:bg-muted"
-                : "bg-secondary text-secondary-foreground hover:bg-muted active:bg-muted",
+                ? "bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
+                : "bg-bot-choice text-bot-choice-ink hover:bg-bot-choice-hover active:bg-bot-choice-hover",
             )}
             disabled={pending}
             onClick={onTakeOver}

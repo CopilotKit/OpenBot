@@ -12,6 +12,7 @@ import { BotOrb } from "@/components/agents/bot-orb";
 import type { ComposerMenuRow } from "@/components/channels/composer/message-options";
 import type { AgentChannel } from "@/lib/channels/queries";
 import { useMainChats } from "@/lib/deployment/queries";
+import { finishAttributes } from "@/lib/finish";
 import { failureSaid } from "@/lib/load-failure";
 import {
   canHandBack,
@@ -87,6 +88,10 @@ export type MainChatView = {
   onTaggedChange?: (agentIds: readonly string[]) => void;
   /** What Send will do with the tagged Bots (`useMainChatSend`), or null for an ordinary message. */
   scope?: SendScope | null;
+  /** The finish of the chat's Bot, set on the whole conversation (`finishAttributes`). */
+  finish?: string;
+  /** The transcript's name: "Chat with {Bot}" or "Subthread, {title}". */
+  transcriptLabel?: string;
 };
 
 const OFF: MainChatView = {};
@@ -258,6 +263,10 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
   };
 
   return {
+    // The Bot's saved finish joins its seed once the Bot carries one.
+    finish: finishAttributes(lead.seed)["data-finish"],
+    transcriptLabel:
+      place.kind === "main" ? `Chat with ${lead.name}` : `Subthread, ${title}`,
     hiddenMessages: hidden,
     ...(divider && dividerAt
       ? { divider: { at: dividerAt, label: divider.label } }

@@ -19,7 +19,7 @@ export type ComposerMenuRow = {
 /**
  * The + at the foot of the message box. With nothing but files behind it, it opens the file picker
  * ("Attach a file"). With rows besides (`menuRows`), it is "Message options": a menu with Attach a file
- * first and the rows under it, as the handoff's message box draws it.
+ * first and the rows under it, as the design's message box draws it.
  */
 export function MessageOptions({
   rows,

@@ -152,7 +152,13 @@ export function ConversationView({
   inPlaceOfComposer,
   composerMenuRows,
   onTaggedChange,
+  finish,
+  transcriptLabel,
 }: {
+  /** The transcript's name: "Chat with {Bot}" or "Subthread, {title}". Redesign only. */
+  transcriptLabel?: string;
+  /** The finish of the conversation's Bot (`finishAttributes`), set on the whole conversation. Redesign only. */
+  finish?: string;
   /** Told every Bot tagged in the message box: forwarded to the composer. Redesign only. */
   onTaggedChange?: ComposerProps["onTaggedChange"];
   /** Rows under "Attach a file" in the message box's + menu: Hand back, in a subthread. */
@@ -1070,6 +1076,8 @@ export function ConversationView({
     <div
       className="flex flex-col flex-1 min-h-0"
       data-slot="conversation"
+      // The conversation's Bot's colour, for everything in it that takes one (`finishAttributes`).
+      {...(finish ? { "data-finish": finish } : {})}
       ref={dropArea}
     >
       <div className="flex flex-1 min-h-0">
@@ -1086,6 +1094,7 @@ export function ConversationView({
             {...(hiddenMessages ? { hiddenMessages } : {})}
             {...(divider ? { divider } : {})}
             {...(onFollowing ? { onFollowing } : {})}
+            {...(transcriptLabel ? { label: transcriptLabel } : {})}
             threadId={threadId}
             {...(channelId ? { conversationId: channelId } : {})}
             busy={busy}
