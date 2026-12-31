@@ -7739,9 +7739,10 @@ components:
                 traceId: trace_example
     SharedConversationRefused:
       description: >-
-        Shared conversations aren't offered to the caller: this OpenBot's
-        configuration doesn't name them, or their organization switched shared
-        conversations off (SHARED_CONVERSATIONS_OFF). Or only the person who
+        Shared conversations aren't offered to the caller: they aren't out for
+        the caller's organization yet, this OpenBot's operator turned them off
+        (OPENBOT_SHARED_CONVERSATIONS=off), it is the personal edition, or the
+        organization switched them off (SHARED_CONVERSATIONS_OFF). Or only the person who
         asked the Bot may stop its turn, answer its question, decide its
         approval, or share or keep its private answer
         (CONVERSATION_ONLY_ASKER). Or the caller is in it read only, where
