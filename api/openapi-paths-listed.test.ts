@@ -8,10 +8,13 @@
  * computers operation, found only when the server tried to import its contract. This holds the two
  * lists the same, in both directions, so the next one fails here instead.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
+
+// Reads and parses every area file of the spec.
+setDefaultTimeout(15_000);
 
 const dir = join(import.meta.dir, "openapi");
 const ROOT = "common.yaml";
