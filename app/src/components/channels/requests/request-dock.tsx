@@ -91,8 +91,13 @@ export type RequestDockOptions = {
   botId: string;
   /** Who asks, said above a request with no work of its own. */
   botName: string;
-  /** A Bot's avatar seed, which picks its finish until it has one of its own; else its id. */
-  seedOf?: (botId: string) => string | undefined;
+  /**
+   * A Bot as its record draws it: the finish the person chose for it, and its avatar seed, which
+   * picks one until somebody chooses. Undefined for a Bot with no record here (its id stands in).
+   */
+  lookOf?: (
+    botId: string,
+  ) => { seed: string; finish: string | null } | undefined;
   /** Whether the conversation can take answers: a deleted Bot's can't. */
   active: boolean;
   /**
@@ -589,7 +594,9 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   /** The finish of the Bot that asks (else the conversation's Bot): its colour on what it asks. */
   const finishOf = (request: BotRequest | null | undefined) => {
     const asker = request?.askingBotId ?? request?.botId ?? botId;
-    return finishAttributes(options.seedOf?.(asker) ?? asker);
+    const look = options.lookOf?.(asker);
+    // No record of the Bot here (gone, or not shared with this person): no finish was chosen we can see.
+    return finishAttributes(look?.seed ?? asker, look ? look.finish : null);
   };
 
   const row = (id: string) => {

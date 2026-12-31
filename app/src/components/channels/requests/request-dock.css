@@ -64,7 +64,7 @@
 }
 
 /* Every plain button of the dock, at the weight of a plain one: the Button primitive's keep their own. */
-.request-dock button:where(:not([data-slot="button"])) {
+.request-dock button:where(:not([data-slot="button"], .rd-body *)) {
   font: inherit;
   letter-spacing: inherit;
   color: inherit;
@@ -75,17 +75,18 @@
   scroll-margin-block: 4px;
 }
 
-.request-dock button:disabled {
+.request-dock button:disabled:where(:not(.rd-body *)) {
   cursor: default;
   opacity: 0.6;
 }
 
-.request-dock button:focus-visible {
+.request-dock button:focus-visible:where(:not(.rd-body *)) {
   outline: 2px solid var(--rd-focus);
   outline-offset: 1px;
 }
 
-.request-dock svg {
+/* A tool's own approval body (.rd-body) is drawn as the conversation's card draws it: none of the dock's own. */
+.request-dock svg:where(:not(.rd-body *)) {
   width: 17px;
   height: 17px;
   flex: none;
@@ -245,7 +246,15 @@
   border-radius: var(--rd-radius);
 }
 
-.request-dock .rd-decision p {
+.request-dock .rd-body:empty {
+  display: none;
+}
+
+.request-dock .rd-body {
+  margin-top: 4px;
+}
+
+.request-dock .rd-decision p:where(:not(.rd-body *)) {
   margin: 0;
   font-size: 14px;
   line-height: 1.43;
