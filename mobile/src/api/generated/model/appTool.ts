@@ -14,6 +14,12 @@ export interface AppTool {
   name: string;
   /** The app's id and the action's name, joined by a slash. What a Bot is given. */
   ref: string;
+  /**
+   * The app's own title for the action, for people ("Share calendar"). Show it in place of name where it is there. Missing when the app gives none, and from a server that doesn't keep titles; an app then makes one from name.
+   * @minLength 1
+   * @maxLength 200
+   */
+  title?: string;
   /** What the app says the action does. */
   description: string;
   /** Whether the action only reads or may change something. Anything not known to be a read is a write. */

@@ -4714,6 +4714,11 @@ components:
         ref:
           type: string
           description: The app's id and the action's name, joined by a slash, as AppTool's ref.
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The app's own title for the action, as AppTool's title. Missing where it has none.
         description:
           type: string
           description: What the app says the action does.
