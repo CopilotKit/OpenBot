@@ -169,7 +169,8 @@ paths:
         The first answer wins. Nothing a person types in a conversation ever
         answers an approval: only this operation and the operations of its
         kind do. Sending again with the same Idempotency-Key answers once.
-        Recorded on the audit trail. Only the person themselves may answer it.
+        Answers to approvals and questions are recorded on the audit trail.
+        Only the person themselves may answer it.
       security:
         - webSession: []
         - appOAuth: [approvals:write]
@@ -240,9 +241,9 @@ paths:
       summary: Put a request off until later
       description: >-
         Mark one waiting request Later for the person, at the version they
-        saw, on every device they use. Later changes only where the request
-        sits: it goes behind the others and stops counting as waiting on the
-        person (counts.later), and it stays open, unanswered, at its source.
+        saw, on every device they use. Later changes only how the request is
+        listed: it carries later and stops counting as waiting on the person
+        (counts.later), and it stays open, unanswered, at its source.
         Nothing is decided, dismissed or stopped, and the Bot is told
         nothing. Later holds for that version only: when the request changes
         (a new version) it comes back by itself. A request no longer waiting
