@@ -267,8 +267,11 @@ test("a switch flipped before the Bot's approval is read does nothing, and once 
   }) as HTMLInputElement;
   expect(named.checked).toBe(true);
   expect(
-    (within(dialog).getByRole("radio", { name: "Everyone" }) as HTMLInputElement)
-      .checked,
+    (
+      within(dialog).getByRole("radio", {
+        name: "Everyone",
+      }) as HTMLInputElement
+    ).checked,
   ).toBe(false);
   expect(writes).toEqual([]);
 });
