@@ -685,7 +685,7 @@ jobs:
               throw "Missing windows-signing environment variable: $name"
             }
           }
-      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -891,7 +891,7 @@ jobs:
       # for the one step that lists.
       - name: List-only bucket session, for a first publish
         id: first_listing
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::604598162673:role/openbot-native-publish
           role-session-name: openbot-native-first-publish-check
@@ -1322,7 +1322,7 @@ jobs:
         with:
           name: native-${{ inputs.part }}-${{ inputs.host_target }}-${{ inputs.channel }}-${{ inputs.sequence }}
           path: ${{ runner.temp }}/layout
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::604598162673:role/openbot-native-publish
           role-session-name: openbot-native-part-publish
@@ -1661,7 +1661,7 @@ jobs:
         with:
           name: native-desktop-${{ inputs.host_target }}-${{ inputs.desktop_version }}
           path: ${{ runner.temp }}/layout
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::604598162673:role/openbot-native-publish
           role-session-name: openbot-native-desktop-publish
