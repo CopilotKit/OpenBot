@@ -5,6 +5,8 @@ import { HttpResponse, http } from "msw";
 import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
 import type {
+  ApplyOrganizationToolPermissionsRequest,
+  ApplyToolPermissionsRequest,
   ApprovalRule,
   ApprovalRuleChange,
   ApprovalRuleDraftBatch,
@@ -18,9 +20,204 @@ import type {
   ApprovalSettings,
   OrganizationToolPermission,
   OrganizationToolPermissionPage,
+  OrganizationToolPermissionsProposal,
   SetOrganizationToolPermissionRequest,
+  ToolPermissionsProposal,
+  ToolPermissionsResult,
+  ToolPermissionsReview,
   UpdateApprovalSettingsRequest,
 } from "../model";
+
+export const getReviewToolPermissionsResponseMock =
+  (): ToolPermissionsReview => ({
+    appId: "composio-googlecalendar",
+    appName: "Google Calendar",
+    scope: "mine",
+    readOnly: null,
+    totals: {
+      actions: 50,
+      reads: 22,
+      changes: 28,
+      willChange: 2,
+      alreadyBlocked: 2,
+      unchanged: 48,
+    },
+    loosens: false,
+    rows: [
+      {
+        toolName: "GOOGLECALENDAR_FIND_EVENT",
+        ref: "composio-googlecalendar/GOOGLECALENDAR_FIND_EVENT",
+        description: "Find events in a calendar by text or time.",
+        group: "read",
+        before: {
+          stored: "needs_approval",
+          effective: "needs_approval",
+          blockedByReadOnly: false,
+        },
+        after: {
+          stored: "needs_approval",
+          effective: "needs_approval",
+          blockedByReadOnly: false,
+        },
+        transition: "unchanged",
+        locked: null,
+      },
+      {
+        toolName: "GOOGLECALENDAR_DELETE_EVENT",
+        ref: "composio-googlecalendar/GOOGLECALENDAR_DELETE_EVENT",
+        description: "Delete an event from a calendar.",
+        group: "deleting",
+        before: {
+          stored: "needs_approval",
+          effective: "blocked",
+          blockedByReadOnly: false,
+        },
+        after: {
+          stored: "needs_approval",
+          effective: "blocked",
+          blockedByReadOnly: false,
+        },
+        transition: "unchanged",
+        locked: {
+          reason: "Your admin blocked this for everyone in the organization.",
+        },
+      },
+      {
+        toolName: "GOOGLECALENDAR_CREATE_EVENT",
+        ref: "composio-googlecalendar/GOOGLECALENDAR_CREATE_EVENT",
+        description: "Create an event in a calendar.",
+        group: "other_change",
+        before: {
+          stored: "needs_approval",
+          effective: "needs_approval",
+          blockedByReadOnly: false,
+        },
+        after: {
+          stored: "always_ask",
+          effective: "always_ask",
+          blockedByReadOnly: false,
+        },
+        transition: "tightens",
+        locked: null,
+      },
+      {
+        toolName: "GOOGLECALENDAR_PATCH_EVENT",
+        ref: "composio-googlecalendar/GOOGLECALENDAR_PATCH_EVENT",
+        description: "Change some details of an event.",
+        group: "other_change",
+        before: {
+          stored: "needs_approval",
+          effective: "needs_approval",
+          blockedByReadOnly: false,
+        },
+        after: {
+          stored: "always_ask",
+          effective: "always_ask",
+          blockedByReadOnly: false,
+        },
+        transition: "tightens",
+        locked: null,
+      },
+    ],
+    reviewToken: "rvt_3Hq9wK1sN6dB2yRf",
+  });
+
+export const getApplyToolPermissionsResponseMock =
+  (): ToolPermissionsResult => ({
+    operationId: "op_7Lb4xF2hJ9sPv6Ga",
+    review: {
+      appId: "composio-googlecalendar",
+      appName: "Google Calendar",
+      scope: "mine",
+      readOnly: null,
+      totals: {
+        actions: 50,
+        reads: 22,
+        changes: 28,
+        willChange: 2,
+        alreadyBlocked: 2,
+        unchanged: 48,
+      },
+      loosens: false,
+      rows: [
+        {
+          toolName: "GOOGLECALENDAR_FIND_EVENT",
+          ref: "composio-googlecalendar/GOOGLECALENDAR_FIND_EVENT",
+          description: "Find events in a calendar by text or time.",
+          group: "read",
+          before: {
+            stored: "needs_approval",
+            effective: "needs_approval",
+            blockedByReadOnly: false,
+          },
+          after: {
+            stored: "needs_approval",
+            effective: "needs_approval",
+            blockedByReadOnly: false,
+          },
+          transition: "unchanged",
+          locked: null,
+        },
+        {
+          toolName: "GOOGLECALENDAR_DELETE_EVENT",
+          ref: "composio-googlecalendar/GOOGLECALENDAR_DELETE_EVENT",
+          description: "Delete an event from a calendar.",
+          group: "deleting",
+          before: {
+            stored: "needs_approval",
+            effective: "blocked",
+            blockedByReadOnly: false,
+          },
+          after: {
+            stored: "needs_approval",
+            effective: "blocked",
+            blockedByReadOnly: false,
+          },
+          transition: "unchanged",
+          locked: {
+            reason: "Your admin blocked this for everyone in the organization.",
+          },
+        },
+        {
+          toolName: "GOOGLECALENDAR_CREATE_EVENT",
+          ref: "composio-googlecalendar/GOOGLECALENDAR_CREATE_EVENT",
+          description: "Create an event in a calendar.",
+          group: "other_change",
+          before: {
+            stored: "needs_approval",
+            effective: "needs_approval",
+            blockedByReadOnly: false,
+          },
+          after: {
+            stored: "always_ask",
+            effective: "always_ask",
+            blockedByReadOnly: false,
+          },
+          transition: "tightens",
+          locked: null,
+        },
+        {
+          toolName: "GOOGLECALENDAR_PATCH_EVENT",
+          ref: "composio-googlecalendar/GOOGLECALENDAR_PATCH_EVENT",
+          description: "Change some details of an event.",
+          group: "other_change",
+          before: {
+            stored: "needs_approval",
+            effective: "needs_approval",
+            blockedByReadOnly: false,
+          },
+          after: {
+            stored: "always_ask",
+            effective: "always_ask",
+            blockedByReadOnly: false,
+          },
+          transition: "tightens",
+          locked: null,
+        },
+      ],
+      reviewToken: "rvt_3Hq9wK1sN6dB2yRf",
+    },
+  });
 
 export const getGetApprovalSettingsResponseMock = (): ApprovalSettings => ({
   enforceAutoReview: false,
@@ -67,6 +264,157 @@ export const getSetOrganizationToolPermissionResponseMock =
     toolName: "GMAIL_DELETE_MESSAGE",
     level: "blocked",
     updatedAt: "2026-12-15T09:30:00Z",
+  });
+
+export const getReviewOrganizationToolPermissionsResponseMock =
+  (): ToolPermissionsReview => ({
+    appId: "composio-googlecalendar",
+    appName: "Google Calendar",
+    scope: "organization",
+    readOnly: { before: false, after: true },
+    totals: {
+      actions: 50,
+      reads: 22,
+      changes: 28,
+      willChange: 26,
+      alreadyBlocked: 2,
+      unchanged: 24,
+    },
+    loosens: false,
+    rows: [
+      {
+        toolName: "GOOGLECALENDAR_FIND_EVENT",
+        ref: "composio-googlecalendar/GOOGLECALENDAR_FIND_EVENT",
+        description: "Find events in a calendar by text or time.",
+        group: "read",
+        before: {
+          stored: "members_choose",
+          effective: "members_choose",
+          blockedByReadOnly: false,
+        },
+        after: {
+          stored: "members_choose",
+          effective: "members_choose",
+          blockedByReadOnly: false,
+        },
+        transition: "unchanged",
+        locked: null,
+      },
+      {
+        toolName: "GOOGLECALENDAR_DELETE_EVENT",
+        ref: "composio-googlecalendar/GOOGLECALENDAR_DELETE_EVENT",
+        description: "Delete an event from a calendar.",
+        group: "deleting",
+        before: {
+          stored: "blocked",
+          effective: "blocked",
+          blockedByReadOnly: false,
+        },
+        after: {
+          stored: "blocked",
+          effective: "blocked",
+          blockedByReadOnly: true,
+        },
+        transition: "unchanged",
+        locked: null,
+      },
+      {
+        toolName: "GOOGLECALENDAR_CREATE_EVENT",
+        ref: "composio-googlecalendar/GOOGLECALENDAR_CREATE_EVENT",
+        description: "Create an event in a calendar.",
+        group: "other_change",
+        before: {
+          stored: "members_choose",
+          effective: "members_choose",
+          blockedByReadOnly: false,
+        },
+        after: {
+          stored: "members_choose",
+          effective: "blocked",
+          blockedByReadOnly: true,
+        },
+        transition: "tightens",
+        locked: null,
+      },
+    ],
+    reviewToken: "rvt_8Jx2mQ4vL0pZ7cTq",
+  });
+
+export const getApplyOrganizationToolPermissionsResponseMock =
+  (): ToolPermissionsResult => ({
+    operationId: "op_5Tz1cV8nRk3mWq0e",
+    review: {
+      appId: "composio-googlecalendar",
+      appName: "Google Calendar",
+      scope: "organization",
+      readOnly: { before: false, after: true },
+      totals: {
+        actions: 50,
+        reads: 22,
+        changes: 28,
+        willChange: 26,
+        alreadyBlocked: 2,
+        unchanged: 24,
+      },
+      loosens: false,
+      rows: [
+        {
+          toolName: "GOOGLECALENDAR_FIND_EVENT",
+          ref: "composio-googlecalendar/GOOGLECALENDAR_FIND_EVENT",
+          description: "Find events in a calendar by text or time.",
+          group: "read",
+          before: {
+            stored: "members_choose",
+            effective: "members_choose",
+            blockedByReadOnly: false,
+          },
+          after: {
+            stored: "members_choose",
+            effective: "members_choose",
+            blockedByReadOnly: false,
+          },
+          transition: "unchanged",
+          locked: null,
+        },
+        {
+          toolName: "GOOGLECALENDAR_DELETE_EVENT",
+          ref: "composio-googlecalendar/GOOGLECALENDAR_DELETE_EVENT",
+          description: "Delete an event from a calendar.",
+          group: "deleting",
+          before: {
+            stored: "blocked",
+            effective: "blocked",
+            blockedByReadOnly: false,
+          },
+          after: {
+            stored: "blocked",
+            effective: "blocked",
+            blockedByReadOnly: true,
+          },
+          transition: "unchanged",
+          locked: null,
+        },
+        {
+          toolName: "GOOGLECALENDAR_CREATE_EVENT",
+          ref: "composio-googlecalendar/GOOGLECALENDAR_CREATE_EVENT",
+          description: "Create an event in a calendar.",
+          group: "other_change",
+          before: {
+            stored: "members_choose",
+            effective: "members_choose",
+            blockedByReadOnly: false,
+          },
+          after: {
+            stored: "members_choose",
+            effective: "blocked",
+            blockedByReadOnly: true,
+          },
+          transition: "tightens",
+          locked: null,
+        },
+      ],
+      reviewToken: "rvt_8Jx2mQ4vL0pZ7cTq",
+    },
   });
 
 export const getListApprovalRulesResponseMock = (): ApprovalRulePage => ({
@@ -176,6 +524,84 @@ export const getBatchCreateApprovalRulesResponseMock =
       },
     ],
   });
+
+export const getReviewToolPermissionsMockHandler = (
+  overrideResponse?:
+    | ToolPermissionsReview
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; personId: string; appId: string },
+            ToolPermissionsProposal
+          >
+        >[0],
+      ) => Promise<ToolPermissionsReview> | ToolPermissionsReview),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; personId: string; appId: string },
+    ToolPermissionsProposal
+  >(
+    "*/api/v2/organizations/:organizationId/people/:personId/tool-permissions/:appId/review",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; personId: string; appId: string },
+          ToolPermissionsProposal
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReviewToolPermissionsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getApplyToolPermissionsMockHandler = (
+  overrideResponse?:
+    | ToolPermissionsResult
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; personId: string; appId: string },
+            ApplyToolPermissionsRequest
+          >
+        >[0],
+      ) => Promise<ToolPermissionsResult> | ToolPermissionsResult),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; personId: string; appId: string },
+    ApplyToolPermissionsRequest
+  >(
+    "*/api/v2/organizations/:organizationId/people/:personId/tool-permissions/:appId/apply",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; personId: string; appId: string },
+          ApplyToolPermissionsRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getApplyToolPermissionsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
 
 export const getGetApprovalSettingsMockHandler = (
   overrideResponse?:
@@ -299,6 +725,84 @@ export const getSetOrganizationToolPermissionMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getSetOrganizationToolPermissionResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReviewOrganizationToolPermissionsMockHandler = (
+  overrideResponse?:
+    | ToolPermissionsReview
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; appId: string },
+            OrganizationToolPermissionsProposal
+          >
+        >[0],
+      ) => Promise<ToolPermissionsReview> | ToolPermissionsReview),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; appId: string },
+    OrganizationToolPermissionsProposal
+  >(
+    "*/api/v2/organizations/:organizationId/tool-permissions/:appId/review",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; appId: string },
+          OrganizationToolPermissionsProposal
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReviewOrganizationToolPermissionsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getApplyOrganizationToolPermissionsMockHandler = (
+  overrideResponse?:
+    | ToolPermissionsResult
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; appId: string },
+            ApplyOrganizationToolPermissionsRequest
+          >
+        >[0],
+      ) => Promise<ToolPermissionsResult> | ToolPermissionsResult),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; appId: string },
+    ApplyOrganizationToolPermissionsRequest
+  >(
+    "*/api/v2/organizations/:organizationId/tool-permissions/:appId/apply",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; appId: string },
+          ApplyOrganizationToolPermissionsRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getApplyOrganizationToolPermissionsResponseMock(),
         { status: 200 },
       );
     },
@@ -538,10 +1042,14 @@ export const getBatchCreateApprovalRulesMockHandler = (
   );
 };
 export const getApprovalRulesMock = () => [
+  getReviewToolPermissionsMockHandler(),
+  getApplyToolPermissionsMockHandler(),
   getGetApprovalSettingsMockHandler(),
   getUpdateApprovalSettingsMockHandler(),
   getListOrganizationToolPermissionsMockHandler(),
   getSetOrganizationToolPermissionMockHandler(),
+  getReviewOrganizationToolPermissionsMockHandler(),
+  getApplyOrganizationToolPermissionsMockHandler(),
   getListApprovalRulesMockHandler(),
   getCreateApprovalRuleMockHandler(),
   getUpdateApprovalRuleMockHandler(),

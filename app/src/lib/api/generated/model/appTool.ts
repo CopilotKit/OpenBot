@@ -3,6 +3,7 @@
  */
 import type { AppToolEffect } from "./appToolEffect";
 import type { OrganizationToolPermissionLevelAnswer } from "./organizationToolPermissionLevelAnswer";
+import type { ToolActionGroup } from "./toolActionGroup";
 import type { ToolPermissionLevelAnswer } from "./toolPermissionLevelAnswer";
 
 /**
@@ -25,4 +26,8 @@ export interface AppTool {
   permission?: ToolPermissionLevelAnswer;
   /** What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions. */
   organizationPermission?: OrganizationToolPermissionLevelAnswer;
+  /** The kind of action this is, by the server's own reading of the app's catalog, for picking actions to change together. Missing from a server that doesn't group actions. */
+  group?: ToolActionGroup;
+  /** Whether no Bot may use this action because an administrator made the app read-only for everybody (organizationReadOnly) and the action isn't a confirmed read. What was set for the action is kept and applies again when read-only is turned off. Missing from a server without read-only apps. */
+  blockedByReadOnly?: boolean;
 }

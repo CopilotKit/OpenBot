@@ -98,4 +98,6 @@ export interface App {
   tools: AppTool[];
   /** Actions Bots were given that the app no longer offers. Empty for a healthy app. */
   withdrawn: AppWithdrawnGrant[];
+  /** Whether an administrator made the app read-only for everybody's Bots (applyOrganizationToolPermissions): every action that isn't a confirmed read is blocked, actions the app adds later included. Missing from a server without read-only apps. */
+  organizationReadOnly?: boolean;
 }
