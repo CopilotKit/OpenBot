@@ -1,5 +1,6 @@
 import { dateTimeFormat } from "@openbot/shared/time-text";
 import { type ComponentType, Fragment, type ReactNode } from "react";
+import { useUnfold } from "@/components/gallery/fold";
 import {
   type Icon,
   IconAlertTriangle,
@@ -140,7 +141,9 @@ export function GovernanceChangeDetails({
 
 /**
  * A change's rows behind one press: "Review 26 changes", opened in place. Closed at first, so the
- * summary above is what is read, and never cut: every row is there once it is open.
+ * summary above is what is read, and never cut: every row is there once it is open. Drawn in a card
+ * folded to fit the chat (the approval card's body), opening it opens that fold too, so one press
+ * shows every row rather than three of them over a second Show all.
  */
 function ClosedChangeRows({
   changes,
@@ -149,8 +152,14 @@ function ClosedChangeRows({
   changes: GovernanceChange["changes"];
   icon: ComponentType<{ className?: string }>;
 }) {
+  const unfold = useUnfold();
   return (
-    <Collapsible data-change-rows="closed-at-first">
+    <Collapsible
+      data-change-rows="closed-at-first"
+      onOpenChange={(open) => {
+        if (open) unfold();
+      }}
+    >
       <CollapsibleTrigger
         render={<Button className="-ml-2" size="sm" variant="ghost" />}
       >

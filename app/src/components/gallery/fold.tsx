@@ -1,7 +1,9 @@
 import {
+  createContext,
   type ReactNode,
   type RefObject,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -144,11 +146,40 @@ const AROUND_PX = 24;
  * whose other parts (its title, the button that sends) stand `rest` pixels: `SHARE` of what shows,
  * and never so much that the card as a whole stands taller than the chat.
  */
-export function foldLimit(visible: number, rest = 0): number {
+export function foldLimit(visible: number, rest = 0, share = SHARE): number {
   return Math.max(
     FLOOR_PX,
-    Math.min(Math.round(visible * SHARE), visible - rest - AROUND_PX),
+    Math.min(Math.round(visible * share), visible - rest - AROUND_PX),
   );
+}
+
+/**
+ * Opens the fold a control sits in: a control that discloses more in place (Review 26 changes)
+ * shows all of it with one press, not a second Show all under what it opened. Does nothing outside
+ * a fold.
+ */
+const UnfoldContext = createContext<() => void>(() => {});
+
+/** The function that opens the fold around the caller (see `UnfoldContext`). */
+export function useUnfold(): () => void {
+  return useContext(UnfoldContext);
+}
+
+/**
+ * How tall the card's other parts stand, for the fold `element`: the card less this fold, and less
+ * what a fold that gives way (`gives`) could still shed down to its floor. So the choices of a
+ * decision card are measured against a body already folded as far as it goes, and are never folded
+ * to make room for a body that could be folded instead.
+ */
+function restOf(card: HTMLElement, element: HTMLElement, gives: boolean) {
+  let rest = card.offsetHeight - element.offsetHeight;
+  if (!gives)
+    for (const other of card.querySelectorAll<HTMLElement>(
+      "[data-chat-fold-gives]",
+    ))
+      if (other !== element && other.closest("[data-chat-card]") === card)
+        rest -= Math.max(0, other.offsetHeight - FLOOR_PX);
+  return Math.max(0, rest);
 }
 
 /** Marks the card a fold is part of, so the fold leaves room for the card's other parts. */
@@ -159,17 +190,26 @@ export const CHAT_CARD = { "data-chat-card": "" } as const;
  *
  * `className` is the folded box's own; `controlsClassName` places the Show all row, which is drawn
  * only when there is more than fits. `fade` is the colour the foot fades into: the card's surface.
+ *
+ * A card with two folds says which one gives way: `gives` on the part that folds first (a decision
+ * card's body), whose height the card's other folds don't count past its floor, and `share` on a
+ * part that may take all the room the card leaves it (a decision card's choices, folded only when
+ * they are too many to fit the chat on their own).
  */
 export function ChatFold({
   children,
   className,
   controlsClassName,
   fade = "from-card",
+  gives = false,
+  share = SHARE,
 }: {
   children: ReactNode;
   className?: string;
   controlsClassName?: string;
   fade?: string;
+  gives?: boolean;
+  share?: number;
 }) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -177,8 +217,9 @@ export function ChatFold({
   const visible = useVisibleChatHeight(box);
   // The card's other parts, beside this fold: its title, the button that sends.
   const [rest, setRest] = useState(0);
-  const limit = visible === null ? null : foldLimit(visible, rest);
+  const limit = visible === null ? null : foldLimit(visible, rest, share);
   const [open, setOpen] = useState(false);
+  const unfold = useCallback(() => setOpen(true), []);
   const [long, setLong] = useState(false);
   // Show less moves the card's top into view when folding it would leave the reader below it.
   const [refold, setRefold] = useState(false);
@@ -198,9 +239,8 @@ export function ChatFold({
       was ? height > limit - STAY_FOLDED_PX : height > limit + 1,
     );
     const card = element.closest("[data-chat-card]");
-    if (card instanceof HTMLElement)
-      setRest(Math.max(0, card.offsetHeight - element.offsetHeight));
-  }, [limit]);
+    if (card instanceof HTMLElement) setRest(restOf(card, element, gives));
+  }, [limit, gives]);
   // After every render (what the card was given decides it), and whenever its content or its card
   // resizes: a card still being written grows, and pictures and fonts arrive late.
   useLayoutEffect(measure);
@@ -230,6 +270,7 @@ export function ChatFold({
     <>
       <div
         className={cn("relative", folded && "overflow-hidden", className)}
+        data-chat-fold-gives={gives ? "" : undefined}
         data-folded={folded ? "" : undefined}
         data-slot="chat-fold"
         // Named only for the button that opens it, so a card that fits draws the same every time.
@@ -245,7 +286,11 @@ export function ChatFold({
         ref={box}
         style={folded ? { maxHeight: limit } : undefined}
       >
-        <div ref={content}>{children}</div>
+        <div ref={content}>
+          <UnfoldContext.Provider value={unfold}>
+            {children}
+          </UnfoldContext.Provider>
+        </div>
         {folded ? (
           <div
             aria-hidden

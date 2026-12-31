@@ -691,3 +691,102 @@ describe.skipIf(!asked)(
             );
   },
 );
+
+/** Whether the person can see and press `locator`: scrolled to, and what the browser hits at its centre. */
+async function reachable(locator: ReturnType<Page["locator"]>) {
+  await locator.scrollIntoViewIfNeeded();
+  return locator.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(
+      rect.left + rect.width / 2,
+      rect.top + rect.height / 2,
+    );
+    return hit !== null && (element === hit || element.contains(hit));
+  });
+}
+
+/**
+ * An approval card's choices are never folded away with what it asks, and Review N changes shows
+ * every row with one press, at the window's real height.
+ *
+ * FOUND BY THE CONNECTOR PERMISSIONS JOURNEY (31 Dec 2026). The waiting card folded its body and its
+ * choices together: at 390 × 844 the body of a change to 26 actions took the fold's height, and only
+ * "Allow once" was in view, Deny under Show all. Opening Review 26 changes showed three rows over a
+ * second Show all. The card scenes above are drawn in a window tall enough never to fold; these are
+ * drawn at the sizes a person reads them at.
+ */
+describe.skipIf(!asked)(
+  "the read-only approval card at a real window's height",
+  () => {
+    const screen = SCREENS.find((one) => one.name === "cards-read-only");
+    if (!screen) throw new Error("no read-only scene");
+    for (const engine of engines)
+      for (const size of [WIDE, PHONE])
+        test(`every choice in view and every row one press away, in ${engine}, ${size.width}px`, async () => {
+          const page = await open(screen, engine, "light", size);
+          try {
+            const card = page
+              .getByRole("region", { name: "Waiting for your approval" })
+              .first();
+            const choices = card.locator("[data-slot=decision-card] label");
+            await expectSettled(() => choices.count()).toBeGreaterThan(1);
+            const everyChoice = async () => {
+              // In no folded box, and on top where each is drawn.
+              expect(
+                await card.locator("[data-folded] input[type=radio]").count(),
+              ).toBe(0);
+              for (const choice of await choices.all())
+                expect({
+                  choice: await choice.textContent(),
+                  reachable: await reachable(choice),
+                }).toEqual({
+                  choice: await choice.textContent(),
+                  reachable: true,
+                });
+            };
+            await everyChoice();
+
+            await card
+              .getByRole("button", { name: "Review 26 changes" })
+              .click();
+            await expectSettled(() =>
+              card.locator("[data-testid=before-after]").count(),
+            ).toBe(26);
+            await page.addStyleTag({
+              content: await stylesheet(
+                await page.evaluate(() => [
+                  ...new Set(
+                    [...document.querySelectorAll("[class]")].flatMap(
+                      (element) => [...element.classList],
+                    ),
+                  ),
+                ]),
+              ),
+            });
+            await still(page);
+            // Every row, with no second Show all under what it opened.
+            await expectSettled(() =>
+              card.locator("[data-folded]").count(),
+            ).toBe(0);
+            expect(
+              await card.getByRole("button", { name: "Show all" }).count(),
+            ).toBe(0);
+            expect(
+              await reachable(
+                card.locator("[data-testid=before-after]").last(),
+              ),
+            ).toBe(true);
+            await everyChoice();
+            if (shots)
+              await page.screenshot({
+                path: join(
+                  shots,
+                  `read-only-approval-open-${engine}-${size.width}.png`,
+                ),
+              });
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+  },
+);
