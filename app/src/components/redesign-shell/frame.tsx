@@ -28,8 +28,11 @@ import { SubthreadList } from "./subthread-list/subthread-list";
  * app keeps today's frame, untouched.
  */
 export function RedesignFrame({
+  foot,
   list,
 }: {
+  /** Under the page, at the foot of the screen: the phone's tab bar in Settings. */
+  foot?: ReactNode;
   /** What sits beside the Bot rail in place of the subthreads: Settings' own navigation. */
   list?: ReactNode;
 } = {}) {
@@ -44,14 +47,14 @@ export function RedesignFrame({
     <KeptStateProvider>
       <ShellProvider>
         <SidePanelProvider>
-          <Shell list={list} />
+          <Shell foot={foot} list={list} />
         </SidePanelProvider>
       </ShellProvider>
     </KeptStateProvider>
   );
 }
 
-function Shell({ list }: { list?: ReactNode }) {
+function Shell({ foot, list }: { foot?: ReactNode; list?: ReactNode }) {
   const shell = useShell();
   useShellHotkeys();
   const overlay = shell.small && shell.railsOpen;
@@ -99,6 +102,7 @@ function Shell({ list }: { list?: ReactNode }) {
           <NeedsYouPanel />
           <ItemDialog />
         </div>
+        {foot}
       </div>
       <SidePanelHost />
     </div>

@@ -10,13 +10,13 @@ import {
   IconChevronRight,
   IconCreditCard,
   IconDownload,
-  IconInbox,
+  IconLayoutGrid,
+  IconListCheck,
   IconOrganization,
   IconPlug,
   IconShield,
   IconShieldKey,
   IconStack2,
-  IconUserAccount,
 } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-parts";
 import { routeExists } from "@/components/layout/redesign-page";
@@ -77,6 +77,7 @@ export function GeneralRows() {
   const exists = (path: string) => routeExists(router, path);
 
   const preferences: Row[] = [
+    fromSection("notifications"),
     {
       key: "account-access",
       title: "Account access",
@@ -89,7 +90,6 @@ export function GeneralRows() {
       icon: IconDownload,
       to: ["/settings/import"],
     },
-    fromSection("notifications"),
   ];
   const yourBots: Row[] = [fromSection("every-bot"), fromSection("connectors")];
   const organization: Row[] = [
@@ -100,7 +100,7 @@ export function GeneralRows() {
     {
       key: "explore",
       title: "Explore Bots",
-      icon: IconUserAccount,
+      icon: IconLayoutGrid,
       to: ["/bots"],
     },
     {
@@ -109,7 +109,7 @@ export function GeneralRows() {
       icon: IconCanvas,
       to: ["/artifacts"],
     },
-    { key: "inbox", title: "Inbox", icon: IconInbox, to: ["/inbox"] },
+    { key: "inbox", title: "Inbox", icon: IconListCheck, to: ["/inbox"] },
   ];
 
   const draw = (rows: Row[], lead?: ReactNode) => {
