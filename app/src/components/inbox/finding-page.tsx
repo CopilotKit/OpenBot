@@ -27,6 +27,7 @@ import {
   checkInItemQueryOptions,
 } from "@/lib/check-in-items/queries";
 import { finishAttributes } from "@/lib/finish";
+import { useBackTo } from "@/lib/history-trail";
 import { pressedKey } from "@/lib/hotkeys/hotkeys";
 import { inBackground } from "@/lib/in-background";
 import { inboxTitle, rowWhen } from "@/lib/inbox/model";
@@ -402,6 +403,9 @@ function Frame({
   children?: ReactNode;
   botId?: string | undefined;
 }) {
+  // Back as every page's Back goes: through the history when Inbox is the page before, so it comes
+  // back as it was left (its tab, its place); to Inbox otherwise.
+  const backTo = useBackTo({ to: "/inbox" });
   return (
     <main
       aria-labelledby="inbox-title"
@@ -413,7 +417,12 @@ function Frame({
         Skip to Finding
       </a>
       <div className="inbox-bar">
-        <Link aria-label="Back to Inbox" className="inbox-glyph" to="/inbox">
+        <Link
+          aria-label="Back to Inbox"
+          className="inbox-glyph"
+          onClick={backTo}
+          to="/inbox"
+        >
           <IconArrowLeft aria-hidden="true" />
         </Link>
       </div>

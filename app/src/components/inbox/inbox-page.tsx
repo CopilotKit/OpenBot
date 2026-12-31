@@ -9,7 +9,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { IconRefresh } from "@/components/icons";
 import type { TaskListEntry } from "@/lib/api/generated/model";
 import {
   dismissable,
@@ -32,6 +31,7 @@ import { useInbox } from "@/lib/inbox/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { entryPlace } from "@/lib/tasks-list/place";
 import { queryClient } from "@/query-client";
+import { CheckNow, InboxOptions } from "./header-controls";
 import { InboxRow, type InboxSwipeActions } from "./row";
 import { UndoBar } from "./undo-bar";
 import { useUndo } from "./use-undo";
@@ -279,15 +279,8 @@ export function InboxPage({
           Inbox
         </h1>
         <span className="inbox-heading-space" />
-        <button
-          aria-label="Refresh"
-          className="inbox-glyph"
-          disabled={inbox.list.isFetching}
-          onClick={() => void inbox.list.refetch()}
-          type="button"
-        >
-          <IconRefresh aria-hidden="true" />
-        </button>
+        <CheckNow zone={inbox.list.data?.day?.timeZone} />
+        <InboxOptions />
       </header>
       <div className="inbox-body">
         {/* biome-ignore lint/a11y/useSemanticElements: pressed buttons that pick a view, as the design names them; a fieldset is a form's. */}

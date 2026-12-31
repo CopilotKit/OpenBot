@@ -64,8 +64,8 @@ A Bot's own Routines page keeps its rows, every one the same sentence in four pa
 
 - **What** it is: the routine's instruction, the goal's title, or what the Bot's proactive check watches.
 - **Starts**: a routine's schedule; for a goal, the routines that run it and the events that wake
-  it, or when you ask; for a proactive check, its **How often**, or its Chief of Staff's schedule
-  when it reports to one.
+  it, or when you ask; for a proactive check, its **How often**, or the schedule of your checks
+  across Bots when it reports to them.
 - **Does**: whether it acts, or only tells you.
 - **Until**: until you stop it, or, for a goal, the outcome that completes it.
 
@@ -116,8 +116,8 @@ This is how a scheduled task that belongs to a conversation runs in Claude Code 
 session, or a project's thread), ChatGPT (a task scheduled in a chat) and Codex (a thread
 automation): each run returns to the same conversation with its context.
 
-Routine runs are not on your Chief of Staff's lists: **Made** lists the artifacts your Bots made for
-you, and **Done** on **All tasks** is what on that list was finished today. Both link here.
+Routine runs are not in your Inbox: **Done today** in your Inbox is what on that list was finished
+today, and it links here.
 
 ## Creating one
 
@@ -318,7 +318,7 @@ What still stops a run early:
   whose steps keep turning up nothing new, is told once, then stopped, and writes its answer from
   what it has.
 - **Its spending limit.** A run that has used a lot of the model pauses at its spending limit. A
-  routine's, a goal's or a check-in's run waits for you under **Needs you**, with what it has done so
+  routine's, a goal's or a check-in's run waits for you in your Inbox, under **For review**, with what it has done so
   far, what it found, or what it kept doing; **Keep going** carries it on from where it stopped, and
   **Stop here** has the Bot write its answer from what it has. A run nobody can answer, such as a task
   or a Bot asked by another Bot, ends there with what it found instead of waiting. See
@@ -335,8 +335,9 @@ A routine whose work reaches its spending limit every time is better split into 
 each of which fits in one run.
 
 A proactive check runs in a conversation of its own that you don't see, so a check that stops says
-so on its line in **Routines** and on its own page, and on the Chief of Staff's page for its run.
-What it raised before it stopped is in **Needs you**; **Run now** looks again.
+so on its line in **Routines** and on its own page, and in your checks across Bots' **Recent checks**
+for its run. What it raised before it stopped is in your Inbox, under **For review**; **Run now**
+looks again.
 
 A stopped run is reported the way the leading agents report one: as its own outcome, never as a
 success. Claude Code's result is `error_max_turns`, and the OpenAI Agents SDK raises

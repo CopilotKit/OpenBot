@@ -276,6 +276,7 @@ import {
 import { botFinish } from "@/lib/finish";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
+import { waitingFrom } from "@/lib/main-chat/driver";
 import { conversationModelQueryOptions } from "@/lib/models/queries";
 import {
   useConversationModel,
@@ -5048,7 +5049,14 @@ export function ChannelChat({
     agent,
     messages: transcript,
     bots: scopeBots(agentProfiles),
-    waiting: question ? { kind: "question" } : { kind: "none" },
+    // What waits, from the requests the server lists for this conversation where it serves them.
+    waiting: requestDock.on
+      ? waitingFrom(requestDock.requests)
+      : question
+        ? { kind: "question" }
+        : { kind: "none" },
+    // Review brings the waiting request forward in the dock, where it is decided.
+    ...(requestDock.on ? { onReview: requestDock.review } : {}),
     inCall: call.active,
   });
   const sendFromMainChat = useMainChatSend();

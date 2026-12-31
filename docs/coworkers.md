@@ -54,7 +54,8 @@ Where OpenBot shows its new design, New Bot is one small window rather than a si
   server first).
 - **Connectors & computer** lists the accounts you've connected, each with a switch. **Every switch
   starts off**: turn on only what this Bot should use. A connector left off is refused to the Bot, so
-  it stays off later too. Where your organization offers it, **Isolated computer** gives the Bot a
+  it stays off later too. A connector you connect after that goes to all your Bots, new ones
+  included. Where your organization offers it, **Isolated computer** gives the Bot a
   computer of its own, at extra cost.
 - **Private** or **Organization** (bottom left) says who can use the Bot.
 - **Create Bot** makes it and opens it, ready for your first message. Escape goes back one screen, and
@@ -338,15 +339,15 @@ to ask, wherever you meet it:
 - **On Tasks.** What the Bot found for you is off the list, and a line says how many items and the
   same reason. Your other Bots' items stay. Once the Bot is shared with you again, its items come
   back by themselves.
-- **Your Chief of Staff** keeps working with the Bots you still have, and says which one you lost.
+- **Your checks across Bots** keep working with the Bots you still have, and say which one you lost.
 - **Look now and Run now** on its proactive check say the same reason.
 
 A Bot with no owner (one an admin made for everyone) says to ask an admin. To get a Bot back, ask
 the person named, or an admin, to share it with you again.
 
-The server says this on a conversation as `unavailableBot`, on the check-in items and Tasks lists as
-`unavailable`, on Run now as `unavailable`, and to a Chief of Staff as a `bot_unavailable` fact
-(api/openapi.yaml). A Bot reading your Tasks list with its Tasks list tool gets the same `unavailable`
+The server says this on a conversation as `unavailableBot`, on the check-in items and Inbox lists as
+`unavailable`, on Run now as `unavailable`, and to your checks across Bots as a `bot_unavailable` fact
+(api/openapi.yaml). A Bot reading your Inbox with its `manage_tasks_list` tool gets the same `unavailable`
 list, so any Bot you ask can explain what went missing and who to ask.
 
 ## Default engine

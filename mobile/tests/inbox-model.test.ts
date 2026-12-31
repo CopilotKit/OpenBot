@@ -20,6 +20,7 @@ import {
   searchTarget,
   tabTotal,
 } from "../src/inbox/inbox-model";
+import { unbreakable } from "../src/shared-copy/tool-name";
 
 const entry = (over: Partial<InboxEntry> & { id: string }): InboxEntry => ({
   kind: "item",
@@ -162,8 +163,10 @@ describe("the row a link names", () => {
 describe("days and times, in the person's zone", () => {
   const day = { date: "2026-12-31", timeZone: "America/New_York" };
   test("a row says its Bot and the time in the person's zone, whatever the phone's", () => {
-    // 15:51 UTC is 10:51 AM in New York.
-    expect(rowMeta(entry({ id: "item:a" }), day)).toBe("Ada · 10:51 AM");
+    // 15:51 UTC is 10:51 AM in New York, held together so it never breaks before AM.
+    expect(rowMeta(entry({ id: "item:a" }), day)).toBe(
+      `Ada · ${unbreakable("10:51 AM")}`,
+    );
   });
   test("one raised on another day says the day", () => {
     expect(
@@ -183,8 +186,10 @@ describe("days and times, in the person's zone", () => {
   test("Today, Yesterday, then the date, the year only when another", () => {
     expect(dayLabel("2026-12-31", "2026-12-31")).toBe("Today");
     expect(dayLabel("2026-12-30", "2026-12-31")).toBe("Yesterday");
-    expect(dayLabel("2026-12-20", "2026-12-31")).toBe("Dec 20");
-    expect(dayLabel("2025-12-20", "2026-01-02")).toBe("Dec 20, 2025");
+    expect(dayLabel("2026-12-20", "2026-12-31")).toBe(unbreakable("Dec 20"));
+    expect(dayLabel("2025-12-20", "2026-01-02")).toBe(
+      unbreakable("Dec 20, 2025"),
+    );
     expect(dayLabel("2025-12-31", "2026-01-01")).toBe("Yesterday");
   });
   test("history groups by the server's day for each entry, newest first", () => {
@@ -200,7 +205,7 @@ describe("days and times, in the person's zone", () => {
     expect(groups.map((group) => [group.label, group.entries.length])).toEqual([
       ["Today", 1],
       ["Yesterday", 2],
-      ["Nov 2", 1],
+      [unbreakable("Nov 2"), 1],
     ]);
   });
 });

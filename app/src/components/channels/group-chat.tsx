@@ -909,7 +909,7 @@ export function GroupChat({
         {driverId ? (
           <div className="mb-1.5">
             <DrivingLine
-              error={takeOver.error?.message}
+              error={takeOver.error}
               onTakeOver={
                 readOnly || !takeOver.ready
                   ? undefined

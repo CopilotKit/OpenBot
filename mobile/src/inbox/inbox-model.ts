@@ -18,6 +18,7 @@ import type {
   TaskListDay,
   TaskListEntry,
 } from "../api/generated/model";
+import { formatDate, formatTime } from "../shared-copy/tool-name";
 
 /** What of an entry the Inbox reads. Every enum is open: a value it doesn't know reads as the nearest it does. */
 export type InboxEntry = Pick<
@@ -150,24 +151,17 @@ export function holderOf(entry: Pick<InboxEntry, "bots">) {
 export function clockTime(at: string, timeZone?: string): string {
   const when = new Date(at);
   if (Number.isNaN(when.getTime())) return "";
-  // Newer ICU puts a narrow no-break space before AM and PM; Hermes and older engines a plain one. One answer.
-  const plain = (text: string) => text.replace(/[  ]/g, " ");
+  // Through the shared time text, so "10:51 AM" never breaks before AM, on every engine alike.
+  const shape = { hour: "numeric", minute: "2-digit" } as const;
   try {
-    return plain(
-      new Intl.DateTimeFormat("en-US", {
-        hour: "numeric",
-        minute: "2-digit",
-        ...(timeZone ? { timeZone } : {}),
-      }).format(when),
+    return formatTime(
+      when,
+      { ...shape, ...(timeZone ? { timeZone } : {}) },
+      "en-US",
     );
   } catch {
     // A zone this phone doesn't know: its own clock, rather than no time.
-    return plain(
-      new Intl.DateTimeFormat("en-US", {
-        hour: "numeric",
-        minute: "2-digit",
-      }).format(when),
-    );
+    return formatTime(when, shape, "en-US");
   }
 }
 
@@ -177,12 +171,18 @@ export function dayIn(at: string, timeZone?: string): string | null {
   if (Number.isNaN(when.getTime())) return null;
   try {
     // en-CA writes dates as YYYY-MM-DD.
-    return new Intl.DateTimeFormat("en-CA", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      ...(timeZone ? { timeZone } : {}),
-    }).format(when);
+    return (
+      formatDate(
+        when,
+        {
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          ...(timeZone ? { timeZone } : {}),
+        },
+        "en-CA",
+      ) || null
+    );
   } catch {
     return null;
   }
@@ -221,12 +221,16 @@ export function dayLabel(on: string, today: string): string {
   if (!year || !month || !date) return on;
   const asDate = new Date(Date.UTC(year, month - 1, date));
   const sameYear = today.slice(0, 4) === on.slice(0, 4);
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    ...(sameYear ? {} : { year: "numeric" }),
-    timeZone: "UTC",
-  }).format(asDate);
+  return formatDate(
+    asDate,
+    {
+      month: "short",
+      day: "numeric",
+      ...(sameYear ? {} : { year: "numeric" }),
+      timeZone: "UTC",
+    },
+    "en-US",
+  );
 }
 
 /** A YYYY-MM-DD day moved by whole days. */

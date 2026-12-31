@@ -2,6 +2,7 @@ import { IconDeviceDesktop } from "@/components/icons";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { useComputerControl } from "@/lib/computers/use-control";
+import { useListWords } from "@/lib/inbox/design-words";
 import { useSignInAtWheel } from "@/lib/passwords/at-wheel";
 import { passwordKeys } from "@/lib/passwords/queries";
 import { queryClient } from "@/query-client";
@@ -109,6 +110,7 @@ export function ComputerChatControls({
         control.secretWanted !== undefined),
   );
   const inUse = useComputerInUse(noComputers ? undefined : computerId);
+  const listWords = useListWords();
   const promptKey = needsYou
     ? `${computerId}:${control?.secretWanted ?? control?.request?.id ?? "human"}`
     : null;
@@ -136,7 +138,7 @@ export function ComputerChatControls({
       <IconDeviceDesktop className="size-4.5" />
       {needsYou ? (
         <span
-          aria-label="Needs you"
+          aria-label={listWords.input}
           className="absolute top-1 right-1 size-2 rounded-full bg-warning ring-2 ring-background"
           role="img"
         />

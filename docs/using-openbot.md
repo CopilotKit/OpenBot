@@ -74,7 +74,7 @@ to start a conversation with it. **All Bots** opens the Bots page, with the rest
 
 ### Choose which Bot answers
 
-Type @ to choose another Bot, or start your message with a Bot's name ("Chief of Staff,
+Type @ to choose another Bot, or start your message with a Bot's name ("Research,
 plan my week"), say hi to it by name ("hi Research, …"), or ask it by name ("ask Research to …"): the
 line above the box names the Bot your message goes to. A Bot only mentioned along the way ("don't
 tell Research") isn't chosen. If your message names two Bots, OpenBot asks you to pick one with @. A
@@ -95,9 +95,10 @@ A link can open OpenBot with a message already typed in the box. Nothing is sent
 
 - `/?ask=<words>` opens Home with the words in the box. Words that start with a Bot's name go to that
   Bot when you send them.
-- `/?bot=chief-of-staff&ask=<words>` opens Home's box for your own Chief of Staff, whoever opens the
-  link. `?bot=` also takes a Bot's id, or `general-assistant` for your own General Assistant.
-- `/chief-of-staff?ask=<words>` opens your Chief of Staff's conversation with the words in its box.
+- `/?bot=chief-of-staff&ask=<words>` opens Home's box for the Bot that runs your own checks across
+  Bots, whoever opens the link. `?bot=` also takes a Bot's id, or `general-assistant` for your own General Assistant.
+- `/chief-of-staff?ask=<words>` opens the conversation of the Bot that runs your checks across Bots,
+  with the words in its box.
 - `/channel/<conversation id>?ask=<words>` does the same for any conversation of yours.
 
 ## Find a Bot or a conversation
@@ -161,7 +162,7 @@ ask a Bot: "archive this conversation" or "unarchive the launch plan".
 
 Your Bots are in the order you choose, on every device you use: the web app, OpenBot Desktop and
 OpenBot Mobile. Drag a Bot to move it. Pinned Bots stay at the top. A Bot you haven't placed yet,
-such as one you just made or one someone just shared with you, shows above the ones you placed,
+such as one you just made or one someone just shared with you, shows below the ones you placed,
 newest first, until you move it.
 
 Put Bots that belong together in a group: drag one Bot onto another, then name the group. A group
@@ -252,7 +253,8 @@ colors.
 
 **Duplicate a Bot.** In Bot settings, open **Setup**, then **Duplicate Bot**. New Bot opens with a
 private copy of the Bot, with its instructions and color, without its conversations or keys. It
-starts with none of your apps: turn on the ones it needs in New Bot, then create it. The copy is yours and private, whoever the Bot is shared
+starts with none of your connectors: turn on the ones it needs in New Bot, then create it. A
+connector you connect after that goes to all your Bots, the copy included. The copy is yours and private, whoever the Bot is shared
 with. Duplicate Bot is there for a Bot you may change that runs on OpenBot; a Bot connected from
 outside OpenBot can't be copied this way.
 
@@ -287,7 +289,9 @@ start. Choose the first to send it as your first message, **Work with another Bo
   links to the work. Only its latest word on a piece of work is a live link: an older progress line
   is left out once a newer one arrives, and a question it moved past without your answer is left out
   too. A question you answered stays, as what was asked. When one message of yours started several
-  pieces of work, the Bot reports once, when all of them are done.
+  pieces of work, the Bot reports once, when all of them are done. A piece of work waiting on your
+  answer doesn't hold the others back: the report names it as waiting, and its own result comes
+  later, on its own.
 - **What's new.** Come back to the chat and a line marks **New since you left**. Something that arrives
   while you read further up is marked **New messages**. The line stays until you send. A Bot saying
   it has started, or how far it has got, doesn't count as new.
@@ -296,7 +300,14 @@ start. Choose the first to send it as your first message, **Work with another Bo
   anything the Bot asked you stays open until you answer it on its card. Your chat with the Bot lists,
   above the message box, everything its work is waiting on you for, its subthreads' included. Beside
   a question from a subthread the Bot is driving, **Take over** takes that subthread over and opens
-  it.
+  it. While you drive, the Bot does nothing there: what it was about to do, and carrying on from an
+  answer you give to something it asked before you took over, waits until you hand the subthread
+  back.
+- **Review.** When the Bot is waiting on you in a subthread it's driving, the line that says it
+  **is driving** names what it waits for instead: **Review approval** for an action it needs you to
+  allow, **Review pause** for work that stopped at its limit, and **Review request** for something
+  you need to do yourself. Press it to bring that request forward in the list above the message
+  box, ready to answer.
 - **Hand back.** In a subthread you took over, the message box's **+** menu has **Hand back to** the
   Bot. Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
   reports back in your chat. You can't hand back during a call, while a message of yours is still
@@ -430,7 +441,7 @@ named for it. Once you answer, the card folds into one line that says what you c
 way when you open the conversation again.
 
 The same question reaches you wherever you would see it: the card in the conversation in the web app,
-OpenBot Desktop and OpenBot Mobile, **Needs you** at the top of Conversations, and Slack or Teams
+OpenBot Desktop and OpenBot Mobile, your Inbox under **For review**, and Slack or Teams
 when the run came from there. Answer it in any of them and it shows as answered in the others. Outside the
 conversation, **Look at it** opens the conversation so you can see the steps first. OpenBot Mobile
 shows the card and what was answered; answer it in OpenBot on your computer, or in Slack or Teams.
@@ -849,7 +860,7 @@ under your name and the Bot's.
 
 Some pages stop a Bot until a person steps in: a security check such as Cloudflare's, a CAPTCHA, a
 passkey. The Bot can also ask you to take over itself. Either way the conversation shows a card,
-**needs you**, under the step that stopped, with the Bot's screen in it:
+**Needs your input**, under the step that stopped, with the Bot's screen in it:
 
 1. Press **Take control**. The Bot's browser opens, with you in control.
 2. Do what the card asks, such as passing the check.
@@ -873,6 +884,25 @@ The card stays in the conversation until you answer it, on a phone too, and afte
 back. The Computer beside the conversation shows the same request: answer it in either place and
 both are cleared. Once it's answered, the card shrinks to one line that says what the Bot asked for
 and what came of it.
+
+### The Bot's computer in the new design
+
+Where your organization has the new design, the card shows a picture of the Bot's screen with
+**Control computer** and **Cancel request**. Once you have control, it shows **Open computer** and
+**Hand back**.
+
+- **Watch without taking over.** Press the picture on the card (**View the computer**), the
+  **Computer** button at the top of the conversation, or **Expand** in the Computer panel. You see
+  the Bot's screen, and the Bot keeps control. Only **Control computer** or **Take control** gives you
+  control.
+- **The Computer panel** opens beside the conversation when you press one of those, never by
+  itself. When the Bot needs you, the **Computer** button shows a dot. The panel has **Screen** and
+  **Terminal**, then a line that says who has control, and **Activity** under it. Choose a tab and
+  the panel stays on it. Press **Follow Bot** to show what the Bot is doing again.
+- **Leaving while you have control.** Close the Bot's screen while you have control, by **Close**,
+  Escape or a click outside it, and OpenBot asks **Hand the computer back?** Press **Hand back** to
+  let the Bot carry on, **Keep control** to close the screen and come back later (the Bot waits), or
+  **Stay**.
 
 ## Sign a Bot in to a site
 
@@ -912,7 +942,7 @@ go together), and the card names each of them.
 
 When a page stops a Bot until a person steps in (a security check such as Cloudflare's, a CAPTCHA,
 a passkey), or the Bot asks you to take over, OpenBot Mobile shows a card in the conversation:
-**needs you**, with what the Bot needs and **Waiting on you**. Press **Take control** to open the
+**Needs your input**, with what the Bot needs and **Waiting on you**. Press **Take control** to open the
 Bot's computer with you in control, do what the card asks, then go back. The Bot carries on. Press
 **Cancel request** if you don't want to, and the Bot is told nobody took over. If a site's check keeps
 coming back, go back anyway: the site may not let the Bot's browser in, and the Bot doesn't ask you to

@@ -301,6 +301,20 @@ capability switches and network policies read it; channel access does not. Treat
 
 See [coworkers.md](coworkers.md).
 
+### Main chats, subthreads and conversations: what the apps decide
+
+The server's operations say what the server does. What an app does around them is here:
+
+- An app opens a Bot's main chat (`openMainConversation`) only where `getDeployment` says
+  `mainConversations`.
+- An app offers changing a conversation's Bot (`botId` on `updateConversation`) only where
+  `getDeployment` says `conversationBotChange`, and archiving only where it says `personalOrder`.
+- A call with a Bot runs in the person's app, so the app keeps them from handing a subthread back
+  (`handBackConversation`) during one.
+- When the outcome of a conversation's first message is unknown (the connection dropped), the app
+  reads the conversation's messages for its own message id before it discards anything, and sends
+  `discardFailedStart` on `deleteConversation` only when the message isn't there.
+
 ## Routines
 
 A routine is a standing instruction, created from the Routines page's form or by asking a Bot in a

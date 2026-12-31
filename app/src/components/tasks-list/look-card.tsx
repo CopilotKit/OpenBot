@@ -16,6 +16,7 @@ import type {
   TaskListBot,
   TaskListSpeed,
 } from "@/lib/api/generated/model";
+import { useListWords } from "@/lib/inbox/design-words";
 import { usePersonClock } from "@/lib/schedule-clock";
 import { groupBrief, standingFor } from "@/lib/tasks-list/groups";
 import { tasksListQueryOptions } from "@/lib/tasks-list/queries";
@@ -86,6 +87,7 @@ function wokenBy(args: LookCardArgs): { words: string; icon: Icon } {
  */
 export function LookCard({ args }: { args: LookCardArgs }) {
   const list = useQuery(tasksListQueryOptions());
+  const said = useListWords();
   const { words, icon } = wokenBy(args);
   // "9:48 PM": when the look ended, on the person's own kept clock, named when this device keeps another.
   const at = sayTimeOfDay(args.at, usePersonClock());
@@ -117,7 +119,7 @@ export function LookCard({ args }: { args: LookCardArgs }) {
       {/* What it raised, folded to fit the chat as the morning brief's card is (`ChatFold`). */}
       <ChatFold controlsClassName="px-4 pb-2">
         {grouped.needsYou.length ? (
-          <Part count={grouped.needsYou.length} title="Needs you">
+          <Part count={grouped.needsYou.length} title={said.review}>
             {grouped.needsYou.map((entry) => (
               <NeedsYouEntry entry={entry} key={entry.entryId} />
             ))}
@@ -128,14 +130,14 @@ export function LookCard({ args }: { args: LookCardArgs }) {
           </p>
         )}
         {grouped.beingHandled.length ? (
-          <Part count={grouped.beingHandled.length} title="Being handled">
+          <Part count={grouped.beingHandled.length} title={said.progress}>
             {grouped.beingHandled.map((entry) => (
               <HandledEntry entry={entry} key={entry.entryId} />
             ))}
           </Part>
         ) : null}
         {grouped.done.length ? (
-          <Part count={grouped.done.length} title="Done">
+          <Part count={grouped.done.length} title={said.doneToday}>
             {grouped.done.map((entry) => (
               <DoneEntry entry={entry} key={entry.entryId} />
             ))}

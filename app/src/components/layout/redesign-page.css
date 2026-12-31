@@ -410,14 +410,38 @@
   margin-top: 0;
 }
 
-.redesign-page [data-slot="page-search"] > svg.icon {
+/* The box is a SearchInput (layout/page-search.tsx): the pale group holds the field and its ×. */
+.redesign-page [data-slot="page-search"] [data-slot="input-group"] {
+  height: 44px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--page-pale);
+  box-shadow: none;
+}
+
+.redesign-page
+  [data-slot="page-search"]
+  [data-slot="input-group"]:has(input:focus-visible) {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+.redesign-page
+  [data-slot="page-search"]
+  [data-slot="input-group-addon"][data-align="inline-start"] {
   position: absolute;
   top: 13px;
   left: 12px;
+  padding: 0;
+  pointer-events: none;
+}
+
+.redesign-page
+  [data-slot="page-search"]
+  [data-slot="input-group-addon"][data-align="inline-start"]
+  svg {
   width: 18px;
   height: 18px;
   color: var(--muted-foreground);
-  pointer-events: none;
 }
 
 .redesign-page [data-slot="page-search"] input {
@@ -425,19 +449,15 @@
   height: 44px;
   padding: 0 12px 0 39px;
   border: 0;
-  border-radius: var(--radius);
-  background: var(--page-pale);
+  background: transparent;
   color: var(--foreground);
   font-size: 16px;
   outline: none;
+  box-shadow: none;
 }
 
 .redesign-page [data-slot="page-search"] input::placeholder {
   color: var(--muted-foreground);
-}
-
-.redesign-page [data-slot="page-search"] input:focus-visible {
-  box-shadow: 0 0 0 2px var(--ring);
 }
 
 /* BUTTONS: the design's 36px button, 13px, in a page's body. */

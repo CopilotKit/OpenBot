@@ -123,11 +123,11 @@ describe("the Chief of Staff's default timing", () => {
     expect(wrong).toEqual([]);
   });
 
-  test("the docs say the default where they say what a Chief of Staff is and does", () => {
+  test("the docs say the default where they say what checks across Bots are and do", () => {
     const docs = read("docs/proactivity.md").replace(/\s+/g, " ");
     const intro = docs.slice(0, docs.indexOf("## "));
     expect(intro).toContain(CHIEF_OF_STAFF_DEFAULT_WORDS);
-    const does = docs.slice(docs.indexOf("## What a Chief of Staff does"));
+    const does = docs.slice(docs.indexOf("### What checks across Bots do"));
     expect(does.slice(0, 400)).toContain(CHIEF_OF_STAFF_DEFAULT_WORDS);
     expect(read("docs/README.md").replace(/\s+/g, " ")).toContain(
       CHIEF_OF_STAFF_DEFAULT_WORDS,

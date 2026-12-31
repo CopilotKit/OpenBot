@@ -105,8 +105,8 @@ export function InboxRow({
         <View className="min-h-[66px] flex-row items-center gap-2.5 py-2 pr-1.5 pl-3">
           <BotOrb
             seed={seed}
-            finish={holder?.finish}
             name={holder?.name ?? "Bot"}
+            finish={holder?.finish ?? null}
             size={28}
           />
           <View className="flex-1 gap-0.5">

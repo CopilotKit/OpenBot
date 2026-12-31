@@ -30,6 +30,8 @@
 @import "./components/bots/finish-picker.css";
 /* The new design's New Bot dialog and a new Bot's first greeting. */
 @import "./components/bots/bot-maker.css";
+/* The computer panel, its request card and its confirm, in the new design. */
+@import "./components/computer/computer.css";
 /* Bot settings in the new design's side panel. */
 @import "./components/bot-settings/bot-settings.css";
 /* A configuration page in the new design, and its switch; draws nothing without data-redesign. */

@@ -266,6 +266,8 @@ async function open(
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
+  // The fixture's times are made from the page's clock: a stated noon, so every run draws the same.
+  await page.clock.setFixedTime(new Date("2026-12-31T12:00:00.000Z"));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
