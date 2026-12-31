@@ -1,0 +1,131 @@
+import { describe, expect, test } from "bun:test";
+import {
+  canHandBack,
+  composerLocked,
+  handBackBlocked,
+  handBackDetail,
+  reviewLabel,
+} from "@/lib/main-chat/driver";
+import {
+  type ChatPlace,
+  canTag,
+  sendScope,
+  sendScopeWords,
+} from "@/lib/main-chat/send-scope";
+
+/**
+ * What Send will do with the Bots a person tagged, and who may type in a subthread. The words on the
+ * line are what the person reads before sending, so they are part of what's under test here.
+ */
+
+const NAMES: Record<string, string> = {
+  growth: "Growth",
+  sales: "Sales",
+  finance: "Finance",
+};
+const name = (id: string) => NAMES[id] ?? id;
+
+const main: ChatPlace = { kind: "main", lead: "growth" };
+const alone: ChatPlace = { kind: "subthread", lead: "growth", partners: [] };
+const withSales: ChatPlace = {
+  kind: "subthread",
+  lead: "growth",
+  partners: ["sales"],
+};
+
+describe("the line above the message box", () => {
+  test("in the main chat, a tag starts a new subthread with the tagged Bots", () => {
+    const scope = sendScope(main, ["sales", "finance"]);
+    expect(scope).toEqual({
+      action: "new-subthread",
+      botIds: ["sales", "finance"],
+    });
+    expect(scope && sendScopeWords(scope, name)).toBe(
+      "New Subthread with Sales and Finance",
+    );
+  });
+
+  test("the main chat's own Bot is never a tag, and a repeated tag counts once", () => {
+    expect(sendScope(main, ["growth"])).toBeNull();
+    expect(sendScope(main, ["sales", "growth", "sales"])?.botIds).toEqual([
+      "sales",
+    ]);
+  });
+
+  test("inside a subthread, a tag adds a Bot that isn't in it; one already in it is messaged", () => {
+    const added = sendScope(alone, ["sales"]);
+    expect(added && sendScopeWords(added, name)).toBe(
+      "Add to this subthread · Sales",
+    );
+    const messaged = sendScope(withSales, ["sales"]);
+    expect(messaged && sendScopeWords(messaged, name)).toBe("Message Sales");
+    const both = sendScope(withSales, ["sales", "finance"]);
+    expect(both?.action).toBe("add");
+  });
+
+  test("the lead can be tagged in a subthread only once it has partners", () => {
+    expect(canTag(alone, "growth")).toBe(false);
+    expect(canTag(withSales, "growth")).toBe(true);
+    expect(sendScope(withSales, ["growth"])?.action).toBe("message");
+  });
+
+  test("hidden with nothing tagged, and while replying to a request", () => {
+    expect(sendScope(main, [])).toBeNull();
+    expect(sendScope(main, ["sales"], { replying: true })).toBeNull();
+  });
+});
+
+describe("who drives a subthread", () => {
+  const subthread = { main: false, run: 3 };
+
+  test("a subthread its Bot drives is locked; the main chat never is", () => {
+    expect(
+      composerLocked({ ...subthread, driver: "bot", tookOver: false }),
+    ).toBe(true);
+    expect(
+      composerLocked({ ...subthread, driver: "person", tookOver: true }),
+    ).toBe(false);
+    expect(
+      composerLocked({ main: true, run: 0, driver: "bot", tookOver: false }),
+    ).toBe(false);
+  });
+
+  test("Hand back is offered only on a subthread the person took over", () => {
+    expect(canHandBack({ ...subthread, driver: "person", tookOver: true })).toBe(
+      true,
+    );
+    expect(
+      canHandBack({ ...subthread, driver: "person", tookOver: false }),
+    ).toBe(false);
+    expect(canHandBack({ ...subthread, driver: "bot", tookOver: false })).toBe(
+      false,
+    );
+  });
+
+  test("Hand back waits for a call to end and the queue to empty", () => {
+    expect(handBackBlocked({ inCall: true, queued: 0 })).not.toBeNull();
+    expect(handBackBlocked({ inCall: false, queued: 2 })).not.toBeNull();
+    expect(handBackBlocked({ inCall: false, queued: 0 })).toBeNull();
+  });
+
+  test("the bar's review button and the dialog name what still waits", () => {
+    expect(reviewLabel({ kind: "approval" })).toBe("Review approval");
+    expect(reviewLabel({ kind: "question" })).toBeNull();
+    expect(
+      handBackDetail({
+        waiting: { kind: "approval" },
+        computerStep: false,
+        unsent: true,
+      }),
+    ).toBe("Your decision is still required. Your draft stays here.");
+    expect(
+      handBackDetail({
+        waiting: { kind: "question" },
+        computerStep: true,
+        unsent: false,
+      }),
+    ).toBe(
+      "This hands back the subthread only. Computer control stays the same.",
+    );
+  });
+});
