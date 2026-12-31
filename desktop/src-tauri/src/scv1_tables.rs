@@ -779,6 +779,14 @@ fn columns(table: &str) -> Option<&'static [Column]> {
         time("created_at", "createdAt"),
         time("updated_at", "updatedAt"),
     ];
+    const PROACTIVE_PAUSES: &[Column] = &[
+        column("owner_user_id", "ownerUserId"),
+        column("agent_id", "agentId"),
+        time("paused_at", "pausedAt"),
+        time("resumed_at", "resumedAt"),
+        time("created_at", "createdAt"),
+        time("updated_at", "updatedAt"),
+    ];
     const MEMORY_SOURCES: &[Column] = &[
         column("id", "id"),
         column("owner_user_id", "ownerUserId"),
@@ -1133,6 +1141,7 @@ fn columns(table: &str) -> Option<&'static [Column]> {
         "bug_report_attachments" => Some(BUG_REPORT_ATTACHMENTS),
         "voice_sessions" => Some(VOICE_SESSIONS),
         "proactive_notes" => Some(PROACTIVE_NOTES),
+        "proactive_pauses" => Some(PROACTIVE_PAUSES),
         "memory_sources" => Some(MEMORY_SOURCES),
         "import_reminders" => Some(IMPORT_REMINDERS),
         "approval_team_settings" => Some(APPROVAL_TEAM_SETTINGS),
@@ -1236,6 +1245,10 @@ pub fn rows_query(table: &str, person: &str) -> Result<String, String> {
         }
         // What a Bot of theirs noted for them, and the app actions they had it keep in memory.
         "proactive_notes" => format!("{owner} and r.agent_id in ({own_bots}) and r.content <> ''"),
+        // The Bots whose check-ins are paused for them now.
+        "proactive_pauses" => {
+            format!("{owner} and r.agent_id in ({own_bots}) and r.paused_at is not null")
+        }
         "memory_sources" => format!(
             "{owner} and r.agent_id in ({own_bots}) and coalesce(r.added_by, '') <> 'openbot'"
         ),
@@ -2125,6 +2138,30 @@ mod tests {
         // Nothing to add: only the manifest is written again, to say so.
         let extended = extend(manifest, &[]).unwrap();
         assert!(extended.parts.is_empty());
+    }
+
+    /// A check-in paused for the person is read as a row of its own columns; one that was resumed
+    /// isn't asked for.
+    #[test]
+    fn paused_check_ins_are_read_for_the_person_only() {
+        let query = rows_query("proactive_pauses", "ada").unwrap();
+        assert!(
+            query.contains("r.owner_user_id = 'ada'") && query.contains("r.paused_at is not null")
+        );
+        let row = row_of(
+            "proactive_pauses",
+            r#"{"organization_id":"default","owner_user_id":"ada","agent_id":"helper","paused_at":"2026-12-02T10:00:00+00:00","resumed_at":null,"told_at":"2026-12-02T10:00:01+00:00","told_ping_id":"p1","created_at":"2026-12-01T10:00:00+00:00","updated_at":"2026-12-02T10:00:00+00:00"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            row,
+            json!({"t":"row","table":"proactive_pauses","row":{
+                "ownerUserId":"ada","agentId":"helper",
+                "pausedAt":{"$date":"2026-12-02T10:00:00+00:00"},"resumedAt":null,
+                "createdAt":{"$date":"2026-12-01T10:00:00+00:00"},
+                "updatedAt":{"$date":"2026-12-02T10:00:00+00:00"}
+            }})
+        );
     }
 
     /// `psql` on `url`, read only as the move asks scv1's database (`stack::database_answer`).
