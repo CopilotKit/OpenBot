@@ -55,6 +55,9 @@ import {
 } from "@/components/channels/composer/kept-first-message";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
+import { FirstGreeting } from "@/components/bots/first-greeting";
+import { showComputerView } from "@/lib/computers/panel-view";
+import { writeInMessageBox } from "@/lib/hotkeys/type-to-focus";
 import { conversationQueueKey } from "@/components/channels/composer/queue-store";
 import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
@@ -264,6 +267,7 @@ import {
   deploymentCapabilitiesQueryOptions,
   useAttachmentLimits,
   useMidTurnMessages,
+  useNoBotComputers,
 } from "@/lib/deployment/queries";
 import {
   useConnectionLost,
@@ -272,6 +276,7 @@ import {
 import { botFinish } from "@/lib/finish";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
+import { waitingFrom } from "@/lib/main-chat/driver";
 import { conversationModelQueryOptions } from "@/lib/models/queries";
 import {
   useConversationModel,
@@ -5043,10 +5048,18 @@ export function ChannelChat({
     agent,
     messages: transcript,
     bots: scopeBots(agentProfiles),
-    waiting: question ? { kind: "question" } : { kind: "none" },
+    // What waits, from the requests the server lists for this conversation where it serves them.
+    waiting: requestDock.on
+      ? waitingFrom(requestDock.requests)
+      : question
+        ? { kind: "question" }
+        : { kind: "none" },
+    // Review brings the waiting request forward in the dock, where it is decided.
+    ...(requestDock.on ? { onReview: requestDock.review } : {}),
     inCall: call.active,
   });
   const sendFromMainChat = useMainChatSend();
+  const noComputers = useNoBotComputers() === true;
 
   return (
     // Activity renderers resolve their agent through this SDK context. It must match useAgent's
@@ -5148,6 +5161,38 @@ export function ChannelChat({
                   />
                 ) : undefined
               }
+              /*
+               * A Bot's empty main chat starts with its first view: its orb (where New Bot's orb
+               * lands), what it does, and what to do first. Not while the history is still read.
+               */
+              {...(mainChat.greets && !historyLoading && botProfile
+                ? {
+                    firstView: (
+                      <FirstGreeting
+                        bot={{
+                          id: botProfile.id,
+                          name: botProfile.name,
+                          avatarSeed: botProfile.avatarSeed ?? botProfile.id,
+                          finish: botProfile.finish ?? null,
+                          roleDescription: botProfile.roleDescription ?? "",
+                        }}
+                        onStart={async (text) => {
+                          await runModel.beforeSend();
+                          // The transcript already reports a failed turn through runError.
+                          await sayRef.current(text).catch(() => undefined);
+                        }}
+                        // The box's @, which in a main chat offers every Bot the person can work with.
+                        onWorkWithAnother={() => writeInMessageBox("@")}
+                        {...(noComputers
+                          ? {}
+                          : {
+                              onOpenComputer: () =>
+                                showComputerView(runtimeAgentId, "screen"),
+                            })}
+                      />
+                    ),
+                  }
+                : {})}
               intro={
                 /* From the roster this screen already reads; nothing while it loads. */
                 intro ??

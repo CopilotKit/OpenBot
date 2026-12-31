@@ -56,6 +56,8 @@ export type SubthreadRow = {
   archived: boolean;
   /** Who drives it, as the server says: "person" or "bot" (others may come). Absent reads as person. */
   driver?: string;
+  /** A shared conversation: people drive it, whatever its driver says. */
+  shared?: boolean;
   /** What it waits on, if anything. */
   attention?: Attention;
   /** The person dismissed this request from review. */
@@ -89,13 +91,16 @@ export function sortPins<T extends SubthreadRow>(rows: readonly T[]): T[] {
   });
 }
 
-/** Whether a row is one the filter shows. */
+/**
+ * Whether a row is one the filter shows. A shared conversation is the people's in it, so it is
+ * under "You're driving", as the design's group subthread is.
+ */
 export function matchesDriver(
   filter: DriverFilter,
   row: SubthreadRow,
 ): boolean {
   if (filter === "all") return true;
-  const bot = row.driver === "bot";
+  const bot = row.driver === "bot" && row.shared !== true;
   return filter === "bot" ? bot : !bot;
 }
 

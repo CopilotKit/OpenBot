@@ -264,6 +264,9 @@ test("somebody who hasn't joined yet waits as 'Joins when they sign in' and is l
 
   expect(handed.dataset.state).toBe("done");
   expect(row(handed, RAJ.email).getByText("Owner")).toBeTruthy();
+  expect(handed.textContent).toContain(
+    "Ana Souza stays in it, and can leave it now.",
+  );
   expect(
     row(handed, "ana.souza@northwind.example").queryByText("Owner"),
   ).toBeNull();

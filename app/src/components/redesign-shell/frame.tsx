@@ -1,5 +1,5 @@
-import { Outlet } from "@tanstack/react-router";
-import { type ReactNode, useEffect } from "react";
+import { Outlet, useRouterState } from "@tanstack/react-router";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 import {
   DuplicateBotProvider,
   openDuplicateInMaker,
@@ -20,6 +20,9 @@ import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
 import { MovedElsewhereBanner } from "@/components/moves/moved-elsewhere-banner";
 import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
 import {
+  PhoneRowPreview,
+  PhoneSheetItem,
+  PhoneSheetRule,
   PhoneShell,
   pinSwipeAction,
   SwipeRow,
@@ -34,7 +37,7 @@ import {
   SidePanelProvider,
   useSidePanel,
 } from "./side-panel/side-panel";
-import type { WrapRow } from "./subthread-list/row";
+import type { RowPreview, WrapRow } from "./subthread-list/row";
 import { SubthreadList } from "./subthread-list/subthread-list";
 
 /**
@@ -69,23 +72,91 @@ export function RedesignFrame({
   );
 }
 
-/** A phone's subthread row: swipe left to pin or unpin it (redesign-phone's SwipeRow). */
-const swipeToPin: WrapRow = (row, { id, title, pinned, togglePin }) => (
-  <SwipeRow
-    enabled
-    end={pinSwipeAction({ title, pinned, onToggle: togglePin })}
-    kind="pin"
-    rowKey={id}
-  >
+/**
+ * A phone's subthread row: swipe left to pin or unpin it (redesign-phone's SwipeRow); hold it, or
+ * press the menu key or Shift+F10, for its options under a preview of it (PhoneRowPreview).
+ */
+export const swipeToPin: WrapRow = (row, facts) => (
+  <PhoneRow facts={facts} key={facts.id}>
     {row}
-  </SwipeRow>
+  </PhoneRow>
 );
+
+function PhoneRow({
+  facts: { id, title, pinned, togglePin, preview },
+  children,
+}: {
+  facts: Parameters<WrapRow>[1];
+  children: ReactNode;
+}) {
+  const [held, setHeld] = useState<{
+    anchor: HTMLElement;
+    preview: RowPreview;
+  } | null>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <SwipeRow
+        enabled
+        end={pinSwipeAction({ title, pinned, onToggle: togglePin })}
+        kind="pin"
+        onPreview={(anchor) => {
+          setHeld({ anchor, preview: preview() });
+          setOpen(true);
+        }}
+        rowKey={id}
+      >
+        {children}
+      </SwipeRow>
+      {held ? (
+        <PhoneRowPreview
+          anchor={held.anchor}
+          bot={held.preview.bot}
+          byYou={held.preview.byYou}
+          onOpen={held.preview.open}
+          onOpenChange={setOpen}
+          open={open}
+          status={held.preview.status}
+          text={held.preview.text}
+          title={held.preview.title}
+        >
+          {/* Open subthread is the preview itself, at the top. */}
+          {held.preview.options
+            .filter((option) => option.key !== "open")
+            .map((option) => (
+              <Fragment key={option.key}>
+                {option.ruleBefore ? <PhoneSheetRule /> : null}
+                <PhoneSheetItem
+                  data-action={option.key}
+                  icon={option.icon}
+                  onClick={() => {
+                    setOpen(false);
+                    option.run();
+                  }}
+                  tone={option.danger ? "danger" : undefined}
+                >
+                  {option.label}
+                </PhoneSheetItem>
+              </Fragment>
+            ))}
+        </PhoneRowPreview>
+      ) : null}
+    </>
+  );
+}
 
 function Shell({ list }: { list?: ReactNode }) {
   const shell = useShell();
   const panel = useSidePanel();
   const openPhoneList = useOpenPhoneList();
   useShellHotkeys();
+  // Inbox is across every Bot, so its pages have no Bot's subthread list beside them: the rail, then
+  // Inbox, as the design draws it.
+  const atInbox = useRouterState({
+    select: (state) =>
+      state.location.pathname === "/inbox" ||
+      state.location.pathname.startsWith("/inbox/"),
+  });
   const overlay = shell.small && shell.railsOpen;
   // A desktop keeps the Bot rail when the list is hidden; focus mode, and a small screen's closed
   // rails, hide both.
@@ -111,7 +182,7 @@ function Shell({ list }: { list?: ReactNode }) {
         <BotRail />
         <div
           className="shell-list"
-          hidden={rails === "list-closed"}
+          hidden={rails === "list-closed" || atInbox}
           id={LIST_ID}
         >
           {list ?? <SubthreadList />}

@@ -37,7 +37,7 @@ export type PhoneShellProps = {
 };
 
 /** Where the Inbox is. */
-export const INBOX_PATH = "/approvals";
+export const INBOX_PATH = "/inbox";
 const SETTINGS_PATH = "/settings";
 
 const LIST_OF: Partial<Record<PhoneTab, PhoneList>> = {

@@ -262,13 +262,13 @@ Native's, and builds its own only when neither fits. The development build shows
   the store's build), which a person can copy into a bug report. What only a computer has
   (the computer, the setup checklist, troubleshooting logs) and an admin's consoles stay on the web
   app.
-- **Tasks is one place**, a tab, the web app's Tasks tab at a phone's size: Needs you (approvals
+- **Inbox is one place**, a tab, the web app's Inbox at a phone's size: For review (approvals
   and questions from the person's Bots, what their proactivity raised, and the tasks that wait on
-  the person, Now first), Being handled, and today's Done, folded. While this phone isn't told, its
+  the person, Now first), In progress, and Done today, folded. While this phone isn't told, its
   switch is the first row; once it is, the switch goes. Which kinds go where is Account,
-  Notifications. Its header button opens the Chief of Staff's conversation. The addresses
-  `needs-you` and `tasks` go there; `chief-of-staff` opens the Chief of Staff's conversation, which
-  is what the morning brief's notification opens. It was Notifications; its route keeps that name.
+  Notifications. The addresses `needs-you` and `tasks` go there; `chief-of-staff` opens the
+  conversation of the Bot that runs the person's checks across Bots, which is what the morning
+  brief's notification opens. It was Notifications; its route keeps that name.
 - **A tab's own list runs to the screen's edges, with no card** (`ListRow`): Chats, Bots,
   Tasks, and Organizations, where an organization is a row with its letter and the one
   worked in has the tick. A
@@ -316,7 +316,7 @@ Native's, and builds its own only when neither fits. The development build shows
   `mobile/src/carry-on.ts`); `mobile/tests/app-access-words.test.ts` holds its words to the web
   app's. A Team Bot's ask is its consent card. An approval is the web app's decision card, each
   answer with what it does. A Bot's computer waiting on the person (a check the page raised, the
-  Bot asking for help or for a value) is the web app's "needs you" card, read from the computer's
+  Bot asking for help or for a value) is the web app's "Needs your input" card, read from the computer's
   control state until it is answered, with Take control opening the Bot's Computer and Cancel
   request; once over, one line under its step says what came of it (`mobile/src/browser-wait.ts`).
   A refused or broken step says so ("Blocked: …", "…, didn't work"), a
@@ -344,13 +344,32 @@ getDeployment, and each part that needs the server shows only where its own capa
 - **The same rules as the web app.** Where a phone part follows a rule the web app also follows (the work shown in a
   main chat, the dock's order, the Bot order and its moves, the Subthreads sections), the phone keeps its own copy and
   a parity test in `mobile/tests` holds it to the web app's answers.
+- **The Inbox's words.** What waits on the person is For review, what a Bot is on is In progress, what finished today is
+  Done today, and a row that waits on the person says "Needs your input"; the values (`needs_you`, `being_handled`,
+  `done`) keep their names. The Chief of Staff is no longer a place: what it did across Bots is Checks across Bots,
+  under Account, Notifications. A screen shown in both designs takes those words from `checksWords(on)`
+  (`mobile/src/checks-words.ts`); the old design's own names are only in `mobile/src/old-design-words.ts`, which goes
+  with the switch. `mobile/tests/inbox-words.test.ts` fails on "Needs you", "Being handled" or "Chief of Staff"
+  anywhere else in the phone's code.
 - **A Bot's colour is its finish.** A Bot is drawn by `BotOrb` with its saved finish; anything else coloured by the Bot
   (Send, a sent message, an unread dot) takes `finishPaint` from `mobile/src/bot-finish.ts`. These are the only colours
-  a screen sets by style.
+  a screen sets by style, with one exception:
+- **The new design's neutrals come from `useRedesignColors()`.** Its six colours (`mobile/src/redesign-colors.ts`,
+  picked from the generated `mobile/src/redesign-palette.ts`) may be set by style, only through that hook, which gives
+  nothing with the new design off.
 - **Swipes only show or dismiss.** A swipe reveals an action that needs a tap, opens something to look at, or
   dismisses with Undo. It never starts work, answers, approves, sends, deletes or takes over.
 - **Nothing is dragged with a library.** Reordering is a grip (gesture handler and Reanimated), and every move is also
   a menu item (Move up, Move down, Move to group) for a screen reader and for anyone who doesn't drag.
+- **Appearance is the device's.** Account's Appearance (Light, Dark, System, the platform's segmented control) is kept
+  in the phone's secure store and drawn through `Uniwind.setTheme`, which also sets React Native's colour scheme, so
+  the native chrome follows (`mobile/src/use-appearance.ts`, its rule in `mobile/src/appearance.ts`, held to the web
+  app's `app/src/lib/theme.ts` by `mobile/tests/appearance.test.ts`). It is drawn only where this OpenBot offers the
+  new design; elsewhere the phone follows the system, as today. Help (`mobile/app/help.tsx`) holds Ask a Bot,
+  Get the desktop app (OpenBot Cloud only, as the web app's Help) and About.
+- **A new Bot starts with no apps.** New Bot and Duplicate send `connectedApps: "none"` in the one create
+  (`mobile/src/new-bot-apps.ts`), only to a server that answers `redesign`, since createBot's body is closed. The
+  person gives apps afterwards on the Bot's page; the phone never takes one back.
 - Each new part is in the development gallery (`/gallery`): Home, Account rows, Bots tab (new design), Subthreads in
   the new design, Main chat (new design), Decision dock, Inbox, and Shared, new design.
 

@@ -19,6 +19,11 @@ import {
   type ProactivityLook,
 } from "@/lib/bot-proactivity/queries";
 import type { ProactiveSetting } from "@/lib/proactive";
+import {
+  COORDINATOR_WORDS,
+  type CoordinatorWords,
+  useCoordinatorWords,
+} from "@/lib/inbox/design-words";
 import { relativeTime } from "@/lib/relative-time";
 import { activityLookRun, lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
 
@@ -35,13 +40,14 @@ export function RecentLooks({
   checks: readonly ProactiveSetting[];
 }) {
   const looks = useQuery(botLooksQueryOptions(agent.id));
+  const words = useCoordinatorWords();
   if (looks.isPending) return null;
   const rows = looks.error
     ? lastLooks(checks)
     : looks.data.map((look) => ({
         id: look.id,
         title: lookTitle(look),
-        description: lookDescription(look),
+        description: lookDescription(look, words),
         waiting: lookWaitsOnYou(activityLookRun(look)),
       }));
   return (
@@ -93,7 +99,10 @@ export function lookTitle(look: ProactivityLook): string {
 }
 
 /** What woke it, how it ended and what it read, each a whole sentence (shared/proactivity-look-words.ts). */
-export function lookDescription(look: ProactivityLook): string {
+export function lookDescription(
+  look: ProactivityLook,
+  words: Pick<CoordinatorWords, "heldLook"> = COORDINATOR_WORDS,
+): string {
   const { outcome } = look;
   const read = lookReadSentence(look);
   const ended = (() => {
@@ -110,7 +119,7 @@ export function lookDescription(look: ProactivityLook): string {
           ? "Raised 1 thing."
           : `Raised ${outcome.raised} things.`;
       case "held_back":
-        return "Your Chief of Staff held back what it found.";
+        return words.heldLook;
       case "skipped":
         return outcome.why ?? "Skipped.";
       case "failed":

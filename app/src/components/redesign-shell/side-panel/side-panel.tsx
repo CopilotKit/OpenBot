@@ -79,6 +79,11 @@ export function useSidePanel(): SidePanel {
   return panel;
 }
 
+/** The side panel where there is one (the new design's frame), else null: for parts drawn in both designs. */
+export function useSidePanelIfAny(): SidePanel | null {
+  return useContext(SidePanelContext);
+}
+
 export type PanelOptions = {
   /**
    * What the head's title draws in place of `label`, such as the phone's Subthreads chooser. `label`
@@ -322,6 +327,7 @@ export function SidePanelHost() {
           className="side-panel"
           data-compact=""
           data-full-screen={host.shown.fullScreen ? "" : undefined}
+          data-panel={host.shown.place.name}
           data-phone={small ? "" : undefined}
           finalFocus={false}
           id={PANEL_ID}
@@ -350,6 +356,7 @@ function WidePanel() {
     <aside
       aria-labelledby={TITLE_ID}
       className="side-panel"
+      data-panel={host.shown?.place.name}
       id={PANEL_ID}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;

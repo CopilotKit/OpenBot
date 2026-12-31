@@ -18,6 +18,7 @@ import type {
   TaskListDay,
   TaskListEntry,
 } from "../api/generated/model";
+import { formatDate, formatTime } from "../shared-copy/tool-name";
 
 /** What of an entry the Inbox reads. Every enum is open: a value it doesn't know reads as the nearest it does. */
 export type InboxEntry = Pick<
@@ -135,6 +136,61 @@ export function bySpeed<T extends Pick<InboxEntry, "speed">>(
 
 export const SPEED_TITLES = { now: "Now", today: "Today" } as const;
 
+/** A line of a tab's list: a subhead (Now with its dot), an entry, or what an empty tab says. */
+export type InboxLine<T extends InboxEntry = InboxEntry> =
+  | { kind: "subhead"; key: string; text: string; now?: boolean }
+  | { kind: "entry"; key: string; entry: T }
+  | { kind: "empty"; key: string; text: string };
+
+/**
+ * A tab's lines, in the order the screen draws them, and the one place they are built: the screen and the
+ * development gallery both draw from here, so the gallery shows what the screen ships. For review is Now, then Today,
+ * each under its subhead, then what was saved for Later under "Later · n"; the other tabs are their entries alone. An
+ * empty tab says so once the list has loaded.
+ */
+export function tabLines<T extends InboxEntry>(
+  entries: readonly T[],
+  tab: InboxTab,
+  { loaded, laterCount }: { loaded: boolean; laterCount?: number | null },
+): InboxLine<T>[] {
+  const entry = (one: T): InboxLine<T> => ({
+    kind: "entry",
+    key: `list:${one.id}`,
+    entry: one,
+  });
+  const out: InboxLine<T>[] = [];
+  if (tab !== "review") {
+    const here = entriesIn(entries, tab);
+    out.push(...here.map(entry));
+    if (!here.length && loaded)
+      out.push({ kind: "empty", key: "empty", text: EMPTY_TAB[tab] });
+    return out;
+  }
+  for (const group of bySpeed(entriesIn(entries, "review")))
+    out.push(
+      {
+        kind: "subhead",
+        key: `h:${group.speed}`,
+        text: SPEED_TITLES[group.speed],
+        now: group.speed === "now",
+      },
+      ...group.entries.map(entry),
+    );
+  if (!out.length && loaded)
+    out.push({ kind: "empty", key: "empty", text: EMPTY_TAB.review });
+  const later = entriesIn(entries, "later");
+  if (later.length)
+    out.push(
+      {
+        kind: "subhead",
+        key: "h:later",
+        text: `Later · ${laterCount ?? later.length}`,
+      },
+      ...later.map(entry),
+    );
+  return out;
+}
+
 /** The word on a row's review button: Answer where a Bot asked a question, else Review. */
 export function reviewVerb(entry: Pick<InboxEntry, "kind" | "ask">): string {
   const ask = String(entry.ask ?? "").toLowerCase();
@@ -150,24 +206,17 @@ export function holderOf(entry: Pick<InboxEntry, "bots">) {
 export function clockTime(at: string, timeZone?: string): string {
   const when = new Date(at);
   if (Number.isNaN(when.getTime())) return "";
-  // Newer ICU puts a narrow no-break space before AM and PM; Hermes and older engines a plain one. One answer.
-  const plain = (text: string) => text.replace(/[  ]/g, " ");
+  // Through the shared time text, so "10:51 AM" never breaks before AM, on every engine alike.
+  const shape = { hour: "numeric", minute: "2-digit" } as const;
   try {
-    return plain(
-      new Intl.DateTimeFormat("en-US", {
-        hour: "numeric",
-        minute: "2-digit",
-        ...(timeZone ? { timeZone } : {}),
-      }).format(when),
+    return formatTime(
+      when,
+      { ...shape, ...(timeZone ? { timeZone } : {}) },
+      "en-US",
     );
   } catch {
     // A zone this phone doesn't know: its own clock, rather than no time.
-    return plain(
-      new Intl.DateTimeFormat("en-US", {
-        hour: "numeric",
-        minute: "2-digit",
-      }).format(when),
-    );
+    return formatTime(when, shape, "en-US");
   }
 }
 
@@ -177,12 +226,18 @@ export function dayIn(at: string, timeZone?: string): string | null {
   if (Number.isNaN(when.getTime())) return null;
   try {
     // en-CA writes dates as YYYY-MM-DD.
-    return new Intl.DateTimeFormat("en-CA", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      ...(timeZone ? { timeZone } : {}),
-    }).format(when);
+    return (
+      formatDate(
+        when,
+        {
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          ...(timeZone ? { timeZone } : {}),
+        },
+        "en-CA",
+      ) || null
+    );
   } catch {
     return null;
   }
@@ -221,12 +276,16 @@ export function dayLabel(on: string, today: string): string {
   if (!year || !month || !date) return on;
   const asDate = new Date(Date.UTC(year, month - 1, date));
   const sameYear = today.slice(0, 4) === on.slice(0, 4);
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    ...(sameYear ? {} : { year: "numeric" }),
-    timeZone: "UTC",
-  }).format(asDate);
+  return formatDate(
+    asDate,
+    {
+      month: "short",
+      day: "numeric",
+      ...(sameYear ? {} : { year: "numeric" }),
+      timeZone: "UTC",
+    },
+    "en-US",
+  );
 }
 
 /** A YYYY-MM-DD day moved by whole days. */

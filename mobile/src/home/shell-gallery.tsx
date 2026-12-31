@@ -7,23 +7,17 @@ import {
   AccountPerson,
   AccountRow,
 } from "../account/account-list";
+import { EVERY_BOT_PAGE, YOUR_BOTS } from "../account/every-bot";
 import { botFinish, finishPaint } from "../bot-finish";
 import { fieldOpacity, fieldTint } from "../home";
 import {
   IconBell,
-  IconBook,
-  IconBrain,
   IconBug,
   IconBuilding,
-  IconChecks,
-  IconClock,
-  IconHierarchy2,
   IconLogout,
-  IconPlug,
-  IconSettings,
-  IconSparkles,
   IconTrash,
 } from "../icons";
+import { HomeBoxDraft, HomeBoxTools } from "./home-box-tools";
 import { type HomeChoice, HomeComposer } from "./home-composer";
 import { HomeField } from "./home-field";
 
@@ -36,6 +30,22 @@ const CHOICES: (HomeChoice & { finish: string })[] = [
 ];
 
 type PartProps = { only?: string; title: string; children: ReactNode };
+
+/** Home's +, @ and microphone for a sample box, @ listing the Bots other than the picked one. */
+function homeTools(picked: string, disabled = false) {
+  return (
+    <HomeBoxTools
+      onAttach={() => {}}
+      tag={{
+        bots: CHOICES.filter((one) => one.id !== picked),
+        onTag: () => {},
+      }}
+      // Drawn as the design draws it; Home offers it only where the phone takes a spoken message.
+      onSpeak={() => {}}
+      disabled={disabled}
+    />
+  );
+}
 
 /**
  * The new design's shell for the development gallery (app/gallery.tsx): Home's message box in its states (empty, with
@@ -78,6 +88,7 @@ export function ShellGallery({
               picked={choice ?? null}
               onPick={setPicked}
               paint={choice ? paintOf(choice) : null}
+              tools={homeTools(picked)}
             />
           </View>
         </View>
@@ -95,8 +106,83 @@ export function ShellGallery({
               onPick={() => {}}
               paint={paintOf(one)}
               sending={one.id === "g4"}
+              // The design draws +, @ and the microphone between the Bot and Send (src/home/home-box-tools.tsx).
+              tools={homeTools(one.id, one.id === "g4")}
             />
           ))}
+          {/* With a Bot tagged and a file picked: the main chat's line says what Send will do. */}
+          {CHOICES[0] ? (
+            <HomeComposer
+              value="Plan the Q3 launch together"
+              onChangeText={() => {}}
+              onSend={() => {}}
+              choices={CHOICES}
+              picked={CHOICES[0]}
+              onPick={() => {}}
+              paint={paintOf(CHOICES[0])}
+              tools={homeTools("g1")}
+              draft={
+                <HomeBoxDraft
+                  scope={{ action: "new-subthread", botIds: ["g2", "g3"] }}
+                  bots={new Map(CHOICES.map((one) => [one.id, one]))}
+                  tagged={CHOICES.slice(1, 3)}
+                  onUntag={() => {}}
+                  files={[
+                    {
+                      key: "f1",
+                      name: "Q3 plan.pdf",
+                      image: false,
+                      uploading: false,
+                    },
+                  ]}
+                  onRemoveFile={() => {}}
+                />
+              }
+            />
+          ) : null}
+          {/* Sending: the file not held yet is on its way up. */}
+          {CHOICES[1] ? (
+            <HomeComposer
+              value="Summarise this"
+              onChangeText={() => {}}
+              onSend={() => {}}
+              choices={CHOICES}
+              picked={CHOICES[1]}
+              onPick={() => {}}
+              paint={paintOf(CHOICES[1])}
+              sending
+              tools={homeTools("g2", true)}
+              draft={
+                <HomeBoxDraft
+                  scope={null}
+                  bots={new Map()}
+                  tagged={[]}
+                  onUntag={() => {}}
+                  files={[
+                    {
+                      key: "f2",
+                      name: "Pipeline.xlsx",
+                      image: false,
+                      uploading: true,
+                    },
+                  ]}
+                />
+              }
+            />
+          ) : null}
+          {/* A server without main chats: + only, as Home's send there carries files but no tags. */}
+          {CHOICES[2] ? (
+            <HomeComposer
+              value=""
+              onChangeText={() => {}}
+              onSend={() => {}}
+              choices={CHOICES}
+              picked={CHOICES[2]}
+              onPick={() => {}}
+              paint={paintOf(CHOICES[2])}
+              tools={<HomeBoxTools onAttach={() => {}} />}
+            />
+          ) : null}
           <HomeComposer
             value=""
             onChangeText={() => {}}
@@ -117,29 +203,20 @@ export function ShellGallery({
             onPress={() => {}}
           />
           <AccountHeading title="Preferences" />
-          <AccountRow icon={IconSettings} title="General" onPress={() => {}} />
           <AccountRow
             icon={IconBell}
             title="Notifications"
             onPress={() => {}}
           />
-          <AccountRow
-            icon={IconHierarchy2}
-            title="Chief of Staff"
-            value="Set up"
-            onPress={() => {}}
-          />
           <AccountHeading title="Your Bots" />
-          <AccountRow
-            icon={IconSparkles}
-            title="AI providers"
-            onPress={() => {}}
-          />
-          <AccountRow icon={IconChecks} title="Approvals" onPress={() => {}} />
-          <AccountRow icon={IconClock} title="Routines" onPress={() => {}} />
-          <AccountRow icon={IconBrain} title="Memory" onPress={() => {}} />
-          <AccountRow icon={IconBook} title="Skills" onPress={() => {}} />
-          <AccountRow icon={IconPlug} title="Connectors" onPress={() => {}} />
+          {YOUR_BOTS.map((part) => (
+            <AccountRow
+              key={part.title}
+              icon={part.icon}
+              title={part.title}
+              onPress={() => {}}
+            />
+          ))}
           <AccountHeading title="Northstar" />
           <AccountRow
             icon={IconBuilding}
@@ -169,6 +246,18 @@ export function ShellGallery({
               onPress={() => {}}
             />
           </View>
+        </View>
+      </Part>
+      <Part only={only} title="Every Bot (new design)">
+        <View className="-mx-4">
+          {EVERY_BOT_PAGE.map((part) => (
+            <AccountRow
+              key={part.title}
+              icon={part.icon}
+              title={part.title}
+              onPress={() => {}}
+            />
+          ))}
         </View>
       </Part>
     </>

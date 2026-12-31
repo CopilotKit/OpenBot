@@ -66,8 +66,8 @@ export type MainChatViewInput = {
   isAnswered?: (requestId: string) => boolean;
   /** Whether a request shows in the dock: its question doesn't count as unread. */
   inDock?: (requestId: string) => boolean;
-  /** Scrolls the waiting card into view, for the driver bar's Review button. */
-  onReview?: () => void;
+  /** Brings the waiting request forward where it is decided, for the driver bar's Review button. */
+  onReview?: (requestId: string) => void;
 };
 
 export type MainChatView = {
@@ -97,6 +97,11 @@ export type MainChatView = {
   finish?: string;
   /** The transcript's name: "Chat with {Bot}" or "Subthread, {title}". */
   transcriptLabel?: string;
+  /**
+   * A main chat with nothing said in it yet: the Bot's first view goes at the top (`FirstGreeting`),
+   * as the design's `mainHistory` draws `firstView` for a chat with no turns.
+   */
+  greets?: boolean;
 };
 
 const OFF: MainChatView = {};
@@ -132,8 +137,12 @@ export function mainChatProps({
   scope: _readBySend,
   onSent: _calledOnSend,
   taggable: _readByThePicker,
+  greets: _drawnByTheScreen,
   ...props
-}: MainChatView): Omit<MainChatView, "scope" | "onSent" | "taggable"> {
+}: MainChatView): Omit<
+  MainChatView,
+  "scope" | "onSent" | "taggable" | "greets"
+> {
   return props;
 }
 
@@ -284,6 +293,7 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
     finish: finishAttributes(lead.seed, lead.finish)["data-finish"],
     transcriptLabel:
       place.kind === "main" ? `Chat with ${lead.name}` : `Subthread, ${title}`,
+    greets: place.kind === "main" && entries.length === 0,
     hiddenMessages: hidden,
     ...(divider && dividerAt
       ? { divider: { at: dividerAt, label: divider.label } }
@@ -332,7 +342,14 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
               bot={lead}
               computerStep={input.computerStep === true}
               onTakeOver={takeOverNow}
-              {...(input.onReview ? { onReview: input.onReview } : {})}
+              {...(input.onReview &&
+              waiting.kind !== "none" &&
+              waiting.requestId
+                ? {
+                    onReview: () =>
+                      waiting.requestId && input.onReview?.(waiting.requestId),
+                  }
+                : {})}
               pending={takeOver.pending}
               waiting={waiting}
             />

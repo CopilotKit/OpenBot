@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { segmentsToPlainText } from "prompt-area/helpers";
 import {
   Fragment,
   type ReactNode,
@@ -27,19 +28,21 @@ import { DeleteConversationDialog } from "@/components/channels/delete-conversat
 import { RenameConversationDialog } from "@/components/channels/rename-conversation-dialog";
 import { toast } from "@/components/ui/toast";
 import { useFocusBand } from "@/hooks/use-focus-band";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { opensAsGroup } from "@/lib/channels/kind";
+import { INBOX_WORDS } from "@/lib/inbox/words";
 import {
   setChannelArchivedMutationOptions,
   setChannelPinnedMutationOptions,
 } from "@/lib/channels/mutations";
-import { isUnread } from "@/lib/channels/unread";
+import { isUnread, mentionCount } from "@/lib/channels/unread";
 import {
   failureToastType,
   loadFailure,
   loadFailureText,
 } from "@/lib/load-failure";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
+import { relativeTimeShort } from "@/lib/relative-time";
 import { movePinMutationOptions } from "@/lib/sidebar-layout/mutations";
 import {
   DRIVER_FILTER_EMPTY,
@@ -66,6 +69,9 @@ import {
 import {
   type Group,
   type RowActions,
+  type RowOption,
+  type RowPreview,
+  rowOptions,
   SubthreadRowView,
   type WrapRow,
 } from "./row";
@@ -103,6 +109,53 @@ function useOpenSubthread(): string | undefined {
 function hasDraft(id: string): boolean {
   const key = savedDraftKey(conversationDraftKey(id));
   return key !== undefined && readSavedDraft(key) !== undefined;
+}
+
+/**
+ * What holding a row on a phone shows (the design's phoneGestures.preview): the Bot that owns it,
+ * where it stands ("Draft", "Working", else when it last moved), its title, and its latest words,
+ * the person's unsent draft first, else the last message. Reads nothing from the server and marks
+ * nothing read.
+ */
+function rowPreview(
+  row: ListRow,
+  facts: {
+    bot: AgentProfile | undefined;
+    working: boolean;
+    open: () => void;
+    options: RowOption[];
+  },
+): RowPreview {
+  const key = savedDraftKey(conversationDraftKey(row.id));
+  const saved = key === undefined ? undefined : readSavedDraft(key);
+  const draft = saved ? segmentsToPlainText(saved.segments).trim() : "";
+  const channel = row.channel;
+  const at = channel.lastMessageAt ?? channel.createdAt;
+  return {
+    bot: {
+      name: facts.bot?.name ?? "",
+      seed: facts.bot?.avatarSeed || row.botId || row.id,
+      finish: facts.bot?.finish ?? null,
+    },
+    status: draft
+      ? "Draft"
+      : facts.working
+        ? "Working"
+        : at
+          ? relativeTimeShort(at)
+          : undefined,
+    title: row.title,
+    text: draft || channel.lastMessage || "",
+    // The person's own words: no Bot, no one else, and not a notice.
+    byYou:
+      !draft &&
+      Boolean(channel.lastMessage) &&
+      !channel.lastMessageAgentId &&
+      !channel.lastMessagePersonId &&
+      !channel.lastMessageIsNotice,
+    open: facts.open,
+    options: facts.options,
+  };
 }
 
 /** A failed change said where every change's failure is said. */
@@ -367,6 +420,7 @@ export function ScopedList({
         row={row}
         seed={seedOf(row)}
         finish={finishOf(row)}
+        mentions={mentionCount(row.channel, openId)}
         unread={isUnread(row.channel, openId)}
         working={isWorking(row.channel, delegating)}
       />
@@ -379,6 +433,21 @@ export function ScopedList({
               title: row.title,
               pinned: row.pinned,
               togglePin: () => actions.togglePin(row),
+              preview: () =>
+                rowPreview(row, {
+                  bot: botOf(row),
+                  working: isWorking(row.channel, delegating),
+                  open: () => actions.open(row),
+                  options: rowOptions({
+                    row,
+                    group,
+                    index,
+                    pins: pinned.length,
+                    canMove: group === "pinned" && canMove,
+                    archive: personalOrder,
+                    actions,
+                  }),
+                }),
             })
           : view}
       </Fragment>
@@ -457,7 +526,7 @@ export function ScopedList({
           id={`${bucket}-${scopeId}-review`}
           scope={scopeId}
           section="review"
-          title="For review"
+          title={INBOX_WORDS.review}
         >
           {sections.review.map((row, i) => rowFor(row, "review", i))}
         </Section>

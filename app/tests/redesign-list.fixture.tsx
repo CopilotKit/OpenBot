@@ -6,7 +6,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
-import { RedesignFrame } from "@/components/redesign-shell/frame";
+import { RedesignFrame, swipeToPin } from "@/components/redesign-shell/frame";
 import { useOpenPhoneList } from "@/components/redesign-shell/side-panel/phone-list";
 import type { WrapRow } from "@/components/redesign-shell/subthread-list/row";
 import { queryClient } from "@/query-client";
@@ -35,6 +35,8 @@ type Wire = {
   opening: string | null;
   lastMessage: string | null;
   lastMessageBotId: string | null;
+  lastMessagePersonId?: string | null;
+  unreadMentions?: number;
   createdAt: string;
   pinned: boolean;
   pinRank: string | null;
@@ -84,6 +86,21 @@ add("bot_atlas", 102, "b");
 add("bot_atlas", 104, "c");
 for (let index = 0; index < 60; index += 1) add("bot_atlas", index, null);
 for (let index = 0; index < 4; index += 1) add("bot_juno", index, null);
+/*
+ * Juno's two the person drives: a colleague @mentioned the person since they last read them, three
+ * times in one and a hundred and twenty in the other.
+ */
+for (const [index, mentions] of [
+  [0, 3],
+  [2, 120],
+] as const) {
+  const row = conversations.find((each) => each.id === `bot_juno_c${index}`);
+  if (!row) continue;
+  row.lastReadAt = new Date(now - (index + 30) * minute).toISOString();
+  row.lastMessageBotId = null;
+  row.lastMessagePersonId = "sam";
+  row.unreadMentions = mentions;
+}
 
 type Seen = { method: string; path: string; body: unknown };
 const writes: Seen[] = [];
@@ -216,8 +233,14 @@ async function answer(
       })),
       nextCursor: null,
     });
+  // The person put Juno above Atlas: not the order by name or by use, so a list in their order shows.
   if (method === "GET" && path === `${org}/bot-order`)
-    return Response.json({ entries: [] });
+    return Response.json({
+      entries: ["bot_juno", "bot_atlas"].map((botId) => ({
+        kind: "bot",
+        bot: { botId, pinned: false, placed: true },
+      })),
+    });
   if (method === "GET" && path === `${org}/conversations`) {
     const query = Object.fromEntries(url.searchParams);
     reads.push(query);
@@ -236,6 +259,18 @@ async function answer(
       conversations: page,
       nextCursor: from + limit < rows.length ? String(from + limit) : null,
     });
+  }
+  // Opening a conversation marks it read, as the server keeps it: read now, no mentions left.
+  const read = new RegExp(`^${org}/conversations/([^/]+)/mark-read$`).exec(
+    path,
+  );
+  if (method === "POST" && read) {
+    writes.push({ method, path, body });
+    const row = conversations.find((each) => each.id === read[1]);
+    if (!row) return problem(404, "CONVERSATION_NOT_FOUND");
+    row.lastReadAt = new Date().toISOString();
+    row.unreadMentions = 0;
+    return new Response(null, { status: 204 });
   }
   const one = new RegExp(`^${org}/conversations/([^/]+)(/pin-position)?$`).exec(
     path,
@@ -327,6 +362,13 @@ function PhonePage() {
         type="button"
       >
         Subthreads
+      </button>
+      <button
+        id="open-phone-rows"
+        onClick={() => openPhoneList("chats", { wrapRow: swipeToPin })}
+        type="button"
+      >
+        Subthreads, as the phone shell opens them
       </button>
     </main>
   );

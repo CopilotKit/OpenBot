@@ -1271,7 +1271,7 @@ export const StopTaskResponse = zod.object({
 });
 
 /**
- * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list. An entry the person dismissed from review (dismissTaskListEntry) is left off, and out of the counts, until it changes or is brought back; listTaskListHistory lists it. One they saved for Later stays in Needs you with `later` set. "Today" is the person's business day, which the page states (`day`). Reading the list changes nothing and starts nothing.
+ * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list. An entry the person dismissed from review (dismissTaskListEntry) is left off, and out of the counts, until it changes or is brought back; listTaskListHistory lists it. One they saved for Later stays in Needs you with `later` set. "Today" is the person's business day, which the page states (`day`). Reading the list changes nothing and starts nothing. A task's entry carries what its last finished turn came to (`result`), the words it ended with, for Copy.
  * @summary List a person's Tasks list
  */
 export const listTaskListEntriesPathOrganizationIdMin = 1;
@@ -1367,6 +1367,8 @@ export const listTaskListEntriesResponseEntriesItemBotsMin = 1;
 export const listTaskListEntriesResponseEntriesItemPausedRunOneIdRegExp =
   new RegExp("^[0-9a-f]{32}$");
 export const listTaskListEntriesResponseEntriesItemPausedRunOneStepsMin = 0;
+
+export const listTaskListEntriesResponseEntriesItemResultOneTextMin = 1;
 
 export const listTaskListEntriesResponseCountsNeedsYouMin = 0;
 
@@ -1682,6 +1684,32 @@ export const ListTaskListEntriesResponse = zod.object({
             .describe(
               "The person's business day it was done or dismissed on, YYYY-MM-DD in their time zone (TaskListDay), on an entry whose state is done or dismissed; null otherwise. Group by it, never by the device's day. Absent from a server that predates it.",
             ),
+          result: zod
+            .union([
+              zod
+                .object({
+                  text: zod
+                    .string()
+                    .min(listTaskListEntriesResponseEntriesItemResultOneTextMin)
+                    .describe(
+                      "The words the turn ended with, in plain text, with what it drew (cards, charts) left out. Never cut.",
+                    ),
+                  label: zod
+                    .string()
+                    .nullable()
+                    .describe(
+                      'A short noun for what it is, from what the turn made (the kind of the artifact it made, such as document or slides), for "Copy <label>". Null when the turn made nothing with a kind.',
+                    ),
+                })
+                .describe(
+                  "What a task's last finished turn came to, as the person read it in the task's conversation. It is the person's own: it is deleted with their account, with their organization, and with the task's conversation, and only they read it.",
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "On a task, what its last finished turn came to, for Copy. Null on every other kind, on a task whose turns have not finished with words yet, and on a task whose last turn ended before servers kept it. Absent from a server that predates it. Absent or null: no Copy.",
+            ),
         })
         .describe("One entry on a person's Tasks list."),
     )
@@ -1808,6 +1836,8 @@ export const keepTaskOpenResponsePausedRunOneIdRegExp = new RegExp(
   "^[0-9a-f]{32}$",
 );
 export const keepTaskOpenResponsePausedRunOneStepsMin = 0;
+
+export const keepTaskOpenResponseResultOneTextMin = 1;
 
 export const KeepTaskOpenResponse = zod
   .object({
@@ -2067,6 +2097,32 @@ export const KeepTaskOpenResponse = zod
       .nullish()
       .describe(
         "The person's business day it was done or dismissed on, YYYY-MM-DD in their time zone (TaskListDay), on an entry whose state is done or dismissed; null otherwise. Group by it, never by the device's day. Absent from a server that predates it.",
+      ),
+    result: zod
+      .union([
+        zod
+          .object({
+            text: zod
+              .string()
+              .min(keepTaskOpenResponseResultOneTextMin)
+              .describe(
+                "The words the turn ended with, in plain text, with what it drew (cards, charts) left out. Never cut.",
+              ),
+            label: zod
+              .string()
+              .nullable()
+              .describe(
+                'A short noun for what it is, from what the turn made (the kind of the artifact it made, such as document or slides), for "Copy <label>". Null when the turn made nothing with a kind.',
+              ),
+          })
+          .describe(
+            "What a task's last finished turn came to, as the person read it in the task's conversation. It is the person's own: it is deleted with their account, with their organization, and with the task's conversation, and only they read it.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "On a task, what its last finished turn came to, for Copy. Null on every other kind, on a task whose turns have not finished with words yet, and on a task whose last turn ended before servers kept it. Absent from a server that predates it. Absent or null: no Copy.",
       ),
   })
   .describe("One entry on a person's Tasks list.");
@@ -2427,6 +2483,8 @@ export const getMorningBriefResponseNeedsYouItemCurrentOnePausedRunOneIdRegExp =
   new RegExp("^[0-9a-f]{32}$");
 export const getMorningBriefResponseNeedsYouItemCurrentOnePausedRunOneStepsMin = 0;
 
+export const getMorningBriefResponseNeedsYouItemCurrentOneResultOneTextMin = 1;
+
 export const getMorningBriefResponseBeingHandledItemCurrentOneRankMin = 1;
 
 export const getMorningBriefResponseBeingHandledItemCurrentOneBotsMin = 1;
@@ -2434,6 +2492,8 @@ export const getMorningBriefResponseBeingHandledItemCurrentOneBotsMin = 1;
 export const getMorningBriefResponseBeingHandledItemCurrentOnePausedRunOneIdRegExp =
   new RegExp("^[0-9a-f]{32}$");
 export const getMorningBriefResponseBeingHandledItemCurrentOnePausedRunOneStepsMin = 0;
+
+export const getMorningBriefResponseBeingHandledItemCurrentOneResultOneTextMin = 1;
 
 export const GetMorningBriefResponse = zod
   .object({
@@ -2808,6 +2868,34 @@ export const GetMorningBriefResponse = zod
                       .describe(
                         "The person's business day it was done or dismissed on, YYYY-MM-DD in their time zone (TaskListDay), on an entry whose state is done or dismissed; null otherwise. Group by it, never by the device's day. Absent from a server that predates it.",
                       ),
+                    result: zod
+                      .union([
+                        zod
+                          .object({
+                            text: zod
+                              .string()
+                              .min(
+                                getMorningBriefResponseNeedsYouItemCurrentOneResultOneTextMin,
+                              )
+                              .describe(
+                                "The words the turn ended with, in plain text, with what it drew (cards, charts) left out. Never cut.",
+                              ),
+                            label: zod
+                              .string()
+                              .nullable()
+                              .describe(
+                                'A short noun for what it is, from what the turn made (the kind of the artifact it made, such as document or slides), for "Copy <label>". Null when the turn made nothing with a kind.',
+                              ),
+                          })
+                          .describe(
+                            "What a task's last finished turn came to, as the person read it in the task's conversation. It is the person's own: it is deleted with their account, with their organization, and with the task's conversation, and only they read it.",
+                          ),
+                        zod.null(),
+                      ])
+                      .optional()
+                      .describe(
+                        "On a task, what its last finished turn came to, for Copy. Null on every other kind, on a task whose turns have not finished with words yet, and on a task whose last turn ended before servers kept it. Absent from a server that predates it. Absent or null: no Copy.",
+                      ),
                   })
                   .describe("One entry on a person's Tasks list."),
                 zod.null(),
@@ -3160,6 +3248,34 @@ export const GetMorningBriefResponse = zod
                       .describe(
                         "The person's business day it was done or dismissed on, YYYY-MM-DD in their time zone (TaskListDay), on an entry whose state is done or dismissed; null otherwise. Group by it, never by the device's day. Absent from a server that predates it.",
                       ),
+                    result: zod
+                      .union([
+                        zod
+                          .object({
+                            text: zod
+                              .string()
+                              .min(
+                                getMorningBriefResponseBeingHandledItemCurrentOneResultOneTextMin,
+                              )
+                              .describe(
+                                "The words the turn ended with, in plain text, with what it drew (cards, charts) left out. Never cut.",
+                              ),
+                            label: zod
+                              .string()
+                              .nullable()
+                              .describe(
+                                'A short noun for what it is, from what the turn made (the kind of the artifact it made, such as document or slides), for "Copy <label>". Null when the turn made nothing with a kind.',
+                              ),
+                          })
+                          .describe(
+                            "What a task's last finished turn came to, as the person read it in the task's conversation. It is the person's own: it is deleted with their account, with their organization, and with the task's conversation, and only they read it.",
+                          ),
+                        zod.null(),
+                      ])
+                      .optional()
+                      .describe(
+                        "On a task, what its last finished turn came to, for Copy. Null on every other kind, on a task whose turns have not finished with words yet, and on a task whose last turn ended before servers kept it. Absent from a server that predates it. Absent or null: no Copy.",
+                      ),
                   })
                   .describe("One entry on a person's Tasks list."),
                 zod.null(),
@@ -3242,6 +3358,8 @@ export const restoreTaskListEntryResponsePausedRunOneIdRegExp = new RegExp(
   "^[0-9a-f]{32}$",
 );
 export const restoreTaskListEntryResponsePausedRunOneStepsMin = 0;
+
+export const restoreTaskListEntryResponseResultOneTextMin = 1;
 
 export const RestoreTaskListEntryResponse = zod
   .object({
@@ -3502,11 +3620,37 @@ export const RestoreTaskListEntryResponse = zod
       .describe(
         "The person's business day it was done or dismissed on, YYYY-MM-DD in their time zone (TaskListDay), on an entry whose state is done or dismissed; null otherwise. Group by it, never by the device's day. Absent from a server that predates it.",
       ),
+    result: zod
+      .union([
+        zod
+          .object({
+            text: zod
+              .string()
+              .min(restoreTaskListEntryResponseResultOneTextMin)
+              .describe(
+                "The words the turn ended with, in plain text, with what it drew (cards, charts) left out. Never cut.",
+              ),
+            label: zod
+              .string()
+              .nullable()
+              .describe(
+                'A short noun for what it is, from what the turn made (the kind of the artifact it made, such as document or slides), for "Copy <label>". Null when the turn made nothing with a kind.',
+              ),
+          })
+          .describe(
+            "What a task's last finished turn came to, as the person read it in the task's conversation. It is the person's own: it is deleted with their account, with their organization, and with the task's conversation, and only they read it.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "On a task, what its last finished turn came to, for Copy. Null on every other kind, on a task whose turns have not finished with words yet, and on a task whose last turn ended before servers kept it. Absent from a server that predates it. Absent or null: no Copy.",
+      ),
   })
   .describe("One entry on a person's Tasks list.");
 
 /**
- * Return one page of what has left the person's Tasks list: with view done, every task they marked done, on any day; with view dismissed, everything they dismissed from review that is still dismissed (dismissTaskListEntry, and a check-in item dismissed with dismissCheckInItem). Nothing here is ever deleted for age, so a person can page back as far as they like. Newest first, by when it was done or dismissed, then by id. Each entry says the day it was done or dismissed on, in the person's time zone (`day`), so a client groups by the server's day, never its own clock. Reading it changes nothing and starts nothing. With botId, only entries that Bot holds or that came from it. A missing cursor starts at the newest, and nextCursor null ends the list. Offered only where getDeployment says inbox.
+ * Return one page of what has left the person's Tasks list: with view done, every task they marked done, on any day; with view dismissed, everything they dismissed from review that is still dismissed (dismissTaskListEntry, and a check-in item dismissed with dismissCheckInItem). Nothing here is ever deleted for age, so a person can page back as far as they like. Newest first, by when it was done or dismissed, then by id. Each entry says the day it was done or dismissed on, in the person's time zone (`day`), so a client groups by the server's day, never its own clock. Reading it changes nothing and starts nothing. With botId, only entries that Bot holds or that came from it. A missing cursor starts at the newest, and nextCursor null ends the list. Offered only where getDeployment says inbox. A task done carries what its last finished turn came to (`result`), as it does on the list.
  * @summary List what a person finished or dismissed, a page at a time
  */
 export const listTaskListHistoryPathOrganizationIdMin = 1;
@@ -3585,6 +3729,8 @@ export const listTaskListHistoryResponseEntriesItemBotsMin = 1;
 export const listTaskListHistoryResponseEntriesItemPausedRunOneIdRegExp =
   new RegExp("^[0-9a-f]{32}$");
 export const listTaskListHistoryResponseEntriesItemPausedRunOneStepsMin = 0;
+
+export const listTaskListHistoryResponseEntriesItemResultOneTextMin = 1;
 
 export const listTaskListHistoryResponseDayTimeZoneRegExp = new RegExp(
   "^[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*$",
@@ -3869,6 +4015,32 @@ export const ListTaskListHistoryResponse = zod.object({
             .describe(
               "The person's business day it was done or dismissed on, YYYY-MM-DD in their time zone (TaskListDay), on an entry whose state is done or dismissed; null otherwise. Group by it, never by the device's day. Absent from a server that predates it.",
             ),
+          result: zod
+            .union([
+              zod
+                .object({
+                  text: zod
+                    .string()
+                    .min(listTaskListHistoryResponseEntriesItemResultOneTextMin)
+                    .describe(
+                      "The words the turn ended with, in plain text, with what it drew (cards, charts) left out. Never cut.",
+                    ),
+                  label: zod
+                    .string()
+                    .nullable()
+                    .describe(
+                      'A short noun for what it is, from what the turn made (the kind of the artifact it made, such as document or slides), for "Copy <label>". Null when the turn made nothing with a kind.',
+                    ),
+                })
+                .describe(
+                  "What a task's last finished turn came to, as the person read it in the task's conversation. It is the person's own: it is deleted with their account, with their organization, and with the task's conversation, and only they read it.",
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "On a task, what its last finished turn came to, for Copy. Null on every other kind, on a task whose turns have not finished with words yet, and on a task whose last turn ended before servers kept it. Absent from a server that predates it. Absent or null: no Copy.",
+            ),
         })
         .describe("One entry on a person's Tasks list."),
     )
@@ -3969,6 +4141,8 @@ export const dismissTaskListEntryResponsePausedRunOneIdRegExp = new RegExp(
   "^[0-9a-f]{32}$",
 );
 export const dismissTaskListEntryResponsePausedRunOneStepsMin = 0;
+
+export const dismissTaskListEntryResponseResultOneTextMin = 1;
 
 export const DismissTaskListEntryResponse = zod
   .object({
@@ -4228,6 +4402,32 @@ export const DismissTaskListEntryResponse = zod
       .nullish()
       .describe(
         "The person's business day it was done or dismissed on, YYYY-MM-DD in their time zone (TaskListDay), on an entry whose state is done or dismissed; null otherwise. Group by it, never by the device's day. Absent from a server that predates it.",
+      ),
+    result: zod
+      .union([
+        zod
+          .object({
+            text: zod
+              .string()
+              .min(dismissTaskListEntryResponseResultOneTextMin)
+              .describe(
+                "The words the turn ended with, in plain text, with what it drew (cards, charts) left out. Never cut.",
+              ),
+            label: zod
+              .string()
+              .nullable()
+              .describe(
+                'A short noun for what it is, from what the turn made (the kind of the artifact it made, such as document or slides), for "Copy <label>". Null when the turn made nothing with a kind.',
+              ),
+          })
+          .describe(
+            "What a task's last finished turn came to, as the person read it in the task's conversation. It is the person's own: it is deleted with their account, with their organization, and with the task's conversation, and only they read it.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "On a task, what its last finished turn came to, for Copy. Null on every other kind, on a task whose turns have not finished with words yet, and on a task whose last turn ended before servers kept it. Absent from a server that predates it. Absent or null: no Copy.",
       ),
   })
   .describe("One entry on a person's Tasks list.");

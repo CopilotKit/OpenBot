@@ -56,8 +56,8 @@ export function DriverBar({
         >
           {line.lead ? (
             <Text
-              className="text-foreground"
-              style={{ fontSize: 14, fontWeight: "500" }}
+              className="font-medium text-foreground"
+              style={{ fontSize: 14 }}
             >
               {line.lead}
             </Text>
@@ -82,11 +82,10 @@ export function DriverBar({
         }}
       >
         <Text
-          className={strong ? undefined : "text-muted"}
+          className={strong ? "font-semibold" : "font-semibold text-muted"}
           style={{
             fontSize: 13,
             lineHeight: 16,
-            fontWeight: "600",
             letterSpacing: -0.16,
             ...(strong ? { color: paint.choiceInk } : {}),
           }}

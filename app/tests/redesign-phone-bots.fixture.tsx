@@ -2,6 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
+import { PhoneTabBar } from "@/components/redesign-phone";
 import { useOpenPhoneList } from "@/components/redesign-shell/side-panel/phone-list";
 import type { Conversation } from "@/lib/api/generated/model";
 import { applyPlace } from "@/lib/sidebar-layout/rail-order";
@@ -19,8 +20,10 @@ import { router } from "@/router";
  * A move is applied to the order as the server keeps it and the new order answered. Every write is
  * kept in `window.sent`; anything else is the API's plain not found, kept in `window.unanswered`.
  *
- * The phone's tab bar isn't built yet, so the test's bundle draws `PhoneBotsTab` in the frame where
- * the rails' toggle sits: it opens the Bots tab's panel once, as the tab will.
+ * The test's bundle draws `PhoneBotsTab` in the frame where the rails' toggle sits: it opens the Bots
+ * tab's panel once, with the phone's tab bar at its foot, as the phone shell does.
+ *
+ * At `/?grouped`, Atlas and Juniper are in the person's group Research, above the other four.
  */
 const ACME = { id: "org_acme", slug: "acme", name: "Acme" };
 const ORG = `/api/v2/organizations/${ACME.id}`;
@@ -44,12 +47,35 @@ const BOTS = NAMES.map((name, i) => ({
   mine: true,
 }));
 
-let order: BotOrder = {
-  entries: BOTS.map((bot) => ({
-    kind: "bot" as const,
-    bot: { botId: bot.id, pinned: bot.pinned, placed: true },
-  })),
-};
+const entryOf = (bot: (typeof BOTS)[number]) => ({
+  botId: bot.id,
+  pinned: bot.pinned,
+  placed: true,
+});
+const GROUPED = new URLSearchParams(location.search).has("grouped");
+let order: BotOrder = GROUPED
+  ? {
+      entries: [
+        {
+          kind: "group" as const,
+          group: {
+            id: "research",
+            name: "Research",
+            folded: false,
+            bots: BOTS.slice(0, 2).map(entryOf),
+            createdAt: "2026-12-30T09:00:00.000Z",
+            updatedAt: "2026-12-30T09:00:00.000Z",
+          },
+        },
+        ...BOTS.slice(2).map((bot) => ({
+          kind: "bot" as const,
+          bot: entryOf(bot),
+        })),
+      ],
+    }
+  : {
+      entries: BOTS.map((bot) => ({ kind: "bot" as const, bot: entryOf(bot) })),
+    };
 
 type Sent = { method: string; path: string; body: unknown };
 const sent: Sent[] = [];
@@ -200,7 +226,9 @@ export function PhoneBotsTab() {
   useEffect(() => {
     if (opened.current) return;
     opened.current = true;
-    openPhoneList("bots");
+    openPhoneList("bots", {
+      phoneFooter: <PhoneTabBar current="bots" onTab={() => {}} />,
+    });
   }, [openPhoneList]);
   return null;
 }

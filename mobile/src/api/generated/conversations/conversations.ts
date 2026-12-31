@@ -36,6 +36,7 @@ import type {
   CreatedConversation,
   DecideConversationApprovalRequest,
   DeleteConversationParams,
+  FoundConversationFilePage,
   HandBackConversationRequest,
   ListConversationFilesParams,
   ListConversationMembersParams,
@@ -52,6 +53,7 @@ import type {
   RespondToConversationQuestionRequest,
   RouteMessageRequest,
   RoutedMessage,
+  SearchConversationFilesParams,
   SendConversationMessageRequest,
   SendMidTurnMessageRequest,
   SentConversationMessage,
@@ -262,7 +264,7 @@ export const getUpdateConversationUrl = (
 };
 
 /**
- * Change what the conversation is called, whether the caller has it pinned, whether they archived it, which Bot carries it on, or any of them. Only the person who started a conversation may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. A new pin goes at the end of the caller's pins (see pinRank and placePinnedConversation), and a person keeps at most 50 pins in an organization: one more is refused 409 with PIN_LIMIT_REACHED. An archive is the caller's own too: it takes the conversation out of their sidebar and nothing else. It stops no work, answers no request, leaves every member and Bot in it, and keeps its pin and pinRank. A routine keeps posting into it, and new messages don't bring it back: only archived false does, the Undo after archiving included. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in. A client offers it only where getDeployment says conversationBotChange, and archived only where it says personalOrder.
+ * Change what the conversation is called, whether the caller has it pinned, whether they archived it, which Bot carries it on, or any of them. Only the person who started a conversation may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. A new pin goes at the end of the caller's pins (see pinRank and placePinnedConversation), and a person keeps at most 50 pins in an organization: one more is refused 409 with PIN_LIMIT_REACHED. An archive is the caller's own too: it takes the conversation out of their sidebar and nothing else. It stops no work, answers no request, leaves every member and Bot in it, and keeps its pin and pinRank. A routine keeps posting into it, and new messages don't bring it back: only archived false does, the Undo after archiving included. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in.
  * @summary Rename, pin or archive a conversation, or change its Bot
  */
 export const updateConversation = async (
@@ -305,7 +307,7 @@ export const getDeleteConversationUrl = (
 };
 
 /**
- * Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Only a conversation nobody else is in is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes. A client whose first message's outcome is unknown (the connection dropped) reads the conversation's messages for its own message id before it discards anything, and sends discardFailedStart when it does.
+ * Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Only a conversation nobody else is in is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.
  * @summary Delete a conversation
  */
 export const deleteConversation = async (
@@ -361,7 +363,7 @@ export const getOpenMainConversationUrl = (
 };
 
 /**
- * Return the caller's one main chat with this Bot, starting it on first use. Each person has one main chat per Bot: private to them, with that Bot alone, and never a task's or a shared conversation. Opening it again, from any app or tab or at the same moment, returns the same conversation, with created false. The first time, it is the conversation the caller already talks to this Bot alone in, when they have one, so what was said there stays; otherwise a new one. Work the Bot hands out from it, and subthreads the caller starts from it (createSubthread), name it as their originConversationId. A main chat the caller deletes is no longer their main chat: the next call starts another. A client opens it only where getDeployment says mainConversations.
+ * Return the caller's one main chat with this Bot, starting it on first use. Each person has one main chat per Bot: private to them, with that Bot alone, and never a task's or a shared conversation. Opening it again, from any app or tab or at the same moment, returns the same conversation, with created false. The first time, it is the conversation the caller already talks to this Bot alone in, when they have one, so what was said there stays; otherwise a new one. Work the Bot hands out from it, and subthreads the caller starts from it (createSubthread), name it as their originConversationId. A main chat the caller deletes is no longer their main chat: the next call starts another.
  * @summary Open the caller's main chat with a Bot
  */
 export const openMainConversation = async (
@@ -442,7 +444,7 @@ export const getHandBackConversationUrl = (
 };
 
 /**
- * Give a subthread the caller took over back to its Bot. Give the run the caller last read on it as expectedRun: one that has moved on since is refused with 409 DRIVER_CHANGED. Only a subthread that was taken over can be handed back (409 NOT_TAKEN_OVER otherwise). It is refused with 409 HAND_BACK_BLOCKED while a message the caller sent there is still waiting for the Bot's next step (sendMidTurnMessage): send or take it back first. A call with the Bot runs in the caller's app, which keeps it from handing back during one. On success the Bot drives, the run goes up by one, and the Bot reports back in the main chat. note, when given, is said in the subthread as the caller's message, and the Bot carries on from it; without one it carries on with what is there. Nothing the Bot is waiting on the caller for (an approval, a question) is answered by handing back: the Bot carries on once it is. The Bot's computer is neither taken nor given back. A shared conversation taken over by a member is not handed back (409 NOT_TAKEN_OVER): another member takes it over in turn.
+ * Give a subthread the caller took over back to its Bot. Give the run the caller last read on it as expectedRun: one that has moved on since is refused with 409 DRIVER_CHANGED. Only a subthread that was taken over can be handed back (409 NOT_TAKEN_OVER otherwise). It is refused with 409 HAND_BACK_BLOCKED while a message the caller sent there is still waiting for the Bot's next step (sendMidTurnMessage): send or take it back first. On success the Bot drives, the run goes up by one, and the Bot reports back in the main chat. note, when given, is said in the subthread as the caller's message, and the Bot carries on from it; without one it carries on with what is there. Nothing the Bot is waiting on the caller for (an approval, a question) is answered by handing back: the Bot carries on once it is. The Bot's computer is neither taken nor given back. A shared conversation taken over by a member is not handed back (409 NOT_TAKEN_OVER): another member takes it over in turn.
  * @summary Hand a subthread back to its Bot
  */
 export const handBackConversation = async (
@@ -1132,6 +1134,52 @@ export const listConversationFiles = async (
 ): Promise<ConversationFilePage> => {
   return apiRequest<ConversationFilePage>(
     getListConversationFilesUrl(organizationId, conversationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getSearchConversationFilesUrl = (
+  organizationId: string,
+  params: SearchConversationFilesParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["kind"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? "null" : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversation-files?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversation-files`;
+};
+
+/**
+ * Return one page of the files and artifacts, in every conversation the caller is in, whose name holds q, newest first, each with the conversation it is in. A file matches by its name and an artifact by its title, in any case. Each is listed only where listConversationFiles lists it for the caller: in a group conversation everything said there, in any other conversation the caller's own exchanges with its Bots; an artifact only when the caller may open it; never a file still held for a message not yet sent, nor one of another member's private session. A deleted conversation's are not listed. botId narrows the page to the conversations that Bot takes part in, and kind to those kinds. A missing cursor starts at the newest page and nextCursor null ends the list. A cursor belongs to the q, botId and kinds that made it. A client calls it only where getDeployment says fileSearch.
+ * @summary Find files and artifacts across the caller's conversations
+ */
+export const searchConversationFiles = async (
+  organizationId: string,
+  params: SearchConversationFilesParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<FoundConversationFilePage> => {
+  return apiRequest<FoundConversationFilePage>(
+    getSearchConversationFilesUrl(organizationId, params),
     {
       ...options,
       method: "GET",

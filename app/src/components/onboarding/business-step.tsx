@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { BookingCalendar } from "./booking-calendar";
 import PrismaticBurst from "./prism-burst";
 import { Stage } from "./stage";
-import { StepHeading, StepReveal } from "./step-content";
+import { StepActions, StepBack, StepHeading, StepReveal } from "./step-content";
 import type { StepProps } from "./step-props";
 
 const PRODUCT = appConfig.brand.productName;
@@ -143,21 +143,19 @@ export function BusinessStep({ next, back }: StepProps) {
             Couldn't load the calendar. Open the booking page in your browser.
           </p>
         )}
-        <StepReveal className="flex flex-wrap gap-2" delay={0.24}>
+        <StepActions>
           {booking ? (
             <>
               {offer === "calendar" && (
-                <Button
+                <StepBack
                   onClick={() => {
                     returned.current = true;
                     setOffer("offer");
                   }}
-                  variant="ghost"
-                >
-                  Back
-                </Button>
+                />
               )}
               <Button
+                data-first-next={offer === "booked" ? "" : undefined}
                 onClick={offer === "booked" ? next : notNow}
                 ref={offer === "booked" ? actionButton : undefined}
                 variant={offer === "booked" ? "default" : "ghost"}
@@ -167,15 +165,12 @@ export function BusinessStep({ next, back }: StepProps) {
             </>
           ) : (
             <>
-              {back && (
-                <Button onClick={back} variant="ghost">
-                  Back
-                </Button>
-              )}
+              {back && <StepBack onClick={back} />}
               <Button onClick={notNow} variant="ghost">
                 Not now
               </Button>
               <Button
+                data-first-next=""
                 ref={actionButton}
                 onClick={() => {
                   if (offer === "failed") {
@@ -191,7 +186,7 @@ export function BusinessStep({ next, back }: StepProps) {
               </Button>
             </>
           )}
-        </StepReveal>
+        </StepActions>
       </div>
     </Stage>
   );

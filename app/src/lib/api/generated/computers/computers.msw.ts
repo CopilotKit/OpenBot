@@ -6,6 +6,7 @@ import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
 import type {
   ComputerActionResult,
+  ComputerBrowserCleared,
   ComputerClick,
   ComputerCommand,
   ComputerCommandResult,
@@ -79,6 +80,9 @@ export const getStopComputerResponseMock = (): ComputerStopped => ({
 export const getResetComputerResponseMock = (): ComputerReset => ({
   cleared: true,
 });
+
+export const getClearComputerBrowserResponseMock =
+  (): ComputerBrowserCleared => ({ cleared: true });
 
 export const getUpdateComputerResponseMock = (): ComputerUpdated => ({
   updated: true,
@@ -390,6 +394,36 @@ export const getResetComputerMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getResetComputerResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getClearComputerBrowserMockHandler = (
+  overrideResponse?:
+    | ComputerBrowserCleared
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, ComputerTarget>
+        >[0],
+      ) => Promise<ComputerBrowserCleared> | ComputerBrowserCleared),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string }, ComputerTarget>(
+    "*/api/v2/organizations/:organizationId/computers/clear-browser",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, ComputerTarget>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getClearComputerBrowserResponseMock(),
         { status: 200 },
       );
     },
@@ -1395,6 +1429,7 @@ export const getComputersMock = () => [
   getListComputersMockHandler(),
   getStopComputerMockHandler(),
   getResetComputerMockHandler(),
+  getClearComputerBrowserMockHandler(),
   getUpdateComputerMockHandler(),
   getGetComputerMockHandler(),
   getWakeComputerMockHandler(),

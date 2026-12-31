@@ -16,6 +16,7 @@ import { Separator } from "@/components/ui/separator";
 import { statusWash } from "@/components/ui/status-tint";
 import { botsByIdQueryOptions } from "@/lib/agents/queries";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
+import { useListWords } from "@/lib/inbox/design-words";
 import { isHeld, loadFailure, unavailableSaid } from "@/lib/load-failure";
 import {
   type ProactiveSetting,
@@ -60,6 +61,7 @@ const BOTS_SHOWN = 3;
 export function NeedsYouBoard({ agentId }: { agentId?: string }) {
   const settings = useQuery(proactiveSettingsQueryOptions());
   const list = useNeedsYou(agentId);
+  const words = useListWords();
   // Which Bot is the person's Chief of Staff, for its header: asked only once there are finds to head.
   const chiefOfStaffId = useQuery({
     ...chiefOfStaffQueryOptions(),
@@ -206,7 +208,7 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
             .join(" · ")}
         </span>
       }
-      title="Needs you"
+      title={words.review}
     >
       <div className="flex flex-col gap-5">
         {notices.length ? (

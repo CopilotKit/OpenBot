@@ -5009,6 +5009,14 @@ export function ChatTranscript({
                     data-following={follow.following}
                     onScroll={(event) => {
                       follow.viewportHandlers.onScroll?.(event);
+                      /*
+                       * Scrolled past its top, the transcript fades in under the top bar rather than
+                       * being cut off at it (message-box.css; the design's `readingAbove`, at 8px).
+                       */
+                      event.currentTarget.toggleAttribute(
+                        "data-reading-above",
+                        event.currentTarget.scrollTop > 8,
+                      );
                       drawEarlierNearTop(pagesFrom);
                       readActiveTurn();
                     }}

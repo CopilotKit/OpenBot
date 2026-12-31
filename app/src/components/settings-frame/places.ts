@@ -131,7 +131,37 @@ const PARENTS: readonly { under: string; back: Back }[] = [
     under: "/settings/account-access",
     back: { label: "General", linkProps: { to: "/settings" } },
   },
+  // Account access's pages.
+  ...each(["/settings/vault", "/settings/sessions", "/settings/api-keys"], {
+    label: "Account access",
+    linkProps: { to: "/settings/account-access" },
+  }),
+  // A kind of update's channels, under Notifications.
+  ...each(["/settings/notifications/"], {
+    label: "Notifications",
+    linkProps: { to: "/settings/notifications" },
+  }),
+  // Coding agents before Computer, which its address starts with.
+  ...each(["/settings/computer/coding-agents"], {
+    label: "Computer",
+    linkProps: { to: "/settings/computer" },
+  }),
+  // Every Bot's pages.
+  ...each(
+    [
+      "/settings/providers",
+      "/settings/computer",
+      "/settings/approvals",
+      "/settings/activity",
+    ],
+    { label: "Every Bot", linkProps: { to: "/settings/every-bot" } },
+  ),
 ];
+
+/** Several pages with one parent. */
+function each(unders: readonly string[], back: Back) {
+  return unders.map((under) => ({ under, back }));
+}
 
 type Back = { label: string; linkProps: LinkOptions };
 

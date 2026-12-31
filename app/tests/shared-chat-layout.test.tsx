@@ -1,0 +1,319 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { Browser, BrowserType, Page } from "playwright-core";
+import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { browserBuild } from "./browser-bundle";
+import { still } from "./page-still";
+import { test } from "./renderer-crash";
+
+/**
+ * A shared conversation holds the design's measurements in the new design (the design's `team`
+ * scene and its stylesheet), in light and dark, wide and at a phone's width.
+ *
+ * Drawn in a real browser from the app's own components (shared-chat-layout.fixture.tsx): the
+ * heading, the transcript and message box columns, another person's messages under their face and
+ * name, the reader's sent bubble, a file row, the line saying which Bot is answering whom, and an
+ * empty conversation's start.
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/shared-chat-layout.test.tsx
+ *
+ * Chromium by default. OPENBOT_APP_ENGINES=webkit for WebKit. With OPENBOT_APP_SHOTS=<dir> each
+ * screen is saved as shared-<scene>-<engine>-<theme>-<width>.png.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
+  .split(",")
+  .map((engine) => engine.trim())
+  .filter((engine) => engine === "chromium" || engine === "webkit") as (
+  | "chromium"
+  | "webkit"
+)[];
+
+const APP = join(import.meta.dir, "..");
+const ORIGIN = "http://openbot.test";
+const WIDE = { width: 1440, height: 900 };
+const PHONE = { width: 390, height: 844 };
+const THEMES = ["light", "dark"] as const;
+type Theme = (typeof THEMES)[number];
+type Window = { width: number; height: number };
+const SCENES = ["team", "empty"] as const;
+type Scene = (typeof SCENES)[number];
+
+async function bundle(): Promise<string> {
+  const built = await browserBuild({
+    entrypoints: [join(import.meta.dir, "shared-chat-layout.fixture.tsx")],
+    target: "browser",
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const script = built.outputs.find((output) => output.kind === "entry-point");
+  if (!script) throw new Error("bundle has no entry point");
+  return script.text();
+}
+
+function packageDir(name: string): string {
+  const dir = [
+    join(APP, "node_modules", name),
+    join(APP, "..", "node_modules", name),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package ${name}`);
+  return dir;
+}
+
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  const dir = packageDir(name);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const subpath = `.${id.slice(name.length)}`;
+  const entry = pkg.exports?.[subpath];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
+async function stylesheet(classes: string[]): Promise<string> {
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  return compiler.build(classes);
+}
+
+const browsers = new Map<string, Browser>();
+let script: string;
+const css = new Map<string, string>();
+
+beforeAll(async () => {
+  if (!asked) return;
+  script = await bundle();
+  const playwright = await import("playwright-core");
+  for (const engine of engines) {
+    const type: BrowserType = playwright[engine];
+    browsers.set(
+      engine,
+      await type.launch(engine === "chromium" ? { channel: "chromium" } : {}),
+    );
+  }
+}, 120_000);
+
+afterAll(async () => {
+  for (const browser of browsers.values()) await browser.close();
+}, BROWSER_TEARDOWN_MS);
+
+async function open(
+  scene: Scene,
+  engine: string,
+  theme: Theme,
+  window: Window,
+): Promise<Page> {
+  const browser = browsers.get(engine);
+  if (!browser) throw new Error(`no ${engine}`);
+  const page = await browser.newPage({
+    viewport: window,
+    colorScheme: theme,
+    reducedMotion: "reduce",
+  });
+  page.on("pageerror", (error) => console.error(error));
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  await page.route(`${ORIGIN}/**`, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/screens.js")
+      return route.fulfill({ contentType: "text/javascript", body: script });
+    const font = join(inter, path.split("/").pop() ?? "");
+    if (path.startsWith("/files/") && existsSync(font))
+      return route.fulfill({ path: font });
+    if (path.startsWith("/api/"))
+      return route.fulfill({ status: 404, json: { detail: "Not found." } });
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
+    });
+  });
+  await page.goto(`${ORIGIN}/scene/${scene}`);
+  await page
+    .locator(
+      scene === "team"
+        ? "[data-slot=answering-line]"
+        : "[data-slot=group-start]",
+    )
+    .waitFor();
+  const key = `${scene}-${window.width}`;
+  let sheet = css.get(key);
+  if (!sheet) {
+    const classes = await page.evaluate(() =>
+      [...document.querySelectorAll("[class]")].flatMap((element) => [
+        ...element.classList,
+      ]),
+    );
+    sheet = await stylesheet([...new Set(classes)]);
+    css.set(key, sheet);
+  }
+  await page.addStyleTag({ content: sheet });
+  await page.evaluate(() => document.fonts.ready);
+  await still(page);
+  return page;
+}
+
+/** What a person would see wrong anywhere: sideways scroll, or a control cut off at the edge. */
+async function broken(page: Page) {
+  return page.evaluate(() => ({
+    sideways: document.documentElement.scrollWidth > innerWidth,
+    cut: [...document.querySelectorAll("button, a")]
+      .filter((control) => {
+        const rect = control.getBoundingClientRect();
+        return (
+          rect.width > 0 && (rect.left < -0.5 || rect.right > innerWidth + 0.5)
+        );
+      })
+      .map((control) => control.textContent?.trim() || control.tagName),
+  }));
+}
+
+/** An element's box and the type it draws. */
+async function look(page: Page, selector: string) {
+  return page
+    .locator(selector)
+    .first()
+    .evaluate((element) => {
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      const round = (value: number) => Math.round(value * 10) / 10;
+      return {
+        height: round(rect.height),
+        width: round(rect.width),
+        // The width inside its padding: the column its contents get.
+        inner: round(
+          rect.width -
+            Number.parseFloat(style.paddingLeft) -
+            Number.parseFloat(style.paddingRight),
+        ),
+        size: style.fontSize,
+        weight: style.fontWeight,
+        line: Number.parseFloat(style.lineHeight),
+        padding: `${style.paddingTop} ${style.paddingLeft}`,
+        radius: Number.parseFloat(style.borderTopLeftRadius),
+      };
+    });
+}
+
+describe.skipIf(!asked)("a shared conversation in the new design", () => {
+  for (const scene of SCENES)
+    for (const engine of engines)
+      for (const theme of THEMES)
+        for (const size of [WIDE, PHONE])
+          test(`${scene} in ${engine}, ${theme}, ${size.width}px`, async () => {
+            const phone = size.width === PHONE.width;
+            const page = await open(scene, engine, theme, size);
+            try {
+              if (shots) {
+                mkdirSync(shots, { recursive: true });
+                await page.screenshot({
+                  path: join(
+                    shots,
+                    `shared-${scene}-${engine}-${theme}-${size.width}.png`,
+                  ),
+                });
+              }
+              expect(await broken(page)).toEqual({ sideways: false, cut: [] });
+
+              // #pageHeading: 15px at 610 on 22.5px; 16px on 20.8px on a phone.
+              const heading = await look(page, "#pageHeading");
+              expect([heading.size, heading.weight]).toEqual([
+                phone ? "16px" : "15px",
+                "610",
+              ]);
+              expect(heading.line).toBeCloseTo(phone ? 20.8 : 22.5, 1);
+
+              // .mainReply: the transcript 688px wide; 18px off each edge on a phone.
+              const transcript = await look(page, "[data-transcript-column]");
+              expect(transcript.inner).toBe(phone ? 354 : 688);
+              // #composeStack: the box's column 896px wide; 12px off each edge on a phone.
+              const box = await look(page, "[data-slot=composer-column]");
+              expect(box.inner).toBe(phone ? 366 : 896);
+
+              if (scene === "empty") {
+                // .groupStart: 15px muted words under the Bots' 28px orbs.
+                const start = await look(page, "[data-slot=group-start] p");
+                expect(start.size).toBe("15px");
+                const orb = await look(
+                  page,
+                  "[data-slot=group-start-orbs] > span",
+                );
+                expect(orb.height).toBe(28);
+                return;
+              }
+
+              // #log .speaker: 13.5px at 560; .personFace 25px, 10px at 550.
+              const speaker = await look(page, "[data-slot=speaker]");
+              expect([speaker.size, speaker.weight]).toEqual(["13.5px", "560"]);
+              const face = await look(
+                page,
+                "[data-slot=speaker] [data-slot=person-face]",
+              );
+              expect([face.width, face.height, face.size, face.weight]).toEqual(
+                [25, 25, "10px", "550"],
+              );
+              // #log: 15.5px on 1.62; 16px on 1.55 on a phone.
+              const words = await look(page, "[data-slot=person-message] p");
+              expect(words.size).toBe(phone ? "16px" : "15.5px");
+              expect(words.line).toBeCloseTo(phone ? 24.8 : 25.11, 1);
+
+              // .replyBubble: 24px corners, 11px by 17px, 15.5px on 24.49px; 22px, 10px by 15px,
+              // 16px on 23.84px on a phone.
+              const bubble = await look(page, "[data-slot=sent-message] > div");
+              expect(bubble.radius).toBe(phone ? 22 : 24);
+              expect(bubble.padding).toBe(phone ? "10px 15px" : "11px 17px");
+              expect(bubble.size).toBe(phone ? "16px" : "15.5px");
+              expect(bubble.line).toBeCloseTo(phone ? 23.84 : 24.49, 1);
+
+              // .messageFile: at most 315px wide, 3px corners.
+              const file = await look(page, "[data-slot=message-file]");
+              expect(file.width).toBeLessThanOrEqual(315);
+              expect(file.radius).toBe(3);
+
+              // Who is driving, in #driverBar's look: 38px tall, 44px on a phone, 14px words.
+              const answering = await look(page, "[data-slot=answering-line]");
+              expect(answering.height).toBe(phone ? 44 : 38);
+              const said = await look(page, "[data-slot=answering-line] > div");
+              expect(said.size).toBe("14px");
+
+              // Mention someone opens the @ list, people first, as typing @ does.
+              await page
+                .getByRole("button", { name: "Mention someone" })
+                .click();
+              const options = page
+                .getByRole("listbox", { name: "@ suggestions" })
+                .getByRole("option");
+              await options.first().waitFor();
+              const offered = await options.allTextContents();
+              expect(
+                offered.map((name) =>
+                  name.includes("Ines Duarte")
+                    ? "person"
+                    : /Courier|Atlas/.test(name)
+                      ? "bot"
+                      : name,
+                ),
+              ).toEqual(["person", "bot", "bot"]);
+            } finally {
+              await page.close();
+            }
+          }, 60_000);
+});

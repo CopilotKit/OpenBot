@@ -215,7 +215,7 @@ function TodayPeople() {
             ...people.map((person) => {
               const self = person.userId === me;
               const joining = adding.has(person.userId);
-              const action = personAction(person, { me, iCreated, joining });
+              const action = personAction(person, people, { me, joining });
               const name = personName(person);
               return (
                 <Row

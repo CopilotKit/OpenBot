@@ -1,3 +1,4 @@
+import { INBOX_WORDS } from "@/lib/inbox/words";
 import type { ProactiveSetting } from "@/lib/proactive";
 import { STOPPED_STATUS } from "@/lib/run-stop";
 import { type ListedTask, onTheBoard } from "@/lib/tasks/groups";
@@ -30,7 +31,8 @@ export const ACTIVITY_GROUPS: readonly {
   id: ActivityGroupId;
   title: string;
 }[] = [
-  { id: "needs_you", title: "Needs you" },
+  // The page says it in the words of the design that is on (useListWords).
+  { id: "needs_you", title: INBOX_WORDS.review },
   { id: "working", title: "Working" },
   { id: "scheduled", title: "Scheduled" },
   { id: "done", title: "Done" },

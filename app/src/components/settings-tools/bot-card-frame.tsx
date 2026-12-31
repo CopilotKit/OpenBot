@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ComponentType, ReactNode } from "react";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { Badge, type Tone } from "@/components/gallery/frame";
 import { Card } from "@/components/ui/card";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { cn } from "@/lib/utils";
 import type { BotRef } from "./bot-tool-results";
+import { CardMark, listedBot } from "./card-bot";
 import type { SettingsToolCallState } from "./registry";
 import { ScreenLink } from "./screen-link";
 import { STATE_BADGES } from "./settings-change-card";
@@ -35,14 +35,7 @@ export function useAskedBot(args: Record<string, unknown>): BotRef | null {
     (bot) =>
       bot.id === said || bot.name.trim().toLowerCase() === said.toLowerCase(),
   );
-  return found
-    ? {
-        id: found.id,
-        name: found.name,
-        avatarSeed: found.avatarSeed,
-        finish: found.finish ?? null,
-      }
-    : null;
+  return found ? listedBot(found) : null;
 }
 
 export function BotCardFrame({
@@ -97,27 +90,7 @@ export function BotCardFrame({
             body && "border-border border-b",
           )}
         >
-          <span className="relative shrink-0">
-            {bot ? (
-              <span className="flex size-8 overflow-hidden rounded-md">
-                <AbstractAvatar
-                  finish={bot.finish}
-                  name={bot.name}
-                  seed={bot.avatarSeed}
-                  size={32}
-                />
-              </span>
-            ) : (
-              <span className="flex size-8 items-center justify-center rounded-md border border-border bg-background">
-                <Icon aria-hidden className="size-4 text-muted-foreground" />
-              </span>
-            )}
-            {bot ? (
-              <span className="-right-1 -bottom-1 absolute flex size-4 items-center justify-center rounded-full bg-card ring-1 ring-border">
-                <Icon aria-hidden className="size-2.5 text-muted-foreground" />
-              </span>
-            ) : null}
-          </span>
+          <CardMark bot={bot} icon={Icon} />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <p className="truncate font-medium text-sm">

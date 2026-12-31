@@ -4,6 +4,12 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 
 export type BrokerDirectory = "composio" | "arcade";
 
+/** A computer as its page's address names it: its id, and on a shared computer its seat's Bot. */
+type ComputerRow = { computer: string; botId?: string };
+
+/** What a computer's page can ask to do, each confirmed on its own page first. */
+export type ComputerChange = "stop" | "clear" | "reset" | "update";
+
 /**
  * Where the pages that set up what Bots can reach live: under Admin in the team edition. In the
  * personal one, apps are part of Connections and the rest is under Settings, as well as under Admin.
@@ -39,6 +45,14 @@ export function managePaths(edition: "team" | "personal", hosted = false) {
       credentials: () => linkOptions({ to: "/settings/vault" }),
       newCredential: () => linkOptions({ to: "/settings/vault/new" }),
       computers: () => linkOptions({ to: "/settings/computer" }),
+      /*
+       * One person's computer has no list of computers to open one from: Settings → Computer is the
+       * page for it, and its changes are made there.
+       */
+      computer: (_row: ComputerRow) =>
+        linkOptions({ to: "/settings/computer" }),
+      computerChange: (_row: ComputerRow, _change: ComputerChange) =>
+        linkOptions({ to: "/settings/computer" }),
       /*
        * What the trail is called, on its page, in the sidebar and wherever another page sends a
        * person to it. Activity in both editions, one of the eight (`lib/primitives.ts`), so a page
@@ -85,6 +99,20 @@ export function managePaths(edition: "team" | "personal", hosted = false) {
     credentials: () => linkOptions({ to: "/admin/credentials" }),
     newCredential: () => linkOptions({ to: "/admin/credentials/new" }),
     computers: () => linkOptions({ to: "/admin/computers" }),
+    /** One computer's page in Admin: its id, and on a shared computer the Bot of its seat. */
+    computer: (row: ComputerRow) =>
+      linkOptions({
+        to: "/admin/computers/$computer",
+        params: { computer: row.computer },
+        search: row.botId ? { bot: row.botId } : {},
+      }),
+    /** The page a change to one computer is confirmed on. */
+    computerChange: (row: ComputerRow, change: ComputerChange) =>
+      linkOptions({
+        to: "/admin/computers/$computer/$change",
+        params: { computer: row.computer, change },
+        search: row.botId ? { bot: row.botId } : {},
+      }),
     auditLabel: "Activity",
     audit: () => linkOptions({ to: "/admin/audit" }),
     /*

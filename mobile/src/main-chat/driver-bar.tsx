@@ -22,7 +22,7 @@ export function DriverBar({
   onTakeOver,
   onReview,
 }: {
-  bot: { name: string; seed: string; finish: string | null };
+  bot: { name: string; seed: string; finish: string | null | undefined };
   waiting: Waiting;
   /** The Bot is working on its computer: the bar names the subthread, which is all Take over takes. */
   computerStep?: boolean;

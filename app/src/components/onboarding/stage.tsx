@@ -15,13 +15,59 @@ import {
 } from "react";
 
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
+import { useRedesign } from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import { cn } from "@/lib/utils";
-import { useSetup } from "./setup-context";
+import { FirstVisitFrame } from "./first-visit";
+import { type SetupIdentity, useSetup } from "./setup-context";
 import { WorkspacePreview } from "./workspace-preview";
 
-/** Onboarding uses an inset preview and a form column with the product header above it. */
+/**
+ * Onboarding uses an inset preview and a form column with the product header above it. In the new
+ * design (`useRedesign`) it is the first visit's frame instead (`FirstVisitFrame`): the same step,
+ * with its booking calendar under it.
+ */
 export function Stage({
+  children,
+  panel,
+  bookingPanel,
+  previewBackdrop,
+  identity,
+}: {
+  children: ReactNode;
+  panel?: ReactNode;
+  bookingPanel?: ReactNode;
+  previewBackdrop?: ReactNode;
+  /** In the new design's frame, what the step is typing over what is saved (About you). */
+  identity?: SetupIdentity;
+}) {
+  const redesign = useRedesign();
+  if (redesign)
+    return (
+      <>
+        <DesktopDragStrip />
+        <FirstVisitFrame identity={identity}>
+          {children}
+          {bookingPanel ? (
+            <div className="fv-booking" data-booking-panel="">
+              {bookingPanel}
+            </div>
+          ) : null}
+        </FirstVisitFrame>
+      </>
+    );
+  return (
+    <TodayStage
+      bookingPanel={bookingPanel}
+      panel={panel}
+      previewBackdrop={previewBackdrop}
+    >
+      {children}
+    </TodayStage>
+  );
+}
+
+function TodayStage({
   children,
   panel,
   bookingPanel,

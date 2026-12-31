@@ -123,6 +123,7 @@ import {
   FileBracesIcon,
   FileRemoveIcon,
   FileScriptIcon,
+  FileSpreadsheetIcon,
   Files01Icon,
   FileValidationIcon,
   FilterIcon,
@@ -132,7 +133,9 @@ import {
   FlashIcon,
   FloppyDiskIcon,
   Folder01Icon,
+  FolderAddIcon,
   FolderLibraryIcon,
+  FolderOpenIcon,
   FolderSearchIcon,
   GameController01Icon,
   GiftIcon,
@@ -268,9 +271,11 @@ import {
   Sorting05Icon,
   SourceCodeIcon,
   SparklesIcon,
+  SquareLock01Icon,
   SquareLock02Icon,
   SquareUnlock02Icon,
   StarIcon,
+  StickyNote01Icon,
   StopCircleIcon,
   StopIcon,
   Store01Icon,
@@ -544,6 +549,10 @@ export const IconFileCheck = defineIcon("file-check", FileValidationIcon);
 export const IconFileOff = defineIcon("file-off", FileRemoveIcon);
 export const IconFilePlus = defineIcon("file-plus", FileAddIcon);
 export const IconFiles = defineIcon("files", Files01Icon);
+export const IconFileSpreadsheet = defineIcon(
+  "file-spreadsheet",
+  FileSpreadsheetIcon,
+);
 export const IconFileText = defineIcon("file-text", File02Icon);
 export const IconFileTypeCsv = defineIcon("file-type-csv", Csv01Icon);
 export const IconFileTypeDocx = defineIcon("file-type-docx", Doc01Icon);
@@ -759,7 +768,7 @@ export const IconWorldOff = defineIcon("world-off", GlobeOffIcon);
 export const IconX = defineIcon("x", Cancel01Icon);
 export const IconZoomQuestion = defineIcon("zoom-question", SearchList02Icon);
 
-// The new design's Bot settings draws these glyphs by the design's own names.
+// The new design's Bot settings, and its Settings rows, draw these glyphs by the design's own names.
 export const IconActivity = defineIcon("activity", Activity01Icon);
 export const IconCanvas = defineIcon("canvas", CanvasIcon);
 export const IconMemory = defineIcon("memory", BrainIcon);
@@ -810,17 +819,21 @@ export const IconTrophy = defineIcon("trophy", TrophyIcon);
 export const IconTruck = defineIcon("truck", DeliveryTruck01Icon);
 export const IconWallet = defineIcon("wallet", Wallet01Icon);
 
-// The new design's Settings and Admin settings rows.
-export const IconActivity = defineIcon("activity", Activity01Icon);
+// The new design's Settings and Admin settings rows (with Activity, Canvas and User account above).
 export const IconMagic = defineIcon("magic", AiMagicIcon);
 export const IconOrganization = defineIcon("organization", Building01Icon);
-export const IconCanvas = defineIcon("canvas", CanvasIcon);
 export const IconChip = defineIcon("chip", ChipIcon);
 export const IconColors = defineIcon("colors", ColorsIcon);
 export const IconMoon = defineIcon("moon", Moon02Icon);
 export const IconShield = defineIcon("shield", Shield01Icon);
 export const IconShieldKey = defineIcon("shield-key", ShieldKeyIcon);
-export const IconUserAccount = defineIcon("user-account", UserAccountIcon);
+/*
+ * The glyphs the new design's Settings rows draw where today's set has none of the same shape:
+ * AI providers, Memory and Vault on Every Bot and Account access.
+ */
+export const IconModels = defineIcon("models", BrainIcon);
+export const IconSquareLock = defineIcon("square-lock", SquareLock01Icon);
+export const IconStickyNote = defineIcon("sticky-note", StickyNote01Icon);
 
 /** The glyphs the new design's list draws, from the app's icon set, by the design's own names. */
 export const ListIcon = {
@@ -837,6 +850,9 @@ export const ListIcon = {
   remove: defineIcon("delete-02", Delete02Icon),
   filter: defineIcon("filter", FilterIcon),
   grip: defineIcon("grip-vertical", GripVerticalIcon),
+  newGroup: defineIcon("folder-add", FolderAddIcon),
+  group: defineIcon("folder-01", Folder01Icon),
+  leaveGroup: defineIcon("folder-open", FolderOpenIcon),
   chat: defineIcon("message-01", Message01Icon),
   more: defineIcon("more-horizontal", MoreHorizontalIcon),
   draft: defineIcon("pencil-edit-02", PencilEdit02Icon),

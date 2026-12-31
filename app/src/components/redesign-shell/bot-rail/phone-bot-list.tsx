@@ -1,15 +1,18 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactElement, useEffect, useId, useRef } from "react";
+import {
+  type ReactElement,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+} from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import {
   IconChevronRight,
-  IconFolder,
   IconMessage,
   IconMessageQuestion,
-  IconPin,
-  IconPlus,
-  IconSelector,
+  ListIcon,
 } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
@@ -46,6 +49,19 @@ import { type RailModel, useRailModel } from "./rail-model";
  * (`useRailArrange`): a grip only sorts, an orb also pairs, Alt+Up and Alt+Down on a grip step it, and
  * the grip opens its menu. Bots the person hid wait under the list, each with Show.
  */
+/**
+ * Ungroup, in the tab bar at the foot of this panel (the phone shell passes the bar as the panel's
+ * foot): where a Bot carried out of its group is dropped, as the design's `.phoneRoutes .ungroupDrop`.
+ * Looked up as the drag starts, since the bar belongs to the shell, not to this list.
+ */
+const tabBarUngroup: RefObject<HTMLElement | null> = {
+  get current() {
+    return document.querySelector<HTMLElement>(
+      ".side-panel [data-phone-ungroup]",
+    );
+  },
+};
+
 export function PhoneBotList({
   onSubthreads,
 }: {
@@ -63,6 +79,7 @@ export function PhoneBotList({
     list: listRef,
     namesOpen: true,
     phone: true,
+    ungroup: tabBarUngroup,
   });
   const { order, arrangeable } = model;
   const sortableGroups = arrangeable && topUnits(order).length > 1;
@@ -162,7 +179,7 @@ export function PhoneBotListActions() {
             size="icon"
             variant="ghost"
           >
-            <IconFolder aria-hidden />
+            <ListIcon.newGroup aria-hidden />
           </Button>
         </HeadButton>
       ) : null}
@@ -174,7 +191,7 @@ export function PhoneBotListActions() {
           size="icon"
           variant="ghost"
         >
-          <IconPlus aria-hidden />
+          <ListIcon.add aria-hidden />
         </Button>
       </HeadButton>
     </>
@@ -233,7 +250,6 @@ function PhoneBotRow({
   const pinned =
     botEntry(model.order, botId)?.pinned ?? profile?.pinned === true;
   const seed = profile?.avatarSeed ?? botId;
-  const finish = profile?.finish ?? null;
   return (
     <div
       className="relative flex items-center hover:bg-accent"
@@ -242,7 +258,7 @@ function PhoneBotRow({
       data-folded={folded ? "" : undefined}
       data-section={section ?? "other"}
       id={phoneRowId(botId)}
-      {...finishAttributes(seed, finish)}
+      {...finishAttributes(seed, profile?.finish)}
     >
       {arrangeable ? (
         <button
@@ -254,7 +270,7 @@ function PhoneBotRow({
           onClick={(event) => onGrip(event.currentTarget)}
           type="button"
         >
-          <IconSelector aria-hidden />
+          <ListIcon.grip aria-hidden />
         </button>
       ) : null}
       <button
@@ -273,7 +289,7 @@ function PhoneBotRow({
           aria-hidden="true"
           className="rail-orb relative isolate inline-block size-[34px] flex-none leading-none"
         >
-          <BotOrb finish={finish} name={name} seed={seed} size={34} />
+          <BotOrb finish={profile?.finish} name={name} seed={seed} size={34} />
           {signal === "input" ? (
             <span className="rail-notice pointer-events-none absolute -top-[9px] -right-2.5 grid size-3 place-items-center text-bot-signal [&_svg]:size-full">
               <IconMessageQuestion />
@@ -296,9 +312,10 @@ function PhoneBotRow({
           ) : null}
         </span>
         {pinned ? (
-          <IconPin
+          <ListIcon.pin
             aria-hidden
             className="size-[15px] flex-none text-muted-foreground"
+            data-pin-mark=""
           />
         ) : null}
       </button>

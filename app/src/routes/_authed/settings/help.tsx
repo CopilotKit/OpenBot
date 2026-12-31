@@ -118,7 +118,7 @@ function RouteComponent() {
       {version ? (
         <PageSection title="About">
           <PageRows>
-            <Item data-slot="help-version" size="sm">
+            <Item data-row="help-version" size="sm">
               <ItemMedia variant="icon">
                 <IconInfoCircle />
               </ItemMedia>

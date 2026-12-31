@@ -214,18 +214,26 @@ none.
   conversation**. From a conversation with one Bot, press **Add people** in its header. Either way,
   **To:** fills with its people and Bots; add anyone else, then send. The one you started from stays
   as it was, and nothing said there is copied in: a shared conversation starts empty.
+- **Finding it.** A shared conversation is listed under each of its Bots, among that Bot's
+  subthreads, newest first, and under **You're driving** when you show only those. Press it to open
+  it.
 - **Asking a Bot.** Start your message with @ and the Bot's name. A Bot answers only when you name
   it, as in Slack and Microsoft Teams, so people can talk to each other without a Bot butting in. You
   can name several Bots in one message. A message that names no Bot is for the people, unless you're
   alone in it with one Bot: then that Bot answers.
 - **Mentioning a person.** The same @ list has the people in the conversation. Naming someone tells
-  them about the message.
+  them about the message. In OpenBot's new look, the box says **Message the group** once someone
+  else is in it, and **@** beside **+** at its foot (**Mention someone**, in the **+** menu too)
+  opens the list, people first, then Bots.
 - **Attaching files.** Attach files to your message as in a conversation of your own, up to 8 at a
   time, with the same size limits and checks. They go with your message for everyone in the
   conversation to open, and are listed in its **Files and links**. Each Bot your message names reads
   them as your files; a message that names no Bot shares them with the people only. As in Slack and
   Microsoft Teams, someone who leaves or is taken out can't open them any more, nor any link to them
-  they kept.
+  they kept. In the new look each file shows under its message as a row: press it to view the file,
+  or the arrow beside it to download it. Where your OpenBot doesn't take files in shared
+  conversations yet, **+** says so in place of **Attach a file**, and a file dropped on the box is
+  turned away with the same reason.
 - **Unread.** When someone else writes in a shared conversation, a person or a Bot, its name turns
   bold in everyone else's conversation list until they open it, as a channel does in Slack. Your own
   message never makes it bold, whichever device you write from. A message from a person only turns
@@ -238,7 +246,10 @@ none.
   Bot draws (a chart, a card, a picture, a file it sends) shows for everyone, as it does in a
   conversation of your own, while it is drawn and after you come back to the conversation. The same
   goes for a group. The header shows who has the conversation open, and a line above the box says
-  who is typing.
+  who is typing. In the new look, each person's messages are headed with their initials and name,
+  once for each run of their messages, and yours sit on the right. While a Bot works for someone
+  else, a line above the box says so (**Courier is answering Ana**, say). An empty shared
+  conversation shows its Bots and says **Use @ to ask a Bot in this group.**
 - **Stopping, answering, approving.** Only the person who asked a Bot can stop it, answer its
   question or decide what it asks to do. Everyone else sees that it is waiting, and on whom, as in
   Claude in Slack and Microsoft Teams. To stop it, press **Stop** on its reply, or **Cancel** while it
@@ -255,7 +266,8 @@ none.
   handed back: whoever wants it next takes it over in turn. If two people take it over at once, the
   first one wins and the other is told somebody else just did. Everyone in it sees a line in the
   conversation saying who took it over. Somebody who can only read the conversation can't take it
-  over.
+  over. In the new design, while somebody else drives it, the line above the message box says
+  **Ines is driving** (with their name); press **Take over** beside it to drive it yourself.
 - **Your own connectors.** A Bot in a shared conversation can use your own connectors for you, such as your own inbox: ask "@Atlas check my inbox". It uses only
   your own account, never the account of whoever started the conversation or owns the Bot, and
   whoever asks next gets their own. The answer shows to you first, with a lock and **only you can see
@@ -271,22 +283,34 @@ none.
   bring in your own Bots and your organization's public ones; somebody else's private Bot only its
   owner can bring in. The conversation's owner presses **Remove** beside someone to take them out,
   and anyone presses **Leave** beside their own name to leave. The owner can't leave while others are
-  in it. The owner, or a Bot's owner, presses **Remove** beside a Bot to take it out, while another
-  remains: a conversation always keeps at least one Bot. A person taken out loses the conversation at
-  once. The conversation says who added or took out whom, and who left, in a short line between the
-  messages. A conversation holds up to 50 people.
+  in it: they make someone else the owner first. The owner, or a Bot's owner, presses **Remove**
+  beside a Bot to take it out, while another remains: a conversation always keeps at least one Bot. A
+  person taken out loses the conversation at once. The conversation says who added or took out whom,
+  who left, and who made whom the owner, in a short line between the messages.
+  - **In the new design.** Press **N people · M Bots** at the top of the conversation to open
+    **People in this conversation** beside it: **People**, with you first, then **Bots**. Press
+    **Add someone**, tick people (type a name or an email address to find them), and press **Add**.
+    Press **Add a Bot**, tick your Bots, and press **Add**. The owner sees **Make owner** beside
+    everyone who has signed in and can post there, not beside someone who can only read it: press
+    it, then **Make owner**, and they own it, so you can leave.
+    **Remove**, **Leave** and **Make owner** each ask you first, and **Cancel** changes nothing.
 - **The owner.** The person who started a conversation owns it until they make someone else the
-  owner. To hand it over, ask a Bot in it to make that person the owner (they must be in it, and able
-  to post there). The card shows the owner before and after and asks you every time; then everyone
-  sees a line such as **Ana made Raj the owner.** The new owner takes people out, and you can leave.
-- **Someone who hasn't joined yet.** You can add somebody your organization has invited but who
-  hasn't signed in yet, by asking a Bot to add their email address. They're listed as pending, see
-  nothing of the conversation yet, and count toward its 50 people. When they first sign in, they join
-  it, see everything said so far, and everyone sees the line saying who added them. The owner can
-  take a pending person out like anyone else. Somebody with no invitation to your organization can't
-  be added: the answer is the same as for an address nobody has.
+  owner: with **Make owner** in the new design, or by asking a Bot in it to make that person the
+  owner (they must be in it, and able to post there). The card shows the owner before and after and
+  asks you every time; then everyone sees a line such as **Ana made Raj the owner.** The new owner
+  takes people out, and you can leave.
+- **Someone who hasn't signed in yet.** You can add somebody your organization has invited but who
+  hasn't signed in yet, by their email address, in **Add someone** or by asking a Bot. They're listed
+  with **Hasn't signed in yet**, see nothing of the conversation yet, and count toward its 50 people.
+  When they first sign in, they join it, see everything said so far, and everyone sees the line
+  saying who added them. The owner can take them out like anyone else. Somebody with no invitation to
+  your organization can't be added: the answer is the same as for an address nobody has.
+- **At most 50 people.** A conversation holds at most 50 people, counting anyone who hasn't signed in
+  yet. At 50, adding is off and says why; if it fills up while you're choosing, nobody is added and
+  you're told.
 - **If you lose access.** When someone takes you out, or the conversation is deleted, it says you no
-  longer have access. To get back in, ask someone in it to add you again.
+  longer have access, at once, even in the middle of a Bot's reply: the reply stops arriving. To get
+  back in, ask someone in it to add you again.
 - **On OpenBot Mobile.** The phone has shared conversations too, for the same people. They're in
   **Chats** with your other chats, and on a Bot's page under **Chats**. Open one to read it as it's
   written: each message shows who wrote it, the faces at the top right show who else has it open,
@@ -325,8 +349,8 @@ one with just you and that Bot. Ask there for:
 - **Your memories**: "What do you remember about me?"
 - **Usage**: "How many tokens have I used this month?"
 - **Activity**: "What did my Bots do yesterday?", or what a rule blocked.
-- **What your Bots looked at**: "What did my Bots look at today?", and what your Chief of Staff held
-  back. Asking it to raise one of those anyway works only there too.
+- **What your Bots looked at**: "What did my Bots look at today?", and what your checks across Bots
+  held back. Asking it to raise one of those anyway works only there too.
 - **Your organization's invoices**, for owners and admins on OpenBot Cloud: "Show me our invoices."
 - **Your license**, for admins: "When does our license run out?", and asking for more time.
 - **A Bot in Bot Admin**, where your organization has it: how it's used, its monthly spend limit

@@ -8,6 +8,12 @@ declare module "@tanstack/react-router" {
      * the page keeps its wrapper and doesn't fade in a second time.
      */
     arrival?: string;
+    /**
+     * The new design's Settings entry a page outside `/settings` belongs to (Memory and Skills under
+     * Every Bot, the connector pages under Connectors), so the frame draws Settings around it with
+     * that entry lit. Read only where the new design is drawn.
+     */
+    settings?: "every-bot" | "connectors";
   }
 }
 

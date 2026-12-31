@@ -151,6 +151,7 @@ export function landedActionNotice(action: string): string {
  */
 export const Route = createFileRoute("/_authed/_app/connections/$key")({
   component: RouteComponent,
+  staticData: { settings: "connectors" },
   /*
    * `?linked=` is how the GitHub account-link callback reports back to GitHub's page: `github` on
    * success, `github-taken` when that account belongs to another OpenBot user, `failed` otherwise.

@@ -1,17 +1,20 @@
 import MenuView from "@expo/ui/community/menu";
+import type { ReactNode } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { useCSSVariable } from "uniwind";
-import { BotOrb, Icon, Text } from "../components";
+import { BotOrb, cn, Icon, Text } from "../components";
 import type { FinishPaint } from "../finishes";
 import { sendPaint } from "../home";
 import { IconArrowUp, IconChevronDown } from "../icons";
+import { useRedesignColors } from "../use-redesign-colors";
 
-/** A Bot Home can send to: its id, its name, and the seed and saved finish its orb is drawn from. */
+/** A Bot Home can send to: its id, its name, and the seed its orb is drawn from. */
+/** A Bot Home can send to, with the finish it saved (null where it saved none). */
 export type HomeChoice = {
   id: string;
   name: string;
   seed: string;
-  finish: string | null;
+  finish: string | null | undefined;
 };
 
 /**
@@ -32,7 +35,13 @@ export function HomeComposer({
   paint,
   sending,
   disabled,
+  draft,
+  tools,
 }: {
+  /** Over the text: the scope line and the chips of what goes with the message (./home-box-tools.tsx). */
+  draft?: ReactNode;
+  /** Between the Bot and Send: +, @ and the microphone (./home-box-tools.tsx). */
+  tools?: ReactNode;
   value: string;
   onChangeText: (text: string) => void;
   onSend: () => void;
@@ -52,11 +61,17 @@ export function HomeComposer({
   )[];
   const ready = value.trim().length > 0 && Boolean(picked) && !disabled;
   const send = paint ? sendPaint(paint, ready) : null;
+  const face = useRedesignColors()?.["composer-face"];
   return (
     <View
       // The message box's face: opaque, so nothing shows through it.
-      className="rounded-[24px] border border-border bg-surface p-1.5"
+      style={face ? { backgroundColor: face } : undefined}
+      className={cn(
+        "rounded-[24px] border border-border p-1.5",
+        !face && "bg-surface",
+      )}
     >
+      {draft}
       <TextInput
         accessibilityLabel="Message"
         multiline
@@ -71,6 +86,7 @@ export function HomeComposer({
       />
       <View className="flex-row items-center justify-between">
         <Recipient choices={choices} picked={picked} onPick={onPick} />
+        {tools}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={picked ? `Send to ${picked.name}` : "Send"}
