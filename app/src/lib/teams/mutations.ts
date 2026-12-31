@@ -27,6 +27,7 @@ import {
   takesListEntryChanges,
 } from "@/lib/list-change";
 import { modelKeys } from "@/lib/models/queries";
+import { optimisticallyAcross } from "@/lib/optimistic-lists";
 import { teamBotKeys } from "@/lib/team-bots";
 import {
   type TeamList,
@@ -325,22 +326,12 @@ export function removeTeamMemberMutationOptions(queryClient: QueryClient) {
         { fallback: FALLBACK },
       );
     },
-    onMutate: async ({ teamId, memberId }) => {
-      const people = { queryKey: teamKeys.members(teamId) };
-      await queryClient.cancelQueries(people);
-      const before = queryClient.getQueriesData(people);
-      queryClient.setQueriesData(people, (data: unknown) =>
-        withoutMember(data, memberId),
-      );
-      return { before };
-    },
-    onError: (_error, _variables, kept) => {
-      for (const [key, data] of kept?.before ?? [])
-        queryClient.setQueryData(key, data);
-    },
-    onSettled: () => {
-      if (queryClient.isMutating({ mutationKey: removeTeamMemberKey }) === 1)
-        inBackground(invalidateTeams(queryClient));
-    },
+    // A refusal puts back that person alone: another removal made meanwhile stays (`optimisticallyAcross`).
+    ...optimisticallyAcross<{ teamId: string; memberId: string }>(queryClient, {
+      mutationKey: removeTeamMemberKey,
+      queryKey: ({ teamId }) => teamKeys.members(teamId),
+      apply: (data, { memberId }) => withoutMember(data, memberId),
+      refresh: () => [teamKeys.all],
+    }),
   });
 }
