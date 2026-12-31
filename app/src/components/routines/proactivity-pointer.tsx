@@ -20,6 +20,8 @@ import {
   PAUSED_LABEL,
 } from "@/lib/bot-proactivity/looking";
 import { botChecks, scheduleLine } from "@/lib/bot-proactivity/queries";
+import type { ScheduleWords } from "@/lib/inbox/design-words";
+import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 
@@ -72,6 +74,7 @@ function PointerRow({
   name: string | null;
 }) {
   const looking = useBotLooking(botId);
+  const words = useCoordinatorWords();
   return (
     <Item
       data-row="proactivity-pointer"
@@ -88,7 +91,7 @@ function PointerRow({
         <ItemDescription data-looking={looking?.state}>
           {hasChecks
             ? looking
-              ? pointerLine(looking)
+              ? pointerLine(looking, words)
               : ""
             : "To have it tell you when something needs you, turn it on from its Proactivity tab."}
         </ItemDescription>
@@ -102,7 +105,7 @@ function PointerRow({
 
 const ON_ITS_TAB = "Its checks are on its Proactivity tab.";
 
-function pointerLine(looking: BotLooking): string {
+function pointerLine(looking: BotLooking, words: ScheduleWords): string {
   switch (looking.state) {
     case "off":
       return `Off. ${ON_ITS_TAB}`;
@@ -113,6 +116,6 @@ function pointerLine(looking: BotLooking): string {
     case "read-only":
       return `${OFF_WHILE_READ_ONLY}. ${ON_ITS_TAB}`;
     case "on":
-      return `Proactive. ${scheduleLine(looking.checks)}. ${ON_ITS_TAB}`;
+      return `Proactive. ${scheduleLine(looking.checks, words)}. ${ON_ITS_TAB}`;
   }
 }

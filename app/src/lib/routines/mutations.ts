@@ -23,6 +23,7 @@ import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { channelKeys } from "@/lib/channels/queries";
 import { ClientError } from "@/lib/client";
 import { inBackground } from "@/lib/in-background";
+import type { ScheduleWords } from "@/lib/inbox/design-words";
 import { unavailableSaid } from "@/lib/load-failure";
 import {
   createProactiveSetting,
@@ -237,7 +238,10 @@ function settleMade(queryClient: QueryClient) {
  * fixed what was refused could not press Create again, and the paused goal stayed on the Routines
  * list with no way to delete it.
  */
-export function createFromPlanMutationOptions(queryClient: QueryClient) {
+export function createFromPlanMutationOptions(
+  queryClient: QueryClient,
+  words: ScheduleWords,
+) {
   return mutationOptions({
     mutationFn: async (plan: RoutinePlan): Promise<MadeRoutine> => {
       if (plan.kind === "routine") {
@@ -279,7 +283,7 @@ export function createFromPlanMutationOptions(queryClient: QueryClient) {
             return {
               kind: "check-in",
               id: made.checkIn.id,
-              when: checkInWhen(made.checkIn),
+              when: checkInWhen(made.checkIn, words),
               startedConversationId: startedFor(
                 checkIn.conversationId,
                 conversationId,

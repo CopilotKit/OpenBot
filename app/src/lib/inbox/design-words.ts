@@ -76,11 +76,26 @@ export const COORDINATOR_WORDS = {
     "A check across your Bots counts once, with every Bot that looks in it.",
   openLabel: "Open Checks across Bots",
   openPath: "/settings/notifications/checks",
+  reportsTo: "Reports to Checks across Bots",
+  notIn: "Not in your checks across Bots",
+  onSchedule: "On your checks across Bots' schedule",
+  checksOnSchedule: "On your checks across Bots' schedule",
+  looksOnSchedule:
+    "Looks on your checks across Bots' schedule and tells you when something needs your attention.",
 } as const;
 
 export type CoordinatorWords = {
   [K in keyof typeof COORDINATOR_WORDS]: string;
 };
+
+/**
+ * Whose schedule a Bot that reports to the checks across Bots looks on, for the plain functions that
+ * say it (`scheduleLine`, `checkInWhen`, `lookingLine`): their callers pass `useCoordinatorWords()`.
+ */
+export type ScheduleWords = Pick<
+  CoordinatorWords,
+  "onSchedule" | "checksOnSchedule" | "looksOnSchedule"
+>;
 
 /** The words for the checks across Bots: the new design's where it is on, the old one's where not. */
 export function useCoordinatorWords(): CoordinatorWords {
