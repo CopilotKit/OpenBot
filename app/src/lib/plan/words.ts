@@ -233,22 +233,37 @@ export const ADDRESS_NEEDED = {
 
 /**
  * What to say to a person sent back because no payment page opened, from the address they came back
- * to: the organization is too big to buy the plan by itself, or something failed. Null for anybody
- * else.
+ * to, and whether trying again can help (`tryAgain`). It can't where the organization is too big to
+ * buy the plan by itself, where the page was refused for good, or where the person may not manage the
+ * plan. Null for anybody else.
  */
 export function noPaymentPage(
   search: string,
-): { said: string; contactSales: boolean } | null {
+): { said: string; contactSales: boolean; tryAgain: boolean } | null {
   switch (new URLSearchParams(search).get("planCheckout")) {
     case "contact-sales":
       return {
         said: "Your organization is too big to buy this plan online.",
         contactSales: true,
+        tryAgain: false,
+      };
+    case "refused":
+      return {
+        said: `Couldn't open the payment page. Email ${LICENSE_CONTACT} to sort it out.`,
+        contactSales: false,
+        tryAgain: false,
+      };
+    case "admins-only":
+      return {
+        said: "Only an owner or an admin of this organization can manage its plan.",
+        contactSales: false,
+        tryAgain: false,
       };
     case "unavailable":
       return {
         said: "Couldn't open the payment page. Try again in a moment.",
         contactSales: false,
+        tryAgain: true,
       };
     default:
       return null;

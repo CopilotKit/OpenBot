@@ -68,7 +68,7 @@ describe.concurrent.skipIf(!asked)(
             await page.close();
           }
         }, 60_000);
-    // Back with no payment page opened: too big to buy the plan, or something failed.
+    // Back with no payment page opened, for each reason there is.
     for (const [scene, state] of SENT_BACK)
       for (const width of [DEFAULT_WIDTH, NARROWEST_WIDTH])
         for (const theme of THEMES)
@@ -79,6 +79,10 @@ describe.concurrent.skipIf(!asked)(
               const sales = page.getByRole("link", { name: "Contact Sales" });
               await expectSettled(() => sales.count()).toBe(
                 state.cameBack === "contact-sales" ? 1 : 0,
+              );
+              const mail = page.getByRole("link", { name: /@/ });
+              await expectSettled(() => mail.count()).toBe(
+                state.cameBack === "refused" ? 1 : 0,
               );
               expect(await sideways(page)).toBe(false);
             } finally {
