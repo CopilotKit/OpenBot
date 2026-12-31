@@ -5,6 +5,7 @@ import type { ConversationDriverFilter } from "./conversationDriverFilter";
 import type { ConversationLimitParameter } from "./conversationLimitParameter";
 import type { CursorParameter } from "./cursorParameter";
 import type { ListConversationsMatch } from "./listConversationsMatch";
+import type { ListConversationsOrder } from "./listConversationsOrder";
 
 export type ListConversationsParams = {
   /**
@@ -16,7 +17,7 @@ export type ListConversationsParams = {
   /** What q is matched against. all, the default and what a server older than it always does, is the conversation's name from its Bots, what it is called, the person's first words in it and the last thing said in it. words leaves its Bots' names out, so a conversation is found only by its own words: for a search that lists Bots beside conversations, where a Bot's name would otherwise bring every conversation with it. Read only with q. A client sends words only where getDeployment says conversationSearchWords. */
   match?: ListConversationsMatch;
   /**
-   * Only the conversations this Bot takes part in, one-Bot and group alike. A Bot the caller has no conversations with answers an empty page. Cannot be combined with q.
+   * Only the conversations this Bot takes part in, one-Bot and group alike. A Bot the caller has no conversations with answers an empty page. Goes with q, for a search of this Bot's conversations, only where getDeployment says listFilters; a server older than it refuses the two together with 400.
    * @minLength 1
    * @maxLength 200
    */
@@ -25,6 +26,26 @@ export type ListConversationsParams = {
   archived?: boolean;
   /** Only the conversations the caller drives (person) or a Bot drives (bot), as each one's driver says. Absent, both. A client sends it only where getDeployment says personalOrder. */
   driver?: ConversationDriverFilter;
+  /**
+   * Only the subthreads of this main chat (openMainConversation): the ones the caller started from it and the work its Bot handed out from it, most recently used first, including those the list leaves out otherwise. A conversation that is not the caller's main chat answers an empty page. Cannot be combined with q or botId. A client sends it only where getDeployment says mainConversations.
+   * @minLength 1
+   * @maxLength 200
+   */
+  subthreadsOf?: string;
+  /** false for only the conversations the caller hasn't archived, as a sidebar lists them; true for only the ones they archived, to find one again. Absent, both, as a server older than it lists them. A client sends it only where getDeployment says personalOrder. */
+  archived?: boolean;
+  /** Only the conversations a person drives (person) or a Bot drives (bot), as each one's driver says. Absent, both. A client sends it only where getDeployment says personalOrder. */
+  driver?: ConversationDriverFilter;
+  /** true for only the conversations with something new to the caller, false for only the ones without: a message from a Bot or another person since they last read it, as the server decides unread for the caller's sidebar, where a Bot saying it took work on or how far it got never counts. Absent, both. A client sends it only where getDeployment says listFilters. */
+  unread?: boolean;
+  /** true for only the conversations where something waits on the caller: a request listRequests lists open for them there (a question, an approval, a run paused at its limit) that they haven't put off with Later. false for only the ones where nothing does. Absent, both. A client sends it only where getDeployment says listFilters. */
+  needsInput?: boolean;
+  /** true for only the conversations the caller pinned, false for only the ones they didn't. Absent, both. A client sends it only where getDeployment says listFilters. */
+  pinned?: boolean;
+  /** true for only the conversations the caller has with somebody else besides one Bot: another person (a shared or group conversation with people) or more than one Bot. false for only their conversations with one Bot and nobody else. Absent, both. A client sends it only where getDeployment says listFilters. */
+  shared?: boolean;
+  /** How a search page is ordered. recent, the default and what a server older than it always does: pinned first, then the most recently used. title-first, read only with q: the conversations whose own name (what they are called, as summary says) holds q come first, then the rest, each part the most recently used first, pins not leading. A cursor belongs to the order that made it. A client sends title-first only where getDeployment says listFilters. */
+  order?: ListConversationsOrder;
   /**
    * Most items in one page.
    * @minimum 1

@@ -65,6 +65,7 @@ export * from "./proactivity-activity/proactivity-activity";
 export * from "./product-events/product-events";
 export * from "./reactions/reactions";
 export * from "./recorder/recorder";
+export * from "./requests/requests";
 export * from "./reviewer-guidance/reviewer-guidance";
 export * from "./routines/routines";
 export * from "./saved-logins/saved-logins";

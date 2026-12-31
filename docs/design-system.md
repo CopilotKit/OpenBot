@@ -174,7 +174,21 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   a size too big.
 - **The phone layout is one variant.** `phone:` applies in a window at most 820px wide, or at most
   950px wide and 500px tall (a phone on its side), as the design lays a phone out. Write
-  `phone:rounded-composer-phone`, never the two media conditions by hand.
+  `phone:rounded-composer-phone`, never the two media conditions by hand. `touch:` applies on a
+  touch screen at any width (a coarse pointer), and `tap:` wherever a finger is the pointer or the
+  window is a phone's: the design's 44px targets are `tap:`, so a touch tablet wider than a phone
+  gets them too.
+- **Text sizes are the design's.** A named step carries its size, line height and tracking:
+  `text-body`, `text-conversation`, `text-bubble`, `text-input`, `text-heading` (and
+  `text-heading-phone`), `text-bot-name-phone`, `text-driver` (`-narrow`, `-name`), `text-action`,
+  `text-divider`, `text-scope`. Every other size the design sets in pixels is a plain step named
+  by its size, `text-13` or `text-12.5` (`SIZES` in `tokens/src/redesign.ts`), with the line
+  height and tracking written beside it (`leading-[1.25] tracking-[-0.012em]`). Never
+  `text-[13px]`.
+- **`cn()` knows every name.** It resolves clashing classes, and it learns the theme's text sizes,
+  corners and shadows from the token source (`THEME_NAMES` in `app/src/lib/utils.ts`), so
+  `text-13` beside a text colour keeps both. A name added to `theme.css` by hand goes in that
+  list too; `app/tests/cn-theme-names.test.ts` fails on any it doesn't know.
 - **The curved corners are named.** The message box is `rounded-composer` (28px; 26px on a phone,
   `rounded-composer-phone`), at Home `rounded-composer-home` (25px; 24px on a phone), a bubble
   `rounded-bubble` (24px; 22px), the request dock's top `rounded-dock` (24px; 21px when narrow), a
