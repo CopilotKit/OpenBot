@@ -101,6 +101,17 @@
   }
 }
 
+/* A phone list (Subthreads, Bots) fills the screen, with the phone's own head and tab bar around it. */
+:root[data-redesign] .side-panel[data-full-screen] {
+  width: 100%;
+  border: 0;
+  box-shadow: none;
+}
+
+:root[data-redesign] .side-panel-phone-footer {
+  flex: none;
+}
+
 :root[data-redesign] .side-panel-head {
   display: flex;
   flex: none;

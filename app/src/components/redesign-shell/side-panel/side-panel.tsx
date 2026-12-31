@@ -77,12 +77,15 @@ export function useSidePanel(): SidePanel {
 export type PanelOptions = {
   /** The panel's own controls, in its head just before Close. */
   actions?: ReactNode;
+  /** Fill the screen (the phone's Subthreads and Bots tabs). */
   fullScreen?: boolean;
+  /** Drawn above the panel's head (the phone's Home button). */
   phoneHeader?: ReactNode;
+  /** Drawn below the panel's body (the phone's tab bar). */
   phoneFooter?: ReactNode;
 };
 
-type Drawn = { content: ReactNode; actions?: ReactNode };
+type Drawn = PanelOptions & { content: ReactNode };
 
 type Shown = Drawn & { place: PanelPlace; label: string };
 
@@ -170,8 +173,10 @@ export function SidePanelProvider({ children }: { children: ReactNode }) {
       top: bodyRef.current?.scrollTop ?? 0,
       focus,
     });
-    if (frame)
-      contents.set(frame, { content: now.content, actions: now.actions });
+    if (frame) {
+      const { place: _place, label: _label, ...drawn } = now;
+      contents.set(frame, drawn);
+    }
     return frame;
   }, [clicked, contents, path]);
 
@@ -199,7 +204,7 @@ export function SidePanelProvider({ children }: { children: ReactNode }) {
     ) => {
       const source = capture();
       const frame = path.visit(place, source);
-      show({ place, label, content, actions: options?.actions }, frame);
+      show({ ...options, place, label, content }, frame);
     },
     [capture, path, show],
   );
@@ -306,6 +311,7 @@ export function SidePanelHost() {
           aria-modal
           className="side-panel"
           data-compact=""
+          data-full-screen={host.shown.fullScreen ? "" : undefined}
           data-phone={small ? "" : undefined}
           finalFocus={false}
           id={PANEL_ID}
@@ -316,8 +322,10 @@ export function SidePanelHost() {
           showCloseButton={false}
           side="right"
         >
+          {host.shown.phoneHeader}
           <PanelHead compact />
           <PanelBody />
+          <PhoneFooter />
         </SheetContent>
       </Sheet>
     );
@@ -344,8 +352,10 @@ function WidePanel() {
       style={host.width === null ? undefined : { width: host.width }}
     >
       <ResizeGrip />
+      {host.shown?.phoneHeader}
       <PanelHead />
       <PanelBody />
+      <PhoneFooter />
     </aside>
   );
 }
@@ -411,6 +421,13 @@ function PanelBody() {
       {host.shown.content}
     </div>
   );
+}
+
+function PhoneFooter() {
+  const host = useContext(HostContext);
+  const footer = host?.shown?.phoneFooter;
+  if (!footer) return null;
+  return <div className="side-panel-phone-footer">{footer}</div>;
 }
 
 /** The panel's narrowest width, and the room the page keeps beside it. */
