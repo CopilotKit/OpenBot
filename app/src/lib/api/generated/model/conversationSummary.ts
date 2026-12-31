@@ -85,6 +85,11 @@ export interface ConversationSummary {
    */
   lastReadAt: string | null;
   /**
+   * How many messages @mentioned the caller in it since they last read it: what a count is drawn for, as a message from another person that names nobody only makes the conversation unread. Never counts the caller's own messages. Zero once the caller reads it, from any device. Absent from a server that predates it, which an app reads as zero. An app that marks the conversation read clears it at once, and a count stands only while something was said after lastReadAt.
+   * @minimum 0
+   */
+  unreadMentions?: number;
+  /**
    * The newest message the caller had on screen when they last read it, as their app named it to markConversationRead: where they left off. A conversation with something new opens at the first message after it. Null when that read named no message (never read, or read by an app that doesn't say). Absent from a server that predates it. An app reads null and absence alike, and opens as it did before.
    * @maxLength 500
    * @nullable

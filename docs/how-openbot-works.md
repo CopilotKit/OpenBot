@@ -229,7 +229,11 @@ none.
 - **Unread.** When someone else writes in a shared conversation, a person or a Bot, its name turns
   bold in everyone else's conversation list until they open it, as a channel does in Slack. Your own
   message never makes it bold, whichever device you write from. A message from a person only turns
-  it bold: it adds to no count and sends no notification. Only a mention notifies you.
+  it bold: it adds to no count and sends no notification. Only a mention notifies you, and only a
+  mention gets a count: the number beside the conversation's name is how many messages mentioned
+  you since you last opened it, as Slack shows a count only for a mention. Opening the conversation
+  on any of your devices clears the count and the bold name everywhere. Your own messages never
+  count.
 - **Watching.** Everyone sees a Bot's answer arrive as it is written, with the tools it uses. What a
   Bot draws (a chart, a card, a picture, a file it sends) shows for everyone, as it does in a
   conversation of your own, while it is drawn and after you come back to the conversation. The same
@@ -279,8 +283,9 @@ none.
     conversation**: type in **Add a person or a Bot** and tap someone, or one of your Bots, to add
     them at once. **Remove** and **Leave** ask you first, and leaving takes you back to Chats.
   - **Mentions.** When someone mentions you, your phone gets a notification (if you allow
-    notifications); tap it to open the conversation. Any other message from someone else turns the
-    conversation bold in **Chats**, with no notification.
+    notifications); tap it to open the conversation. The conversation shows how many messages
+    mentioned you since you last opened it. Any other message from someone else turns the
+    conversation bold in **Chats**, with no notification and no count.
 - **Asking a Bot to do it.** Any Bot, built in or connected over AG-UI, can start a shared
   conversation for you, add or take out a person or a Bot, stop a reply you asked for, answer its
   question with what you say, and allow or deny what a Bot is waiting on for you. Each shows a card,
@@ -322,7 +327,8 @@ You can also see all of these yourself, on their own pages in OpenBot.
 
 ### Sharing a Bot's conversations and what it learns
 
-Where your OpenBot offers Bot admin, a Bot you manage (yours, one you're a Bot admin of, or any Bot
+Where your OpenBot offers Bot admin (with the new design, every organization; not the personal
+edition), a Bot you manage (yours, one you're a Bot admin of, or any Bot
 if you're an admin) has a **Sharing** section on its page, with two cards. Both start off.
 
 - **Share conversations.** Turn it on and the shared conversations people start with this Bot from
@@ -501,7 +507,8 @@ to return to your last conversation in this organization in the current tab,
 or use the OpenBot icon to go home. In a narrow window, open the sidebar drawer
 first.
 
-Where Bot admin is available, an organization admin can open **Admin settings**,
+Where Bot admin is available (with the new design, every organization; not the
+personal edition), an organization admin can open **Admin settings**,
 then **Bots**, at the top of the menu, to manage the organization's Bots. The Admin
 settings sidebar stays in place. The Bot admin page has a **Folders** section
 for organizing Bots. If you manage an individual Bot, you can still open its
