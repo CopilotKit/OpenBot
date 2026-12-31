@@ -92,6 +92,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it.",
       ),
+    requests: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this server serves requests: what a person's Bots wait on them for as one record each, with an id and a version (listRequests, getRequest, answerRequest, deferRequest, bringBackRequest), and tells a socket opened with data-changed when they change (dataChanged with requests). Absent from a server older than it.",
+      ),
     conversationBotChange: zod
       .boolean()
       .optional()
