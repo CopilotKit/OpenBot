@@ -6605,20 +6605,48 @@ function mimeTypesOf(kind) {
 var ACCEPTED_IMAGE_MIME = mimeTypesOf("image");
 var ACCEPTED_TEXT_MIME = mimeTypesOf("text");
 var ACCEPTED_DOCUMENT_MIME = mimeTypesOf("document");
-function acceptedFilesInWords() {
-  const names = (kind) => ACCEPTED_FILE_TYPES.filter((type) => type.kind === kind).map((type) => type.name);
-  const either = (words) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`;
-  const images = names("image");
-  const documents = names("document");
-  const texts = names("text");
-  const groups = [
-    images.length > 0 ? `images (${images.join(", ")})` : "",
-    ...documents.map((name) => `${name}s`),
-    texts.length > 0 ? `${either(texts)} files` : ""
-  ].filter(Boolean);
-  if (groups.length < 2)
-    return groups.join("");
-  return `${groups.slice(0, -1).join(", ")}, and ${groups[groups.length - 1]}`;
+var UNSHOWABLE_PICTURE_EXTENSIONS = {
+  avif: "image/avif",
+  bmp: "image/x-ms-bmp",
+  heic: "image/heic",
+  heics: "image/heic-sequence",
+  heif: "image/heif",
+  heifs: "image/heif-sequence",
+  ico: "image/x-icon",
+  jp2: "image/jp2",
+  jpg2: "image/jp2",
+  svg: "image/svg+xml",
+  svgz: "image/svg+xml",
+  tif: "image/tiff",
+  tiff: "image/tiff"
+};
+var UNSHOWABLE_PICTURE_ALIASES = {
+  "image/bmp": "image/x-ms-bmp",
+  "image/x-bmp": "image/x-ms-bmp",
+  "image/vnd.microsoft.icon": "image/x-icon",
+  "image/avif-sequence": "image/avif"
+};
+var UNSHOWABLE_PICTURE_TYPES = new Set([
+  ...Object.values(UNSHOWABLE_PICTURE_EXTENSIONS),
+  ...Object.keys(UNSHOWABLE_PICTURE_ALIASES)
+]);
+var UNSHOWABLE_PICTURE_NAMES = {
+  "image/avif": "AVIF",
+  "image/x-ms-bmp": "BMP",
+  "image/heic": "HEIC",
+  "image/heic-sequence": "HEIC",
+  "image/heif": "HEIF",
+  "image/heif-sequence": "HEIF",
+  "image/x-icon": "ICO",
+  "image/jp2": "JPEG 2000",
+  "image/svg+xml": "SVG",
+  "image/tiff": "TIFF"
+};
+function eitherOf(words) {
+  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`;
+}
+function acceptedImagesInWords() {
+  return eitherOf(ACCEPTED_FILE_TYPES.filter((type) => type.kind === "image").map((type) => type.name));
 }
 var MIME_NAMES_NOTHING = new Set([
   "application/octet-stream",
@@ -6773,9 +6801,24 @@ var RECALL_EARLIER_RESULTS = "recall_earlier_results";
 var RUN_PAUSED_TOOL = "openbot_run_paused";
 
 var SEND_FILE_TOOL = "computer_send_file";
-var SEND_FILE_TOOL_DESCRIPTION = `Send a file from your workspace to the person, into this conversation, where they and everyone in it can open and download it. Use this whenever you made a file for them (a chart, a report, a spreadsheet, a slide deck, a CSV, a PDF) instead of only saying where it is: they cannot reach your computer's files any other way. Give the path relative to your workspace, such as reports/august.pdf. You can send ${acceptedFilesInWords()}; anything else is refused. You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives, never its path on your computer, which nobody else can open. A file that isn't in your workspace goes with send_file instead, with its contents.`;
+function officeExtensionsInWords() {
+  return eitherOf(ACCEPTED_FILE_TYPES.filter((type) => ("mainPartType" in type)).map((type) => `.${type.extensions[0]}`));
+}
+function unshowablePicturesInWords() {
+  const names = Object.entries(UNSHOWABLE_PICTURE_EXTENSIONS).map(([extension, type]) => UNSHOWABLE_PICTURE_NAMES[type] ?? extension.toUpperCase());
+  return eitherOf([...new Set(names)]);
+}
+var SENDABLE_FILES = `You can send any file up to the size limit, except a picture OpenBot can't show (${unshowablePicturesInWords()}). If a file is refused, the answer says why and what to do.`;
+var SEND_FILE_TOOL_DESCRIPTION = `Send a file from your workspace to the person, into this conversation, where they and everyone in it can open and download it. Use this whenever you made a file for them (a chart, a report, a spreadsheet, a slide deck, a CSV, a PDF) instead of only saying where it is: they cannot reach your computer's files any other way. Give the path relative to your workspace, such as reports/august.pdf. ${SENDABLE_FILES} You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives, never its path on your computer, which nobody else can open. A file that isn't in your workspace goes with send_file instead, with its contents.`;
 var SEND_FILE_CONTENTS_TOOL = "send_file";
-var SEND_FILE_CONTENTS_TOOL_DESCRIPTION = `Send a file you made to the person, into this conversation, where they and everyone in it can open and download it. Give its name with its extension, such as report.md or chart.png, and its whole contents: the text itself for a text file (Markdown, plain text, CSV, JSON, HTML), or the bytes in base64 with encoding "base64" for anything else (a PDF, a picture, a spreadsheet, a slide deck). Use this whenever you made a file for them anywhere OpenBot can't reach, such as on your own machine, or wrote one out yourself: the person can't open any path on your machine, so never tell them to pick a file up from one. For a file in your OpenBot computer's workspace, use ${SEND_FILE_TOOL} with its path instead. You can send ${acceptedFilesInWords()}; anything else is refused, and so is a file over the size limit. You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives.`;
+var UPLOAD_INSTEAD = "A file on your own machine that your harness uploaded to OpenBot goes by the fileId it was given: pass that fileId instead of its contents. It is sent under the name it was uploaded under, so a name given with it isn't used. The upload is your harness's to make, with a credential you don't hold, so never make the upload yourself.";
+var UPLOADED_AS_TEXT = "A file uploaded as text is held to the same rule: text uploaded under such a name, or the base64 of such a file uploaded as text, is refused; have the file itself uploaded.";
+function sendFileContentsToolDescription(options) {
+  const upload = options.uploads ? ` ${UPLOAD_INSTEAD}` : "";
+  const uploadedAsText = options.uploads ? ` ${UPLOADED_AS_TEXT}` : "";
+  return `Send a file you made to the person, into this conversation, where they and everyone in it can open and download it. Give its name with its extension, such as report.md or chart.png, and its whole contents: the text itself for a text file (Markdown, plain text, CSV, JSON, HTML), or the bytes in base64 with encoding "base64" for anything else (a PDF, a picture, a spreadsheet, a slide deck). \`content\` is the file itself, never a path or file name: OpenBot can't read your machine.${upload} Contents written as text (encoding "text", the default) are refused under the name of a file that is never text, such as a picture OpenBot shows (${acceptedImagesInWords()}), a PDF, an Office file (${officeExtensionsInWords()}), a sound or video file, or a zip, and, under a name of no type OpenBot reads, when they are the base64 of such a file: send those with encoding "base64".${uploadedAsText} Use this whenever you made a file for them anywhere OpenBot can't reach, such as on your own machine, or wrote one out yourself: the person can't open any path on your machine, so never tell them to pick a file up from one. For a file in your OpenBot computer's workspace, use ${SEND_FILE_TOOL} with its path instead. ${SENDABLE_FILES} You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives.`;
+}
+var SEND_FILE_CONTENTS_TOOL_DESCRIPTION = sendFileContentsToolDescription({ uploads: false });
 
 var SUBAGENT_TOOL = "run_subagent";
 
@@ -7258,7 +7301,7 @@ function settingsAsk(tool, args, target) {
       const key = args && typeof args === "object" ? args.app : undefined;
       const app = typeof key === "string" && key.trim() ? appName(key) : "";
       if (tool === "add_bot_connector")
-        return `add ${app || "an app"} to ${bot || "a Bot"}`;
+        return `add ${app || "a connector"} to ${bot || "a Bot"}`;
       const what = `change what ${bot || "a Bot"} can do`;
       return app ? `${what} in ${app}` : what;
     }
@@ -7269,12 +7312,12 @@ function settingsAsk(tool, args, target) {
       const key = args && typeof args === "object" ? args.app : undefined;
       const app = typeof key === "string" && key.trim() ? appName(key) : "";
       const verb = tool === "approve_bot_app_request" ? "approve" : "decline";
-      return `${verb} the request for ${app || "an app"} on ${bot || "a Bot"}`;
+      return `${verb} the request for ${app || "a connector"} on ${bot || "a Bot"}`;
     }
     case "add_custom_mcp": {
       const change = target && typeof target === "object" ? target.change : undefined;
       const app = typeof change?.app?.name === "string" ? change.app.name.trim() : "";
-      return app ? `add ${app} as an app` : "add an MCP server as an app";
+      return app ? `add ${app} as a connector` : "add an MCP server as a connector";
     }
     case "create_bot":
       return createBotAsk(args, target);
@@ -7290,6 +7333,8 @@ function settingsAsk(tool, args, target) {
       return manageAgentsAsk(asked, args, target);
     case "report_a_bug":
       return "send a bug report to OpenBot by CopilotKit";
+    case "ask_for_more_time":
+      return "ask OpenBot by CopilotKit for more time on your license";
     case "edit_bot_determined_file":
       return determinedFileAsk(asked, args, target);
     case "set_bot_models":
@@ -7380,7 +7425,7 @@ function settingsAsk(tool, args, target) {
         update: "change a memory",
         turn_off: "turn off a memory",
         turn_on: "turn on a memory",
-        add_source: `let ${bot || "a Bot"} learn from an app`,
+        add_source: `let ${bot || "a Bot"} learn from a connector`,
         sync_source: "read a memory source now",
         remove_source: "remove a memory source",
         bring_over: "bring your memory over from another assistant"
@@ -7388,7 +7433,9 @@ function settingsAsk(tool, args, target) {
     }
     case "manage_approval_rules": {
       const organization = args && typeof args === "object" ? args.scope === "organization" : false;
+      const skip = args && typeof args === "object" ? args.skip : undefined;
       return {
+        skip_approvals: skip?.on === true ? "turn on Skip approvals" : skip?.on === false ? "turn off Skip approvals" : "change Skip approvals",
         add: organization ? "add organization approval rules" : "add an approval rule",
         remove: organization ? "remove an organization approval rule" : "remove an approval rule",
         settings: "change your organization's approval settings",
@@ -7415,7 +7462,7 @@ function settingsAsk(tool, args, target) {
         return name ? `reset ${name}'s browser` : "reset a Bot's browser";
       }
       return {
-        disconnect_app: "disconnect one of your apps",
+        disconnect_app: "disconnect one of your connectors",
         disconnect_account: "disconnect one of your accounts",
         default_account: "change which account your Bots use",
         remove_ai: "remove your own AI",
@@ -7427,7 +7474,7 @@ function settingsAsk(tool, args, target) {
         revoke_folder: "take a folder back from a Bot",
         stop_folders: "stop every Bot reading your folders",
         clear_my_browser: "clear your OpenBot browser",
-        check_key: "check that an app's key still works"
+        check_key: "check that a connector's key still works"
       }[String(asked)] ?? "change what you've connected";
     }
     case "manage_my_membership":
@@ -7483,7 +7530,7 @@ function settingsAsk(tool, args, target) {
       const bot = botNamed(target) || "a Bot";
       return {
         draft: `draft a routine for ${bot}`,
-        from_event: `draft a trigger for ${bot} from an app event`,
+        from_event: `draft a trigger for ${bot} from a connector event`,
         change: `change a routine on ${bot}`,
         test: `test a routine on ${bot}`
       }[String(asked)] ?? `change ${bot}'s routines`;
@@ -7518,18 +7565,18 @@ function settingsAsk(tool, args, target) {
       }[String(asked)] ?? "change a shared conversation";
     case "manage_app_for_org":
       return {
-        approve_request: "approve a request for an app",
-        dismiss_request: "dismiss a request for an app",
-        withdraw_request: "withdraw your request for an app",
-        owner_grants: "change who can give an app to a Bot",
-        every_bot: "change whether every Bot gets an app",
-        account_mode: "change whose account an app uses",
-        turn_off: "turn an app off for everyone",
+        approve_request: "approve a request for a connector",
+        dismiss_request: "dismiss a request for a connector",
+        withdraw_request: "withdraw your request for a connector",
+        owner_grants: "change who can give a connector to a Bot",
+        every_bot: "change whether every Bot gets a connector",
+        account_mode: "change whose account a connector uses",
+        turn_off: "turn a connector off for everyone",
         component_bots: "change which Bots can display a component",
         save_component: "save a draft of a component",
         publish_component: "publish or unpublish a component",
-        team_grants: "change which teams get an app"
-      }[String(asked)] ?? "change your organization's apps";
+        team_grants: "change which teams get a connector"
+      }[String(asked)] ?? "change your organization's connectors";
     case "manage_organization":
       return {
         rename: "rename your organization",
@@ -8002,8 +8049,8 @@ function goalTools(names) {
 }
 var OWN_TOOLS = {
   [SHOW_APP_ACCESS_TOOL]: {
-    running: "Checking app access",
-    done: "Checked app access",
+    running: "Checking connector access",
+    done: "Checked connector access",
     answersTheModel: true
   },
   [CURRENT_TIME_TOOL]: {
@@ -8033,8 +8080,8 @@ var OWN_TOOLS = {
     answersTheModel: true
   },
   openbot_find_tools_to_add: {
-    running: "Looking for an app to add",
-    done: "Looked for an app to add",
+    running: "Looking for a connector to add",
+    done: "Looked for a connector to add",
     answersTheModel: true
   },
   openbot_deferred_placeholder: {
@@ -8790,7 +8837,7 @@ function eventName(from, eventType, published) {
   if (TRIGGER_SLUG.test(type))
     return appEvent(origin, type, published ?? undefined);
   if (!origin)
-    return !type || type === "*" ? "Any event from a connected app" : "An event from a connected app";
+    return !type || type === "*" ? "Any event from a connector" : "An event from a connector";
   const source = squashed(origin);
   const name = SOURCES[source] ?? vendorName(origin);
   if (!type || type === "*")
@@ -8879,7 +8926,7 @@ function eventPhrase(event) {
 function lookWakeSentence(look) {
   const { wake } = look;
   if (look.kind === "event_check")
-    return wake.event ? `Checked ${eventPhrase(wake.event)}.` : "Checked an event in one of your apps.";
+    return wake.event ? `Checked ${eventPhrase(wake.event)}.` : "Checked an event in one of your connectors.";
   switch (wake.source) {
     case "schedule":
       return "Looked on its schedule.";
@@ -8888,7 +8935,7 @@ function lookWakeSentence(look) {
     case "run_now":
       return `Looked because you pressed ${pressed(look)}.`;
     case "event":
-      return wake.event ? `Looked for ${eventPhrase(wake.event)}.` : "Looked for an event in one of your apps.";
+      return wake.event ? `Looked for ${eventPhrase(wake.event)}.` : "Looked for an event in one of your connectors.";
     case "bot_report": {
       const names = (wake.fromBots ?? []).map((bot) => bot.name);
       return names.length > 0 ? `Looked because ${namesWords(names)} reported something.` : "Looked because a Bot reported something.";

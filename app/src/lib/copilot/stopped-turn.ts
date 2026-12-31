@@ -632,6 +632,11 @@ export type RunFailure = Failure & {
    * (`runErrorDetails`). The sentence is OpenBot's, naming the Bot; these are the Bot's own words.
    */
   readonly details?: string;
+  /**
+   * What the server calls the refusal that ended it, whichever Bot ran it (`runRefusalKind`): how the
+   * AI connection's card knows the turn ended for the reason it is about.
+   */
+  readonly refusalKind?: string;
 };
 
 /**
@@ -658,6 +663,19 @@ export function runErrorCode(event: unknown): string | undefined {
       ? (event as { code?: unknown }).code
       : undefined;
   return typeof code === "string" && code ? code : undefined;
+}
+
+/** The kind of refusal a RUN_ERROR says it was (`metadata.refusalKind`), if it says one. */
+export function runRefusalKind(event: unknown): string | undefined {
+  const metadata =
+    event && typeof event === "object"
+      ? (event as { metadata?: unknown }).metadata
+      : undefined;
+  const kind =
+    metadata && typeof metadata === "object"
+      ? (metadata as { refusalKind?: unknown }).refusalKind
+      : undefined;
+  return typeof kind === "string" && kind ? kind : undefined;
 }
 
 /** Whether a RUN_ERROR ended a turn the server keeps as refused (`BOT_ENGINE_UNAVAILABLE`). */
@@ -730,6 +748,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
   let code: string | undefined;
   // The Bot's own words under the sentence (`RunFailure.details`).
   let details: string | undefined;
+  let refusalKind: string | undefined;
   let kind: EndingKind | null = null;
   // When the turn goes on by itself, as the RUN_ERROR said (`TurnEnding.resumesAt`).
   let resumes: number | undefined;
@@ -765,6 +784,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       failure = null;
       code = undefined;
       details = undefined;
+      refusalKind = undefined;
       kind = null;
       resumes = undefined;
       said = null;
@@ -775,6 +795,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       failure = null;
       code = undefined;
       details = undefined;
+      refusalKind = undefined;
       kind = null;
       resumes = undefined;
       said = null;
@@ -785,6 +806,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       failure = null;
       code = undefined;
       details = undefined;
+      refusalKind = undefined;
       resumes = undefined;
       said = null;
       // Stopped on the server, by the person or by anybody else: the runtime ends it so.
@@ -798,6 +820,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       failure = refused ? null : stoppedReason(event?.message);
       code = refused ? undefined : runErrorCode(event);
       details = refused ? undefined : runErrorDetails(event);
+      refusalKind = refused ? undefined : runRefusalKind(event);
       kind = refused ? null : runErrorEnding(event);
       resumes = refused ? undefined : resumesAtOf(event, Date.now());
       said = typeof event?.message === "string" ? event.message : "";
@@ -828,6 +851,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       ending: kind,
       ...(code ? { code } : {}),
       ...(details ? { details } : {}),
+      ...(refusalKind ? { refusalKind } : {}),
       ...(resumes !== undefined ? { resumesAt: resumes } : {}),
     };
   };
@@ -861,6 +885,8 @@ export type TurnEnding = RunFailure & {
    * no Carry on.
    */
   readonly resumesAt?: number;
+  /** The run this is the ending of, where the server was asked for it (`run-failure.ts`). */
+  readonly ofRun?: string;
 };
 
 // Said under a turn stopped before the Bot finished (`quiet-run.ts`, which asks the server too).
@@ -873,15 +899,7 @@ export { TURN_STOPPED };
  * the run failing.
  */
 export function runErrorEnding(event: unknown): EndingKind {
-  const metadata =
-    event && typeof event === "object"
-      ? (event as { metadata?: unknown }).metadata
-      : undefined;
-  return metadata &&
-    typeof metadata === "object" &&
-    (metadata as { refusalKind?: unknown }).refusalKind === "declined"
-    ? "declined"
-    : "failed";
+  return runRefusalKind(event) === "declined" ? "declined" : "failed";
 }
 
 /** Whether a RUN_FINISHED says its run was stopped (AG-UI's `cancelled` outcome). */

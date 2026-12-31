@@ -48,6 +48,8 @@ import {
   seesApps,
   type Usage,
 } from "@/lib/chief-of-staff/queries";
+import { useReadOnly } from "@/lib/licence/read-only";
+import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { usePersonClock } from "@/lib/schedule-clock";
 import { queryClient } from "@/query-client";
@@ -364,6 +366,8 @@ export function WhenItLooksSection({
     ...chiefOfStaffWakeUpsQueryOptions(chief?.checkInId ?? ""),
     enabled: chief !== null,
   });
+  // Nothing starts by itself while OpenBot is read-only, whatever else would have stopped it says so.
+  const held = useReadOnly() && off === null && !chief?.paused;
   // On the morning brief's clock, the person's own, just above it: one clock on the screen.
   const clock = usePersonClock();
   return (
@@ -387,14 +391,16 @@ export function WhenItLooksSection({
           description={
             chief
               ? [
-                  chief.intervalMinutes === undefined
+                  chief.intervalMinutes === undefined || held
                     ? null
                     : looksLine(chief.intervalMinutes),
                   chief.paused
                     ? "Paused."
-                    : chief.nextSweepAt
-                      ? `Next: ${lookWhen(chief.nextSweepAt, clock)}.`
-                      : null,
+                    : held
+                      ? `${OFF_WHILE_READ_ONLY}.`
+                      : chief.nextSweepAt
+                        ? `Next: ${lookWhen(chief.nextSweepAt, clock)}.`
+                        : null,
                 ]
                   .filter(Boolean)
                   .join(" ") || "How often it looks."
@@ -416,7 +422,7 @@ export function WhenItLooksSection({
                     )
                   : wakeUps.data
                     ? wakeUpWords(wakeUps.data)
-                    : "The app events that wake it between looks."
+                    : "These events wake it between checks."
               }
               link={
                 <Link
@@ -439,9 +445,9 @@ export function WhenItLooksSection({
  * none connected, says so.
  */
 export function appsLine(apps: readonly ReadApp[]): string {
-  if (apps.length === 0) return "No apps connected yet.";
+  if (apps.length === 0) return "No connectors yet.";
   const read = apps.filter((app) => app.enabled).map((app) => app.name);
-  if (read.length === 0) return "It reads none of your apps.";
+  if (read.length === 0) return "It reads through none of your connectors.";
   const shown = read.slice(0, 3).join(", ");
   return read.length > 3 ? `${shown} and ${read.length - 3} more` : shown;
 }
@@ -460,15 +466,15 @@ function WhatItWatchesSection({ chief }: { chief: Configured }) {
             apps.error
               ? loadFailure(
                   apps.error,
-                  "Couldn't load your apps. Try again in a moment.",
+                  "Couldn't load your connectors. Try again in a moment.",
                 )
               : apps.data
                 ? appsLine(apps.data)
-                : `${chief.apps} ${chief.apps === 1 ? "app" : "apps"}`
+                : `${chief.apps} ${chief.apps === 1 ? "connector" : "connectors"}`
           }
           link={<Link to="/chief-of-staff/settings/apps" />}
           slot="your-apps"
-          title="Your apps"
+          title="Your connectors"
         />
       </PageRows>
     </PageSection>

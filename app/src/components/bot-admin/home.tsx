@@ -1,8 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { BotAdminAppRequests } from "@/components/bot-connectors/bot-admin-app-requests";
 import { IconRobot } from "@/components/icons";
 import {
+  PageCard,
   PageEmpty,
   PageSection,
   PageShell,
@@ -25,12 +27,12 @@ import {
   type BotAdminSummary,
   botAdminSummaryQueryOptions,
 } from "@/lib/bot-admin/queries";
-import { loadFailure } from "@/lib/load-failure";
-import { useCurrentOrganizationName } from "@/lib/organizations/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { organizationBotUsageQueryOptions } from "@/lib/bot-usage/queries";
 import { usd } from "@/lib/bot-usage/words";
-import { BotAdminAppRequests } from "@/components/bot-connectors/bot-admin-app-requests";
+import { loadFailure } from "@/lib/load-failure";
+import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { BotAdminSidebar, useBotAdminNavigation } from "./bot-admin-sidebar";
 import { BotStatus } from "./bot-status";
 import { BotAdminHomeStats } from "./home-stats";
 import { Participants } from "./participants";
@@ -57,13 +59,14 @@ const DAYS = 30;
  */
 export function BotAdminHome() {
   const organization = useCurrentOrganizationName();
+  const { onPickBot, onNewBot } = useBotAdminNavigation();
   const summary = useQuery(botAdminSummaryQueryOptions(DAYS));
   const admin = isOrganizationAdmin(
     useQuery(currentUserQueryOptions()).data?.role,
   );
   return (
     <PageShell
-      description={`Every Bot in ${organization ?? "your organization"}. Pick one to set it up, or use + next to a folder to add one.`}
+      description={`Every Bot in ${organization ?? "your organization"}. Pick a Bot to manage it, or open a folder to organize your Bots.`}
       title="Bot admin"
       width="wide"
     >
@@ -86,6 +89,13 @@ export function BotAdminHome() {
           <BotsTable admin={admin} summary={summary.data} />
         </>
       )}
+      {admin ? (
+        <PageSection title="Folders">
+          <PageCard className="p-0">
+            <BotAdminSidebar onNewBot={onNewBot} onPickBot={onPickBot} />
+          </PageCard>
+        </PageSection>
+      ) : null}
     </PageShell>
   );
 }

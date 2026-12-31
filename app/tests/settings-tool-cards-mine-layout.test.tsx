@@ -263,7 +263,7 @@ const APPROVAL_TITLES: Record<string, string[]> = {
   membership: ["Join an organization"],
   devices: ["Change your settings"],
   browser: ["Sign Scout out of a site"],
-  key: ["Check that an app's key still works"],
+  key: ["Check that a connector's key still works"],
   windows: ["Create your Windows computer"],
 };
 

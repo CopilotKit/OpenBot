@@ -27,6 +27,8 @@ const skillsSearchSchema = z.object({
 });
 
 export const Route = createFileRoute("/_authed/_app/skills")({
+  // Plugins shares its heading across Skills, Your apps and the app directories.
+  staticData: { arrival: "plugins" },
   validateSearch: skillsSearchSchema,
   beforeLoad: ({ search }) => {
     if (search.edit !== undefined) {

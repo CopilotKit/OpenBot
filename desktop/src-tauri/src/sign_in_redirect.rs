@@ -225,7 +225,7 @@ pub fn release_port(port: u16) {
 mod tests {
     use super::*;
     use crate::loopback_redirect::tests::browser_get;
-    use crate::loopback_redirect::{PORT_WANTED, STOPPED};
+    use crate::loopback_redirect::STOPPED;
 
     /// Port 1455 is one port on the whole machine: the tests that use it take turns, with every
     /// other test that binds ports.
@@ -341,17 +341,22 @@ mod tests {
         cancel(&newer.attempt_id);
     }
 
-    /// The Codex CLI asks for 1455 back with GET /cancel. It gets it, and the wait says so.
+    /// GET /cancel, which any page or program can send, does not stop a ChatGPT sign-in: it is
+    /// refused, and the redirect that follows finishes the sign-in.
     #[test]
-    fn the_codex_cli_can_ask_for_1455_back() {
+    fn a_cancel_request_on_1455_does_not_stop_the_sign_in() {
         let _port = hold_1455();
         let begun = begin("openai").unwrap();
-        let browser = std::thread::spawn(|| browser_get(OPENAI_PORT, "/cancel"));
-        assert_eq!(
-            wait(&begun.attempt_id, "st", || {}),
-            Err(PORT_WANTED.to_string())
-        );
-        assert!(browser.join().unwrap().starts_with("HTTP/1.1 200"));
+        let browser = std::thread::spawn(|| {
+            let cancel = browser_get(OPENAI_PORT, "/cancel");
+            let ours = browser_get(OPENAI_PORT, "/auth/callback?code=ac.chatgpt&state=st");
+            (cancel, ours)
+        });
+        let redirected = wait(&begun.attempt_id, "st", || {}).unwrap();
+        assert_eq!(redirected.code.as_deref(), Some("ac.chatgpt"));
+        let (cancel, ours) = browser.join().unwrap();
+        assert!(cancel.starts_with("HTTP/1.1 404"), "{cancel}");
+        assert!(ours.contains("OpenBot has your sign-in"), "{ours}");
         std::net::TcpListener::bind(("127.0.0.1", OPENAI_PORT)).expect("the port was given back");
     }
 }

@@ -29,6 +29,10 @@ import { browserBuild } from "./browser-bundle";
  * - ⌘K or Ctrl+K still opens the palette, and what is typed then goes in its search.
  * - A dialog and a menu keep the keys typed in them, and keys that type nothing, or mean something
  *   else where they are pressed (Tab, Enter, Space, Escape, arrows, ⌘A, an input method's), stay put.
+ * - A toast, which is over a corner of the page and not over what the person is doing, takes no keys:
+ *   a confirmation, an error that stays until it is closed, and an urgent one.
+ * - A popover keeps the keys while the keyboard is in it; a click back on the page closes it, and
+ *   what is typed then lands in the box.
  * - Settings' list of shortcuts has no New conversation in a browser, where it has no keys now.
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/type-to-focus.test.tsx
@@ -154,6 +158,7 @@ async function conversation(browser: Browser): Promise<Page> {
           join(APP, "src", "components", "ui", "dropdown-menu.tsx"),
           "utf8",
         ),
+        readFileSync(join(APP, "src", "components", "ui", "toast.tsx"), "utf8"),
       )
       .match(/[\w:/[\]().%-]+/g) ?? [];
   await page.addStyleTag({ content: await stylesheet([...classes, ...later]) });
@@ -300,6 +305,84 @@ describe.skipIf(!asked)("typing anywhere in a conversation", () => {
         await expectSettled(() => menu.count()).toBe(1);
         await page.keyboard.press("Escape");
         await expectSettled(() => menu.count()).toBe(0);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
+    test(`a toast takes no keys: what is typed still lands in the message box, in ${name}`, async () => {
+      for (const [kind, role, raise] of [
+        [
+          "confirmation",
+          "dialog",
+          (page: Page) => page.getByRole("button", { name: "Save" }).click(),
+        ],
+        [
+          "error",
+          "dialog",
+          // As OpenBot Desktop says a link didn't open. It stays until the person closes it.
+          (page: Page) =>
+            page.evaluate(() => {
+              window.dispatchEvent(
+                new CustomEvent("openbot:link-not-opened", {
+                  cancelable: true,
+                  detail: { url: "https://example.com/", said: "refused" },
+                }),
+              );
+            }),
+        ],
+        [
+          "urgent",
+          "alertdialog",
+          (page: Page) => page.getByRole("button", { name: "Renew" }).click(),
+        ],
+      ] as const) {
+        const page = await conversation(browser());
+        try {
+          await raise(page);
+          const shown = page.locator(`[data-slot="toast"][role="${role}"]`);
+          await shown.waitFor();
+          await clickTranscript(page);
+          expect(await boxFocused(page)).toBe(false);
+          await page.keyboard.type("Hello");
+          await expectSettled(() => inBox(page)).toBe("Hello");
+          expect(await boxFocused(page)).toBe(true);
+          // It landed with the toast still there, not once it had gone.
+          await expectSettled(() => shown.count()).toBe(1);
+          await shoot(page, `toast-${kind}`, name);
+
+          // A dialog opened with the toast still up keeps its own keys, as ever.
+          await page.getByRole("button", { name: "Rename" }).click();
+          const dialog = page.getByRole("dialog", {
+            name: "Rename conversation",
+          });
+          await dialog.waitFor();
+          await dialog.getByText("Leave it empty").click();
+          await page.keyboard.type("x");
+          await settle(page);
+          expect(await inBox(page)).toBe("Hello");
+        } finally {
+          await page.context().close();
+        }
+      }
+    }, 90_000);
+
+    test(`a popover keeps the keys typed in it, and gives them back once left, in ${name}`, async () => {
+      const page = await conversation(browser());
+      try {
+        await page.getByRole("button", { name: "Details" }).click();
+        const popover = page.getByRole("dialog");
+        await popover.waitFor();
+        await popover.getByText("Compared with last week").click();
+        await page.keyboard.type("x");
+        await settle(page);
+        expect(await inBox(page)).toBe("");
+        await expectSettled(() => popover.count()).toBe(1);
+
+        await clickTranscript(page);
+        await expectSettled(() => popover.count()).toBe(0);
+        await page.keyboard.type("Hello");
+        await expectSettled(() => inBox(page)).toBe("Hello");
       } finally {
         await page.context().close();
       }

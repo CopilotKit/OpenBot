@@ -6,7 +6,7 @@ import type {
 
 /**
  * What each row of a Bot's Overview in Bot admin says, from the answer of the slice that owns it:
- * Skills "3 skills", Routines & triggers "2 routines · 1 trigger" over "All on", Connectors "3 apps"
+ * Skills "3 skills", Routines & triggers "2 routines · 1 trigger" over "All on", Connectors "3 connectors"
  * over "2 actions ask first", Sharing "1 team, 3 people" over "Conversations private · Learning
  * shared", and Audit log and traces "Kept 1 year". A count of none says "No skills", never "0
  * skills" (17 Dec 2026: Skills read "0 determined"). Nothing here works out a rule the server keeps:
@@ -66,9 +66,9 @@ export function routinesNote(
   return paused === 0 ? "All on" : `${paused} paused`;
 }
 
-/** "3 apps", "1 app", or "No apps". */
+/** "3 connectors", "1 connector", or "No connectors". */
 export function connectorsValue(connectors: readonly unknown[]): string {
-  return countWords(connectors.length, "app");
+  return countWords(connectors.length, "connector");
 }
 
 /** Under it: how many of their actions ask first, with the organization's own level applied. */
@@ -78,30 +78,14 @@ export function connectorsNote(
   }[],
 ): string {
   if (connectors.length === 0)
-    return "The apps it can use, and when it asks first.";
+    return "The connectors it can use, and when it asks first.";
   const ask = connectors.reduce((all, one) => all + one.counts.askFirst, 0);
   return ask === 0
     ? "No action asks first"
     : `${plural(ask, "action")} ${ask === 1 ? "asks" : "ask"} first`;
 }
 
-/** Who can use it: everyone, the people and teams it is shared with, or only its owner. */
-export function sharingValue(
-  access: Pick<BotAccess, "openToEveryone" | "grants">,
-): string {
-  if (access.openToEveryone) return "Everyone in the organization";
-  const teams = access.grants.filter(
-    (grant) => grant.principal.type === "team",
-  ).length;
-  const people = access.grants.length - teams;
-  const parts = [
-    teams > 0 ? plural(teams, "team") : null,
-    people > 0 ? plural(people, "person", "people") : null,
-  ].filter((part) => part !== null);
-  return parts.length === 0 ? "Only the owner" : parts.join(", ");
-}
-
-/** Under it: whether conversations and what it learns are shared among them. */
+/** Under who can use it (`whoCanUseIt`, lib/bot-access/who-can-use.ts): whether conversations and what it learns are shared among them. */
 export function sharingNote(
   access: Pick<BotAccess, "shareConversations" | "shareLearning">,
 ): string {

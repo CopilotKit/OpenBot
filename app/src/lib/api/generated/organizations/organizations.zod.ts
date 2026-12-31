@@ -804,7 +804,7 @@ export const ListOrganizationInvitationsResponse = zod.object({
 });
 
 /**
- * Invite the person with this email address to join the organization with a role. They need no account yet: the invitation waits for whoever signs in with that address, and they see it in OpenBot then. Where OpenBot can send email, it also emails them; delivery says which happened, so the inviter knows whether to pass the link on themselves. The invitation lasts seven days. Inviting an address again after its invitation expired or was declined starts a new one. Only an owner or an admin of this organization can. An organization that pays for each member needs a free seat for the person: with none, the invitation is refused with SEAT_REQUIRED and addSeatUrl, and nothing is invited. A repeated request with the same Idempotency-Key and body returns the first result.
+ * Invite the person with this email address to join the organization with a role. They need no account yet: the invitation waits for whoever signs in with that address, and they see it in OpenBot then. Where OpenBot can send email, it also emails them; delivery says which happened, so the inviter knows whether to pass the link on themselves. The invitation lasts seven days. Inviting an address again after its invitation expired or was declined starts a new one. Only an owner or an admin of this organization can. An organization that pays for each member needs a free seat for the person. Where it has a card saved for this (cardOnFile on its plan), inviting adds the seat, and the part of the month that is left is on the next invoice. Otherwise the invitation is refused with SEAT_REQUIRED and addSeatUrl, and nothing is invited. A repeated request with the same Idempotency-Key and body returns the first result, and adds no second seat.
  * @summary Invite somebody to an organization
  */
 export const createOrganizationInvitationPathOrganizationIdMin = 1;
@@ -933,7 +933,7 @@ export const CancelOrganizationInvitationHeader = zod.object({
 export const CancelOrganizationInvitationResponse = zod.void();
 
 /**
- * Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent and freeRunsUsed are the caller's own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else.
+ * Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent and freeRunsUsed are the caller's own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else. While runs wait for a card, a member whose own runs are held back is told who the organization's owners and admins are (admins), and an owner or an admin is told whose runs are held back (heldBack). billingUrl is where an owner or an admin adds a card at any time, before one is needed, and cardOnFile says whether there is one. billingAddressNeeded asks an owner or an admin for a billing address.
  * @summary Read an organization's plan
  */
 export const getOrganizationPlanPathOrganizationIdMin = 1;
@@ -958,6 +958,18 @@ export const getOrganizationPlanResponseFreeRunsAllowanceMin = 1;
 
 export const getOrganizationPlanResponseAddCardUrlMax = 2048;
 
+export const getOrganizationPlanResponseBillingUrlMax = 2048;
+
+export const getOrganizationPlanResponseAdminsItemIdMin = 1;
+
+export const getOrganizationPlanResponseAdminsMax = 100;
+
+export const getOrganizationPlanResponseHeldBackItemIdMin = 1;
+
+export const getOrganizationPlanResponseHeldBackMax = 100;
+
+export const getOrganizationPlanResponseHeldBackCountMin = 0;
+
 export const GetOrganizationPlanResponse = zod
   .object({
     required: zod
@@ -968,7 +980,7 @@ export const GetOrganizationPlanResponse = zod
     status: zod
       .string()
       .describe(
-        "not_required when this OpenBot needs no plan. free when the organization isn't on the plan and the person reading has free runs left, or works for the company that makes OpenBot (copilotKitEmployee) and would otherwise read none. active on the plan. past_due when a payment failed and the card needs updating. none when a card is needed: the person's free runs are used up, or there are none, or the plan ended. trialing during a free trial that ends on a date (trialEndsAt); OpenBot Cloud's free allowance is counted in runs and doesn't use it. unknown when the plan couldn't be read just now; Bots keep running meanwhile.",
+        "not_required when this OpenBot needs no plan. free when the organization isn't on the plan and the person reading has free runs left. active on the plan. past_due when a payment failed and the card needs updating. none when a card is needed: the person's free runs are used up, or there are none, or the plan ended. trialing during a free trial that ends on a date (trialEndsAt); OpenBot Cloud's free allowance is counted in runs and doesn't use it. unknown when the plan couldn't be read just now; Bots keep running meanwhile.",
       ),
     freeRunsUsedPercent: zod
       .int()
@@ -997,13 +1009,13 @@ export const GetOrganizationPlanResponse = zod
       .min(getOrganizationPlanResponseFreeRunsAllowanceMin)
       .optional()
       .describe(
-        "How many free runs each person gets. Present only once the reading person has used them all (freeRunsUsedPercent is 100, and status is none, or free for copilotKitEmployee), so the number is never shown while runs are left; absent otherwise.",
+        "How many free runs each person gets. Present only once the reading person has used them all (freeRunsUsedPercent is 100 and status is none), so the number is never shown while runs are left; absent otherwise.",
       ),
     copilotKitEmployee: zod
       .boolean()
       .optional()
       .describe(
-        "True when the reading person works for the company that makes OpenBot: their verified email address is on the copilotkit.ai domain exactly. An employee's own runs are never refused for want of a plan, in any organization, whatever status says. status is still the organization's own (active, past_due and the rest), with one exception: where it would be none, an employee reads free, so once their free allowance is used they get freeRunsUsedPercent 100 and freeRunsAllowance. Their addCardUrl is null, unless they are an owner or an admin and the organization needs a card for members who aren't employees: then it is set, so they can pay for the others. past_due keeps its addCardUrl for an owner or an admin, since the organization's payment still needs updating for everyone else in it. Present only while required is true and the reader is an employee; absent otherwise. It is about the reader alone: other members of the same organization are unaffected, and the organization's plan is unchanged.",
+        "Deprecated, with nothing in its place. Everybody's runs are billed alike, whoever they work for, so read status and addCardUrl alone. This OpenBot never sends it. An older OpenBot sent it as true when the reading person's verified email address was on the copilotkit.ai domain, and then let their runs go ahead without a plan.",
       ),
     trialEndsAt: zod.iso
       .datetime({ offset: true })
@@ -1015,19 +1027,734 @@ export const GetOrganizationPlanResponse = zod
       .datetime({ offset: true })
       .nullable()
       .describe(
-        "When the plan's current month ends, while status is active. Null otherwise.",
+        "When the plan's current month ends and it renews, while status is active. Null otherwise, and once the plan is canceled (endsAt).",
+      ),
+    endsAt: zod.iso
+      .datetime({ offset: true })
+      .optional()
+      .describe(
+        "When the plan ends, once an owner or an admin has canceled it. Bots keep running until then, and it doesn't renew. Present only while a canceled plan is still running; absent otherwise, and from a server that predates it.",
       ),
     addCardUrl: zod
       .string()
       .max(getOrganizationPlanResponseAddCardUrlMax)
       .nullable()
       .describe(
-        "Where an owner or an admin goes in the browser to add a card, or to update it after a failed payment. A page to open, not an API call. Null for a member, and when the organization needs no card.",
+        "Where an owner or an admin goes in the browser to add a card, or to update it after a failed payment. A page to open, not an API call. Null for a member, and when the organization needs no card. Set for an owner or an admin whose own free runs are left while other members' runs wait for the card (heldBackCount above 0).",
+      ),
+    billingUrl: zod
+      .string()
+      .max(getOrganizationPlanResponseBillingUrlMax)
+      .nullish()
+      .describe(
+        "Where an owner or an admin goes in the browser to add a card before one is needed, or to see and change how the organization pays. A page to open, not an API call. Unlike addCardUrl it doesn't mean anything is waiting for a card, so don't prompt because it is set. Null for a member, and where there is nothing to open. Present only while required is true; absent otherwise, and from a server that predates it.",
+      ),
+    cardOnFile: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True when the organization has a card saved that OpenBot uses without asking again. When somebody's free runs end, the organization goes onto the plan and their run goes ahead. While status is active, inviting somebody adds a seat, and the part of the month that is left is on the next invoice. False when there is none. Absent when the organization pays in a way that needs each seat bought first (SEAT_REQUIRED), while required is false, and from a server that predates it.",
+      ),
+    billingAddressNeeded: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True when the organization's billing address is missing or can't be recognized, so sales tax can't be worked out. Nothing stops for it: Bots run and people can be invited. Ask an owner or an admin for the address, which they give at billingUrl. Sent only to an owner or an admin, and only while it is needed; absent otherwise, and from a server that predates it.",
+      ),
+    cardDeclined: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True when the last saved card was declined as the plan was to start on it, and no other card has been saved since. cardOnFile is false then. Say so where you ask for a card, so the person uses another one. Sent only to an owner or an admin, and only while it is so; absent otherwise, and from a server that predates it.",
+      ),
+    admins: zod
+      .array(
+        zod
+          .object({
+            id: zod
+              .string()
+              .min(getOrganizationPlanResponseAdminsItemIdMin)
+              .describe("The person's id."),
+            email: zod.string().describe("Their address."),
+            name: zod
+              .string()
+              .nullable()
+              .describe("What OpenBot calls them. Null until they choose."),
+            image: zod
+              .string()
+              .nullable()
+              .describe("Their picture's address, when they have one."),
+            role: zod
+              .string()
+              .describe(
+                "The person's role as a member of the organization, as the server answers it. An owner or an admin governs it: its people, its sign-in and its policy. A member uses it. The list can grow: a client reads a role it doesn't know as a member.",
+              ),
+          })
+          .describe(
+            "One person in the organization, as the plan names them: who to ask for a card, or whose runs wait for one.",
+          ),
+      )
+      .max(getOrganizationPlanResponseAdminsMax)
+      .optional()
+      .describe(
+        "The organization's owners and then its admins, so a member whose runs are held back knows whom to ask and how to reach them. Present only to a reader who is neither an owner nor an admin, while required is true and the reader's own runs can't start until a card is added or updated: status is none, or past_due with every free run used (freeRunsUsedPercent 100), or past_due where this OpenBot gives no free runs. Absent otherwise, and from a server that predates it. Only ever the reader's own organization's people.",
+      ),
+    heldBack: zod
+      .array(
+        zod
+          .object({
+            id: zod
+              .string()
+              .min(getOrganizationPlanResponseHeldBackItemIdMin)
+              .describe("The person's id."),
+            email: zod.string().describe("Their address."),
+            name: zod
+              .string()
+              .nullable()
+              .describe("What OpenBot calls them. Null until they choose."),
+            image: zod
+              .string()
+              .nullable()
+              .describe("Their picture's address, when they have one."),
+            role: zod
+              .string()
+              .describe(
+                "The person's role as a member of the organization, as the server answers it. An owner or an admin governs it: its people, its sign-in and its policy. A member uses it. The list can grow: a client reads a role it doesn't know as a member.",
+              ),
+          })
+          .describe(
+            "One person in the organization, as the plan names them: who to ask for a card, or whose runs wait for one.",
+          ),
+      )
+      .max(getOrganizationPlanResponseHeldBackMax)
+      .optional()
+      .describe(
+        "The members whose runs can't start until a card is added or updated, so an owner or an admin is told in the app without anyone asking: every free run of theirs used, while the organization is not on the plan (none) or its last payment failed (past_due). The reader is left out; their own standing is in status. At most 100, those who most recently used their last free run first; heldBackCount says how many there are in all. Present only to an owner or an admin, while required is true and the organization is none or past_due, and then possibly empty. Absent otherwise, and from a server that predates it.",
+      ),
+    heldBackCount: zod
+      .int()
+      .min(getOrganizationPlanResponseHeldBackCountMin)
+      .optional()
+      .describe(
+        "How many members' runs can't start until a card is added or updated, the reader left out: heldBack's people, and any past its first 100. Present exactly when heldBack is.",
       ),
   })
   .describe(
     "Whether this OpenBot needs the organization to be on a plan, and where the organization stands for the person reading it. When required is true, a run starts only while status is free, trialing or active.",
   );
+
+/**
+ * Stop the plan from renewing. It keeps running until the end of the month already paid for (endsAt), and nothing is refunded. Seats added this month and not charged yet are on one last invoice when it ends; nothing is charged after that. Nothing in the organization is deleted. Until endsAt, keepOrganizationPlan undoes it. After it, the organization is where it was without a plan: people with free runs left can still use them, and a new plan starts only once an owner or an admin adds a card again. Only an owner or an admin of an organization that has a billingUrl can. Canceling a plan that is already canceled changes nothing and answers the same plan. A repeated request with the same Idempotency-Key returns the first result.
+ * @summary Cancel an organization's plan
+ */
+export const cancelOrganizationPlanPathOrganizationIdMin = 1;
+
+export const CancelOrganizationPlanParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(cancelOrganizationPlanPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const cancelOrganizationPlanHeaderIdempotencyKeyMin = 1;
+export const cancelOrganizationPlanHeaderIdempotencyKeyMax = 128;
+
+export const CancelOrganizationPlanHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(cancelOrganizationPlanHeaderIdempotencyKeyMin)
+    .max(cancelOrganizationPlanHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const cancelOrganizationPlanResponseFreeRunsUsedPercentMin = 0;
+export const cancelOrganizationPlanResponseFreeRunsUsedPercentMax = 100;
+
+export const cancelOrganizationPlanResponseFreeRunsUsedMin = 0;
+
+export const cancelOrganizationPlanResponseFreeRunsLimitMin = 1;
+
+export const cancelOrganizationPlanResponseFreeRunsAllowanceMin = 1;
+
+export const cancelOrganizationPlanResponseAddCardUrlMax = 2048;
+
+export const cancelOrganizationPlanResponseBillingUrlMax = 2048;
+
+export const cancelOrganizationPlanResponseAdminsItemIdMin = 1;
+
+export const cancelOrganizationPlanResponseAdminsMax = 100;
+
+export const cancelOrganizationPlanResponseHeldBackItemIdMin = 1;
+
+export const cancelOrganizationPlanResponseHeldBackMax = 100;
+
+export const cancelOrganizationPlanResponseHeldBackCountMin = 0;
+
+export const CancelOrganizationPlanResponse = zod
+  .object({
+    required: zod
+      .boolean()
+      .describe(
+        "True when this OpenBot runs an organization's Bots only while it is on a plan, or while the person the run counts against has free runs left.",
+      ),
+    status: zod
+      .string()
+      .describe(
+        "not_required when this OpenBot needs no plan. free when the organization isn't on the plan and the person reading has free runs left. active on the plan. past_due when a payment failed and the card needs updating. none when a card is needed: the person's free runs are used up, or there are none, or the plan ended. trialing during a free trial that ends on a date (trialEndsAt); OpenBot Cloud's free allowance is counted in runs and doesn't use it. unknown when the plan couldn't be read just now; Bots keep running meanwhile.",
+      ),
+    freeRunsUsedPercent: zod
+      .int()
+      .min(cancelOrganizationPlanResponseFreeRunsUsedPercentMin)
+      .max(cancelOrganizationPlanResponseFreeRunsUsedPercentMax)
+      .optional()
+      .describe(
+        "How much of the reading person's free allowance is used, from 0 to 100. The allowance is the person's own, across every organization they are in. Rounded down, so it reads 100 only once every free run is used. Present only while required is true and status is neither active nor trialing; absent otherwise. The count itself is freeRunsUsed, out of freeRunsLimit.",
+      ),
+    freeRunsUsed: zod
+      .int()
+      .min(cancelOrganizationPlanResponseFreeRunsUsedMin)
+      .optional()
+      .describe(
+        "How many of the reading person's free runs are used: the same count that decides when their runs need the plan, across every organization they are in. Never more than freeRunsLimit. Present exactly when freeRunsUsedPercent is; absent otherwise, and absent from a server that predates it.",
+      ),
+    freeRunsLimit: zod
+      .int()
+      .min(cancelOrganizationPlanResponseFreeRunsLimitMin)
+      .optional()
+      .describe(
+        "How many free runs each person gets, the number freeRunsUsed counts up to. Once freeRunsUsed reaches it, the person's runs need the organization to be on the plan. Present exactly when freeRunsUsed is, while runs are left too; absent otherwise. freeRunsAllowance keeps its own narrower rule.",
+      ),
+    freeRunsAllowance: zod
+      .int()
+      .min(cancelOrganizationPlanResponseFreeRunsAllowanceMin)
+      .optional()
+      .describe(
+        "How many free runs each person gets. Present only once the reading person has used them all (freeRunsUsedPercent is 100 and status is none), so the number is never shown while runs are left; absent otherwise.",
+      ),
+    copilotKitEmployee: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Deprecated, with nothing in its place. Everybody's runs are billed alike, whoever they work for, so read status and addCardUrl alone. This OpenBot never sends it. An older OpenBot sent it as true when the reading person's verified email address was on the copilotkit.ai domain, and then let their runs go ahead without a plan.",
+      ),
+    trialEndsAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "When a free trial that ends on a date ends, while status is trialing. Null otherwise. OpenBot Cloud's free allowance is counted in runs and doesn't use it.",
+      ),
+    renewsAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "When the plan's current month ends and it renews, while status is active. Null otherwise, and once the plan is canceled (endsAt).",
+      ),
+    endsAt: zod.iso
+      .datetime({ offset: true })
+      .optional()
+      .describe(
+        "When the plan ends, once an owner or an admin has canceled it. Bots keep running until then, and it doesn't renew. Present only while a canceled plan is still running; absent otherwise, and from a server that predates it.",
+      ),
+    addCardUrl: zod
+      .string()
+      .max(cancelOrganizationPlanResponseAddCardUrlMax)
+      .nullable()
+      .describe(
+        "Where an owner or an admin goes in the browser to add a card, or to update it after a failed payment. A page to open, not an API call. Null for a member, and when the organization needs no card. Set for an owner or an admin whose own free runs are left while other members' runs wait for the card (heldBackCount above 0).",
+      ),
+    billingUrl: zod
+      .string()
+      .max(cancelOrganizationPlanResponseBillingUrlMax)
+      .nullish()
+      .describe(
+        "Where an owner or an admin goes in the browser to add a card before one is needed, or to see and change how the organization pays. A page to open, not an API call. Unlike addCardUrl it doesn't mean anything is waiting for a card, so don't prompt because it is set. Null for a member, and where there is nothing to open. Present only while required is true; absent otherwise, and from a server that predates it.",
+      ),
+    cardOnFile: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True when the organization has a card saved that OpenBot uses without asking again. When somebody's free runs end, the organization goes onto the plan and their run goes ahead. While status is active, inviting somebody adds a seat, and the part of the month that is left is on the next invoice. False when there is none. Absent when the organization pays in a way that needs each seat bought first (SEAT_REQUIRED), while required is false, and from a server that predates it.",
+      ),
+    billingAddressNeeded: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True when the organization's billing address is missing or can't be recognized, so sales tax can't be worked out. Nothing stops for it: Bots run and people can be invited. Ask an owner or an admin for the address, which they give at billingUrl. Sent only to an owner or an admin, and only while it is needed; absent otherwise, and from a server that predates it.",
+      ),
+    cardDeclined: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True when the last saved card was declined as the plan was to start on it, and no other card has been saved since. cardOnFile is false then. Say so where you ask for a card, so the person uses another one. Sent only to an owner or an admin, and only while it is so; absent otherwise, and from a server that predates it.",
+      ),
+    admins: zod
+      .array(
+        zod
+          .object({
+            id: zod
+              .string()
+              .min(cancelOrganizationPlanResponseAdminsItemIdMin)
+              .describe("The person's id."),
+            email: zod.string().describe("Their address."),
+            name: zod
+              .string()
+              .nullable()
+              .describe("What OpenBot calls them. Null until they choose."),
+            image: zod
+              .string()
+              .nullable()
+              .describe("Their picture's address, when they have one."),
+            role: zod
+              .string()
+              .describe(
+                "The person's role as a member of the organization, as the server answers it. An owner or an admin governs it: its people, its sign-in and its policy. A member uses it. The list can grow: a client reads a role it doesn't know as a member.",
+              ),
+          })
+          .describe(
+            "One person in the organization, as the plan names them: who to ask for a card, or whose runs wait for one.",
+          ),
+      )
+      .max(cancelOrganizationPlanResponseAdminsMax)
+      .optional()
+      .describe(
+        "The organization's owners and then its admins, so a member whose runs are held back knows whom to ask and how to reach them. Present only to a reader who is neither an owner nor an admin, while required is true and the reader's own runs can't start until a card is added or updated: status is none, or past_due with every free run used (freeRunsUsedPercent 100), or past_due where this OpenBot gives no free runs. Absent otherwise, and from a server that predates it. Only ever the reader's own organization's people.",
+      ),
+    heldBack: zod
+      .array(
+        zod
+          .object({
+            id: zod
+              .string()
+              .min(cancelOrganizationPlanResponseHeldBackItemIdMin)
+              .describe("The person's id."),
+            email: zod.string().describe("Their address."),
+            name: zod
+              .string()
+              .nullable()
+              .describe("What OpenBot calls them. Null until they choose."),
+            image: zod
+              .string()
+              .nullable()
+              .describe("Their picture's address, when they have one."),
+            role: zod
+              .string()
+              .describe(
+                "The person's role as a member of the organization, as the server answers it. An owner or an admin governs it: its people, its sign-in and its policy. A member uses it. The list can grow: a client reads a role it doesn't know as a member.",
+              ),
+          })
+          .describe(
+            "One person in the organization, as the plan names them: who to ask for a card, or whose runs wait for one.",
+          ),
+      )
+      .max(cancelOrganizationPlanResponseHeldBackMax)
+      .optional()
+      .describe(
+        "The members whose runs can't start until a card is added or updated, so an owner or an admin is told in the app without anyone asking: every free run of theirs used, while the organization is not on the plan (none) or its last payment failed (past_due). The reader is left out; their own standing is in status. At most 100, those who most recently used their last free run first; heldBackCount says how many there are in all. Present only to an owner or an admin, while required is true and the organization is none or past_due, and then possibly empty. Absent otherwise, and from a server that predates it.",
+      ),
+    heldBackCount: zod
+      .int()
+      .min(cancelOrganizationPlanResponseHeldBackCountMin)
+      .optional()
+      .describe(
+        "How many members' runs can't start until a card is added or updated, the reader left out: heldBack's people, and any past its first 100. Present exactly when heldBack is.",
+      ),
+  })
+  .describe(
+    "Whether this OpenBot needs the organization to be on a plan, and where the organization stands for the person reading it. When required is true, a run starts only while status is free, trialing or active.",
+  );
+
+/**
+ * Undo cancelOrganizationPlan before the plan has ended: it renews again, on the card already saved, with nothing charged now. Once it has ended it can't be kept, and is refused with 409. Only an owner or an admin of an organization that has a billingUrl can. Keeping a plan that isn't canceled changes nothing and answers the same plan. A repeated request with the same Idempotency-Key returns the first result.
+ * @summary Keep a canceled plan
+ */
+export const keepOrganizationPlanPathOrganizationIdMin = 1;
+
+export const KeepOrganizationPlanParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(keepOrganizationPlanPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const keepOrganizationPlanHeaderIdempotencyKeyMin = 1;
+export const keepOrganizationPlanHeaderIdempotencyKeyMax = 128;
+
+export const KeepOrganizationPlanHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(keepOrganizationPlanHeaderIdempotencyKeyMin)
+    .max(keepOrganizationPlanHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const keepOrganizationPlanResponseFreeRunsUsedPercentMin = 0;
+export const keepOrganizationPlanResponseFreeRunsUsedPercentMax = 100;
+
+export const keepOrganizationPlanResponseFreeRunsUsedMin = 0;
+
+export const keepOrganizationPlanResponseFreeRunsLimitMin = 1;
+
+export const keepOrganizationPlanResponseFreeRunsAllowanceMin = 1;
+
+export const keepOrganizationPlanResponseAddCardUrlMax = 2048;
+
+export const keepOrganizationPlanResponseBillingUrlMax = 2048;
+
+export const keepOrganizationPlanResponseAdminsItemIdMin = 1;
+
+export const keepOrganizationPlanResponseAdminsMax = 100;
+
+export const keepOrganizationPlanResponseHeldBackItemIdMin = 1;
+
+export const keepOrganizationPlanResponseHeldBackMax = 100;
+
+export const keepOrganizationPlanResponseHeldBackCountMin = 0;
+
+export const KeepOrganizationPlanResponse = zod
+  .object({
+    required: zod
+      .boolean()
+      .describe(
+        "True when this OpenBot runs an organization's Bots only while it is on a plan, or while the person the run counts against has free runs left.",
+      ),
+    status: zod
+      .string()
+      .describe(
+        "not_required when this OpenBot needs no plan. free when the organization isn't on the plan and the person reading has free runs left. active on the plan. past_due when a payment failed and the card needs updating. none when a card is needed: the person's free runs are used up, or there are none, or the plan ended. trialing during a free trial that ends on a date (trialEndsAt); OpenBot Cloud's free allowance is counted in runs and doesn't use it. unknown when the plan couldn't be read just now; Bots keep running meanwhile.",
+      ),
+    freeRunsUsedPercent: zod
+      .int()
+      .min(keepOrganizationPlanResponseFreeRunsUsedPercentMin)
+      .max(keepOrganizationPlanResponseFreeRunsUsedPercentMax)
+      .optional()
+      .describe(
+        "How much of the reading person's free allowance is used, from 0 to 100. The allowance is the person's own, across every organization they are in. Rounded down, so it reads 100 only once every free run is used. Present only while required is true and status is neither active nor trialing; absent otherwise. The count itself is freeRunsUsed, out of freeRunsLimit.",
+      ),
+    freeRunsUsed: zod
+      .int()
+      .min(keepOrganizationPlanResponseFreeRunsUsedMin)
+      .optional()
+      .describe(
+        "How many of the reading person's free runs are used: the same count that decides when their runs need the plan, across every organization they are in. Never more than freeRunsLimit. Present exactly when freeRunsUsedPercent is; absent otherwise, and absent from a server that predates it.",
+      ),
+    freeRunsLimit: zod
+      .int()
+      .min(keepOrganizationPlanResponseFreeRunsLimitMin)
+      .optional()
+      .describe(
+        "How many free runs each person gets, the number freeRunsUsed counts up to. Once freeRunsUsed reaches it, the person's runs need the organization to be on the plan. Present exactly when freeRunsUsed is, while runs are left too; absent otherwise. freeRunsAllowance keeps its own narrower rule.",
+      ),
+    freeRunsAllowance: zod
+      .int()
+      .min(keepOrganizationPlanResponseFreeRunsAllowanceMin)
+      .optional()
+      .describe(
+        "How many free runs each person gets. Present only once the reading person has used them all (freeRunsUsedPercent is 100 and status is none), so the number is never shown while runs are left; absent otherwise.",
+      ),
+    copilotKitEmployee: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Deprecated, with nothing in its place. Everybody's runs are billed alike, whoever they work for, so read status and addCardUrl alone. This OpenBot never sends it. An older OpenBot sent it as true when the reading person's verified email address was on the copilotkit.ai domain, and then let their runs go ahead without a plan.",
+      ),
+    trialEndsAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "When a free trial that ends on a date ends, while status is trialing. Null otherwise. OpenBot Cloud's free allowance is counted in runs and doesn't use it.",
+      ),
+    renewsAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "When the plan's current month ends and it renews, while status is active. Null otherwise, and once the plan is canceled (endsAt).",
+      ),
+    endsAt: zod.iso
+      .datetime({ offset: true })
+      .optional()
+      .describe(
+        "When the plan ends, once an owner or an admin has canceled it. Bots keep running until then, and it doesn't renew. Present only while a canceled plan is still running; absent otherwise, and from a server that predates it.",
+      ),
+    addCardUrl: zod
+      .string()
+      .max(keepOrganizationPlanResponseAddCardUrlMax)
+      .nullable()
+      .describe(
+        "Where an owner or an admin goes in the browser to add a card, or to update it after a failed payment. A page to open, not an API call. Null for a member, and when the organization needs no card. Set for an owner or an admin whose own free runs are left while other members' runs wait for the card (heldBackCount above 0).",
+      ),
+    billingUrl: zod
+      .string()
+      .max(keepOrganizationPlanResponseBillingUrlMax)
+      .nullish()
+      .describe(
+        "Where an owner or an admin goes in the browser to add a card before one is needed, or to see and change how the organization pays. A page to open, not an API call. Unlike addCardUrl it doesn't mean anything is waiting for a card, so don't prompt because it is set. Null for a member, and where there is nothing to open. Present only while required is true; absent otherwise, and from a server that predates it.",
+      ),
+    cardOnFile: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True when the organization has a card saved that OpenBot uses without asking again. When somebody's free runs end, the organization goes onto the plan and their run goes ahead. While status is active, inviting somebody adds a seat, and the part of the month that is left is on the next invoice. False when there is none. Absent when the organization pays in a way that needs each seat bought first (SEAT_REQUIRED), while required is false, and from a server that predates it.",
+      ),
+    billingAddressNeeded: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True when the organization's billing address is missing or can't be recognized, so sales tax can't be worked out. Nothing stops for it: Bots run and people can be invited. Ask an owner or an admin for the address, which they give at billingUrl. Sent only to an owner or an admin, and only while it is needed; absent otherwise, and from a server that predates it.",
+      ),
+    cardDeclined: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True when the last saved card was declined as the plan was to start on it, and no other card has been saved since. cardOnFile is false then. Say so where you ask for a card, so the person uses another one. Sent only to an owner or an admin, and only while it is so; absent otherwise, and from a server that predates it.",
+      ),
+    admins: zod
+      .array(
+        zod
+          .object({
+            id: zod
+              .string()
+              .min(keepOrganizationPlanResponseAdminsItemIdMin)
+              .describe("The person's id."),
+            email: zod.string().describe("Their address."),
+            name: zod
+              .string()
+              .nullable()
+              .describe("What OpenBot calls them. Null until they choose."),
+            image: zod
+              .string()
+              .nullable()
+              .describe("Their picture's address, when they have one."),
+            role: zod
+              .string()
+              .describe(
+                "The person's role as a member of the organization, as the server answers it. An owner or an admin governs it: its people, its sign-in and its policy. A member uses it. The list can grow: a client reads a role it doesn't know as a member.",
+              ),
+          })
+          .describe(
+            "One person in the organization, as the plan names them: who to ask for a card, or whose runs wait for one.",
+          ),
+      )
+      .max(keepOrganizationPlanResponseAdminsMax)
+      .optional()
+      .describe(
+        "The organization's owners and then its admins, so a member whose runs are held back knows whom to ask and how to reach them. Present only to a reader who is neither an owner nor an admin, while required is true and the reader's own runs can't start until a card is added or updated: status is none, or past_due with every free run used (freeRunsUsedPercent 100), or past_due where this OpenBot gives no free runs. Absent otherwise, and from a server that predates it. Only ever the reader's own organization's people.",
+      ),
+    heldBack: zod
+      .array(
+        zod
+          .object({
+            id: zod
+              .string()
+              .min(keepOrganizationPlanResponseHeldBackItemIdMin)
+              .describe("The person's id."),
+            email: zod.string().describe("Their address."),
+            name: zod
+              .string()
+              .nullable()
+              .describe("What OpenBot calls them. Null until they choose."),
+            image: zod
+              .string()
+              .nullable()
+              .describe("Their picture's address, when they have one."),
+            role: zod
+              .string()
+              .describe(
+                "The person's role as a member of the organization, as the server answers it. An owner or an admin governs it: its people, its sign-in and its policy. A member uses it. The list can grow: a client reads a role it doesn't know as a member.",
+              ),
+          })
+          .describe(
+            "One person in the organization, as the plan names them: who to ask for a card, or whose runs wait for one.",
+          ),
+      )
+      .max(keepOrganizationPlanResponseHeldBackMax)
+      .optional()
+      .describe(
+        "The members whose runs can't start until a card is added or updated, so an owner or an admin is told in the app without anyone asking: every free run of theirs used, while the organization is not on the plan (none) or its last payment failed (past_due). The reader is left out; their own standing is in status. At most 100, those who most recently used their last free run first; heldBackCount says how many there are in all. Present only to an owner or an admin, while required is true and the organization is none or past_due, and then possibly empty. Absent otherwise, and from a server that predates it.",
+      ),
+    heldBackCount: zod
+      .int()
+      .min(keepOrganizationPlanResponseHeldBackCountMin)
+      .optional()
+      .describe(
+        "How many members' runs can't start until a card is added or updated, the reader left out: heldBack's people, and any past its first 100. Present exactly when heldBack is.",
+      ),
+  })
+  .describe(
+    "Whether this OpenBot needs the organization to be on a plan, and where the organization stands for the person reading it. When required is true, a run starts only while status is free, trialing or active.",
+  );
+
+/**
+ * Return one page of the invoices for the organization's plan, newest first, an ended plan's included. An organization that was never charged has none. Only an owner or an admin can read them. An organization without a billingUrl has none here. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List an organization's invoices
+ */
+export const listOrganizationPlanInvoicesPathOrganizationIdMin = 1;
+
+export const ListOrganizationPlanInvoicesParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(listOrganizationPlanInvoicesPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const listOrganizationPlanInvoicesQueryLimitDefault = 50;
+export const listOrganizationPlanInvoicesQueryLimitMin = 1;
+export const listOrganizationPlanInvoicesQueryLimitMax = 100;
+
+export const listOrganizationPlanInvoicesQueryCursorMin = 1;
+export const listOrganizationPlanInvoicesQueryCursorMax = 4096;
+
+export const listOrganizationPlanInvoicesQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListOrganizationPlanInvoicesQueryParams = zod.object({
+  limit: zod
+    .int()
+    .min(listOrganizationPlanInvoicesQueryLimitMin)
+    .max(listOrganizationPlanInvoicesQueryLimitMax)
+    .default(listOrganizationPlanInvoicesQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(listOrganizationPlanInvoicesQueryCursorMin)
+    .max(listOrganizationPlanInvoicesQueryCursorMax)
+    .regex(listOrganizationPlanInvoicesQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const listOrganizationPlanInvoicesResponseInvoicesItemIdMin = 1;
+
+export const listOrganizationPlanInvoicesResponseInvoicesItemTotalCentsMin = 0;
+
+export const listOrganizationPlanInvoicesResponseInvoicesItemRefundedCentsMin = 1;
+
+export const listOrganizationPlanInvoicesResponseInvoicesItemUrlMax = 2048;
+
+export const listOrganizationPlanInvoicesResponseInvoicesMax = 100;
+
+export const listOrganizationPlanInvoicesResponseNextCursorMax = 4096;
+
+export const listOrganizationPlanInvoicesResponseNextCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListOrganizationPlanInvoicesResponse = zod
+  .object({
+    invoices: zod
+      .array(
+        zod
+          .object({
+            id: zod
+              .string()
+              .min(listOrganizationPlanInvoicesResponseInvoicesItemIdMin)
+              .describe("The invoice's id. Opaque."),
+            issuedAt: zod.iso
+              .datetime({ offset: true })
+              .describe("When it was issued."),
+            totalCents: zod
+              .int()
+              .min(
+                listOrganizationPlanInvoicesResponseInvoicesItemTotalCentsMin,
+              )
+              .describe("What it comes to, sales tax included, in US cents."),
+            status: zod
+              .string()
+              .describe(
+                "paid, or unpaid while a payment is still owed. An unpaid one is paid by updating the card at billingUrl. refunded once everything charged for it was given back, or partially_refunded once a part of it was. Show an invoice whose status you don't know without one.",
+              ),
+            refundedCents: zod
+              .int()
+              .min(
+                listOrganizationPlanInvoicesResponseInvoicesItemRefundedCentsMin,
+              )
+              .optional()
+              .describe(
+                "How much was given back, sales tax included, in US cents. Present exactly when status is refunded or partially_refunded.",
+              ),
+            url: zod
+              .url()
+              .max(listOrganizationPlanInvoicesResponseInvoicesItemUrlMax)
+              .describe(
+                "Where to read or download the invoice, in the browser. Anyone with the address can open it, and it stops working after a while, so read the list again instead of keeping it.",
+              ),
+          })
+          .describe("One invoice for the organization's plan."),
+      )
+      .max(listOrganizationPlanInvoicesResponseInvoicesMax),
+    nextCursor: zod
+      .string()
+      .max(listOrganizationPlanInvoicesResponseNextCursorMax)
+      .regex(listOrganizationPlanInvoicesResponseNextCursorRegExp)
+      .nullable()
+      .describe(
+        "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+      ),
+  })
+  .describe("One page of an organization's invoices, newest first.");
+
+/**
+ * Return what the plan costs for the seats the organization has now, and what one more seat adds. Only an owner or an admin can read it. price is null where there is none to show, as in an organization without a billingUrl.
+ * @summary Get what an organization's plan costs
+ */
+export const getOrganizationPlanPricePathOrganizationIdMin = 1;
+
+export const GetOrganizationPlanPriceParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(getOrganizationPlanPricePathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const getOrganizationPlanPriceResponsePriceOneSeatsMin = 0;
+
+export const getOrganizationPlanPriceResponsePriceOneMonthlyCentsMin = 0;
+
+export const getOrganizationPlanPriceResponsePriceOneNextSeatCentsMin = 0;
+
+export const GetOrganizationPlanPriceResponse = zod
+  .object({
+    price: zod
+      .union([
+        zod
+          .object({
+            seats: zod
+              .int()
+              .min(getOrganizationPlanPriceResponsePriceOneSeatsMin)
+              .describe(
+                "How many seats the organization has. Each member and each open invitation is one.",
+              ),
+            monthlyCents: zod
+              .int()
+              .min(getOrganizationPlanPriceResponsePriceOneMonthlyCentsMin)
+              .describe("What all of them cost each month."),
+            nextSeatCents: zod
+              .int()
+              .min(getOrganizationPlanPriceResponsePriceOneNextSeatCentsMin)
+              .describe("What one more seat adds to that each month."),
+          })
+          .describe(
+            "The price of an organization's seats, in US cents, before sales tax. Show these amounts as they are. Don't work out one from another.",
+          ),
+        zod.null(),
+      ])
+      .describe("Null where there is no price to show."),
+  })
+  .describe("What an organization's plan costs now.");
 
 /**
  * Return one page of the invitations sent to the caller's email address that they have not answered, the newest first, each with the organization and who invited them. One that ran out of time is listed as expired until it is canceled or replaced. A missing cursor starts at the first page and nextCursor null ends the list.

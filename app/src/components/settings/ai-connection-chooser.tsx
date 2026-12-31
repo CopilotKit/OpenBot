@@ -3,6 +3,7 @@ import {
   CHATGPT_DEVICE_CODE_OFF,
   OUTSIDE_STEPS,
 } from "@openbot/shared/outside-steps";
+import { readUntilOver } from "@openbot/shared/sign-in-wait";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   AnimatePresence,
@@ -95,6 +96,7 @@ import {
   finishProviderSignIn,
   type Plan,
 } from "@/lib/ai-connection/desktop";
+import { connectAttempt } from "@/lib/ai-connection/attempt";
 import {
   addAiConnectionMutationOptions,
   type Connected as ConnectedResult,
@@ -102,8 +104,10 @@ import {
   connectAiMutationOptions,
   connectPersonalAiMutationOptions,
   personalSignInSteps,
+  type SignInSteps,
   signInStepsFor,
 } from "@/lib/ai-connection/mutations";
+import { newId } from "@/lib/new-id";
 import {
   AI_PROVIDERS,
   type AiProvider,
@@ -143,6 +147,7 @@ import type {
   AiSignIn,
   AiSignInInputMethod,
 } from "@/lib/api/generated/model";
+import { mayPass } from "@/lib/api/may-pass";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { ClientError } from "@/lib/client";
 import { desktopSignInsQueryOptions } from "@/lib/deployment/queries";
@@ -308,9 +313,11 @@ function ProviderPanel({ children }: { children: ReactNode }) {
 }
 
 /**
- * A provider's mark, or its first letter where it has none we may show (Gemini, Grok and Amazon
- * Bedrock: `shared/marks/README.md` says why). The same in the compact picker, the connection
- * summary and the workspace preview as everywhere else.
+ * A provider's mark, or OpenBot's neutral sparkles where it has none we may show (Gemini, Grok and
+ * Amazon Bedrock: `shared/marks/README.md` says why). Never its first letter: a monogram we drew
+ * reads as the vendor's own mark. OpenBot Desktop's setup draws the same (`ProviderPicker.tsx`).
+ * The same in the compact picker, the connection summary and the workspace preview as everywhere
+ * else.
  */
 export function ProviderTile({
   plain = false,
@@ -322,7 +329,7 @@ export function ProviderTile({
   header?: boolean;
 }) {
   const mark = provider?.mark ?? null;
-  const lettered =
+  const noMark =
     provider && provider.id !== "openai-compatible" && !markFor(mark);
   return (
     <ItemMedia
@@ -333,18 +340,13 @@ export function ProviderTile({
             ? "size-6 text-muted-foreground [&_svg]:size-4"
             : undefined
       }
-      data-provider-letter={lettered ? "" : undefined}
+      data-provider-no-mark={noMark ? "" : undefined}
       variant={plain ? "default" : "icon"}
     >
       {provider?.id === "openai-compatible" ? (
         <IconCloud aria-hidden />
-      ) : lettered ? (
-        <span
-          aria-hidden="true"
-          className={header ? "font-medium text-base" : "font-medium text-sm"}
-        >
-          {provider.name.charAt(0)}
-        </span>
+      ) : noMark ? (
+        <IconSparkles aria-hidden />
       ) : provider ? (
         <HarnessMark
           className={header ? "size-8 rounded-md dark:p-1" : undefined}
@@ -589,7 +591,17 @@ export function ChooseConnection({
   const adding = mode.kind === "adding" ? mode : null;
   // A person's own, or one more in a list: the server runs sign-ins, keys elsewhere, Back to the list.
   const serverOwned = personal || adding !== null;
-  const steps = adding ? signInStepsFor(adding.scope) : personalSignInSteps;
+  // One try for as long as this is open, whichever providers it goes through (lib/ai-connection/attempt.ts).
+  const opened = useRef(newId());
+  const tryNow = () => connectAttempt(list === "onboarding", opened.current);
+  const signInSteps = adding
+    ? signInStepsFor(adding.scope)
+    : personalSignInSteps;
+  const steps: SignInSteps = {
+    ...signInSteps,
+    start: (provider, method, options) =>
+      signInSteps.start(provider, method, { ...options, attempt: tryNow() }),
+  };
   const inDesktop = mode.kind === "organization" && mode.inDesktop;
   const organizationWide =
     mode.kind === "organization" && mode.organizationWide === true;
@@ -1026,17 +1038,16 @@ export function ChooseConnection({
     });
     window.open(begun.url, "_blank", "noopener");
     if (codeBack) return "code";
-    let interval = begun.interval;
-    for (;;) {
-      await wait(interval);
-      if (!current()) return false;
-      const status = await steps.read(begun.id);
-      if (!current()) return false;
-      if (status.status === "approved") return "approved";
-      if (status.status === "failed" || status.status === "expired")
-        throw new Error(status.detail ?? SIGN_IN_DIDNT_FINISH);
-      interval = status.interval;
-    }
+    const over = await readUntilOver({
+      interval: begun.interval,
+      read: () => steps.read(begun.id),
+      wait,
+      wanted: current,
+      mayPass,
+    });
+    if (!over) return false;
+    if (over.status === "approved") return "approved";
+    throw new Error(over.detail ?? SIGN_IN_DIDNT_FINISH);
   }
 
   /** `method`: ChatGPT's code sign-in (`device`) in place of its browser sign-in, the server's default. */
@@ -1215,9 +1226,11 @@ export function ChooseConnection({
         input: body,
         desktop: inDesktop || adding?.inDesktop === true,
         onPhase: setPhase,
+        attempt: tryNow(),
       },
       {
         onSuccess: (connected) => {
+          opened.current = newId();
           setApiKey("");
           onConnected(connected);
         },

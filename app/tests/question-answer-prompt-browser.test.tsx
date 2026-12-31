@@ -6,7 +6,11 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
-import { approvalInboxResponse, questionResponsePath } from "./approvals-api";
+import {
+  approvalInboxResponse,
+  questionDismissalPath,
+  questionResponsePath,
+} from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
@@ -15,13 +19,8 @@ import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 
 /**
- * A Bot asked one question, and the message box under its card says the next message answers it.
- *
- * Reported from OpenBot Cloud, in Chrome on a Mac: the Bot asked "Can you paste today's Slack DMs
- * with Jose here?", its card sat on the message box, and the box still said "Ask anything". The
- * person could not tell how to answer, though what they sent next was the answer. While a question
- * waits, the box says "Type your answer…" and a screen reader calls it "Type your answer"; sending
- * answers the question, the card goes, and the box is a message box again.
+ * A single written question is presented once, in the same box that sends its answer, even when
+ * the Bot supplied the question as both a top-level prompt and a questionnaire part.
  *
  * The real conversation is drawn in the app's frame (run-ended-unheard.fixture.tsx), with the app's
  * stylesheet, against a real HTTP server on this machine that answers at the API's and the runtime's
@@ -46,18 +45,19 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
 const APP = join(import.meta.dir, "..");
 const ORGANIZATION = "/api/v2/organizations/default";
 const BOT_ID = "general-assistant";
-const BOT_NAME = "General Assistant";
+const BOT_NAME = "Chief of Staff";
 const CONVERSATION = "launch-conversation";
 const THREAD = "launch-thread";
 const BOT_PATH = `${ORGANIZATION}/bots/${BOT_ID}`;
 const QUESTION_ID = "q-slack-dms";
 
-const ASKED = "Review today's Slack DMs with Jose and update the deal.";
+const ASKED = "Help me plan a project for our next team kickoff.";
 const QUESTION =
-  "Can you paste today's Slack DMs with Jose here? My Slack read calls are failing.";
-const ANSWER = "Jose confirmed the CIAF this morning. Send the SOW today.";
-const REPLY =
-  "Thanks. I've moved the deal to Proposal and set the next step to send the SOW today.";
+  "What project are you planning, and what do you want it to achieve?";
+const CHOICE_QUESTION = "How should I share the update with the board?";
+const FORMATS = ["One-page brief", "Slide deck", "Spreadsheet"];
+const ANSWER = "A new onboarding project to cut setup time for new hires.";
+const REPLY = "I'll draft an onboarding plan and a way to measure setup time.";
 
 const BOT = {
   ...getGetBotResponseMock().bot,
@@ -97,7 +97,12 @@ const THREAD_ASKED = [
 ];
 
 /** What the server holds: whether the question still waits, the thread, and the answers given. */
-type Scene = { open: boolean; stored: unknown[]; answers: unknown[] };
+type Scene = {
+  open: boolean;
+  stored: unknown[];
+  answers: unknown[];
+  choices?: boolean;
+};
 let scene: Scene = { open: true, stored: THREAD_ASKED, answers: [] };
 
 const json = (body: unknown, status = 200) =>
@@ -156,6 +161,10 @@ async function answer(request: Request): Promise<Response | undefined> {
       continueHere: body.inConversation === true,
     });
   }
+  if (path === questionDismissalPath(QUESTION_ID)) {
+    scene.open = false;
+    return new Response(null, { status: 204 });
+  }
   const inbox = approvalInboxResponse(path, {
     enabled: true,
     questions: scene.open
@@ -166,7 +175,16 @@ async function answer(request: Request): Promise<Response | undefined> {
             conversationBotId: BOT_ID,
             threadId: THREAD,
             channelId: CONVERSATION,
-            question: QUESTION,
+            question: scene.choices ? CHOICE_QUESTION : QUESTION,
+            parts: scene.choices
+              ? [
+                  {
+                    header: "Format",
+                    question: CHOICE_QUESTION,
+                    options: FORMATS,
+                  },
+                ]
+              : [{ header: "Project", question: QUESTION }],
           },
         ]
       : [],
@@ -381,12 +399,28 @@ describe.skipIf(!asked)("a Bot waiting on one question", () => {
             });
             await card.waitFor({ timeout: 15_000 });
             await page.getByText(ASKED).waitFor({ timeout: 15_000 });
+            const composer = page.locator('form[data-slot="composer"]');
             await settle(page);
             await shoot(page, `question-answer-prompt-waiting-${name}`);
 
-            // The box says the next message is the answer, and a screen reader hears the same.
-            const box = page.getByRole("textbox", { name: "Type your answer" });
+            const box = composer.getByRole("textbox", {
+              name: "Type your answer",
+            });
             await box.waitFor();
+            await expectSettled(() =>
+              composer.getByRole("textbox").count(),
+            ).toBe(1);
+            await expectSettled(() =>
+              card.getByText(QUESTION, { exact: true }).count(),
+            ).toBe(1);
+            await expectSettled(() =>
+              page.locator('[data-slot="composer-drawer"]').count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.locator("[data-notify-prompt]").count(),
+            ).toBe(0);
+            const send = composer.getByRole("button", { name: "Send answer" });
+            await expectSettled(() => send.isDisabled()).toBe(true);
             expect(await shown(page)).toContain("Type your answer…");
             expect(await shown(page)).not.toContain("Ask anything");
             await expectSettled(() =>
@@ -394,13 +428,11 @@ describe.skipIf(!asked)("a Bot waiting on one question", () => {
             ).toBe(0);
 
             // The question reads whole, above the box, with nothing sideways.
-            const drawn = await page.evaluate((question) => {
-              const text = [...document.querySelectorAll("p")].find(
-                (p) => p.textContent === question,
-              );
-              const form = document.querySelector('form[data-slot="composer"]');
-              const said = text?.getBoundingClientRect();
-              const top = form?.getBoundingClientRect().top;
+            const drawn = await composer.evaluate((form) => {
+              const question = form.querySelector("section[aria-label]");
+              const editor = form.querySelector('[data-slot="composer-input"]');
+              const said = question?.getBoundingClientRect();
+              const top = editor?.getBoundingClientRect().top;
               return {
                 above: said && top !== undefined ? said.bottom <= top : false,
                 inside: said
@@ -408,7 +440,7 @@ describe.skipIf(!asked)("a Bot waiting on one question", () => {
                   : false,
                 sideways: document.documentElement.scrollWidth > innerWidth,
               };
-            }, QUESTION);
+            });
             expect(drawn).toEqual({
               above: true,
               inside: true,
@@ -418,7 +450,7 @@ describe.skipIf(!asked)("a Bot waiting on one question", () => {
             // Sending answers the question.
             await box.click();
             await page.keyboard.type(ANSWER);
-            await page.getByRole("button", { name: "Send message" }).click();
+            await send.click();
             await page.getByText(REPLY).waitFor({ timeout: 15_000 });
             expect(scene.answers).toEqual([
               { response: ANSWER, inConversation: true },
@@ -441,4 +473,97 @@ describe.skipIf(!asked)("a Bot waiting on one question", () => {
           }
         }, 90_000);
       }
+
+  for (const engine of engines) {
+    for (const [theme, width] of [
+      ["dark", 1280],
+      ["light", 390],
+    ] as const) {
+      test(`selects and sends one reply option in ${engine}, ${theme}, ${width}px`, async () => {
+        scene = {
+          open: true,
+          stored: THREAD_ASKED,
+          answers: [],
+          choices: true,
+        };
+        const browser = browsers.get(engine);
+        if (!browser) throw new Error(`no ${engine}`);
+        const page = await browser.newPage({
+          viewport: { width, height: 840 },
+          colorScheme: theme,
+          reducedMotion: "reduce",
+        });
+        try {
+          await page.goto(`${origin}/channel/${CONVERSATION}?theme=${theme}`);
+          const drawer = page.locator('[data-slot="composer-drawer"]');
+          const slides = drawer.getByRole("radio", { name: /^Slide deck/ });
+          await slides.click();
+          await settle(page);
+          await shoot(page, `question-options-${engine}-${theme}-${width}`);
+          await expectSettled(() => slides.isChecked()).toBe(true);
+          await expectSettled(() =>
+            drawer.getByRole("radio", { checked: true }).count(),
+          ).toBe(1);
+          await expectSettled(() =>
+            drawer.getByText(CHOICE_QUESTION, { exact: true }).count(),
+          ).toBe(1);
+          const composer = page.locator('form[data-slot="composer"]');
+          const drawerBox = await drawer.boundingBox();
+          const composerBox = await composer.boundingBox();
+          expect(
+            drawerBox &&
+              composerBox &&
+              drawerBox.y + drawerBox.height <= composerBox.y,
+          ).toBe(true);
+          const send = drawer.getByRole("button", { name: "Send answer" });
+          // Pressing the button must not require scrolling the question or the page.
+          expect(
+            await send.evaluate((button) => {
+              const bounds = button.getBoundingClientRect();
+              return (
+                document.elementFromPoint(
+                  bounds.x + bounds.width / 2,
+                  bounds.bottom - 2,
+                ) === button
+              );
+            }),
+          ).toBe(true);
+          await send.click();
+          await drawer.waitFor({ state: "detached" });
+          expect(scene.answers).toEqual([
+            { response: "Format: Slide deck", inConversation: true },
+          ]);
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
+    }
+
+    test(`dismisses the question without sending and keeps the draft in ${engine}`, async () => {
+      scene = { open: true, stored: THREAD_ASKED, answers: [] };
+      const browser = browsers.get(engine);
+      if (!browser) throw new Error(`no ${engine}`);
+      const page = await browser.newPage();
+      try {
+        await page.goto(`${origin}/channel/${CONVERSATION}`);
+        const box = page.getByRole("textbox", { name: "Type your answer" });
+        await box.click();
+        await page.keyboard.type("Let's start with something else.");
+        await page.getByRole("button", { name: "Dismiss question" }).click();
+        const message = page.getByRole("textbox", { name: "Message" });
+        await message.waitFor();
+        await expectSettled(() => message.textContent()).toBe(
+          "Let's start with something else.",
+        );
+        expect(scene.open).toBe(false);
+        expect(scene.answers).toEqual([]);
+        expect(scene.stored).toEqual(THREAD_ASKED);
+        await page.getByRole("button", { name: "Send message" }).click();
+        await page.getByText(REPLY).waitFor();
+        expect(scene.answers).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 90_000);
+  }
 });

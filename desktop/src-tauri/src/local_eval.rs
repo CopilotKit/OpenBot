@@ -142,6 +142,12 @@ pub enum Failure {
     /// This version of OpenBot is below the security floor (`security_floor`): nothing of it starts
     /// on this computer until it is updated.
     BelowSecurityFloor,
+    /// The earlier OpenBot kept after a move to OpenBot Cloud: the settings that keep its routines
+    /// off couldn't be written, so its services weren't started.
+    RoutinesNotOff,
+    /// What a move to OpenBot Cloud stopped of the earlier OpenBot's services couldn't be started
+    /// again, so Start ends here rather than wait for services that can't get ready.
+    PlatformNotBack,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -299,6 +305,11 @@ pub struct Report {
     /// is ever sent (desktop/TELEMETRY.md).
     #[serde(skip)]
     pub cause: Option<crate::setup_cause::SetupCause>,
+    /// On `renew`: the CLI says the new licence is on in the running stack (`renewal.applied`).
+    /// Completed alone says only that it is saved: a stopped stack gets it at its next `start`.
+    /// An answer without the field counts as not on.
+    #[serde(skip)]
+    pub renewal_applied: bool,
 }
 
 impl Report {
@@ -318,6 +329,7 @@ impl Report {
             checks_passed: false,
             shortfall: None,
             cause: None,
+            renewal_applied: false,
         }
     }
 }
@@ -954,6 +966,11 @@ fn report(command: &str, exit_code: i32, stdout: &[u8]) -> Result<Report, Failur
         checks_passed,
         shortfall,
         cause,
+        renewal_applied: outcome == Outcome::Completed
+            && wire
+                .get("renewal")
+                .and_then(|renewal| renewal.get("applied")?.as_bool())
+                == Some(true),
     })
 }
 
@@ -2668,6 +2685,7 @@ fn short_of_drive(shortfall: Shortfall) -> Report {
         checks_passed: false,
         shortfall: Some(shortfall),
         cause: None,
+        renewal_applied: false,
     }
 }
 
@@ -3243,6 +3261,17 @@ fn bundled_cli() -> Option<Result<PinnedCli, Failure>> {
             path: root.join("cli").join("index.js"),
             sha256: entry_sha256.to_owned(),
         }),
+    ))
+}
+
+/// The bundled CLI's runtime and the folder of the CLI it runs (`bundled_cli`), as a process
+/// started from them names them: where the build would carry them, whether it does or not.
+pub fn bundled_runtime_and_tool() -> Option<(PathBuf, PathBuf)> {
+    let root = bundled_cli_root()?;
+    Some((
+        root.join("runtime")
+            .join(format!("node{}", std::env::consts::EXE_SUFFIX)),
+        root.join("cli"),
     ))
 }
 
@@ -3910,6 +3939,109 @@ fn login_takes_mode(cli: &PinnedCli, cancel: &Cancel) -> Result<bool, Failure> {
 pub fn terms(cli: &PinnedCli, limits: Limits, cancel: &Cancel) -> Result<Terms, Failure> {
     let (code, bytes) = execute(cli, &TERMS_ARGUMENTS, None, limits, cancel)?;
     normalize_terms(code, &bytes)
+}
+
+/// The evaluation agreement for the native Self-Contained runtime: `onboard local-terms`'s answer,
+/// in its shape, without its Docker preflight, since native runs no container engine.
+pub const NATIVE_TERMS_ARGUMENTS: [&str; 4] = ["local", "native-license", "--terms", "--json"];
+
+/// `NATIVE_TERMS_ARGUMENTS` against the installed CLI, after any call already running.
+pub fn native_terms_installed(attempt: &str) -> Result<Terms, Failure> {
+    let attempt = Attempt::register(attempt);
+    one_at_a_time(&attempt.0, Limits::for_action(Action::Status), |limits| {
+        let cli = installed()?;
+        let (code, bytes) = execute(&cli, &NATIVE_TERMS_ARGUMENTS, None, limits, &attempt.0)?;
+        normalize_terms(code, &bytes)
+    })
+}
+
+/**
+`local native-license`: the 30-day local evaluation licence for the native Self-Contained runtime,
+written by the CLI into `license_file` and never printed. With `previous`, it renews that licence,
+as `local renew` renews a stack's. The agreement version is passed only when the person accepted it
+in OpenBot's window (`renew_arguments` says why).
+*/
+pub fn native_license_arguments<'a>(
+    license_file: &'a str,
+    previous: Option<&'a str>,
+    accepted: Option<&'a EulaVersion>,
+) -> Vec<&'a str> {
+    let mut arguments = vec!["local", "native-license", "--license-file", license_file];
+    if let Some(previous) = previous {
+        arguments.extend(["--previous-license-file", previous]);
+    }
+    if let Some(version) = accepted {
+        arguments.extend(["--accept-eula-version", version.as_str()]);
+    }
+    arguments.push("--json");
+    arguments
+}
+
+/// How `local native-license` ended, when it ended as its contract says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NativeLicense {
+    /// The licence is in the file.
+    Written,
+    /// Nothing was requested or written; `reason` is the CLI's (`authentication_required`,
+    /// `eula_acceptance_required`, ...).
+    Blocked { reason: String },
+}
+
+/// `local native-license`'s one line of JSON: 0 `completed` with the file written, 2 `blocked`.
+pub fn normalize_native_license(exit_code: i32, stdout: &[u8]) -> Result<NativeLicense, Failure> {
+    if exit_code != 0 && exit_code != 2 {
+        return Err(Failure::UnexpectedExit);
+    }
+    if stdout.len() > MAX_OUTPUT {
+        return Err(Failure::OutputLimit);
+    }
+    let text_out = std::str::from_utf8(stdout).map_err(|_| Failure::InvalidJson)?;
+    let wire: Value = serde_json::from_str(text_out.trim()).map_err(|_| Failure::InvalidJson)?;
+    let wire = object(&wire)?;
+    if wire.get("command").and_then(Value::as_str) != Some("local native-license") {
+        return Err(Failure::UnexpectedCommand);
+    }
+    match (exit_code, wire.get("status").and_then(Value::as_str)) {
+        (0, Some("completed"))
+            if wire
+                .get("license")
+                .and_then(|license| license.get("licenseFileWritten"))
+                .and_then(Value::as_bool)
+                == Some(true) =>
+        {
+            Ok(NativeLicense::Written)
+        }
+        (2, Some("blocked")) => Ok(NativeLicense::Blocked {
+            reason: wire
+                .get("nextAction")
+                .and_then(|next| next.get("reason"))
+                .and_then(Value::as_str)
+                .filter(|reason| reason.len() <= 64)
+                .ok_or(Failure::ContractMismatch)?
+                .to_owned(),
+        }),
+        _ => Err(Failure::ContractMismatch),
+    }
+}
+
+/// `local native-license` against the installed CLI, after any call already running.
+pub fn native_license_installed(
+    attempt: &str,
+    license_file: &std::path::Path,
+    previous: Option<&std::path::Path>,
+    accepted: Option<&EulaVersion>,
+) -> Result<NativeLicense, Failure> {
+    let license_file = license_file.to_str().ok_or(Failure::Spawn)?;
+    let previous = previous
+        .map(|path| path.to_str().ok_or(Failure::Spawn))
+        .transpose()?;
+    let attempt = Attempt::register(attempt);
+    one_at_a_time(&attempt.0, Limits::for_renew(), |limits| {
+        let cli = installed()?;
+        let arguments = native_license_arguments(license_file, previous, accepted);
+        let (code, bytes) = execute(&cli, &arguments, None, limits, &attempt.0)?;
+        normalize_native_license(code, &bytes)
+    })
 }
 
 /// `local connect` in `installation`, the folder `local setup` created the stack for.
@@ -5963,6 +6095,50 @@ pub fn forget_arguments(stack: &StackId) -> [&str; 7] {
         stack.as_str(),
         "--json",
     ]
+}
+
+/**
+The stack OpenBot created for the installation at `root`, as its removal may count it as OpenBot's:
+the one on the installation's own record (`local_eval_state::created_stack`), unless the CLI's own
+record (`appPaths`) names another folder for it. A stack the CLI doesn't know is already deleted.
+Err: it is another folder's too, or that can't be told, and the stack stays.
+*/
+pub fn own_stack(root: &std::path::Path) -> Result<Option<StackId>, String> {
+    own_stack_by(root, installed)
+}
+
+fn own_stack_by(
+    root: &std::path::Path,
+    cli: impl FnOnce() -> Result<PinnedCli, Failure>,
+) -> Result<Option<StackId>, String> {
+    let Some(stack) = crate::local_eval_state::created_stack(root)? else {
+        return Ok(None);
+    };
+    let listed = cli()
+        .and_then(|cli| list(&cli, Limits::for_action(Action::Status), &Cancel::default()))
+        .and_then(|listed| match listed.outcome {
+            Outcome::Completed => Ok(listed.stacks),
+            _ => Err(Failure::InvalidStatus),
+        })
+        .map_err(|failure| {
+            format!(
+                "whose the stack {} is can't be told ({failure:?}); it stays",
+                stack.as_str()
+            )
+        })?;
+    let here = root.canonicalize().ok();
+    let elsewhere = listed
+        .iter()
+        .filter(|saved| saved.id == stack.as_str())
+        .flat_map(|saved| &saved.app_paths)
+        .any(|path| here.is_none() || std::path::Path::new(path).canonicalize().ok() != here);
+    if elsewhere {
+        return Err(format!(
+            "the CLI records the stack {} for another folder; it stays",
+            stack.as_str()
+        ));
+    }
+    Ok(Some(stack))
 }
 
 /// `local delete` for `stack` with the installed CLI, for the Windows uninstaller when the person
@@ -8923,6 +9099,51 @@ mod tests {
     }
 
     #[test]
+    fn native_license_reads_only_its_own_contract() {
+        let accepted = EulaVersion::parse("2026-01").unwrap();
+        assert_eq!(
+            native_license_arguments("/l", Some("/p"), Some(&accepted)),
+            [
+                "local",
+                "native-license",
+                "--license-file",
+                "/l",
+                "--previous-license-file",
+                "/p",
+                "--accept-eula-version",
+                "2026-01",
+                "--json"
+            ]
+        );
+        assert_eq!(
+            native_license_arguments("/l", None, None),
+            ["local", "native-license", "--license-file", "/l", "--json"]
+        );
+        let written = br#"{"version":1,"command":"local native-license","status":"completed","license":{"licenseFileWritten":true,"renewed":true},"nextAction":null,"error":null,"diagnostics":[]}"#;
+        assert_eq!(
+            normalize_native_license(0, written),
+            Ok(NativeLicense::Written)
+        );
+        let blocked = br#"{"version":1,"command":"local native-license","status":"blocked","license":null,"nextAction":{"reason":"authentication_required"},"error":null,"diagnostics":[]}"#;
+        assert_eq!(
+            normalize_native_license(2, blocked),
+            Ok(NativeLicense::Blocked {
+                reason: "authentication_required".into()
+            })
+        );
+        // A completed run that wrote nothing, another command's answer, or any other exit is never
+        // taken as a licence.
+        let unwritten = br#"{"version":1,"command":"local native-license","status":"completed","license":{"licenseFileWritten":false},"nextAction":null,"error":null,"diagnostics":[]}"#;
+        assert!(normalize_native_license(0, unwritten).is_err());
+        let other = br#"{"version":1,"command":"local renew","status":"completed","license":{"licenseFileWritten":true},"nextAction":null,"error":null,"diagnostics":[]}"#;
+        assert!(normalize_native_license(0, other).is_err());
+        assert_eq!(
+            normalize_native_license(1, written),
+            Err(Failure::UnexpectedExit)
+        );
+    }
+
+    #[test]
     fn a_debug_build_runs_only_the_cli_a_developer_pinned() {
         // Sets process environment, which other tests read.
         if crate::test_support::isolated_process(
@@ -10428,6 +10649,8 @@ printf '%s' '{completed}'
             Failure::RootlessPodman,
             Failure::DownloadStalled,
             Failure::BelowSecurityFloor,
+            Failure::RoutinesNotOff,
+            Failure::PlatformNotBack,
         ];
         // Adding a variant without listing it above stops compiling here.
         for failure in all {
@@ -10451,6 +10674,7 @@ printf '%s' '{completed}'
                 | Failure::RootlessPodman
                 | Failure::DownloadStalled
                 | Failure::BelowSecurityFloor => {}
+                Failure::RoutinesNotOff | Failure::PlatformNotBack => {}
             }
             let name = serde_json::to_string(&failure).unwrap();
             assert!(window.contains(&name), "localEvalCli.ts is missing {name}");
@@ -11633,6 +11857,43 @@ fn main() {
         assert_eq!(listed.reason, Some(Reason::LocalCommandFailed));
         assert!(listed.stacks.is_empty());
         assert!(!serde_json::to_string(&listed).unwrap().contains(SECRET));
+    }
+
+    /**
+    The stack on the installation's own record counts as its own only while the CLI's record names no
+    other folder for it: one recorded for another folder, or for this one and another, stays.
+    */
+    #[test]
+    fn a_stack_the_cli_records_for_another_folder_isnt_this_openbots() {
+        let own = |folders: &[&str]| {
+            let base = temp_root("local-eval-whose");
+            for folder in ["OpenBot", "theirs"] {
+                std::fs::create_dir_all(base.join(folder)).unwrap();
+            }
+            let root = base.join("OpenBot");
+            let stack = StackId::parse("local-one").unwrap();
+            crate::local_eval_state::begin(
+                &root,
+                &stack,
+                crate::local_eval_state::Ownership::Created,
+                &"a".repeat(64),
+            )
+            .unwrap();
+            let mut saved = listed_stack("local-one");
+            saved["appPaths"] = folders
+                .iter()
+                .map(|folder| json!({ "path": base.join(folder), "missing": false }))
+                .collect();
+            let body = listing(json!([saved]));
+            let fixture = Fixture::new("local-eval-whose-cli", &format!("0\n{body}"));
+            let found = own_stack_by(&root, || Ok(fixture.cli()));
+            let _ = std::fs::remove_dir_all(&base);
+            println!("recorded for {folders:?}: {found:?}");
+            found.map(|stack| stack.map(|stack| stack.as_str().to_owned()))
+        };
+        assert_eq!(own(&["OpenBot"]), Ok(Some("local-one".to_owned())));
+        assert!(own(&["theirs"]).is_err());
+        assert!(own(&["OpenBot", "theirs"]).is_err());
     }
 
     #[test]
@@ -13068,7 +13329,7 @@ fn main() {
             log_folder: Some(&logs),
             home: Some(&home),
             engine: crate::troubleshooting::given(engine_in_use()),
-            server_log: crate::troubleshooting::given(None),
+            local: crate::troubleshooting::given(None),
             limit: crate::troubleshooting::LIMIT,
         });
 

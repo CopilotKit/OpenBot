@@ -1,10 +1,11 @@
 // ci-reads: none (the fake docker's log the test writes itself)
-import { describe, expect, test, setDefaultTimeout } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   chmod,
   mkdir,
   readFile,
   rm,
+  stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
@@ -98,6 +99,7 @@ async function runStart({
     "MANAGED_AGENT_AG_UI_URL=http://127.0.0.1:4201/",
     "OPENBOT_ONE_COMPUTER_EACH=true",
     "DATABASE_URL=postgres://openbot:openbot@localhost:5432/openbot",
+    "POSTGRES_PASSWORD=database-password",
   ].filter(
     (line) =>
       ![...omitFromEnv, ...Object.keys(settings)].some((key) =>
@@ -348,6 +350,7 @@ exit 0
       .text()
       .catch(() => undefined);
     const envFile = await Bun.file(join(directory, ".env")).text();
+    const envFileMode = (await stat(join(directory, ".env"))).mode & 0o777;
     const composeTokens = await Bun.file(`${dockerLogPath}.tokens`)
       .text()
       .catch(() => undefined);
@@ -376,11 +379,45 @@ exit 0
       gatewaySettings,
       engineSetting,
       envFile,
+      envFileMode,
     };
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
 }
+
+/** The change inside a real database is in tests/update-local-real-tools.test.ts. */
+describe("start.sh and the database's password", () => {
+  const password = (envFile: string) =>
+    [...envFile.matchAll(/^POSTGRES_PASSWORD=(.*)$/gm)].map(
+      ([, value]) => value,
+    );
+
+  test.each<[string, Run]>([
+    ["none", { omitFromEnv: ["POSTGRES_PASSWORD"] }],
+    ["an empty one", { settings: { POSTGRES_PASSWORD: "" } }],
+    ["the earlier shared one", { settings: { POSTGRES_PASSWORD: "openbot" } }],
+  ])(
+    "generates one where .env has %s, for the owner alone and never shown",
+    async (_name, run) => {
+      const result = await runStart(run);
+      expect(result.exitCode).toBe(0);
+      const [minted, ...more] = password(result.envFile);
+      expect(minted).toMatch(/^[0-9a-f]{64}$/);
+      expect(more).toEqual([]);
+      expect(result.envFileMode).toBe(0o600);
+      expect(result.stdout + result.stderr + result.dockerLog).not.toContain(
+        minted as string,
+      );
+    },
+  );
+
+  test("keeps the one somebody chose", async () => {
+    const result = await runStart();
+    expect(result.exitCode).toBe(0);
+    expect(password(result.envFile)).toEqual(["database-password"]);
+  });
+});
 
 describe("start.sh and a server an earlier start ran on the host", () => {
   /**

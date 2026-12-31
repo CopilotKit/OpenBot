@@ -7,9 +7,12 @@ import {
   botCardAnswer,
   checkProposal,
   createdBotIdIn,
+  isBotCardAnswer,
   type ProposedBot,
   wasCreated,
 } from "@/lib/agents/proposal";
+import { NOT_ANSWERED, unansweredLine } from "@/lib/copilot/unanswered";
+import { useSettledAnswer } from "@/lib/copilot/use-send-answer";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 
 /**
@@ -74,21 +77,35 @@ export function ProposedBotCard({
    */
   const [refusal, setRefusal] = useState<Failure | null>(null);
 
-  if (result !== undefined) {
+  const { answered, over, settle } = useSettledAnswer(result, isBotCardAnswer);
+
+  if (answered !== null) {
     /*
      * The coworker read back out of the answer rather than out of state. This card is re-rendered
      * from the transcript on every reload, when whatever this component remembered is gone; the id
      * is the server's, so unlike a skill's slug it is not in the arguments either. See
      * `createdBotIdIn`.
      */
-    const madeId = wasCreated(result) ? createdBotIdIn(result) : null;
+    const madeId = wasCreated(answered) ? createdBotIdIn(answered) : null;
     return (
       <GalleryFrame
         action={<Badge tone="neutral">Done</Badge>}
         title={titleFor(args.name, clashes)}
       >
-        <p className="text-sm">{result}</p>
+        <p className="text-sm">{answered}</p>
         {madeId ? <TalkToIt agentId={madeId} name={args.name} /> : null}
+      </GalleryFrame>
+    );
+  }
+
+  // Over with a result that isn't the person's answer: nobody answered it (`unanswered.ts`).
+  if (over) {
+    return (
+      <GalleryFrame
+        action={<Badge tone="neutral">{NOT_ANSWERED}</Badge>}
+        title={titleFor(args.name, clashes)}
+      >
+        <p className="text-muted-foreground text-sm">{unansweredLine()}</p>
       </GalleryFrame>
     );
   }
@@ -124,12 +141,12 @@ export function ProposedBotCard({
      * Pressing again is not offered from here on: the coworker exists, and a second press would make
      * a second one. The answer carries its id, which is what the completed card links to.
      */
-    await answer(respond, botCardAnswer.created(outcome));
+    await settle(respond, botCardAnswer.created(outcome));
   };
 
   const decline = async () => {
     setSending("decline");
-    await answer(respond, botCardAnswer.declined());
+    await settle(respond, botCardAnswer.declined());
   };
 
   return (
@@ -172,7 +189,8 @@ export function ProposedBotCard({
       </p>
 
       <p className="mt-2 text-muted-foreground text-xs">
-        It starts private, with no apps. Apps are added on its page afterwards.
+        It starts private, with no connectors. You can give it access from
+        Connectors in its settings.
       </p>
 
       {refusal ? (

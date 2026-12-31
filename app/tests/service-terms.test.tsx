@@ -1137,7 +1137,7 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           window,
         );
         try {
-          await heading(page, "Connect your apps");
+          await heading(page, "Connect your accounts");
           await expectSettled(() =>
             page.locator("[data-app]").allTextContents(),
           ).toEqual(popularCloudApps.map(({ name }) => name));
@@ -1146,7 +1146,9 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           await page.getByRole("button", { name: "Continue" }).click();
           await heading(page, "Your preferences");
           await expectSettled(() =>
-            page.getByRole("combobox", { name: "Ask before" }).isEnabled(),
+            page
+              .getByRole("switch", { name: "Ask before every change" })
+              .isEnabled(),
           ).toBe(true);
           expect((await measured(page)).sideways).toBe(false);
           await shoot(page, "preferences", engine, "light", window);
@@ -1274,12 +1276,15 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           await provider("Claude").locator("img[data-mark]").waitFor();
           await provider("More providers").click();
           await style(page);
-          // These three publish no mark we may show (shared/marks/README.md): their letter, as on
-          // every other screen, and no logo.
+          // These three publish no mark we may show (shared/marks/README.md): OpenBot's neutral
+          // icon in the tile, as on every other screen, never a letter or a logo (OB-DESIGN-11).
           for (const name of ["Gemini", "Grok", "Amazon Bedrock"]) {
             await expectSettled(() =>
-              provider(name).locator("[data-provider-letter]").count(),
+              provider(name).locator("[data-provider-no-mark] svg").count(),
             ).toBe(1);
+            await expectSettled(() =>
+              provider(name).locator("[data-provider-no-mark]").textContent(),
+            ).toBe("");
             await expectSettled(() =>
               provider(name).locator("img[data-mark]").count(),
             ).toBe(0);
@@ -1307,9 +1312,9 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           };
           await page.goto(`${ORIGIN}/onboarding?step=about`);
           const preview = page.locator("[data-workspace-preview]");
-          // Gemini is drawn by its letter in the preview too, never by a logo we may not use.
+          // Gemini gets the neutral icon in the preview too, never a letter or a logo we may not use.
           await expectSettled(() =>
-            preview.locator("[data-provider-letter]").count(),
+            preview.locator("[data-provider-no-mark] svg").count(),
           ).toBe(2);
           await expectSettled(() =>
             preview.locator('img[data-mark="Google Gemini"]').count(),

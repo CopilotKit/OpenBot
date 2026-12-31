@@ -67,7 +67,7 @@ declare module "@tanstack/react-router" {
   }
 }
 
-const TITLE = "Reconnect your apps";
+const TITLE = "Connectors to reconnect";
 /*
  * True of every app listed: one the person signed in to, whose sign-in stayed with the service it
  * was made through, and one meant to come across connected that wasn't, whose row says why. The
@@ -77,7 +77,7 @@ const TITLE = "Reconnect your apps";
 const describe = (apps: readonly MovedApp[]) =>
   apps.length === 0
     ? undefined
-    : `These apps were connected ${connectedWhere(apps)}. Connect each one again here.`;
+    : `These connectors were connected ${connectedWhere(apps)}. Connect each one again here.`;
 
 function ReconnectPage() {
   const { notAdded } = Route.useSearch();
@@ -132,7 +132,7 @@ export function ReconnectList({
           <p className="text-destructive text-sm">
             {loadFailure(
               moved.error,
-              "Couldn't load the apps to reconnect. Try again in a moment.",
+              "Couldn't load the connectors to reconnect. Try again in a moment.",
             )}
           </p>
           <Button
@@ -199,7 +199,7 @@ export function ReconnectList({
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
             moved.dismissError,
-            "Couldn't dismiss that app. Try again in a moment.",
+            "Couldn't dismiss that connector. Try again in a moment.",
           )}
         </p>
       ) : null}

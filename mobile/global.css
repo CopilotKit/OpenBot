@@ -65,7 +65,7 @@
       --focus: oklch(0.567 0.1585 275.2);
       --link: oklch(0.179 0.0108 272);
       --fill: oklch(0.937 0.0054 272);
-      --sidebar: oklch(0.911 0.006 272);
+      --sidebar: oklch(0.96 0.004 272);
       --sidebar-foreground: oklch(0.179 0.0108 272);
       --sidebar-accent: oklch(0.767 0.0951 275.2 / 30%);
       --sidebar-accent-foreground: oklch(0.179 0.0108 272);

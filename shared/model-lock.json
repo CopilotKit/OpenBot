@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-18",
+  "checkedAt": "2026-12-29",
   "engines": {
     "agent-adk": {
       "clients": {
@@ -21,9 +21,11 @@
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
+            "claude-opus-5-6",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
-            "claude-sonnet-5-5"
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-6"
           ],
           "refused": {
             "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
@@ -124,9 +126,11 @@
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
+            "claude-opus-5-6",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
-            "claude-sonnet-5-5"
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-6"
           ],
           "refused": {
             "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
@@ -226,9 +230,11 @@
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
+            "claude-opus-5-6",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
-            "claude-sonnet-5-5"
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-6"
           ],
           "refused": {
             "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
@@ -364,9 +370,11 @@
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
+            "claude-opus-5-6",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
-            "claude-sonnet-5-5"
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-6"
           ],
           "refused": {
             "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
@@ -396,9 +404,11 @@
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
+            "claude-opus-5-6",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
-            "claude-sonnet-5-5"
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-6"
           ],
           "refused": {
             "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
@@ -507,9 +517,11 @@
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
+            "claude-opus-5-6",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
-            "claude-sonnet-5-5"
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-6"
           ],
           "refused": {
             "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
@@ -517,10 +529,7 @@
         },
         "chatgpt": {
           "verified": [
-            "gpt-5.5",
             "gpt-5.6-luna",
-            "gpt-5.6-sol",
-            "gpt-5.6-terra",
             "gpt-6-astra",
             "gpt-6-luna",
             "gpt-6-sol",
@@ -530,7 +539,11 @@
             "gpt-6.2-sol",
             "gpt-6.3-astra"
           ],
-          "refused": {}
+          "refused": {
+            "gpt-5.5": "This model left ChatGPT plans on 2026-10-14, by OpenAI's published word; replacement: `gpt-6.2-sol`",
+            "gpt-5.6-sol": "This model left ChatGPT plans on 2026-12-02, by OpenAI's published word; replacement: `gpt-6.2-sol`",
+            "gpt-5.6-terra": "This model left ChatGPT plans on 2026-12-02, by OpenAI's published word; replacement: `gpt-6.1-terra`"
+          }
         },
         "google": {
           "verified": [
@@ -631,9 +644,11 @@
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
+            "claude-opus-5-6",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
-            "claude-sonnet-5-5"
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-6"
           ],
           "refused": {
             "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
@@ -735,9 +750,11 @@
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
+            "claude-opus-5-6",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
-            "claude-sonnet-5-5"
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-6"
           ],
           "refused": {
             "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
@@ -838,9 +855,11 @@
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
+            "claude-opus-5-6",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
-            "claude-sonnet-5-5"
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-6"
           ],
           "refused": {
             "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
@@ -941,9 +960,11 @@
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
+            "claude-opus-5-6",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
-            "claude-sonnet-5-5"
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-6"
           ],
           "refused": {
             "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
@@ -1045,9 +1066,11 @@
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
+            "claude-opus-5-6",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
-            "claude-sonnet-5-5"
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-6"
           ],
           "refused": {
             "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
@@ -1148,9 +1171,11 @@
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
+            "claude-opus-5-6",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
-            "claude-sonnet-5-5"
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-6"
           ],
           "refused": {
             "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
@@ -1250,9 +1275,11 @@
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
+            "claude-opus-5-6",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
-            "claude-sonnet-5-5"
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-6"
           ],
           "refused": {
             "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
@@ -1354,9 +1381,11 @@
             "claude-opus-4-8",
             "claude-opus-5",
             "claude-opus-5-5",
+            "claude-opus-5-6",
             "claude-sonnet-4-6",
             "claude-sonnet-5",
-            "claude-sonnet-5-5"
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-6"
           ],
           "refused": {
             "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"

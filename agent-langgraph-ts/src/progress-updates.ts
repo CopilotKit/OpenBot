@@ -37,12 +37,13 @@ export const PROGRESS_UPDATES_BETA = "thinking-display-updates-2026-08-18";
 
 /**
  * The Claude models that write progress updates between tool calls, as Anthropic lists them: Fable
- * 5, 5.1 and 5.2, Mythos 5.1 and 5.2, Opus 5.5 and Sonnet 5.5. Matched by id, after a
- * `provider:` or `anthropic/` prefix, in a gateway's dotted spelling (`claude-opus-5.5`) and with a
- * date or version after it, but never a later minor version (`claude-fable-5-3` is not Fable 5).
+ * 5, 5.1 and 5.2, Mythos 5.1 and 5.2, Opus 5.5 and 5.6, and Sonnet 5.5 and 5.6. Matched by id,
+ * after a `provider:` or `anthropic/` prefix, in a gateway's dotted spelling (`claude-opus-5.5`) and
+ * with a date or version after it, but never a later minor version (`claude-fable-5-3` is not Fable
+ * 5).
  */
 const WRITES_UPDATES =
-  /(?:^|[^a-z0-9])claude-(?:fable-5(?:-[12])?|mythos-5-[12]|opus-5-5|sonnet-5-5)(?!-\d{1,2}(?:\D|$))(?![a-z0-9.])/;
+  /(?:^|[^a-z0-9])claude-(?:fable-5(?:-[12])?|mythos-5-[12]|opus-5-[56]|sonnet-5-[56])(?!-\d{1,2}(?:\D|$))(?![a-z0-9.])/;
 
 /** Whether this Claude model writes progress updates between tool calls. */
 export function writesProgressUpdates(model: string): boolean {

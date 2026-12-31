@@ -78,6 +78,7 @@ import {
   DashboardSpeed01Icon,
   DashboardSquare01Icon,
   DashboardSquare02Icon,
+  DashboardSquareAddIcon,
   DashboardSquareRemoveIcon,
   Database01Icon,
   DatabaseLockedIcon,
@@ -660,6 +661,7 @@ export const IconPresentation = defineIcon(
   PresentationBarChart01Icon,
 );
 export const IconProgress = defineIcon("progress", Progress01Icon);
+export const IconPlugins = defineIcon("plugins", DashboardSquareAddIcon);
 export const IconPuzzle = defineIcon("puzzle", PuzzleIcon);
 export const IconQuote = defineIcon("quote", QuoteDownIcon);
 export const IconRadar = defineIcon("radar", Radar01Icon);

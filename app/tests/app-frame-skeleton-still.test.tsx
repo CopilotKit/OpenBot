@@ -388,6 +388,21 @@ describe.skipIf(!asked)("The frame drawn during the sign-in checks", () => {
               expect(frames.at(-1)?.skeleton).toBe(false);
               const first = frames[0];
               if (!first?.inset) throw new Error("no frame was recorded");
+              // The canvas starts at the window edge during loading and after the frame settles.
+              expect(first.inset.y).toBe(0);
+              expect(first.inset.x + first.inset.width).toBe(width);
+              if (first.strip && first.panel) {
+                expect(first.panel.x).toBe(first.strip.x + first.strip.width);
+                const divider = await page
+                  .locator('[data-slot="section-panel"]:visible')
+                  .evaluate((element) =>
+                    Number.parseFloat(
+                      getComputedStyle(element, "::before").width,
+                    ),
+                  );
+                expect(divider).toBeGreaterThan(0);
+                expect(divider).toBeLessThanOrEqual(1);
+              }
               // On a phone the sidebar is a sheet nobody has opened, so only the page's panel shows.
               const seen = (frame: Frame) =>
                 width === 390

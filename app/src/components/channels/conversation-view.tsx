@@ -23,6 +23,7 @@ import {
   type CommandOption,
   Composer,
   type ComposerDraft,
+  type ComposerProps,
   type DroppedAttachments,
   type QueueAction,
   type QueuedMessage,
@@ -43,6 +44,7 @@ import {
   notifyPromptAnswered,
 } from "@/components/notifications/notify-prompt";
 import { StarPrompt } from "@/components/star-prompt/star-prompt";
+import { Card } from "@/components/ui/card";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { refreshConversationFiles } from "@/lib/channels/conversation-files";
@@ -65,6 +67,11 @@ import type { Failure } from "@/lib/load-failure";
 import { useNotificationPermission } from "@/lib/notifications/permission";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { newId } from "../../lib/new-id";
+import {
+  type Resend,
+  type SendAsPerson,
+  SendAsPersonContext,
+} from "./send-as-person";
 
 /** How soon a drain the Bot was still too busy for goes again. Nothing is sent while it waits. */
 export const STILL_WORKING_RETRY_MS = 500;
@@ -92,6 +99,7 @@ export function ConversationView({
   busy = false,
   notice,
   attached,
+  answerPrompt,
   composerPrompt,
   agents = [],
   commands,
@@ -124,6 +132,7 @@ export function ConversationView({
   restoring = false,
   readOnly = false,
   kept = false,
+  carriedCalls,
   older,
   newer,
   intro,
@@ -142,13 +151,14 @@ export function ConversationView({
   /** Shown above the composer. An error, or why this conversation is read-only. */
   notice?: ReactNode;
   /**
-   * A drawer on the composer's top edge, for what the next message answers: a little narrower than
-   * the composer, and tucked under it, so the two read as one control.
+   * A questionnaire that sits just above the composer while a Bot waits for its answer.
    */
   attached?: ReactNode;
+  /** A question answered directly in the composer. */
+  answerPrompt?: ComposerProps["answerPrompt"];
   /**
    * What the empty box says, and what a screen reader calls it, when the next message is not a new
-   * request: an answer to the question in `attached`. Absent, the composer's own "Ask anything".
+   * request: an answer to a Bot's question. Absent, the composer's own "Ask anything".
    */
   composerPrompt?: { placeholder: string; label: string };
   agents?: readonly AgentOption[];
@@ -273,6 +283,8 @@ export function ConversationView({
    * is read again (`lib/copilot/kept-transcripts.ts`). They do not slide in; see `ChatTranscript`.
    */
   kept?: boolean;
+  /** Earlier steps the server is still doing; see `ChatTranscript`. */
+  carriedCalls?: readonly string[];
   /** Older messages of a long conversation still to read as the person scrolls back; see `ChatTranscript`. */
   older?: OlderMessages;
   /** What's new couldn't be read after every try: said over the view with Try again; see `ChatTranscript`. */
@@ -766,26 +778,36 @@ export function ConversationView({
    * Pressed then, it waits as queued like anything sent while a turn is in flight.
    */
   const [carryOnSending, setCarryOnSending] = useState(false);
-  const sendCarryOn = (text: string) => {
+  /** The same, known before the next draw: a second press can land before the button is gone. */
+  const carryOnGoing = useRef(false);
+  const sendCarryOn = (text: string, resend?: Resend) => {
+    if (
+      carryOnGoing.current ||
+      queuedIn(key).some((message) => message.text === text)
+    )
+      return;
     if (stopIfNeedsCard()) return;
-    const started = submit(
-      {
-        agentId: null,
-        attachments: [],
-        commandIds: [],
-        isEmpty: false,
-        text,
-      },
-      inFlight,
-    );
+    const started = resend
+      ? resend.send()
+      : submit(
+          {
+            agentId: null,
+            attachments: [],
+            commandIds: [],
+            isEmpty: false,
+            text,
+          },
+          inFlight,
+        );
     if (!started) return;
+    carryOnGoing.current = true;
     setCarryOnSending(true);
     void started
       .catch((error: unknown) => {
         restoreFailedRun(
           [
             {
-              attachments: [],
+              attachments: resend?.attachments ?? [],
               commandIds: [],
               id: newId(),
               text,
@@ -794,7 +816,10 @@ export function ConversationView({
           error,
         );
       })
-      .finally(() => setCarryOnSending(false));
+      .finally(() => {
+        carryOnGoing.current = false;
+        setCarryOnSending(false);
+      });
   };
   /** Whether these words are already waiting to be sent, or a press is sending: offered once. */
   const carryOnHeld = (text: string | undefined) =>
@@ -813,6 +838,13 @@ export function ConversationView({
     continueStopped === undefined || carryOnHeld(continueStopped)
       ? undefined
       : () => sendCarryOn(continueStopped);
+
+  /** The same press for a card in the transcript that sends for the person (`SendAsPerson`). */
+  const sendAsPerson: SendAsPerson | null =
+    disabled || readOnly
+      ? null
+      : (text, resend) =>
+          carryOnHeld(text) ? undefined : () => sendCarryOn(text, resend);
 
   /**
    * "MAKE THIS AN ARTIFACT" IS THE PERSON ASKING, SENT AS A MESSAGE TYPED HERE IS.
@@ -1021,54 +1053,51 @@ export function ConversationView({
          * array would give every message a new prop identity on each refetch and re-render the whole
          * conversation to change nothing.
          */}
-        <ChatTranscript
-          threadId={threadId}
-          {...(channelId ? { conversationId: channelId } : {})}
-          busy={busy}
-          commandLabels={skillLabels(commands ?? [])}
-          {...(orbs && intro ? { intro } : {})}
-          messages={messages}
-          onRemoveQueued={removeQueued}
-          onSendQueuedNow={disabled ? undefined : sendQueuedNow}
-          queued={queued}
-          restoring={restoring}
-          unreadOnOpen={unreadOnOpen}
-          readThroughOnOpen={readThroughOnOpen}
-          onReadThrough={onReadThrough}
-          readOnly={readOnly}
-          kept={kept}
-          older={older}
-          {...(newer ? { newer } : {})}
-          {...(stopped ? { stopped } : {})}
-          {...(refusals ? { refusals } : {})}
-          {...((stopped || refusals) && stoppedNotice ? { stoppedNotice } : {})}
-          {...(stopped && pressCarryOn && !disabled
-            ? { onCarryOn: pressCarryOn }
-            : {})}
-          {...(pressContinueStopped && !disabled && !readOnly
-            ? { onContinueStopped: pressContinueStopped }
-            : {})}
-          {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
-          {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
-          {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
-          {...(stopped && onStopResume && !readOnly ? { onStopResume } : {})}
-          working={working}
-          reconnecting={reconnecting}
-          {...(modelFallbacks ? { modelFallbacks } : {})}
-          {...(partsNotLoaded ? { partsNotLoaded } : {})}
-        />
+        <SendAsPersonContext.Provider value={sendAsPerson}>
+          <ChatTranscript
+            threadId={threadId}
+            {...(channelId ? { conversationId: channelId } : {})}
+            busy={busy}
+            commandLabels={skillLabels(commands ?? [])}
+            {...(orbs && intro ? { intro } : {})}
+            messages={messages}
+            onRemoveQueued={removeQueued}
+            onSendQueuedNow={disabled ? undefined : sendQueuedNow}
+            queued={queued}
+            restoring={restoring}
+            unreadOnOpen={unreadOnOpen}
+            readThroughOnOpen={readThroughOnOpen}
+            onReadThrough={onReadThrough}
+            readOnly={readOnly}
+            kept={kept}
+            {...(carriedCalls ? { carriedCalls } : {})}
+            older={older}
+            {...(newer ? { newer } : {})}
+            {...(stopped ? { stopped } : {})}
+            {...(refusals ? { refusals } : {})}
+            {...((stopped || refusals) && stoppedNotice
+              ? { stoppedNotice }
+              : {})}
+            {...(stopped && pressCarryOn && !disabled
+              ? { onCarryOn: pressCarryOn }
+              : {})}
+            {...(pressContinueStopped && !disabled && !readOnly
+              ? { onContinueStopped: pressContinueStopped }
+              : {})}
+            {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
+            {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
+            {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
+            {...(stopped && onStopResume && !readOnly ? { onStopResume } : {})}
+            working={working}
+            reconnecting={reconnecting}
+            {...(modelFallbacks ? { modelFallbacks } : {})}
+            {...(partsNotLoaded ? { partsNotLoaded } : {})}
+          />
+        </SendAsPersonContext.Provider>
       </div>
       {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}
       <ComposerColumn>
         {notice}
-        {/*
-         * Notifications are offered once this person has started a task: a Bot is working for them,
-         * so what a notification is for is plain. Read off the transcript, so the conversation a
-         * first message from home opens offers it too.
-         */}
-        {messages.some((message) => message.role === "user") ? (
-          <NotifyPrompt />
-        ) : null}
         {/*
          * The ask to star OpenBot on GitHub, when the server says it is due (`StarPrompt`), and never
          * beside the notifications offer: one card above the composer at a time, and the offer that
@@ -1082,7 +1111,9 @@ export function ConversationView({
          * cannot take a message yet or at all: the brief placeholder (`/start`), or one whose Bot was
          * deleted.
          */}
-        {disabled ||
+        {attached ||
+        answerPrompt ||
+        disabled ||
         starting ||
         stopped ||
         // A turn refused here is said under its message, and counts as an error the same way.
@@ -1092,29 +1123,24 @@ export function ConversationView({
           !notifyPromptAnswered()) ? null : (
           <StarPrompt />
         )}
-        {/*
-         * THE DRAWER IS THE LAST THING ABOVE THE COMPOSER, AND THE STARTER TASKS STEP ASIDE FOR IT.
-         *
-         * It is tucked under the composer (`-mb-4`, no bottom border), so anything drawn between the
-         * two lands on its open bottom edge. The starter tasks and the notifications offer used to
-         * sit there, and the question the Bot was waiting on read as cut off behind them.
-         *
-         * The starter tasks give way rather than move above the drawer: while the Bot waits on an
-         * answer they cannot start anything (`channel-chat.tsx` disables them), they look the same
-         * disabled, and in the Desktop's default window the room belongs to the question. They come
-         * back when it is answered or dismissed.
-         */}
+        {/* Give the waiting question the space above the composer until it is answered or dismissed. */}
         {attached ? (
-          <div
-            className="mx-5 -mb-4 rounded-t-xl border border-border border-b-0 bg-muted pb-4"
-            data-slot="composer-drawer"
-          >
+          <Card className="mb-2 rounded-xl" data-slot="composer-drawer">
             {attached}
-          </div>
-        ) : (
+          </Card>
+        ) : answerPrompt ? null : (
           starterSuggestions
         )}
         <Composer
+          answerPrompt={answerPrompt}
+          // Offer notifications after a first message, and give a pending question priority.
+          header={
+            !attached &&
+            !answerPrompt &&
+            messages.some((message) => message.role === "user") ? (
+              <NotifyPrompt />
+            ) : undefined
+          }
           key={composerOpening}
           modelPicker={modelPicker}
           {...(composerPrompt ?? {})}

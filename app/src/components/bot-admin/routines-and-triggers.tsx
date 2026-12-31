@@ -77,6 +77,7 @@ import {
   statusLine,
   summary,
 } from "@/lib/bot-routines/words";
+import { useReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
@@ -136,7 +137,7 @@ function RoutineList({
     return (
       <PageEmpty icon={IconRepeat} title="Nothing yet">
         {botAdmin
-          ? "Describe a routine or trigger above in plain words, or start one from an app under More triggers."
+          ? "Describe a routine or trigger above in plain words, or start one from a connector under More triggers."
           : "Routines and triggers anyone sets up for this Bot show here."}
       </PageEmpty>
     );
@@ -297,7 +298,7 @@ function RoutineOrTriggerRow({
   const control = useSwitch(botId, item);
   const [open, setOpen] = useState(initiallyOpen);
   const detailsId = useId();
-  const line = statusLine(item);
+  const line = statusLine(item, undefined, useReadOnly());
   const needsLook = lastRunNeedsLook(item);
   // A routine opens to its whole detail where Bot Admin can test and change it. The read waits for
   // the row to open, and a routine just drafted already has it.

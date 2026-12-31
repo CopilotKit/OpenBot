@@ -43,6 +43,8 @@ const VIEWS = {
   connectors: "Zendesk",
   sharing: "Shared with",
   activity: "Audit log",
+  "home-monthly": "Support desk",
+  "activity-monthly": "Audit log",
 } as const;
 type View = keyof typeof VIEWS;
 
@@ -174,11 +176,33 @@ async function eachBrowser(
 const settled = (page: Page) =>
   page.waitForFunction(() => document.getAnimations().length === 0);
 
+/** Styled for everything now on the page, and at rest. */
+async function style(page: Page) {
+  const classes = await page.evaluate(() => [
+    ...new Set(
+      [...document.querySelectorAll("[class]")].flatMap((element) => [
+        ...element.classList,
+      ]),
+    ),
+  ]);
+  await page.addStyleTag({
+    content: await stylesheet([
+      ...new Set([...classes, ...PRIMITIVES]),
+      "bg-background",
+      "text-foreground",
+      "dark",
+    ]),
+  });
+  await page.evaluate(() => document.fonts.ready);
+  await settled(page);
+}
+
 async function open(
   browser: Browser,
   view: View,
   width: number,
   theme: "light" | "dark" = "light",
+  query = "",
 ): Promise<Page> {
   const page = await browser.newPage({
     viewport: { width, height: 900 },
@@ -207,10 +231,12 @@ async function open(
       return route.fulfill({ path: font });
     return route.fulfill({ status: 404 });
   });
-  await page.goto(`${ORIGIN}/?view=${view}`);
+  await page.goto(`${ORIGIN}/?view=${view}${query}`);
   try {
     await page.getByText(VIEWS[view]).first().waitFor();
     if (view === "home") await page.getByText("1,284").first().waitFor();
+    if (view.endsWith("-monthly"))
+      await page.getByText("Claude Opus list prices").waitFor();
     if (view === "overview" || view === "model" || view === "spend") {
       await page.getByText("Claude Sonnet 5.5", { exact: false }).waitFor();
       // Every row's answer is in: the last ones to arrive are Sharing's and the audit log's.
@@ -231,23 +257,7 @@ async function open(
       { cause: error },
     );
   }
-  const classes = await page.evaluate(() => [
-    ...new Set(
-      [...document.querySelectorAll("[class]")].flatMap((element) => [
-        ...element.classList,
-      ]),
-    ),
-  ]);
-  await page.addStyleTag({
-    content: await stylesheet([
-      ...new Set([...classes, ...PRIMITIVES]),
-      "bg-background",
-      "text-foreground",
-      "dark",
-    ]),
-  });
-  await page.evaluate(() => document.fonts.ready);
-  await settled(page);
+  await style(page);
   return page;
 }
 
@@ -329,7 +339,112 @@ async function pastTheWindow(page: Page) {
   });
 }
 
+/** What the top of the Sharing tab says, and the Overview's Sharing row, moving between the two. */
+async function saidOf(page: Page) {
+  const line = page
+    .locator("section", {
+      has: page.getByRole("heading", { name: "Shared with" }),
+    })
+    .locator("p")
+    .first();
+  await line.waitFor();
+  const sharing = await line.textContent();
+  await goTo(page, "/bot-admin/support");
+  const row = page.locator("[data-row=sharing] [data-slot=row-value]");
+  await row.waitFor();
+  const overview = await row.textContent();
+  return { sharing, overview };
+}
+
+const goTo = (page: Page, path: string) =>
+  page.evaluate(
+    (to) =>
+      (window as unknown as { openTab: (path: string) => void }).openTab(to),
+    path,
+  );
+
 describe.skipIf(!asked)("Bot admin's screens", () => {
+  /*
+   * Regression, 28 Dec 2026: a Bot published to everyone still said "Only the owner" at the top of
+   * its Sharing tab, and the Overview kept its old answer until the page was reloaded.
+   */
+  for (const [label, width] of Object.entries(WIDTHS))
+    test(`at ${label} width, publishing a Bot to everyone and unpublishing it changes who can use it on Sharing and Overview, without a reload`, async () => {
+      await eachBrowser(async (name, browser) => {
+        const page = await open(
+          browser,
+          "sharing",
+          width,
+          "light",
+          "&publishing=1",
+        );
+        const shot = async (step: string) => {
+          if (!shots) return;
+          mkdirSync(shots, { recursive: true });
+          await style(page);
+          await page.screenshot({
+            path: join(shots, `who-${step}-${name}-${width}.png`),
+            fullPage: true,
+          });
+        };
+        const look = async (step: string) => {
+          await shot(`${step}-sharing`);
+          const said = await saidOf(page);
+          await shot(`${step}-overview`);
+          expect(await pastTheWindow(page)).toEqual({
+            scrolls: false,
+            out: [],
+          });
+          await goTo(page, "/bot-admin/support/sharing");
+          await page.getByRole("heading", { name: "Shared with" }).waitFor();
+          expect(await pastTheWindow(page)).toEqual({
+            scrolls: false,
+            out: [],
+          });
+          return said;
+        };
+        try {
+          await expectSettled(() =>
+            page.getByRole("button", { name: /^Audience/ }).count(),
+          ).toBe(1);
+          const nobody = {
+            sharing: "Only the owner",
+            overview: "Only the owner",
+          };
+          expect(await look("before")).toEqual(nobody);
+
+          await page.getByRole("button", { name: /^Audience/ }).click();
+          const publish = page
+            .getByRole("dialog")
+            .getByRole("button", { name: "Publish" });
+          await publish.waitFor();
+          await style(page);
+          await publish.click();
+          await page.getByRole("button", { name: "Unpublish" }).waitFor();
+          await expectSettled(() =>
+            page
+              .getByText("Everyone in the organization", { exact: true })
+              .count(),
+          ).not.toBe(0);
+          expect(await look("published")).toEqual({
+            sharing: "Everyone in the organization",
+            overview: "Everyone in the organization",
+          });
+
+          await page.getByRole("button", { name: "Unpublish" }).click();
+          await page.getByText("Not published").first().waitFor();
+          await expectSettled(() =>
+            page
+              .getByText("Everyone in the organization", { exact: true })
+              .count(),
+          ).toBe(0);
+          expect(await look("unpublished")).toEqual(nobody);
+        } finally {
+          await page.close();
+        }
+      });
+    }, 120_000);
+
   for (const [label, width] of Object.entries(WIDTHS)) {
     test(`at ${label} width (${width}px), every screen fits, and the home, header and Model popover draw as they should`, async () => {
       await eachBrowser(async (name, browser) => {
@@ -445,7 +560,9 @@ describe.skipIf(!asked)("Bot admin's screens", () => {
               ).toBe("$412.50");
               // The requests waiting on the Bots the admin looks after.
               await expectSettled(() =>
-                page.getByRole("heading", { name: "Requests" }).count(),
+                page
+                  .getByRole("heading", { name: "Connector requests" })
+                  .count(),
               ).toBe(1);
             }
 
@@ -457,10 +574,10 @@ describe.skipIf(!asked)("Bot admin's screens", () => {
               expect(await rowValues(page)).toMatchObject({
                 skills: "What it knows how to do. | 5 skills",
                 routines: "1 paused | 2 routines · 1 trigger",
-                connectors: "2 actions ask first | 2 apps",
+                connectors: "2 actions ask first | 2 connectors",
                 computer: "One per person, only for this Bot. | On",
                 sharing:
-                  "Conversations private · Learning shared | 1 team, 2 people",
+                  "Conversations private · Learning shared | Everyone in the organization",
                 audit: "Only visible to super admins. | Kept 1 year",
               });
               // The Model row says how many models people may switch to.

@@ -285,23 +285,36 @@ fn sync_all(
     folder: &mut upload::Folder,
     destination: &str,
 ) -> BTreeMap<Source, Synced> {
+    saved.allow(&server_of(destination).unwrap());
     let homes = Homes::at(home);
     let mut synced = BTreeMap::new();
     for source in Source::ALL {
-        let state = saved.source(source);
-        state.on = true;
-        let done = sync(
-            source,
-            &homes,
-            state,
-            destination,
-            folder,
-            SystemTime::now(),
-        )
-        .unwrap();
+        saved.source(source).on = true;
+        let done = sync_as_kept(&homes, saved, folder, destination, source).unwrap();
         synced.insert(source, done);
     }
     synced
+}
+
+/// Sync `source` as far as what is kept allows it.
+fn sync_as_kept(
+    homes: &Homes,
+    saved: &mut Saved,
+    folder: &mut upload::Folder,
+    destination: &str,
+    source: Source,
+) -> Result<Synced, String> {
+    let kept = saved.clone();
+    let server = server_of(destination).unwrap();
+    sync(
+        source,
+        homes,
+        saved.source(source),
+        destination,
+        folder,
+        &|| kept.may_send(source, &server),
+        SystemTime::now(),
+    )
 }
 
 /// Each tool's folders come over in their own layout, trimmed to the conversation and the setup,
@@ -472,7 +485,8 @@ fn a_planted_key_never_leaves_the_computer() {
 }
 
 /// REGRESSION: a sync after one new session sends that session and nothing else; a sync with
-/// nothing new sends nothing; another OpenBot gets everything again.
+/// nothing new sends nothing; another OpenBot gets nothing without a yes of its own, and
+/// everything with one.
 #[test]
 fn a_second_sync_sends_only_what_changed() {
     let home = fixture_home("agent-sync-delta");
@@ -531,13 +545,29 @@ fn a_second_sync_sends_only_what_changed() {
     sync_all(&home, &mut read_back, &mut folder, destination);
     assert_eq!(folder.sent.len(), 5, "nothing new after a restart");
 
-    // Shown another OpenBot (connected to OpenBot Cloud), everything goes again.
-    sync_all(
-        &home,
-        &mut read_back,
-        &mut folder,
-        "https://cloud.example/org-2",
+    // Shown another OpenBot (connected to OpenBot Cloud), nothing goes to it: the yes was for the
+    // first. Another port or scheme is another OpenBot too.
+    let another = "https://cloud.example/org-2";
+    for elsewhere in [another, "http://127.0.0.1:2/org-1", "https://127.0.0.1:1/"] {
+        for source in Source::ALL {
+            let refused = sync_as_kept(
+                &Homes::at(&home),
+                &mut read_back,
+                &mut folder,
+                elsewhere,
+                source,
+            );
+            assert_eq!(refused, Err(upload::NOT_ALLOWED.to_owned()), "{elsewhere}");
+        }
+    }
+    assert_eq!(
+        folder.sent.len(),
+        5,
+        "sent to an OpenBot nobody said yes to"
     );
+
+    // With a yes of its own, it gets everything.
+    sync_all(&home, &mut read_back, &mut folder, another);
     assert_eq!(folder.sent.len(), 8);
     assert!(manifest_of(&entries(&folder.sent[5])).full);
     let _ = std::fs::remove_dir_all(&home);
@@ -599,4 +629,33 @@ fn only_what_the_person_chose_is_read() {
         .any(|source| found(*source, &Homes::at(&empty))));
     let _ = std::fs::remove_dir_all(&home);
     let _ = std::fs::remove_dir_all(&empty);
+}
+
+/// Native Self-Contained starts its server on a new local port at every Start, and the app asks
+/// it at that port. The yes is one yes for this computer's own OpenBot, whatever
+/// port its server answers on; another computer's OpenBot is still asked about on its own.
+#[test]
+fn a_yes_to_this_computers_openbot_holds_on_any_port_it_starts_on() {
+    let mut saved = Saved::default();
+    saved.source(Source::ClaudeCode).on = true;
+    let first = this_computer("http://127.0.0.1:3001").unwrap();
+    saved.allow(&first);
+    for later in ["http://127.0.0.1:54123", "http://127.0.0.1:61007/"] {
+        let server = this_computer(later).unwrap();
+        assert!(
+            saved.may_send(Source::ClaudeCode, &server),
+            "the yes to {first} did not hold for {later}"
+        );
+    }
+    // Only an address at 127.0.0.1, ::1 or localhost is this computer.
+    for elsewhere in [
+        "https://openbot.example.com",
+        "http://192.168.1.20:3001",
+        "not a url",
+    ] {
+        assert_eq!(this_computer(elsewhere), None, "{elsewhere}");
+    }
+    // A server elsewhere still needs a yes of its own.
+    let other = server_of("https://openbot.example.com").unwrap();
+    assert!(!saved.may_send(Source::ClaudeCode, &other));
 }

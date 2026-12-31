@@ -3,12 +3,13 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { appPolicyMeta } from "./app-policy";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { BOT, INVOICE, PAYROLL } from "./playground-component-in-chat.data";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * A component published in the Playground is drawn when its Bot calls it in a conversation, and one
@@ -206,7 +207,7 @@ async function open(
       return route.fulfill({ status: 404, json: { detail: "Not found." } });
     return route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/frame.js"></script></body></html>`,
+      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8">${appPolicyMeta()}<meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/frame.js"></script></body></html>`,
     });
   });
   await page.goto(`${ORIGIN}/${query}`);

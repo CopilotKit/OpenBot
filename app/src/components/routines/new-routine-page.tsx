@@ -9,6 +9,7 @@ import {
 } from "@/components/chief-of-staff/schedule";
 import { IconChevronRight } from "@/components/icons";
 import { PageCard, PageShell } from "@/components/layout/page-shell";
+import { ReadOnlyNotice } from "@/components/licence/read-only";
 import {
   ScheduleWhen,
   useRoutineForm,
@@ -78,6 +79,7 @@ import {
 } from "@/lib/routines/rules";
 import { cn } from "@/lib/utils";
 import { openingOf } from "@/lib/voice/cut";
+import { useReadOnly } from "@/lib/licence/read-only";
 import { queryClient } from "@/query-client";
 
 /** The conversations a routine for this Bot may post in: live ones the Bot is in. */
@@ -130,7 +132,7 @@ const STARTS_LABEL: Record<Starts, string> = {
 const EVENT_SOURCE_LABEL: Record<RoutineEventSource, string> = {
   github: "GitHub",
   slack: "Slack",
-  connector: "Connected app",
+  connector: "Connector",
 };
 
 /** The Routines list a page came from: one Bot's, or every Bot's. */
@@ -217,6 +219,8 @@ export function NewRoutinePage({
         channelId:
           presetChannelId && presetAgentId ? presetChannelId : NEW_CONVERSATION,
       };
+
+  const readOnly = useReadOnly();
 
   // Whether this page is still open, read after the create's requests come back.
   const open = useRef(true);
@@ -403,6 +407,17 @@ export function NewRoutinePage({
       </form.Subscribe>
     </>
   );
+
+  // Read-only for want of a payment: the server would refuse the routine, so nobody fills it in.
+  if (readOnly)
+    return (
+      <PageShell
+        backButton={{ label: "Routines", linkProps: back }}
+        title="New routine"
+      >
+        <ReadOnlyNotice what="You can't make a routine right now." />
+      </PageShell>
+    );
 
   return (
     <PageShell
@@ -741,7 +756,8 @@ export function NewRoutinePage({
                     {starts === "event" && eventSource === "github" ? (
                       <FieldDescription>
                         Events come from the repositories you connected in{" "}
-                        <Link to="/connections">Apps</Link>.
+                        <Link to="/connections">Connectors in the sidebar</Link>
+                        .
                       </FieldDescription>
                     ) : null}
                     {starts === "event" ? (

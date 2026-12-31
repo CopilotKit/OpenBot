@@ -4,10 +4,12 @@ import {
   type Icon,
   IconBrain,
   IconBuilding,
+  IconCreditCard,
   IconDeviceDesktop,
   IconKey,
   IconListCheck,
   IconPlayerStop,
+  IconReceipt,
 } from "@/components/icons";
 import { summaryOf } from "@/components/setup/setup-checklist";
 import {
@@ -21,6 +23,7 @@ import {
 } from "@/components/ui/item";
 import { statusInk } from "@/components/ui/status-tint";
 import { AI_PROVIDERS, providerById } from "@/lib/ai-connection/providers";
+import { invoiceStatus, onDate } from "@/lib/plan/words";
 import { VAULT } from "@/lib/primitives";
 import type { SetupRow, SetupRowId } from "@/lib/setup/queries";
 import { cn } from "@/lib/utils";
@@ -35,6 +38,7 @@ import {
 import {
   type AiConnectionRow,
   type ComputerRow,
+  type InvoiceRow,
   type KeyRow,
   ORGANIZATION_READS,
   type OrganizationResult,
@@ -92,6 +96,7 @@ const READS: Record<string, { title: string; icon: Icon }> = {
   keys: { title: VAULT.label, icon: VAULT.icon },
   computers: { title: "Computers", icon: IconDeviceDesktop },
   setup_check: { title: "Setup", icon: IconListCheck },
+  invoices: { title: "Invoices", icon: IconReceipt },
 };
 
 /** Each change's mark and the screen it is made on, before the server names it. */
@@ -109,6 +114,8 @@ const CHANGES: Record<
     rowIcon: IconPlayerStop,
     where: "People",
   },
+  cancel_plan: { icon: IconCreditCard, where: "Organization settings" },
+  keep_plan: { icon: IconCreditCard, where: "Organization settings" },
 };
 
 /** What a call asks for, before it has an answer. */
@@ -132,6 +139,10 @@ function askedTitle(args: Record<string, unknown>): string {
       return spokenName(asText(args.person))
         ? `Stop ${spokenName(asText(args.person))}'s computers`
         : "Stop someone's computers";
+    case "cancel_plan":
+      return "Cancel the plan";
+    case "keep_plan":
+      return "Keep the plan";
     default:
       return "Change the organization";
   }
@@ -305,7 +316,7 @@ function OrganizationListCard({
           </ListRows>
         ) : (
           <NothingListed>
-            Keys and tokens for models and apps are kept here.
+            Keys and tokens for models and connectors are kept here.
           </NothingListed>
         )}
       </SettingsReadCard>
@@ -330,6 +341,29 @@ function OrganizationListCard({
         ) : (
           <NothingListed>
             One shows up the first time a Bot opens a page.
+          </NothingListed>
+        )}
+      </SettingsReadCard>
+    );
+  }
+  if (action === "invoices") {
+    const rows = result?.invoices ?? [];
+    return (
+      <SettingsReadCard
+        {...shared}
+        caption={
+          rows.length === 0
+            ? "No invoices yet."
+            : `${rows.length} ${rows.length === 1 ? "invoice" : "invoices"}`
+        }
+      >
+        {rows.length > 0 ? (
+          <ListRows keyOf={(one) => one.id} label="Invoices" rows={rows}>
+            {(one) => <InvoiceRowItem invoice={one} />}
+          </ListRows>
+        ) : (
+          <NothingListed>
+            The first one shows here when your paid plan starts.
           </NothingListed>
         )}
       </SettingsReadCard>
@@ -451,6 +485,23 @@ function ComputerRowItem({ computer }: { computer: ComputerRow }) {
   );
 }
 
+/** One invoice, as Invoices lists it: its day, whether it's paid, and its total. */
+function InvoiceRowItem({ invoice }: { invoice: InvoiceRow }) {
+  return (
+    <Item data-invoice={invoice.id} size="sm">
+      <ItemContent className="min-w-0">
+        <ItemTitle>{onDate(invoice.issuedAt)}</ItemTitle>
+        <ItemDescription>
+          {invoiceStatus(invoice.status, invoice.refunded)}
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <span className="text-sm tabular-nums">{invoice.total}</span>
+      </ItemActions>
+    </Item>
+  );
+}
+
 /** A row of the check as Setup's own summary reads it. */
 function setupRowOf(row: SetupCheckRow): SetupRow {
   return {
@@ -515,7 +566,9 @@ function SetupRowItem({ row }: { row: SetupCheckRow }) {
               className="rounded-md font-medium text-primary underline-offset-2 outline-none hover:underline focus-visible:underline focus-visible:ring-3 focus-visible:ring-ring"
               to={row.fix.path as never}
             >
-              {row.fix.label}
+              {row.fix.path === "/admin/plugins"
+                ? "Admin → Connectors"
+                : row.fix.label}
             </Link>
             .
           </p>

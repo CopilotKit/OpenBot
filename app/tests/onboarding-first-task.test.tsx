@@ -200,6 +200,30 @@ test("with motion, the suggestions and the box are on the page from the start an
   expect(found(view, "[data-first-task]").closest("[inert]")).not.toBeNull();
 });
 
+test("in the middle the Bot is drawn at its size there, not a small one blown up", async () => {
+  serveOnboarding("cloud-member");
+  const view = openOnboarding("/onboarding?step=task", { motion: true });
+  await whoSaid(view);
+  const middle = await waitFor(() =>
+    found(view, "[data-first-task-who-middle]"),
+  );
+  expect(phaseOf(view)).toBe("0");
+  // Laid out larger by a zoom, with no scale: WebKit stretched the scaled one's pixels.
+  const zoomed = middle.querySelector<HTMLElement>("[style*=zoom]");
+  expect(zoomed?.style.zoom).toBe("2.5");
+  expect(middle.style.transform).toBe("");
+  // Its orb's silk is the picture for the size it shows at (55px), not the header's 22px.
+  const silk = middle.querySelector(".bot-orb-silk")?.getAttribute("href");
+  const headerSilk = found(
+    view,
+    "[data-first-task-orb] .bot-orb-silk",
+  ).getAttribute("href");
+  expect(silk).not.toBe(headerSilk);
+  expect(silk).toContain("48");
+  // The header's Bot waits unseen under it, to travel once the pair moves.
+  expect(found(view, "[data-first-task-who]").style.visibility).toBe("hidden");
+});
+
 test("a slow Bots list holds the greeting back, so nothing jumps when the Bot arrives", async () => {
   const server = serveOnboarding("cloud-member");
   let answer = () => {};

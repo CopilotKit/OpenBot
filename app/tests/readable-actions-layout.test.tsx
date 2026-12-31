@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import type { Bot } from "@/lib/api/generated/model";
-import { ME_PATH, meResponse } from "./accounts-api";
+import { answerAccountMenu, ME_PATH, meResponse } from "./accounts-api";
 import {
   DEPLOYMENT_PATH,
   deploymentResponse,
@@ -536,8 +536,11 @@ async function open(
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
-      const response = answer(request.method(), url, request.postData());
-      if (!response) unanswered.push(`${request.method()} ${path}`);
+      const method = request.method();
+      const response =
+        answer(method, url, request.postData()) ??
+        answerAccountMenu(method, path);
+      if (!response) unanswered.push(`${method} ${path}`);
       return response
         ? route.fulfill({
             status: response.status,

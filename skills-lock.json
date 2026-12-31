@@ -71,6 +71,20 @@
       "sourceType": "github",
       "skillPath": "skills/interface-review/SKILL.md",
       "computedHash": "77008a18d758ea6f18f72f650b3dde6f71522bedfa349d25d548ed5f0b9c3e5a"
+    },
+    "state-machine": {
+      "source": "jakubkrehel/skills",
+      "commit": "2c72762dbc0c87b787ee4ec3e8c9de2579e57c5a",
+      "sourceType": "github",
+      "skillPath": "skills/state-machine/SKILL.md",
+      "computedHash": "31898ab11a1af0f3c291783bb14ab55a3e9b06bc38abfa0f220caecda63dfbd0"
+    },
+    "viewport-audit": {
+      "source": "jakubkrehel/skills",
+      "commit": "2c72762dbc0c87b787ee4ec3e8c9de2579e57c5a",
+      "sourceType": "github",
+      "skillPath": "skills/viewport-audit/SKILL.md",
+      "computedHash": "1a831b88c03ca334217cd80a4ecae3f821087592b54c5e7ca2f0d8bab4795be5"
     }
   }
 }

@@ -140,7 +140,9 @@ function captionOf({
   const counts = [
     total > 0 ? counted(total, "memory", "memories") : null,
     waiting > 0 ? `${waiting} waiting for your review` : null,
-    sources > 0 ? counted(sources, "app source", "app sources") : null,
+    sources > 0
+      ? counted(sources, "connector source", "connector sources")
+      : null,
   ].filter(Boolean);
   const scope = [
     search ? `Memories with “${search}”` : null,
@@ -221,7 +223,7 @@ export function GetMyMemoriesCard({
         </p>
       ) : null}
       {sources.length > 0 ? (
-        <Labelled label="App sources">
+        <Labelled label="Connector sources">
           <CardRows>
             {sources.map((source, index) => (
               <div key={source.id}>

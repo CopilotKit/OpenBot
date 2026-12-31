@@ -1,3 +1,5 @@
+import { ReadOnlyNotice } from "@/components/licence/read-only";
+import { useReadOnly } from "@/lib/licence/read-only";
 import type {
   BotTemplate,
   BotTemplateSkill,
@@ -19,7 +21,7 @@ import { MotionConfig, motion, useReducedMotion } from "motion/react";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { CustomAgentCta } from "@/components/agents/custom-agent-cta";
 import { HarnessMark } from "@/components/agents/harness-mark";
-import AgentOrb from "@/components/agents/orb/agent-orb";
+import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
 import {
@@ -158,13 +160,36 @@ export function NewBotSheet({
         variant="inset"
       >
         {/* Inside the popup, so it unmounts on close and a reopened sheet starts empty. */}
-        <NewBotFlow
-          onCreated={onCreated}
-          startAddress={agentAddress}
-          startFrom={template}
-        />
+        {useReadOnly() ? (
+          <NewBotOff />
+        ) : (
+          <NewBotFlow
+            onCreated={onCreated}
+            startAddress={agentAddress}
+            startFrom={template}
+          />
+        )}
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** While OpenBot is read-only for want of a payment: why no Bot can be made or connected now. */
+function NewBotOff() {
+  return (
+    <>
+      <SheetHeader className="p-6">
+        <SheetTitle className="text-2xl font-semibold tracking-tight">
+          New Bot
+        </SheetTitle>
+      </SheetHeader>
+      <div className="flex-1 px-6">
+        <ReadOnlyNotice what="You can't make or connect a Bot right now." />
+      </div>
+      <SheetFooter className="flex-row border-t border-border">
+        <SheetClose render={<Button variant="outline">Close</Button>} />
+      </SheetFooter>
+    </>
   );
 }
 
@@ -659,7 +684,7 @@ function NewBotFlow({
           {/* Shares its layout id with the orb on the created view, so it travels there. */}
           <div className="flex items-center gap-3">
             <motion.div className="w-fit" layoutId={ORB_LAYOUT_ID}>
-              <AgentOrb
+              <OpenBotOrb
                 size="40px"
                 state={busy ? "thinking" : named ? "listening" : "idle"}
               />
@@ -938,7 +963,7 @@ function CreatedView({
           layoutId={ORB_LAYOUT_ID}
           transition={{ type: "spring", bounce: 0.25, duration: 0.7 }}
         >
-          <AgentOrb size="88px" state="done" />
+          <OpenBotOrb size="88px" state="done" />
         </motion.div>
         <motion.span
           animate={{ opacity: 1, scale: 1 }}
@@ -1204,7 +1229,7 @@ function AboutStep({
         <EveryAppList turnedOn={turnedOn} />
       ) : apps.length > 0 ? (
         <FieldSet>
-          <FieldLegend variant="label">Apps it can use</FieldLegend>
+          <FieldLegend variant="label">Connectors it can use</FieldLegend>
           <FieldDescription>
             It always uses the account of whoever is asking.
           </FieldDescription>
@@ -1356,13 +1381,14 @@ function EveryAppList({
   const servers = turnedOn.data ?? [];
   return (
     <FieldSet>
-      <FieldLegend variant="label">Apps it can use</FieldLegend>
+      <FieldLegend variant="label">Connectors it can use</FieldLegend>
       <FieldDescription>
-        Every Bot can use every app you connect in Apps.
+        Enabled connectors are available to every Bot. Manage them in Connectors
+        in the sidebar.
       </FieldDescription>
       {turnedOn.error ? (
         <p className="text-destructive text-sm" role="alert">
-          {loadFailure(turnedOn.error, "Couldn't load your apps.")}
+          {loadFailure(turnedOn.error, "Couldn't load your connectors.")}
         </p>
       ) : servers.length > 0 ? (
         /*
@@ -1371,7 +1397,7 @@ function EveryAppList({
          * every row ran past the sheet's edge at 390px (found in the end-to-end check, 17 Dec 2026).
          */
         <ul
-          aria-label="Apps it can use"
+          aria-label="Connectors it can use"
           className="grid grid-cols-1 gap-2 sm:grid-cols-2"
         >
           {servers.map((server) => (

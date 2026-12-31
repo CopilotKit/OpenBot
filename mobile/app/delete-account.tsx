@@ -282,7 +282,7 @@ export default function DeleteAccount() {
                 title="Deleted"
                 lines={[
                   "Your conversations, memory, Bots, skills and routines that are only yours.",
-                  "Your saved logins, connections, files and computer.",
+                  "Your saved logins, connected accounts, files and computer.",
                 ]}
               />
               <Outcome

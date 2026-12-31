@@ -170,6 +170,30 @@ pub(crate) fn isolated_process(test: &str) -> bool {
     true
 }
 
+/// Every line logged in this process from here on, as `[level] text`. Only a test that runs alone
+/// in its process (`isolated_process`) calls it: the logger is the process's one.
+#[allow(dead_code)] // The library's move tests use it; the binary shares this file.
+pub(crate) fn captured_log() -> &'static std::sync::Mutex<Vec<String>> {
+    static LOGGED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    struct Captured;
+    impl log::Log for Captured {
+        fn enabled(&self, _: &log::Metadata) -> bool {
+            true
+        }
+        fn log(&self, record: &log::Record) {
+            LOGGED
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(format!("[{}] {}", record.level(), record.args()));
+        }
+        fn flush(&self) {}
+    }
+    if log::set_boxed_logger(Box::new(Captured)).is_ok() {
+        log::set_max_level(log::LevelFilter::Trace);
+    }
+    &LOGGED
+}
+
 #[cfg(test)]
 mod tests {
     /// A fixture is launched once as it is built, on macOS, and none of it runs then; launched

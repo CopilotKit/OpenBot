@@ -93,8 +93,8 @@ export function CredentialsList() {
         title={`No ${noun}s yet`}
       >
         {personal
-          ? "Keys and tokens for your models and apps are kept here."
-          : "Keys and tokens for models and apps are kept here."}
+          ? "Keys and tokens for your models and connectors are kept here."
+          : "Keys and tokens for models and connectors are kept here."}
       </PageEmpty>
     );
   return (

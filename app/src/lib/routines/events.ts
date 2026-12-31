@@ -9,7 +9,7 @@ export const EVENT_SOURCE_LABEL: Record<Source, string> = {
   slack: "Slack",
   github: "GitHub",
   schedule: "Schedule",
-  connector: "Connected app",
+  connector: "Connector",
   webhook: "Webhook",
   linear: "Linear",
   sentry: "Sentry",
@@ -91,9 +91,9 @@ export function neverStartsWords(subscription: { source: Source }): string {
   const label = EVENT_SOURCE_LABEL[subscription.source] ?? subscription.source;
   // A connected app's event that starts nothing is one named wrong: the fix is the app's own name.
   if (subscription.source === "connector")
-    return "No connected app sends an event by this name, so this never starts the goal. In the goal's conversation, ask the Bot to choose the event from the app's own list.";
+    return "None of your connectors sends an event by this name, so this never starts the goal. In the goal's conversation, ask the Bot to choose the event from the connector's own list.";
   if (subscription.source === "schedule")
-    return `OpenBot isn't sent ${label} events, so this never starts the goal. Add a webhook trigger below if the app can send one, or run the goal from a routine on a schedule.`;
+    return `OpenBot isn't sent ${label} events, so this never starts the goal. Add a webhook trigger below if the connector can send one, or run the goal from a routine on a schedule.`;
   return `${label} events start a goal through a trigger, so this never starts it. Add ${withArticle(label)} trigger below.`;
 }
 

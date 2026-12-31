@@ -112,8 +112,9 @@ COMPUTER_PORT="$(port COMPUTER_PORT computer)"
 LANGGRAPH_PORT="$(port LANGGRAPH_PORT langgraph)"
 LANGGRAPH_TS_PORT="$(port LANGGRAPH_TS_PORT langgraph_ts)"
 SUPERVISOR_PORT="$(port SUPERVISOR_PORT supervisor)"
-# The database's, which docker-compose.yml publishes. Exported, so Compose reads this one and never
-# a copied .env's.
+# The database's, for a docker-compose.override.yml that publishes it: docker-compose.yml does not.
+# Exported, so Compose reads this one and never a copied .env's.
+POSTGRES_PORT_SET="$(setting POSTGRES_PORT "")"
 POSTGRES_PORT="$(port POSTGRES_PORT postgres)"
 export POSTGRES_PORT
 # Through `setting`, like every other key here, so `.env` counts as the comment above says and as
@@ -201,6 +202,43 @@ if [ -z "$COMPUTER_TOKEN" ] || [ "$COMPUTER_TOKEN" = "$PUBLISHED_COMPUTER_TOKEN"
   write_env_setting COMPUTER_TOKEN "$COMPUTER_TOKEN"
   printf '\033[2m%s\033[0m\n' "Generated COMPUTER_TOKEN and wrote it to .env."
 fi
+
+# The bundled database's password, generated once and kept in .env, where Compose reads it for the
+# database and for the server's address of it. Only generated here: a new database is made with it,
+# and one from an earlier release is given it below, just before the server starts with it. Saved
+# first and changed second, so a start stopped in between is finished by the next one. A password
+# .env or the environment already names is somebody's own and is kept.
+PUBLISHED_POSTGRES_PASSWORD=openbot
+# Set empty or to the earlier shared one, the environment would win over .env in Compose.
+if [ -z "${POSTGRES_PASSWORD:-}" ] || [ "$POSTGRES_PASSWORD" = "$PUBLISHED_POSTGRES_PASSWORD" ]; then
+  unset POSTGRES_PASSWORD
+fi
+case "$(setting POSTGRES_PASSWORD "")" in
+  "" | "$PUBLISHED_POSTGRES_PASSWORD")
+    # For its owner alone, before the password is in it.
+    chmod 600 "$ROOT/.env"
+    write_env_setting POSTGRES_PASSWORD "$(openssl rand -hex 32)"
+    printf '\033[2m%s\033[0m\n' "Generated POSTGRES_PASSWORD and wrote it to .env."
+    ;;
+esac
+# `checkDatabasePassword` or `applyDatabasePassword` of scripts/update-local.ts, which says what each
+# does. `--no-env-file`: Compose reads .env itself. Prints what went wrong, never the password.
+database_password() {
+  bun --no-env-file -e "
+    import { $1 } from './scripts/update-local.ts';
+    try {
+      const result = await $1({ root: process.cwd() });
+      if (result === 'changed')
+        console.log('  database: it now has the password of its own that .env names');
+      if (result === 'open')
+        console.log('  database: the login openbot still opens it with the password openbot, which every earlier release shared. See \"The database\'s password\" in docs/configuration.md');
+      if (result === 'unknown')
+        console.log('  database: could not check its password, so it was left as it is. See \"The database\'s password\" in docs/configuration.md');
+    } catch (error) {
+      console.error('  database: ' + error.message);
+      process.exit(1);
+    }"
+}
 
 MANAGED_AGENT_TOKEN="$(setting MANAGED_AGENT_TOKEN "")"
 if [ -z "$MANAGED_AGENT_TOKEN" ]; then
@@ -600,9 +638,15 @@ if [ "${IMAGE_PULL_POLICY:-missing}" != never ]; then
 fi
 # `--build` for the Bots, which are built from this checkout. The server, computer and supervisor
 # images were fetched above.
+# Before a database is made with a password the server could not use.
+database_password checkDatabasePassword || exit 1
 if ! COMPOSE_PROGRESS=quiet docker compose up -d --build "${SERVICES[@]}" >/dev/null; then
   red "  The Docker services did not start. The OpenBot images are at $OPENBOT_BACKEND_TAG (backend-images.env)."
   exit 1
+fi
+# Set for a tool of somebody's own, whose connections would now be refused with nothing saying why.
+if [ -n "$POSTGRES_PORT_SET" ] && ! docker compose port postgres 5432 2>/dev/null | grep ':[1-9]' >/dev/null; then
+  info "  POSTGRES_PORT is set but has no effect: the database publishes no port. To publish one, see \"Connecting to the database\" in docs/configuration.md."
 fi
 # The artifacts bucket, made and versioned before the server starts, which it does below with
 # `--no-deps` and so without the set-up `docker-compose.yml` makes it wait for. Run to its end here:
@@ -759,6 +803,8 @@ server_did_not_start() {
   red "  Log: docker compose logs server"
   exit 1
 }
+# Here and no earlier: a start that failed above leaves a server from before with the password it has.
+database_password applyDatabasePassword || exit 1
 if ! start_server; then
   if ! grep -q 'bind source path does not exist' "$LOGS/server-start.log"; then
     server_did_not_start

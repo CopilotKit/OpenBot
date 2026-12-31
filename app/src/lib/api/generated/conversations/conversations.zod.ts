@@ -63,6 +63,8 @@ export const createConversationJoinTokenResponseThreadIdMin = 1;
 
 export const createConversationJoinTokenResponseLastRunOneIdMin = 1;
 
+export const createConversationJoinTokenResponseLastRunOneFailureMessageMin = 1;
+
 export const createConversationJoinTokenResponseRealtimeClientUrlMin = 1;
 
 export const createConversationJoinTokenResponseRealtimeTopicRegExp =
@@ -109,13 +111,34 @@ export const CreateConversationJoinTokenResponse = zod
               .datetime({ offset: true })
               .nullable()
               .describe("When the run ended, or null while outcome is null."),
+            failure: zod
+              .object({
+                message: zod
+                  .string()
+                  .min(
+                    createConversationJoinTokenResponseLastRunOneFailureMessageMin,
+                  )
+                  .describe(
+                    "The sentence the run ended with, as everybody in the conversation was shown it. Never more than they were shown: what a Bot itself said as it failed is not here.",
+                  ),
+                code: zod
+                  .string()
+                  .nullable()
+                  .describe(
+                    "What kind of failure it was, in one word: the kind of refusal where a model or its provider refused the run (declined, usage_limit, malformed_request), otherwise the code its RUN_ERROR carried (BOT_KEY_REFUSED). Null where the run named neither. More words may come: read one you don't know as null.",
+                  ),
+              })
+              .optional()
+              .describe(
+                "Why a run failed, as the conversation said it when it did: for a client that opens the conversation without hearing the run's RUN_ERROR. getConversationRun gives it for a run whose outcome is failed. Absent for any other run, where the reason can't be read, from createConversationJoinToken's lastRun and stopConversationRun, and from a server before it said this: say then only that the run stopped before it finished.",
+              ),
           })
           .describe("One of a Bot's runs in a conversation, and how it ended."),
         zod.null(),
       ])
       .optional()
       .describe(
-        "The Bot's most recent run in the thread, and how it ended, as getConversationRun says it: the run in progress, while one is (its outcome null), and otherwise the last one. Null when this server keeps no record of a run in the thread. Absent from a server before it said this. A client that opens the conversation without replaying its runs to the end reads here whether the last one failed, so it can say so and offer to carry on, as it would had it heard the run's RUN_ERROR.",
+        "The Bot's most recent run in the thread, and how it ended, as getConversationRun says it: the run in progress, while one is (its outcome null), and otherwise the last one. Null when this server keeps no record of a run in the thread. Absent from a server before it said this. A client that opens the conversation without replaying its runs to the end reads here whether the last one failed, so it can say so, as it would had it heard the run's RUN_ERROR; getConversationRun says why it failed.",
       ),
     realtime: zod
       .object({
@@ -266,6 +289,12 @@ export const ListConversationsResponse = zod.object({
           .string()
           .nullable()
           .describe("The Bot that said it, or null when a person did."),
+        lastMessageIsNotice: zod
+          .boolean()
+          .optional()
+          .describe(
+            "True when lastMessage is a notice and not a message in the conversation: a routine that failed, a step that was skipped, work waiting for an answer. The conversation's messages hold no message that says it, so an app doesn't look for one. Absent when it is a message, and when the server can't say, which includes a server that predates this field. An app reads absence and false alike: as a message.",
+          ),
         lastTurnInitiator: zod
           .string()
           .nullish()
@@ -1609,7 +1638,7 @@ export const DecideConversationApprovalResponse = zod
               .string()
               .min(decideConversationApprovalResponseActionPolicySourceMin)
               .describe(
-                "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
+                "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool), link (a web address that reached the conversation from fetched content rather than from the person) or skip_approvals (it ran without asking, because the person turned on Skip approvals).",
               ),
             reason: zod.string(),
             kind: zod
@@ -2242,7 +2271,7 @@ export const ListConversationWaitsResponse = zod.object({
                           listConversationWaitsResponseWaitsItemApprovalActionPolicySourceMin,
                         )
                         .describe(
-                          "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
+                          "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool), link (a web address that reached the conversation from fetched content rather than from the person) or skip_approvals (it ran without asking, because the person turned on Skip approvals).",
                         ),
                       reason: zod.string(),
                       kind: zod
@@ -2670,7 +2699,7 @@ export const SharePrivateAnswerResponse = zod
         kind: zod
           .string()
           .describe(
-            "item, the person pressed Work on it on an item; routine, one of their routines ran; task, their Bot handed a piece of work out of their conversation into a task; handoff, another Bot asked this one for something on their behalf; follow-up, a follow-up the Bot scheduled for itself came due; goal, one of their goals ran; passed-on, their Bot passed something more on to a task it started; carried-on, a task that stopped for the person carries on now they have acted. A client draws nothing for a kind it does not know.",
+            "item, the person pressed Work on it on an item, or replied on its own page; routine, one of their routines ran; task, their Bot handed a piece of work out of their conversation into a task; handoff, another Bot asked this one for something on their behalf; follow-up, a follow-up the Bot scheduled for itself came due; goal, one of their goals ran; passed-on, their Bot passed something more on to a task it started; carried-on, a task that stopped for the person carries on now they have acted. A client draws nothing for a kind it does not know.",
           ),
         itemId: zod.string().optional().describe("For an item, the item's id."),
         title: zod
@@ -2678,6 +2707,12 @@ export const SharePrivateAnswerResponse = zod
           .optional()
           .describe(
             "For an item, the item's title. For a task, the task's title.",
+          ),
+        reply: zod
+          .string()
+          .optional()
+          .describe(
+            "For an item, what the person replied on the item's own page, which an app draws as their own words. Absent when the turn began from Work on it, and from a server older than it.",
           ),
         taskId: zod
           .string()
@@ -3084,7 +3119,7 @@ export const ListConversationMessagesResponse = zod.object({
             kind: zod
               .string()
               .describe(
-                "item, the person pressed Work on it on an item; routine, one of their routines ran; task, their Bot handed a piece of work out of their conversation into a task; handoff, another Bot asked this one for something on their behalf; follow-up, a follow-up the Bot scheduled for itself came due; goal, one of their goals ran; passed-on, their Bot passed something more on to a task it started; carried-on, a task that stopped for the person carries on now they have acted. A client draws nothing for a kind it does not know.",
+                "item, the person pressed Work on it on an item, or replied on its own page; routine, one of their routines ran; task, their Bot handed a piece of work out of their conversation into a task; handoff, another Bot asked this one for something on their behalf; follow-up, a follow-up the Bot scheduled for itself came due; goal, one of their goals ran; passed-on, their Bot passed something more on to a task it started; carried-on, a task that stopped for the person carries on now they have acted. A client draws nothing for a kind it does not know.",
               ),
             itemId: zod
               .string()
@@ -3095,6 +3130,12 @@ export const ListConversationMessagesResponse = zod.object({
               .optional()
               .describe(
                 "For an item, the item's title. For a task, the task's title.",
+              ),
+            reply: zod
+              .string()
+              .optional()
+              .describe(
+                "For an item, what the person replied on the item's own page, which an app draws as their own words. Absent when the turn began from Work on it, and from a server older than it.",
               ),
             taskId: zod
               .string()
@@ -3475,6 +3516,8 @@ export const ListRefusedTurnsQueryParams = zod.object({
 
 export const listRefusedTurnsResponseRefusedTurnsItemAfterMessageIdsMax = 50;
 
+export const listRefusedTurnsResponseRefusedTurnsItemBeforeMessageIdsMax = 10;
+
 export const listRefusedTurnsResponseNextCursorMax = 4096;
 
 export const listRefusedTurnsResponseNextCursorRegExp = new RegExp(
@@ -3495,14 +3538,21 @@ export const ListRefusedTurnsResponse = zod.object({
             .string()
             .nullable()
             .describe(
-              "The id of the thread's message the turn came after, as the app that sent it held the thread; for a routine's or a task's turn, the last message of the thread's newest run before it, from the server's own record of its runs. Null where nothing before the turn is known (the first turn of a thread, or one whose earlier runs were never recorded): draw it after the thread's messages.",
+              "The id of the thread's message the turn came after, as the app that sent it held the thread; for a routine's or a task's turn, the last message of the thread's newest run before it, from the server's own record of its runs. Null where nothing before the turn is known (the first turn of a thread, or one whose earlier runs were never recorded): draw it where beforeMessageIds says, or after the thread's messages where that is absent or empty.",
             ),
           afterMessageIds: zod
             .array(zod.string())
             .max(listRefusedTurnsResponseRefusedTurnsItemAfterMessageIdsMax)
             .optional()
             .describe(
-              "The ids of the messages the turn came after, newest first, at most 50: afterMessageId, then the one before it as the app that sent it held the thread, and so on; then, from the server's own record of the thread's runs that started before the turn was refused, the last message each run left and the person's message it answered, newest run first. So a turn no app sent (a routine's or a task's) and a turn kept before this list existed are placed too, wherever a run before them was recorded. A message the app held may never have reached the thread (one whose own run failed before it started), and a reply's id may differ from the one the thread keeps, so a client draws the turn after the newest of these its thread holds: right after it where it is afterMessageId, otherwise at the end of that message's turn, before the next message the person sent. Only where the thread holds none of them is the turn drawn after the thread's messages. Empty where nothing before the turn is known. Absent from a server that keeps only afterMessageId.",
+              "The ids of the messages the turn came after, newest first, at most 50: afterMessageId, then the one before it as the app that sent it held the thread, and so on; then, from the server's own record of the thread's runs that started before the turn was refused, the last message each run left and the person's message it answered, newest run first. So a turn no app sent (a routine's or a task's) and a turn kept before this list existed are placed too, wherever a run before them was recorded. A message the app held may never have reached the thread (one whose own run failed before it started), and a reply's id may differ from the one the thread keeps, so a client draws the turn after the newest of these its thread holds: right after it where it is afterMessageId, otherwise at the end of that message's turn, before the next turn starts. Where the thread holds none of them, beforeMessageIds says where the turn goes; only where that is absent or empty is it drawn after the thread's messages. Empty where nothing before the turn is known. Absent from a server that keeps only afterMessageId.",
+            ),
+          beforeMessageIds: zod
+            .array(zod.string())
+            .max(listRefusedTurnsResponseRefusedTurnsItemBeforeMessageIdsMax)
+            .optional()
+            .describe(
+              "The ids of messages that came after the turn, oldest first, at most 10: from the server's own record of the thread's runs, for each of the first five runs that started after the turn was refused and are known to have left a message, the person's message it answered (none for a run nobody typed, such as a routine's) and the last message it left. Read when the list is, so a run that starts later is in the next answer. A client whose thread doesn't hold afterMessageId draws the turn before the run of the first of these it holds. Where it holds none of them and has older messages still to load, the turn belongs among those, and is drawn once they are loaded. Empty where no such run is known: the turn is the newest thing in its thread. Absent from a server that doesn't say, which means nothing about what came after.",
             ),
           message: zod
             .union([
@@ -3807,7 +3857,7 @@ export const ListConversationFilesResponse = zod.object({
 });
 
 /**
- * Upload one file to send with the caller's next message in the conversation. The file is held until that message is sent, or removed, or a day has passed. OpenBot refuses a file no Bot could read, and says what the file was. A message takes up to 8 files.
+ * Upload one file to send with the caller's next message in the conversation. The file is held until that message is sent, or removed, or a day has passed. Any file can be attached but these, which are refused: an empty file (400); a picture OpenBot can't show: AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF (415); a file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF that isn't one (415); a file named .docx, .xlsx or .pptx that OpenBot can't open as one, such as an older Office file renamed, one with a password or macros, a template or a slide show (415), or one too large once it's unpacked (413); and a file larger than the deployment's attachmentLimits take for its kind (413). A file no Bot reads, also one some programs call an image, such as a DWG drawing or a Photoshop file, is kept as a download, and a Bot is told its name, type and size; one whose contents are text, such as a DXF drawing, is read as text. A message takes up to 8 files.
  * @summary Attach a file to the next message
  */
 export const uploadConversationAttachmentPathOrganizationIdMin = 1;
@@ -4042,7 +4092,7 @@ export const CreateTranscriptionResponse = zod.object({
 });
 
 /**
- * Say how one of a Bot's runs in the conversation ended, as the run's own last event said: it finished, it stopped to ask a person, it was stopped, or it failed. The run is named by the runId its events carry (RUN_STARTED on the threadStream channel of api/asyncapi.yaml). A client that stopped hearing a run before its end asks this, once createConversationJoinToken says the conversation has no run going, to tell a run that finished from one that stopped part way. outcome is null while the run is going, and for a run that ended without saying how (its server stopped under it). A run this server keeps no record of, or one of another conversation, is not found. Only a person in the conversation may ask, about the thread they see there.
+ * Say how one of a Bot's runs in the conversation ended, as the run's own last event said: it finished, it stopped to ask a person, it was stopped, or it failed. The run is named by the runId its events carry (RUN_STARTED on the threadStream channel of api/asyncapi.yaml). A client that stopped hearing a run before its end asks this, once createConversationJoinToken says the conversation has no run going, to tell a run that finished from one that stopped part way. outcome is null while the run is going, and for a run that ended without saying how (its server stopped under it). A run that failed says why in failure, where the reason can be read. A run this server keeps no record of, or one of another conversation, is not found. Only a person in the conversation may ask, about the thread they see there.
  * @summary See how a Bot's run in a conversation ended
  */
 export const getConversationRunPathOrganizationIdMin = 1;
@@ -4077,6 +4127,8 @@ export const GetConversationRunParams = zod.object({
 
 export const getConversationRunResponseRunIdMin = 1;
 
+export const getConversationRunResponseRunFailureMessageMin = 1;
+
 export const GetConversationRunResponse = zod.object({
   run: zod
     .object({
@@ -4094,6 +4146,25 @@ export const GetConversationRunResponse = zod.object({
         .datetime({ offset: true })
         .nullable()
         .describe("When the run ended, or null while outcome is null."),
+      failure: zod
+        .object({
+          message: zod
+            .string()
+            .min(getConversationRunResponseRunFailureMessageMin)
+            .describe(
+              "The sentence the run ended with, as everybody in the conversation was shown it. Never more than they were shown: what a Bot itself said as it failed is not here.",
+            ),
+          code: zod
+            .string()
+            .nullable()
+            .describe(
+              "What kind of failure it was, in one word: the kind of refusal where a model or its provider refused the run (declined, usage_limit, malformed_request), otherwise the code its RUN_ERROR carried (BOT_KEY_REFUSED). Null where the run named neither. More words may come: read one you don't know as null.",
+            ),
+        })
+        .optional()
+        .describe(
+          "Why a run failed, as the conversation said it when it did: for a client that opens the conversation without hearing the run's RUN_ERROR. getConversationRun gives it for a run whose outcome is failed. Absent for any other run, where the reason can't be read, from createConversationJoinToken's lastRun and stopConversationRun, and from a server before it said this: say then only that the run stopped before it finished.",
+        ),
     })
     .describe("One of a Bot's runs in a conversation, and how it ended."),
 });
@@ -4147,6 +4218,8 @@ export const StopConversationRunHeader = zod.object({
 
 export const stopConversationRunResponseRunIdMin = 1;
 
+export const stopConversationRunResponseRunFailureMessageMin = 1;
+
 export const StopConversationRunResponse = zod.object({
   run: zod
     .object({
@@ -4164,6 +4237,25 @@ export const StopConversationRunResponse = zod.object({
         .datetime({ offset: true })
         .nullable()
         .describe("When the run ended, or null while outcome is null."),
+      failure: zod
+        .object({
+          message: zod
+            .string()
+            .min(stopConversationRunResponseRunFailureMessageMin)
+            .describe(
+              "The sentence the run ended with, as everybody in the conversation was shown it. Never more than they were shown: what a Bot itself said as it failed is not here.",
+            ),
+          code: zod
+            .string()
+            .nullable()
+            .describe(
+              "What kind of failure it was, in one word: the kind of refusal where a model or its provider refused the run (declined, usage_limit, malformed_request), otherwise the code its RUN_ERROR carried (BOT_KEY_REFUSED). Null where the run named neither. More words may come: read one you don't know as null.",
+            ),
+        })
+        .optional()
+        .describe(
+          "Why a run failed, as the conversation said it when it did: for a client that opens the conversation without hearing the run's RUN_ERROR. getConversationRun gives it for a run whose outcome is failed. Absent for any other run, where the reason can't be read, from createConversationJoinToken's lastRun and stopConversationRun, and from a server before it said this: say then only that the run stopped before it finished.",
+        ),
     })
     .describe("One of a Bot's runs in a conversation, and how it ended."),
 });
@@ -4595,7 +4687,7 @@ export const UploadAttachmentPartResponse = zod
   .describe("A part that arrived.");
 
 /**
- * Put an upload's parts together into one file, held for the caller's next message in the conversation exactly as uploadConversationAttachment holds one, and refused for the same reasons. A part that has not arrived is refused (409, naming it); send it and complete again. Completing an upload that was already completed answers the same file again. A refusal for the file itself (its type or its size) ends the upload and removes its parts.
+ * Put an upload's parts together into one file, held for the caller's next message in the conversation exactly as uploadConversationAttachment holds one, and refused for the same reasons. A part that has not arrived is refused (409, naming it); send it and complete again. Completing an upload that was already completed answers the same file again. A refusal for the file itself (it is empty, or of a type or a size OpenBot refuses) ends the upload and removes its parts. An empty file is answered 400 and a refusal for its type 415, as uploadConversationAttachment answers them; one for its size, also once it's unpacked, is answered 422 (ATTACHMENT_TOO_LARGE) where uploadConversationAttachment answers 413.
  * @summary Finish an upload
  */
 export const completeAttachmentUploadPathOrganizationIdMin = 1;

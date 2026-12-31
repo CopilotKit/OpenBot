@@ -13,6 +13,7 @@ import { cleanup, render, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { CommandMenu } from "@/components/navigation/command-menu";
+import { SkillsSettingsPage } from "@/components/skills/skills-settings-page";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { agentKeys } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
@@ -27,10 +28,7 @@ import { seedAppReads } from "./apps-api";
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * Reported in dogfooding: the sidebar said Apps, and the page it opened was headed Connections,
- * with "Search connections" under it. A person told "go to Apps" (as Bots now tell them) landed on
- * a page with another name. The page the sidebar's Apps opens is headed Apps, and its search says
- * apps, in both editions.
+ * In both editions Plugins opens on Connectors, and keeps its title while people switch to Skills.
  */
 
 class OfflineWebSocket extends EventTarget {
@@ -169,6 +167,11 @@ function draw(edition: "team" | "personal") {
     getParentRoute: () => root,
     component: () => <p>Home</p>,
   });
+  const skills = createRoute({
+    path: "/skills",
+    getParentRoute: () => root,
+    component: () => <SkillsSettingsPage creating={false} />,
+  });
   const apps = (
     AppsRoute as unknown as { update: (o: unknown) => unknown }
   ).update({
@@ -177,7 +180,7 @@ function draw(edition: "team" | "personal") {
     getParentRoute: () => root,
   });
   const router = createRouter({
-    routeTree: root.addChildren([home, apps as never]),
+    routeTree: root.addChildren([home, skills, apps as never]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   const view = render(
@@ -189,18 +192,56 @@ function draw(edition: "team" | "personal") {
 }
 
 test.each(["team", "personal"] as const)(
-  "the sidebar's Apps opens a page headed Apps, with Search apps, in the %s edition",
+  "Plugins scopes search and add to the selected tab in the %s edition",
   async (edition) => {
     const { view, router, user } = draw(edition);
     const sections = await view.findByRole("navigation", { name: "Sections" });
-    await user.click(within(sections).getByRole("link", { name: /^Apps/ }));
+    await user.click(within(sections).getByRole("link", { name: "Plugins" }));
     const main = view.container.querySelector("main") as HTMLElement;
-    const heading = await within(main).findByRole("heading", { level: 1 });
+    await within(main).findByRole("heading", { level: 1, name: "Plugins" });
     expect(router.state.location.pathname).toBe("/connections");
-    expect(heading.textContent).toBe("Apps");
+    const header = main.querySelector("header");
+    expect(header).not.toBeNull();
+    const tabs = await within(main).findByRole("tablist", { name: "Plugins" });
+    expect(header?.contains(tabs)).toBe(true);
+    // Connectors first and selected: what a person pressing Plugins is looking for.
+    const [first, second, ...rest] = within(tabs).getAllByRole("tab");
+    expect(rest).toEqual([]);
     expect(
-      await within(main).findByRole("searchbox", { name: "Search apps" }),
-    ).toBeTruthy();
+      within(tabs).getByRole("tab", { name: "Connectors", selected: true }),
+    ).toBe(first);
+    expect(
+      within(tabs).getByRole("tab", { name: "Skills", selected: false }),
+    ).toBe(second);
+    const search = await within(main).findByRole<HTMLInputElement>(
+      "searchbox",
+      { name: "Search connectors" },
+    );
+    const addApp = within(main).getByRole("button", { name: "Add connector" });
+    expect(header?.contains(addApp)).toBe(false);
+    expect(addApp.parentElement?.contains(search)).toBe(true);
+    await user.click(addApp);
+    expect(
+      view
+        .getByRole("menuitem", { name: "Add custom MCP connector" })
+        .getAttribute("href"),
+    ).toBe("/connections/new");
+    await user.keyboard("{Escape}");
     expect(main.textContent).not.toContain("Connections");
+
+    await user.type(search, "Notion");
+    await user.click(second);
+    expect(router.state.location.pathname).toBe("/skills");
+    await within(main).findByRole("heading", { level: 1, name: "Plugins" });
+    await within(main).findByRole("tab", { name: "Skills", selected: true });
+    const skillsSearch = await within(main).findByRole<HTMLInputElement>(
+      "searchbox",
+      { name: "Search skills" },
+    );
+    expect(skillsSearch.value).toBe("");
+    const addSkill = within(main).getByRole("button", { name: "Add skill" });
+    expect(main.querySelector("header")?.contains(addSkill)).toBe(false);
+    expect(addSkill.parentElement?.contains(skillsSearch)).toBe(true);
+    expect(addSkill.getAttribute("aria-haspopup")).toBe("menu");
   },
 );

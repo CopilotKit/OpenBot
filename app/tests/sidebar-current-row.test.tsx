@@ -213,6 +213,7 @@ async function strip(page: Page) {
           current: item.getAttribute("aria-current") === "page",
           pressed: item.getAttribute("aria-pressed") === "true",
           open: item.hasAttribute("data-active"),
+          fill,
           // Transparent, in whichever colour syntax the engine writes it.
           filled: !/^(transparent|rgba\(0, 0, 0, 0\)|oklab\([^)]*\/ 0\))$/.test(
             fill.trim(),
@@ -322,9 +323,13 @@ describe.skipIf(!asked)("the strip on a page no section owns", () => {
               );
               await still(page);
               const hovered = await strip(page);
-              expect(
-                hovered.find((item) => item.label === "Routines")?.filled,
-              ).toBe(true);
+              const pointedAt = hovered.find(
+                (item) => item.label === "Routines",
+              );
+              const openSection = hovered.find((item) => item.open);
+              expect(pointedAt?.filled).toBe(true);
+              expect(openSection?.filled).toBe(true);
+              expect(pointedAt?.fill).not.toBe(openSection?.fill);
             }
           } finally {
             await page.close();

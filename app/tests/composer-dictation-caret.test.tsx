@@ -409,3 +409,62 @@ describe.skipIf(!asked)("The caret after dictation", () => {
     }
   }
 });
+
+/**
+ * REPORTED ON OPENBOT DESKTOP FOR MAC (21 Dec 2026): "when I click on the prompt window, the cursor
+ * does not display", though typing worked. Only the lines of text took a press. One anywhere else in
+ * the frame (its padding, the row of controls) took the caret out of the box, and typing still wrote
+ * there, since a key typed anywhere in a conversation does. So the whole box takes the caret, and a
+ * caret already in it stays where it is.
+ */
+describe.skipIf(!asked)("The caret after a press on the message box", () => {
+  for (const engine of engines) {
+    for (const layout of ["compact", "default"] as const) {
+      test(`${engine} ${layout}: a press on any blank part of the box puts the caret in it, and moves none already there`, async () => {
+        const { page, box } = await open(engine, "web", {
+          draft: "Existing draft",
+          layout,
+        });
+        const blank = await page.evaluate(() => {
+          const form = document.querySelector('[data-slot="composer"]');
+          const editor = form?.querySelector('[role="textbox"]');
+          if (!form || !editor) throw new Error("no message box");
+          const frame = form.getBoundingClientRect();
+          const text = editor.getBoundingClientRect();
+          const middle = frame.x + frame.width / 2;
+          return {
+            above: { x: middle, y: (frame.y + text.y) / 2 },
+            left: { x: (frame.x + text.x) / 2, y: text.y + 10 },
+            right: { x: (frame.right + text.right) / 2, y: text.y + 10 },
+            controls: { x: middle, y: frame.bottom - 28 },
+            below: { x: middle, y: frame.bottom - 6 },
+          };
+        });
+        for (const [where, { x, y }] of Object.entries(blank)) {
+          // The box has no caret: the press puts it after the draft.
+          await page.evaluate(() => {
+            (document.activeElement as HTMLElement | null)?.blur();
+            window.getSelection()?.removeAllRanges();
+          });
+          await page.mouse.click(x, y);
+          expect([where, await caret(page)]).toEqual([
+            where,
+            caretAt("Existing draft"),
+          ]);
+          if (where === "controls") await shot(page, engine, `${layout}-press`);
+          // The person's caret is mid-draft: the press leaves it there.
+          await placeCaretAfter(page, "Existing");
+          await page.mouse.click(x, y);
+          expect([where, await caret(page)]).toEqual([
+            where,
+            caretAt("Existing draft", "Existing".length),
+          ]);
+        }
+
+        // A control keeps its own press.
+        await page.getByRole("button", { name: "Dictate a message" }).click();
+        await until(() => box.textContent(), `Existing ${WEB_HEARD} draft`);
+      }, 60_000);
+    }
+  }
+});

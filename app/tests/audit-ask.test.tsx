@@ -164,7 +164,7 @@ test("an answer becomes chips over the rows the server returns for them, read ba
   );
   expect(chips).toEqual([
     "Started by: A routine",
-    "App: Gmail",
+    "Connector: Gmail",
     "Effect: Changes something",
     expect.stringMatching(/^After: /),
     expect.stringMatching(/^Before: /),
@@ -186,7 +186,9 @@ test("an answer becomes chips over the rows the server returns for them, read ba
   ).toBe("Show me every Gmail write by a routine last week");
 
   // A chip taken off is asked of the server again, and the reading says it no longer describes them.
-  fireEvent.click(view.getByRole("button", { name: "Remove App: Gmail" }));
+  fireEvent.click(
+    view.getByRole("button", { name: "Remove Connector: Gmail" }),
+  );
   await view.findByText("2 events");
   expect(listed.at(-1)?.searchParams.get("app")).toBeNull();
   expect(listed.at(-1)?.searchParams.get("effect")).toBe("write");

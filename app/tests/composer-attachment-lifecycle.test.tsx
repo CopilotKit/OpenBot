@@ -303,6 +303,38 @@ test("removing an attachment that is still uploading asks the server for nothing
   expect(deletes).toEqual([]);
 });
 
+/*
+ * WHILE A FILE UPLOADS, IT IS A PICTURE TILE ONLY WHEN IT IS A PICTURE OPENBOT SHOWS, as a held file
+ * is. The SDK calls anything the browser typed `image/*` an image, a Photoshop file or a CAD drawing
+ * too; those are kept as downloads, so a picture skeleton for the whole upload (long, for a large
+ * file sent in parts) turned into a file tile only when the server answered.
+ */
+test("an uploading file is drawn as a picture only when OpenBot shows its type", async () => {
+  holdUpload = true;
+  const { container, queryByLabelText, queryByRole } = render(
+    <Composer channelId="channel-1" compact onSubmit={() => {}} />,
+  );
+
+  drop(container.querySelector("form") as HTMLFormElement, [
+    new File(["png"], "shot.png", { type: "image/png" }),
+    new File(["8BPS"], "layers.psd", { type: "image/vnd.adobe.photoshop" }),
+    new File(["AC1032"], "plan.dwg", { type: "image/vnd.dwg" }),
+  ]);
+  await waitFor(() => {
+    expect(queryByLabelText("Remove shot.png")).not.toBeNull();
+    expect(queryByLabelText("Remove layers.psd")).not.toBeNull();
+    expect(queryByLabelText("Remove plan.dwg")).not.toBeNull();
+  });
+
+  expect(queryByRole("img", { name: "shot.png, uploading" })).not.toBeNull();
+  for (const name of ["layers.psd", "plan.dwg"]) {
+    expect(queryByRole("img", { name: `${name}, uploading` })).toBeNull();
+    expect(
+      queryByLabelText(`Remove ${name}`)?.closest("li")?.textContent,
+    ).toContain("Uploading…");
+  }
+});
+
 test("a delete that fails still takes the chip off the strip", async () => {
   deleteFails = true;
   const view = render(

@@ -12,8 +12,10 @@
 #    which passes only once the OpenBot server images and release files it publishes are there
 #    (.github/workflows/release-freeze-check.yml). A release branch has no required checks of its
 #    own, so this waits for all of them and merges nothing while one is pending or has failed.
-# 4. Merges it as you (squash, at the head it checked). It has to be you, not a workflow: a merge
-#    made with a workflow's token starts no workflow, and Publish release runs on that push.
+# 4. Merges it as you (a merge commit, at the head it checked: the repository allows no squash).
+#    The merge commit's tree is the release PR's, one commit on top of release/X.Y, so it publishes
+#    the same release a squash did. It has to be you, not a workflow: a merge made with a
+#    workflow's token starts no workflow, and Publish release runs on that push.
 #
 # Needs gh, signed in as a person who may push to the release branch (`gh auth status`). Prints the
 # pull request and Publish release's run as it goes. Stopped before step 4, run step 4 by hand.
@@ -111,7 +113,7 @@ while :; do
     # 4. Merged as you, at exactly the head whose checks passed.
     head="$("${gh[@]}" pr view "$pr" -R "$repo" --json headRefOid --jq .headRefOid)"
     echo "Every check on the release PR passed; merging it into $base as you."
-    "${gh[@]}" pr merge "$pr" -R "$repo" --squash --match-head-commit "$head"
+    "${gh[@]}" pr merge "$pr" -R "$repo" --merge --match-head-commit "$head"
   fi
   nap
 done

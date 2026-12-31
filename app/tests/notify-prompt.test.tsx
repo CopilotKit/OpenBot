@@ -18,7 +18,7 @@ import { settleReactWork } from "./settle-react-work";
 /**
  * The offer to turn on notifications, made in a conversation once somebody has asked for
  * something. Only while the browser has not been asked: a yes or a no there hides it for good, and
- * Not now hides it in this browser.
+ * Dismiss notifications hides it in this browser.
  */
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost:3010" }));
@@ -60,11 +60,13 @@ afterEach(() => {
 
 const OFFER = "Get notified when your Bot finishes or needs your approval.";
 
-test("a browser not yet asked is offered notifications, with Not now beside it", () => {
+test("a browser not yet asked is offered notifications, with Dismiss notifications beside it", () => {
   const view = render(<NotifyPrompt />);
 
   expect(view.getByText(OFFER)).toBeTruthy();
-  expect(view.getByRole("button", { name: "Not now" })).toBeTruthy();
+  expect(
+    view.getByRole("button", { name: "Dismiss notifications" }),
+  ).toBeTruthy();
   expect(
     view.getByRole("button", { name: "Enable notifications" }),
   ).toBeTruthy();
@@ -90,10 +92,10 @@ test("a browser that can't show notifications is never offered them", () => {
   expect(view.queryByText(OFFER)).toBeNull();
 });
 
-test("Not now hides it, asks the browser nothing, and it stays hidden next time", () => {
+test("Dismiss notifications hides it, asks the browser nothing, and it stays hidden next time", () => {
   const view = render(<NotifyPrompt />);
 
-  fireEvent.click(view.getByRole("button", { name: "Not now" }));
+  fireEvent.click(view.getByRole("button", { name: "Dismiss notifications" }));
 
   expect(view.queryByText(OFFER)).toBeNull();
   expect(asked).toBe(0);

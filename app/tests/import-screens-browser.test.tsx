@@ -1480,7 +1480,7 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
         await page.goto(`${ORIGIN}/settings/imports/${DESKTOP_SYNC_WITH_APPS}`);
         await heading(page, "From Claude Code");
         const apps = page.locator("section", {
-          has: page.getByRole("heading", { name: "Apps to connect again" }),
+          has: page.getByRole("heading", { name: "Connectors to reconnect" }),
         });
         await apps.getByText(SECRETS_KEPT).waitFor();
         await expectSettled(() =>

@@ -1,0 +1,360 @@
+name: Native input build
+
+# Builds the native runtime's input for one desktop target and uploads it as one file,
+# native-guest-inputs.tar. native-part-publish.yml builds a runtime from it once
+# desktop/native-runtime-inputs.json names it. Started by hand, from main.
+#
+# The artifacts and the log are public. check-native-input-files.rb checks every file of the input
+# right before the upload, and the build's own output goes through run-with-public-log.rb.
+#
+# - Mac: takes the Intelligence and server parts, and builds the rest
+#   (desktop/scripts/build-native-mac-input.rb).
+# - Windows: `pgvector` builds pgvector on Windows; `windows` archives the three sources and builds
+#   everything else on Linux (desktop/scripts/build-native-windows-input.rb).
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Desktop target
+        type: choice
+        options:
+          - aarch64-apple-darwin
+          - x86_64-pc-windows-msvc
+        required: true
+      intelligence_commit:
+        description: Intelligence commit, on its main (40 hex)
+        type: string
+        required: true
+      server_commit:
+        description: Server commit, on its main (40 hex)
+        type: string
+        required: true
+      intelligence_run_id:
+        description: "Mac only: the run that built the Intelligence part"
+        type: string
+      server_run_id:
+        description: "Mac only: the run that built the server part"
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: native-input-build-${{ inputs.target }}
+  cancel-in-progress: false
+
+env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
+
+jobs:
+  mac:
+    name: Build the Mac input
+    if: >-
+      inputs.target == 'aarch64-apple-darwin' &&
+      github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
+    environment: native-input-build
+    runs-on: depot-macos-27
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - &preflight
+        name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: NATIVE_INPUT_APP_PRIVATE_KEY NATIVE_INPUT_INTELLIGENCE_REPOSITORY NATIVE_INPUT_SERVER_REPOSITORY NATIVE_INPUT_INTELLIGENCE_CONTAINS
+        env:
+          NATIVE_INPUT_APP_PRIVATE_KEY: ${{ secrets.NATIVE_INPUT_APP_PRIVATE_KEY != '' }}
+          NATIVE_INPUT_INTELLIGENCE_REPOSITORY: ${{ secrets.NATIVE_INPUT_INTELLIGENCE_REPOSITORY != '' }}
+          NATIVE_INPUT_SERVER_REPOSITORY: ${{ secrets.NATIVE_INPUT_SERVER_REPOSITORY != '' }}
+          NATIVE_INPUT_INTELLIGENCE_CONTAINS: ${{ secrets.NATIVE_INPUT_INTELLIGENCE_CONTAINS != '' }}
+      - &commits
+        name: The commits are full commits
+        env:
+          CONTAINS: ${{ secrets.NATIVE_INPUT_INTELLIGENCE_CONTAINS }}
+        run: |
+          for name in intelligence_commit server_commit; do
+            commit="$(jq -r --arg name "$name" '.inputs[$name]' "$GITHUB_EVENT_PATH")"
+            [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::$name must be 40 lowercase hex" >&2; exit 1; }
+            echo "::add-mask::$commit"
+            echo "::add-mask::${commit:0:12}"
+          done
+          [ -z "$CONTAINS" ] || echo "::add-mask::${CONTAINS:0:12}"
+          for name in intelligence_run_id server_run_id; do
+            run="$(jq -r --arg name "$name" '.inputs[$name] // ""' "$GITHUB_EVENT_PATH")"
+            [ -z "$run" ] || echo "::add-mask::$run"
+          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &mac-checkout
+          persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: &clear-first-try |
+          # A step stopped at its limit leaves its git running: GitHub's runner signals the action, not the
+          # git it started, and that git would check out over the second try. So the first try's git, known
+          # by the folder it works in, is stopped before its .git goes.
+          [ -d "${FIRST_TRY:?}" ] || exit 0
+          folder="$(cd "$FIRST_TRY" && pwd -P)"
+          working_folders() {
+            if [ -d /proc/self ]; then
+              find /proc/[0-9]*/cwd -maxdepth 0 -printf '%h %l\n' 2>/dev/null | sed 's|^/proc/||'
+            else
+              lsof -a -u "$(id -u)" -d cwd -Fpn 2>/dev/null | sed -n 's/^p//p; s/^n//p' | paste -d ' ' - -
+            fi || true
+          }
+          first_git() {
+            working_folders | while read -r pid at; do
+              case "$at/" in "$folder"/*) ;; *) continue ;; esac
+              if ps -o args= -p "$pid" | grep -E '^([^ ]*/)?git(-[^ ]*)?( |$)|^[^ ]*sh [^ ]*/git-[^ ]*( |$)' >/dev/null; then
+                echo "$pid"
+              fi
+            done
+          }
+          for _ in $(seq 200); do
+            left="$(first_git)"
+            if [ -z "$left" ]; then break; fi
+            echo "Stopping the first try's git: $(tr '\n' ' ' <<<"$left")"
+            xargs kill -9 <<<"$left" 2>/dev/null || true
+          done
+          if [ -n "$left" ]; then echo "::error::The first try's git is still running: $left"; exit 1; fi
+          rm -rf "$FIRST_TRY/.git"
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *mac-checkout
+      - &app-token
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.NATIVE_INPUT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.NATIVE_INPUT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: |
+            ${{ secrets.NATIVE_INPUT_INTELLIGENCE_REPOSITORY }}
+            ${{ secrets.NATIVE_INPUT_SERVER_REPOSITORY }}
+          permission-contents: read
+          permission-actions: read
+      # Both with their history.
+      - &sources
+        name: The Intelligence and server commits, on their main
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          INTELLIGENCE_REPOSITORY: ${{ secrets.NATIVE_INPUT_INTELLIGENCE_REPOSITORY }}
+          SERVER_REPOSITORY: ${{ secrets.NATIVE_INPUT_SERVER_REPOSITORY }}
+          INTELLIGENCE_COMMIT: ${{ inputs.intelligence_commit }}
+          SERVER_COMMIT: ${{ inputs.server_commit }}
+          # Credentials for these two clones, through gh.
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: "!gh auth git-credential"
+        run: |
+          take() {
+            bash scripts/retry.sh git clone --quiet --no-checkout --single-branch --branch main \
+              "https://github.com/$GITHUB_REPOSITORY_OWNER/$2.git" "$RUNNER_TEMP/$1"
+            git -C "$RUNNER_TEMP/$1" merge-base --is-ancestor "$3" origin/main ||
+              { echo "::error::The $1 commit is not on its main" >&2; exit 1; }
+          }
+          take intelligence "$INTELLIGENCE_REPOSITORY" "$INTELLIGENCE_COMMIT"
+          take server "$SERVER_REPOSITORY" "$SERVER_COMMIT"
+          git -C "$RUNNER_TEMP/intelligence" checkout --quiet --detach "$INTELLIGENCE_COMMIT"
+      # Each from a green run of main started by hand, with one part.json for this target and commit.
+      - name: The Intelligence part
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          PART_REPOSITORY: ${{ github.repository_owner }}/${{ secrets.NATIVE_INPUT_INTELLIGENCE_REPOSITORY }}
+          PART_RUN: ${{ inputs.intelligence_run_id }}
+          PART_COMMIT: ${{ inputs.intelligence_commit }}
+          TARGET: ${{ inputs.target }}
+        run: ruby desktop/scripts/take-native-part.rb intelligence "$RUNNER_TEMP/intelligence-part"
+      - name: The server part
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          PART_REPOSITORY: ${{ github.repository_owner }}/${{ secrets.NATIVE_INPUT_SERVER_REPOSITORY }}
+          PART_RUN: ${{ inputs.server_run_id }}
+          PART_COMMIT: ${{ inputs.server_commit }}
+          TARGET: ${{ inputs.target }}
+        run: ruby desktop/scripts/take-native-part.rb backend "$RUNNER_TEMP/server-part"
+      # The network carrier (desktop/scripts/native_egress_build.rb).
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.26.11
+          cache: false
+      # Build tools only: nothing of Homebrew ships (rebuild-native-mac-input.rb checks it).
+      - name: The build tools
+        run: |
+          command -v pkg-config >/dev/null || bash scripts/retry.sh brew install pkgconf
+          command -v zstd >/dev/null || bash scripts/retry.sh brew install zstd
+      - name: Build the input
+        env:
+          CONTAINS: ${{ secrets.NATIVE_INPUT_INTELLIGENCE_CONTAINS }}
+        run: |
+          ruby desktop/scripts/run-with-public-log.rb ruby desktop/scripts/build-native-mac-input.rb \
+            --intelligence-part "$RUNNER_TEMP/intelligence-part" --intelligence "$RUNNER_TEMP/intelligence" \
+            --intelligence-contains "$CONTAINS" \
+            --backend-part "$RUNNER_TEMP/server-part" --backend-repo "$RUNNER_TEMP/server" \
+            --cache "$RUNNER_TEMP/input-cache" --out "$RUNNER_TEMP/input"
+      # The artifact is public: a file that breaks a rule stops the job before the upload.
+      - &check-files
+        name: Every file of the input may be published
+        env:
+          TARGET: ${{ inputs.target }}
+          SERVER_REPOSITORY: ${{ secrets.NATIVE_INPUT_SERVER_REPOSITORY }}
+          SERVER_COMMIT: ${{ inputs.server_commit }}
+        run: |
+          ruby desktop/scripts/check-native-input-files.rb "$TARGET" "$RUNNER_TEMP/input/native-guest-inputs.tar" \
+            "$RUNNER_TEMP/input-cache" "$RUNNER_TEMP/server"
+      - &upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-guest-inputs-${{ inputs.target }}
+          path: ${{ runner.temp }}/input/native-guest-inputs.tar
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  pgvector:
+    name: Build pgvector for Windows
+    if: >-
+      inputs.target == 'x86_64-pc-windows-msvc' &&
+      github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
+    runs-on: depot-windows-2025-4
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &pgvector-checkout
+          persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, as in `mac` above.
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *pgvector-checkout
+      # Every tool this job runs that the runner image lacks, named before anything runs
+      # (scripts/check-runner-tools.sh; scripts/runner-tools.test.ts keeps the list whole).
+      - name: Check the runner image's tools
+        shell: bash
+        run: bash scripts/check-runner-tools.sh bash ruby curl tar
+      - name: Build pgvector twice, in two folders
+        shell: bash
+        run: |
+          ruby desktop/scripts/build-native-windows-pgvector.rb --cache "$RUNNER_TEMP/cache" --out "$RUNNER_TEMP/pgvector/one"
+          ruby desktop/scripts/build-native-windows-pgvector.rb --cache "$RUNNER_TEMP/cache" --out "$RUNNER_TEMP/pgvector/another-folder/two"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-windows-pgvector
+          path: ${{ runner.temp }}/pgvector
+          if-no-files-found: error
+          retention-days: 14
+      # After the upload, so a new record, or two files that differ, can be read from the artifact.
+      - name: Both builds are the same, and the committed record's
+        shell: ruby {0}
+        run: |
+          require "json"
+          builds = %w[one another-folder/two].map { |name| File.join(ENV.fetch("RUNNER_TEMP"), "pgvector", name) }
+          one, two = builds.map { |build| File.binread(File.join(build, "vector.dll")) }
+          unless one == two
+              bytes = (0...[one.bytesize, two.bytesize].max).reject { |at| one.getbyte(at) == two.getbyte(at) }
+              abort "::error::The two builds' vector.dll differ in #{bytes.size} bytes (lengths #{one.bytesize} and " \
+                  "#{two.bytesize}), first at #{bytes.first(40).map { |at| format('0x%x', at) }.join(', ')}"
+          end
+          built, again = builds.map { |build| JSON.parse(File.read(File.join(build, "pgvector-build.json"))) }
+          abort "::error::The two builds' records differ" unless built == again
+          record = JSON.parse(File.read("desktop/native-windows-pgvector-build.json"))
+          puts "Two identical builds. Compiler here: #{built['compiler']}. In the record: #{record['compiler']}"
+          abort "::error::A different compiler than the record's: make the record again" unless built["compiler"] == record["compiler"]
+          differ = (built.keys | record.keys).reject { |key| built[key] == record[key] }
+          abort "::error::The same compiler, but the record differs in #{differ.join(', ')}" unless differ.empty?
+
+  windows:
+    name: Build the Windows input
+    needs: pgvector
+    if: >-
+      inputs.target == 'x86_64-pc-windows-msvc' &&
+      github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
+    environment: native-input-build
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - *preflight
+      - *commits
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &windows-checkout
+          persist-credentials: false
+          fetch-depth: 0 # the OpenBot commit the server pins is archived too
+      # A first try cut off mid-fetch can leave a half-made repository, as in `mac` above.
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *windows-checkout
+      - *app-token
+      - *sources
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-windows-pgvector
+          path: ${{ runner.temp }}/pgvector
+      - name: The build tools
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ruby unzip p7zip-full xz-utils bzip2
+      - name: Archive the sources
+        env:
+          CONTAINS: ${{ secrets.NATIVE_INPUT_INTELLIGENCE_CONTAINS }}
+          INTELLIGENCE_COMMIT: ${{ inputs.intelligence_commit }}
+          SERVER_COMMIT: ${{ inputs.server_commit }}
+        run: |
+          ruby desktop/scripts/archive-native-windows-sources.rb \
+            --openbot "$GITHUB_WORKSPACE" --openbot-commit "$GITHUB_SHA" \
+            --backend "$RUNNER_TEMP/server" --backend-commit "$SERVER_COMMIT" \
+            --intelligence "$RUNNER_TEMP/intelligence" --intelligence-commit "$INTELLIGENCE_COMMIT" \
+            --intelligence-contains "$CONTAINS" --out "$RUNNER_TEMP/sources"
+      - name: Build the input
+        run: |
+          ruby desktop/scripts/run-with-public-log.rb ruby desktop/scripts/build-native-windows-input.rb \
+            --sources "$RUNNER_TEMP/sources" --pgvector "$RUNNER_TEMP/pgvector/one" --cache "$RUNNER_TEMP/input-cache" --out "$RUNNER_TEMP/input"
+      - *check-files
+      - *upload

@@ -7,7 +7,8 @@ import type {
   ArtifactPolicy,
   ArtifactSharing,
 } from "@/lib/api/generated/model";
-import { personBody } from "./accounts-api";
+import { expectSettled } from "../../tests/support/settled-read";
+import { answerAccountMenu, personBody } from "./accounts-api";
 import {
   CAPABILITIES_PATH,
   deploymentBody,
@@ -15,12 +16,11 @@ import {
   SETTINGS_PATH,
   settingsBody,
 } from "./admin-settings-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * Admin, Artifacts and an artifact's Share dialog, in a real browser.
@@ -194,7 +194,7 @@ class World {
     };
   }
 
-  answer(request: Request): { status: number; json?: unknown } {
+  async answer(request: Request): Promise<{ status: number; json?: unknown }> {
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
@@ -288,6 +288,9 @@ class World {
           traceId: "trace_test",
         },
       };
+    const accountMenu = answerAccountMenu(method, path);
+    if (accountMenu)
+      return { status: accountMenu.status, json: await accountMenu.json() };
     this.unanswered.push(`${method} ${path}`);
     return { status: 404, json: { detail: "Not found." } };
   }
@@ -386,7 +389,7 @@ async function open(
   });
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
-  await page.route(`${ORIGIN}/**`, (route) => {
+  await page.route(`${ORIGIN}/**`, async (route) => {
     const pathname = new URL(route.request().url()).pathname;
     if (pathname === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
@@ -394,7 +397,7 @@ async function open(
     if (pathname.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (pathname.startsWith("/api/")) {
-      const { status, json } = world.answer(route.request());
+      const { status, json } = await world.answer(route.request());
       return json === undefined
         ? route.fulfill({ status })
         : route.fulfill({ status, json });

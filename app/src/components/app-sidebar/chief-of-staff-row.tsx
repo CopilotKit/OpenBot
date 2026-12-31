@@ -21,7 +21,7 @@ function rowClass(compact: boolean, current: boolean) {
     compact ? "py-1.5" : "py-2",
     current
       ? "bg-sidebar-accent text-sidebar-accent-foreground"
-      : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+      : "transition-colors not-data-[status=active]:hover:bg-foreground/5",
   );
 }
 
@@ -40,8 +40,7 @@ function rowClass(compact: boolean, current: boolean) {
  * Apart, not one pair: Needs you sits under the search as a tool of the panel, and the Chief of Staff
  * a gap below it, as the first of the conversations. Side by side they read as two of a kind.
  *
- * Their fills are every sidebar row's: `bg-sidebar-accent`, the same on hover as while it is where the
- * person is (Needs you while its sheet is open), as shadcn's sidebar buttons draw both.
+ * The selected fill marks the open page or Needs you panel. Hover uses a quieter neutral fill.
  */
 export function ChiefOfStaffRows({ view }: { view: ConversationView }) {
   const compact = view === "compact";

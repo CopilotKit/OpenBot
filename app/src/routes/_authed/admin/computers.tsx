@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import {
   InactiveComputersSection,
+  LeftBehindWindowsVmsSection,
   NetworkSection,
   WindowsAllowlistSection,
   WindowsComputersSection,
@@ -14,7 +15,8 @@ export const Route = createFileRoute("/_authed/admin/computers")({
 
 /**
  * The computers, then when idle ones stop, where they may connect, the programs Bots may use on
- * Windows computers, and the Windows computers themselves (both drawn only where Windows computers are on).
+ * Windows computers, the Windows computers themselves, and the VMs OpenBot couldn't delete. Those
+ * last three are each drawn only in the team edition, each by its own gate: see each section.
  *
  * An OpenBot with no computers for Bots has none to stop, so the idle computers' controls are not
  * drawn there. Where a Bot's computer may connect is still an admin's to decide ahead of having one.
@@ -27,6 +29,7 @@ function AdminComputersPage() {
       <NetworkSection />
       <WindowsAllowlistSection />
       <WindowsComputersSection />
+      <LeftBehindWindowsVmsSection />
     </ComputersPage>
   );
 }

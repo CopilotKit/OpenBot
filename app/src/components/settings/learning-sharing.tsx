@@ -6,6 +6,7 @@ import {
   IconChevronRight,
   IconListCheck,
   IconLock,
+  IconSearch,
   IconUsersGroup,
 } from "@/components/icons";
 import {
@@ -95,13 +96,39 @@ function emptySentence(data: PersonalLearningSharing): string {
     : "No skills yet. Write one with New skill, or teach a Bot a task.";
 }
 
+/*
+ * Over skills the person wrote, Your skills says one opens to choose which Bots use it; a learned
+ * skill opens its dialog, with no such switch. FOUND IN DOGFOODING (19 Dec 2026, OB-DESIGN-6):
+ * nothing on Skills said so, and Mark went looking for a way to keep one skill on one Bot. Here and
+ * not under the page's heading, so Plugins' toolbar sits at one height on both tabs.
+ */
+
 /** What Your skills says over the skills a person wrote alone, in the team edition: only they see them. */
 const WRITTEN_DESCRIPTION =
-  "Type / and a skill's name to give a Bot that instruction. Only you see yours.";
+  "Type / and a skill's name to give a Bot that instruction. Only you see yours. Open one to choose which Bots use it.";
 
 /** What Your skills says over its skills in the personal edition, where each opens to be read or changed. */
 const PERSONAL_DESCRIPTION =
   "Type / and a skill's name to give a Bot that instruction. Open one to read or change it.";
+
+/** The personal edition's, over skills the person wrote and nothing learned. */
+const PERSONAL_WRITTEN_DESCRIPTION =
+  "Type / and a skill's name to give a Bot that instruction. Open one to read it, change it or choose which Bots use it.";
+
+/** The personal edition's, over skills learned and skills the person wrote. */
+const PERSONAL_MIXED_DESCRIPTION =
+  "Type / and a skill's name to give a Bot that instruction. Open one to read or change it, or one you wrote to choose which Bots use it.";
+
+/** Said after who draws on them, over a list that holds learned skills and skills the person wrote. */
+const CHOOSE_BOTS = "Open one you wrote to choose which Bots use it.";
+
+/** The personal edition's line over Your skills, by what the list holds. */
+function personalDescription(written: number, learned: number): string {
+  if (written === 0) return PERSONAL_DESCRIPTION;
+  return learned === 0
+    ? PERSONAL_WRITTEN_DESCRIPTION
+    : PERSONAL_MIXED_DESCRIPTION;
+}
 
 /** What the Your Skills section says about who draws on them, in the mode chosen. */
 const SKILLS_DESCRIPTION: Record<LearningSharingMode, string> = {
@@ -136,6 +163,7 @@ export function LearningSharing({
   heldAbove = false,
   action,
   afterSkills = null,
+  search = "",
 }: {
   /**
    * The page above has already said OpenBot is holding off (a move, or the database out of reach):
@@ -153,6 +181,8 @@ export function LearningSharing({
    * the sharing choice, so every list is read before the setting about them.
    */
   afterSkills?: React.ReactNode;
+  /** The normalized Plugins search. */
+  search?: string;
 } = {}) {
   // Where the organization has no Learning, nothing of it is asked for or drawn: no learned skills, no sharing.
   const learning = useLearningOffered();
@@ -190,6 +220,11 @@ export function LearningSharing({
   // Which edition decides the layout, so nothing draws until it is known. A failed read counts as the team edition.
   if (capabilities.isPending) return afterSkills;
   const personal = capabilities.data?.edition === "personal";
+  const noMatches = search ? (
+    <PageEmpty icon={IconSearch} title="No matches">
+      Try another search to find your skills.
+    </PageEmpty>
+  ) : null;
   /*
    * No Learning in this organization: Your skills is the skills the person wrote, as if Learning had
    * never been, and nothing follows about who else's Bots use them.
@@ -205,12 +240,12 @@ export function LearningSharing({
             written.length === 0
               ? undefined
               : personal
-                ? PERSONAL_DESCRIPTION
+                ? personalDescription(written.length, 0)
                 : WRITTEN_DESCRIPTION
           }
         >
           {written.length === 0 ? (
-            <PageEmpty>No skills yet.</PageEmpty>
+            (noMatches ?? <PageEmpty>No skills yet.</PageEmpty>)
           ) : (
             <PageRows>{writtenRows}</PageRows>
           )}
@@ -249,10 +284,14 @@ export function LearningSharing({
   const readingTitle = readingSkill
     ? skillTitle(readingSkill.name, readingSkill.description)
     : undefined;
+  const learned = (data.skills ?? []).filter((skill) =>
+    `${skillTitle(skill.name, skill.description)} ${skill.name} ${skill.description ?? ""}`
+      .toLocaleLowerCase()
+      .includes(search),
+  );
 
   if (personal) {
     // One person, one computer: nobody to share with, so every row simply opens its Skill.
-    const learned = data.skills ?? [];
     const none = learned.length === 0 && written.length === 0;
     return (
       <>
@@ -260,11 +299,15 @@ export function LearningSharing({
           action={action}
           title="Your skills"
           // Said only over skills to open: above the empty state it would point at nothing.
-          description={none ? undefined : PERSONAL_DESCRIPTION}
+          description={
+            none
+              ? undefined
+              : personalDescription(written.length, learned.length)
+          }
         >
           {none ? (
             writtenKnown ? (
-              <PageEmpty>{emptySentence(data)}</PageEmpty>
+              (noMatches ?? <PageEmpty>{emptySentence(data)}</PageEmpty>)
             ) : null
           ) : (
             <PageRows>
@@ -355,7 +398,6 @@ export function LearningSharing({
       </PageRows>
     </PageSection>
   );
-  const learned = data.skills ?? [];
   return (
     <>
       <PageSection
@@ -363,7 +405,9 @@ export function LearningSharing({
         title="Your skills"
         description={
           learned.length > 0
-            ? SKILLS_DESCRIPTION[data.sharingAllowed ? mode : "closed"]
+            ? written.length > 0
+              ? `${SKILLS_DESCRIPTION[data.sharingAllowed ? mode : "closed"]} ${CHOOSE_BOTS}`
+              : SKILLS_DESCRIPTION[data.sharingAllowed ? mode : "closed"]
             : written.length > 0
               ? WRITTEN_DESCRIPTION
               : undefined
@@ -371,7 +415,7 @@ export function LearningSharing({
       >
         {learned.length === 0 && written.length === 0 ? (
           writtenKnown ? (
-            <PageEmpty>{emptySentence(data)}</PageEmpty>
+            (noMatches ?? <PageEmpty>{emptySentence(data)}</PageEmpty>)
           ) : null
         ) : (
           <PageRows>
@@ -508,7 +552,7 @@ export function LearningSharing({
         />
       </PageSection>
       {afterSkills}
-      {choiceSection}
+      {!search && choiceSection}
       {failure ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {failureSaid(failure)}

@@ -229,7 +229,7 @@ function WhatIfPage() {
   );
   const missing = names
     ? missingFrom(action, names)
-    : "Loading this OpenBot's Bots and apps.";
+    : "Loading this OpenBot's Bots and connectors.";
 
   const check = async () => {
     if (missing || checking) return;
@@ -325,7 +325,7 @@ function WhatIfPage() {
             <p className="text-destructive text-sm" role="alert">
               {loadFailure(
                 vocabulary.error,
-                "Couldn't load this OpenBot's Bots and apps. Try again in a moment.",
+                "Couldn't load this OpenBot's Bots and connectors. Try again in a moment.",
               )}
             </p>
           ) : (

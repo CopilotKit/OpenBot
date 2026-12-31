@@ -39,7 +39,7 @@ export function TeamBotConsents() {
       <PageRows>
         <Item size="sm">
           <ItemContent>
-            <ItemTitle>Apps you let shared Bots use</ItemTitle>
+            <ItemTitle>Connectors you let shared Bots use</ItemTitle>
             <ItemDescription>
               {clear.isSuccess
                 ? "Reset. Each shared Bot will ask again."

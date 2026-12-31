@@ -38,7 +38,19 @@ const NO_KEY_NEEDED =
 const KEY_HELD =
   "This Bot has a key, so your agent can call OpenBot's tools itself. If you make a new key, the old one stops working right away.";
 
-export function CallbackTokenPanel({
+/**
+ * Keyed by Bot, so a dialog opened for one Bot, or a key shown for it, never carries over to the
+ * next one when the route changes under it: the confirm would otherwise act on the new Bot.
+ */
+export function CallbackTokenPanel(props: {
+  agentId: string;
+  hasToken: boolean;
+  fromOpenBot?: boolean;
+}) {
+  return <BotKeyPanel key={props.agentId} {...props} />;
+}
+
+function BotKeyPanel({
   agentId,
   hasToken,
   fromOpenBot = false,

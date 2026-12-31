@@ -37,6 +37,8 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { statusFill } from "@/components/ui/status-tint";
+import { useReadOnly } from "@/lib/licence/read-only";
+import { NOT_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import type { LastCheckIn } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { intervalLabel } from "@/lib/routines/merged";
@@ -200,7 +202,7 @@ const CHANGES: Record<string, { title: string; icon: Icon; done: string }> = {
     done: "Reset",
   },
   change_apps: {
-    title: "Change which apps your Chief of Staff reads",
+    title: "Change which connectors your Chief of Staff reads",
     icon: IconPlug,
     done: "Changed",
   },
@@ -385,6 +387,7 @@ function StatusCard({
 }) {
   const seeds = useBotSeeds();
   const clock = usePersonClock();
+  const readOnly = useReadOnly();
   const chief = output.chiefOfStaff;
   const bots = output.coverage ?? [];
   const paused = output.paused ?? chief?.paused;
@@ -421,9 +424,11 @@ function StatusCard({
           <SettingsRow label="Next look">
             {paused
               ? "None while it's paused."
-              : chief.nextSweepAt
-                ? lookWhen(chief.nextSweepAt, clock)
-                : "None while proactivity is off."}
+              : readOnly && !output.off
+                ? `${NOT_WHILE_READ_ONLY}.`
+                : chief.nextSweepAt
+                  ? lookWhen(chief.nextSweepAt, clock)
+                  : "None while proactivity is off."}
           </SettingsRow>
         </SettingsSection>
       ) : null}
@@ -481,17 +486,17 @@ function StatusCard({
 function AppsSection({ apps }: { apps: readonly ReadApp[] }) {
   return (
     <OwnSection
-      empty="No apps yet. Apps you connect join here, switched on."
+      empty="No connectors yet. Connect an account to let your Chief of Staff read from it."
       title={APPS_TITLE}
     >
       {apps.map((app) => (
         <OwnRow
           description={
             app.needsReconnect
-              ? "Your connection was cut off. Reconnect it in Apps."
+              ? `Reconnect ${app.name} in Connectors in the sidebar.`
               : app.enabled
-                ? "It reads this app."
-                : "It doesn't read this app."
+                ? "It reads through this connector."
+                : "It doesn't read through this connector."
           }
           id={app.appId}
           key={app.appId}

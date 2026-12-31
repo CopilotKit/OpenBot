@@ -65,7 +65,7 @@ pub struct Palette {
 /// Light: the scheme's sidebar, card, border, foreground and muted-foreground, in sRGB.
 pub const LIGHT: Palette = Palette {
     // tokens/src/scheme.ts, light: ground=sidebar card=card border=border ink=foreground soft=muted-foreground (bun run tokens:generate)
-    ground: (0xe0, 0xe1, 0xe6),
+    ground: (0xf1, 0xf2, 0xf4),
     card: (0xff, 0xff, 0xff),
     border: (0xe7, 0xe7, 0xe8),
     ink: (0x10, 0x11, 0x16),

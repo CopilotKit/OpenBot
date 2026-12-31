@@ -1,3 +1,4 @@
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { answeredWords, choiceWords } from "@openbot/shared/approval-choices";
 import { offeredChoices } from "@openbot/shared/standing-rule";
@@ -222,6 +223,8 @@ export function InlineApproval({
         {pending && request ? (
           <motion.section
             aria-label="Waiting for your approval"
+            // What Review on Needs you lands on and marks (lib/channels/show-in-chat.ts).
+            data-approval-id={request.id}
             exit={{ height: 0, opacity: 0 }}
             key="approval"
             style={{ overflow: "hidden" }}
@@ -234,14 +237,19 @@ export function InlineApproval({
               answer={answered ? doneWords(answered) : undefined}
               caption={caption}
               error={decision.error}
-              onSubmit={(value) => decision.mutate(value as ApprovalDecision)}
+              onSubmit={(value) => {
+                // Any answer but no sends the Bot on with its work.
+                if (value !== "deny" && stopIfReadOnly()) return;
+                decision.mutate(value as ApprovalDecision);
+              }}
               options={choices.map((choice) => ({
                 value: choice,
                 label:
                   handOff && choice === "deny"
                     ? "Don't do it"
                     : choiceWords(choice, site).label,
-                description: choiceWords(choice, site).description,
+                description: choiceWords(choice, site, request?.action)
+                  .description,
               }))}
               submitting={decision.isPending}
               title={heading}

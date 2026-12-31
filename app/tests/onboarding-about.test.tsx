@@ -108,7 +108,7 @@ test("what is typed shows in the preview at once", async () => {
     preview.getByText("Your AI").querySelector(".icon-brain"),
   ).not.toBeNull();
   expect(
-    preview.getByText("Your first app").querySelector(".icon-apps"),
+    preview.getByText("First connector").querySelector(".icon-apps"),
   ).not.toBeNull();
   expect(shown.textContent).toContain("Acme Labs");
   expect(shown.textContent).not.toContain("maya@example.com");

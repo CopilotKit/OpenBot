@@ -7,13 +7,9 @@ import {
   IconDots,
 } from "@/components/icons";
 import { DetailPanel } from "@/components/layout/detail-panel";
-import {
-  PageAddButton,
-  PageRows,
-  PageSection,
-  PageShell,
-} from "@/components/layout/page-shell";
+import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { StaggerItem } from "@/components/layout/stagger";
+import { PluginsPage } from "@/components/plugins/plugins-page";
 import { LearningReview } from "@/components/settings/learning-review";
 import {
   LearningSharing,
@@ -41,13 +37,13 @@ import { grantSummary } from "@/lib/agents/grant-summary";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { browserStateQueryOptions } from "@/lib/browser/queries";
+import { useLearningOffered } from "@/lib/learning/queries";
 import {
   type Failure,
   failureSaid,
   isHeld,
   loadFailure,
 } from "@/lib/load-failure";
-import { useLearningOffered } from "@/lib/learning/queries";
 import { useManagePaths } from "@/lib/manage-paths";
 import { removeSkillMutationOptions } from "@/lib/skills/mutations";
 import {
@@ -106,6 +102,8 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
   });
 
   const upload = useSkillUpload();
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLocaleLowerCase();
 
   const loaded = !skillList.isPending && !me.isPending;
   /** Both reads answered, so `written` is the whole truth and an empty list means none. */
@@ -116,7 +114,11 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
    */
   const heldAbove =
     loaded && !writtenKnown && isHeld([skillList.error, me.error]);
-  const skills = skillList.data ?? [];
+  const skills = (skillList.data ?? []).filter((skill) =>
+    `${skill.title} ${skill.slug} ${skill.summary ?? ""}`
+      .toLocaleLowerCase()
+      .includes(query),
+  );
   /*
    * The server has already left out skills this person may not see. Theirs are the ones they own;
    * the ownerless ones are written for every Bot: the admin's in the team edition, and in the
@@ -268,35 +270,30 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
       onClose={() => navigate({ to: "/skills", search: {} })}
       open={creating}
     >
-      <PageShell
-        action={
-          /*
-           * Two ways to add one. New skill stays the page's one filled button; Upload skill sits
-           * before it, outlined, as a second verb does beside a primary one (teach-steps.tsx).
-           */
-          <div className="flex flex-wrap justify-end gap-2">
-            {upload.action}
-            <PageAddButton
-              link={
-                personal
-                  ? paths.newSkill()
-                  : { search: { new: true }, to: "/skills" }
+      <PluginsPage
+        active="skills"
+        add={
+          <>
+            <DropdownMenuItem
+              render={
+                personal ? (
+                  <Link {...paths.newSkill()} />
+                ) : (
+                  <Link search={{ new: true }} to="/skills" />
+                )
               }
             >
               New skill
-            </PageAddButton>
-          </div>
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={upload.pending} onClick={upload.pick}>
+              {upload.pending ? "Uploading…" : "Upload skill"}
+            </DropdownMenuItem>
+          </>
         }
-        className="@container"
-        // The page's sentence names teaching and proposals, which are Learning's: none without it.
-        description={
-          learning
-            ? "Write a skill, teach a Bot by showing it, or review what OpenBot proposes."
-            : undefined
-        }
-        learnMore="Skills are how your Bots do a task your way."
-        title="Skills"
+        onSearch={setSearch}
+        search={search}
       >
+        {upload.input}
         {upload.notice}
         {error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
@@ -315,7 +312,7 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
         <LearningSharing
           afterSkills={
             <>
-              {learning ? (
+              {learning && !query ? (
                 <PageSection title="Learning">
                   {browser.data?.available && (
                     <PageRows>
@@ -344,10 +341,11 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
             </>
           }
           heldAbove={heldAbove}
+          search={query}
           written={written}
           writtenKnown={writtenKnown}
         />
-      </PageShell>
+      </PluginsPage>
     </DetailPanel>
   );
 }

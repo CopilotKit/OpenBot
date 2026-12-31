@@ -31,7 +31,7 @@ export const scheme = {
     "chart-4": "#ba0135",
     "chart-5": "#7b65ef",
     "empty-pattern-color": "#96a5fc",
-    sidebar: "#e0e1e6",
+    sidebar: "#f1f2f4",
     "sidebar-foreground": "#101116",
     "sidebar-primary": "#101116",
     "sidebar-primary-foreground": "#ffffff",

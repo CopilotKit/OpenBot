@@ -1,0 +1,12 @@
+# The primary NIC: QEMU's default MAC, the user-mode network Desktop forwards the Computer's port over.
+# Named enp0s4 as the published guests named it; the egress NIC is renamed openbot-egress by its own
+# link file and is not managed here.
+network:
+  version: 2
+  ethernets:
+    enp0s4:
+      match:
+        macaddress: "52:54:00:12:34:56"
+      set-name: enp0s4
+      dhcp4: true
+      dhcp6: false

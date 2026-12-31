@@ -25,10 +25,11 @@ export type PasskeyAsk = {
 /**
  * Why a request the computer raised for a passkey is open, as the person reads it after "The Bot needs you." and as
  * the Bot is told it in the challenge. Take control works on that page: the passkey window Chromium would open is held
- * back, so the page's own "Try another way" takes the click.
+ * back, so the page takes the person's clicks. It names no button: each site has its own other ways to sign in, under
+ * its own words.
  */
 export const PASSKEY_REASON =
-  "This page is asking for a passkey. A passkey on your own device can't be used in the Bot's computer, so take control and choose Try another way on the page to sign in with a password or a code.";
+  "This page asked for a passkey. A passkey on your own device can't be used in the Bot's computer, so take control and sign in another way if the page offers one, such as a password or a code.";
 export type HandoffRequest = {
   id: string;
   toolCallId?: string;

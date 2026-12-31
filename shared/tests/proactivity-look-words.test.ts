@@ -109,7 +109,7 @@ describe("a look's line, for every wake kind, at one and at two", () => {
     [
       "an app event it doesn't name",
       look({ wake: { source: "event", event: null } }),
-      "Looked for an event in one of your apps. Counted as 1 look.",
+      "Looked for an event in one of your connectors. Counted as 1 look.",
     ],
     [
       "one Bot's report",
@@ -228,7 +228,7 @@ describe("usage, at none, one and two", () => {
     ).toEqual([
       "Woken by its schedule",
       "Woken for the morning brief",
-      "Woken by app events",
+      "Woken by connector events",
       "Woken by Bots' reports",
       "Woken by work under way",
       "Woken by Look now",

@@ -50,6 +50,7 @@ import { Route as AuthedAdminHistorySyncRouteImport } from './routes/_authed/adm
 import { Route as AuthedAdminIdentityProvidersRouteImport } from './routes/_authed/admin/identity-providers'
 import { Route as AuthedAdminInstructionsRouteImport } from './routes/_authed/admin/instructions'
 import { Route as AuthedAdminLearningRouteImport } from './routes/_authed/admin/learning'
+import { Route as AuthedAdminLicenseRouteImport } from './routes/_authed/admin/license'
 import { Route as AuthedAdminManagementRouteImport } from './routes/_authed/admin/management'
 import { Route as AuthedAdminPeopleRouteImport } from './routes/_authed/admin/people'
 import { Route as AuthedAdminPermissionsRouteImport } from './routes/_authed/admin/permissions'
@@ -104,6 +105,7 @@ import { Route as AuthedAppGroupChannelIdRouteImport } from './routes/_authed/_a
 import { Route as AuthedAppGroupNewRouteImport } from './routes/_authed/_app/group/new'
 import { Route as AuthedAppInvitationsIndexRouteImport } from './routes/_authed/_app/invitations.index'
 import { Route as AuthedAppInvitationsInvitationIdRouteImport } from './routes/_authed/_app/invitations.$invitationId'
+import { Route as AuthedAppItemsItemIdRouteImport } from './routes/_authed/_app/items.$itemId'
 import { Route as AuthedAppMemoryImportRouteImport } from './routes/_authed/_app/memory_.import'
 import { Route as AuthedAppReconnectAppIdRouteImport } from './routes/_authed/_app/reconnect_.$appId'
 import { Route as AuthedAppRoutinesNewRouteImport } from './routes/_authed/_app/routines_.new'
@@ -119,6 +121,7 @@ import { Route as AuthedAdminBoundariesIndexRouteImport } from './routes/_authed
 import { Route as AuthedAdminBoundariesNewRouteImport } from './routes/_authed/admin/boundaries_.new'
 import { Route as AuthedAdminComponentsIndexRouteImport } from './routes/_authed/admin/components/index'
 import { Route as AuthedAdminComponentsNameRouteImport } from './routes/_authed/admin/components/$name'
+import { Route as AuthedAdminComponentsNewRouteImport } from './routes/_authed/admin/components/new'
 import { Route as AuthedAdminCredentialsNewRouteImport } from './routes/_authed/admin/credentials_.new'
 import { Route as AuthedAdminHistorySyncSourceRouteImport } from './routes/_authed/admin/history-sync_.$source'
 import { Route as AuthedAdminPermissionsDescribeRouteImport } from './routes/_authed/admin/permissions_.describe'
@@ -143,6 +146,8 @@ import { Route as AuthedSettingsConnectedAccountsKeyRouteImport } from './routes
 import { Route as AuthedSettingsCredentialsNewRouteImport } from './routes/_authed/settings/credentials_.new'
 import { Route as AuthedSettingsImportSourceRouteImport } from './routes/_authed/settings/import_.$source'
 import { Route as AuthedSettingsImportsImportIdRouteImport } from './routes/_authed/settings/imports.$importId'
+import { Route as AuthedSettingsOrganizationCancelPlanRouteImport } from './routes/_authed/settings/organization_.cancel-plan'
+import { Route as AuthedSettingsOrganizationInvoicesRouteImport } from './routes/_authed/settings/organization_.invoices'
 import { Route as AuthedSettingsProvidersProviderRouteImport } from './routes/_authed/settings/providers_.$provider'
 import { Route as AuthedSettingsProvidersNewRouteImport } from './routes/_authed/settings/providers_.new'
 import { Route as AuthedSettingsTeamsTeamIdRouteImport } from './routes/_authed/settings/teams_.$teamId'
@@ -411,6 +416,11 @@ const AuthedAdminInstructionsRoute = AuthedAdminInstructionsRouteImport.update({
 const AuthedAdminLearningRoute = AuthedAdminLearningRouteImport.update({
   id: '/learning',
   path: '/learning',
+  getParentRoute: () => AuthedAdminRouteRoute,
+} as any)
+const AuthedAdminLicenseRoute = AuthedAdminLicenseRouteImport.update({
+  id: '/license',
+  path: '/license',
   getParentRoute: () => AuthedAdminRouteRoute,
 } as any)
 const AuthedAdminManagementRoute = AuthedAdminManagementRouteImport.update({
@@ -699,6 +709,11 @@ const AuthedAppInvitationsInvitationIdRoute =
     path: '/invitations/$invitationId',
     getParentRoute: () => AuthedAppRoute,
   } as any)
+const AuthedAppItemsItemIdRoute = AuthedAppItemsItemIdRouteImport.update({
+  id: '/items/$itemId',
+  path: '/items/$itemId',
+  getParentRoute: () => AuthedAppRoute,
+} as any)
 const AuthedAppMemoryImportRoute = AuthedAppMemoryImportRouteImport.update({
   id: '/memory_/import',
   path: '/memory/import',
@@ -778,6 +793,12 @@ const AuthedAdminComponentsNameRoute =
   AuthedAdminComponentsNameRouteImport.update({
     id: '/components/$name',
     path: '/components/$name',
+    getParentRoute: () => AuthedAdminRouteRoute,
+  } as any)
+const AuthedAdminComponentsNewRoute =
+  AuthedAdminComponentsNewRouteImport.update({
+    id: '/components/new',
+    path: '/components/new',
     getParentRoute: () => AuthedAdminRouteRoute,
   } as any)
 const AuthedAdminCredentialsNewRoute =
@@ -914,6 +935,18 @@ const AuthedSettingsImportsImportIdRoute =
   AuthedSettingsImportsImportIdRouteImport.update({
     id: '/imports/$importId',
     path: '/imports/$importId',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
+const AuthedSettingsOrganizationCancelPlanRoute =
+  AuthedSettingsOrganizationCancelPlanRouteImport.update({
+    id: '/organization_/cancel-plan',
+    path: '/organization/cancel-plan',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
+const AuthedSettingsOrganizationInvoicesRoute =
+  AuthedSettingsOrganizationInvoicesRouteImport.update({
+    id: '/organization_/invoices',
+    path: '/organization/invoices',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
 const AuthedSettingsProvidersProviderRoute =
@@ -1333,6 +1366,7 @@ export interface FileRoutesByFullPath {
   '/admin/identity-providers': typeof AuthedAdminIdentityProvidersRoute
   '/admin/instructions': typeof AuthedAdminInstructionsRoute
   '/admin/learning': typeof AuthedAdminLearningRoute
+  '/admin/license': typeof AuthedAdminLicenseRoute
   '/admin/management': typeof AuthedAdminManagementRoute
   '/admin/people': typeof AuthedAdminPeopleRoute
   '/admin/permissions': typeof AuthedAdminPermissionsRoute
@@ -1380,6 +1414,7 @@ export interface FileRoutesByFullPath {
   '/group/$channelId': typeof AuthedAppGroupChannelIdRoute
   '/group/new': typeof AuthedAppGroupNewRoute
   '/invitations/$invitationId': typeof AuthedAppInvitationsInvitationIdRoute
+  '/items/$itemId': typeof AuthedAppItemsItemIdRoute
   '/memory/import': typeof AuthedAppMemoryImportRoute
   '/reconnect/$appId': typeof AuthedAppReconnectAppIdRoute
   '/routines/new': typeof AuthedAppRoutinesNewRoute
@@ -1394,6 +1429,7 @@ export interface FileRoutesByFullPath {
   '/admin/boundaries/$index': typeof AuthedAdminBoundariesIndexRoute
   '/admin/boundaries/new': typeof AuthedAdminBoundariesNewRoute
   '/admin/components/$name': typeof AuthedAdminComponentsNameRoute
+  '/admin/components/new': typeof AuthedAdminComponentsNewRoute
   '/admin/credentials/new': typeof AuthedAdminCredentialsNewRoute
   '/admin/history-sync/$source': typeof AuthedAdminHistorySyncSourceRoute
   '/admin/permissions/describe': typeof AuthedAdminPermissionsDescribeRoute
@@ -1415,6 +1451,8 @@ export interface FileRoutesByFullPath {
   '/settings/credentials/new': typeof AuthedSettingsCredentialsNewRoute
   '/settings/import/$source': typeof AuthedSettingsImportSourceRoute
   '/settings/imports/$importId': typeof AuthedSettingsImportsImportIdRoute
+  '/settings/organization/cancel-plan': typeof AuthedSettingsOrganizationCancelPlanRoute
+  '/settings/organization/invoices': typeof AuthedSettingsOrganizationInvoicesRoute
   '/settings/providers/$provider': typeof AuthedSettingsProvidersProviderRoute
   '/settings/providers/new': typeof AuthedSettingsProvidersNewRoute
   '/settings/teams/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
@@ -1526,6 +1564,7 @@ export interface FileRoutesByTo {
   '/admin/identity-providers': typeof AuthedAdminIdentityProvidersRoute
   '/admin/instructions': typeof AuthedAdminInstructionsRoute
   '/admin/learning': typeof AuthedAdminLearningRoute
+  '/admin/license': typeof AuthedAdminLicenseRoute
   '/admin/management': typeof AuthedAdminManagementRoute
   '/admin/people': typeof AuthedAdminPeopleRoute
   '/admin/permissions': typeof AuthedAdminPermissionsRoute
@@ -1572,6 +1611,7 @@ export interface FileRoutesByTo {
   '/group/$channelId': typeof AuthedAppGroupChannelIdRoute
   '/group/new': typeof AuthedAppGroupNewRoute
   '/invitations/$invitationId': typeof AuthedAppInvitationsInvitationIdRoute
+  '/items/$itemId': typeof AuthedAppItemsItemIdRoute
   '/memory/import': typeof AuthedAppMemoryImportRoute
   '/reconnect/$appId': typeof AuthedAppReconnectAppIdRoute
   '/routines/new': typeof AuthedAppRoutinesNewRoute
@@ -1586,6 +1626,7 @@ export interface FileRoutesByTo {
   '/admin/boundaries/$index': typeof AuthedAdminBoundariesIndexRoute
   '/admin/boundaries/new': typeof AuthedAdminBoundariesNewRoute
   '/admin/components/$name': typeof AuthedAdminComponentsNameRoute
+  '/admin/components/new': typeof AuthedAdminComponentsNewRoute
   '/admin/credentials/new': typeof AuthedAdminCredentialsNewRoute
   '/admin/history-sync/$source': typeof AuthedAdminHistorySyncSourceRoute
   '/admin/permissions/describe': typeof AuthedAdminPermissionsDescribeRoute
@@ -1607,6 +1648,8 @@ export interface FileRoutesByTo {
   '/settings/credentials/new': typeof AuthedSettingsCredentialsNewRoute
   '/settings/import/$source': typeof AuthedSettingsImportSourceRoute
   '/settings/imports/$importId': typeof AuthedSettingsImportsImportIdRoute
+  '/settings/organization/cancel-plan': typeof AuthedSettingsOrganizationCancelPlanRoute
+  '/settings/organization/invoices': typeof AuthedSettingsOrganizationInvoicesRoute
   '/settings/providers/$provider': typeof AuthedSettingsProvidersProviderRoute
   '/settings/providers/new': typeof AuthedSettingsProvidersNewRoute
   '/settings/teams/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
@@ -1723,6 +1766,7 @@ export interface FileRoutesById {
   '/_authed/admin/identity-providers': typeof AuthedAdminIdentityProvidersRoute
   '/_authed/admin/instructions': typeof AuthedAdminInstructionsRoute
   '/_authed/admin/learning': typeof AuthedAdminLearningRoute
+  '/_authed/admin/license': typeof AuthedAdminLicenseRoute
   '/_authed/admin/management': typeof AuthedAdminManagementRoute
   '/_authed/admin/people': typeof AuthedAdminPeopleRoute
   '/_authed/admin/permissions': typeof AuthedAdminPermissionsRoute
@@ -1772,6 +1816,7 @@ export interface FileRoutesById {
   '/_authed/_app/group/$channelId': typeof AuthedAppGroupChannelIdRoute
   '/_authed/_app/group/new': typeof AuthedAppGroupNewRoute
   '/_authed/_app/invitations/$invitationId': typeof AuthedAppInvitationsInvitationIdRoute
+  '/_authed/_app/items/$itemId': typeof AuthedAppItemsItemIdRoute
   '/_authed/_app/memory_/import': typeof AuthedAppMemoryImportRoute
   '/_authed/_app/reconnect_/$appId': typeof AuthedAppReconnectAppIdRoute
   '/_authed/_app/routines_/new': typeof AuthedAppRoutinesNewRoute
@@ -1786,6 +1831,7 @@ export interface FileRoutesById {
   '/_authed/admin/boundaries_/$index': typeof AuthedAdminBoundariesIndexRoute
   '/_authed/admin/boundaries_/new': typeof AuthedAdminBoundariesNewRoute
   '/_authed/admin/components/$name': typeof AuthedAdminComponentsNameRoute
+  '/_authed/admin/components/new': typeof AuthedAdminComponentsNewRoute
   '/_authed/admin/credentials_/new': typeof AuthedAdminCredentialsNewRoute
   '/_authed/admin/history-sync_/$source': typeof AuthedAdminHistorySyncSourceRoute
   '/_authed/admin/permissions_/describe': typeof AuthedAdminPermissionsDescribeRoute
@@ -1807,6 +1853,8 @@ export interface FileRoutesById {
   '/_authed/settings/credentials_/new': typeof AuthedSettingsCredentialsNewRoute
   '/_authed/settings/import_/$source': typeof AuthedSettingsImportSourceRoute
   '/_authed/settings/imports/$importId': typeof AuthedSettingsImportsImportIdRoute
+  '/_authed/settings/organization_/cancel-plan': typeof AuthedSettingsOrganizationCancelPlanRoute
+  '/_authed/settings/organization_/invoices': typeof AuthedSettingsOrganizationInvoicesRoute
   '/_authed/settings/providers_/$provider': typeof AuthedSettingsProvidersProviderRoute
   '/_authed/settings/providers_/new': typeof AuthedSettingsProvidersNewRoute
   '/_authed/settings/teams_/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
@@ -1923,6 +1971,7 @@ export interface FileRouteTypes {
     | '/admin/identity-providers'
     | '/admin/instructions'
     | '/admin/learning'
+    | '/admin/license'
     | '/admin/management'
     | '/admin/people'
     | '/admin/permissions'
@@ -1970,6 +2019,7 @@ export interface FileRouteTypes {
     | '/group/$channelId'
     | '/group/new'
     | '/invitations/$invitationId'
+    | '/items/$itemId'
     | '/memory/import'
     | '/reconnect/$appId'
     | '/routines/new'
@@ -1984,6 +2034,7 @@ export interface FileRouteTypes {
     | '/admin/boundaries/$index'
     | '/admin/boundaries/new'
     | '/admin/components/$name'
+    | '/admin/components/new'
     | '/admin/credentials/new'
     | '/admin/history-sync/$source'
     | '/admin/permissions/describe'
@@ -2005,6 +2056,8 @@ export interface FileRouteTypes {
     | '/settings/credentials/new'
     | '/settings/import/$source'
     | '/settings/imports/$importId'
+    | '/settings/organization/cancel-plan'
+    | '/settings/organization/invoices'
     | '/settings/providers/$provider'
     | '/settings/providers/new'
     | '/settings/teams/$teamId'
@@ -2116,6 +2169,7 @@ export interface FileRouteTypes {
     | '/admin/identity-providers'
     | '/admin/instructions'
     | '/admin/learning'
+    | '/admin/license'
     | '/admin/management'
     | '/admin/people'
     | '/admin/permissions'
@@ -2162,6 +2216,7 @@ export interface FileRouteTypes {
     | '/group/$channelId'
     | '/group/new'
     | '/invitations/$invitationId'
+    | '/items/$itemId'
     | '/memory/import'
     | '/reconnect/$appId'
     | '/routines/new'
@@ -2176,6 +2231,7 @@ export interface FileRouteTypes {
     | '/admin/boundaries/$index'
     | '/admin/boundaries/new'
     | '/admin/components/$name'
+    | '/admin/components/new'
     | '/admin/credentials/new'
     | '/admin/history-sync/$source'
     | '/admin/permissions/describe'
@@ -2197,6 +2253,8 @@ export interface FileRouteTypes {
     | '/settings/credentials/new'
     | '/settings/import/$source'
     | '/settings/imports/$importId'
+    | '/settings/organization/cancel-plan'
+    | '/settings/organization/invoices'
     | '/settings/providers/$provider'
     | '/settings/providers/new'
     | '/settings/teams/$teamId'
@@ -2312,6 +2370,7 @@ export interface FileRouteTypes {
     | '/_authed/admin/identity-providers'
     | '/_authed/admin/instructions'
     | '/_authed/admin/learning'
+    | '/_authed/admin/license'
     | '/_authed/admin/management'
     | '/_authed/admin/people'
     | '/_authed/admin/permissions'
@@ -2361,6 +2420,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/group/$channelId'
     | '/_authed/_app/group/new'
     | '/_authed/_app/invitations/$invitationId'
+    | '/_authed/_app/items/$itemId'
     | '/_authed/_app/memory_/import'
     | '/_authed/_app/reconnect_/$appId'
     | '/_authed/_app/routines_/new'
@@ -2375,6 +2435,7 @@ export interface FileRouteTypes {
     | '/_authed/admin/boundaries_/$index'
     | '/_authed/admin/boundaries_/new'
     | '/_authed/admin/components/$name'
+    | '/_authed/admin/components/new'
     | '/_authed/admin/credentials_/new'
     | '/_authed/admin/history-sync_/$source'
     | '/_authed/admin/permissions_/describe'
@@ -2396,6 +2457,8 @@ export interface FileRouteTypes {
     | '/_authed/settings/credentials_/new'
     | '/_authed/settings/import_/$source'
     | '/_authed/settings/imports/$importId'
+    | '/_authed/settings/organization_/cancel-plan'
+    | '/_authed/settings/organization_/invoices'
     | '/_authed/settings/providers_/$provider'
     | '/_authed/settings/providers_/new'
     | '/_authed/settings/teams_/$teamId'
@@ -2770,6 +2833,13 @@ declare module '@tanstack/react-router' {
       path: '/learning'
       fullPath: '/admin/learning'
       preLoaderRoute: typeof AuthedAdminLearningRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
+    '/_authed/admin/license': {
+      id: '/_authed/admin/license'
+      path: '/license'
+      fullPath: '/admin/license'
+      preLoaderRoute: typeof AuthedAdminLicenseRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
     '/_authed/admin/management': {
@@ -3150,6 +3220,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAppInvitationsInvitationIdRouteImport
       parentRoute: typeof AuthedAppRoute
     }
+    '/_authed/_app/items/$itemId': {
+      id: '/_authed/_app/items/$itemId'
+      path: '/items/$itemId'
+      fullPath: '/items/$itemId'
+      preLoaderRoute: typeof AuthedAppItemsItemIdRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
     '/_authed/_app/memory_/import': {
       id: '/_authed/_app/memory_/import'
       path: '/memory/import'
@@ -3253,6 +3330,13 @@ declare module '@tanstack/react-router' {
       path: '/components/$name'
       fullPath: '/admin/components/$name'
       preLoaderRoute: typeof AuthedAdminComponentsNameRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
+    '/_authed/admin/components/new': {
+      id: '/_authed/admin/components/new'
+      path: '/components/new'
+      fullPath: '/admin/components/new'
+      preLoaderRoute: typeof AuthedAdminComponentsNewRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
     '/_authed/admin/credentials_/new': {
@@ -3421,6 +3505,20 @@ declare module '@tanstack/react-router' {
       path: '/imports/$importId'
       fullPath: '/settings/imports/$importId'
       preLoaderRoute: typeof AuthedSettingsImportsImportIdRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/organization_/cancel-plan': {
+      id: '/_authed/settings/organization_/cancel-plan'
+      path: '/organization/cancel-plan'
+      fullPath: '/settings/organization/cancel-plan'
+      preLoaderRoute: typeof AuthedSettingsOrganizationCancelPlanRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/organization_/invoices': {
+      id: '/_authed/settings/organization_/invoices'
+      path: '/organization/invoices'
+      fullPath: '/settings/organization/invoices'
+      preLoaderRoute: typeof AuthedSettingsOrganizationInvoicesRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
     '/_authed/settings/providers_/$provider': {
@@ -3879,6 +3977,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminIdentityProvidersRoute: typeof AuthedAdminIdentityProvidersRoute
   AuthedAdminInstructionsRoute: typeof AuthedAdminInstructionsRoute
   AuthedAdminLearningRoute: typeof AuthedAdminLearningRoute
+  AuthedAdminLicenseRoute: typeof AuthedAdminLicenseRoute
   AuthedAdminManagementRoute: typeof AuthedAdminManagementRoute
   AuthedAdminPeopleRoute: typeof AuthedAdminPeopleRoute
   AuthedAdminPermissionsRoute: typeof AuthedAdminPermissionsRoute
@@ -3896,6 +3995,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminBoundariesIndexRoute: typeof AuthedAdminBoundariesIndexRoute
   AuthedAdminBoundariesNewRoute: typeof AuthedAdminBoundariesNewRoute
   AuthedAdminComponentsNameRoute: typeof AuthedAdminComponentsNameRoute
+  AuthedAdminComponentsNewRoute: typeof AuthedAdminComponentsNewRoute
   AuthedAdminCredentialsNewRoute: typeof AuthedAdminCredentialsNewRoute
   AuthedAdminHistorySyncSourceRoute: typeof AuthedAdminHistorySyncSourceRoute
   AuthedAdminPermissionsDescribeRoute: typeof AuthedAdminPermissionsDescribeRoute
@@ -3930,6 +4030,7 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminIdentityProvidersRoute: AuthedAdminIdentityProvidersRoute,
   AuthedAdminInstructionsRoute: AuthedAdminInstructionsRoute,
   AuthedAdminLearningRoute: AuthedAdminLearningRoute,
+  AuthedAdminLicenseRoute: AuthedAdminLicenseRoute,
   AuthedAdminManagementRoute: AuthedAdminManagementRoute,
   AuthedAdminPeopleRoute: AuthedAdminPeopleRoute,
   AuthedAdminPermissionsRoute: AuthedAdminPermissionsRoute,
@@ -3947,6 +4048,7 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminBoundariesIndexRoute: AuthedAdminBoundariesIndexRoute,
   AuthedAdminBoundariesNewRoute: AuthedAdminBoundariesNewRoute,
   AuthedAdminComponentsNameRoute: AuthedAdminComponentsNameRoute,
+  AuthedAdminComponentsNewRoute: AuthedAdminComponentsNewRoute,
   AuthedAdminCredentialsNewRoute: AuthedAdminCredentialsNewRoute,
   AuthedAdminHistorySyncSourceRoute: AuthedAdminHistorySyncSourceRoute,
   AuthedAdminPermissionsDescribeRoute: AuthedAdminPermissionsDescribeRoute,
@@ -4027,6 +4129,8 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsCredentialsNewRoute: typeof AuthedSettingsCredentialsNewRoute
   AuthedSettingsImportSourceRoute: typeof AuthedSettingsImportSourceRoute
   AuthedSettingsImportsImportIdRoute: typeof AuthedSettingsImportsImportIdRoute
+  AuthedSettingsOrganizationCancelPlanRoute: typeof AuthedSettingsOrganizationCancelPlanRoute
+  AuthedSettingsOrganizationInvoicesRoute: typeof AuthedSettingsOrganizationInvoicesRoute
   AuthedSettingsProvidersProviderRoute: typeof AuthedSettingsProvidersProviderRoute
   AuthedSettingsProvidersNewRoute: typeof AuthedSettingsProvidersNewRoute
   AuthedSettingsTeamsTeamIdRoute: typeof AuthedSettingsTeamsTeamIdRoute
@@ -4071,6 +4175,10 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsCredentialsNewRoute: AuthedSettingsCredentialsNewRoute,
   AuthedSettingsImportSourceRoute: AuthedSettingsImportSourceRoute,
   AuthedSettingsImportsImportIdRoute: AuthedSettingsImportsImportIdRoute,
+  AuthedSettingsOrganizationCancelPlanRoute:
+    AuthedSettingsOrganizationCancelPlanRoute,
+  AuthedSettingsOrganizationInvoicesRoute:
+    AuthedSettingsOrganizationInvoicesRoute,
   AuthedSettingsProvidersProviderRoute: AuthedSettingsProvidersProviderRoute,
   AuthedSettingsProvidersNewRoute: AuthedSettingsProvidersNewRoute,
   AuthedSettingsTeamsTeamIdRoute: AuthedSettingsTeamsTeamIdRoute,
@@ -4158,6 +4266,7 @@ interface AuthedAppRouteChildren {
   AuthedAppGroupChannelIdRoute: typeof AuthedAppGroupChannelIdRoute
   AuthedAppGroupNewRoute: typeof AuthedAppGroupNewRoute
   AuthedAppInvitationsInvitationIdRoute: typeof AuthedAppInvitationsInvitationIdRoute
+  AuthedAppItemsItemIdRoute: typeof AuthedAppItemsItemIdRoute
   AuthedAppMemoryImportRoute: typeof AuthedAppMemoryImportRoute
   AuthedAppReconnectAppIdRoute: typeof AuthedAppReconnectAppIdRoute
   AuthedAppRoutinesNewRoute: typeof AuthedAppRoutinesNewRoute
@@ -4245,6 +4354,7 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppGroupChannelIdRoute: AuthedAppGroupChannelIdRoute,
   AuthedAppGroupNewRoute: AuthedAppGroupNewRoute,
   AuthedAppInvitationsInvitationIdRoute: AuthedAppInvitationsInvitationIdRoute,
+  AuthedAppItemsItemIdRoute: AuthedAppItemsItemIdRoute,
   AuthedAppMemoryImportRoute: AuthedAppMemoryImportRoute,
   AuthedAppReconnectAppIdRoute: AuthedAppReconnectAppIdRoute,
   AuthedAppRoutinesNewRoute: AuthedAppRoutinesNewRoute,

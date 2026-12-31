@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   personalSkillBody,
@@ -17,7 +18,6 @@ import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillBody, type TodaySkill } from "./skills-api";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * Upload skill, in a real browser in the app's real frame (skills-upload.fixture.tsx): the Skills
@@ -414,9 +414,12 @@ async function open(
   });
   await page.goto(`${ORIGIN}${screen.path}`);
   if (screen.upload) {
-    await page.getByRole("button", { name: "Upload skill" }).waitFor();
-    // The page's own file picker, given a file as the OS picker would.
-    await page.locator("input[type=file]").setInputFiles({
+    await page.getByRole("button", { name: "Add skill", exact: true }).click();
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("menuitem", { name: "Upload skill" }).click(),
+    ]);
+    await chooser.setFiles({
       name: screen.upload.file,
       mimeType: "",
       buffer: Buffer.from(screen.upload.bytes, "latin1"),

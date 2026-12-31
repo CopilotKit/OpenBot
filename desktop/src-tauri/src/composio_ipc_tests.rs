@@ -361,8 +361,8 @@ fn main() {
     THE SIGN-IN STEP CONNECTS APPS, AND CONNECT APPS TRIES AGAIN.
 
     The window calls `connect_copilotkit_apps` once the person is signed in. Signed out, it fails
-    with the sentence the window shows beside Connect apps, keeps nothing and leaves no handoff.
-    After signing in, Connect apps gets the key; another call asks nobody. Nothing secret crosses.
+    with the sentence the window shows beside Set up connectors, keeps nothing and leaves no handoff.
+    After signing in, Set up connectors gets the key; another call asks nobody. Nothing secret crosses.
     */
     #[test]
     fn connect_apps_after_sign_in_keeps_the_key_and_a_retry_works() {
@@ -381,7 +381,7 @@ fn main() {
             .expect_err("signed out, there is no key to get");
         assert_eq!(
             error["said"],
-            "OpenBot couldn't connect your apps. Check your connection, then choose Connect apps. If it keeps happening, ask an admin."
+            "OpenBot couldn't set up your connectors. Check your connection, then choose Set up connectors. If it keeps happening, ask an admin."
         );
         assert!(!error.to_string().contains("copilotkit login"));
         assert!(received.lock().unwrap().is_empty());

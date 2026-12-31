@@ -396,7 +396,7 @@ test("a rule typed by hand is tested as it is written, and lists the app calls i
   expect(view.getByText("Update record")).toBeTruthy();
   expect(view.getByText("salesforce/update_record")).toBeTruthy();
   expect(view.getByText("Started by a routine")).toBeTruthy();
-  expect(view.getByRole("img", { name: "App call" })).toBeTruthy();
+  expect(view.getByRole("img", { name: "Connector call" })).toBeTruthy();
   // Beside the computer action it would also stop.
   expect(view.getByText("sf data update record")).toBeTruthy();
   expect(view.getByRole("img", { name: "Computer action" })).toBeTruthy();

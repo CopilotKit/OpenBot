@@ -34,6 +34,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
   # The one switch: "true" merges the revert pull request once its checks pass (gh pr merge --auto).
   AUTO_MERGE: "false"
 
@@ -54,21 +57,22 @@ jobs:
        github.event.workflow_run.conclusion == 'timed_out' ||
        github.event.workflow_run.conclusion == 'startup_failure')
     runs-on: depot-ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 11
     permissions:
       contents: read
       # To rerun the run's failed jobs.
       actions: write
-      # To find the culprit commit's pull request.
-      pull-requests: read
-      # To comment on that pull request (a pull request's comments are an issue's).
-      issues: write
+      # To find the culprit commit's pull request, and comment on it. `gh pr comment` is GraphQL's
+      # addComment on the pull request, which needs pull-requests write: issues write is refused with
+      # "Resource not accessible by integration" (scripts/token-permissions.test.ts).
+      pull-requests: write
     steps:
       # The commit this file came from, never `main`, which can move on before this step runs
       # (scripts/workflow-script-commit.test.ts).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
+        timeout-minutes: 2
         with: &rerun-checkout
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -89,12 +93,41 @@ jobs:
         shell: bash
         env:
           FIRST_TRY: ${{ github.workspace }}
-        run: rm -rf "${FIRST_TRY:?}/.git"
+        run: &clear-first-try |
+          # A step stopped at its limit leaves its git running: GitHub's runner signals the action, not the
+          # git it started, and that git would check out over the second try. So the first try's git, known
+          # by the folder it works in, is stopped before its .git goes.
+          [ -d "${FIRST_TRY:?}" ] || exit 0
+          folder="$(cd "$FIRST_TRY" && pwd -P)"
+          working_folders() {
+            if [ -d /proc/self ]; then
+              find /proc/[0-9]*/cwd -maxdepth 0 -printf '%h %l\n' 2>/dev/null | sed 's|^/proc/||'
+            else
+              lsof -a -u "$(id -u)" -d cwd -Fpn 2>/dev/null | sed -n 's/^p//p; s/^n//p' | paste -d ' ' - -
+            fi || true
+          }
+          first_git() {
+            working_folders | while read -r pid at; do
+              case "$at/" in "$folder"/*) ;; *) continue ;; esac
+              if ps -o args= -p "$pid" | grep -E '^([^ ]*/)?git(-[^ ]*)?( |$)|^[^ ]*sh [^ ]*/git-[^ ]*( |$)' >/dev/null; then
+                echo "$pid"
+              fi
+            done
+          }
+          for _ in $(seq 200); do
+            left="$(first_git)"
+            if [ -z "$left" ]; then break; fi
+            echo "Stopping the first try's git: $(tr '\n' ' ' <<<"$left")"
+            xargs kill -9 <<<"$left" 2>/dev/null || true
+          done
+          if [ -n "$left" ]; then echo "::error::The first try's git is still running: $left"; exit 1; fi
+          rm -rf "$FIRST_TRY/.git"
       # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
       # out: once more here (scripts/ci-downloads.test.ts).
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with: *rerun-checkout
       - uses: $/.github/actions/setup-bun
       - name: Rerun the failed jobs, and warn the culprit
@@ -113,7 +146,7 @@ jobs:
        github.event.workflow_run.conclusion == 'timed_out' ||
        github.event.workflow_run.conclusion == 'startup_failure')
     runs-on: depot-ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 14
     # Holds CI_APP_PRIVATE_KEY, the CI App's key. The revert is pushed and opened with the App's
     # token, so its checks start at once: a push or pull request GITHUB_TOKEN makes starts none, and
     # a revert that waits for a person keeps main red. Only the jobs that open a bot's pull request
@@ -129,10 +162,30 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &revert-checkout
           ref: main
           fetch-depth: 100
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: *clear-first-try
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *revert-checkout
       - uses: $/.github/actions/setup-bun
       # Workflows write: a revert of a change to .github/workflows pushes that file back.
       - id: ci-app

@@ -12,6 +12,8 @@ import type {
 import type {
   AppError,
   DesktopInstallation,
+  FirstTouchOriginRefusedResponse,
+  FirstTouchReport,
   ForbiddenResponse,
   IdempotencyConflictResponse,
   InvalidRequestResponse,
@@ -19,16 +21,21 @@ import type {
   OnboardingEvent,
   OrganizationNotFoundResponse,
   PayloadTooLargeResponse,
+  Problem,
   ProductEvent,
   RecordAppErrorHeaders,
   RecordAppOpenHeaders,
   RecordDesktopInstallationHeaders,
+  RecordFirstTouchHeaders,
   RecordNudgeEventHeaders,
   RecordOnboardingEventHeaders,
   RecordProductEventHeaders,
   RecordSignedOutAppErrorHeaders,
+  RecordTrackingChoiceHeaders,
   ServerErrorResponse,
   TooManyRequestsResponse,
+  TrackingChoice,
+  TrackingChoiceOriginRefusedResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -316,6 +323,249 @@ export const useRecordAppOpen = <
   TContext
 > => {
   return useMutation(getRecordAppOpenMutationOptions(options), queryClient);
+};
+export const getRecordFirstTouchUrl = () => {
+  return `/api/v2/attribution/first-touch`;
+};
+
+/**
+ * Tell OpenBot Cloud which visit to OpenBot's website brought a new OpenBot Desktop installation, so the installation's later sign-in to OpenBot Cloud can be counted for the campaign that brought it. On its first launch, while the person shares usage data, OpenBot Desktop opens the website's welcome page once with the installation's random usage-data id. The page sends that id here, with the first visit it kept, only after the person accepts attribution on the website (no choice yet counts as no): without that it sends nothing, and with attribution accepted and no visit kept it sends the id alone, so an installation is counted even when the website kept no visit for it (which does not mean no campaign brought it). Nobody is signed in, so the report names nobody: OpenBot attaches no person and no organization to it. When the installation's first sign-in to OpenBot Cloud reports the same id (recordDesktopInstallation), OpenBot joins the two once and says so with its product telemetry, whichever arrives second: OpenBot Desktop reports the installation only when the person signs in, never when a launch resumes a saved sign-in, so OpenBot Cloud keeps that sign-in for 30 days, or, when a report still kept came before it, to the end of that report's 30 days, and a report that arrives after it joins at once. The first report for an installation is the one kept: a later one is accepted and changes nothing. A report that never joins is deleted after 30 days, or sooner when a sign-in still kept came before it: with that sign-in, when the sign-in's own 30 days end. One that joined is then cut down to the installation id, when it joined and the account's id, and kept until the account is deleted, so a report or a sign-in after that never counts the installation again. OpenBot Cloud only, with its product telemetry on: anywhere else, and on OpenBot Cloud with telemetry off, a valid report is accepted and dropped. It is best effort: the page sends it once with keepalive, waits on nothing, and shows nothing whatever the answer. Only the website's own origin may send it from a browser: a browser on any other site is refused with 403, and the answer carries CORS headers for the website alone. A body over 4 KiB (4,096 bytes of UTF-8 JSON) is refused with 413; the website fits what it kept under that before it sends. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either. The Idempotency-Key is required as on every write, and the answer is never kept.
+ * @summary Record which visit to OpenBot's website brought a new OpenBot Desktop installation
+ */
+export const recordFirstTouch = async (
+  firstTouchReport: FirstTouchReport,
+  headers: RecordFirstTouchHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  return apiRequest<void>(getRecordFirstTouchUrl(), {
+    ...options,
+    method: "POST",
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
+    body: JSON.stringify(firstTouchReport),
+  });
+};
+
+export const getRecordFirstTouchMutationKey = () =>
+  ["recordFirstTouch"] as const;
+
+export const getRecordFirstTouchMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | FirstTouchOriginRefusedResponse
+    | PayloadTooLargeResponse
+    | Problem
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordFirstTouch>>,
+    TError,
+    RecordFirstTouchMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recordFirstTouch>>,
+  TError,
+  RecordFirstTouchMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRecordFirstTouchMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recordFirstTouch>>,
+    RecordFirstTouchMutationVariables
+  > = (props) => {
+    const { data, headers } = props ?? {};
+
+    return recordFirstTouch(data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecordFirstTouchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recordFirstTouch>>
+>;
+export type RecordFirstTouchMutationBody = FirstTouchReport;
+export type RecordFirstTouchMutationError =
+  | InvalidRequestResponse
+  | FirstTouchOriginRefusedResponse
+  | PayloadTooLargeResponse
+  | Problem
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RecordFirstTouchMutationVariables = {
+  data: FirstTouchReport;
+  headers: RecordFirstTouchHeaders;
+};
+
+/**
+ * Tell OpenBot Cloud which visit to OpenBot's website brought a new OpenBot Desktop installation, so the installation's later sign-in to OpenBot Cloud can be counted for the campaign that brought it. On its first launch, while the person shares usage data, OpenBot Desktop opens the website's welcome page once with the installation's random usage-data id. The page sends that id here, with the first visit it kept, only after the person accepts attribution on the website (no choice yet counts as no): without that it sends nothing, and with attribution accepted and no visit kept it sends the id alone, so an installation is counted even when the website kept no visit for it (which does not mean no campaign brought it). Nobody is signed in, so the report names nobody: OpenBot attaches no person and no organization to it. When the installation's first sign-in to OpenBot Cloud reports the same id (recordDesktopInstallation), OpenBot joins the two once and says so with its product telemetry, whichever arrives second: OpenBot Desktop reports the installation only when the person signs in, never when a launch resumes a saved sign-in, so OpenBot Cloud keeps that sign-in for 30 days, or, when a report still kept came before it, to the end of that report's 30 days, and a report that arrives after it joins at once. The first report for an installation is the one kept: a later one is accepted and changes nothing. A report that never joins is deleted after 30 days, or sooner when a sign-in still kept came before it: with that sign-in, when the sign-in's own 30 days end. One that joined is then cut down to the installation id, when it joined and the account's id, and kept until the account is deleted, so a report or a sign-in after that never counts the installation again. OpenBot Cloud only, with its product telemetry on: anywhere else, and on OpenBot Cloud with telemetry off, a valid report is accepted and dropped. It is best effort: the page sends it once with keepalive, waits on nothing, and shows nothing whatever the answer. Only the website's own origin may send it from a browser: a browser on any other site is refused with 403, and the answer carries CORS headers for the website alone. A body over 4 KiB (4,096 bytes of UTF-8 JSON) is refused with 413; the website fits what it kept under that before it sends. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either. The Idempotency-Key is required as on every write, and the answer is never kept.
+ * @summary Record which visit to OpenBot's website brought a new OpenBot Desktop installation
+ */
+export const useRecordFirstTouch = <
+  TError =
+    | InvalidRequestResponse
+    | FirstTouchOriginRefusedResponse
+    | PayloadTooLargeResponse
+    | Problem
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof recordFirstTouch>>,
+      TError,
+      RecordFirstTouchMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof recordFirstTouch>>,
+  TError,
+  RecordFirstTouchMutationVariables,
+  TContext
+> => {
+  return useMutation(getRecordFirstTouchMutationOptions(options), queryClient);
+};
+export const getRecordTrackingChoiceUrl = () => {
+  return `/api/v2/attribution/tracking-choice`;
+};
+
+/**
+ * Tell OpenBot Cloud that a person accepted tracking on OpenBot's website, or withdrew it, after they already signed up. The website sends it when the choice is made. A withdrawal applies to every account and OpenBot Desktop installation recorded with `choiceId`, and, when the request carries a signed-in OpenBot session, to that account. An acceptance applies only to the signed-in account, only when that account had withdrawn, and only when the request carries the website's own cookie for the acceptance. Send choices one at a time, in the order they were made. Send a withdrawal again with the same body until it is answered 204: one sent twice changes nothing more. Send an acceptance once, when the person makes it, with the new `choiceId` made for it, and never again: one with no `choiceId` does nothing. The answer is 204 whether or not anything matched, and never says which. Only the website's own origin may send it: any other request, one with no Origin included, is refused with 403, and the answer carries CORS headers, with credentials allowed, for the website alone. OpenBot Cloud only: anywhere else a valid choice is accepted and dropped. A body over 1 KiB (1,024 bytes) is refused with 413. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either.
+ * @summary Record a tracking choice made on OpenBot's website
+ */
+export const recordTrackingChoice = async (
+  trackingChoice: TrackingChoice,
+  headers: RecordTrackingChoiceHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  return apiRequest<void>(getRecordTrackingChoiceUrl(), {
+    ...options,
+    method: "POST",
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
+    body: JSON.stringify(trackingChoice),
+  });
+};
+
+export const getRecordTrackingChoiceMutationKey = () =>
+  ["recordTrackingChoice"] as const;
+
+export const getRecordTrackingChoiceMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | TrackingChoiceOriginRefusedResponse
+    | PayloadTooLargeResponse
+    | Problem
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordTrackingChoice>>,
+    TError,
+    RecordTrackingChoiceMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recordTrackingChoice>>,
+  TError,
+  RecordTrackingChoiceMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRecordTrackingChoiceMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recordTrackingChoice>>,
+    RecordTrackingChoiceMutationVariables
+  > = (props) => {
+    const { data, headers } = props ?? {};
+
+    return recordTrackingChoice(data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecordTrackingChoiceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recordTrackingChoice>>
+>;
+export type RecordTrackingChoiceMutationBody = TrackingChoice;
+export type RecordTrackingChoiceMutationError =
+  | InvalidRequestResponse
+  | TrackingChoiceOriginRefusedResponse
+  | PayloadTooLargeResponse
+  | Problem
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RecordTrackingChoiceMutationVariables = {
+  data: TrackingChoice;
+  headers: RecordTrackingChoiceHeaders;
+};
+
+/**
+ * Tell OpenBot Cloud that a person accepted tracking on OpenBot's website, or withdrew it, after they already signed up. The website sends it when the choice is made. A withdrawal applies to every account and OpenBot Desktop installation recorded with `choiceId`, and, when the request carries a signed-in OpenBot session, to that account. An acceptance applies only to the signed-in account, only when that account had withdrawn, and only when the request carries the website's own cookie for the acceptance. Send choices one at a time, in the order they were made. Send a withdrawal again with the same body until it is answered 204: one sent twice changes nothing more. Send an acceptance once, when the person makes it, with the new `choiceId` made for it, and never again: one with no `choiceId` does nothing. The answer is 204 whether or not anything matched, and never says which. Only the website's own origin may send it: any other request, one with no Origin included, is refused with 403, and the answer carries CORS headers, with credentials allowed, for the website alone. OpenBot Cloud only: anywhere else a valid choice is accepted and dropped. A body over 1 KiB (1,024 bytes) is refused with 413. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either.
+ * @summary Record a tracking choice made on OpenBot's website
+ */
+export const useRecordTrackingChoice = <
+  TError =
+    | InvalidRequestResponse
+    | TrackingChoiceOriginRefusedResponse
+    | PayloadTooLargeResponse
+    | Problem
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof recordTrackingChoice>>,
+      TError,
+      RecordTrackingChoiceMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof recordTrackingChoice>>,
+  TError,
+  RecordTrackingChoiceMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getRecordTrackingChoiceMutationOptions(options),
+    queryClient,
+  );
 };
 export const getRecordProductEventUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/product-events`;

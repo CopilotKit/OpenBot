@@ -226,11 +226,14 @@ fn save_choice<R: tauri::Runtime>(
 }
 
 /// Whether the app is connected to an OpenBot that runs elsewhere: it shows one now, or the choice
-/// on record is to. Then nothing of this computer's own installation is touched.
+/// on record is to. Then nothing of this computer's own installation is touched. While the person
+/// looks at the earlier OpenBot kept here after its move (`desktop_move::kept_session_open`), the
+/// choice on record stays OpenBot Cloud and this computer's own commands run for it.
 pub fn is_connected<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     state(app).connected.live.lock().unwrap().is_some()
         || state(app).connected.window.lock().unwrap().is_some()
-        || chosen(app).mode == choice::Mode::Connected
+        || (chosen(app).mode == choice::Mode::Connected
+            && !crate::desktop_move::kept_session_open(app))
 }
 
 /// The origin the window shows OpenBot at, signed in with OpenBot's own cookie, while it does.
@@ -995,19 +998,23 @@ pub async fn sign_out_of_openbot<R: tauri::Runtime>(
 /// first launch (`desktop_telemetry::launched`), so a quit before `activated` is `setup_abandoned`.
 #[tauri::command]
 pub async fn use_this_computer<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Problem> {
-    blocking(move || {
-        sign_out_now(&app);
-        let mut chosen = chosen(&app);
-        chosen.mode = choice::Mode::Local;
-        chosen.organization_id = None;
-        keep(&app, &chosen)?;
-        log::info!("[connect] the choice is OpenBot on this computer");
-        // A setup starts here, from the first screen, as at a first launch.
-        crate::desktop_telemetry::launched(&app);
-        crate::refresh_menus(&app);
-        crate::show_setup(app).map_err(Problem::from)
-    })
-    .await
+    blocking(move || to_this_computer(&app)).await
+}
+
+/// What `use_this_computer` does, for the way back from a move too (`desktop_move::move_give_up`).
+pub(crate) fn to_this_computer<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<(), Problem> {
+    sign_out_now(app);
+    let mut chosen = chosen(app);
+    chosen.mode = choice::Mode::Local;
+    chosen.organization_id = None;
+    keep(app, &chosen)?;
+    log::info!("[connect] the choice is OpenBot on this computer");
+    // A setup starts here, from the first screen, as at a first launch.
+    crate::desktop_telemetry::launched(app);
+    crate::refresh_menus(app);
+    crate::show_setup(app.clone()).map_err(Problem::from)
 }
 
 /// What the setup window is to show after a connection ended or was asked to change. Once.
@@ -2122,6 +2129,17 @@ fn navigate<R: tauri::Runtime>(app: &tauri::AppHandle<R>, to: &str) -> Result<()
         .map_err(|_| Problem::plain("OpenBot could not navigate to its app."))
 }
 
+/**
+The window leaves OpenBot Cloud's page for the earlier OpenBot kept here, opened for a look
+(`desktop_move::open_kept_from_settings`): the relay and the window's origin there end, so this
+computer's own commands run for it (`is_connected`). The sign-in and the choice on record stay:
+Back to OpenBot Cloud opens it again (`show_connected`).
+*/
+pub fn leave_for_kept<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    stop_relay(app);
+    stop_window(app);
+}
+
 /// Stop the relay, if one runs. The sign-in is left as it is.
 pub fn stop_relay<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let live = state(app).connected.live.lock().unwrap().take();
@@ -2439,6 +2457,24 @@ pub(crate) fn show_for_test<R: tauri::Runtime>(
 pub(crate) fn showing_for_test<R: tauri::Runtime>(app: &tauri::AppHandle<R>, origin: &str) {
     *state(app).connected.relay_for_test.lock().unwrap() = Some(origin.to_owned());
     crate::trust_owned_app(app, origin);
+}
+
+/// In a test: the window taken to show the OpenBot at `address` at its own `origin`, as
+/// `show_window_at` leaves it, with no OpenBot to sign in to.
+#[cfg(test)]
+pub(crate) fn window_showing_for_test<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    address: &str,
+    origin: &str,
+) {
+    *state(app).connected.window.lock().unwrap() = Some(WindowShowing {
+        address: address.to_owned(),
+        window: WindowSignIn {
+            sign_in_endpoint: format!("{origin}/api/auth/window/sign-in"),
+            origin: origin.to_owned(),
+        },
+    });
+    crate::trust_window_origin(app, origin);
 }
 
 #[cfg(test)]

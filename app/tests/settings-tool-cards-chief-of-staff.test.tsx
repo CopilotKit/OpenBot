@@ -146,7 +146,7 @@ test("its status, what it closed and its instructions read as its pages do", asy
     "Its Bot",
     "Instructions",
     "Bots it covers",
-    "Apps it reads",
+    "Connectors it reads",
   ]);
   const page = within(status);
   // Not paused, OpenBot's own, as its page's Pause switch and Bot chooser say.
@@ -159,7 +159,7 @@ test("its status, what it closed and its instructions read as its pages do", asy
     )?.textContent,
   ).toBe("OpenBot's own");
   // The apps it reads: each on or off, and a cut-off connection says where to reconnect.
-  const apps = status.querySelector('[data-section="Apps it reads"]');
+  const apps = status.querySelector('[data-section="Connectors it reads"]');
   expect(
     [...(apps?.querySelectorAll("[data-own]") ?? [])].map((row) => [
       row.getAttribute("data-own"),
@@ -171,7 +171,7 @@ test("its status, what it closed and its instructions read as its pages do", asy
     ["slack", "Needs reconnecting"],
   ]);
   expect(apps?.querySelector('[data-own="slack"]')?.textContent).toContain(
-    "Reconnect it in Apps.",
+    "Reconnect Slack in Connectors in the sidebar.",
   );
   page.getByText("Checked 2 hours ago. Found 3 things for you.");
   page.getByText(/^Tomorrow at /);
@@ -276,7 +276,7 @@ test("a change waits on the person with the lines that change, and each says wha
   if (!apps || !chosen || !paused || !resumed)
     throw new Error("missing a card");
   for (const [card, title, done] of [
-    [apps, "Change which apps your Chief of Staff reads", "Changed"],
+    [apps, "Change which connectors your Chief of Staff reads", "Changed"],
     [chosen, "Choose which Bot is your Chief of Staff", "Changed"],
     [paused, "Pause your Chief of Staff", "Paused"],
     [resumed, "Start your Chief of Staff again", "Started again"],

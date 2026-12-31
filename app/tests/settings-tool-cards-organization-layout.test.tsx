@@ -155,12 +155,13 @@ const scene = (name: string, ready: string): Screen => ({
 });
 
 const SCREENS: Screen[] = [
-  scene("app-requests", "Open Apps"),
+  scene("app-requests", "Open Admin → Connectors"),
   scene("app-switches", "Give Gmail to Ops"),
   scene("app-off", "Bots that lose its tools"),
   scene("components", "Code in the draft"),
   scene("org-reads", "Open Setup"),
   scene("org-changes", "Open People"),
+  scene("org-plan", "Keep Northwind Freight's plan"),
   scene("people-lists", "Northwind Freight · Members"),
   scene("teams-more", "Leave Sales"),
   {

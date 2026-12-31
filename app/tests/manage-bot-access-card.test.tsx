@@ -80,6 +80,29 @@ test("a grant draws who has the Bot now, owner first, with each role", async () 
   ).toBe("/bots/bot_scout/sharing");
 });
 
+test("it names who it is published to, each once, and everyone when it is everyone's", async () => {
+  const view = draw(
+    card(
+      "read",
+      answer("read", {
+        openToEveryone: true,
+        publishedTo: [
+          // Shared with already, as a Bot admin: not listed twice.
+          { type: "user", id: "ana", name: "Ana Ruiz" },
+          { type: "user", id: "bo", name: "Bo Lind" },
+          { type: "team", id: "ops", name: null },
+          { type: "group", id: "contractors", name: "contractors" },
+        ],
+      }),
+    ),
+  );
+  await view.findByText("Bo Lind");
+  expect(view.getAllByText("Ana Ruiz")).toHaveLength(1);
+  expect(view.getByText("A team")).toBeTruthy();
+  expect(view.getByText("Group contractors")).toBeTruthy();
+  expect(view.getByText("Everyone in the organization")).toBeTruthy();
+});
+
 test("a check draws each source and the result", async () => {
   const view = draw(
     card(

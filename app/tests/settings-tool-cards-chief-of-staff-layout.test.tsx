@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { deploymentBody } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
@@ -59,6 +60,7 @@ async function bundle(fixture: string): Promise<string> {
   const built = await browserBuild({
     entrypoints: [join(import.meta.dir, fixture)],
     target: "browser",
+    plugins: [marksPlugin],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
   });
   if (!built.success) throw new AggregateError(built.logs, "bundle failed");

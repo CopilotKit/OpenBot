@@ -550,7 +550,8 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
               {...props}
               to="/channel/new"
               activeProps={{
-                className: "bg-foreground/5",
+                className:
+                  "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent",
               }}
             />
           )}

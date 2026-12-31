@@ -1,3 +1,4 @@
+import { WorkButton } from "@/components/licence/work-button";
 import { useMutation } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { IconPlayerPlay } from "@/components/icons";
@@ -82,7 +83,7 @@ export function TestRoutineButton({
   };
   return (
     <>
-      <Button
+      <WorkButton
         data-routine-test=""
         onClick={() => {
           start.reset();
@@ -94,7 +95,7 @@ export function TestRoutineButton({
       >
         <IconPlayerPlay data-icon="inline-start" />
         {tested ? "Test again" : "Test"}
-      </Button>
+      </WorkButton>
       <Dialog
         onOpenChange={(next) => {
           if (!next && !start.isPending) setOpen(false);
@@ -108,8 +109,8 @@ export function TestRoutineButton({
               {fromApp
                 ? `${name} runs now, as you, on your newest ${fromApp} item. The result goes only to you.`
                 : `${name} runs now, as you, and the result goes only to you.`}{" "}
-              Anything it writes to an app really happens, unless you simulate
-              writes.
+              Anything it writes to a service really happens, unless you
+              simulate writes.
             </DialogDescription>
           </DialogHeader>
           {start.error ? (

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import type { Bot, Team } from "@/lib/api/generated/model";
-import { ME_PATH, meResponse } from "./accounts-api";
+import { answerAccountMenu, ME_PATH, meResponse } from "./accounts-api";
 import {
   DEPLOYMENT_PATH,
   deploymentResponse,
@@ -14,13 +14,14 @@ import {
   type TodayOverview,
   TRANSLATE_CAPABILITIES_PATH,
 } from "./admin-settings-api";
-import { type AppsFixture, answerAppsApi, appPath } from "./apps-api";
 import { approvalInboxResponse, TODAY_INBOX } from "./approvals-api";
+import { type AppsFixture, answerAppsApi, appPath } from "./apps-api";
 import {
   APP_ACCESS_REQUESTS_PATH,
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { answerBotsList, BOTS_PATH, botPath } from "./bots-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   connectionPage,
@@ -32,7 +33,6 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillPath, skillsResponse } from "./skills-api";
 import { answerTeamsApi } from "./team-grants-api";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * The Admin screens where a rule or a grant names a team hold their layout, wide and on a phone, in
@@ -991,7 +991,9 @@ async function open(
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
-      const response = answer(request.method(), url, request.postData());
+      const response =
+        answer(request.method(), url, request.postData()) ??
+        answerAccountMenu(request.method(), path);
       if (!response) unanswered.push(`${request.method()} ${path}`);
       return response
         ? route.fulfill({

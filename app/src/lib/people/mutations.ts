@@ -1,7 +1,10 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import {
+  reactivatePerson,
   restorePersonAccess,
   revokePersonAccess,
+  signOutPerson,
+  suspendPerson,
   updatePerson,
 } from "@/lib/api/generated/people/people";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
@@ -68,7 +71,7 @@ export function setPersonRoleMutationOptions(queryClient: QueryClient) {
   });
 }
 
-/** The writes that remove somebody's access or give it back, so each row can wait on its own. */
+/** The writes that remove or suspend somebody's access or give it back, so each row can wait on its own. */
 export const setPersonAccessMutationKey = [
   ...peopleKeys.all,
   "access",
@@ -86,15 +89,47 @@ export const setPersonAccessMutationKey = [
  * read again behind the screen.
  */
 export function setPersonAccessMutationOptions(queryClient: QueryClient) {
+  return personActionMutationOptions(
+    queryClient,
+    (variables: { revoked: boolean }) =>
+      variables.revoked ? revokePersonAccess : restorePersonAccess,
+  );
+}
+
+/** Suspend somebody, or give them their access back. Drawn when the server has done it, as removing is. */
+export function setPersonSuspendedMutationOptions(queryClient: QueryClient) {
+  return personActionMutationOptions(
+    queryClient,
+    (variables: { suspended: boolean }) =>
+      variables.suspended ? suspendPerson : reactivatePerson,
+  );
+}
+
+/** Sign somebody out of all their devices. Answers whether they stay signed in to another organization. */
+export function signOutPersonMutationOptions() {
+  return mutationOptions({
+    mutationFn: async (userId: string) =>
+      signOutPerson(
+        organizationId(),
+        userId,
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: "Could not sign that person out" },
+      ),
+  });
+}
+
+function personActionMutationOptions<Variables>(
+  queryClient: QueryClient,
+  actionFor: (variables: Variables) => typeof revokePersonAccess,
+) {
   return mutationOptions({
     mutationKey: setPersonAccessMutationKey,
-    mutationFn: async (variables: {
-      userId: string;
-      revoked: boolean;
-    }): Promise<Person> =>
+    mutationFn: async (
+      variables: Variables & { userId: string },
+    ): Promise<Person> =>
       personOf(
         (
-          await (variables.revoked ? revokePersonAccess : restorePersonAccess)(
+          await actionFor(variables)(
             organizationId(),
             variables.userId,
             { "Idempotency-Key": idempotencyKey() },

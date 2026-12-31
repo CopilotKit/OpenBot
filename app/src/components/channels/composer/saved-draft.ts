@@ -1,7 +1,9 @@
 import type { Attachment } from "@copilotkit/react-core/v2";
 import { localStore } from "@openbot/shared/browser-storage";
 import { type Segment, segmentsToPlainText } from "prompt-area/helpers";
+import type { PersonRecipient } from "@/components/channels/compose-state";
 import { signedInPersonId } from "@/lib/auth/signed-in-person";
+import type { ConversationModelInput } from "@/lib/models/queries";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { keptByThePage } from "@/lib/page-memory";
 import { stagedRowId } from "./attachments";
@@ -18,6 +20,8 @@ import { stagedRowId } from "./attachments";
  *   for a day), and the upload group they were staged in, so the server keeps counting the same set;
  * - on a screen with no conversation yet, the picked files themselves, which have not been uploaded
  *   anywhere (`heldAttachmentsConfig`): in memory for this visit, and in IndexedDB for a reload.
+ *
+ * What was picked for the message on such a screen is kept beside it (`DraftPicks`).
  *
  * Sending clears it, because sending empties the composer. Nothing here talks to the server.
  */
@@ -183,6 +187,126 @@ export function forgetSavedDraft(draftKey: string) {
   if (!key) return;
   writeSavedDraft(key, undefined);
   saveHeldFiles(key, []);
+  forgetDraftPicks(draftKey);
+}
+
+const PICKS_PREFIX = "openbot:composer-picks:";
+
+/**
+ * WHAT WAS PICKED FOR A MESSAGE WHOSE CONVERSATION DOESN'T EXIST YET, kept as long as its words are
+ * and under the same name. A conversation keeps its picks on the server; before there is one they
+ * lived only in the page, so a full page load away and back (adding a card, a reload) brought the
+ * words back and quietly put the model back to the default.
+ *
+ * Kept apart from the words, which the box writes on every key.
+ */
+export type DraftPicks = {
+  /** The model, its effort and its AI connection, picked before the Bot is (`usePickedBotModel`). */
+  model?: ConversationModelInput;
+  /** The same, picked for the one Bot in To:, whose default it is read against. */
+  chosenBotModel?: ConversationModelInput;
+  /** Skip approvals, on or off. */
+  skipApprovals?: boolean;
+  /** Who is in To:. */
+  to?: { botIds: string[]; people: PersonRecipient[] };
+};
+
+function readKeptPicks(key: string): DraftPicks {
+  try {
+    const kept = JSON.parse(localStore().getItem(key) ?? "null");
+    if (!kept) return {};
+    if (
+      typeof kept.savedAt === "number" &&
+      Date.now() - kept.savedAt <= FORGOTTEN_AFTER_MS
+    )
+      return parsePicks(kept);
+    localStore().removeItem(key);
+  } catch {
+    /* Nothing that can be read was kept. */
+  }
+  return {};
+}
+
+/**
+ * The picks kept for the box `draftKey`, as it opens.
+ *
+ * SKIP APPROVALS COMES BACK ONLY WITH THE MESSAGE IT WAS CHOSEN FOR. With no words or files kept it
+ * is let go here, so it can't be found on, days later, under a message it was never meant for.
+ */
+export function readDraftPicks(draftKey: string): DraftPicks {
+  const key = personalKey(PICKS_PREFIX, draftKey);
+  if (!key) return {};
+  const picks = readKeptPicks(key);
+  if (picks.skipApprovals === undefined) return picks;
+  const saved = savedDraftKey(draftKey);
+  if (saved && readSavedDraft(saved)) return picks;
+  keepDraftPicks(draftKey, { skipApprovals: undefined });
+  const { skipApprovals: _, ...rest } = picks;
+  return rest;
+}
+
+/** Keep these picks for the box `draftKey`, beside its others. Undefined forgets one. */
+export function keepDraftPicks(draftKey: string, change: DraftPicks) {
+  const key = personalKey(PICKS_PREFIX, draftKey);
+  if (!key) return;
+  const picks = { ...readKeptPicks(key), ...change };
+  try {
+    if (Object.values(picks).every((pick) => pick === undefined))
+      localStore().removeItem(key);
+    else
+      localStore().setItem(
+        key,
+        JSON.stringify({ ...picks, savedAt: Date.now() }),
+      );
+  } catch {
+    /* Storage can be full or turned off; the picks then last as long as the page does. */
+  }
+}
+
+function forgetDraftPicks(draftKey: string) {
+  const key = personalKey(PICKS_PREFIX, draftKey);
+  if (!key) return;
+  try {
+    localStore().removeItem(key);
+  } catch {
+    /* Nothing was kept. */
+  }
+}
+
+/**
+ * A suggestion was sent from the box `draftKey` with what was picked there. The picks are spent,
+ * unless the box holds a message of the person's own, which they stay with.
+ */
+export function spendDraftPicks(draftKey: string) {
+  const saved = savedDraftKey(draftKey);
+  if (saved && !readSavedDraft(saved)) forgetDraftPicks(draftKey);
+}
+
+function parsePicks(kept: Record<string, unknown>): DraftPicks {
+  const picks: DraftPicks = {};
+  if (isModelPick(kept.model)) picks.model = kept.model;
+  if (isModelPick(kept.chosenBotModel))
+    picks.chosenBotModel = kept.chosenBotModel;
+  if (typeof kept.skipApprovals === "boolean")
+    picks.skipApprovals = kept.skipApprovals;
+  const to = kept.to as { botIds?: unknown; people?: unknown } | undefined;
+  if (Array.isArray(to?.botIds) && Array.isArray(to.people))
+    picks.to = {
+      botIds: to.botIds.filter((id) => typeof id === "string"),
+      people: to.people.filter((person) => typeof person?.email === "string"),
+    };
+  return picks;
+}
+
+function isModelPick(value: unknown): value is ConversationModelInput {
+  if (!value || typeof value !== "object") return false;
+  const pick = value as Record<string, unknown>;
+  const named = (part: unknown) => part === null || typeof part === "string";
+  return (
+    named(pick.model) &&
+    named(pick.effort) &&
+    (pick.connection === undefined || named(pick.connection))
+  );
 }
 
 function isEmptyDraft(draft: SavedDraft): boolean {
@@ -199,8 +323,8 @@ function forgetOldDrafts() {
   swept = true;
   for (let index = localStore().length - 1; index >= 0; index--) {
     const name = localStore().key(index);
-    if (!name?.startsWith(PREFIX)) continue;
-    readSavedDraft(name);
+    if (name?.startsWith(PREFIX)) readSavedDraft(name);
+    if (name?.startsWith(PICKS_PREFIX)) readKeptPicks(name);
   }
 }
 

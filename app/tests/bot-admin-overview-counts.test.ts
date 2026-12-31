@@ -41,9 +41,9 @@ test("routines and triggers leave out a kind it has none of", () => {
 });
 
 test("apps and the actions that ask first are pluralised", () => {
-  expect(connectorsValue([])).toBe("No apps");
-  expect(connectorsValue([connector(0)])).toBe("1 app");
-  expect(connectorsValue([connector(0), connector(0)])).toBe("2 apps");
+  expect(connectorsValue([])).toBe("No connectors");
+  expect(connectorsValue([connector(0)])).toBe("1 connector");
+  expect(connectorsValue([connector(0), connector(0)])).toBe("2 connectors");
   expect(connectorsNote([connector(0)])).toBe("No action asks first");
   expect(connectorsNote([connector(1)])).toBe("1 action asks first");
   expect(connectorsNote([connector(1), connector(2)])).toBe(

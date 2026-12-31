@@ -287,7 +287,7 @@ const BOT_PROFILE: AgentProfile = {
 };
 
 const appsRow = async (view: ReturnType<typeof drawn>) => {
-  await view.findByText("Apps it can use");
+  await view.findByText("Connectors it can use");
   return (await waitFor(() => {
     const found = view.container.querySelector(`[data-app="${GMAIL}"]`);
     if (!found) throw new Error("not drawn yet");

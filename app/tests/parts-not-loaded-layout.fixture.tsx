@@ -29,21 +29,25 @@ import { WatchedQueryClient } from "./watched-query-client";
  * reads it. The run is sent whole, as a reload's replay sends it.
  *
  * `?theme=dark` draws it in the dark theme. `?case=one` draws a single part that took too long, with
- * one screen to open; the default is three parts, two of them with a screen.
+ * one screen to open; `skills` one that failed, `named` a connector that didn't answer; the default
+ * is three parts, two of them with a screen.
  */
 setCurrentOrganization("default");
 const search = new URLSearchParams(location.search);
 if (search.get("theme") === "dark") {
   document.documentElement.classList.add("dark");
 }
-const PARTS =
-  search.get("case") === "one"
-    ? [{ part: "memory", reason: "slow" }]
-    : [
-        { part: "apps", reason: "failed" },
-        { part: "skills", reason: "slow" },
-        { part: "tools", reason: "failed" },
-      ];
+const CASES: Record<string, { part: string; reason: string; name?: string }[]> =
+  {
+    one: [{ part: "memory", reason: "slow" }],
+    skills: [{ part: "skills", reason: "failed" }],
+    named: [{ part: "apps", reason: "failed", name: "Notion" }],
+  };
+const PARTS = CASES[search.get("case") ?? ""] ?? [
+  { part: "apps", reason: "failed" },
+  { part: "skills", reason: "slow" },
+  { part: "tools", reason: "failed" },
+];
 
 class AnsweredWithoutBot extends AbstractAgent {
   constructor() {

@@ -143,6 +143,8 @@ export function ciChecks(workflow: string): IntegrationCheck[] {
     const jobEnv = strings(job.env, `${id} env`);
     for (const [index, step] of job.steps.entries()) {
       if (step.uses !== undefined) continue;
+      // Part of the checkout, which the candidate already is: what clears a first try that failed.
+      if (step.if === "steps.checkout.outcome == 'failure'") continue;
       const where = `${id} step ${index + 1}`;
       if (typeof step.run !== "string")
         throw new Error(`ci.yml ${where} has neither uses nor run`);

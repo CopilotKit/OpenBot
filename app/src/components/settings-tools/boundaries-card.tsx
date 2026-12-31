@@ -187,7 +187,7 @@ function StoppedItem({
   return (
     <Item data-stopped={change.would} size="sm">
       <ItemMedia
-        aria-label={change.page ? "Computer action" : "App call"}
+        aria-label={change.page ? "Computer action" : "Connector call"}
         className="translate-y-0.5 self-start"
         role="img"
         variant="icon"

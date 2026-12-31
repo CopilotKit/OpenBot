@@ -146,17 +146,27 @@ function create(sha: string, refs: string[]) {
   }
 }
 
-const RELEASE_TITLE =
-  /^Release (v\d+\.\d+\.\d+(?:-(?:rc|beta)\.[1-9]\d*)?) \(#(\d+)\)$/;
+const VERSION = String.raw`v\d+\.\d+\.\d+(?:-(?:rc|beta)\.[1-9]\d*)?`;
+/**
+ * A release PR's commit, by its title: GitHub's for a merge commit, which names the PR's branch (the
+ * only way to merge since 24 Dec 2026), or the PR's own title, which a squash took.
+ */
+const RELEASE_TITLES = [
+  new RegExp(
+    `^Merge pull request #(?<number>\\d+) from [^/]+/release/publish/(?<version>${VERSION})$`,
+  ),
+  new RegExp(`^Release (?<version>${VERSION}) \\(#(?<number>\\d+)\\)$`),
+];
 
 /** A commit's title over git (a shallow fetch of that commit), or undefined. */
 function gitTitle(sha: string): string | undefined {
   if (process.env.RELEASE_REFS_GIT !== "1" || !/^[0-9a-f]{40}$/.test(sha))
     return undefined;
-  const git = (args: string[]) => spawnSync("git", args, { encoding: "utf8" });
+  const git = (args: string[]) =>
+    spawnSync("git", args, { encoding: "utf8", timeout: 60_000 });
   if (git(["cat-file", "-e", `${sha}^{commit}`]).status !== 0)
     git([
-      // not a download: optional; a commit out of reach is read from the API instead
+      // not a download: optional, with a limit of a minute; a commit out of reach is read from the API instead
       "fetch",
       "--quiet",
       "--no-tags",
@@ -177,12 +187,14 @@ async function freeze(base: string, head: string) {
       JSON.parse(commit.body) as { commit: { message: string } }
     ).commit.message.split("\n")[0];
   }
-  const match = RELEASE_TITLE.exec(title ?? "");
-  if (!match) {
+  const release = RELEASE_TITLES.map((form) => form.exec(title ?? "")).find(
+    Boolean,
+  )?.groups;
+  if (!release) {
     console.log("This merge is not behind a release.");
     return;
   }
-  const [, version, number] = match;
+  const { version, number } = release;
   // A title is something anybody can write; the release is the PR from its own branch, with the
   // label only a maintainer can add, as publish-release.yml's `classify` decides it.
   const pull = api([`repos/${repository}/pulls/${number}`]);

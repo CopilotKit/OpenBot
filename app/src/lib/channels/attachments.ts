@@ -21,6 +21,7 @@ export {
   classifyAttachment,
   DEFAULT_ATTACHMENT_LIMITS,
   documentKindInWords,
+  emptyFileRefusal,
   formatAttachmentLimit,
   LARGEST_PICTURE_DRAWN_INLINE,
   largestAttachmentBytes,
@@ -34,6 +35,8 @@ export {
   namesNoFormat,
   refusalAfterName,
   shouldClaimPaste,
+  unshowablePictureRefusal,
+  unshowablePictureTypeOfName,
 } from "@openbot/shared/attachments";
 
 import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";

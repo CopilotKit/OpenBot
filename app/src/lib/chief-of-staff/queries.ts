@@ -232,7 +232,7 @@ export const chiefOfStaffAppsQueryOptions = () =>
       everyPage(async (params) => {
         const page = await listChiefOfStaffApps(organizationId(), ME, params, {
           signal,
-          fallback: "Couldn't load your apps.",
+          fallback: "Couldn't load your connectors.",
         });
         return { items: page.apps, nextCursor: page.nextCursor };
       }),

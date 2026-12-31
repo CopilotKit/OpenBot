@@ -16,7 +16,9 @@ import {
 } from "@/lib/copilot/a2ui-guidance";
 import { offerItsOwnTools } from "@/lib/copilot/bot-offer";
 import { GENERATIVE_UI_DESIGN_SKILL } from "@/lib/copilot/generative-ui";
+import { framePolicy } from "@/lib/copilot/sandboxed-frame";
 import { readGuide } from "@openbot/shared/bot-guides";
+import { HTML_PICTURES_RULE } from "@openbot/shared/html-design-guide";
 import { HTML_GUIDE_POINTER } from "@openbot/shared/native-ui-guidance";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
@@ -224,6 +226,35 @@ test.each([
     expect(readGuide("html", { computer: false }).text).toContain(
       GENERATIVE_UI_DESIGN_SKILL,
     );
+  },
+);
+
+/*
+ * A PHOTO FROM THE WEB IN A BOT'S HTML WAS AN EMPTY GREY BOX (OpenBot Cloud, 20 Dec 2026). The frame a
+ * Bot's HTML is drawn in refuses pictures from other websites, and the only place that said so was
+ * the guide a run offered the native catalog reads on request. A Bot that drew without reading it
+ * filled a card of places with pictures that could never load. So the run itself says it, for every
+ * Bot, in the line that stands for the guide, and the rule it says is the frame's own.
+ */
+test.each([
+  ["the built-in Personal Assistant", BUILT_IN_ASSISTANT],
+  ["a stock AG-UI agent a person connected", CONNECTED_STOCK_AGENT],
+] as const)(
+  "%s is told, without reading the guide, that HTML can't show a picture from another website",
+  async (_, profile) => {
+    serving(profile);
+    const sent = await runOnce(true);
+
+    const pointer = sent.context.find(
+      (entry) => entry.value === HTML_GUIDE_POINTER,
+    );
+    expect(pointer?.value).toContain(HTML_PICTURES_RULE);
+    // The same words the guide says, so the two never disagree.
+    expect(GENERATIVE_UI_DESIGN_SKILL).toContain(HTML_PICTURES_RULE);
+    // And they are true: the frame takes pictures and media from this OpenBot, data: and blob: only.
+    const policy = framePolicy(["https://openbot.example"]);
+    expect(policy).toContain("img-src https://openbot.example data: blob:;");
+    expect(policy).toContain("media-src https://openbot.example data: blob:");
   },
 );
 

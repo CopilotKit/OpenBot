@@ -88,7 +88,7 @@ const inbox = createRoute({
   path: "/",
   component: () => (
     <div className="min-h-svh bg-background text-foreground">
-      <PageShell title="Apps">
+      <PageShell title="Connectors">
         <AccessRequestsSection />
       </PageShell>
     </div>

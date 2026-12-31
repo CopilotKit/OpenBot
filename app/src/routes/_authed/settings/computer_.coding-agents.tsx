@@ -23,7 +23,7 @@ function CodingAgentsPage() {
         linkProps: { to: "/settings/computer" },
       }}
       description="Bring your conversations and setup from Claude Code, Codex and Cursor, and keep them in step every hour."
-      learnMore="OpenBot reads nothing from an app until you turn it on. Then it reads that app's folders on this computer and brings what changed: conversations from the last 30 days, your instructions, skills, memory and the apps it uses. Keys and tokens stay on this computer, so apps come over for you to connect again."
+      learnMore="OpenBot reads nothing from an app until you turn it on. Then it reads that app's folders on this computer and brings what changed: conversations from the last 30 days, your instructions, skills, memory and the connectors it uses. Keys and tokens stay on this computer. You can connect your accounts again in OpenBot."
       title="Coding agents"
     >
       <CodingAgentsSections />

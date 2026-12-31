@@ -1,0 +1,47 @@
+[Unit]
+Description=OpenBot vNext Computer private egress interface
+BindsTo=sys-subsystem-net-devices-openbot\x2degress.device
+Requires=openbotvnext.slice
+After=sys-subsystem-net-devices-openbot\x2degress.device openbotvnext.slice
+# After networkd, so its start never meets the rule below (networkd.conf.d/10-openbot-uplink.conf
+# also tells it to leave the rule alone). Ordering only: the uplink does not need networkd.
+After=systemd-networkd.service
+Before=openbot-managed-computer.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/sysctl -w net.ipv6.conf.openbot-egress.accept_ra=0 net.ipv6.conf.openbot-egress.autoconf=0 net.ipv4.conf.openbot-egress.src_valid_mark=1
+ExecStart=/usr/sbin/nft -f /usr/lib/openbot-vnext-qemu/uplink.nft
+ExecStart=/usr/sbin/ip link set openbot-egress up
+ExecStart=/usr/sbin/ip -4 address replace 192.0.2.15/24 dev openbot-egress noprefixroute
+ExecStart=/usr/sbin/ip -6 address replace 2001:db8:1::15/64 dev openbot-egress noprefixroute
+ExecStart=/usr/sbin/ip -4 route replace 192.0.2.0/24 dev openbot-egress table 121
+ExecStart=/usr/sbin/ip -6 route replace 2001:db8:1::/64 dev openbot-egress table 121
+ExecStart=/usr/sbin/ip -4 route replace default via 192.0.2.1 dev openbot-egress table 121
+ExecStart=/usr/sbin/ip -6 route replace default via 2001:db8:1::1 dev openbot-egress table 121
+ExecStart=/usr/sbin/ip -4 rule add priority 12100 fwmark 0x4f42 lookup 121
+ExecStart=/usr/sbin/ip -6 rule add priority 12100 fwmark 0x4f42 lookup 121
+# A Bot's UDP and ping are marked by the firewall's route chain (uplink.nft, guest_datagrams) only
+# after the kernel has found them a route, and the main table has none off the user-mode network
+# (no default route there). After main, so the user-mode network keeps its own; the firewall drops
+# what is not the Computer's slice's (guest_output), and the guest policy refuses the rest.
+ExecStart=/usr/sbin/ip -4 rule add priority 32800 ipproto udp lookup 121
+ExecStart=/usr/sbin/ip -4 rule add priority 32801 ipproto icmp lookup 121
+# The guest's only other IPv6 route. A Bot gets no IPv6 off loopback (the guest policy refuses it,
+# as Regular's computer has none), and the firewall drops any unmarked traffic on this interface.
+ExecStart=/usr/sbin/ip -6 route replace default via 2001:db8:1::1 dev openbot-egress metric 4242 onlink
+# Last: the rule and table 121's default route must be in place, or the unit fails, and the Computer
+# (which requires it) does not start.
+ExecStart=/bin/sh -c 'ip -4 rule list priority 12100 fwmark 0x4f42 table 121 | grep -q . && ip -6 rule list priority 12100 fwmark 0x4f42 table 121 | grep -q . && ip -4 rule list priority 32800 ipproto udp table 121 | grep -q . && ip -4 rule list priority 32801 ipproto icmp table 121 | grep -q . && ip -4 route show table 121 default | grep -q . && ip -6 route show table 121 default | grep -q . || { echo "openbot-vnext uplink: rule 12100 (fwmark 0x4f42 lookup 121), rule 32800/32801 or table 121 default route missing" >&2; exit 1; }'
+ExecStopPost=-/usr/sbin/ip -4 rule del priority 12100 fwmark 0x4f42 lookup 121
+ExecStopPost=-/usr/sbin/ip -6 rule del priority 12100 fwmark 0x4f42 lookup 121
+ExecStopPost=-/usr/sbin/ip -4 rule del priority 32800 ipproto udp lookup 121
+ExecStopPost=-/usr/sbin/ip -4 rule del priority 32801 ipproto icmp lookup 121
+ExecStopPost=-/usr/sbin/ip -6 route del default via 2001:db8:1::1 dev openbot-egress metric 4242
+ExecStopPost=-/usr/sbin/ip -4 route flush table 121
+ExecStopPost=-/usr/sbin/ip -6 route flush table 121
+ExecStopPost=-/usr/sbin/ip -4 address del 192.0.2.15/24 dev openbot-egress
+ExecStopPost=-/usr/sbin/ip -6 address del 2001:db8:1::15/64 dev openbot-egress
+ExecStopPost=-/usr/sbin/ip link set openbot-egress down
+ExecStopPost=-/usr/sbin/nft delete table inet openbot_vnext_uplink

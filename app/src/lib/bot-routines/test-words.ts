@@ -70,7 +70,7 @@ export const EVENT_TITLE = "{event}";
 
 /** The line on the Bot row of an open routine: whose instructions and tools a run has. */
 export const RUNS_AS_BOT =
-  "Runs as this Bot, with its instructions, skills and apps";
+  "Runs as this Bot, with its instructions, skills and connectors";
 
 /**
  * The Posts in row of an open routine: the conversation it posts in, or how a new one is made and

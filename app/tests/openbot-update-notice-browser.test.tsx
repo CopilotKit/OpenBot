@@ -6,11 +6,11 @@ import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
+import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * A self-hosted OpenBot tells its admins when a newer release is out (Atai, #openbot-dogfooding;
@@ -21,7 +21,7 @@ import { browserBuild } from "./browser-bundle";
  *   runs and the newest one, with the release notes and the update steps for Helm and Docker
  *   Compose; in the warning tone when CopilotKit has said this release has a security problem;
  *   leading to Managed updates instead where managed upgrades install it;
- * - a small mark on the Admin entry of Settings' Personal / Admin switch.
+ * - a small mark on the Admin settings link on the rail.
  *
  * Nothing, and no request, for a member; nothing and no request where the deployment doesn't look
  * (OpenBot Cloud, OpenBot Desktop, the check turned off, a server older than the field). Nothing
@@ -300,8 +300,8 @@ const sidebar = (page: Page) => page.locator('[data-slot="sidebar"]').first();
 const notice = (page: Page) => page.locator("[data-openbot-update]");
 const link = (page: Page, which: string) =>
   page.locator(`[data-openbot-update-link="${which}"]`);
-const adminTab = (page: Page) =>
-  page.locator('[role="tab"]').filter({ hasText: "Admin" });
+const adminLink = (page: Page) =>
+  page.getByRole("link", { name: "Admin settings" });
 
 /** Admin's overview, drawn: its sections are listed in the rail and the page. */
 async function onOverview(page: Page): Promise<void> {
@@ -309,10 +309,10 @@ async function onOverview(page: Page): Promise<void> {
   await page.locator("main, [data-slot='sidebar-inset']").first().waitFor();
 }
 
-/** Settings, drawn, with the person's role in: an admin's switch, or a member's Teams entry. */
+/** Settings, drawn, with the person's role in: an admin's shield, or a member's Teams entry. */
 async function onSettings(page: Page, role: Role): Promise<void> {
   await page.locator('[data-page="General"]').waitFor();
-  if (role === "admin") await adminTab(page).waitFor();
+  if (role === "admin") await adminLink(page).waitFor();
   else await sidebar(page).getByRole("link", { name: "Teams" }).waitFor();
 }
 
@@ -371,11 +371,11 @@ describe.skipIf(!asked)(
           await page.goto(`${ORIGIN}/settings`);
           await onSettings(page, "admin");
           // Attached, not visible: the bundle carries no stylesheet, so the mark has no size here.
-          await adminTab(page)
+          await adminLink(page)
             .locator("[data-openbot-update-dot]")
             .waitFor({ state: "attached" });
           await expectSettled(() =>
-            adminTab(page)
+            adminLink(page)
               .locator("[data-openbot-update-dot]")
               .getAttribute("data-openbot-update-dot"),
           ).toBe("newer");
@@ -403,7 +403,7 @@ describe.skipIf(!asked)(
 
           await page.goto(`${ORIGIN}/settings`);
           await onSettings(page, "admin");
-          const dot = adminTab(page).locator("[data-openbot-update-dot]");
+          const dot = adminLink(page).locator("[data-openbot-update-dot]");
           await dot.waitFor({ state: "attached" });
           await expectSettled(() =>
             dot.getAttribute("data-openbot-update-dot"),
@@ -545,7 +545,7 @@ describe.skipIf(!asked)(
                         content: await stylesheet([...new Set(classes)]),
                       });
                     };
-                    // Narrow, the sidebar is a sheet: open it for the Settings switch only.
+                    // Narrow, the sidebar is a sheet: open it for the settings rail link.
                     if (width < 768 && screen === "settings") {
                       await style();
                       await page

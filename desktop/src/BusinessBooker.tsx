@@ -66,13 +66,11 @@ export const BUSINESS_WAY_LINES: Record<BusinessWay, string> = {
 
 /**
  * OpenBot for Business, as the first screen's page draws it (`layout` "page", the default): the
- * picked way's line, Book a demo, and what it adds: one row per group, its name beside a sentence
- * that sums it up, then every feature in a short two-column list. Everything shows; nothing opens.
- * The detail pane scrolls when its copy needs more room.
- *
- * Book a demo swaps the page for the booking step: Back, its own heading (which takes the focus),
- * what booking is for, and the calendar sized to the room the page has (`BookingCalendar` `fit`).
- * The page's own heading (`head`) is the features view's, and gives way to the step's.
+ * picked way's line, the booking calendar right on the page, then what it adds, one row per group,
+ * its name beside a sentence that sums it up. The calendar sits in a surface of its own height,
+ * fitted into it (`BookingCalendar` `fit`), so loading, ready and failure keep the rows where they
+ * are. The detail pane scrolls when the window is too short for all of it. (Dogfooding, Dec 28: the
+ * page was a wall of text, with the calendar one click away behind Book a demo.)
  *
  * A calendar that can't load (offline, blocked, silent) gives way to Book a demo, which opens the
  * OpenBot for Business page in the person's browser, as the app's does on the Desktop.
@@ -90,7 +88,7 @@ export function BusinessBooker({
 }: {
   /** The picked way: its line, and for Self-Hosted the clouds it runs on. */
   way?: BusinessWay;
-  /** The page's heading, shown with the features and not over the booking step. */
+  /** The page's heading, above the way's line. */
   head?: ReactNode;
   layout?: "page" | "card";
   place?: DesktopBusinessPlace;
@@ -100,27 +98,7 @@ export function BusinessBooker({
     opened.add(place);
     recordSetupEvent({ kind: "business_opened", place });
   }, [place]);
-  const [booking, setBooking] = useState(false);
-  const bookButton = useRef<HTMLButtonElement>(null);
-  const backToFeatures = useRef(false);
-  useEffect(() => {
-    if (booking || !backToFeatures.current) return;
-    backToFeatures.current = false;
-    bookButton.current?.focus();
-  }, [booking]);
   if (layout === "card") return <StackedBooker place={place} />;
-  if (booking) {
-    return (
-      <BookADemo
-        place={place}
-        page
-        onBack={() => {
-          backToFeatures.current = true;
-          setBooking(false);
-        }}
-      />
-    );
-  }
   return (
     <>
       {head}
@@ -135,15 +113,11 @@ export function BusinessBooker({
             {way === "self-hosted" && <CloudMarks />}
           </div>
         )}
-        <div className="business-book">
-          <button
-            type="button"
-            ref={bookButton}
-            onClick={() => setBooking(true)}
-          >
-            Book a demo
-          </button>
-        </div>
+        <section className="business-calendar" aria-label="Book a demo">
+          <div className="setup-booking-surface">
+            <DemoCalendar place={place} fit />
+          </div>
+        </section>
         <div className="business-features">
           {BUSINESS_FEATURE_GROUPS.map((group) => (
             <section className="business-row" key={group.title}>
@@ -152,97 +126,63 @@ export function BusinessBooker({
             </section>
           ))}
         </div>
-        <ul className="business-all" aria-label="Everything it adds">
-          {BUSINESS_FEATURE_GROUPS.flatMap((group) =>
-            group.features.map((feature) => (
-              <li key={feature.title}>{feature.title}</li>
-            )),
-          )}
-          <li>{BUSINESS_FEATURES_MORE}</li>
-        </ul>
       </section>
     </>
   );
 }
 
 /**
- * Book a demo: its heading, what booking is for, and the calendar, or the way to book in the
- * browser when the calendar can't load. Its own step (`page`) keeps Back in the footer and
- * focuses the heading as it shows.
+ * The calendar, or the way to book in the browser when it can't load: offline, an error from its
+ * frame, or no word from Calendly in time. Counts a call Calendly says was booked.
  */
-function BookADemo({
+function DemoCalendar({
   place,
-  page = false,
-  onBack,
-  heading,
+  fit = false,
 }: {
   place: DesktopBusinessPlace;
-  page?: boolean;
-  onBack?: () => void;
-  heading?: Ref<HTMLHeadingElement>;
+  /** Fit the calendar into its surface's height, scaled down where it reports more. */
+  fit?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
-  const own = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    if (page) own.current?.focus({ preventScroll: true });
-  }, [page]);
-  const header = (
-    <>
-      <h2 id="book-a-demo-title" ref={page ? own : heading} tabIndex={-1}>
-        Book a demo
-      </h2>
-      <p className={page ? "book-a-demo-line lede" : "book-a-demo-line"}>
-        {BOOK_A_DEMO_LINE}
-      </p>
-    </>
-  );
-  const calendar = failed ? (
-    <div className="book-a-demo-fallback">
-      <p role="status">
-        Couldn't load the calendar. Book a demo opens it in your browser.
-      </p>
-      <ExternalLink className="button-link primary" href={BUSINESS_URL}>
-        Book a demo
-        <IconArrowUpRight aria-hidden="true" stroke={1.75} />
-      </ExternalLink>
-    </div>
-  ) : (
+  if (failed)
+    return (
+      <div className="book-a-demo-fallback">
+        <p role="status">
+          Couldn't load the calendar. Book a demo opens it in your browser.
+        </p>
+        <ExternalLink className="button-link primary" href={BUSINESS_URL}>
+          Book a demo
+          <IconArrowUpRight aria-hidden="true" stroke={1.75} />
+        </ExternalLink>
+      </div>
+    );
+  return (
     <BookingCalendar
       place={place}
-      fit={page}
+      fit={fit}
       onFailed={() => setFailed(true)}
       onBooked={() => recordSetupEvent({ kind: "business_booked", place })}
     />
   );
+}
+
+/**
+ * Book a demo in the move screen's card: its heading, what booking is for, and the calendar.
+ */
+function BookADemo({
+  place,
+  heading,
+}: {
+  place: DesktopBusinessPlace;
+  heading?: Ref<HTMLHeadingElement>;
+}) {
   return (
-    <section
-      className={page ? "book-a-demo booking-step setup-layout" : "book-a-demo"}
-      aria-labelledby="book-a-demo-title"
-    >
-      {page ? (
-        <>
-          <header className="setup-header-block">{header}</header>
-          <div className="setup-body">
-            <div className="setup-booking-surface">{calendar}</div>
-          </div>
-          <footer className="setup-footer">
-            {onBack && (
-              <button
-                type="button"
-                className="quiet booking-back"
-                onClick={onBack}
-              >
-                Back
-              </button>
-            )}
-          </footer>
-        </>
-      ) : (
-        <>
-          {header}
-          {calendar}
-        </>
-      )}
+    <section className="book-a-demo" aria-labelledby="book-a-demo-title">
+      <h2 id="book-a-demo-title" ref={heading} tabIndex={-1}>
+        Book a demo
+      </h2>
+      <p className="book-a-demo-line">{BOOK_A_DEMO_LINE}</p>
+      <DemoCalendar place={place} />
     </section>
   );
 }

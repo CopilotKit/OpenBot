@@ -9,6 +9,7 @@ import {
   type DeploymentCapabilities,
   deploymentCapabilitiesQueryOptions,
 } from "@/lib/deployment/queries";
+import { KEPT_WHILE_OPEN } from "@/lib/route-data";
 
 /**
  * Where deleting the person's own account stands (getAccountDeletion, api/openapi/accounts.yaml):
@@ -102,6 +103,8 @@ export function offersAccountDeletion(
 export function accountDeletionQueryOptions() {
   return queryOptions({
     queryKey: accountDeletionKeys.mine,
+    // The gate decides on it at every move, so it is never dropped and asked for again (route-data.ts).
+    gcTime: KEPT_WHILE_OPEN,
     queryFn: ({ signal }): Promise<AccountDeletion> =>
       getAccountDeletion({
         signal,

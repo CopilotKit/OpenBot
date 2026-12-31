@@ -125,7 +125,7 @@ export function BusinessStep({ next, back }: StepProps) {
           </p>
           <StepHeading
             title={`Bring ${PRODUCT} to your organization`}
-            lead="Give people Bots that work in their apps, with policies you set."
+            lead="Give people Bots that can use the services you approve."
           />
         </div>
         <StepReveal

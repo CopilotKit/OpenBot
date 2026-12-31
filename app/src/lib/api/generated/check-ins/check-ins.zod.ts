@@ -848,6 +848,11 @@ export const ListCheckInItemsQueryParams = zod.object({
     ),
 });
 
+export const listCheckInItemsResponseCheckInItemsItemNextStepsItemMin = 1;
+export const listCheckInItemsResponseCheckInItemsItemNextStepsItemMax = 80;
+
+export const listCheckInItemsResponseCheckInItemsItemNextStepsMax = 3;
+
 export const listCheckInItemsResponseNextCursorMax = 4096;
 
 export const listCheckInItemsResponseNextCursorRegExp = new RegExp(
@@ -953,6 +958,30 @@ export const ListCheckInItemsResponse = zod.object({
             .describe(
               "Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.",
             ),
+          nextSteps: zod
+            .array(
+              zod
+                .string()
+                .min(listCheckInItemsResponseCheckInItemsItemNextStepsItemMin)
+                .max(listCheckInItemsResponseCheckInItemsItemNextStepsItemMax),
+            )
+            .max(listCheckInItemsResponseCheckInItemsItemNextStepsMax)
+            .optional()
+            .describe(
+              "What the Bot suggested the person reply with, in its order, written when it raised the item: an app offers each as a reply on the item's page. Empty when it wrote none. Absent from a server from before.",
+            ),
+          replyBotId: zod
+            .string()
+            .optional()
+            .describe(
+              "The Bot a reply or Work on it goes to: the Bot that raised it, or, for a Chief of Staff's item that came from exactly one other Bot, that Bot, which does the work. Absent from a server from before.",
+            ),
+          foundBy: zod
+            .string()
+            .optional()
+            .describe(
+              "What found it, in words an app shows beside it: Watching {subject} for a check-in that watches something named, Chief of Staff's look for a Chief of Staff's item. Absent when neither, and from a server from before.",
+            ),
         })
         .describe(
           "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -1014,7 +1043,7 @@ export const ListCheckInItemsResponse = zod.object({
 });
 
 /**
- * Return one of the caller's items, open or not, with its status: open, started, hidden (dismissed) or cleared (superseded). For a card that shows an item where it was raised, such as in a conversation, and keeps showing what became of it. Somebody else's item is not found.
+ * Return one of the caller's items, open or not, with its status: open, started, hidden (dismissed) or cleared (superseded). For a card that shows an item where it was raised, such as in a conversation, and keeps showing what became of it, and for an item's own page, which reads it whole before the person replies. Somebody else's item is not found.
  * @summary Get one item
  */
 export const getCheckInItemPathOrganizationIdMin = 1;
@@ -1038,6 +1067,11 @@ export const GetCheckInItemParams = zod.object({
     .regex(getCheckInItemPathCheckInItemIdRegExp)
     .describe("The item's id."),
 });
+
+export const getCheckInItemResponseCheckInItemNextStepsItemMin = 1;
+export const getCheckInItemResponseCheckInItemNextStepsItemMax = 80;
+
+export const getCheckInItemResponseCheckInItemNextStepsMax = 3;
 
 export const GetCheckInItemResponse = zod.object({
   checkInItem: zod
@@ -1135,6 +1169,30 @@ export const GetCheckInItemResponse = zod.object({
         .describe(
           "Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.",
         ),
+      nextSteps: zod
+        .array(
+          zod
+            .string()
+            .min(getCheckInItemResponseCheckInItemNextStepsItemMin)
+            .max(getCheckInItemResponseCheckInItemNextStepsItemMax),
+        )
+        .max(getCheckInItemResponseCheckInItemNextStepsMax)
+        .optional()
+        .describe(
+          "What the Bot suggested the person reply with, in its order, written when it raised the item: an app offers each as a reply on the item's page. Empty when it wrote none. Absent from a server from before.",
+        ),
+      replyBotId: zod
+        .string()
+        .optional()
+        .describe(
+          "The Bot a reply or Work on it goes to: the Bot that raised it, or, for a Chief of Staff's item that came from exactly one other Bot, that Bot, which does the work. Absent from a server from before.",
+        ),
+      foundBy: zod
+        .string()
+        .optional()
+        .describe(
+          "What found it, in words an app shows beside it: Watching {subject} for a check-in that watches something named, Chief of Staff's look for a Chief of Staff's item. Absent when neither, and from a server from before.",
+        ),
     })
     .describe(
       "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -1179,6 +1237,11 @@ export const StartCheckInItemHeader = zod.object({
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
+
+export const startCheckInItemResponseCheckInItemNextStepsItemMin = 1;
+export const startCheckInItemResponseCheckInItemNextStepsItemMax = 80;
+
+export const startCheckInItemResponseCheckInItemNextStepsMax = 3;
 
 export const StartCheckInItemResponse = zod.object({
   checkInItem: zod
@@ -1276,6 +1339,30 @@ export const StartCheckInItemResponse = zod.object({
         .describe(
           "Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.",
         ),
+      nextSteps: zod
+        .array(
+          zod
+            .string()
+            .min(startCheckInItemResponseCheckInItemNextStepsItemMin)
+            .max(startCheckInItemResponseCheckInItemNextStepsItemMax),
+        )
+        .max(startCheckInItemResponseCheckInItemNextStepsMax)
+        .optional()
+        .describe(
+          "What the Bot suggested the person reply with, in its order, written when it raised the item: an app offers each as a reply on the item's page. Empty when it wrote none. Absent from a server from before.",
+        ),
+      replyBotId: zod
+        .string()
+        .optional()
+        .describe(
+          "The Bot a reply or Work on it goes to: the Bot that raised it, or, for a Chief of Staff's item that came from exactly one other Bot, that Bot, which does the work. Absent from a server from before.",
+        ),
+      foundBy: zod
+        .string()
+        .optional()
+        .describe(
+          "What found it, in words an app shows beside it: Watching {subject} for a check-in that watches something named, Chief of Staff's look for a Chief of Staff's item. Absent when neither, and from a server from before.",
+        ),
     })
     .describe(
       "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -1327,6 +1414,9 @@ export const WorkOnCheckInItemHeader = zod.object({
     ),
 });
 
+export const workOnCheckInItemBodyReplyMin = 1;
+export const workOnCheckInItemBodyReplyMax = 16000;
+
 export const WorkOnCheckInItemBody = zod
   .object({
     startInConversation: zod
@@ -1335,10 +1425,23 @@ export const WorkOnCheckInItemBody = zod
       .describe(
         "Where the item goes to a conversation of the caller's own with its Bot, start the Bot on it there now, with the item as the Bot's instruction and nothing sent in the caller's name, and answer with `conversation.started` true. Absent or false, the caller is answered with the message to send, as before. Ignored where the item becomes a task.",
       ),
+    reply: zod
+      .string()
+      .min(workOnCheckInItemBodyReplyMin)
+      .max(workOnCheckInItemBodyReplyMax)
+      .optional()
+      .describe(
+        "The person's reply, from the item's own page. With startInConversation, the server starts the Bot on it in the item's own conversation, with the item as context and the reply on the turn's origin line (TurnOrigin.reply), and nothing else is sent. For an item already started in its own conversation, nothing is started: the answer names that conversation with started false, and the caller sends the reply there as an ordinary message. Ignored without startInConversation. Sent only where getDeployment says itemConversations: a server from before refuses a field it doesn't know.",
+      ),
   })
   .describe(
     "How to work on an item. Every field is optional; an empty body or none works on it as before.",
   );
+
+export const workOnCheckInItemResponseCheckInItemNextStepsItemMin = 1;
+export const workOnCheckInItemResponseCheckInItemNextStepsItemMax = 80;
+
+export const workOnCheckInItemResponseCheckInItemNextStepsMax = 3;
 
 export const WorkOnCheckInItemResponse = zod
   .object({
@@ -1437,6 +1540,30 @@ export const WorkOnCheckInItemResponse = zod
           .describe(
             "Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.",
           ),
+        nextSteps: zod
+          .array(
+            zod
+              .string()
+              .min(workOnCheckInItemResponseCheckInItemNextStepsItemMin)
+              .max(workOnCheckInItemResponseCheckInItemNextStepsItemMax),
+          )
+          .max(workOnCheckInItemResponseCheckInItemNextStepsMax)
+          .optional()
+          .describe(
+            "What the Bot suggested the person reply with, in its order, written when it raised the item: an app offers each as a reply on the item's page. Empty when it wrote none. Absent from a server from before.",
+          ),
+        replyBotId: zod
+          .string()
+          .optional()
+          .describe(
+            "The Bot a reply or Work on it goes to: the Bot that raised it, or, for a Chief of Staff's item that came from exactly one other Bot, that Bot, which does the work. Absent from a server from before.",
+          ),
+        foundBy: zod
+          .string()
+          .optional()
+          .describe(
+            "What found it, in words an app shows beside it: Watching {subject} for a check-in that watches something named, Chief of Staff's look for a Chief of Staff's item. Absent when neither, and from a server from before.",
+          ),
       })
       .describe(
         "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -1516,6 +1643,11 @@ export const DismissCheckInItemHeader = zod.object({
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
+
+export const dismissCheckInItemResponseCheckInItemNextStepsItemMin = 1;
+export const dismissCheckInItemResponseCheckInItemNextStepsItemMax = 80;
+
+export const dismissCheckInItemResponseCheckInItemNextStepsMax = 3;
 
 export const DismissCheckInItemResponse = zod.object({
   checkInItem: zod
@@ -1613,6 +1745,30 @@ export const DismissCheckInItemResponse = zod.object({
         .describe(
           "Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.",
         ),
+      nextSteps: zod
+        .array(
+          zod
+            .string()
+            .min(dismissCheckInItemResponseCheckInItemNextStepsItemMin)
+            .max(dismissCheckInItemResponseCheckInItemNextStepsItemMax),
+        )
+        .max(dismissCheckInItemResponseCheckInItemNextStepsMax)
+        .optional()
+        .describe(
+          "What the Bot suggested the person reply with, in its order, written when it raised the item: an app offers each as a reply on the item's page. Empty when it wrote none. Absent from a server from before.",
+        ),
+      replyBotId: zod
+        .string()
+        .optional()
+        .describe(
+          "The Bot a reply or Work on it goes to: the Bot that raised it, or, for a Chief of Staff's item that came from exactly one other Bot, that Bot, which does the work. Absent from a server from before.",
+        ),
+      foundBy: zod
+        .string()
+        .optional()
+        .describe(
+          "What found it, in words an app shows beside it: Watching {subject} for a check-in that watches something named, Chief of Staff's look for a Chief of Staff's item. Absent when neither, and from a server from before.",
+        ),
     })
     .describe(
       "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -1681,6 +1837,11 @@ export const GiveCheckInItemFeedbackBody = zod.object({
       "For not_useful, why, in the person's own words. Ignored for useful.",
     ),
 });
+
+export const giveCheckInItemFeedbackResponseCheckInItemNextStepsItemMin = 1;
+export const giveCheckInItemFeedbackResponseCheckInItemNextStepsItemMax = 80;
+
+export const giveCheckInItemFeedbackResponseCheckInItemNextStepsMax = 3;
 
 export const GiveCheckInItemFeedbackResponse = zod.object({
   checkInItem: zod
@@ -1777,6 +1938,30 @@ export const GiveCheckInItemFeedbackResponse = zod.object({
         .nullish()
         .describe(
           "Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.",
+        ),
+      nextSteps: zod
+        .array(
+          zod
+            .string()
+            .min(giveCheckInItemFeedbackResponseCheckInItemNextStepsItemMin)
+            .max(giveCheckInItemFeedbackResponseCheckInItemNextStepsItemMax),
+        )
+        .max(giveCheckInItemFeedbackResponseCheckInItemNextStepsMax)
+        .optional()
+        .describe(
+          "What the Bot suggested the person reply with, in its order, written when it raised the item: an app offers each as a reply on the item's page. Empty when it wrote none. Absent from a server from before.",
+        ),
+      replyBotId: zod
+        .string()
+        .optional()
+        .describe(
+          "The Bot a reply or Work on it goes to: the Bot that raised it, or, for a Chief of Staff's item that came from exactly one other Bot, that Bot, which does the work. Absent from a server from before.",
+        ),
+      foundBy: zod
+        .string()
+        .optional()
+        .describe(
+          "What found it, in words an app shows beside it: Watching {subject} for a check-in that watches something named, Chief of Staff's look for a Chief of Staff's item. Absent when neither, and from a server from before.",
         ),
     })
     .describe(

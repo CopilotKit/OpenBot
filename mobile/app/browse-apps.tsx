@@ -76,7 +76,7 @@ export default function BrowseApps() {
         setError(
           failure instanceof Error
             ? failure.message
-            : "Couldn't load the apps you can connect. Try again in a moment.",
+            : "Couldn't load connectors. Try again in a moment.",
         );
     } finally {
       if (asked.current === search) setLoading(false);
@@ -161,17 +161,17 @@ export default function BrowseApps() {
   const intro = !about.data
     ? undefined
     : personal
-      ? "Connect an app so your Bots can use it."
+      ? "Connect an account so your Bots can use the service."
       : mayAdd
-        ? "Connect an app to use it yourself. Everyone in your organization can then connect their own account."
-        : "Find an app and ask an admin for it. Once it's ready, connect your own account.";
+        ? "Add a connector and connect your account. Everyone in your organization can then connect their own account."
+        : "Request a connector from an admin. Once it's available, connect your own account.";
   const count =
     listing?.search !== term
       ? ""
       : term
         ? `${listing.total} ${listing.total === 1 ? "match" : "matches"}`
         : listing.total
-          ? `${listing.total} apps. Search by name to narrow them.`
+          ? `${listing.total} connectors. Search by name to narrow them.`
           : "";
   return (
     <Screen>
@@ -192,14 +192,14 @@ export default function BrowseApps() {
               <Text tone="muted" className="text-sm">
                 {intro}{" "}
                 {personal
-                  ? "OpenBot hasn't reviewed these apps."
-                  : "Nobody here has reviewed these apps."}
+                  ? "OpenBot hasn't reviewed these connectors."
+                  : "Nobody here has reviewed these connectors."}
               </Text>
             ) : null}
             <SearchField
               value={search}
               onChangeText={setSearch}
-              placeholder="Search by app name"
+              placeholder="Search by connector name"
             />
             <Notice message={action.error || error || about.error} />
             {count ? (
@@ -237,13 +237,13 @@ export default function BrowseApps() {
               <EmptyState
                 icon={IconPlug}
                 title="No matches"
-                description={`No app matches “${term}”.`}
+                description={`No connector matches “${term}”.`}
               />
             ) : (
               <EmptyState
                 icon={IconPlug}
-                title="No apps"
-                description="No apps to show yet. Try again in a moment."
+                title="No connectors"
+                description="No connectors to show yet. Try again in a moment."
               />
             )
           ) : (
