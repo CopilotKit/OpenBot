@@ -3,10 +3,12 @@
  * on the phone.
  *
  * - A line saying everyone here sees the whole conversation, then People (the reader first, as "You") and Bots.
- * - A person is a circle; a Bot its orb in its finish. Under a name: who started it, or that they haven't signed in
- *   yet (S6's pending people).
- * - Leave on the reader's own row, in the alert colour; Remove (an X) on everyone else's, for the person who started
- *   it. A Bot comes out by its starter or its owner while another stays. Every one of them asks first.
+ * - A person is a circle; a Bot its orb in its finish. Under a name: Owner, or that they haven't signed in yet (S6's
+ *   pending people).
+ * - Leave on the reader's own row, in the alert colour; Remove (an X) on everyone else's, for the owner. Make owner
+ *   beside it, for the owner, on anybody else who has signed in and can post: once the server has handed it over, the
+ *   new owner is marked and the one before loses Remove and Make owner and gains Leave. A Bot comes out by the
+ *   conversation's owner or its own while another stays. Every one of them asks first.
  * - "Add someone" and "Add a Bot" open a searchable multi-select with a count and one Add; Back cancels it.
  * - Tapping a Bot starts a message to it in the conversation ("Mention in conversation").
  * - Taken out while it is open, it says so in place at once (./access.ts).
@@ -52,6 +54,7 @@ import {
   membersQuery,
   removeBot,
   removePerson,
+  setOwner,
 } from "./people";
 import {
   addUnavailable,
@@ -62,7 +65,6 @@ import {
   memberKeys,
   PEOPLE_TITLE,
   peopleOf,
-  personAction,
   personName,
 } from "./people-rules";
 import {
@@ -75,12 +77,14 @@ import {
   type Confirmation,
   conversationCalled,
   leaveConfirmation,
+  MAKE_OWNER,
   MENTION_IN_CONVERSATION,
-  memberStatus,
+  makeOwnerConfirmation,
+  OWNER_NOT_CHANGED,
+  ownerNowSaid,
   PEOPLE_COPY,
   PEOPLE_SECTION,
-  peopleInOrder,
-  personLine,
+  personRows,
   removeBotConfirmation,
   removePersonConfirmation,
   selectedCount,
@@ -88,12 +92,51 @@ import {
 import { usePeopleSearch } from "./use-people-search";
 import { sharedFailureSaid } from "./words";
 
-/** Ask first, as the design's dialogs do: Cancel, and the action in the alert colour. */
-function confirm(asked: Confirmation, then: () => void) {
+/**
+ * Ask first, as the design's dialogs do: Cancel, and the action, in the alert colour where it takes somebody out or
+ * the person leaves (Make owner takes nobody out, so it is drawn plain, as the web app's is).
+ */
+function confirm(asked: Confirmation, then: () => void, destructive = true) {
   Alert.alert(asked.title, asked.body, [
     { text: "Cancel", style: "cancel" },
-    { text: asked.action, style: "destructive", onPress: then },
+    {
+      text: asked.action,
+      style: destructive ? "destructive" : "default",
+      onPress: then,
+    },
   ]);
+}
+
+/** Make owner: the design's bordered action (people.css `.people-act`, phone): 14px at 510, muted, 44 tall. */
+function MakeOwnerButton({
+  name,
+  busy,
+  onPress,
+}: {
+  name: string;
+  busy: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${MAKE_OWNER}: ${name}`}
+      accessibilityState={{ disabled: busy }}
+      disabled={busy}
+      onPress={onPress}
+      className="items-center justify-center rounded-[3px] border border-border active:bg-fill"
+      style={{
+        minHeight: 44,
+        minWidth: 44,
+        paddingHorizontal: 11,
+        opacity: busy ? 0.5 : 1,
+      }}
+    >
+      <Text className="text-muted" style={{ fontSize: 14, fontWeight: "500" }}>
+        {MAKE_OWNER}
+      </Text>
+    </Pressable>
+  );
 }
 
 /** A section's name: 13px at 530, muted. */
@@ -263,6 +306,8 @@ export function RedesignedPeople({
   const [told, setTold] = useState(() => wasLost(channelId));
   useEffect(() => onLost(channelId, () => setTold(true)), [channelId]);
   const [failure, setFailure] = useState<{ code?: string; message: string }>();
+  // What was last done, for the line under the list and a screen reader: the web app's.
+  const [said, setSaid] = useState<string>();
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [adding, setAdding] = useState<Adding | null>(null);
   const [typed, setTyped] = useState("");
@@ -285,11 +330,6 @@ export function RedesignedPeople({
 
   const list = members.data ?? [];
   const people = peopleOf(list);
-  const statusOf = new Map(
-    list
-      .filter((member) => member.kind === "person")
-      .map((member) => [member.id, memberStatus(member)]),
-  );
   const inBots = botsOf(list);
   const mine = bots.data ?? [];
   const iCreated = iStarted(people, me);
@@ -327,6 +367,20 @@ export function RedesignedPeople({
         .catch(failed("That person could not be removed."))
         .finally(() => mark(userId, false));
     });
+  const makeOwner = (userId: string, name: string) =>
+    confirm(
+      makeOwnerConfirmation(name),
+      () => {
+        setFailure(undefined);
+        setSaid(undefined);
+        mark(userId, true);
+        setOwner(channelId, userId)
+          .then(() => setSaid(ownerNowSaid(name)))
+          .catch(failed(OWNER_NOT_CHANGED))
+          .finally(() => mark(userId, false));
+      },
+      false,
+    );
   const removeOneBot = (bot: SheetBot) =>
     confirm(removeBotConfirmation(bot.name), () => {
       setFailure(undefined);
@@ -423,6 +477,7 @@ export function RedesignedPeople({
   return (
     <ScrollScreen>
       <PeopleSheetView
+        said={said}
         failure={
           failure
             ? sharedFailureSaid(failure.code, failure.message)
@@ -430,21 +485,26 @@ export function RedesignedPeople({
               ? members.error.message
               : undefined
         }
-        people={peopleInOrder(people, me).map(
-          ({ person, title: name, self }) => {
-            const status = statusOf.get(person.userId) ?? "member";
-            const action = personAction(person, {
-              me,
-              iCreated,
-              joining: busy.has(person.userId) && !self,
-            });
+        people={personRows(list, { me, busy, offered }).map(
+          ({
+            person,
+            title: name,
+            self,
+            status,
+            line,
+            action,
+            makeOwner: handOver,
+          }) => {
             return {
               id: person.userId,
               title: name,
               face: personName(person),
-              line: personLine(person, status),
+              line,
               action,
               busy: busy.has(person.userId),
+              onMakeOwner: handOver
+                ? () => makeOwner(person.userId, personName(person))
+                : undefined,
               onAction:
                 action === "Leave"
                   ? leave
@@ -503,6 +563,8 @@ export type SheetPerson = {
   action: "Leave" | "Remove" | null;
   busy: boolean;
   onAction?: () => void;
+  /** Make owner: offered to the owner on the row of anybody else in it who can own it. */
+  onMakeOwner?: () => void;
   onPress?: () => void;
 };
 export type SheetBotRow = {
@@ -515,12 +577,15 @@ export type SheetBotRow = {
 /** The sheet as drawn: the gallery shows it with sample rows. */
 export function PeopleSheetView({
   failure,
+  said,
   people,
   bots,
   onAddSomeone,
   onAddBot,
 }: {
   failure?: string;
+  /** What was last done, under the list: "Grace is the owner now." */
+  said?: string;
   people: readonly SheetPerson[];
   bots: readonly SheetBotRow[];
   onAddSomeone?: () => void;
@@ -564,17 +629,43 @@ export function PeopleSheetView({
                     Leave
                   </Text>
                 </Pressable>
-              ) : person.action === "Remove" && person.onAction ? (
-                <GlyphButton
-                  icon={IconX}
-                  label={`Remove ${person.title}`}
-                  disabled={person.busy}
-                  onPress={person.onAction}
-                />
+              ) : person.onMakeOwner ||
+                (person.action === "Remove" && person.onAction) ? (
+                <View className="flex-row items-center" style={{ gap: 4 }}>
+                  {person.onMakeOwner ? (
+                    <MakeOwnerButton
+                      name={person.title}
+                      busy={person.busy}
+                      onPress={person.onMakeOwner}
+                    />
+                  ) : null}
+                  {person.action === "Remove" && person.onAction ? (
+                    <GlyphButton
+                      icon={IconX}
+                      label={`Remove ${person.title}`}
+                      disabled={person.busy}
+                      onPress={person.onAction}
+                    />
+                  ) : null}
+                </View>
               ) : undefined
             }
           />
         ))}
+        {said ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            className="text-muted"
+            style={{
+              fontSize: 13,
+              lineHeight: 18,
+              marginTop: 4,
+              marginHorizontal: 10,
+            }}
+          >
+            {said}
+          </Text>
+        ) : null}
         {onAddSomeone ? (
           <AddRow
             icon={IconUserPlus}

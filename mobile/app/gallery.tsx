@@ -1160,10 +1160,9 @@ export default function Gallery() {
                   id: "me",
                   title: "You",
                   face: "Ada Lovelace",
-                  line: "Started this conversation",
-                  action: "Leave",
+                  line: "Owner",
+                  action: null,
                   busy: false,
-                  onAction: () => {},
                 },
                 {
                   id: "grace",
@@ -1172,6 +1171,7 @@ export default function Gallery() {
                   action: "Remove",
                   busy: false,
                   onAction: () => {},
+                  onMakeOwner: () => {},
                   onPress: () => {},
                 },
                 {
@@ -1199,6 +1199,60 @@ export default function Gallery() {
               ]}
               onAddSomeone={() => {}}
               onAddBot={() => {}}
+            />
+            {/* Make owner: after Ada handed it to Grace (Ada now leaves, Grace owns it), and refused. */}
+            <PeopleSheetView
+              said="Grace Hopper is the owner now."
+              people={[
+                {
+                  id: "me",
+                  title: "You",
+                  face: "Ada Lovelace",
+                  action: "Leave",
+                  busy: false,
+                  onAction: () => {},
+                },
+                {
+                  id: "grace",
+                  title: "Grace Hopper",
+                  face: "Grace Hopper",
+                  line: "Owner",
+                  action: null,
+                  busy: false,
+                  onPress: () => {},
+                },
+              ]}
+              bots={[
+                {
+                  bot: { id: "research", name: "Research" },
+                  busy: false,
+                  onPress: () => {},
+                },
+              ]}
+              onAddSomeone={() => {}}
+            />
+            <PeopleSheetView
+              failure="Only the owner of this conversation can make someone else the owner."
+              people={[
+                {
+                  id: "me",
+                  title: "You",
+                  face: "Ada Lovelace",
+                  line: "Owner",
+                  action: null,
+                  busy: false,
+                },
+                {
+                  id: "grace",
+                  title: "Grace Hopper",
+                  face: "Grace Hopper",
+                  action: "Remove",
+                  busy: false,
+                  onAction: () => {},
+                  onMakeOwner: () => {},
+                },
+              ]}
+              bots={[]}
             />
             <AddPicker
               title="Add someone"

@@ -35,7 +35,10 @@ import {
 import {
   conversationCalled,
   leaveConfirmation,
+  makeOwnerConfirmation,
+  mayMakeOwner,
   memberStatus,
+  ownerNowSaid,
   peopleInOrder,
   personLine,
   removeBotConfirmation,
@@ -306,10 +309,37 @@ describe("the People sheet asks first, in the design's words", () => {
     expect(personLine(people[1] as never, "pending")).toBe(
       "Hasn't signed in yet",
     );
-    expect(personLine(people[0] as never, "member")).toBe(
-      "Started this conversation",
-    );
+    // The owner, as the web app's new People panel says it: still true once it is handed over, as "started it" isn't.
+    expect(personLine(people[0] as never, "member")).toBe("Owner");
     expect(personLine(people[1] as never, "member")).toBeUndefined();
+  });
+
+  test("Make owner is offered by the owner only, on somebody else who has signed in and can post, and asks first in the web app's words", () => {
+    const grace = { userId: "p_grace" };
+    const asOwner = {
+      me: "p_ada",
+      iOwn: true,
+      status: "member" as const,
+      access: undefined,
+      busy: false,
+    };
+    expect(mayMakeOwner(grace, asOwner)).toBe(true);
+    expect(mayMakeOwner(grace, { ...asOwner, access: "read_reply" })).toBe(
+      true,
+    );
+    // Not the owner; their own row; pending; read only, or an access the app doesn't know; a write out on the row.
+    expect(mayMakeOwner(grace, { ...asOwner, iOwn: false })).toBe(false);
+    expect(mayMakeOwner({ userId: "p_ada" }, asOwner)).toBe(false);
+    expect(mayMakeOwner(grace, { ...asOwner, status: "pending" })).toBe(false);
+    expect(mayMakeOwner(grace, { ...asOwner, access: "read" })).toBe(false);
+    expect(mayMakeOwner(grace, { ...asOwner, access: "comment" })).toBe(false);
+    expect(mayMakeOwner(grace, { ...asOwner, busy: true })).toBe(false);
+    expect(makeOwnerConfirmation("Grace Hopper")).toEqual({
+      title: "Make Grace Hopper the owner?",
+      body: "They'll decide who is in this conversation, and you'll be able to leave it.",
+      action: "Make owner",
+    });
+    expect(ownerNowSaid("Grace Hopper")).toBe("Grace Hopper is the owner now.");
   });
 
   test("tapping a Bot on the sheet starts a message to it, once", () => {
