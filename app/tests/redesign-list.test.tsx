@@ -279,7 +279,25 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
             expect(fills.drawn).toBe(fills.finish);
             expect(fills.drawn).not.toBe(fills.plain);
             const row = await box(page, "#topicList button[data-topic]");
-            expect(row.height).toBe(36);
+            // A finger's 44px target in the phone layout (the design's `tap`), 36px elsewhere.
+            expect(row.height).toBe(width < 768 ? 44 : 36);
+            // The drawn-on-demand rows sit one under the next, 2px apart, whatever their height.
+            // Found on Dec 31: placed at a fixed 36px, the phone's 44px rows overlapped.
+            const steps = await page.evaluate(() => {
+              const tops = [
+                ...document.querySelectorAll<HTMLElement>(
+                  '#topicList [data-bucket="recent"] button[data-topic]',
+                ),
+              ]
+                .slice(0, 4)
+                .map((one) => one.getBoundingClientRect());
+              return tops
+                .slice(1)
+                .map((one, index) =>
+                  Math.round(one.top - (tops[index]?.bottom ?? 0)),
+                );
+            });
+            expect(steps).toEqual([2, 2, 2]);
             if (width >= 768) {
               // Measured from the list's own left edge: the design draws it at 66, after the Bot rail.
               const list = await box(page, "#chatListRail");

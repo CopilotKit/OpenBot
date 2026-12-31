@@ -727,6 +727,8 @@ function VirtualRows({
             className="virtual-line"
             data-index={one.index}
             key={one.key}
+            // Measured, not assumed: a row is 36px, or a finger's 44px where the design's `tap` holds.
+            ref={virtualizer.measureElement}
             style={{ transform: `translateY(${one.start - scrollMargin}px)` }}
           >
             {children(row, one.index)}
