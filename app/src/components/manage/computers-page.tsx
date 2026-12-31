@@ -1,4 +1,3 @@
-import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
 import { formatTime } from "@openbot/shared/time-text";
 import {
   keepPreviousData,
@@ -77,10 +76,16 @@ import {
 import {
   deploymentCapabilitiesQueryOptions,
   useNoBotComputers,
+  useRedesign,
 } from "@/lib/deployment/queries";
 import { FailureNotice, isHeld } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { SEARCH_MAX } from "@/lib/people/queries";
+import {
+  ComputerFleetRow,
+  isOwnBrowser,
+  useComputerWords,
+} from "./computer-pages";
 import { ComputerRetentionNotice } from "./computer-retention-notice";
 import {
   RestoreComputerDialog,
@@ -90,14 +95,6 @@ import {
 /** One row's identity: the computer, and on a shared computer the Bot's seat on it. */
 function rowId(computer: ComputerProfile): string {
   return `${computer.computer}|${computer.botId ?? ""}`;
-}
-
-/**
- * A person's own OpenBot browser, the one Teach a Bot records in. It is listed beside the Bots' browsers, under an id
- * that is no Bot's, so it read "A Bot no longer here" until it was named for what it is.
- */
-function isOwnBrowser(computer: ComputerProfile): boolean {
-  return computer.botId !== undefined && isPersonBrowserId(computer.botId);
 }
 
 /**
@@ -172,8 +169,6 @@ export function ComputersPage({
   const restoreOther = useConfirmation();
   const queryClient = useQueryClient();
   const nameFor = useBotNames();
-  // Where the row already names the person: "Sam Lee · General Assistant".
-  const ownNameFor = useBotNames({ whose: false });
   /*
    * The person's own OpenBot browser is cleared the way Teach a Bot clears it: a recording in it ends first, and its
    * Recorder connection ends with the profile. A Bot's Reset does neither.
@@ -283,6 +278,13 @@ export function ComputersPage({
         (computer) => agentId === undefined || computer.botId === agentId,
       ) ?? null;
   const isolation = fleet.data?.pages[0]?.isolation ?? null;
+  const words = useComputerWords(isolation);
+  /*
+   * In the new design, Admin's list is the fleet: each row opens the computer's own page, where every
+   * change is made, each asking on a page of its own first (`computer-pages.tsx`). The personal
+   * edition and a Bot's own page keep their rows and buttons.
+   */
+  const fleetRows = useRedesign() && !personal && !agentId && !embedded;
   const searched = searchable && query !== "";
   /*
    * A list that could not be read. A refused stop, reset or update is said beside the buttons
@@ -323,23 +325,10 @@ export function ComputersPage({
    * computer a row is one person's seat on one Bot, so it names both.
    */
   const titleOf = (computer: ComputerProfile): string => {
-    if (isOwnBrowser(computer)) {
-      if (personal) return "Your OpenBot browser";
-      const owner = computer.person?.name ?? computer.person?.email;
-      return owner
-        ? `${owner}'s OpenBot browser`
-        : "A person's OpenBot browser";
-    }
+    if (!personal) return words.titleOf(computer);
+    if (isOwnBrowser(computer)) return "Your OpenBot browser";
     // One person, so a row is one of their Bots.
-    if (personal) return computer.botId ? nameFor(computer.botId) : "Computer";
-    const person =
-      computer.person?.name ?? computer.person?.email ?? computer.personId;
-    if (computer.kind === "person") {
-      return computer.botId
-        ? `${person} · ${ownNameFor(computer.botId)}`
-        : `${person}'s computer`;
-    }
-    return computer.botId ? nameFor(computer.botId) : computer.computer;
+    return computer.botId ? nameFor(computer.botId) : "Computer";
   };
 
   /** Whose computer a row is, for the dialog that lists its saved copies. */
@@ -354,17 +343,7 @@ export function ComputersPage({
   };
 
   /** What a row carries, said once before its state. */
-  const scopeOf = (computer: ComputerProfile): string => {
-    if (isOwnBrowser(computer)) return "Their own browser for Teach a Bot";
-    if (computer.kind === "person") {
-      return computer.botId
-        ? "This person's profile and folder for this Bot"
-        : "Runs every Bot this person uses";
-    }
-    return isolation === "shared"
-      ? "This Bot's profile from before each person had their own"
-      : "Isolated: a computer of its own, shared by everyone who uses it";
-  };
+  const scopeOf = words.scopeOf;
 
   /** Whether its browser runs, and when it starts again. */
   const stateOf = (computer: ComputerProfile): string => {
@@ -542,6 +521,12 @@ export function ComputersPage({
             <PageRows>
               {computers.map((computer, index) => (
                 <StaggerItem index={index} key={rowId(computer)}>
+                  {fleetRows ? (
+                    <ComputerFleetRow
+                      computer={computer}
+                      isolation={isolation}
+                    />
+                  ) : (
                   <Item size="sm">
                     {/*
                      * Up to three buttons sit beside the words. Held to a width a name can be read in,
@@ -623,6 +608,7 @@ export function ComputersPage({
                       )}
                     </ItemActions>
                   </Item>
+                  )}
                   {index !== computers.length - 1 && <Separator />}
                 </StaggerItem>
               ))}
@@ -760,7 +746,8 @@ export function ComputersPage({
       </Dialog>
 
       {/* What Stop, Reset and Update do, which is about computers: not said where there are none. */}
-      {(agentId && !admin) || noComputers ? null : personal ? (
+      {/* The new design's list has no buttons: each change says what it does on its own page. */}
+      {(agentId && !admin) || noComputers || fleetRows ? null : personal ? (
         <p className="mt-4 text-muted-foreground text-sm">
           <strong>Stop browser</strong> closes a browser and keeps its sign-ins.
           It starts again the next time it's needed. <strong>Reset</strong>{" "}
