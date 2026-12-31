@@ -1,11 +1,5 @@
 import { Toast as ToastPrimitive } from "@base-ui/react/toast";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-} from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
 import {
   Toast,
   ToastAction,
@@ -16,6 +10,7 @@ import {
   ToastTitle,
   ToastViewport,
 } from "@/components/ui/toast";
+import { keyOf } from "@/lib/hotkeys/hotkeys";
 import { useShell } from "../shell-state";
 import { ListIcon } from "./icons";
 
@@ -81,7 +76,7 @@ export function useUndoToast(): { offer: Offer; toaster: ReactNode } {
     const keydown = (event: KeyboardEvent) => {
       if (
         !current.current ||
-        event.key.toLowerCase() !== "z" ||
+        keyOf(event) !== "z" ||
         !(event.metaKey || event.ctrlKey) ||
         event.shiftKey ||
         event.altKey ||
@@ -145,7 +140,11 @@ function UndoList({
     >
       <ToastContent className="undo-content">
         <ToastTitle className="undo-text" />
-        <ToastAction className="undo-action" onClick={take} render={<button type="button" />}>
+        <ToastAction
+          className="undo-action"
+          onClick={take}
+          render={<button type="button" />}
+        >
           Undo
         </ToastAction>
         <ToastClose

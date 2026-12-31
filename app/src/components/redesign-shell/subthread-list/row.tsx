@@ -1,4 +1,4 @@
-import { memo, type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, memo, useState } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -7,7 +7,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ListIcon } from "./icons";
-import { botColors, type ListRow } from "./rows";
+import { type ListRow, rowFinish } from "./rows";
 
 /** Which section a row is drawn in. */
 export type Group = "pinned" | "review" | "rest";
@@ -41,6 +41,7 @@ export const SubthreadRowView = memo(function SubthreadRowView({
   working,
   draft,
   botName,
+  seed,
   archive,
   actions,
 }: {
@@ -57,6 +58,8 @@ export const SubthreadRowView = memo(function SubthreadRowView({
   draft: boolean;
   /** Its Bot's name, said at Home where every Bot's subthreads are listed together. */
   botName: string | undefined;
+  /** Its Bot's seed, for the Bot's finish: its open fill and unread dot. */
+  seed: string | undefined;
   /** Whether archive is offered (the server keeps the person's own order). */
   archive: boolean;
   actions: RowActions;
@@ -104,11 +107,7 @@ export const SubthreadRowView = memo(function SubthreadRowView({
       data-chat-key={row.id}
       data-group={group}
       data-pinned={pinned ? "" : undefined}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        setMenu(true);
-      }}
-      style={botColors(row.botId)}
+      {...rowFinish(seed)}
     >
       {canMove ? (
         <span aria-hidden="true" className="pin-grip" title="Drag to reorder">
@@ -124,6 +123,10 @@ export const SubthreadRowView = memo(function SubthreadRowView({
         data-ref={row.id}
         data-topic=""
         onClick={() => actions.open(row)}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          setMenu(true);
+        }}
         onKeyDown={keys}
         title={name}
         type="button"
@@ -139,7 +142,11 @@ export const SubthreadRowView = memo(function SubthreadRowView({
           </span>
         ) : null}
         {flag || unread ? (
-          <span aria-hidden="true" className="row-flag" title={flag ? "Draft" : undefined}>
+          <span
+            aria-hidden="true"
+            className="row-flag"
+            title={flag ? "Draft" : undefined}
+          >
             {flag ? <ListIcon.draft /> : null}
             {unread ? <span className="unread-dot" /> : null}
           </span>
@@ -193,7 +200,10 @@ export const SubthreadRowView = memo(function SubthreadRowView({
                 {row.archived ? "Unarchive" : "Archive"}
               </DropdownMenuItem>
             ) : null}
-            <DropdownMenuItem onClick={() => actions.remove(row)} variant="destructive">
+            <DropdownMenuItem
+              onClick={() => actions.remove(row)}
+              variant="destructive"
+            >
               <ListIcon.remove />
               Delete
             </DropdownMenuItem>

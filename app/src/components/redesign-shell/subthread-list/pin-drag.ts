@@ -5,8 +5,8 @@ import {
   pinEdgeScroll,
   pinSettle,
   pinTarget,
-  SWALLOW_CLICK_MS,
   type Slot,
+  SWALLOW_CLICK_MS,
   slot,
 } from "@/lib/sidebar-layout/drag-maths";
 
@@ -178,7 +178,11 @@ export function startPinDrag(
     slots = items
       .map((el) => {
         const rect = el.getBoundingClientRect();
-        return { ...slot(rect.top - top, rect.height), el, key: el.dataset[KEY] as string };
+        return {
+          ...slot(rect.top - top, rect.height),
+          el,
+          key: el.dataset[KEY] as string,
+        };
       })
       .sort((a, b) => a.y - b.y);
     from = to = slots.findIndex((one) => one.el === source);
@@ -299,7 +303,11 @@ export function startPinDrag(
     if (end.type === "lostpointercapture" && end.target !== handle) return;
     if (end.pointerId === event.pointerId) finish(end);
   };
-  for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const)
+  for (const type of [
+    "pointerup",
+    "pointercancel",
+    "lostpointercapture",
+  ] as const)
     window.addEventListener(type, ended, capture);
   for (const type of ["blur", "resize", "pagehide"] as const)
     window.addEventListener(type, cancel, { signal: controller.signal });
@@ -335,6 +343,10 @@ export function settleRows(
     const id = el.dataset[KEY] as string;
     const was = prior.get(id);
     if (was === undefined) continue;
-    settleRow(el, was - el.getBoundingClientRect().top, id === key ? velocity : 0);
+    settleRow(
+      el,
+      was - el.getBoundingClientRect().top,
+      id === key ? velocity : 0,
+    );
   }
 }

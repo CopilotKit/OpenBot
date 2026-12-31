@@ -1,8 +1,6 @@
-import type { CSSProperties } from "react";
-import { orbColor } from "@/components/agents/bot-orb";
 import { conversationTitle } from "@/lib/channels/label";
 import type { ChannelSummary } from "@/lib/channels/queries";
-import { orbLook } from "@/lib/orb-look";
+import { finishAttributes } from "@/lib/finish";
 import type { SubthreadRow } from "@/lib/sidebar-layout/subthread-sections";
 
 /** A subthread as the list draws it: the rules' row, with the conversation it came from. */
@@ -31,13 +29,14 @@ export function listRow(channel: ChannelSummary): ListRow {
 }
 
 /**
- * A Bot's colours for what the list fills with them: its own colour (`--bot`), from which the row it
- * has open, and its main chat when open, are filled. Stand-ins until the design's per-Bot palette
- * lands as tokens (list.css reads them).
+ * What puts a row in its Bot's finish (the selected fill, its marker, the unread dot): the Bot's
+ * saved finish once Bots carry one, its seed's until then. Nothing for a row with no Bot known.
  */
-export function botColors(seed: string | undefined): CSSProperties {
-  if (!seed) return {};
-  return { "--bot": orbColor(orbLook(seed)) } as CSSProperties;
+export function rowFinish(
+  seed: string | undefined,
+  saved?: string | null,
+): { "data-finish"?: string } {
+  return seed ? finishAttributes(seed, saved) : {};
 }
 
 /** The order the list is in, as one string, for effects that wait for a new order. */

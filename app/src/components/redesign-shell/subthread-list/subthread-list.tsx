@@ -2,8 +2,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type PointerEvent as ReactPointerEvent,
   type RefObject,
   useCallback,
   useEffect,
@@ -13,6 +13,15 @@ import {
   useState,
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import {
+  isWorking,
+  NONE_DELEGATING,
+} from "@/components/app-sidebar/conversations-panel";
+import {
+  conversationDraftKey,
+  readSavedDraft,
+  savedDraftKey,
+} from "@/components/channels/composer/saved-draft";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
 import { RenameConversationDialog } from "@/components/channels/rename-conversation-dialog";
 import { toast } from "@/components/ui/toast";
@@ -24,7 +33,11 @@ import {
   setChannelPinnedMutationOptions,
 } from "@/lib/channels/mutations";
 import { isUnread } from "@/lib/channels/unread";
-import { failureToastType, loadFailure, loadFailureText } from "@/lib/load-failure";
+import {
+  failureToastType,
+  loadFailure,
+  loadFailureText,
+} from "@/lib/load-failure";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
 import { movePinMutationOptions } from "@/lib/sidebar-layout/mutations";
 import {
@@ -37,25 +50,19 @@ import {
 } from "@/lib/sidebar-layout/subthread-sections";
 import { delegatingConversationsQueryOptions } from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
-import {
-  conversationDraftKey,
-  readSavedDraft,
-  savedDraftKey,
-} from "@/components/channels/composer/saved-draft";
-import { isWorking, NONE_DELEGATING } from "@/components/app-sidebar/conversations-panel";
 import { type ShellScope, useShell } from "../shell-state";
 import { ListIcon } from "./icons";
 import { lastPressWasKey } from "./modality";
 import {
   type PinDrop,
   pinDragActive,
+  pinRows,
   settleRows,
   startPinDrag,
   stopRow,
-  pinRows,
 } from "./pin-drag";
 import { type Group, type RowActions, SubthreadRowView } from "./row";
-import { botColors, type ListRow, orderOf } from "./rows";
+import { type ListRow, orderOf, rowFinish } from "./rows";
 import { DriverFilterMenu, Section } from "./section";
 import { useUndoToast } from "./undo-toast";
 import { scopeKey, useDriverFilter, useSubthreads } from "./use-subthreads";
@@ -118,7 +125,9 @@ function ScopedList({ scope }: { scope: ShellScope }) {
   const openMain = useOpenMainChat();
   const bots = useQuery(agentListQueryOptions()).data;
   const bot =
-    scope.kind === "bot" ? bots?.find((one) => one.id === scope.botId) : undefined;
+    scope.kind === "bot"
+      ? bots?.find((one) => one.id === scope.botId)
+      : undefined;
   const [filter, setFilter] = useDriverFilter(scope);
   const subthreads = useSubthreads(scope, filter);
   const { personalOrder } = subthreads;
@@ -132,7 +141,9 @@ function ScopedList({ scope }: { scope: ShellScope }) {
 
   const move = useMutation(movePinMutationOptions(queryClient));
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
-  const setArchived = useMutation(setChannelArchivedMutationOptions(queryClient));
+  const setArchived = useMutation(
+    setChannelArchivedMutationOptions(queryClient),
+  );
 
   const sections = useMemo(
     () => subthreadSections(subthreads.rows, shownFilter),
@@ -144,7 +155,8 @@ function ScopedList({ scope }: { scope: ShellScope }) {
     if (!shown) return sections.pinned;
     const place = new Map(shown.map((id, i) => [id, i]));
     return [...sections.pinned].sort(
-      (a, b) => (place.get(a.id) ?? shown.length) - (place.get(b.id) ?? shown.length),
+      (a, b) =>
+        (place.get(a.id) ?? shown.length) - (place.get(b.id) ?? shown.length),
     );
   }, [sections.pinned, move.isPending, move.variables]);
   const canMove = personalOrder && pinned.length >= 2;
@@ -156,7 +168,11 @@ function ScopedList({ scope }: { scope: ShellScope }) {
   // Where focus goes once the list has drawn a change made from the keyboard.
   // The row keeps focus while it is drawn (it may move to another section); once it has left the
   // list, `instead` takes it, else New Subthread. Never taken from somewhere else on the page.
-  const refocus = useRef<{ id: string; instead?: string; until: number } | null>(null);
+  const refocus = useRef<{
+    id: string;
+    instead?: string;
+    until: number;
+  } | null>(null);
   const focusAfter = useCallback((id: string, instead?: string) => {
     refocus.current = { id, instead, until: performance.now() + 1500 };
   }, []);
@@ -196,7 +212,9 @@ function ScopedList({ scope }: { scope: ShellScope }) {
         : null;
     const target =
       button(wanted.id) ??
-      (wanted.instead === undefined ? null : (button(wanted.instead) ?? newTopic.current));
+      (wanted.instead === undefined
+        ? null
+        : (button(wanted.instead) ?? newTopic.current));
     if (!target || target === active) return;
     target.focus({ preventScroll: true });
     target.scrollIntoView?.({ block: "nearest" });
@@ -223,9 +241,11 @@ function ScopedList({ scope }: { scope: ShellScope }) {
     );
     if (offered)
       offer(archived ? "Subthread archived" : "Subthread unarchived", () => {
-        if (archivedNow.current.get(row.id) === archived) archive(row, !archived, false);
+        if (archivedNow.current.get(row.id) === archived)
+          archive(row, !archived, false);
       });
-    else shell.announce(`${row.title}${archived ? " archived." : " unarchived."}`);
+    else
+      shell.announce(`${row.title}${archived ? " archived." : " unarchived."}`);
   };
 
   const shift = (row: ListRow, delta: -1 | 1) => {
@@ -247,7 +267,9 @@ function ScopedList({ scope }: { scope: ShellScope }) {
 
   const open = (row: ListRow) => {
     void navigate({
-      to: opensAsGroup(row.channel) ? "/group/$channelId" : "/channel/$channelId",
+      to: opensAsGroup(row.channel)
+        ? "/group/$channelId"
+        : "/channel/$channelId",
       params: { channelId: row.id },
     });
     if (shell.small) shell.setRailsOpen(false);
@@ -259,7 +281,10 @@ function ScopedList({ scope }: { scope: ShellScope }) {
     options: open,
     togglePin: (row) => {
       if (lastPressWasKey()) focusAfter(row.id);
-      setPinned.mutate({ channelId: row.id, pinned: !row.pinned }, { onError: said });
+      setPinned.mutate(
+        { channelId: row.id, pinned: !row.pinned },
+        { onError: said },
+      );
     },
     rename: setRenaming,
     archive: (row) => {
@@ -271,7 +296,9 @@ function ScopedList({ scope }: { scope: ShellScope }) {
   };
 
   // A new choice of filter: back to the top, and say how many it shows once that is known.
-  const [announcing, setAnnouncing] = useState<{ count: number | null } | null>(null);
+  const [announcing, setAnnouncing] = useState<{ count: number | null } | null>(
+    null,
+  );
   const choose = (next: DriverFilter, keyboard: boolean) => {
     const known = subthreads.counts()[next];
     setFilter(next);
@@ -279,7 +306,9 @@ function ScopedList({ scope }: { scope: ShellScope }) {
     setAnnouncing({ count: known });
     if (keyboard)
       requestAnimationFrame(() =>
-        list.current?.querySelector<HTMLElement>(".chatFilter")?.focus({ preventScroll: true }),
+        list.current
+          ?.querySelector<HTMLElement>(".chatFilter")
+          ?.focus({ preventScroll: true }),
       );
   };
   const shown = everyRow.length;
@@ -292,8 +321,10 @@ function ScopedList({ scope }: { scope: ShellScope }) {
 
   const scopeId = scopeKey(scope);
   const home = scope.kind === "home";
+  const botOf = (row: ListRow) => bots?.find((one) => one.id === row.botId);
   const botName = (row: ListRow) =>
-    home ? (bots?.find((one) => one.id === row.botId)?.name ?? row.channel.name) : undefined;
+    home ? (botOf(row)?.name ?? row.channel.name) : undefined;
+  const seedOf = (row: ListRow) => botOf(row)?.avatarSeed || row.botId;
 
   const rowFor = (row: ListRow, group: Group, index: number) => (
     <SubthreadRowView
@@ -308,6 +339,7 @@ function ScopedList({ scope }: { scope: ShellScope }) {
       key={row.id}
       pins={pinned.length}
       row={row}
+      seed={seedOf(row)}
       unread={isUnread(row.channel, openId)}
       working={isWorking(row.channel, delegating)}
     />
@@ -325,7 +357,10 @@ function ScopedList({ scope }: { scope: ShellScope }) {
           botId={scope.botId}
           name={bot?.name ?? ""}
           openDetails={() =>
-            void navigate({ to: "/bots/$agentId", params: { agentId: scope.botId } })
+            void navigate({
+              to: "/bots/$agentId",
+              params: { agentId: scope.botId },
+            })
           }
           openMain={() => {
             void openMain.open(scope.botId);
@@ -355,7 +390,10 @@ function ScopedList({ scope }: { scope: ShellScope }) {
           <div id="topicList" ref={list}>
             {subthreads.error ? (
               <p className="noHits" role="alert">
-                {loadFailure(subthreads.error, "Couldn't load your subthreads.")}
+                {loadFailure(
+                  subthreads.error,
+                  "Couldn't load your subthreads.",
+                )}
               </p>
             ) : null}
             {pinned.length > 0 ? (
@@ -482,7 +520,7 @@ function BotHeader({
 }) {
   const current = useMainChatOpen(botId);
   return (
-    <div className="returnRow" id="returnRow" style={botColors(seed)}>
+    <div className="returnRow" id="returnRow" {...rowFinish(seed)}>
       <button
         aria-current={current ? "page" : undefined}
         className="botChat"
@@ -537,7 +575,9 @@ function PinnedSection({
   const root = useRef<HTMLDivElement | null>(null);
   const held = useRef<ListRow[] | null>(null);
   const [holding, setHolding] = useState(false);
-  const landing = useRef<(PinDrop & { order: string; timer: number }) | null>(null);
+  const landing = useRef<(PinDrop & { order: string; timer: number }) | null>(
+    null,
+  );
   const drawn = holding && held.current ? held.current : rows;
   const order = orderOf(drawn);
 

@@ -1,0 +1,290 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider } from "@tanstack/react-router";
+import { createRoot } from "react-dom/client";
+import { queryClient } from "@/query-client";
+import { router } from "@/router";
+
+/**
+ * The whole app as main.tsx mounts it, on the real route tree, for redesign-list.test.tsx to bundle
+ * and load in a real browser, with the new design switched on and personal order kept. The server is
+ * a stand-in that keeps two Bots' subthreads and answers what the subthread list reads and writes:
+ * listConversations with its Bot, archived, driver, limit and cursor; updateConversation's pinned and
+ * archived; and placePinnedConversation. Every write is kept in `window.writes`, every list read's
+ * query in `window.reads`, and anything it doesn't answer in `window.unanswered`.
+ */
+const ACME = { id: "org_acme", slug: "acme", name: "Acme" };
+type Wire = {
+  id: string;
+  name: string;
+  botIds: string[];
+  threadId: string;
+  active: boolean;
+  lastMessageAt: string | null;
+  summary: string | null;
+  opening: string | null;
+  lastMessage: string | null;
+  lastMessageBotId: string | null;
+  createdAt: string;
+  pinned: boolean;
+  pinRank: string | null;
+  archivedAt: string | null;
+  driver: "person" | "bot";
+  lastReadAt: string | null;
+  canRename: boolean;
+  task: boolean;
+  work: never[];
+};
+
+const bots = [
+  { id: "bot_atlas", name: "Atlas", avatarSeed: "atlas" },
+  { id: "bot_juno", name: "Juno", avatarSeed: "juno" },
+];
+const minute = 60_000;
+const now = Date.parse("2026-12-30T12:00:00Z");
+const conversations: Wire[] = [];
+function add(botId: string, index: number, pinRank: string | null) {
+  const at = new Date(now - index * minute).toISOString();
+  conversations.push({
+    id: `${botId}_c${index}`,
+    name: botId,
+    botIds: [botId],
+    threadId: `${botId}_t${index}`,
+    active: true,
+    lastMessageAt: at,
+    summary: `${botId === "bot_atlas" ? "Atlas" : "Juno"} subthread ${index}`,
+    opening: null,
+    lastMessage: "Done.",
+    lastMessageBotId: botId,
+    createdAt: at,
+    pinned: pinRank !== null,
+    pinRank,
+    archivedAt: null,
+    // Even rows the person drives, odd rows a Bot does.
+    driver: index % 2 === 0 ? "person" : "bot",
+    lastReadAt: at,
+    canRename: true,
+    task: false,
+    work: [],
+  });
+}
+// Atlas: three pins, then sixty more, enough that the list draws only some of them.
+add("bot_atlas", 100, "a");
+add("bot_atlas", 101, "b");
+add("bot_atlas", 102, "c");
+for (let index = 0; index < 60; index += 1) add("bot_atlas", index, null);
+for (let index = 0; index < 4; index += 1) add("bot_juno", index, null);
+
+type Seen = { method: string; path: string; body: unknown };
+const writes: Seen[] = [];
+const reads: Record<string, string>[] = [];
+const unanswered: string[] = [];
+Object.assign(window, { writes, reads, unanswered });
+
+function problem(status: number, code: string): Response {
+  return new Response(JSON.stringify({ status, code, title: code }), {
+    status,
+    headers: { "content-type": "application/problem+json" },
+  });
+}
+
+/** Pins by their rank, then everything else newest first, as the server orders a Bot's list. */
+function ordered(rows: Wire[]): Wire[] {
+  return [...rows].sort((one, other) => {
+    if (one.pinned !== other.pinned) return one.pinned ? -1 : 1;
+    if (one.pinned && one.pinRank !== other.pinRank)
+      return (one.pinRank ?? "~") < (other.pinRank ?? "~") ? -1 : 1;
+    return (other.lastMessageAt ?? "").localeCompare(one.lastMessageAt ?? "");
+  });
+}
+
+/** The pins of every Bot in rank order, and a rank between two neighbours. */
+function place(
+  id: string,
+  request: { after?: string | null; before?: string | null },
+) {
+  const pins = ordered(conversations.filter((row) => row.pinned)).filter(
+    (row) => row.id !== id,
+  );
+  const moved = conversations.find((row) => row.id === id);
+  if (!moved?.pinned) return null;
+  let at: number;
+  if ("after" in request)
+    at =
+      request.after === null
+        ? 0
+        : pins.findIndex((row) => row.id === request.after) + 1;
+  else
+    at =
+      request.before === null
+        ? pins.length
+        : pins.findIndex((row) => row.id === request.before);
+  pins.splice(at, 0, moved);
+  // Ranked again from scratch: "a", "b", "c"... The stand-in's ranks need only compare right.
+  pins.forEach((row, index) => {
+    row.pinRank = String.fromCharCode(97 + index);
+  });
+  return pins.map((row) => ({ conversationId: row.id, pinRank: row.pinRank }));
+}
+
+const realFetch = globalThis.fetch;
+globalThis.fetch = Object.assign(answer, { preconnect: realFetch.preconnect });
+
+async function answer(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  const url = new URL(
+    input instanceof Request ? input.url : String(input),
+    location.origin,
+  );
+  const method = (
+    init?.method ?? (input instanceof Request ? input.method : "GET")
+  ).toUpperCase();
+  const path = url.pathname;
+  const text =
+    typeof init?.body === "string"
+      ? init.body
+      : input instanceof Request
+        ? await input.clone().text()
+        : "";
+  const body = text ? JSON.parse(text) : undefined;
+  if (path.endsWith("/deployment"))
+    return Response.json({
+      generativeUi: true,
+      selfHostBanner: false,
+      localEvaluation: false,
+      edition: "team",
+      redesign: true,
+      personalOrder: true,
+    });
+  if (path === "/api/v2/people/me/organizations")
+    return Response.json({
+      organizations: [{ ...ACME, role: "owner", active: true }],
+      canCreate: true,
+      nextCursor: null,
+    });
+  if (path === "/api/v2/people/me/invitations")
+    return Response.json({ invitations: [], nextCursor: null });
+  const org = `/api/v2/organizations/${ACME.id}`;
+  if (path === `${org}/people/me`)
+    return Response.json({
+      person: {
+        id: "dana",
+        email: "dana@example.com",
+        name: "Dana Fresh",
+        needsName: false,
+        image: null,
+        role: "admin",
+        onboarding: null,
+      },
+      openbotVersion: "main-20261230-1",
+    });
+  if (method === "GET" && path === `${org}/bots`)
+    return Response.json({
+      bots: bots.map((bot) => ({
+        ...bot,
+        title: "",
+        roleDescription: "",
+        visibility: "private",
+        hidden: false,
+        pinned: false,
+        systemOwned: false,
+        endpoint: null,
+        hasAuth: false,
+        hasCallbackToken: false,
+        isolated: false,
+        canManage: true,
+        mine: true,
+        assignedToMe: false,
+        lastConversationAt: new Date(now).toISOString(),
+        builtIn: true,
+        runsOnOpenBotModel: true,
+        keyFromOpenBot: true,
+        isolationActive: false,
+        isolationOffReason: null,
+      })),
+      nextCursor: null,
+    });
+  if (method === "GET" && path === `${org}/bot-order`)
+    return Response.json({ entries: [] });
+  if (method === "GET" && path === `${org}/conversations`) {
+    const query = Object.fromEntries(url.searchParams);
+    reads.push(query);
+    let rows = conversations;
+    if (query.botId)
+      rows = rows.filter((row) => row.botIds.includes(query.botId));
+    if (query.archived === "false")
+      rows = rows.filter((row) => !row.archivedAt);
+    if (query.archived === "true") rows = rows.filter((row) => row.archivedAt);
+    if (query.driver) rows = rows.filter((row) => row.driver === query.driver);
+    rows = ordered(rows);
+    const from = Number(query.cursor ?? 0);
+    const limit = Number(query.limit ?? 100);
+    const page = rows.slice(from, from + limit);
+    return Response.json({
+      conversations: page,
+      nextCursor: from + limit < rows.length ? String(from + limit) : null,
+    });
+  }
+  const one = new RegExp(`^${org}/conversations/([^/]+)(/pin-position)?$`).exec(
+    path,
+  );
+  if (one) {
+    const row = conversations.find((each) => each.id === one[1]);
+    if (!row) return problem(404, "CONVERSATION_NOT_FOUND");
+    if (method === "GET" && !one[2])
+      return Response.json({ conversation: { ...row, members: [] } });
+    if (method === "PATCH" && !one[2]) {
+      writes.push({ method, path, body });
+      if (typeof body?.pinned === "boolean") {
+        row.pinned = body.pinned;
+        row.pinRank = body.pinned
+          ? String.fromCharCode(
+              98 +
+                Math.max(
+                  0,
+                  ...conversations
+                    .filter((each) => each.pinned && each.pinRank)
+                    .map((each) => (each.pinRank ?? "a").charCodeAt(0) - 97),
+                ),
+            )
+          : null;
+      }
+      if (typeof body?.archived === "boolean")
+        row.archivedAt = body.archived ? new Date().toISOString() : null;
+      return Response.json({ conversation: { ...row, members: [] } });
+    }
+    if (method === "PUT" || method === "POST") {
+      writes.push({ method, path, body });
+      const pins = place(row.id, body ?? {});
+      if (!pins) return problem(409, "CONVERSATION_NOT_PINNED");
+      return Response.json({ pins });
+    }
+  }
+  unanswered.push(`${method} ${path}`);
+  return problem(404, "NOT_FOUND");
+}
+
+/** No socket: nothing here answers one. */
+class OfflineWebSocket extends EventTarget {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
+  static readonly CLOSED = 3;
+  readyState = 3;
+  onclose = null;
+  onerror = null;
+  onmessage = null;
+  onopen = null;
+  close() {}
+  send() {}
+}
+globalThis.WebSocket = OfflineWebSocket as unknown as typeof WebSocket;
+
+const root = document.getElementById("root");
+if (root)
+  createRoot(root).render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} context={{ queryClient }} />
+    </QueryClientProvider>,
+  );

@@ -1,18 +1,17 @@
 /*
  * The subthread list. Drawn only under <html data-redesign>. Sizes are the design's measured ones;
- * colours are the shadcn tokens, with the `--list-*` and per-Bot stand-ins below until the new
- * design's own tokens land.
+ * every colour, corner, shadow and type size is the new design's token (app/src/redesign.css), and a
+ * row's Bot colours come from its finish (`data-finish` on the row).
  */
 
 #chatListRail {
-  --list-radius: 3px;
-  --list-hover: color-mix(in srgb, var(--foreground) 5%, transparent);
+  --list-radius: var(--radius);
+  --list-hover: var(--accent);
   --list-muted: var(--muted-foreground);
-  --list-soft: color-mix(in srgb, var(--muted-foreground) 88%, var(--background));
+  --list-soft: var(--soft);
   --list-focus: var(--ring);
-  /* A Bot's colours (`--bot`, set on its rows): its open row's fill, and that fill's edge. */
-  --chosen: color-mix(in oklab, var(--bot, var(--ring)) 38%, var(--background));
-  --bot-edge: color-mix(in oklab, var(--bot, var(--ring)) 26%, transparent);
+  /* A row open, and the Bot's main chat open: the Bot's selected fill. */
+  --chosen: var(--bot-selected);
   display: flex;
   flex: none;
   flex-direction: column;
@@ -20,13 +19,9 @@
   min-width: 0;
   min-height: 0;
   height: 100%;
-  background: var(--background);
+  background: var(--rail);
   color: var(--foreground);
-  font-size: 14px;
-}
-
-:root.dark #chatListRail {
-  --chosen: color-mix(in oklab, var(--bot, var(--ring)) 36%, var(--background));
+  font-size: var(--text-body);
 }
 
 #chatListRail button {
@@ -73,7 +68,7 @@
   padding: 0 8px;
   gap: 10px;
   color: var(--foreground);
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 575;
   line-height: 20px;
   letter-spacing: -0.018em;
@@ -183,7 +178,7 @@
   margin: 0 9px 2px;
   padding: 0 12px;
   color: var(--foreground);
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 500;
   line-height: 20px;
   letter-spacing: -0.017em;
@@ -256,7 +251,7 @@
   height: 44px;
   margin: 0;
   padding: 0;
-  background: var(--background);
+  background: var(--rail);
   color: color-mix(in srgb, var(--list-muted) 86%, transparent);
   font-size: 13px;
   font-weight: 515;
@@ -316,12 +311,16 @@
   outline-offset: -3px;
 }
 
-@media (hover: hover) and (pointer: fine) and (min-width: 821px) {
+/* An open section's arrow shows only when pointed at, except in the phone layout. */
+@media (hover: hover) and (pointer: fine) {
   #topicList
     .listTitle
     [data-toggle-section][aria-expanded="true"]:not(:hover, :focus-visible)
     .icon {
     opacity: 0;
+    @variant phone {
+      opacity: 0.86;
+    }
   }
 }
 
@@ -338,14 +337,18 @@
   height: 16px;
 }
 
-#chatListRail .listTitle .chatFilter:is(:hover, :focus-visible, [aria-expanded="true"]) {
+#chatListRail
+  .listTitle
+  .chatFilter:is(:hover, :focus-visible, [aria-expanded="true"]) {
   background: var(--list-hover);
   color: var(--foreground);
 }
 
 /* The filter keeps its place without showing until the heading is pointed at. Touch has no hover. */
 @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
-  #chatListRail .listTitle:not(:hover, :has(:focus-visible)) .chatFilter[aria-expanded="false"] {
+  #chatListRail
+    .listTitle:not(:hover, :has(:focus-visible))
+    .chatFilter[aria-expanded="false"] {
     opacity: 0;
   }
 }
@@ -382,7 +385,7 @@
 
 /* One steady reading line per subthread. */
 #topicList .railItem {
-  --threadFace: var(--background);
+  --threadFace: var(--rail);
   position: relative;
   display: flex;
   align-items: center;
@@ -405,8 +408,8 @@
   min-width: 0;
   min-height: 36px;
   padding: 7px 12px;
-  color: color-mix(in srgb, var(--foreground) 87%, var(--background));
-  font-size: 0.875rem;
+  color: color-mix(in srgb, var(--foreground) 87%, var(--rail));
+  font-size: var(--text-body);
   font-weight: 416;
   line-height: 1.5;
   letter-spacing: -0.012em;
@@ -459,7 +462,7 @@
 }
 
 #topicList .row-flag {
-  --signal: var(--bot, var(--ring));
+  --signal: var(--bot);
   display: flex;
   flex: none;
   align-items: center;
@@ -468,6 +471,11 @@
   min-width: 15px;
   margin-inline-start: auto;
   color: var(--list-soft);
+}
+
+/* On the open row the mark is the finish's marker, deeper where its colour is too light. */
+#topicList [aria-current="page"] .row-flag {
+  --signal: var(--bot-marker);
 }
 
 #topicList .row-flag > .icon,
@@ -523,11 +531,15 @@
   pointer-events: none;
 }
 
-#topicList .row-tools button:is(:hover, :focus-visible, [aria-expanded="true"]) {
+#topicList
+  .row-tools
+  button:is(:hover, :focus-visible, [aria-expanded="true"]) {
   color: var(--foreground);
 }
 
-#topicList .row-tools button:is(:hover, :focus-visible, [aria-expanded="true"])::before {
+#topicList
+  .row-tools
+  button:is(:hover, :focus-visible, [aria-expanded="true"])::before {
   background: var(--list-hover);
 }
 
@@ -535,12 +547,17 @@
   position: relative;
 }
 
-#topicList .railItem:is(:focus-within, :has([aria-expanded="true"])) .row-tools button {
+#topicList
+  .railItem:is(:focus-within, :has([aria-expanded="true"]))
+  .row-tools
+  button {
   opacity: 1;
   pointer-events: auto;
 }
 
-#topicList .railItem:is(:focus-within, :has([aria-expanded="true"])) .row-tools::before {
+#topicList
+  .railItem:is(:focus-within, :has([aria-expanded="true"]))
+  .row-tools::before {
   opacity: 1;
 }
 
@@ -553,13 +570,15 @@
     opacity: 1;
   }
   #topicList .railItem:hover:not(:has([aria-current="page"])) {
-    --threadFace: color-mix(in srgb, var(--foreground) 5%, var(--background));
+    --threadFace: color-mix(in srgb, var(--foreground) 5%, var(--rail));
   }
   #topicList .railItem:hover [data-topic] {
     background: var(--threadFace);
     color: var(--foreground);
   }
-  #topicList .railItem:has(.row-tools button:is(:hover, :focus-visible)) :is(.row-flag, .working-mark) {
+  #topicList
+    .railItem:has(.row-tools button:is(:hover, :focus-visible))
+    :is(.row-flag, .working-mark) {
     visibility: hidden;
   }
 }
@@ -653,7 +672,10 @@
     width: 12px;
     height: 12px;
   }
-  #topicList .chatRows[data-bucket="pinned"] .railItem:has(.pin-grip) [data-topic] {
+  #topicList
+    .chatRows[data-bucket="pinned"]
+    .railItem:has(.pin-grip)
+    [data-topic] {
     cursor: grab;
     user-select: none;
     -webkit-user-select: none;
@@ -693,10 +715,9 @@
   z-index: 5;
   isolation: isolate;
   border-radius: var(--list-radius);
-  background: var(--popover);
+  background: var(--glass-base);
   box-shadow:
-    0 2px 5px #0001,
-    0 6px 20px #0002,
+    var(--elevation-glaze),
     inset 0 0 0 1px var(--border);
   transition: none;
 }
@@ -729,7 +750,7 @@
 }
 
 .driver-choices .driver-count {
-  color: var(--muted-foreground);
+  color: var(--soft);
   font-style: normal;
   font-variant-numeric: tabular-nums;
 }
@@ -751,13 +772,13 @@
   height: auto;
   transform: none;
   border: 0;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--popover) 92%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--glass-base) 92%, transparent);
   box-shadow:
     0 0 0 1px var(--border),
-    0 6px 24px #0002;
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+    var(--elevation-desk);
+  backdrop-filter: blur(18px) saturate(var(--saturation));
+  -webkit-backdrop-filter: blur(18px) saturate(var(--saturation));
 }
 
 .undo-viewport .undo-content {
@@ -781,7 +802,7 @@
   min-height: 32px;
   padding: 0 8px;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--radius);
   background: none;
   color: inherit;
   font: inherit;
@@ -801,7 +822,7 @@
 }
 
 .undo-viewport :is(.undo-action, .undo-close):hover {
-  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  background: var(--accent);
 }
 
 @media (pointer: coarse), (hover: none) {
@@ -811,8 +832,8 @@
   }
 }
 
-@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
-  .undo-viewport {
+.undo-viewport {
+  @variant phone {
     inset: auto auto calc(env(safe-area-inset-bottom, 0px) + 70px) 50%;
     translate: -50% 0;
   }
@@ -832,7 +853,7 @@
 
 @media (prefers-reduced-transparency: reduce) {
   .undo-viewport .undo-toast {
-    background: var(--popover);
+    background: var(--glass-base);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }

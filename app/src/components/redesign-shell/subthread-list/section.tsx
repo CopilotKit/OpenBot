@@ -71,8 +71,18 @@ export function Section({
       const to = opening ? element.scrollHeight : 0;
       element.animate(
         [
-          { height: `${from}px`, opacity: opening ? 0.2 : 1, visibility: "visible", overflow: "clip" },
-          { height: `${to}px`, opacity: opening ? 1 : 0, visibility: "visible", overflow: "clip" },
+          {
+            height: `${from}px`,
+            opacity: opening ? 0.2 : 1,
+            visibility: "visible",
+            overflow: "clip",
+          },
+          {
+            height: `${to}px`,
+            opacity: opening ? 1 : 0,
+            visibility: "visible",
+            overflow: "clip",
+          },
         ],
         { duration: opening ? OPEN_MS : FOLD_MS, easing: "ease" },
       );
@@ -101,6 +111,7 @@ export function Section({
         {filter}
       </div>
       {count > 0 ? (
+        // biome-ignore lint/a11y/useSemanticElements: a section's rows named by its heading; a <fieldset> is for form controls.
         <div
           aria-labelledby={id}
           className="chatRows"
@@ -171,7 +182,9 @@ export function DriverFilterMenu({
         >
           {DRIVER_FILTERS.map((choice) => (
             <DropdownMenuRadioItem key={choice} value={choice}>
-              <span className="driver-label">{DRIVER_FILTER_LABEL[choice]}</span>
+              <span className="driver-label">
+                {DRIVER_FILTER_LABEL[choice]}
+              </span>
               {known[choice] !== null ? (
                 <em className="driver-count">{known[choice]}</em>
               ) : null}

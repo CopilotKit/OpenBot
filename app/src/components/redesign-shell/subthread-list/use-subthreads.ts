@@ -1,6 +1,6 @@
+import type { InfiniteData } from "@tanstack/react-query";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import type { InfiniteData } from "@tanstack/react-query";
 import {
   botConversationsInfiniteQueryOptions,
   type ChannelPage,
@@ -9,14 +9,14 @@ import {
   subthreadsInfiniteQueryOptions,
 } from "@/lib/channels/queries";
 import { personalOrderQueryOptions } from "@/lib/deployment/queries";
-import { queryClient } from "@/query-client";
+import { useDevicePreference } from "@/lib/sidebar-layout/device";
 import {
   DRIVER_FILTERS,
   type DriverFilter,
   driverParam,
   matchesDriver,
 } from "@/lib/sidebar-layout/subthread-sections";
-import { useDevicePreference } from "@/lib/sidebar-layout/device";
+import { queryClient } from "@/query-client";
 import type { ShellScope } from "../shell-state";
 import { type ListRow, listRow } from "./rows";
 
@@ -79,7 +79,10 @@ const live = (pages: Pages) =>
  * Bot's otherwise). Home's are the roster's, every Bot's, with archived ones and other drivers left
  * out here: the server has no "every Bot, not archived" list.
  */
-export function useSubthreads(scope: ShellScope, filter: DriverFilter): Subthreads {
+export function useSubthreads(
+  scope: ShellScope,
+  filter: DriverFilter,
+): Subthreads {
   const order = useQuery(personalOrderQueryOptions());
   const known = order.data !== undefined || order.isError;
   const personalOrder = order.data === true;
@@ -98,8 +101,7 @@ export function useSubthreads(scope: ShellScope, filter: DriverFilter): Subthrea
     ...channelListQueryOptions(),
     enabled: known && scope.kind === "home",
   });
-  const query =
-    scope.kind === "home" ? roster : personalOrder ? ranked : plain;
+  const query = scope.kind === "home" ? roster : personalOrder ? ranked : plain;
 
   const rows = useMemo(() => {
     if (!query.data) return NO_ROWS;
@@ -108,7 +110,8 @@ export function useSubthreads(scope: ShellScope, filter: DriverFilter): Subthrea
       .filter(
         (row) =>
           !personalOrder ||
-          (!row.archived && (scope.kind === "bot" || matchesDriver(filter, row))),
+          (!row.archived &&
+            (scope.kind === "bot" || matchesDriver(filter, row))),
       );
   }, [query.data, personalOrder, scope.kind, filter]);
 
@@ -126,13 +129,21 @@ export function useSubthreads(scope: ShellScope, filter: DriverFilter): Subthrea
     },
     loadingMore: query.isFetchingNextPage,
     counts: () => {
-      const counts: Record<DriverFilter, number | null> = { you: null, bot: null, all: null };
+      const counts: Record<DriverFilter, number | null> = {
+        you: null,
+        bot: null,
+        all: null,
+      };
       if (scope.kind === "home") {
-        const data = queryClient.getQueryData<Pages>(channelListQueryOptions().queryKey);
+        const data = queryClient.getQueryData<Pages>(
+          channelListQueryOptions().queryKey,
+        );
         if (complete(data) && data) {
           const all = live(data).map(listRow);
           for (const choice of DRIVER_FILTERS)
-            counts[choice] = all.filter((row) => matchesDriver(choice, row)).length;
+            counts[choice] = all.filter((row) =>
+              matchesDriver(choice, row),
+            ).length;
         }
         return counts;
       }
