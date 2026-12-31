@@ -22,6 +22,7 @@ import type {
   ConversationMemberPage,
   ConversationMessage,
   ConversationMessagePage,
+  ConversationOwner,
   ConversationPage,
   ConversationPresencePage,
   ConversationResponse,
@@ -54,6 +55,7 @@ import type {
   SendConversationMessageRequest,
   SendMidTurnMessageRequest,
   SentConversationMessage,
+  SetConversationOwnerRequest,
   SharePrivateAnswerRequest,
   TakeOverConversationRequest,
   Transcription,
@@ -561,7 +563,7 @@ export const getAddConversationMemberUrl = (
 };
 
 /**
- * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots, and only from a caller shared conversations are offered to (sharedConversations in getDeployment): anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. A person they aren't offered to can't be added to one: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, and nobody is added. Adding somebody to a group conversation adds them to the group, exactly as before: a group is never made shared in place. To bring a group's people and Bots into a shared conversation, start a new one with createConversation, naming them, with startedFrom naming the group; the group stays as it was.
+ * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots, and only from a caller shared conversations are offered to (sharedConversations in getDeployment): anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. A person they aren't offered to can't be added to one: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, and nobody is added. In a shared conversation, somebody the organization lets in who hasn't signed in to it yet (a pending invitation to the organization) is added as pending: they are listed with status pending, count toward the conversation's people, see nothing of it, and join it when they first sign in to the organization. An address that isn't a member of the organization, or invited to it, is answered exactly as an address nobody has: 400 VALIDATION_ERROR. A shared conversation holds at most 50 people, pending ones included: one more is refused with 409 CONVERSATION_PEOPLE_LIMIT, and nobody is added. Adding somebody to a group conversation adds them to the group, exactly as before: a group is never made shared in place. To bring a group's people and Bots into a shared conversation, start a new one with createConversation, naming them, with startedFrom naming the group; the group stays as it was.
  * @summary Add a person to a group conversation
  */
 export const addConversationMember = async (
@@ -592,7 +594,7 @@ export const getRemoveConversationMemberUrl = (
 };
 
 /**
- * Take a person out of a group conversation. Anybody may take themselves out; only the person who started the group may take out somebody else, and they cannot leave while others are still in it. The same holds in a shared conversation, whatever its number of Bots.
+ * Take a person out of a group conversation. Anybody may take themselves out; only the person who started the group may take out somebody else, and they cannot leave while others are still in it. The same holds in a shared conversation, whatever its number of Bots, where its owner (creator in listConversationMembers) is who takes others out and stays while others are in it, until they make somebody else the owner (setConversationOwner). A pending person is taken out by their id in the list, as anyone else is.
  * @summary Leave a group conversation, or take somebody out
  */
 export const removeConversationMember = async (
@@ -606,6 +608,36 @@ export const removeConversationMember = async (
     {
       ...options,
       method: "DELETE",
+    },
+  );
+};
+
+export const getSetConversationOwnerUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/owner`;
+};
+
+/**
+ * Hand a shared conversation over to another person in it. Only its owner may (creator in listConversationMembers): until they first hand it over, that is the person who started it. The new owner takes others out and stays while others are in it; the old one stays in it as anyone else, and may leave. Everyone in it sees a line saying who made whom the owner (ConversationMembershipEvent owner_changed). Naming the owner already changes nothing. Somebody not in it, or still pending, is refused with 400 VALIDATION_ERROR; a caller who isn't the owner with 403 PERMISSION_DENIED. Answers only a request that names the shared-conversations capability; a conversation the caller is not in, or that isn't shared, is not found.
+ * @summary Make somebody else the owner of a shared conversation
+ */
+export const setConversationOwner = async (
+  organizationId: string,
+  conversationId: string,
+  setConversationOwnerRequest: SetConversationOwnerRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationOwner> => {
+  return apiRequest<ConversationOwner>(
+    getSetConversationOwnerUrl(organizationId, conversationId),
+    {
+      ...options,
+      ...jsonRequestOptions(
+        "PUT",
+        setConversationOwnerRequest,
+        options?.headers,
+      ),
     },
   );
 };
