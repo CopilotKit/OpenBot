@@ -96,6 +96,11 @@ import { IconChevronRight, IconTool } from "../icons";
 import { conversationOf, showConversation } from "../on-screen";
 import { queries } from "../queries";
 import { readAgain } from "../query-client";
+import {
+  listSaid,
+  type MembershipEvent,
+  membershipSaid,
+} from "../shared-copy/membership-words";
 import { readToolName } from "../shared-copy/tool-name";
 import { StepCard } from "../step-card";
 import { useLoad } from "../use-load";
@@ -140,10 +145,7 @@ import {
   CONVERSATION_TURN_OVER,
   CONVERSATION_WAIT_ANSWERED,
   emptyLine,
-  listSaid,
-  type MembershipEvent,
   membershipRuns,
-  membershipSaid,
   mentionQuery,
   type Names,
   namedIn,
