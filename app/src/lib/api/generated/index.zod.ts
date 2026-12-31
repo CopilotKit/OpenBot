@@ -65,6 +65,7 @@ export * from "./proactivity-activity/proactivity-activity.zod";
 export * from "./product-events/product-events.zod";
 export * from "./reactions/reactions.zod";
 export * from "./recorder/recorder.zod";
+export * from "./requests/requests.zod";
 export * from "./reviewer-guidance/reviewer-guidance.zod";
 export * from "./routines/routines.zod";
 export * from "./saved-logins/saved-logins.zod";
