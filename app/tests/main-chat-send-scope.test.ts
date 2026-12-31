@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   canHandBack,
   composerLocked,
+  driverOf,
   handBackBlocked,
   handBackDetail,
   reviewLabel,
@@ -77,6 +78,13 @@ describe("the line above the message box", () => {
 
 describe("who drives a subthread", () => {
   const subthread = { main: false, run: 3 };
+
+  test("a driver the app doesn't know, or none, is read as the person: nothing locks by mistake", () => {
+    expect(driverOf("bot")).toBe("bot");
+    expect(driverOf("person")).toBe("person");
+    expect(driverOf("team")).toBe("person");
+    expect(driverOf(undefined)).toBe("person");
+  });
 
   test("a subthread its Bot drives is locked; the main chat never is", () => {
     expect(

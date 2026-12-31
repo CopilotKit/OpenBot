@@ -33,7 +33,7 @@ export type WorkTag = {
   requestId?: string;
   /** The subthread the job is worked in. */
   subthreadId?: string;
-  /** A result saying the job failed or was stopped. */
+  /** A result saying the job failed or was stopped; on a combined result, that one of its jobs did. */
   failed?: boolean;
 };
 
@@ -62,8 +62,18 @@ export function workTag(work: unknown): WorkTag | null {
   const requestId = text(raw.requestId);
   // A kind this app doesn't know is a plain message; only the request it answers still counts.
   if (!kind) return requestId ? { jobIds: [], requestId } : null;
-  const taskId = text(raw.taskId);
-  const tag: WorkTag = { kind, jobIds: taskId ? [taskId] : [] };
+  /* One result for several jobs started by one message names them all (`taskIds`, in the order they
+   * started): the server holds their results and posts it once every one has finished or failed, so
+   * the person reads one combined report. A lone job's result names it in `taskId`. */
+  const many = raw.taskIds;
+  const jobIds = [
+    ...new Set(
+      [raw.taskId, ...(Array.isArray(many) ? many : [])]
+        .map(text)
+        .filter((id): id is string => id !== undefined),
+    ),
+  ];
+  const tag: WorkTag = { kind, jobIds };
   if (requestId) tag.requestId = requestId;
   const subthreadId = text(raw.conversationId);
   if (subthreadId) tag.subthreadId = subthreadId;

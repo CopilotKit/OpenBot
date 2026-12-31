@@ -1,3 +1,5 @@
+import type { ConversationDriver } from "@/lib/api/generated/model";
+
 /**
  * WHO DRIVES A SUBTHREAD, AND WHAT THE MESSAGE BOX DOES ABOUT IT.
  *
@@ -12,6 +14,14 @@
  */
 
 export type Driver = "person" | "bot";
+
+/**
+ * The server's `ConversationDriver` read as a driver. The field is an open string: a value this app
+ * doesn't know, or none, is read as the person, so the message box is never locked by mistake.
+ */
+export function driverOf(value: ConversationDriver | undefined): Driver {
+  return value === "bot" ? "bot" : "person";
+}
 
 export type DrivenChat = {
   main: boolean;

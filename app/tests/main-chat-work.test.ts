@@ -109,25 +109,37 @@ describe("each piece of work shows once in the main chat", () => {
     });
   });
 
-  test("an answered question stays as history, answered here or on its card", () => {
-    const answeredHere = [
+  test("an answered question stays as history", () => {
+    const chat = [
       message("q", "bot", request("prs", "req-1")),
-      message("a", "person", { kind: "answer", requestId: "req-1" }),
       message("step", "bot", progress("prs")),
     ];
-    expect(view(answeredHere, ["prs"])).toEqual({
+    expect(view(chat, ["prs"], ["req-1"]).q).toEqual({
+      cited: ["prs"],
+      historic: true,
+    });
+  });
+
+  test("a scoped reply keeps its question in view, but never decides it", () => {
+    const superseded = [
+      message("q", "bot", request("prs", "req-1")),
+      message("reply", "person", { requestId: "req-1" }),
+      message("step", "bot", progress("prs")),
+    ];
+    expect(view(superseded, ["prs"])).toEqual({
       q: { cited: ["prs"], historic: true },
-      a: {},
+      reply: {},
       step: { live: ["prs"] },
     });
 
-    const answeredOnCard = [
+    // Still the latest word on the job, and still undecided: its controls stay.
+    const stillOpen = [
       message("q", "bot", request("prs", "req-1")),
-      message("step", "bot", progress("prs")),
+      message("reply", "person", { requestId: "req-1" }),
     ];
-    expect(view(answeredOnCard, ["prs"], ["req-1"]).q).toEqual({
-      cited: ["prs"],
-      historic: true,
+    expect(view(stillOpen, ["prs"]).q).toEqual({
+      live: ["prs"],
+      controls: true,
     });
   });
 
@@ -161,6 +173,24 @@ describe("each piece of work shows once in the main chat", () => {
   test("work taken over by the person is no longer open: its mention is a citation, not a link", () => {
     const chat = [message("q", "bot", request("prs", "req-1"))];
     expect(view(chat, []).q).toEqual({ cited: ["prs"] });
+  });
+
+  test("one combined report of several jobs from one ask cites them all, once", () => {
+    const chat = [
+      message("ask", "person"),
+      message("ack-drop", "bot", ack("drop")),
+      message("ack-pipeline", "bot", ack("pipeline")),
+      message("both", "bot", {
+        kind: "result",
+        taskIds: ["drop", "pipeline"],
+      }),
+    ];
+    expect(view(chat, [])).toEqual({
+      ask: {},
+      "ack-drop": {},
+      "ack-pipeline": {},
+      both: { cited: ["drop", "pipeline"] },
+    });
   });
 
   test("anything untagged is always shown, and an unknown or malformed tag is read as none", () => {

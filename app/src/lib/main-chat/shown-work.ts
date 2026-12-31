@@ -58,7 +58,8 @@ const HIDDEN: ShownWork = Object.freeze({ ...PLAIN, hidden: true });
  * archived or dismissed is not open: its earlier mentions stay citations even if it runs again.
  *
  * `isAnswered(requestId)` says whether a request was answered anywhere (its card, the dock, another
- * device). A person's message tagged with the request it answers counts too.
+ * device, by the requests API). A person's scoped reply (a message tagged with the request) never
+ * counts: it is a message to the job, and the request stays open until it is decided.
  */
 export function shownWork(
   entries: readonly WorkEntry[],
@@ -67,19 +68,21 @@ export function shownWork(
 ): Map<string, ShownWork> {
   /* The latest message about each job. */
   const latest = new Map<string, string>();
-  /* Requests a person's message in this chat answered. */
-  const answeredHere = new Set<string>();
+  /* Requests a person replied to in this chat (a scoped reply). A reply never decides the request:
+   * it keeps the question in view, as what the person replied to, and nothing more. */
+  const repliedTo = new Set<string>();
   for (const { id, from, tag } of entries) {
     if (!tag) continue;
     if (from === "person") {
-      if (tag.requestId) answeredHere.add(tag.requestId);
+      if (tag.requestId) repliedTo.add(tag.requestId);
       continue;
     }
     for (const job of tag.jobIds) latest.set(job, id);
   }
   const answered = (requestId: string | undefined) =>
-    requestId !== undefined &&
-    (answeredHere.has(requestId) || isAnswered(requestId));
+    requestId !== undefined && isAnswered(requestId);
+  const replied = (requestId: string | undefined) =>
+    requestId !== undefined && repliedTo.has(requestId);
 
   const shown = new Map<string, ShownWork>();
   for (const { id, from, tag } of entries) {
@@ -101,14 +104,20 @@ export function shownWork(
         shown.set(id, current.length === 0 ? HIDDEN : { ...PLAIN, live });
         break;
       case "question": {
-        const isAnswered = answered(tag.requestId);
-        /* Superseded and unanswered: hidden. Without a request id the answer can't be known, so it
-         * stays, as history, rather than risk hiding something the person replied to. */
-        if (current.length === 0 && !isAnswered && tag.requestId) {
+        const decided = answered(tag.requestId);
+        /* Superseded, undecided and nobody replied to it: hidden (the dock holds what is still open).
+         * Without a request id the answer can't be known, so it stays, as history, rather than risk
+         * hiding something the person replied to. */
+        if (
+          current.length === 0 &&
+          !decided &&
+          !replied(tag.requestId) &&
+          tag.requestId
+        ) {
           shown.set(id, HIDDEN);
           break;
         }
-        const historic = isAnswered || current.length === 0;
+        const historic = decided || current.length === 0;
         shown.set(id, {
           hidden: false,
           live,
