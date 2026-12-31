@@ -134,15 +134,17 @@ test("with the new design on, each old address lands on Inbox and sends nothing 
     ["/chief-of-staff", "/inbox", {}],
     ["/chief-of-staff/made", "/inbox", {}],
     ["/chief-of-staff/tasks", "/inbox", {}],
-    ["/chief-of-staff/tasks?entry=paused_run%3Apr_1", "/inbox", { entry: "paused_run:pr_1" }],
+    [
+      "/chief-of-staff/tasks?entry=paused_run%3Apr_1",
+      "/inbox",
+      { entry: "paused_run:pr_1" },
+    ],
     ["/items/item_9", "/inbox/findings/item_9", {}],
   ];
   for (const [at, lands, search] of cases) {
     serve();
     const { view, router } = drawn(at);
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe(lands),
-    );
+    await waitFor(() => expect(router.state.location.pathname).toBe(lands));
     expect(router.state.location.search).toEqual(search);
     await settleReactWork();
     // Replaced, not pushed: Back doesn't lead to the old address and round again.

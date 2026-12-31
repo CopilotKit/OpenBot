@@ -237,7 +237,10 @@ export function OpenButton({
     return (
       <Button
         render={
-          <Link params={{ channelId: conversationId }} to="/channel/$channelId" />
+          <Link
+            params={{ channelId: conversationId }}
+            to="/channel/$channelId"
+          />
         }
         size="sm"
         variant="outline"
@@ -270,10 +273,7 @@ export function OpenButton({
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   return (
     <Button
-      render={
-        // biome-ignore lint/a11y/useAnchorContent: the Button gives the anchor its words.
-        <a href={url.href} rel="noopener noreferrer" target="_blank" />
-      }
+      render={<a href={url.href} rel="noopener noreferrer" target="_blank" />}
       size="sm"
       variant="outline"
     >
