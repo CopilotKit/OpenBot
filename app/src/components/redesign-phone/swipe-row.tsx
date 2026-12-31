@@ -1,4 +1,3 @@
-import { Pin02Icon } from "@hugeicons/core-free-icons";
 import { animate } from "motion";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
@@ -11,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { defineIcon, IconX } from "@/components/icons";
+import { IconPin02, IconX } from "@/components/icons";
 import { suppressRelease } from "@/lib/phone/suppress-release";
 import {
   dragOffset,
@@ -683,8 +682,8 @@ export function SwipeRow(props: SwipeRowProps) {
 
 /* ---------- The two actions the design has. ---------- */
 
-/** The design's Pin mark (hugeicons Pin02, as the prototype draws it). */
-export const IconPinSwipe = defineIcon("pin-02", Pin02Icon);
+/** The design's Pin mark (Pin02, as the prototype draws it), from the one icon module. */
+export const IconPinSwipe = IconPin02;
 
 /**
  * A subthread row's left swipe: Pin, or Unpin when it is pinned. The list keeps its own menu and its

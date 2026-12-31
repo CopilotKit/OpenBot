@@ -175,6 +175,7 @@ import {
   PauseIcon,
   Pdf01Icon,
   PencilEdit02Icon,
+  Pin02Icon,
   PinIcon,
   PinOffIcon,
   PlayIcon,
@@ -625,6 +626,8 @@ export const IconPhoto = defineIcon("photo", Image01Icon);
 export const IconPhotoAi = defineIcon("photo-ai", AiImageIcon);
 export const IconPhotoOff = defineIcon("photo-off", ImageOffIcon);
 export const IconPin = defineIcon("pin", PinIcon);
+/** The phone's swipe-to-pin mark: the design draws Pin02, not Pin. */
+export const IconPin02 = defineIcon("pin-02", Pin02Icon);
 export const IconPinFilled = defineIcon("pin-filled", PinIcon, {
   filled: true,
 });
