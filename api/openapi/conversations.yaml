@@ -1472,9 +1472,7 @@ paths:
         shared conversation takes people whatever its number of Bots, and only
         from a caller shared conversations are offered to (sharedConversations
         in getDeployment): anyone else is refused with 403
-        SHARED_CONVERSATIONS_OFF. A person they aren't offered to can't be
-        added to one: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, and nobody
-        is added. In a shared conversation, somebody the organization lets
+        SHARED_CONVERSATIONS_OFF. In a shared conversation, somebody the organization lets
         in who hasn't signed in to it yet (a pending invitation to the
         organization) is added as pending: they are listed with status
         pending, count toward the conversation's people, see nothing of it,
