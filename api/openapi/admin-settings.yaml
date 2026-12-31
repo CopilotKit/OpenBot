@@ -1990,6 +1990,17 @@ components:
             filters, and bringing back an entry they took off their Tasks list
             (restoreTaskListEntry). Absent from a server older than it, which
             serves none of them.
+        inbox:
+          type: boolean
+          description: >-
+            Whether the server serves Inbox, the person's work list across
+            their Bots: dismissing an entry from review
+            (dismissTaskListEntry), what they finished or dismissed a page at
+            a time however long ago (listTaskListHistory), and on the Tasks
+            list the person's business day (`day`), what they saved for Later
+            (`later`, counts.later) and each closed entry's day. Reading any of
+            it never starts a run. Absent from a server older than it, which
+            serves none of them.
         listEntryChanges:
           type: boolean
           description: >-

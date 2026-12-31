@@ -38730,7 +38730,7 @@ paths:
         - Tasks
       operationId: listTaskListEntries
       summary: List a person's Tasks list
-      description: 'Return one page of the person''s Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person''s time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the person''s Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person''s time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list. An entry the person dismissed from review (dismissTaskListEntry) is left off, and out of the counts, until it changes or is brought back; listTaskListHistory lists it. One they saved for Later stays in Needs you with `later` set. "Today" is the person''s business day, which the page states (`day`). Reading the list changes nothing and starts nothing.'
       security:
         - webSession: []
         - appOAuth:
@@ -41525,6 +41525,124 @@ paths:
           $ref: '#/components/responses/TaskListEntryNotFound'
         '409':
           $ref: '#/components/responses/TaskListEntryNotRestorable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/task-list/history:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Tasks
+      operationId: listTaskListHistory
+      summary: List what a person finished or dismissed, a page at a time
+      description: 'Return one page of what has left the person''s Tasks list: with view done, every task they marked done, on any day; with view dismissed, everything they dismissed from review that is still dismissed (dismissTaskListEntry, and a check-in item dismissed with dismissCheckInItem). Nothing here is ever deleted for age, so a person can page back as far as they like. Newest first, by when it was done or dismissed, then by id. Each entry says the day it was done or dismissed on, in the person''s time zone (`day`), so a client groups by the server''s day, never its own clock. Reading it changes nothing and starts nothing. With botId, only entries that Bot holds or that came from it. A missing cursor starts at the newest, and nextCursor null ends the list. Offered only where getDeployment says inbox.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - tasks:read
+        - apiKey: []
+      parameters:
+        - name: view
+          in: query
+          required: true
+          description: done for what the person marked done, dismissed for what they dismissed.
+          schema:
+            $ref: '#/components/schemas/TaskListHistoryView'
+        - name: botId
+          in: query
+          description: Only entries this Bot holds, or that came from it.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: \S
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of what was done or dismissed.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListHistoryPage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/TaskListHistoryPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/task-list/{taskListEntryId}/dismiss:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+      - name: taskListEntryId
+        in: path
+        required: true
+        description: 'The entry''s id on the list, as TaskListEntry''s id gives it: its kind and its source''s id, such as item:<id> or approval:<id>.'
+        schema:
+          type: string
+          minLength: 3
+          maxLength: 300
+          pattern: ^[a-z_]+:\S+$
+    post:
+      tags:
+        - Tasks
+      operationId: dismissTaskListEntry
+      summary: Dismiss an entry from review
+      description: 'Take an entry that needs the person off their review, for them alone. It answers nothing, declines nothing and stops nothing: an approval or a question still waits in its conversation and in the person''s requests (listRequests), and a task carries on as it was. A check-in item is dismissed as dismissCheckInItem does it, so its check-in doesn''t raise the same thing again for 30 days. Anything else is left off the list until it changes (its updatedAt moves on), when it comes back by itself, or until restoreTaskListEntry brings it back. Either way listTaskListHistory lists it with view dismissed. Only an entry in Needs you can be dismissed; one being handled or done is refused 409 with TASK_LIST_ENTRY_NOT_DISMISSIBLE. One already dismissed is answered as it stands. Only the person themselves may, by me or by their own id; another person''s entry is not found. Offered only where getDeployment says inbox.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - tasks:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: 'The entry as it stands now, dismissed: its state dismissed, with dismissedAt and day.'
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListEntry'
+              examples:
+                answer:
+                  $ref: '#/components/examples/TaskListDismissedEntryExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/TaskListEntryNotFound'
+        '409':
+          $ref: '#/components/responses/TaskListEntryNotDismissible'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -44890,6 +45008,9 @@ components:
         personalOrder:
           type: boolean
           description: 'Whether a person can arrange their own sidebar on the server, the same on every app they use: their Bot order and Bot groups (getBotOrder), the order of their pinned conversations (placePinnedConversation), archiving a conversation (archived on updateConversation), listConversations'' archived and driver filters, and bringing back an entry they took off their Tasks list (restoreTaskListEntry). Absent from a server older than it, which serves none of them.'
+        inbox:
+          type: boolean
+          description: 'Whether the server serves Inbox, the person''s work list across their Bots: dismissing an entry from review (dismissTaskListEntry), what they finished or dismissed a page at a time however long ago (listTaskListHistory), and on the Tasks list the person''s business day (`day`), what they saved for Later (`later`, counts.later) and each closed entry''s day. Reading any of it never starts a run. Absent from a server older than it, which serves none of them.'
         listEntryChanges:
           type: boolean
           description: 'Whether a list can be changed an entry at a time, every entry not named kept as it is stored: updateTeamModels, updateAppTeamGrants, updateSkillTeamGrants, updateModelAllowlist, updateMcpAllowlist, and routingChanges on updateNotificationSettings. Absent from a server older than it, where an app sends the whole list as it last read it.'
@@ -72358,6 +72479,30 @@ components:
         - being_handled
         - done
       description: A state to filter the Tasks list by.
+    TaskListDay:
+      type: object
+      description: 'The person''s business day as the server counts it: the calendar day it is now in their time zone (their saved one, else UTC). Done today and every entry''s `day` are counted in it. A client reads the day from here, never from the device''s clock or zone, and reads the list again at endsAt, when the day turns over.'
+      required:
+        - date
+        - timeZone
+        - startsAt
+        - endsAt
+      properties:
+        date:
+          type: string
+          format: date
+          description: Today, YYYY-MM-DD, in the person's time zone.
+        timeZone:
+          type: string
+          description: The IANA time zone the day is counted in, such as Europe/London.
+        startsAt:
+          type: string
+          format: date-time
+          description: When today began in that zone.
+        endsAt:
+          type: string
+          format: date-time
+          description: When today ends in that zone, and tomorrow begins.
     TaskListEntryKind:
       type: string
       x-extensible-enum:
@@ -72374,7 +72519,8 @@ components:
         - needs_you
         - being_handled
         - done
-      description: 'Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a card a run is stopped on, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person''s time zone.'
+        - dismissed
+      description: 'Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a card a run is stopped on, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person''s time zone; in listTaskListHistory, finished on any day. dismissed is one the person dismissed from review, only in listTaskListHistory and in dismissTaskListEntry''s answer.'
     TaskListAsk:
       type: string
       x-extensible-enum:
@@ -72444,6 +72590,89 @@ components:
           type: string
           format: date-time
           description: When it said so.
+    TaskListPausedRunReason:
+      type: string
+      x-extensible-enum:
+        - step_limit
+        - cost_limit
+      description: 'Which limit the run reached: its step limit, or its spending (input token) limit. A client that doesn''t know a reason reads it as a limit.'
+    TaskListPausedRunVerdict:
+      type: string
+      x-extensible-enum:
+        - progressing
+        - found
+        - looping
+      description: 'How the run was going, as OpenBot''s check of its steps found it: still getting somewhere, done enough to use (`found` holds what it found), or going round in circles (`repeated` says what it kept doing). The entry''s title is the heading for it. A client that doesn''t know one reads it as progressing.'
+    TaskListPausedRunHostKind:
+      type: string
+      x-extensible-enum:
+        - check-in
+        - routine
+        - goal
+        - task
+        - turn
+      description: 'What the run was: a scheduled or event-woken check (a Chief of Staff''s look among them), a routine, a goal, a task, or a turn of a conversation nobody was watching.'
+    TaskListPausedRunHost:
+      type: object
+      description: What the paused run was doing it for.
+      required:
+        - kind
+        - title
+      properties:
+        kind:
+          $ref: '#/components/schemas/TaskListPausedRunHostKind'
+        title:
+          type:
+            - string
+            - 'null'
+          description: The check's focus, the routine's or the goal's title, or the task's; null when it has none.
+    TaskListPausedRun:
+      type: object
+      description: A run nobody was watching that paused at its limit and waits on the person to say whether it goes on (answerPausedRun).
+      required:
+        - id
+        - reason
+        - verdict
+        - steps
+        - host
+      properties:
+        id:
+          type: string
+          pattern: ^[0-9a-f]{32}$
+          description: The paused run's id, for answerPausedRun.
+        reason:
+          $ref: '#/components/schemas/TaskListPausedRunReason'
+        verdict:
+          $ref: '#/components/schemas/TaskListPausedRunVerdict'
+        steps:
+          type: integer
+          minimum: 0
+          description: The steps it took since it was started or last kept going.
+        host:
+          $ref: '#/components/schemas/TaskListPausedRunHost'
+        summary:
+          type: string
+          description: 'How far it got, in one line for the person, as its card in a conversation says it. Absent from a server that predates it: read the entry''s `detail`.'
+        found:
+          type:
+            - string
+            - 'null'
+          description: What it found, in markdown, when the verdict is found; null otherwise. Absent from a server that predates it.
+        repeated:
+          type:
+            - string
+            - 'null'
+          description: What it kept doing, when the verdict is looping; null otherwise. Absent from a server that predates it.
+    TaskListLater:
+      type: object
+      description: The person saved this for Later (deferRequest) at the version it has now. A new version brings it back by itself.
+      required:
+        - at
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: When they saved it for Later.
     TaskListEntry:
       type: object
       description: One entry on a person's Tasks list.
@@ -72484,7 +72713,7 @@ components:
         rank:
           type: integer
           minimum: 1
-          description: 'Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read.'
+          description: 'Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read. In listTaskListHistory, and on a dismissed entry, its place in that history, newest first.'
         title:
           type: string
           description: The bottom line, in plain words.
@@ -72561,6 +72790,23 @@ components:
             - $ref: '#/components/schemas/CheckInItemFeedback'
             - type: 'null'
           description: On an item, what the person said of it, Useful or Not useful (the check-in item's own `feedback`, as giveCheckInItemFeedback saved it), so a list shows the rating it was given. Null until they said, and null on every other entry. Absent from a server that predates it.
+        later:
+          oneOf:
+            - $ref: '#/components/schemas/TaskListLater'
+            - type: 'null'
+          description: 'On an approval, a question or a card the person saved for Later (deferRequest; the request whose source is this entry''s kind and sourceId), when: it stays in Needs you, and Inbox lists it under Later rather than for review (counts.later says how many). Bring it back with bringBackRequest. Null otherwise. Absent from a server that predates it.'
+        dismissedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When the person dismissed it from review, on an entry whose state is dismissed; null otherwise. Absent from a server that predates it.
+        day:
+          type:
+            - string
+            - 'null'
+          format: date
+          description: The person's business day it was done or dismissed on, YYYY-MM-DD in their time zone (TaskListDay), on an entry whose state is done or dismissed; null otherwise. Group by it, never by the device's day. Absent from a server that predates it.
     TaskListCounts:
       type: object
       description: How many entries the whole list has, whatever the page and the filters.
@@ -72584,6 +72830,10 @@ components:
           type: integer
           minimum: 0
           description: How many of Needs you are now.
+        later:
+          type: integer
+          minimum: 0
+          description: 'How many of Needs you the person saved for Later (an entry''s `later`): Inbox''s For review count is needsYou less later. Absent from a server that predates it.'
     TaskListPage:
       type: object
       required:
@@ -72591,6 +72841,8 @@ components:
         - counts
         - nextCursor
       properties:
+        day:
+          $ref: '#/components/schemas/TaskListDay'
         entries:
           type: array
           description: By rank.
@@ -75691,6 +75943,31 @@ components:
           description: Every conversation the caller pinned in the organization, in order, archived ones included.
           items:
             $ref: '#/components/schemas/PinnedConversation'
+    TaskListHistoryView:
+      type: string
+      enum:
+        - done
+        - dismissed
+      description: 'Which history to list: done, the tasks the person marked done, on any day; dismissed, what they dismissed from review and is still dismissed.'
+    TaskListHistoryPage:
+      type: object
+      required:
+        - entries
+        - nextCursor
+        - day
+      properties:
+        entries:
+          type: array
+          description: Newest first, by when each was done (doneAt) or dismissed (dismissedAt), then by id. Each has its `day`.
+          items:
+            $ref: '#/components/schemas/TaskListEntry'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
+        day:
+          $ref: '#/components/schemas/TaskListDay'
   responses:
     InvalidRequest:
       description: A parameter is malformed.
@@ -87309,6 +87586,32 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    TaskListEntryNotDismissible:
+      description: 'The entry doesn''t need the person, so there is nothing to dismiss from review: a Bot is working on it, or it is done (TASK_LIST_ENTRY_NOT_DISMISSIBLE). Nothing changed. Or the Idempotency-Key was used for a different request (IDEMPOTENCY_KEY_CONFLICT) or is still being answered (IDEMPOTENCY_IN_PROGRESS), as IdempotencyConflict says.'
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            working:
+              value:
+                type: https://open.bot/errors/task-list-entry-not-dismissible
+                title: There's nothing to dismiss.
+                status: 409
+                detail: Your Bot is still working on this, so there's nothing to dismiss.
+                code: TASK_LIST_ENTRY_NOT_DISMISSIBLE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
   examples:
     ReactionPageLast:
       summary: Every reaction in a conversation, on one page.
@@ -95858,7 +96161,13 @@ components:
           beingHandled: 0
           done: 0
           now: 3
+          later: 0
         nextCursor: null
+        day:
+          date: '2026-12-09'
+          timeZone: Europe/London
+          startsAt: '2026-12-09T00:00:00Z'
+          endsAt: '2026-12-10T00:00:00Z'
     TaskListTaskEntryExample:
       summary: A task a Bot says looks finished.
       value:
@@ -96853,3 +97162,74 @@ components:
             pinRank: a0
           - conversationId: 7a1e2d3c-4b5a-4f6e-8d7c-9b0a1f2e3d4c
             pinRank: a1
+    TaskListHistoryPageExample:
+      summary: The first page of what was marked done.
+      value:
+        entries:
+          - id: task:7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a
+            kind: task
+            sourceId: 7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a
+            state: done
+            speed: today
+            rank: 1
+            title: Draft the Q1 renewal reply to Acme
+            detail: The draft is in the conversation, ready to send.
+            ask: review
+            bots:
+              - id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                name: Sales Bot
+                avatarSeed: null
+                role: holder
+            taskId: 7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a
+            conversationId: 2e6a1c9d-4b3f-4e7a-8d15-0c9b7f2a6e31
+            link: null
+            sourceApp: null
+            waitingOn: null
+            looksDone: null
+            returnedAt: null
+            raisedAt: '2026-12-08T09:40:00Z'
+            updatedAt: '2026-12-08T16:02:00Z'
+            doneAt: '2026-12-08T16:02:00Z'
+            pausedRun: null
+            feedback: null
+            later: null
+            dismissedAt: null
+            day: '2026-12-08'
+        nextCursor: eyJhdCI6IjIwMjYtMTItMDhUMTY6MDI6MDBaIn0
+        day:
+          date: '2026-12-09'
+          timeZone: Europe/London
+          startsAt: '2026-12-09T00:00:00Z'
+          endsAt: '2026-12-10T00:00:00Z'
+    TaskListDismissedEntryExample:
+      summary: A question dismissed from review; it still waits in its conversation.
+      value:
+        id: question:q_4e2a9c1b
+        kind: question
+        sourceId: q_4e2a9c1b
+        state: dismissed
+        speed: now
+        rank: 1
+        title: Which region should the new workspace live in?
+        detail: The admin console asks before it creates it.
+        ask: question
+        bots:
+          - id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            name: Sales Bot
+            avatarSeed: null
+            role: holder
+        taskId: null
+        conversationId: 2e6a1c9d-4b3f-4e7a-8d15-0c9b7f2a6e31
+        link: null
+        sourceApp: null
+        waitingOn: null
+        looksDone: null
+        returnedAt: null
+        raisedAt: '2026-12-09T09:20:00Z'
+        updatedAt: '2026-12-09T09:20:00Z'
+        doneAt: null
+        pausedRun: null
+        feedback: null
+        later: null
+        dismissedAt: '2026-12-09T09:45:00Z'
+        day: '2026-12-09'

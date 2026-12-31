@@ -110,6 +110,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether a person can arrange their own sidebar on the server, the same on every app they use: their Bot order and Bot groups (getBotOrder), the order of their pinned conversations (placePinnedConversation), archiving a conversation (archived on updateConversation), listConversations' archived and driver filters, and bringing back an entry they took off their Tasks list (restoreTaskListEntry). Absent from a server older than it, which serves none of them.",
       ),
+    inbox: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the server serves Inbox, the person's work list across their Bots: dismissing an entry from review (dismissTaskListEntry), what they finished or dismissed a page at a time however long ago (listTaskListHistory), and on the Tasks list the person's business day (`day`), what they saved for Later (`later`, counts.later) and each closed entry's day. Reading any of it never starts a run. Absent from a server older than it, which serves none of them.",
+      ),
     listEntryChanges: zod
       .boolean()
       .optional()

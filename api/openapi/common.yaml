@@ -888,6 +888,8 @@ paths:
   /api/v2/organizations/{organizationId}/bot-groups/{botGroupId}: { $ref: './personal-order.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-groups~1{botGroupId}' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/pin-position: { $ref: './personal-order.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1pin-position' }
   /api/v2/organizations/{organizationId}/people/{personId}/task-list/{taskListEntryId}/restore: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1task-list~1{taskListEntryId}~1restore' }
+  /api/v2/organizations/{organizationId}/people/{personId}/task-list/history: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1task-list~1history' }
+  /api/v2/organizations/{organizationId}/people/{personId}/task-list/{taskListEntryId}/dismiss: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1task-list~1{taskListEntryId}~1dismiss' }
 components:
   securitySchemes:
     agentCallback:
