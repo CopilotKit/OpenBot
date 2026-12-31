@@ -753,6 +753,8 @@ components:
             - string
             - 'null'
           description: What its orb is drawn from, or null for its id.
+        finish:
+          $ref: './bots.yaml#/components/schemas/BotFinish'
         role:
           $ref: '#/components/schemas/TaskListBotRole'
     TaskListLooksDone:

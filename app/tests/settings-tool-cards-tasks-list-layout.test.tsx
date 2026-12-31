@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
@@ -12,8 +14,6 @@ import {
   drawsWhereItStands,
   TASKS_CALLS as ORG_CALLS,
 } from "./settings-tool-cards-tasks-list.calls";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * `manage_tasks_list`'s card holds its layout in a conversation, and reads as the task rows it
@@ -427,7 +427,11 @@ describe.skipIf(!asked)(
                   // Each change made draws the task, entry or request as its row reads it, with Open.
                   const made = calls.filter(drawsWhereItStands).length;
                   await expectSettled(() =>
-                    page.locator("[data-task-now], [data-entry-now]").count(),
+                    page
+                      .locator(
+                        "[data-task-now], [data-entry-now], [data-request-now]",
+                      )
+                      .count(),
                   ).toBe(made);
                   // A refusal says why, in the server's words.
                   for (const call of calls.filter(

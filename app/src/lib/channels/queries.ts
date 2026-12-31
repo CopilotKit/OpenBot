@@ -80,6 +80,22 @@ export type AgentChannel = {
    * Present only where getDeployment says `botAdmin`; a value the app doesn't know reads as read only.
    */
   access?: string;
+  /**
+   * Present and true on the person's main chat with its Bot (openMainConversation). Present only
+   * where getDeployment says `mainConversations`.
+   */
+  main?: boolean;
+  /** On a subthread: the main chat it was started from. Absent from any other conversation. */
+  originConversationId?: string | null;
+  /**
+   * Who drives a subthread: `person` or `bot`, an open list (`driverOf` reads one it doesn't know as
+   * the person). Absent reads as the person.
+   */
+  driver?: string;
+  /** Present and true on a subthread the person took over from its Bot. */
+  tookOver?: boolean;
+  /** The subthread's run, which take over and hand back name so an older read can't win. */
+  run?: number;
 };
 
 /**
@@ -176,6 +192,16 @@ export type ChannelSummary = AgentChannel & {
    * check-in. Absent from a server that predates tasks, which reads as not one.
    */
   task?: boolean;
+  /**
+   * Its place among this member's pins, across every Bot, compared as bytes; null for a pin given no
+   * place yet. Absent from a server without personal order. The list keeps its own order: pins are
+   * sorted by this where they are drawn.
+   */
+  pinRank?: string | null;
+  /** When this member archived it, or null. Absent from a server without personal order. */
+  archivedAt?: string | null;
+  /** Who drives it: "person" or "bot", and others the server may add. */
+  driver?: string;
 };
 
 export const channelKeys = {
@@ -501,6 +527,47 @@ export function botConversationsInfiniteQueryOptions(
   });
 }
 
+/** How many subthreads one page of the new design's list reads. */
+export const SUBTHREAD_PAGE = 50;
+
+/**
+ * One Bot's subthreads for the new design's list: not archived, and only the driver asked for
+ * (`person`, `bot`, or every one), newest first with pins at the top, a page at a time. Sent only
+ * where getDeployment says `personalOrder`. Kept under the Bot's own key, so the socket patches it as
+ * it patches the Bots panel's list (`applyToBotLists`).
+ */
+export function subthreadsInfiniteQueryOptions(
+  botId: string,
+  driver: "person" | "bot" | undefined,
+) {
+  return infiniteQueryOptions({
+    queryKey: [
+      ...channelKeys.byBot(botId),
+      "subthreads",
+      { driver: driver ?? null },
+    ] as const,
+    staleTime: CONVERSATION_LIST_FRESH_MS,
+    initialPageParam: "",
+    queryFn: async ({ pageParam, signal }): Promise<ChannelPage> =>
+      channelPageOf(
+        await listConversations(
+          organizationId(),
+          {
+            botId,
+            archived: false,
+            ...(driver ? { driver } : {}),
+            limit: SUBTHREAD_PAGE,
+            ...(pageParam ? { cursor: pageParam as string } : {}),
+          },
+          { fallback: "Couldn't load this Bot's subthreads.", signal },
+        ),
+      ),
+    getNextPageParam: (page: ChannelPage) => page.nextCursor ?? undefined,
+    select: (data): ChannelSummary[] =>
+      data.pages.flatMap((page) => page.channels),
+  });
+}
+
 /** How many results one page of a search asks for: the server's own default. */
 export const CHANNEL_SEARCH_PAGE = 20;
 
@@ -645,7 +712,7 @@ export function channelOf({ botIds, ...rest }: Conversation): AgentChannel {
   return { ...rest, agentIds: botIds, work: rest.work as ChannelWork[] };
 }
 
-function channelSummaryOf({
+export function channelSummaryOf({
   botIds,
   lastMessageBotId,
   ...rest

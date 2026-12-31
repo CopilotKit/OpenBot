@@ -50,7 +50,6 @@ import {
   ScreenLinks,
 } from "./admin-card-parts";
 import { type ChangeView, changeViewOf } from "./admin-tool-results";
-import { NothingListed, OrgChangeBody } from "./organization-card-parts";
 import {
   changeLinesFrom,
   EntryStanding,
@@ -64,6 +63,7 @@ import {
   useListScreen,
   usePlaceWords,
 } from "./inbox-card-parts";
+import { NothingListed, OrgChangeBody } from "./organization-card-parts";
 import type { SettingsToolCardProps } from "./registry";
 import { SettingsReadCard } from "./settings-read-card";
 

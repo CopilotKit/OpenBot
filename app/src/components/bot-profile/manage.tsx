@@ -33,9 +33,11 @@ import {
   botResetPlanQueryOptions,
   type ResetPlan,
 } from "@/lib/bot-lifecycle/queries";
+import { openBotMaker } from "@/lib/bot-maker";
 import {
   deploymentCapabilitiesQueryOptions,
   useOffersMemory,
+  useRedesign,
 } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
@@ -193,6 +195,7 @@ export function ManageSection({
   const setPinned = useMutation(setAgentPinnedMutationOptions(queryClient));
   const setHidden = useMutation(setAgentHiddenMutationOptions(queryClient));
   const duplicate = useMutation(duplicateAgentMutationOptions(queryClient));
+  const redesign = useRedesign();
   const remove = useMutation(deleteAgentMutationOptions(queryClient));
   const [resetOpen, setResetOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -265,10 +268,16 @@ export function ManageSection({
           render={
             <button
               disabled={duplicate.isPending}
-              onClick={() =>
-                duplicate.mutate(agent.id, {
-                  onSuccess: (copy) => onDuplicated(copy.id),
-                })
+              onClick={(event) =>
+                // The new design asks first, in New Bot, for a Bot that runs on OpenBot.
+                redesign && agent.endpoint === null
+                  ? openBotMaker({
+                      copyFrom: agent,
+                      opener: event.currentTarget,
+                    })
+                  : duplicate.mutate(agent.id, {
+                      onSuccess: (copy) => onDuplicated(copy.id),
+                    })
               }
               type="button"
             />

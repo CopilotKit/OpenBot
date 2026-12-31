@@ -97,12 +97,21 @@ const stub = (name: string) => () => <p>{name}</p>;
 /** The four old addresses, as their route files build them, and stand-ins for Inbox's two pages. */
 function drawn(at: string) {
   const root = createRootRoute({ component: Outlet });
-  const from = (path: string, options: object) =>
-    createRoute({
-      ...(options as object),
+  const from = (path: string, options: object) => {
+    // A route file's options gain an id, a path and a parent once the generated route tree has been
+    // loaded in the same run (another test file may have), so only its own options are reused here.
+    const {
+      id: _id,
+      path: _path,
+      getParentRoute: _parent,
+      ...own
+    } = options as Record<string, unknown>;
+    return createRoute({
+      ...own,
       getParentRoute: () => root,
       path,
     } as never);
+  };
   const router = createRouter({
     routeTree: root.addChildren([
       from("/chief-of-staff", ChiefRoute.options),

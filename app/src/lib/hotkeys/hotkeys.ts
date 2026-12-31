@@ -53,6 +53,11 @@ export type Hotkey = {
    */
   desktopCombos?: readonly HotkeyCombo[];
   desktopOnly?: boolean;
+  /**
+   * Only in the new design's frame, drawn where the server offers it (`useRedesign`). Settings lists
+   * it only there, so today's list stays as it is everywhere else.
+   */
+  redesignOnly?: boolean;
 };
 
 export const HOTKEYS = [
@@ -106,6 +111,15 @@ export const HOTKEYS = [
     label: "Show or hide the sidebar",
     description: "Make more room for the page, then bring the sidebar back.",
     combo: { key: "b", mod: true },
+  },
+  /* The new design's frame binds it (components/redesign-shell/rails-toggle.tsx). */
+  {
+    id: "focus-mode",
+    label: "Focus mode",
+    description:
+      "Hide your Bots and subthreads so the conversation has the whole window, then bring them back.",
+    combo: { key: "b", mod: true, shift: true },
+    redesignOnly: true,
   },
   {
     id: "keyboard-shortcuts",

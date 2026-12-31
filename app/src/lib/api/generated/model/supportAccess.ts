@@ -7,6 +7,10 @@ export interface SupportAccess {
   /** on: support can enter until current.expiresAt. off: support can't enter. A later OpenBot may add a state; read one you don't know as off. */
   state: string;
   current?: SupportGrant;
+  /** The earliest end turnOnSupportAccess accepts as of this answer, for a picker's lower bound. Absent from a server before expiresAt. */
+  earliestExpiresAt?: string;
+  /** The latest end turnOnSupportAccess accepts as of this answer, for a picker's upper bound. Absent from a server before expiresAt. */
+  latestExpiresAt?: string;
   /**
    * The last times support access was on and has ended, newest first.
    * @maxItems 10

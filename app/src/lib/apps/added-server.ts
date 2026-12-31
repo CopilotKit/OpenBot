@@ -65,6 +65,21 @@ export function addedServerControls(who: {
   return { mayMakePrivate: mine, mayMakePublic: false, mayDelete: mine };
 }
 
+/**
+ * What Add custom MCP sends as who the server is for (createApp's `visibility`), by lib/audience.ts:
+ * the person's choice where they are offered one (an admin, in the team edition), else just them.
+ * Never left out in the team edition, where the server would read an admin's as everyone. The
+ * personal edition sends nothing: its one person is everyone, whatever is sent.
+ */
+export function addedServerVisibility(form: {
+  personal: boolean;
+  offersEveryone: boolean;
+  chosen: AddedServerAudience;
+}): AddedServerAudience | undefined {
+  if (form.personal) return undefined;
+  return form.offersEveryone ? form.chosen : "private";
+}
+
 /** "Everyone in Acme", or "Everyone in the organization" where the name isn't known. */
 export function everyoneLabel(organizationName: string | undefined): string {
   const words = everyoneIn({ organizationName });

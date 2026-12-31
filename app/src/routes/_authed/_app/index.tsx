@@ -605,6 +605,8 @@ function RouteComponent() {
                 commands={skillCommands}
                 // As wide as a conversation's box (`transcriptColumn`), so it keeps its width once sent.
                 className="w-full max-w-3xl"
+                // The new design draws Home's box on its own glass.
+                glass="home"
                 disabled={!fallback}
                 // The box reads its words once, when it mounts; a start that fails while this page is
                 // open is a new box with them in it, and so is a box for another Bot.

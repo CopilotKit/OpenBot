@@ -410,7 +410,7 @@ function RequestRow({ request }: { request: RequestNow }) {
 /** The request as it reads now, after Later or Bring back. */
 export function RequestStanding({ request }: { request: RequestNow }) {
   return (
-    <div data-entry-now={request.id}>
+    <div data-request-now={request.id}>
       <CardLabel>Where it stands</CardLabel>
       <CardRows>
         <RequestRow request={request} />

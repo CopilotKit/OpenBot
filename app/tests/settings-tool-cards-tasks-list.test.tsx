@@ -14,7 +14,6 @@ import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
-import { settleReactWork } from "./settle-react-work";
 import {
   NOT_RUNNING_REFUSAL,
   TASKS_CALLS,
@@ -23,6 +22,7 @@ import {
   tasksWaitingRequests,
   WRITER,
 } from "./settings-tool-cards-tasks-list.calls";
+import { settleReactWork } from "./settle-react-work";
 
 /**
  * `manage_tasks_list`'s card in the conversation (settings MCP v4, slice B): the Tasks list read in
@@ -199,6 +199,42 @@ test("a try again waits, then the task reads Working with its running dot", asyn
   expect(row?.querySelector(".animate-pulse")).not.toBeNull();
 });
 
+test("in today's design the requests read waiting first, then Later, each opening its conversation, and the card opens Tasks", async () => {
+  const view = draw("inbox-requests");
+  await view.findByRole("region", { name: "Later" });
+  const [card] = cardsOf(view.container);
+  if (!card) throw new Error("no card");
+  expect(
+    [...card.querySelectorAll("[data-request]")].map((row) => [
+      row.getAttribute("data-request"),
+      row.getAttribute("data-request-place"),
+    ]),
+  ).toEqual([
+    ["rq-send", "review"],
+    ["rq-region", "later"],
+  ]);
+  const open = within(card).getAllByRole("button", { name: "Open" });
+  expect(open.map((link) => link.getAttribute("href"))).toEqual([
+    "/channel/channel-rq-send",
+    "/channel/channel-rq-region",
+  ]);
+  // Answering is never a Bot's: the card offers no answer of its own.
+  expect(within(card).queryByRole("button", { name: /Allow|Deny/ })).toBeNull();
+  expect(footLink(card)).toBe("/chief-of-staff/tasks");
+});
+
+test("in today's design a put off waits with its before and after, then the request reads Later", async () => {
+  const view = draw("inbox-later");
+  await view.findByText("Where it stands");
+  const [done] = cardsOf(view.container);
+  expect(done?.getAttribute("data-state")).toBe("done");
+  expect(
+    done
+      ?.querySelector("[data-request-now] [data-request]")
+      ?.getAttribute("data-request-place"),
+  ).toBe("later");
+});
+
 test("a reopen waits, then the task is back on the list as open", async () => {
   const view = draw("tasks-reopen");
   const waiting = await waitingCard(view);
@@ -280,7 +316,7 @@ test("Later and Bring back each show what moved, from before and after alone, an
     if (!done) throw new Error("no card");
     // The server sent no rows of its own; the card makes the one its before and after say.
     expect(within(done).getAllByTestId("before-after").length).toBe(1);
-    const row = done.querySelector("[data-entry-now] [data-request-place]");
+    const row = done.querySelector("[data-request-now] [data-request-place]");
     expect(row?.getAttribute("data-request-place")).toBe(place);
     expect(
       within(done).getByRole("button", { name: "Open" }).getAttribute("href"),
