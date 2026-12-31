@@ -348,7 +348,8 @@ that connection until it works again, so you aren't left with one failed answer 
 
 A message you send then is refused before any Bot starts on it, and a card under it says which of
 these it is and what to do: **Add credit** (it opens your provider's billing page), **Fix your key**,
-**Choose a model that exists** or **Connect your AI**. On your organization's AI only an admin can
+**Choose another model** or **Connect your AI**. When a run is what found it, the card takes the place
+of the run's own notice and shows what the provider said. On your organization's AI only an admin can
 fix it, and the card says so.
 
 Where your company runs OpenBot itself, its configuration names the AI provider, and nobody connects
@@ -357,7 +358,8 @@ one under **AI providers**. With no key for that provider yet, the card says so 
 provider's API key. Bots use it from the next message. Settings, under **AI providers**, says the
 same until a key is added.
 
-Once you've fixed it with your provider, press **Check again** on the card. OpenBot makes one small
+Once you've fixed it with your provider, press **Check again** on the card, or on the connection's own
+page in Settings, under **AI providers**. OpenBot makes one small
 call with the connection's own key and model. When it answers, the card says the connection works
 again and offers one press to go on. **Send again** sends a message that never ran. **Continue** asks
 the Bot to carry on a turn that had already done something, so nothing it did is done twice. The same

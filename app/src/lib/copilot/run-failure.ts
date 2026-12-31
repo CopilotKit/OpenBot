@@ -46,7 +46,8 @@ export async function askRunFailure(
     return {
       message: stoppedReason(message),
       ending: code === "declined" ? "declined" : "failed",
-      ...(code ? { code } : {}),
+      // The refusal's kind where a model or its provider refused the run, else the event's own code.
+      ...(code ? { code, refusalKind: code } : {}),
       ofRun: runId,
     };
   } catch {
