@@ -183,10 +183,10 @@ function ComputerMark({ computer }: { computer: ComputerProfile }) {
     return (
       <ItemMedia>
         <AbstractAvatar
-          // The Bot's saved finish; undefined only while the Bot list loads, drawn from its seed.
-          finish={bot?.finish}
+          // The Bot's saved seed and finish; the neutral orb while the list loads or lacks it.
+          finish={bot?.finish ?? null}
           name={bot?.name ?? nameFor(computer.botId)}
-          seed={bot?.avatarSeed ?? computer.botId}
+          seed={bot?.avatarSeed ?? null}
           size={26}
         />
       </ItemMedia>

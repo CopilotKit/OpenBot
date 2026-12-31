@@ -138,7 +138,7 @@ function rowPreview(
   return {
     bot: {
       name: facts.bot?.name ?? "",
-      seed: facts.bot?.avatarSeed || row.botId || row.id,
+      seed: facts.bot?.avatarSeed || null,
       finish: facts.bot?.finish ?? null,
     },
     status: draft

@@ -81,7 +81,7 @@ export default function NewSubthread() {
         <View className="flex-1 items-center justify-center gap-3 px-8">
           {bot ? (
             <BotOrb
-              seed={bot.avatarSeed || bot.id}
+              seed={bot.avatarSeed || null}
               finish={bot.finish}
               name={name}
               size={40}
