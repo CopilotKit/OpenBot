@@ -26,6 +26,7 @@ import {
 import { toast } from "@/components/ui/toast";
 import { setAgentPinnedMutationOptions } from "@/lib/agents/mutations";
 import { finishAttributes } from "@/lib/finish";
+import { useInboxCount } from "@/lib/inbox/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
 import {
@@ -92,10 +93,18 @@ export function BotRail() {
   const focusAfter = useRef<{ kind: "bot" | "group"; id: string } | null>(null);
   const listId = useId();
   const { order, arrangeable, nameOf } = model;
+  // Inbox's badge is the number its For review tab shows, so the two always agree; the Bots' asks
+  // stand in only until the list has been read.
+  const forReview = useInboxCount() ?? model.forReview;
   const namesOpen = shell.namesOpen;
 
+  // Inbox is current on its list and on a finding's page under it.
   const destination =
-    pathname === "/" ? "home" : pathname === "/approvals" ? "inbox" : null;
+    pathname === "/"
+      ? "home"
+      : pathname === "/inbox" || pathname.startsWith("/inbox/")
+        ? "inbox"
+        : null;
   const selectedBot =
     /^\/(bot|channel|group)(\/|$)/.test(pathname) && shell.scope.kind === "bot"
       ? shell.scope.botId
@@ -335,9 +344,7 @@ export function BotRail() {
   const units = topUnits(order);
   const sortableGroups = arrangeable && units.length > 1;
   const hintsOn = !namesOpen && !shell.small && !carrying && !quiet;
-  const inboxTitle = model.forReview
-    ? `Inbox · ${model.forReview} for review`
-    : "Inbox";
+  const inboxTitle = forReview ? `Inbox · ${forReview} for review` : "Inbox";
 
   return (
     <nav
@@ -366,15 +373,13 @@ export function BotRail() {
             aria-label="Inbox"
             className="rail-destination"
             id="railInbox"
-            to="/approvals"
+            to="/inbox"
           >
             <span aria-hidden="true" className="rail-icon">
               <IconInbox />
             </span>
             <span className="rail-label">Inbox</span>
-            {model.forReview ? (
-              <b aria-hidden="true">{model.forReview}</b>
-            ) : null}
+            {forReview ? <b aria-hidden="true">{forReview}</b> : null}
           </Link>
         </RailHint>
         {/* biome-ignore lint/a11y/noStaticElementInteractions: keys and the context menu reach the rows inside */}

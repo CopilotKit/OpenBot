@@ -1,4 +1,4 @@
-import { Outlet } from "@tanstack/react-router";
+import { Outlet, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
@@ -8,11 +8,6 @@ import { LicenceBanner } from "@/components/layout/licence-banner";
 import { PageArrival } from "@/components/layout/page-arrival";
 import { PlanBanner } from "@/components/layout/plan-banner";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
-import {
-  PhoneShell,
-  pinSwipeAction,
-  SwipeRow,
-} from "@/components/redesign-phone";
 import { SupportSessionBanner } from "@/components/layout/support-session-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { BillingBanner } from "@/components/licence/billing-bar";
@@ -20,6 +15,11 @@ import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
 import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
 import { MovedElsewhereBanner } from "@/components/moves/moved-elsewhere-banner";
 import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
+import {
+  PhoneShell,
+  pinSwipeAction,
+  SwipeRow,
+} from "@/components/redesign-phone";
 import { KeptStateProvider } from "@/lib/kept-state";
 import { BotRail } from "./bot-rail/bot-rail";
 import { RailsToggle, useShellHotkeys } from "./rails-toggle";
@@ -75,6 +75,13 @@ function Shell() {
   const panel = useSidePanel();
   const openPhoneList = useOpenPhoneList();
   useShellHotkeys();
+  // Inbox is across every Bot, so its pages have no Bot's subthread list beside them: the rail, then
+  // Inbox, as the design draws it.
+  const atInbox = useRouterState({
+    select: (state) =>
+      state.location.pathname === "/inbox" ||
+      state.location.pathname.startsWith("/inbox/"),
+  });
   const overlay = shell.small && shell.railsOpen;
   // A desktop keeps the Bot rail when the list is hidden; focus mode, and a small screen's closed
   // rails, hide both.
@@ -100,7 +107,7 @@ function Shell() {
         <BotRail />
         <div
           className="shell-list"
-          hidden={rails === "list-closed"}
+          hidden={rails === "list-closed" || atInbox}
           id={LIST_ID}
         >
           <SubthreadList />
