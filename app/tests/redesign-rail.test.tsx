@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 import { stepRequest } from "../src/lib/sidebar-layout/rail-order";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
@@ -382,7 +383,7 @@ describe.skipIf(!asked)("the Bot rail", () => {
       const page = await open(engine, "light");
       try {
         await ready(page);
-        const orb = await page.locator(`${atlas} .rail-orb`).boundingBox();
+        const orb = await steadyBox(page.locator(`${atlas} .rail-orb`));
         if (!orb) throw new Error("no orb");
         const x = orb.x + orb.width / 2;
         const y = orb.y + orb.height / 2;

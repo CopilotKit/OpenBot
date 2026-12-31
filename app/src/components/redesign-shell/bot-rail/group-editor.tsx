@@ -15,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import { ClientError } from "@/lib/client";
+import { failureSaid } from "@/lib/load-failure";
 import {
   createBotGroupMutationOptions,
   deleteBotGroupMutationOptions,
@@ -84,7 +85,7 @@ export function GroupEditor({
             : [],
       ),
   );
-  const [refused, setRefused] = useState<string | null>(null);
+  const [refused, setRefused] = useState<ReactNode>(null);
   const create = useMutation(createBotGroupMutationOptions(queryClient));
   const update = useMutation(updateBotGroupMutationOptions(queryClient));
   const place = useMutation(placeBotMutationOptions(queryClient));
@@ -105,8 +106,8 @@ export function GroupEditor({
     if (error instanceof ClientError && error.code === "BOT_GROUP_NAME_TAKEN")
       setRefused(NAME_TAKEN);
     else if (error instanceof ClientError && error.code === "BOT_GROUP_LIMIT")
-      setRefused(error.message);
-    else toast.add({ title: error.message, type: "error" });
+      setRefused(failureSaid(error));
+    else toast.add({ title: failureSaid(error), type: "error" });
   }
 
   async function save(event: FormEvent) {
@@ -370,7 +371,7 @@ export function RemoveGroup({
                   onClose();
                 },
                 onError: (error) =>
-                  toast.add({ title: error.message, type: "error" }),
+                  toast.add({ title: failureSaid(error), type: "error" }),
               })
             }
             type="button"

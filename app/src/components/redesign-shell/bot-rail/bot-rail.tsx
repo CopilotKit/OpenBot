@@ -26,6 +26,7 @@ import {
 import { toast } from "@/components/ui/toast";
 import { setAgentPinnedMutationOptions } from "@/lib/agents/mutations";
 import { finishAttributes } from "@/lib/finish";
+import { failureSaid } from "@/lib/load-failure";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
 import {
   placeBotMutationOptions,
@@ -108,7 +109,7 @@ export function BotRail() {
 
   const refused = useCallback((error: Error) => {
     dragRef.current?.flush();
-    toast.add({ title: error.message, type: "error" });
+    toast.add({ title: failureSaid(error), type: "error" });
   }, []);
 
   const placeBot = useCallback(

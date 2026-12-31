@@ -373,6 +373,8 @@ export function ScopedList({
       <Fragment key={row.id}>
         {wrapRow
           ? wrapRow(view, {
+              id: row.id,
+              title: row.title,
               pinned: row.pinned,
               togglePin: () => actions.togglePin(row),
             })

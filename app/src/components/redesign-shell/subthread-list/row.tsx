@@ -25,13 +25,19 @@ export type RowActions = {
 };
 
 /**
- * Something drawn around each row, such as a phone's swipe. It gets the row, whether it is pinned and
- * a way to pin or unpin it; the row keeps its menu and every other change. A wrapped pinned row still
- * moves by dragging and with Alt+Up/Down.
+ * Something drawn around each row, such as a phone's swipe. It gets the row, which subthread it is
+ * (its id, which a swipe keeps across renders, and its title, which names the action), whether it is
+ * pinned and a way to pin or unpin it; the row keeps its menu and every other change. A wrapped pinned
+ * row still moves by dragging and with Alt+Up/Down.
  */
 export type WrapRow = (
   row: ReactNode,
-  actions: { pinned: boolean; togglePin: () => void },
+  actions: {
+    id: string;
+    title: string;
+    pinned: boolean;
+    togglePin: () => void;
+  },
 ) => ReactNode;
 
 /**
