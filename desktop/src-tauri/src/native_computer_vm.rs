@@ -644,7 +644,7 @@ impl ManagedComputer {
                     carrier.relay_host_ports(&relays);
                     carrier.carry_guest_relays(std::mem::take(&mut guest_routes))?;
                     carrier.expect_owned_qemu(pid)?;
-                    carrier.wait_for_link(deadline)?;
+                    carrier.wait_for_link(deadline.min(Instant::now() + LINK_LIMIT))?;
                     if let Some(port_list) = port_list.take() {
                         if let Err(error) = port_list.deliver(pid, deadline) {
                             log::warn!("[guest] the Bot's browser has no app relay: {error}");
@@ -1101,16 +1101,17 @@ fn boot_limit(_seeded: bool) -> Duration {
     Duration::from_secs(120)
 }
 
-/// Under WHPX the sealed AMD64 guest's seeded first boot reached governed readiness in 224 s
-/// (cloud-init config and final stages). Later boots keep the 120 s bound.
+/// Under WHPX the sealed AMD64 guest's seeded first boot reached governed readiness in 224 s, and
+/// a later boot on the same disk was still booting at 120 s. Every boot gets the same bound.
 #[cfg(windows)]
-fn boot_limit(seeded: bool) -> Duration {
-    if seeded {
-        openbot_desktop_lib::native_vnext_process::FIRST_BOOT_LIMIT
-    } else {
-        Duration::from_secs(120)
-    }
+const fn boot_limit(_seeded: bool) -> Duration {
+    openbot_desktop_lib::native_vnext_process::FIRST_BOOT_LIMIT
 }
+
+/// How long QEMU gets to connect to its carrier, which it does as it starts, before its guest
+/// boots. A QEMU that ends before that is noticed only when this wait ends, so the wait is
+/// shorter than a Windows boot's.
+const LINK_LIMIT: Duration = Duration::from_secs(120);
 
 /// The spelling QEMU is given for a local path. Windows QEMU does not take `\\?\` paths.
 #[cfg(unix)]
@@ -3443,6 +3444,15 @@ mod windows_host {
 mod windows_tests {
     use super::*;
     use openbot_desktop_lib::{native_parts::PartsPolicy, native_vnext_process};
+
+    /// A guest started again on its own disk ("Restart to update") gets as long as its first boot.
+    /// Checked as the test is compiled, so a Windows cross-build fails on it too.
+    #[test]
+    fn a_later_boot_gets_as_long_as_the_first() {
+        const {
+            assert!(boot_limit(false).as_secs() == native_vnext_process::FIRST_BOOT_LIMIT.as_secs())
+        };
+    }
 
     fn env_path(name: &str) -> PathBuf {
         PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("set {name}")))
