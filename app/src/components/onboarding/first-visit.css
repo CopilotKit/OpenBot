@@ -223,15 +223,12 @@
   outline-offset: 0;
 }
 
-/* The Bots already here: their orbs, overlapping, and how many there are. */
+/* The Bots already here: their orbs side by side, 2 apart as the design draws them, and how many. */
 .fv-bots {
   display: flex;
   align-items: center;
   margin-top: 26px;
   gap: 2px;
-}
-.fv-bots > .bot-orb + .bot-orb {
-  margin-left: -6px;
 }
 .fv-bots small {
   display: block;

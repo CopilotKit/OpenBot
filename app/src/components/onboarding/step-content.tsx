@@ -116,11 +116,17 @@ export function StepContinue({
  * Back to the step before (or to where the step itself began). A quiet button beside the others, or
  * in the new design's frame, the arrow at the left of its header.
  */
-export function StepBack({ onClick }: { onClick: () => void }) {
+export function StepBack({
+  onClick,
+  disabled,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+}) {
   const framed = useInFirstVisit();
-  if (framed) return <FirstVisitBack onClick={onClick} />;
+  if (framed) return <FirstVisitBack disabled={disabled} onClick={onClick} />;
   return (
-    <Button onClick={onClick} type="button" variant="ghost">
+    <Button disabled={disabled} onClick={onClick} type="button" variant="ghost">
       Back
     </Button>
   );

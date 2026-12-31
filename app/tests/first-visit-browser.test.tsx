@@ -16,7 +16,10 @@ import {
   type OnboardingSetup,
   serveOnboarding,
 } from "./onboarding-api";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+// A walk through every step, each drawn and saved twice, takes longer than one screen.
+setDefaultTimeout(90_000);
 
 /**
  * THE FIRST VISIT IN THE NEW DESIGN, IN A REAL BROWSER: the app's own signed-in gate and onboarding
@@ -216,9 +219,66 @@ async function measured(page: Page) {
       count:
         document.querySelector("[data-first-visit-bots] small")?.textContent ??
         "",
+      countX: box("[data-first-visit-bots] small")?.x ?? null,
       sideways: document.documentElement.scrollWidth > innerWidth,
     };
   });
+}
+
+/** The step on screen, once one is. */
+const stepNow = (page: Page) =>
+  page.evaluate(
+    () =>
+      document
+        .querySelector("[data-onboarding-step]")
+        ?.getAttribute("data-onboarding-step") ?? "",
+  );
+
+/**
+ * Onboarding from where it is to the first task, a step at a time: each drawn in the card where the
+ * design puts it, saved at a computer and on a phone, then its way on pressed (OpenBot for
+ * Business's Not now, after its calendar opened in the card). The steps seen, in order.
+ */
+async function walk(page: Page, engine: string, name: string) {
+  const seen: string[] = [];
+  await page.locator("[data-onboarding-step]").waitFor();
+  for (let step = await stepNow(page); step !== "task"; ) {
+    seen.push(step);
+    const here = page.locator(`[data-onboarding-step="${step}"]`);
+    await here.locator("[data-first-visit]").waitFor();
+    // Every step after the first has Back, at the left of the card's header.
+    if (seen.length > 1) await page.locator("[data-first-visit-back]").waitFor();
+    const at = await measured(page);
+    near(at.card?.x, 278);
+    near(at.card?.y, 134);
+    near(at.card?.width, 884);
+    near(at.next?.right, 1117);
+    near(at.next?.bottom, 732);
+    expect(at.sideways).toBe(false);
+    await shoot(page, shots, `first-visit-${step}-${engine}-${name}-1440`);
+    await page.setViewportSize(PHONE);
+    await shoot(page, shots, `first-visit-${step}-${engine}-${name}-390`);
+    await page.setViewportSize(DESKTOP);
+    if (step === "business") {
+      await here.getByRole("button", { name: "Book a demo" }).click();
+      await page.locator("[data-booking-panel]").waitFor();
+      await shoot(page, shots, `first-visit-booking-${engine}-${name}-1440`);
+      await page.getByRole("button", { name: "Not now" }).click();
+    } else {
+      const next = here.locator("[data-first-next]");
+      await expectSettled(() => next.isEnabled()).toBe(true);
+      await next.click();
+    }
+    await page.waitForFunction(
+      (was) =>
+        document
+          .querySelector("[data-onboarding-step]")
+          ?.getAttribute("data-onboarding-step") !== was,
+      step,
+    );
+    step = await stepNow(page);
+  }
+  return seen;
 }
 
 /** Within a pixel, as the design measures. */
@@ -273,10 +333,12 @@ describe.skipIf(!asked)("the first visit in the new design", () => {
         // Sign out where the card's close is: 14 from its side, 12 from its top.
         near(at.signOut?.right, 1148);
         near(at.signOut?.y, 146);
-        // The Bots the server lists, the first three drawn 34 across, overlapping, and how many.
+        // The Bots the server lists, the first three drawn 34 across and 2 apart, and how many.
         expect(at.orbs).toHaveLength(3);
         for (const orb of at.orbs) near(orb.width, 34);
-        near((at.orbs[1]?.x ?? 0) - (at.orbs[0]?.x ?? 0), 30);
+        near(at.orbs[0]?.x, 659);
+        near((at.orbs[1]?.x ?? 0) - (at.orbs[0]?.x ?? 0), 36);
+        near(at.countX ?? undefined, 778);
         expect(at.count).toBe("4 Bots in this workspace");
         // The card wears the first Bot's saved finish, not its seed's.
         expect(at.finish).toBe("cobalt");
@@ -315,23 +377,43 @@ describe.skipIf(!asked)("the first visit in the new design", () => {
       });
     }
 
-    test(`${engine}: the next step keeps the card, with Back in its header and what is set up so far`, async () => {
-      serve("company-member");
-      const page = await open(engine, "/onboarding");
-      await page.locator("[data-first-next]").click();
-      await page.locator('[data-onboarding-step="about"]').waitFor();
-      await page.locator("[data-first-visit-back]").waitFor();
-      await page.locator("[data-first-visit-summary]").waitFor();
-      const at = await measured(page);
+    for (const [setup, theme] of [
+      ["company-member", "light"],
+      ["cloud-member", "dark"],
+    ] as const) {
+      test(`${engine} ${setup}: every step after Welcome keeps the card, with Back in its header and what is set up so far`, async () => {
+        serve(setup);
+        const page = await open(engine, "/onboarding", { theme });
+        const seen = await walk(page, engine, `${setup}-${theme}`);
+        expect(seen.length).toBeGreaterThan(2);
+        // The first task is the real conversation, as before: no card.
+        expect(seen).not.toContain("task");
+      });
+    }
+
+    test(`${engine}: the terms on OpenBot Cloud are Welcome and the agreement, in the card`, async () => {
+      serve("cloud-owner", {
+        terms: { version: "2026-11-01", accepted: null },
+      });
+      const page = await open(engine, "/connections/gmail");
+      await page.locator("[data-terms-screen] [data-first-visit]").waitFor();
+      expect(new URL(page.url()).pathname).toBe("/terms");
+      await page.locator("#first-visit-heading").waitFor();
+      let at = await measured(page);
       near(at.card?.x, 278);
-      near(at.card?.width, 884);
+      expect(at.nextText).toBe("Get started");
       near(at.next?.right, 1117);
-      await expectSettled(() =>
-        page.locator("[data-first-visit-summary]").innerText(),
-      ).toContain("Northwind");
-      await shoot(page, shots, `first-visit-about-${engine}-light-1440`);
+      await shoot(page, shots, `first-visit-terms-welcome-${engine}-light-1440`);
+      await page.locator("[data-first-next]").click();
+      await page.locator("[data-terms-agree]").waitFor();
+      await page.locator("[data-first-visit-back]").waitFor();
+      at = await measured(page);
+      expect(at.nextText).toBe("Agree and continue");
+      near(at.next?.right, 1117);
+      near(at.next?.bottom, 732);
+      await shoot(page, shots, `first-visit-terms-agree-${engine}-light-1440`);
       await page.setViewportSize(PHONE);
-      await shoot(page, shots, `first-visit-about-${engine}-light-390`);
+      await shoot(page, shots, `first-visit-terms-agree-${engine}-light-390`);
     });
 
     test(`${engine}: a deep link while signed out goes to sign-in, keeping the link, and draws no card`, async () => {

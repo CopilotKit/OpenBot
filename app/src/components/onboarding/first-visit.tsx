@@ -224,7 +224,13 @@ export function FirstVisitActions({ children }: { children: ReactNode }) {
 }
 
 /** Back, at the left of the frame's header, as the design's arrow. */
-export function FirstVisitBack({ onClick }: { onClick: () => void }) {
+export function FirstVisitBack({
+  onClick,
+  disabled,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+}) {
   const slots = useContext(FirstVisitSlots);
   if (!slots?.back) return null;
   return createPortal(
@@ -232,6 +238,7 @@ export function FirstVisitBack({ onClick }: { onClick: () => void }) {
       aria-label="Back"
       className="fv-header-button"
       data-first-visit-back=""
+      disabled={disabled}
       onClick={onClick}
       type="button"
     >
