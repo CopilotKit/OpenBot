@@ -1,7 +1,8 @@
 /*
  * The side panel, the rails toggle and focus mode. Drawn only under <html data-redesign>.
  *
- * Sizes are the design's measured ones; colors are the design system's tokens. These rules sit
+ * Sizes are the design's measured ones; colours, corners, shadows and the body type are the new
+ * design's tokens (redesign.css). These rules sit
  * outside any layer on purpose, so they win over the Sheet primitive's utility classes where the
  * panel is drawn as a sheet below 1,120px.
  */
@@ -15,7 +16,7 @@
   z-index: 5;
   width: 32px;
   height: 32px;
-  border-radius: 3px;
+  border-radius: var(--radius-md);
   color: var(--muted-foreground);
 }
 
@@ -63,14 +64,15 @@
   width: clamp(342px, 28vw, 475px);
   min-width: 0;
   max-width: 100%;
-  background: var(--card);
-  color: var(--card-foreground);
+  /* The paper the page is drawn on. */
+  background: var(--background);
+  color: var(--foreground);
   border-left: 1px solid var(--border);
-  font-size: 14px;
-  line-height: 1.42;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
 }
 
-/* Below 1,120px: over the page, from the right edge. */
+/* Below 1,120px: over the page, from the right edge, on the sheet's own backdrop. */
 :root[data-redesign] .side-panel[data-compact] {
   position: fixed;
   inset: 0 0 0 auto;
@@ -80,14 +82,8 @@
   max-width: 100%;
   border-left: 1px solid var(--border);
   border-radius: 0;
-  box-shadow: -12px 0 60px rgb(0 0 0 / 6.7%);
+  box-shadow: var(--shadow-dialog);
   padding: 0;
-}
-
-/* The shade behind the panel sheet: a light veil, no blur. */
-:root[data-redesign] [data-slot="sheet-overlay"]:has(+ .side-panel) {
-  background: rgb(8 8 16 / 19%);
-  backdrop-filter: none;
 }
 
 @media (max-width: 590px) {
@@ -107,7 +103,7 @@
 }
 
 :root[data-redesign] .side-panel-head button {
-  border-radius: 3px;
+  border-radius: var(--radius-md);
   color: var(--muted-foreground);
 }
 
@@ -126,7 +122,7 @@
   font-family: inherit;
   font-size: 15px;
   font-weight: 610;
-  line-height: 1.42;
+  line-height: var(--text-body--line-height);
   letter-spacing: -0.035em;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -159,7 +155,7 @@
   width: 100%;
   min-height: 42px;
   padding: 11px 10px;
-  border-radius: 3px;
+  border-radius: var(--radius-md);
   font-size: 13.5px;
   text-align: left;
   color: var(--foreground);
@@ -187,7 +183,7 @@
   content: "";
   width: 3px;
   height: 34px;
-  border-radius: 3px;
+  border-radius: var(--radius-md);
   background: var(--border);
 }
 
@@ -199,34 +195,35 @@
   outline: none;
 }
 
-/* A small screen: a taller title and rows sized for a finger. */
-@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
-  :root[data-redesign] .side-panel-head {
-    gap: 0;
-    height: 56px;
-    min-height: 56px;
-    padding: 0 8px;
-  }
+/*
+ * The phone layout (`data-phone`, set from the frame's one phone test): a taller title and rows sized
+ * for a finger.
+ */
+:root[data-redesign] .side-panel[data-phone] .side-panel-head {
+  gap: 0;
+  height: 56px;
+  min-height: 56px;
+  padding: 0 8px;
+}
 
-  :root[data-redesign] .side-panel-head button {
-    width: 44px;
-    height: 44px;
-    color: var(--foreground);
-  }
+:root[data-redesign] .side-panel[data-phone] .side-panel-head button {
+  width: 44px;
+  height: 44px;
+  color: var(--foreground);
+}
 
-  :root[data-redesign] .side-panel-head > button:first-child {
-    margin-left: 0;
-  }
+:root[data-redesign] .side-panel[data-phone] .side-panel-head > button:first-child {
+  margin-left: 0;
+}
 
-  :root[data-redesign] .side-panel-title {
-    margin-inline-start: 12px;
-    font-size: 18px;
-    line-height: 1.25;
-    letter-spacing: -0.03em;
-  }
+:root[data-redesign] .side-panel[data-phone] .side-panel-title {
+  margin-inline-start: 12px;
+  font-size: 18px;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+}
 
-  :root[data-redesign] .side-panel-row {
-    min-height: 48px;
-    font-size: 15px;
-  }
+:root[data-redesign] .side-panel[data-phone] .side-panel-row {
+  min-height: 48px;
+  font-size: 15px;
 }
