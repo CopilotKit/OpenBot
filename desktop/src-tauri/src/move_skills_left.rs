@@ -156,6 +156,10 @@ pub fn files_stay_of(named: &str) -> String {
 /// The table a Bot's skills are on record in.
 pub const GRANTS: &str = "plugin_grants";
 
+/// The kind of a `GRANTS` row that says a Bot has one of OpenBot's own skills switched off. Only a move
+/// into native on this computer writes it: no other import knows the kind.
+pub const SKILL_OFF: &str = "skill-off";
+
 /// On a record of `shipped_skills` that can't go: the line that says so to the person instead.
 pub const STAYS: &str = "stays";
 
@@ -176,6 +180,7 @@ struct BotsSkills {
     named: String,
     given: bool,
     grants: Vec<ShippedGrant>,
+    off: Vec<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -190,10 +195,12 @@ struct ShippedGrant {
 /**
 Which of OpenBot's own skills each Bot of `person` has, as the bundle's `row` records of `GRANTS`,
 for a move into native: Regular's export leaves them out where Bot Admin is off, and the import takes
-a moved Bot's skills to be all it had. Exactly those on record, so one the person switched off stays
-off. A line for the person instead (`STAYS`) for a skill this OpenBot no longer ships, and for a Bot
-the server never gave its skills to (`personal_skills_given:`), whose skills nobody decided on. A
-database that can't be asked, or an answer that can't be read, is the error, and nothing moves.
+a moved Bot's skills to be all it had. Exactly those on record. One the person switched off goes as
+a row that says so (`SKILL_OFF`), because the Bot it lands on may be set up with it already. A line
+for the person instead (`STAYS`) for a skill this OpenBot no longer ships, and for a Bot the server
+never gave its skills to (`personal_skills_given:`): nobody decided on its skills, so none is said to
+be off. A database that can't be asked, or an answer that can't be read, is the error, and nothing
+moves.
 */
 pub fn shipped_skills(
     person: &str,
@@ -208,7 +215,10 @@ pub fn shipped_skills(
          coalesce((select json_agg(json_build_object('slug', s.slug, 'titled', s.title, 'by', \
          g.granted_by, 'as', to_jsonb(g)->>'granted_as') order by s.slug) from plugin_grants g \
          join skills s on s.slug = g.ref where g.kind = 'skill' and g.agent_id = a.id and \
-         s.origin = 'catalogue'), '[]'::json))::text from agents a join agent_profiles p on \
+         s.origin = 'catalogue'), '[]'::json), 'off', coalesce((select json_agg(s.slug order by \
+         s.slug) from skills s where s.origin = 'catalogue' and not exists (select 1 from \
+         plugin_grants g where g.kind = 'skill' and g.ref = s.slug and g.agent_id = a.id)), \
+         '[]'::json))::text from agents a join agent_profiles p on \
          p.agent_id = a.id where p.deleted_at is null and (p.owner_user_id = {} or \
          p.owner_user_id is null) order by a.id",
         literal(person)
@@ -232,6 +242,14 @@ pub fn shipped_skills(
             } else {
                 stays(not_shipped_here(&grant.titled, &bot.named))
             });
+        }
+        for slug in bot
+            .off
+            .iter()
+            .filter(|slug| bot.given && shipped_here(slug))
+        {
+            records.push(json!({ "t": "row", "table": GRANTS,
+                "row": { "kind": SKILL_OFF, "ref": slug, "agentId": bot.bot } }));
         }
     }
     Ok(records)

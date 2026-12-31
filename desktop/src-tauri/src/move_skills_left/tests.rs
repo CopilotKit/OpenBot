@@ -442,12 +442,39 @@ const BOTS_SKILLS: &str = "
         ('skill', 'bot-creator', 'bot_6', null, null);
 ";
 
+/// The rows of the skills Bots have, in the package `local` gives.
+fn grants_in(local: &mut impl Local) -> Vec<Value> {
+    let mut stream = Vec::new();
+    for part in local.export("e").unwrap().parts {
+        let mut bytes = Vec::new();
+        while (bytes.len() as u64) < part.bytes {
+            bytes.extend(
+                local
+                    .download("e", part.number, bytes.len() as u64)
+                    .unwrap(),
+            );
+        }
+        if part.number > 1 {
+            stream.extend(bytes);
+        }
+    }
+    let mut text = String::new();
+    flate2::read::MultiGzDecoder::new(&stream[..])
+        .read_to_string(&mut text)
+        .unwrap();
+    text.lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|record| record["table"] == "plugin_grants")
+        .collect()
+}
+
 /**
 A move into native from Regular with Bot Admin off, whose export says nothing of OpenBot's own skills:
-each Bot the export carries comes with exactly those it had, so one switched off isn't among them. One
-OpenBot no longer ships, and a Bot nobody decided on, are named for the person to confirm and never
-end the move. With Bot Admin on the export has them, and they go once. A database that can't be asked
-ends the move, with its own sentence.
+each Bot the export carries comes with exactly those it had, and with a row for each one switched off.
+One OpenBot no longer ships, and a Bot nobody decided on, are named for the person to confirm and never
+end the move. With Bot Admin on the export has them, and they go once. The same export on its way to
+OpenBot Cloud says nothing of those switched off. A database that can't be asked ends the move, with its
+own sentence.
 */
 #[test]
 fn a_move_into_native_brings_exactly_the_shipped_skills_each_bot_had() {
@@ -465,32 +492,19 @@ fn a_move_into_native_brings_exactly_the_shipped_skills_each_bot_had() {
         let mut local = WithRegularRows::new(Regular::exporting(export), |person: &str| {
             shipped_skills(person, &mut |sql| regular.ask(sql))
         });
-        let mut stream = Vec::new();
-        for part in local.export("e").unwrap().parts {
-            let mut bytes = Vec::new();
-            while (bytes.len() as u64) < part.bytes {
-                bytes.extend(
-                    local
-                        .download("e", part.number, bytes.len() as u64)
-                        .unwrap(),
-                );
-            }
-            if part.number > 1 {
-                stream.extend(bytes);
-            }
-        }
-        let mut text = String::new();
-        flate2::read::MultiGzDecoder::new(&stream[..])
-            .read_to_string(&mut text)
-            .unwrap();
-        let grants: Vec<Value> = text
-            .lines()
-            .map(|line| serde_json::from_str::<Value>(line).unwrap())
-            .filter(|record| record["table"] == "plugin_grants")
-            .collect();
+        let grants = grants_in(&mut local);
         let left = local.left().lock().unwrap().clone();
         (grants, left)
     };
+    let off = |bot: &str, skill: &str| {
+        json!({"t": "row", "table": "plugin_grants",
+        "row": {"kind": "skill-off", "ref": skill, "agentId": bot}})
+    };
+    let switched_off = [
+        off("bot_1", "bot-creator"),
+        off("bot_2", "bot-creator"),
+        off("bot_2", "skill-creator"),
+    ];
     let (grants, left) = moved(&bots);
     println!("in the bundle: {grants:?}; named: {left:?}");
     assert_eq!(
@@ -498,6 +512,9 @@ fn a_move_into_native_brings_exactly_the_shipped_skills_each_bot_had() {
         [
             json!({"t": "row", "table": "plugin_grants", "row": {"kind": "skill",
                 "ref": "skill-creator", "agentId": "bot_1", "grantedBy": "ada", "grantedAs": "admin"}}),
+            switched_off[0].clone(),
+            switched_off[1].clone(),
+            switched_off[2].clone(),
             json!({"t": "row", "table": "plugin_grants", "row": {"kind": "skill",
                 "ref": "skill-creator", "agentId": "bot_3", "grantedBy": "ada", "grantedAs": null}}),
         ]
@@ -509,7 +526,19 @@ fn a_move_into_native_brings_exactly_the_shipped_skills_each_bot_had() {
     assert_eq!(left, named);
 
     let with_admin = [&bots[..], &[has("bot_1"), has("bot_3")]].concat();
-    assert_eq!(moved(&with_admin).0.len(), 2, "a skill went twice");
+    let had = [has("bot_1"), has("bot_3")];
+    assert_eq!(
+        moved(&with_admin).0,
+        [&had[..], &switched_off].concat(),
+        "a skill went twice, or one switched off isn't said"
+    );
+    // As `desktop_move` puts a move to OpenBot Cloud together.
+    let mut to_cloud = crate::move_earlier::Keep::new(
+        crate::move_left_behind::WithLeftBehind::new(Regular::exporting(&with_admin), |_: &str| {
+            Ok(Vec::new())
+        }),
+    );
+    assert_eq!(grants_in(&mut to_cloud), had);
 
     let unread = shipped_skills("ada", &mut |_| Err("psql: connection refused".into()));
     assert!(unread.is_err(), "a failed query read as no skills");
