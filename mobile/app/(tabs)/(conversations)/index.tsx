@@ -56,7 +56,7 @@ import {
   onRenewed,
   renewOnce,
 } from "../../../src/renewal";
-import { unseen } from "../../../src/shared-copy/unread";
+import { mentionsUnread, unseen } from "../../../src/shared-copy/unread";
 import { useLoad } from "../../../src/use-load";
 import { useLoadPages } from "../../../src/use-load-pages";
 import { useNewestPages } from "../../../src/use-newest-pages";
@@ -419,6 +419,7 @@ export default function Conversations() {
             lastMessage={item.lastMessage ?? item.summary}
             when={shortWhen(item.lastMessageAt ?? item.createdAt)}
             unread={unread}
+            mentions={wide && item.id === open ? 0 : mentionsUnread(item)}
             working={Boolean(item.busy) || item.work.length > 0}
             selected={wide && item.id === open}
             pinned={item.pinned}

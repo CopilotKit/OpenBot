@@ -29,7 +29,7 @@ import { IconCheck, IconMessages, IconSearch } from "../icons";
 import { KINDS, queries } from "../queries";
 import { readAgain, writePinned } from "../query-client";
 import type { RedesignOffer } from "../redesign";
-import { unseen } from "../shared-copy/unread";
+import { mentionsUnread, unseen } from "../shared-copy/unread";
 import { useLoad } from "../use-load";
 import { useLoadPages } from "../use-load-pages";
 import { useNewestPages } from "../use-newest-pages";
@@ -368,6 +368,7 @@ export function SubthreadList({
         pins={pinIds.length}
         canMove={group === "pinned" && pinIds.length > 1 && personal}
         unread={unread}
+        mentions={isOpen ? 0 : mentionsUnread(conversation)}
         working={Boolean(conversation.busy) || conversation.work.length > 0}
         selected={isOpen}
         botName={bot?.name}

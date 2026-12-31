@@ -147,6 +147,13 @@ export function membershipSaid(
       return first.actorId
         ? `${actor} started this conversation from another one. Nothing said there is copied here.`
         : first.text;
+    // The web app's words (app/src/components/channels/group-chat.tsx, `membershipSaid`): "Ada made Grace the
+    // owner", "You made Grace the owner", "Ada made you the owner"; never merged, and the server's sentence for
+    // somebody the phone can't name now.
+    case "owner_changed":
+      return knows(first) && first.personId
+        ? `${actor} made ${person(first.personId, false)} the owner`
+        : first.text;
     default:
       return first.text;
   }

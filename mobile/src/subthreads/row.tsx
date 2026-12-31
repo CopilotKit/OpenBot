@@ -2,6 +2,7 @@ import MenuView, { type MenuAction } from "@expo/ui/community/menu";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { cn, Icon, SweepRow, Text } from "../components";
+import { MentionCount, mentionsLabel } from "../components/mention-count";
 import {
   IconDotsVertical,
   IconMessage,
@@ -55,6 +56,7 @@ export function SubthreadListRow({
   pins,
   canMove,
   unread,
+  mentions = 0,
   working,
   selected,
   botName,
@@ -71,6 +73,8 @@ export function SubthreadListRow({
   /** Whether this pin can be sorted: two or more pins shown. */
   canMove: boolean;
   unread: boolean;
+  /** Messages that @mentioned the person since they last read it (`mentionsUnread`): a count in place of the dot. */
+  mentions?: number;
   working: boolean;
   /** The one open beside the list on a big screen. */
   selected?: boolean;
@@ -97,6 +101,7 @@ export function SubthreadListRow({
     driverName ? `${driverName} is driving` : "",
     detail,
     unread ? "Unread" : "",
+    mentionsLabel(mentions),
     pinned ? "Pinned" : "",
     working ? "Working" : "",
   ]
@@ -215,7 +220,9 @@ export function SubthreadListRow({
             {waits ? (
               <TintedIcon icon={ATTENTION_ICON[waits]} color={paint?.badge} />
             ) : null}
-            {unread ? (
+            {mentions > 0 ? (
+              <MentionCount count={mentions} />
+            ) : unread ? (
               <View
                 className={cn("size-[7px] rounded-full", !paint && "bg-accent")}
                 style={paint ? { backgroundColor: paint.badge } : undefined}
