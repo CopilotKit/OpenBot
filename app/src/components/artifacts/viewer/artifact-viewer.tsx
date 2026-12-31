@@ -14,12 +14,14 @@ import { ArtifactPresence } from "@/components/artifacts/presence/presence-avata
 import { ShareDialog } from "@/components/artifacts/share/share-dialog";
 import {
   IconArrowsMaximize,
+  IconClock,
   IconCopy,
   IconDots,
   IconFiles,
   IconLock,
   IconMessage,
   IconMessagePlus,
+  IconPencil,
   IconPin,
   IconPinnedOff,
   IconShare,
@@ -67,8 +69,11 @@ import {
 } from "@/lib/artifacts/refusal";
 import { sourceFiles } from "@/lib/artifacts/source";
 import { kindName, sourceTabName, visibilityName } from "@/lib/artifacts/words";
+import { commentThreadsQueryOptions } from "@/lib/artifacts/comments/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { channelQueryOptions } from "@/lib/channels/queries";
 import { ClientError } from "@/lib/client";
+import { useRedesign } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -77,6 +82,11 @@ import { ArtifactPreview, SourceView } from "./artifact-preview";
 import { ChangesView } from "./changes-view";
 import { DownloadMenu } from "./download-menu";
 import { OVER_THE_PANEL } from "./over-the-panel";
+import {
+  RenameDialog,
+  RestoreDialog,
+  VersionHistoryDialog,
+} from "./panel-parts";
 import { VersionBar } from "./version-bar";
 
 type Tab = "preview" | "source" | "changes" | "comments";
@@ -217,6 +227,24 @@ function Opened({
   const previewRef = useRef<HTMLDivElement>(null);
   // Comments, presence and a page's capabilities are for people in the organization alone.
   const together = !outside;
+  /*
+   * The new design draws an artifact in the side panel its own way: a bar with the version, Edit,
+   * Share and More, then Preview, Comments and Changes, and under the artifact the way to its
+   * conversation and Download. Full screen, and for somebody outside, it is drawn as it always was.
+   */
+  const redesign = useRedesign();
+  const handoff = redesign && place === "panel" && !outside;
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [restoreAsked, setRestoreAsked] = useState(false);
+  const openThreads = useQuery({
+    ...commentThreadsQueryOptions(artifact.id, "open"),
+    enabled: handoff,
+  });
+  const conversation = useQuery({
+    ...channelQueryOptions(artifact.source?.conversationId ?? ""),
+    enabled: handoff && inApp && artifact.source !== null,
+  });
 
   // The version list follows the record: a newer version named means the list is read again.
   const listed = versions.data?.[0]?.number;
@@ -254,7 +282,6 @@ function Opened({
   );
   const duplicate = useMutation(duplicateArtifactMutationOptions(queryClient));
   const pin = useMutation(setArtifactPinnedMutationOptions(queryClient));
-  const remove = useMutation(deleteArtifactMutationOptions(queryClient));
   const canDelete = artifact.canDelete && !outside && inApp && !!onDeleted;
 
   const files = content.data
@@ -563,6 +590,272 @@ function Opened({
     </div>
   );
 
+  const dialogs = (
+    <ViewerDialogs
+      artifact={artifact}
+      canDelete={canDelete}
+      deleting={deleting}
+      onDeleted={onDeleted}
+      outside={outside}
+      permissionsOpen={permissionsOpen}
+      setDeleting={setDeleting}
+      setPermissionsOpen={setPermissionsOpen}
+      setSharing={setSharing}
+      sharing={sharing}
+      together={together}
+    />
+  );
+
+  if (handoff) {
+    const openCount = openThreads.data?.length ?? 0;
+    const conversationName = conversation.data?.name?.trim() || null;
+    return (
+      <div className="artifact-panel" data-slot="artifact-viewer">
+        <p aria-live="polite" className="sr-only" role="status">
+          {said}
+        </p>
+        <div className="artifact-bar">
+          <button
+            aria-haspopup="dialog"
+            className="artifact-act"
+            onClick={() => setHistoryOpen(true)}
+            type="button"
+          >
+            <IconClock aria-hidden />
+            Version {shown}
+          </button>
+          <span className="artifact-bar-gap" />
+          <ArtifactPresence artifactId={artifact.id} />
+          {shown === latest && artifact.canEdit ? (
+            <Button
+              aria-label="Edit artifact"
+              className="artifact-glyph"
+              onClick={() => setRenaming(true)}
+              size="icon"
+              variant="ghost"
+            >
+              <IconPencil />
+            </Button>
+          ) : null}
+          {artifact.canShare ? (
+            <button
+              aria-haspopup="dialog"
+              className="artifact-act"
+              onClick={() => setSharing(true)}
+              type="button"
+            >
+              <IconShare aria-hidden />
+              Share
+            </button>
+          ) : null}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  aria-label="Artifact options"
+                  className="artifact-glyph"
+                  size="icon"
+                  variant="ghost"
+                />
+              }
+            >
+              <IconDots />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-60">
+              <DropdownMenuItem onClick={() => setHistoryOpen(true)}>
+                <IconClock />
+                <span className="flex-1">Version history</span>
+                <span className="text-muted-foreground text-xs">
+                  Version {shown} of {latest}
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={pin.isPending}
+                onClick={() =>
+                  pin.mutate(
+                    { artifactId: artifact.id, pinned: !artifact.pinned },
+                    {
+                      onError: (error) =>
+                        toast.add({ title: failureSaid(error), type: "error" }),
+                    },
+                  )
+                }
+              >
+                {artifact.pinned ? <IconPinnedOff /> : <IconPin />}
+                {artifact.pinned ? "Unpin artifact" : "Pin artifact"}
+              </DropdownMenuItem>
+              {inApp ? (
+                <DropdownMenuItem
+                  disabled={duplicate.isPending}
+                  onClick={doDuplicate}
+                >
+                  <IconFiles />
+                  Make a copy
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem
+                disabled={files.length === 0}
+                onClick={() => void doCopy()}
+              >
+                <IconCopy />
+                Copy text
+              </DropdownMenuItem>
+              {fullScreen && inApp ? (
+                <DropdownMenuItem
+                  render={
+                    <Link
+                      params={{ artifactId: artifact.id }}
+                      search={{ version: asked }}
+                      state={{ artifactFromConversation: true }}
+                      to="/artifacts/$artifactId"
+                    />
+                  }
+                >
+                  <IconArrowsMaximize />
+                  Open full screen
+                </DropdownMenuItem>
+              ) : null}
+              {artifact.kind === "page" ? (
+                <DropdownMenuItem onClick={() => setPermissionsOpen(true)}>
+                  <IconShieldCheck />
+                  Page permissions
+                </DropdownMenuItem>
+              ) : null}
+              {canDelete ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() => setDeleting(true)}
+                    variant="destructive"
+                  >
+                    <IconTrash />
+                    Delete artifact
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+        <Tabs
+          className="artifact-tabbed"
+          onValueChange={(value) => setTab(value as Tab)}
+          value={tab}
+        >
+          <TabsList
+            aria-label="Artifact view"
+            className="artifact-tabs"
+            variant="line"
+          >
+            <TabsTrigger value="preview">Preview</TabsTrigger>
+            <TabsTrigger value="comments">
+              {openCount > 0 ? `Comments ${openCount}` : "Comments"}
+            </TabsTrigger>
+            {latest > 1 ? (
+              <TabsTrigger value="changes">Changes</TabsTrigger>
+            ) : null}
+            <TabsTrigger value="source">{sourceTabName(artifact.kind)}</TabsTrigger>
+          </TabsList>
+          {shown < latest ? (
+            <div className="artifact-old" data-slot="artifact-older-version">
+              <p>
+                You're viewing version {shown} of {latest}.
+              </p>
+              {artifact.canEdit ? (
+                <button
+                  className="artifact-act"
+                  disabled={restore.isPending}
+                  onClick={() => setRestoreAsked(true)}
+                  type="button"
+                >
+                  Restore
+                </button>
+              ) : null}
+              <button
+                className="artifact-act"
+                onClick={() => onVersionChange(undefined)}
+                type="button"
+              >
+                View latest
+              </button>
+            </div>
+          ) : null}
+          <VersionBody content={content}>
+            <TabsContent className="artifact-tab" value="preview">
+              <div
+                className="artifact-preview"
+                data-kind={artifact.kind}
+                ref={previewRef}
+              >
+                {preview}
+              </div>
+              <div className="artifact-after">
+                {artifact.source && inApp ? (
+                  <Link
+                    className="artifact-row"
+                    params={{ channelId: artifact.source.conversationId }}
+                    to="/channel/$channelId"
+                  >
+                    <IconMessage aria-hidden className="artifact-row-icon" />
+                    <span className="artifact-row-text">
+                      <b>Show in conversation</b>
+                      {conversationName ? <em>{conversationName}</em> : null}
+                    </span>
+                  </Link>
+                ) : null}
+                <DownloadMenu
+                  artifactId={artifact.id}
+                  kind={artifact.kind}
+                  row
+                  version={shown}
+                />
+              </div>
+            </TabsContent>
+            <TabsContent className="artifact-tab" value="comments">
+              {comments}
+            </TabsContent>
+            <TabsContent className="artifact-tab" value="changes">
+              <ChangesView
+                against={comparedWith}
+                artifactId={artifact.id}
+                files={files}
+                kind={artifact.kind}
+                onAgainstChange={setAgainst}
+                version={shown}
+              />
+            </TabsContent>
+            <TabsContent className="artifact-tab" value="source">
+              <SourceView files={files} />
+            </TabsContent>
+          </VersionBody>
+        </Tabs>
+        <VersionHistoryDialog
+          latest={latest}
+          me={me}
+          onOpenChange={setHistoryOpen}
+          onShow={onVersionChange}
+          open={historyOpen}
+          shown={shown}
+          versions={versions.data}
+        />
+        {artifact.canEdit ? (
+          <RenameDialog
+            artifact={artifact}
+            onOpenChange={setRenaming}
+            open={renaming}
+          />
+        ) : null}
+        <RestoreDialog
+          onOpenChange={setRestoreAsked}
+          onRestore={doRestore}
+          open={restoreAsked}
+          restoring={restore.isPending}
+          version={shown}
+        />
+        {dialogs}
+      </div>
+    );
+  }
+
   return (
     <div
       // One page: the artifact, its header and its comments on the card level, split by two lines.
@@ -644,6 +937,40 @@ function Opened({
           </div>
         </Tabs>
       )}
+      {dialogs}
+    </div>
+  );
+}
+
+/** The dialogs an opened artifact can raise, in either layout. */
+function ViewerDialogs({
+  artifact,
+  outside,
+  together,
+  canDelete,
+  permissionsOpen,
+  setPermissionsOpen,
+  deleting,
+  setDeleting,
+  sharing,
+  setSharing,
+  onDeleted,
+}: {
+  artifact: Artifact;
+  outside: boolean;
+  together: boolean;
+  canDelete: boolean;
+  permissionsOpen: boolean;
+  setPermissionsOpen: (open: boolean) => void;
+  deleting: boolean;
+  setDeleting: (open: boolean) => void;
+  sharing: boolean;
+  setSharing: (open: boolean) => void;
+  onDeleted: ArtifactViewerProps["onDeleted"];
+}) {
+  const remove = useMutation(deleteArtifactMutationOptions(queryClient));
+  return (
+    <>
       {together && artifact.kind === "page" ? (
         <Dialog onOpenChange={setPermissionsOpen} open={permissionsOpen}>
           <DialogContent overlayClassName={OVER_THE_PANEL}>
@@ -723,7 +1050,7 @@ function Opened({
           title={artifact.title}
         />
       ) : null}
-    </div>
+    </>
   );
 }
 
