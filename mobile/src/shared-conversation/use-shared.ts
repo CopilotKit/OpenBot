@@ -33,6 +33,15 @@ import { readNewestPage } from "../newest-messages";
 import { KINDS } from "../queries";
 import { queryClient } from "../query-client";
 import { clientHeaders } from "../release";
+import {
+  accessLost,
+  forgetLost,
+  markLost,
+  onLost,
+  refusedAsGone,
+  turnsToFollow,
+  wasLost,
+} from "./access";
 import { onSharedLive, type SharedPresent } from "./live";
 import { openNativeSocket } from "../watch-conversation";
 import { followRun, type RunEnd } from "./run-follow";
@@ -92,6 +101,53 @@ export function readAgainIfGone(channelId: string, error: unknown): void {
       queryKey: sharedKeys.lines(channelId),
       exact: true,
     });
+}
+
+/**
+ * Whether the person has lost the conversation (./access.ts): the socket said so, or a read of it was refused. The
+ * moment it is, what the phone held of it is dropped, so nothing of it shows again from memory; a read that answers
+ * later (they were added back) clears the mark.
+ */
+export function useAccessLost(
+  channelId: string,
+  reads: {
+    linesError: unknown;
+    /** When the lines were last read successfully (react-query's dataUpdatedAt), 0 for never. */
+    linesReadAt: number;
+    conversationError: unknown;
+    conversationPending: boolean;
+  },
+): boolean {
+  // When the socket said so, or 0: only a read answered after it clears it.
+  const [toldAt, setToldAt] = useState(() =>
+    wasLost(channelId) ? Date.now() : 0,
+  );
+  useEffect(() => {
+    setToldAt(wasLost(channelId) ? Date.now() : 0);
+    return onLost(channelId, () => setToldAt(Date.now()));
+  }, [channelId]);
+  useEffect(() => {
+    if (toldAt && reads.linesReadAt > toldAt && !reads.linesError) {
+      forgetLost(channelId);
+      setToldAt(0);
+    }
+  }, [toldAt, reads.linesReadAt, reads.linesError, channelId]);
+  const gone = accessLost({
+    told: toldAt > 0,
+    linesError: reads.linesError,
+    conversationError: reads.conversationError,
+    conversationPending: reads.conversationPending,
+  });
+  useEffect(() => {
+    if (!gone) return;
+    for (const key of [
+      sharedKeys.lines(channelId),
+      sharedKeys.members(channelId),
+      sharedKeys.waits(channelId),
+    ])
+      queryClient.removeQueries({ queryKey: key, exact: true });
+  }, [gone, channelId]);
+  return gone;
 }
 
 /** The lines, newest first as the API answers them. */
@@ -197,16 +253,15 @@ export function useSharedTurnStreams(
   channelId: string,
   lines: readonly ConversationMessage[],
   follow: typeof followRun = phoneFollow,
+  /** The person lost the conversation: every follow is closed at once, mid-reply included (./access.ts). */
+  gone = false,
 ): TurnStreams {
   const [shown, setShown] = useState<TurnStreams>(NO_STREAMS);
   const drawn = useRef(shown);
   const streams = useRef(new Map<string, Stream>());
   const gaveUp = useRef(new Set<string>());
-  // Oldest first, as the web app picks them.
-  const running = [...lines]
-    .reverse()
-    .filter((line) => line.status === "running" && line.runId && line.botId)
-    .slice(0, MAX_LIVE_TURNS);
+  // Oldest first, as the web app picks them; none once the conversation is lost.
+  const running = turnsToFollow(lines, gone, MAX_LIVE_TURNS);
   const runningKey = running
     .map((line) => `${line.id}\u0000${line.runId}`)
     .join("\n");
@@ -279,6 +334,13 @@ export function useSharedTurnStreams(
               onEnd: (why: RunEnd) => {
                 if (!current()) return;
                 delivering(id, false);
+                // Taken out mid-reply: the server closed the socket as not found. The screen lets go at once.
+                if (why === "gone") {
+                  streams.current.delete(id);
+                  withReply(id, null);
+                  markLost(channelId);
+                  return;
+                }
                 if (why === "closed") {
                   const quietNow = stream.heard ? 0 : stream.quiet + 1;
                   if (quietNow > REJOIN_MS.length) {
@@ -307,11 +369,13 @@ export function useSharedTurnStreams(
             followDeps,
           );
         })
-        .catch(() => {
+        .catch((error: unknown) => {
           if (!current()) return;
           streams.current.delete(id);
           delivering(id, false);
           withReply(id, null);
+          // A token refused as not found: the person is no longer in it.
+          if (refusedAsGone(error)) markLost(channelId);
         });
     };
     const wanted = new Map(toFollow.current.map((line) => [line.id, line]));

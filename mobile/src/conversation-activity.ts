@@ -10,6 +10,7 @@
  */
 import type { ConversationActivity } from "./conversation-events";
 import { takeOut } from "./newest-pages";
+import { markLost } from "./shared-conversation/access";
 import {
   deliverSharedLive,
   type SharedLiveFrame,
@@ -27,8 +28,11 @@ export function heardActivity(activity: ConversationActivity): void {
     [...KINDS.conversations, "all"],
     [...KINDS.conversations, activity.channelId],
   );
-  if (activity.deleted) takeOut([...KINDS.conversations], activity.channelId);
-  else
+  if (activity.deleted) {
+    // Taken out of a shared conversation, or it was deleted: the screen showing it lets go at once (M7).
+    markLost(activity.channelId);
+    takeOut([...KINDS.conversations], activity.channelId);
+  } else
     readAgainUnlessHeld([...KINDS.conversations, "reach"], activity.channelId);
   writeNewestMessage([...KINDS.conversations, "search"], activity);
 }

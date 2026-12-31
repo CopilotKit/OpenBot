@@ -98,9 +98,9 @@ import { lineDraws } from "./line-draws";
 import { noteSharedRefusal } from "./offered";
 import { type RunReply, shownText } from "./run-reply";
 import {
-  goneFor,
   SHARED_PAGE,
   sharedKeys,
+  useAccessLost,
   useSayTyping,
   useSharedLines,
   useSharedMembers,
@@ -197,17 +197,32 @@ export function SharedConversation({
   const [streamed, setStreamed] = useState<ReadonlySet<string>>(new Set());
   const lines = useSharedLines(channelId, true, streamed);
   const conversationRead = useLoad(queries.conversation(channelId));
-  const gone =
-    goneFor(lines.error) ||
-    (goneFor(conversationRead.error) && !conversationRead.pending);
-  const newest = lines.data?.messages;
+  // Taken out, or deleted: told on the socket or refused on a read, it lets go at once (./access.ts).
+  const gone = useAccessLost(channelId, {
+    linesError: lines.error,
+    linesReadAt: lines.dataUpdatedAt,
+    conversationError: conversationRead.error,
+    conversationPending: conversationRead.pending,
+  });
+  const newest = gone ? undefined : lines.data?.messages;
   const read = useMemo(() => {
     if (gone || !newest) return NO_LINES;
     if (!older.lines.length) return newest;
     const held = new Set(newest.map((line) => line.id));
     return [...newest, ...older.lines.filter((line) => !held.has(line.id))];
   }, [gone, newest, older.lines]);
-  const live = useSharedTurnStreams(channelId, newest ?? NO_LINES);
+  // Nothing of it stays in memory either: the earlier pages read go too.
+  useEffect(() => {
+    if (gone)
+      setOlder({ lines: [], cursor: undefined, reading: false, error: false });
+  }, [gone]);
+  // Lost mid-reply, every live follow closes: the gateway would go on sending it otherwise.
+  const live = useSharedTurnStreams(
+    channelId,
+    newest ?? NO_LINES,
+    undefined,
+    gone,
+  );
   const firstCursor = lines.data?.nextCursor;
   const loadOlder = async () => {
     const cursor = older.cursor === undefined ? firstCursor : older.cursor;

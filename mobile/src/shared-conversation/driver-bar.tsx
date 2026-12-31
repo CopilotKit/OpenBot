@@ -1,0 +1,89 @@
+import { Pressable, useColorScheme, View } from "react-native";
+import { finishOf, finishPaint, type FinishedBot } from "../bot-finish";
+import { Text } from "../components";
+import { BotFace } from "./faces";
+import { type DriverState, driverAction, driverLine } from "./driver";
+
+/**
+ * In place of the message box while a Bot drives a shared subthread: who drives, and Take over (./driver.ts).
+ *
+ * The design's `#driverBar` on a phone: 44px tall, 8px in from the start, 6px between; the Bot's 24px orb and
+ * "{Bot} is driving" in 14px muted words with the name in ink at 535; Take over a 44px pill, 14px across, 13px at 560,
+ * on the Bot's own choice face (its finish). Once somebody else won, "Someone else is driving" and Refresh, quiet.
+ */
+export function DriverBar({
+  state,
+  bot,
+  onTakeOver,
+  onRefresh,
+}: {
+  state: DriverState;
+  bot: FinishedBot & { name: string };
+  onTakeOver: () => void;
+  onRefresh: () => void;
+}) {
+  const scheme = useColorScheme();
+  const line = driverLine(state, bot.name);
+  const action = driverAction(state);
+  if (!line || !action) return null;
+  const paint = finishPaint(finishOf(bot).finish, scheme).composer;
+  const strong = action.label === "Take over";
+  return (
+    <View
+      className="flex-row items-center justify-between"
+      style={{ minHeight: 44, paddingLeft: 8, gap: 6 }}
+    >
+      <View
+        accessible
+        className="min-w-0 flex-1 flex-row items-center"
+        style={{ gap: 8, minHeight: 44 }}
+      >
+        {line.lead ? <BotFace bot={bot} size={24} /> : null}
+        <Text
+          numberOfLines={2}
+          tone="muted"
+          style={{ fontSize: 14, lineHeight: 19, letterSpacing: -0.18 }}
+        >
+          {line.lead ? (
+            <Text
+              className="text-foreground"
+              style={{ fontSize: 14, fontWeight: "500" }}
+            >
+              {line.lead}
+            </Text>
+          ) : null}
+          {line.rest}
+        </Text>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ disabled: action.busy, busy: action.busy }}
+        disabled={action.busy}
+        onPress={strong ? onTakeOver : onRefresh}
+        className={strong ? "active:opacity-80" : "active:bg-fill"}
+        style={{
+          minHeight: 44,
+          minWidth: 44,
+          paddingHorizontal: 14,
+          borderRadius: 999,
+          justifyContent: "center",
+          opacity: action.busy ? 0.6 : 1,
+          ...(strong ? { backgroundColor: paint.choiceFill } : {}),
+        }}
+      >
+        <Text
+          className={strong ? undefined : "text-muted"}
+          style={{
+            fontSize: 13,
+            lineHeight: 16,
+            fontWeight: "600",
+            letterSpacing: -0.16,
+            ...(strong ? { color: paint.choiceInk } : {}),
+          }}
+        >
+          {action.label}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
