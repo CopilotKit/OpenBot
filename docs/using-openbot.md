@@ -1075,6 +1075,9 @@ without their latest changes, or are no longer here. Check-ins you paused stay p
 recent conversations or recordings never reached your earlier OpenBot's database, the app says so
 before it asks to remove it.
 
+If your earlier OpenBot stayed after its move into OpenBot on this computer, remove it in **Settings
+→ Computer**, under **Earlier OpenBot on this computer**.
+
 Skill suggestions still waiting for your review, suggestions you rejected and old versions of learned
 skills don't move into OpenBot on this computer. The screen says how many of each there are, and waits
 for you to confirm before your earlier OpenBot is removed. If OpenBot can't count them, your earlier
