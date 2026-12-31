@@ -1,0 +1,534 @@
+/**
+ * One request, as the dock shows it on the phone: where it comes from, what it asks, and the answers it takes. Every
+ * answer goes by the request's id, at the version shown; nothing typed in the message box answers it. The phone's
+ * copy of the web app's (app/src/components/channels/requests/request-card.tsx), drawn with the phone's own approval
+ * lines and decision words, in the asking Bot's finish (docs/app-guidelines.md: a finish's colours come by style).
+ *
+ * Its answers wait while one is on its way; others' don't. A dropped connection never counts as an answer or a
+ * refusal: the card says it couldn't tell, and Check again reads the request before another answer can go.
+ */
+import { useQueryClient } from "@tanstack/react-query";
+import { Popover, type PopoverTriggerRef } from "heroui-native/popover";
+import { useRef, useState } from "react";
+import { Pressable, TextInput, View } from "react-native";
+import type { BotRequest } from "../api/generated/model";
+import { ApprovalLines } from "../approval-lines";
+import {
+  type ApprovalActionWords,
+  approvalCaption,
+  approvalCard,
+} from "../approval-words";
+import { cn } from "../components/cn";
+import { Icon } from "../components/icon";
+import { Text } from "../components/text";
+import type { FinishPaint } from "../finishes";
+import {
+  IconCheck,
+  IconDots,
+  IconMessage,
+  IconPencil,
+  IconPlayerPause,
+  IconShieldCheck,
+  type TablerIcon,
+} from "../icons";
+import { approvalDecisions, partsAnswer, runChoices } from "./dock-words";
+import {
+  answer as answerRequest,
+  checkAgain,
+  type RequestAnswer,
+  type WriteOutcome,
+} from "./request-writes";
+
+/** The mark a request carries in the dock: what kind of thing waits. */
+export function requestMark(request: Pick<BotRequest, "kind">): TablerIcon {
+  if (request.kind === "approval") return IconShieldCheck;
+  if (request.kind === "run_limit") return IconPlayerPause;
+  return IconMessage;
+}
+
+/** A press target of the dock: never under 44 points. */
+const HIT = "min-h-11 items-center justify-center";
+
+/** A quick reply: the Bot's choice chip, in its finish's message-box colours (the design's `.choices button`). */
+export function ChoiceButton({
+  label,
+  paint,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  paint: FinishPaint;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: Boolean(disabled) }}
+      disabled={disabled}
+      onPress={onPress}
+      className={cn(
+        HIT,
+        "rounded-[3px] border px-[9px] py-1.5 active:opacity-70",
+        disabled && "opacity-50",
+      )}
+      style={{
+        backgroundColor: paint.composer.choiceFill,
+        borderColor: paint.composer.choiceEdge,
+      }}
+    >
+      <Text
+        className="font-semibold text-[13px] leading-4"
+        style={{ color: paint.composer.choiceInk }}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+/** A question asked in parts: each part's options to pick, and its own words, sent as one answer. */
+function QuestionParts({
+  parts,
+  paint,
+  disabled,
+  onAnswered,
+  onTyping,
+}: {
+  parts: NonNullable<NonNullable<BotRequest["question"]>["parts"]>;
+  paint: FinishPaint;
+  disabled: boolean;
+  onAnswered: (text: string) => void;
+  onTyping?: (typing: boolean) => void;
+}) {
+  const [picked, setPicked] = useState<string[]>(() => parts.map(() => ""));
+  const [own, setOwn] = useState<string[]>(() => parts.map(() => ""));
+  const several = parts.length > 1;
+  const complete = parts.every(
+    (_, index) => (picked[index] || own[index] || "").trim() !== "",
+  );
+  return (
+    <View className="mt-3 gap-3">
+      {parts.map((part, index) => (
+        <View key={`${part.header}-${index}`} className="gap-1.5">
+          <Text className="font-medium text-[13.5px] leading-[19px]">
+            {several ? (
+              <Text tone="muted" className="text-[13.5px]">
+                {part.header}:{" "}
+              </Text>
+            ) : null}
+            {part.question}
+          </Text>
+          {part.options?.length ? (
+            <View className="flex-row flex-wrap gap-[5px]">
+              {part.options.map((option) => {
+                const on = picked[index] === option;
+                return (
+                  <Pressable
+                    key={option}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: on, disabled }}
+                    disabled={disabled}
+                    onPress={() =>
+                      setPicked((all) =>
+                        all.map((one, at) =>
+                          at === index ? (on ? "" : option) : one,
+                        ),
+                      )
+                    }
+                    className={cn(
+                      HIT,
+                      "flex-row gap-1.5 rounded-[3px] border px-[9px] py-1.5",
+                    )}
+                    style={{
+                      backgroundColor: paint.composer.choiceFill,
+                      borderColor: on
+                        ? paint.composer.choiceInk
+                        : paint.composer.choiceEdge,
+                    }}
+                  >
+                    {on ? <Icon icon={IconCheck} size={14} /> : null}
+                    <Text
+                      className="font-semibold text-[13px] leading-4"
+                      style={{ color: paint.composer.choiceInk }}
+                    >
+                      {option}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+          <TextInput
+            accessibilityLabel={`${part.header}, in your own words`}
+            editable={!disabled}
+            onFocus={() => onTyping?.(true)}
+            onBlur={() => onTyping?.(false)}
+            value={own[index]}
+            onChangeText={(text) =>
+              setOwn((all) => all.map((one, at) => (at === index ? text : one)))
+            }
+            placeholder={
+              part.options?.length
+                ? "Or answer in your own words"
+                : "Your answer"
+            }
+            className="min-h-11 rounded-[3px] border border-field-border bg-field px-2.5 font-normal text-[14px] text-field-foreground placeholder:text-field-placeholder"
+          />
+        </View>
+      ))}
+      <View className="flex-row justify-end border-border border-t pt-2">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: disabled || !complete }}
+          disabled={disabled || !complete}
+          onPress={() =>
+            onAnswered(
+              partsAnswer(
+                parts,
+                parts.map((_, index) =>
+                  [picked[index] ?? "", own[index] ?? ""].filter(Boolean),
+                ),
+              ),
+            )
+          }
+          className={cn(
+            HIT,
+            "rounded-[3px] px-3 active:opacity-70",
+            (disabled || !complete) && "opacity-50",
+          )}
+          style={{ backgroundColor: paint.textFill }}
+        >
+          <Text
+            className="font-semibold text-[13.5px]"
+            style={{ color: paint.arrow }}
+          >
+            {disabled ? "Sending…" : several ? "Send answers" : "Send answer"}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+/** Why the last answer didn't go, as the card says it. */
+type Trouble =
+  | { kind: "lost" }
+  | { kind: "changed" }
+  | { kind: "failed"; message: string }
+  | null;
+
+export function RequestCard({
+  request,
+  source,
+  paint,
+  replyBegun,
+  onReply,
+  onOpenConversation,
+  onTyping,
+  write = answerRequest,
+}: {
+  request: BotRequest;
+  /** Where it comes from, said above it: its work's title, or the asking Bot's name. */
+  source: string;
+  /** The asking Bot's finish, for the scheme shown. */
+  paint: FinishPaint;
+  /** Whether a reply to it was begun and not sent, so the way back to it says Resume. */
+  replyBegun: boolean;
+  onReply: () => void;
+  /** Go to the conversation it is answered in (`answeredIn: conversation`). */
+  onOpenConversation: (request: BotRequest) => void;
+  /** A field of the card has the keyboard, or lost it: typing there never folds the dock. */
+  onTyping?: (typing: boolean) => void;
+  /** How an answer is sent: the server's, or the gallery's stand-in. */
+  write?: typeof answerRequest;
+}) {
+  const client = useQueryClient();
+  const [sending, setSending] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [trouble, setTrouble] = useState<Trouble>(null);
+  const more = useRef<PopoverTriggerRef>(null);
+  const busy = sending || checking;
+
+  const send = (given: RequestAnswer) => {
+    if (busy) return;
+    setTrouble(null);
+    setSending(true);
+    void write(client, request, given)
+      .then((outcome: WriteOutcome) => {
+        if (outcome.kind === "lost") setTrouble({ kind: "lost" });
+        else if (outcome.kind === "conflict")
+          setTrouble(
+            outcome.code === "REQUEST_CHANGED" ? { kind: "changed" } : null,
+          );
+        else if (outcome.kind === "failed")
+          setTrouble({ kind: "failed", message: outcome.message });
+      })
+      .finally(() => setSending(false));
+  };
+  const check = () => {
+    setChecking(true);
+    void checkAgain(client, request)
+      .then(() => setTrouble(null))
+      // Still no word: the card keeps saying so, and nothing is sent again.
+      .catch(() => undefined)
+      .finally(() => setChecking(false));
+  };
+
+  const answerHere =
+    request.answeredIn !== "conversation" &&
+    request.canAnswer &&
+    trouble?.kind !== "lost";
+  const action = request.approval?.action as ApprovalActionWords | undefined;
+  const card =
+    request.kind === "approval" && action ? approvalCard(action) : null;
+  const reason =
+    request.kind === "approval" && action ? approvalCaption(action) : undefined;
+  const decisions =
+    request.kind === "approval" ? approvalDecisions(request) : { more: [] };
+  const parts = request.question?.parts;
+  const severalParts = request.kind === "question" && (parts?.length ?? 0) > 1;
+  const pausedLine =
+    request.kind === "run_limit"
+      ? (request.pausedRun?.summary ?? undefined)
+      : undefined;
+  const choicesClass = cn(
+    "flex-row flex-wrap items-center",
+    request.kind === "approval" ? "mt-[7px] gap-[7px]" : "mt-3 gap-[5px]",
+  );
+
+  return (
+    <View accessibilityLabel={request.subject} className="py-1">
+      <View className="mb-[9px] flex-row items-center gap-1.5">
+        <AccentIcon icon={requestMark(request)} color={paint.accent} />
+        <Text
+          numberOfLines={2}
+          tone="muted"
+          className="flex-1 font-medium text-[12.5px] leading-4"
+        >
+          {source}
+        </Text>
+      </View>
+      <Text
+        accessibilityRole="header"
+        className="font-semibold text-[15px] leading-[21px]"
+      >
+        {request.subject}
+      </Text>
+      {request.message ? (
+        <Text className="mt-1 text-[13.5px] leading-[19px]">
+          {request.message}
+        </Text>
+      ) : null}
+      {pausedLine ? (
+        <Text tone="muted" className="mt-1 text-[12px] leading-4">
+          {pausedLine}
+        </Text>
+      ) : null}
+      {card ? (
+        <View className="mt-2">
+          <ApprovalLines card={card} />
+        </View>
+      ) : null}
+      {reason ? (
+        <Text tone="muted" className="mt-1 text-[12px] leading-4">
+          {reason}
+        </Text>
+      ) : null}
+
+      {request.answeredIn === "conversation" ? (
+        <View className={choicesClass}>
+          <ChoiceButton
+            label="Answer in the conversation"
+            paint={paint}
+            onPress={() => onOpenConversation(request)}
+          />
+        </View>
+      ) : answerHere && severalParts && parts ? (
+        <QuestionParts
+          parts={parts}
+          paint={paint}
+          disabled={busy}
+          onAnswered={(text) => send({ response: text })}
+          onTyping={onTyping}
+        />
+      ) : answerHere && request.kind === "approval" ? (
+        <View className={choicesClass} accessibilityRole="radiogroup">
+          {decisions.primary ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: busy, busy: sending }}
+              disabled={busy}
+              onPress={() =>
+                decisions.primary &&
+                send({ decision: decisions.primary.decision })
+              }
+              className={cn(
+                HIT,
+                "rounded-[3px] px-3 py-2 active:opacity-80",
+                busy && "opacity-60",
+              )}
+              style={{ backgroundColor: paint.textFill }}
+            >
+              <Text
+                className="font-semibold text-[13.5px] leading-4"
+                style={{ color: paint.arrow }}
+              >
+                {decisions.primary.label}
+              </Text>
+            </Pressable>
+          ) : null}
+          {decisions.deny ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: busy }}
+              disabled={busy}
+              onPress={() =>
+                decisions.deny && send({ decision: decisions.deny.decision })
+              }
+              className={cn(
+                HIT,
+                "rounded-[3px] px-3 py-2 active:bg-fill",
+                busy && "opacity-60",
+              )}
+            >
+              <Text className="font-semibold text-[13.5px] leading-4">
+                {decisions.deny.label}
+              </Text>
+            </Pressable>
+          ) : null}
+          {decisions.more.length > 0 ? (
+            <Popover>
+              <Popover.Trigger asChild ref={more}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="More approval options"
+                  disabled={busy}
+                  className={cn(HIT, "w-11 rounded-[3px] active:bg-fill")}
+                >
+                  <Icon icon={IconDots} size={18} color="accent-muted" />
+                </Pressable>
+              </Popover.Trigger>
+              <Popover.Portal unstable_accessibilityContainerViewIsModal>
+                <Popover.Overlay
+                  accessible={false}
+                  className="bg-transparent"
+                />
+                <Popover.Content
+                  presentation="popover"
+                  placement="top"
+                  align="end"
+                  offset={4}
+                  width={240}
+                  className="rounded-xl border border-border bg-overlay p-1.5 shadow-lg"
+                  background={null}
+                >
+                  {decisions.more.map((one) => (
+                    <Pressable
+                      key={one.decision}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        more.current?.close();
+                        send({ decision: one.decision });
+                      }}
+                      className="min-h-11 flex-row items-center rounded-lg px-2.5 active:bg-fill"
+                    >
+                      <Text className="font-medium text-sm">{one.label}</Text>
+                    </Pressable>
+                  ))}
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover>
+          ) : null}
+        </View>
+      ) : answerHere && request.kind === "run_limit" ? (
+        <View className={choicesClass}>
+          {runChoices(request).map((one) => (
+            <ChoiceButton
+              key={one.choice}
+              label={one.label}
+              paint={paint}
+              disabled={busy}
+              onPress={() => send({ choice: one.choice })}
+            />
+          ))}
+        </View>
+      ) : answerHere ? (
+        <View className={choicesClass}>
+          {(request.options ?? []).map((option) => (
+            <ChoiceButton
+              key={option}
+              label={option}
+              paint={paint}
+              disabled={busy}
+              onPress={() => send({ response: option })}
+            />
+          ))}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={replyBegun ? "Resume reply" : "Write a reply"}
+            disabled={busy}
+            onPress={onReply}
+            className={cn(
+              HIT,
+              "flex-row gap-1.5 rounded-[3px] px-2.5 active:bg-fill",
+              busy && "opacity-50",
+            )}
+          >
+            <Icon icon={IconPencil} size={16} color="accent-muted" />
+            <Text tone="muted" className="font-medium text-[13px]">
+              {replyBegun ? "Resume reply" : "Write a reply"}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {trouble?.kind === "lost" ? (
+        <View accessibilityRole="alert" className="mt-2 gap-1.5">
+          <Text tone="danger" className="text-[13px] leading-[18px]">
+            Your answer may not have arrived. Check before you answer again.
+          </Text>
+          <View className="flex-row">
+            <ChoiceButton
+              label={checking ? "Checking…" : "Check again"}
+              paint={paint}
+              disabled={checking}
+              onPress={check}
+            />
+          </View>
+        </View>
+      ) : trouble?.kind === "changed" ? (
+        <Text
+          accessibilityRole="alert"
+          tone="danger"
+          className="mt-2 text-[13px] leading-[18px]"
+        >
+          This request changed. Review it again.
+        </Text>
+      ) : trouble?.kind === "failed" ? (
+        <Text
+          accessibilityRole="alert"
+          tone="danger"
+          className="mt-2 text-[13px] leading-[18px]"
+        >
+          {trouble.message}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/** An icon in a Bot's finish colour: the one place the dock paints an icon by style. */
+export function AccentIcon({
+  icon: Glyph,
+  color,
+  size = 15,
+}: {
+  icon: TablerIcon;
+  color: string;
+  size?: number;
+}) {
+  return (
+    <Glyph size={size} color={color} strokeWidth={1.75} accessible={false} />
+  );
+}
