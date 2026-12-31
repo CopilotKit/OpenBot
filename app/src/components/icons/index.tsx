@@ -296,6 +296,19 @@ import {
   TrophyIcon,
   Wallet01Icon,
 } from "@hugeicons/core-free-icons";
+// The new design's Settings and Admin settings glyphs, as the design names them.
+import {
+  Activity01Icon,
+  AiMagicIcon,
+  Building01Icon,
+  CanvasIcon,
+  ChipIcon,
+  ColorsIcon,
+  Moon02Icon,
+  Shield01Icon,
+  ShieldKeyIcon,
+  UserAccountIcon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
   type ForwardRefExoticComponent,
@@ -777,3 +790,15 @@ export const IconTrendingUp = defineIcon("trending-up", ChartUpIcon);
 export const IconTrophy = defineIcon("trophy", TrophyIcon);
 export const IconTruck = defineIcon("truck", DeliveryTruck01Icon);
 export const IconWallet = defineIcon("wallet", Wallet01Icon);
+
+// The new design's Settings and Admin settings rows.
+export const IconActivity = defineIcon("activity", Activity01Icon);
+export const IconMagic = defineIcon("magic", AiMagicIcon);
+export const IconOrganization = defineIcon("organization", Building01Icon);
+export const IconCanvas = defineIcon("canvas", CanvasIcon);
+export const IconChip = defineIcon("chip", ChipIcon);
+export const IconColors = defineIcon("colors", ColorsIcon);
+export const IconMoon = defineIcon("moon", Moon02Icon);
+export const IconShield = defineIcon("shield", Shield01Icon);
+export const IconShieldKey = defineIcon("shield-key", ShieldKeyIcon);
+export const IconUserAccount = defineIcon("user-account", UserAccountIcon);
