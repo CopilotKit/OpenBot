@@ -22,6 +22,12 @@ added just for them. This is how Claude, ChatGPT, Cursor and Gemini Enterprise w
 add a custom connector for themselves, and only an admin publishes one to the whole organization. The
 personal edition has one person, so it asks nothing.
 
+The **Add custom MCP connector** button waits until the form knows who you are and what it can offer,
+so it can't add the server for more people than you chose. In OpenBot Mobile the form offers no
+choice: it adds the server just for you, and an admin can make it everyone's from its page in the
+web app. **Reconnect**, for an app you used in another assistant on your own, adds it just for you
+too.
+
 The server's page has a **Who it's for** row, and the right people can change it there:
 
 - **Everyone → Just me**: the person who added it can, and so can any admin. While the organization's

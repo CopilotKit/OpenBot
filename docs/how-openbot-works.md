@@ -268,26 +268,32 @@ none.
   them under **People**, or one of your Bots under **Bots**, and press **Invite**. They see
   everything said so far. Choosing a Bot first says that everyone here will be able to ask it. You can
   bring in your own Bots and your organization's public ones; somebody else's private Bot only its
-  owner can bring in. The person who started it is its owner. The owner presses **Remove** beside
-  someone to take them out, and anyone presses **Leave** beside their own name to leave. The owner
-  can't leave while others are in it: they make someone else the owner first. The owner, or a Bot's
-  owner, presses **Remove** beside a Bot to take it out, while another remains: a conversation always
-  keeps at least one Bot. A person taken out loses the conversation at once. The conversation says
-  who added or took out whom, who left, and who made whom the owner, in a short line between the
-  messages.
-  - **Someone who hasn't signed in yet.** You can add somebody invited to your organization who
-    hasn't signed in yet, by their email address. They're listed with **Hasn't signed in yet**,
-    and join at their first sign-in. The owner takes them out like anyone else. An address outside
-    your organization can't be added, and you're told why.
-  - **At most 50 people.** A conversation holds at most 50 people, counting anyone who hasn't
-    signed in yet. At 50, adding is off and says why; if it fills up while you're choosing, nobody is
-    added and you're told.
+  owner can bring in. The conversation's owner presses **Remove** beside someone to take them out,
+  and anyone presses **Leave** beside their own name to leave. The owner can't leave while others are
+  in it: they make someone else the owner first. The owner, or a Bot's owner, presses **Remove**
+  beside a Bot to take it out, while another remains: a conversation always keeps at least one Bot. A
+  person taken out loses the conversation at once. The conversation says who added or took out whom,
+  who left, and who made whom the owner, in a short line between the messages.
   - **In the new design.** Press **N people · M Bots** at the top of the conversation to open
     **People in this conversation** beside it: **People**, with you first, then **Bots**. Press
     **Add someone**, tick people (type a name or an email address to find them), and press **Add**.
     Press **Add a Bot**, tick your Bots, and press **Add**. The owner sees **Make owner** beside
     everyone who has signed in: press it, then **Make owner**, and they own it, so you can leave.
     **Remove**, **Leave** and **Make owner** each ask you first, and **Cancel** changes nothing.
+- **The owner.** The person who started a conversation owns it until they make someone else the
+  owner: with **Make owner** in the new design, or by asking a Bot in it to make that person the
+  owner (they must be in it, and able to post there). The card shows the owner before and after and
+  asks you every time; then everyone sees a line such as **Ana made Raj the owner.** The new owner
+  takes people out, and you can leave.
+- **Someone who hasn't signed in yet.** You can add somebody your organization has invited but who
+  hasn't signed in yet, by their email address, in **Add someone** or by asking a Bot. They're listed
+  with **Hasn't signed in yet**, see nothing of the conversation yet, and count toward its 50 people.
+  When they first sign in, they join it, see everything said so far, and everyone sees the line
+  saying who added them. The owner can take them out like anyone else. Somebody with no invitation to
+  your organization can't be added: the answer is the same as for an address nobody has.
+- **At most 50 people.** A conversation holds at most 50 people, counting anyone who hasn't signed in
+  yet. At 50, adding is off and says why; if it fills up while you're choosing, nobody is added and
+  you're told.
 - **If you lose access.** When someone takes you out, or the conversation is deleted, it says you no
   longer have access, at once, even in the middle of a Bot's reply: the reply stops arriving. To get
   back in, ask someone in it to add you again.
@@ -311,11 +317,10 @@ none.
     conversation bold in **Chats**, with no notification and no count.
 - **Asking a Bot to do it.** Any Bot, built in or connected over AG-UI, can start a shared
   conversation for you, add or take out a person or a Bot, make someone else the owner, stop a reply
-  you asked for, answer its question with what you say, and allow or deny what a Bot is waiting on
-  for you. Each shows a card, and nothing changes until you approve it there. Starting one, adding
-  someone, making someone the owner, and allowing or denying ask you every time, and a routine or a
-  goal can't do them. A Bot can never allow something
-  it is waiting on itself.
+  you asked for, answer its question with what you say, and allow or deny what a Bot is waiting on for
+  you. Each shows a card, and nothing changes until you approve it there. Starting one, adding
+  someone, handing it over, and allowing or denying ask you every time, and a routine or a goal can't
+  do them. A Bot can never allow something it is waiting on itself.
 - **Turning it off.** Admins only. Press your picture at the bottom of the sidebar, choose
   **Settings**, switch to **Admin** at the top of the Settings sidebar, open **People**, and under
   **Working together** turn **Shared conversations** off or on. Off, nobody in your organization can

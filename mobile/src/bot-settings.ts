@@ -232,6 +232,22 @@ export function setupRequest(
   return { errors, request: botUpdate(bot, patch, partial) };
 }
 
+/**
+ * How this OpenBot takes a change to a Bot, for `botUpdate`'s `partial`: `undefined` while its
+ * deployment answer is on its way, so a screen sends no change yet (its controls wait, as the web
+ * app's `sendWhenLoaded` does). Taken for an older server while it loaded, a rename sent the Bot's
+ * visibility as the screen had read it, so a Bot made private since went back to everyone. A read
+ * that failed takes the body every server takes, every field as last read, as changes were sent
+ * before partial changes.
+ */
+export function botChangesTaken(
+  deployment: { partialBotChanges?: boolean } | undefined,
+  failed: boolean,
+): boolean | undefined {
+  if (deployment) return deployment.partialBotChanges === true;
+  return failed ? false : undefined;
+}
+
 /* Isolated: whether it has a computer of its own. */
 
 /** What this OpenBot offers, from its `deployment` answer. */

@@ -26,6 +26,7 @@ import { useTakeOver } from "@/lib/main-chat/mutations";
 import { useOpenedUnread } from "@/lib/channels/mark-read";
 import {
   type ChatPlace,
+  canTag,
   type SendScope,
   sendScope,
 } from "@/lib/main-chat/send-scope";
@@ -66,8 +67,6 @@ export type MainChatViewInput = {
   isAnswered?: (requestId: string) => boolean;
   /** Whether a request shows in the dock: its question doesn't count as unread. */
   inDock?: (requestId: string) => boolean;
-  /** The dock (A4's), drawn in the slot at the top of the message stack. */
-  dock?: ReactNode;
   /** Scrolls the waiting card into view, for the driver bar's Review button. */
   onReview?: () => void;
 };
@@ -77,6 +76,8 @@ export type MainChatView = {
   divider?: { at: string; label: DividerLabel };
   onFollowing?: (following: boolean) => void;
   aboveComposer?: ReactNode;
+  /** The box's own top line: what Send will do with the tagged Bots. */
+  composerHeader?: ReactNode;
   inPlaceOfComposer?: ReactNode;
   /** Whether the message box may tag several Bots. */
   severalAgents?: boolean;
@@ -88,6 +89,11 @@ export type MainChatView = {
   onTaggedChange?: (agentIds: readonly string[]) => void;
   /** What Send will do with the tagged Bots (`useMainChatSend`), or null for an ordinary message. */
   scope?: SendScope | null;
+  /**
+   * Which Bots the box's @ offers (`canTag`): any of the person's Bots, not only the conversation's,
+   * since a tag here starts a subthread or adds a Bot. Absent: the conversation's own, as today.
+   */
+  taggable?: (botId: string) => boolean;
   /** The finish of the chat's Bot, set on the whole conversation (`finishAttributes`). */
   finish?: string;
   /** The transcript's name: "Chat with {Bot}" or "Subthread, {title}". */
@@ -101,7 +107,12 @@ const NEVER = () => false;
 /** The Bots the person can tag, by id, from the Bot list the screen already reads. */
 export function scopeBots(
   profiles:
-    | readonly { id: string; name: string; avatarSeed?: string | null }[]
+    | readonly {
+        id: string;
+        name: string;
+        avatarSeed?: string | null;
+        finish?: string | null;
+      }[]
     | undefined,
 ): ReadonlyMap<string, ScopeBot> {
   return new Map(
@@ -111,6 +122,7 @@ export function scopeBots(
         id: profile.id,
         name: profile.name,
         seed: profile.avatarSeed ?? profile.id,
+        finish: profile.finish ?? null,
       },
     ]),
   );
@@ -120,8 +132,9 @@ export function scopeBots(
 export function mainChatProps({
   scope: _readBySend,
   onSent: _calledOnSend,
+  taggable: _readByThePicker,
   ...props
-}: MainChatView): Omit<MainChatView, "scope" | "onSent"> {
+}: MainChatView): Omit<MainChatView, "scope" | "onSent" | "taggable"> {
   return props;
 }
 
@@ -140,8 +153,7 @@ export function chatPlaceOf(channel: AgentChannel): ChatPlace | null {
  *
  * Off (today's app, `useMainChats` false, or a conversation that is neither) it adds nothing. On, it
  * gives the conversation's screen what to leave out of the transcript (`shownWork`), where the unread
- * line goes (`nextDivider`), the stack above the message box (the dock's slot, then the line that says
- * what Send will do), and in a subthread its Bot drives, the bar with Take over in place of the box.
+ * line goes (`nextDivider`), the message box's own top line (the line that says what Send will do), and in a subthread its Bot drives, the bar with Take over in place of the box.
  */
 export function useMainChatView(input: MainChatViewInput): MainChatView {
   const on = useMainChats();
@@ -263,8 +275,8 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
   };
 
   return {
-    // The Bot's saved finish joins its seed once the Bot carries one.
-    finish: finishAttributes(lead.seed)["data-finish"],
+    // The finish somebody chose for the Bot, else its seed's.
+    finish: finishAttributes(lead.seed, lead.finish)["data-finish"],
     transcriptLabel:
       place.kind === "main" ? `Chat with ${lead.name}` : `Subthread, ${title}`,
     hiddenMessages: hidden,
@@ -276,15 +288,15 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
     severalAgents: true,
     onTaggedChange: setTagged,
     scope,
+    taggable: (botId) => canTag(place, botId),
     aboveComposer: (
-      <MainChatStack announcement={announcement} dock={input.dock}>
+      <MainChatStack announcement={announcement}>
         {/* A take over the server refused, in its words: who drives it now is read again meanwhile. */}
         {takeOver.error && composerLocked(chat) ? (
           <p className="px-2.5 pb-2 text-destructive text-sm" role="alert">
             {failureSaid(takeOver.error)}
           </p>
         ) : null}
-        {scope ? <SendScopeLine bots={input.bots} scope={scope} /> : null}
         {canHandBack(chat) ? (
           <HandBackDialog
             botName={lead.name}
@@ -303,6 +315,12 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
         ) : null}
       </MainChatStack>
     ),
+    // The design's `#scopeDraft`: the box's own top line, inside its frame.
+    ...(scope
+      ? {
+          composerHeader: <SendScopeLine bots={input.bots} scope={scope} />,
+        }
+      : {}),
     ...(composerLocked(chat)
       ? {
           inPlaceOfComposer: (

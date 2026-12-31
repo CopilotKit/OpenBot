@@ -16,8 +16,10 @@ import {
 } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import { PersonFace } from "@/components/shared-chat/person-face";
+import { Badge } from "@/components/ui/badge";
 import {
   Item,
+  ItemActions,
   ItemContent,
   ItemDescription,
   ItemMedia,
@@ -31,8 +33,9 @@ import { type SettingsToolCardProps, spokenName } from "./registry";
 
 /**
  * `manage_shared_conversation`: what a Bot does in a shared conversation for the person it acts as.
- * Start one, add or take out a person or a Bot, make someone else the owner (the card then shows who
- * owns it now and that the one before may leave), and, for the person who asked a Bot only, stop its
+ * Start one, add or take out a person (somebody who hasn't joined the organization yet as pending) or
+ * a Bot, make someone else the owner (the card then shows who owns it now and that the one before may
+ * leave), and, for the person who asked a Bot only, stop its
  * reply, answer its question or allow or deny what it waits on. Each is the card every settings
  * change leaves: the server's summary, change rows and who it reaches, and once made, what is true
  * now, drawn as the conversation draws it (its people with their pictures, its Bots with their orbs,
@@ -44,12 +47,16 @@ import { type SettingsToolCardProps, spokenName } from "./registry";
  * wear the initials faces of the conversation's People panel, and the card's primitives its tokens.
  */
 
+/**
+ * pending: added before they joined the organization, and joins when they first sign in.
+ * owner: the person who decides who is in it.
+ */
 type Person = {
   id: string;
   name: string;
   email: string;
-  /** Added before they signed in to the organization: they join at their first sign-in. */
-  pending?: true;
+  pending?: boolean;
+  owner?: boolean;
 };
 type Bot = { id: string; name: string };
 type Conversation = {
@@ -98,7 +105,8 @@ function personOf(value: unknown): Person | undefined {
     name: text(value.name) || text(value.email),
     email: text(value.email),
     // A status this app doesn't know reads as a member, as the API says.
-    ...(value.status === "pending" ? { pending: true as const } : {}),
+    ...(value.status === "pending" ? { pending: true } : {}),
+    ...(value.owner === true ? { owner: true } : {}),
   };
 }
 
@@ -346,16 +354,31 @@ function AfterRows({
         ) : null}
       </div>
     );
-  if ((action === "add_person" || action === "remove_person") && result.people)
+  if (
+    (action === "add_person" ||
+      action === "remove_person" ||
+      action === "make_owner") &&
+    result.people
+  )
     return (
-      <div>
-        <CardLabel>Who's in it now</CardLabel>
-        <PeopleRows label="People in the conversation" people={result.people} />
+      <div className="space-y-3">
+        <div>
+          <CardLabel>Who's in it now</CardLabel>
+          <PeopleRows
+            label="People in the conversation"
+            people={result.people}
+          />
+        </div>
+        {action === "make_owner" && result.previousOwner ? (
+          <OutcomeLine icon={IconCircleCheck}>
+            {result.previousOwner.name} stays in it, and can leave it now.
+          </OutcomeLine>
+        ) : null}
       </div>
     );
   /*
-   * A hand-over: who owns it now, drawn as the People list draws them, and who owned it before, who
-   * stays in it and may now leave.
+   * A hand-over from a server that lists only the new owner: who owns it now, drawn as the People list
+   * draws them, and who owned it before, who stays in it and may now leave.
    */
   if (action === "make_owner" && result.person)
     return (
@@ -479,7 +502,7 @@ function PeopleRows({
     <ListRows keyOf={(person) => person.id} label={label} rows={people}>
       {(person) => (
         <Item
-          data-owner={person.id === owner ? "" : undefined}
+          data-owner={person.owner || person.id === owner ? "" : undefined}
           data-pending={person.pending ? "" : undefined}
           data-person={person.email}
           size="sm"
@@ -498,13 +521,19 @@ function PeopleRows({
               <span className="truncate">{person.name}</span>
             </ItemTitle>
             <ItemDescription className="line-clamp-1 break-all">
-              {person.pending
-                ? "Hasn't signed in yet"
-                : person.id === owner
-                  ? `Owner · ${person.email}`
-                  : person.email}
+              {person.pending && person.name === person.email
+                ? "Joins when they sign in"
+                : person.email}
             </ItemDescription>
           </ItemContent>
+          {/* The owner as the tool's output marks them, or as the hand-over names them. */}
+          {person.owner || person.id === owner || person.pending ? (
+            <ItemActions>
+              <Badge variant="muted">
+                {person.owner || person.id === owner ? "Owner" : "Pending"}
+              </Badge>
+            </ItemActions>
+          ) : null}
         </Item>
       )}
     </ListRows>

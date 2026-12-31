@@ -282,6 +282,9 @@ conversation: the step that asked keeps its line, with nothing to press.
   place when a new one arrives; new ones join at the top.
 - **Later.** **Later** puts a request at the end of the list, under **Later**, and shows the next one.
   **Bring back** returns it. If the Bot changes a request you put off, it comes back by itself.
+  You can also ask your Bot what's waiting on you, or to put a request off or bring it back. Putting
+  one off asks you first, showing **Waiting** before and **Later** after. A Bot never answers a
+  request for you.
 - **Fold.** The arrow at the right folds the requests to one line; press the line to open them
   again. On a phone they fold while the keyboard is up and open again when it goes down, and a
   window shorter than 500 pixels starts folded.

@@ -13,9 +13,9 @@ import { ranResult } from "./settings-tool-cards-admin.calls";
 export type SharedScene =
   | "shared-start"
   | "shared-people"
-  | "shared-owner"
   | "shared-bots"
   | "shared-asker"
+  | "shared-owner"
   | "shared-switch";
 
 type ChangeRow = { label: string; before: string | null; after: string | null };
@@ -55,26 +55,23 @@ export const START_ASKS =
   "Everyone you add can read everything said in a shared conversation and ask its Bots, so starting one asks you every time.";
 export const ADD_ASKS =
   "Adding someone lets them read everything said in this conversation so far and ask its Bots, so it asks you every time.";
-export const MAKE_OWNER_ASKS =
-  "Making someone else the owner gives them the say over who is in this conversation, and you can't take it back yourself, so it asks you every time.";
 export const APPROVE_ASKS =
   "Allowing or denying what a Bot is waiting on is your decision, so it asks you every time.";
+export const MAKE_OWNER_ASKS =
+  "Making someone else the owner gives them the say over who is in this conversation, and you can't take it back yourself, so it asks you every time.";
 const NOT_ANOTHER_WAY =
   "Your Bot won't try it another way, through OpenBot's screens or anything else, so ask for it in a conversation.";
 export const START_UNATTENDED = `Starting a shared conversation lets other people read it and ask its Bots, so it only happens when you ask for it in a conversation. Nobody asked here, so it wasn't done. ${NOT_ANOTHER_WAY}`;
 export const NOT_ITS_OWN =
   "A Bot can't allow an action it is waiting on itself: that's the person's decision. Ask them to press Allow or Deny on its card.";
 export const SHARED_REFUSAL = {
-  notStarter:
-    "Only the person who started this conversation can take others out of it.",
+  notStarter: "Only the owner of this conversation can take others out of it.",
+  handOverOwnerOnly:
+    "Only the owner of this conversation can make someone else the owner.",
   lastBot: "A conversation needs at least one Bot.",
   personUnavailable: "Somebody you named can't join shared conversations yet.",
   onlyAskerStop: "Only the person who asked the Bot can stop it.",
-  handOverOwnerOnly:
-    "Only the owner of this conversation can make someone else the owner.",
 };
-/** Invited to the organization, not signed in yet: added to a conversation as pending. */
-export const INVITED = "lena.koch@northwind.example";
 const REVIEW = "You asked to review changes before they happen.";
 
 export const ANA = {
@@ -160,26 +157,6 @@ const ADD_PREVIEW: SharedChange = {
   },
 };
 
-const MAKE_OWNER_PREVIEW: SharedChange = {
-  before: { conversation: ID, owner: ANA.id },
-  after: { conversation: ID, owner: RAJ.id },
-  summary: `Make Raj Patel the owner of ${QUOTED}. They decide who is in it, and you can leave`,
-  changes: [{ label: "Owner", before: ANA.name, after: RAJ.name }],
-  affected: {
-    summary: `Raj Patel owns ${QUOTED}, and takes others out of it`,
-    count: 1,
-    people: [{ name: RAJ.name, email: RAJ.email, effect: "gains" }],
-  },
-};
-
-/** Lena, added before she signed in: the server's pending id, her address for a name. */
-const PENDING_LENA = {
-  id: "pending-lena",
-  name: INVITED,
-  email: INVITED,
-  status: "pending",
-};
-
 const APPROVE_PREVIEW: SharedChange = {
   before: { conversation: ID, approval: "approval-held", decision: null },
   after: { conversation: ID, approval: "approval-held", decision: "allow" },
@@ -191,6 +168,38 @@ const APPROVE_PREVIEW: SharedChange = {
       after: "Allowed once",
     },
   ],
+};
+
+/** Somebody invited to the organization who hasn't joined it yet, added by their address. */
+const LENA_EMAIL = "lena.koch@northwind.example";
+const PENDING_PREVIEW: SharedChange = {
+  before: { conversation: ID, person: LENA_EMAIL, member: false },
+  after: { conversation: ID, person: LENA_EMAIL, pending: true },
+  summary: `Add ${LENA_EMAIL} to ${QUOTED}. They haven't joined the organization yet, so they join it when they first sign in, and then see everything said so far and can ask its Bots`,
+  changes: [
+    {
+      label: LENA_EMAIL,
+      before: "Not in it",
+      after: "Joins when they sign in",
+    },
+  ],
+  affected: {
+    summary: `${LENA_EMAIL} joins when they first sign in, and can then read everything said in it`,
+    count: 1,
+    people: [{ name: LENA_EMAIL, email: LENA_EMAIL, effect: "joins" }],
+  },
+};
+
+const OWNER_PREVIEW: SharedChange = {
+  before: { conversation: ID, owner: ANA.id },
+  after: { conversation: ID, owner: RAJ.id },
+  summary: `Make Raj Patel the owner of ${QUOTED}. They decide who is in it, and you can leave`,
+  changes: [{ label: "Owner", before: "Ana Souza", after: "Raj Patel" }],
+  affected: {
+    summary: `Raj Patel owns ${QUOTED}, and takes others out of it`,
+    count: 1,
+    people: [{ name: RAJ.name, email: RAJ.email, effect: "changes" }],
+  },
 };
 
 const SWITCH_PREVIEW: SharedChange = {
@@ -320,78 +329,6 @@ export const SHARED_CALLS: SharedCall[] = [
       args: { action: "add_person", person: "lena.koch@northwind.example" },
     },
     SHARED_REFUSAL.personUnavailable,
-  ),
-
-  // The owner: handing it over asks every time; then who owns it now and who did before; only the
-  // owner can; someone added before they signed in joins at their first sign-in.
-  {
-    id: "call-owner-waiting",
-    scene: "shared-owner",
-    ask: "Make Raj the owner.",
-    tool: "manage_shared_conversation",
-    args: { action: "make_owner", person: "Raj" },
-    change: MAKE_OWNER_PREVIEW,
-    state: "waiting",
-    asks: MAKE_OWNER_ASKS,
-  },
-  ran(
-    {
-      id: "call-owner-done",
-      scene: "shared-owner",
-      ask: "Make Raj the owner.",
-      tool: "manage_shared_conversation",
-      args: { action: "make_owner", person: "Raj" },
-    },
-    {
-      action: "make_owner",
-      conversation: conversation([ANA, RAJ]),
-      people: [ANA, RAJ],
-      person: RAJ,
-      previousOwner: ANA,
-    },
-    { ...MAKE_OWNER_PREVIEW, summary: `Made Raj Patel the owner of ${QUOTED}` },
-  ),
-  refused(
-    {
-      id: "call-owner-refused",
-      scene: "shared-owner",
-      ask: "Make Dana the owner.",
-      tool: "manage_shared_conversation",
-      args: { action: "make_owner", person: "Dana" },
-    },
-    SHARED_REFUSAL.handOverOwnerOnly,
-  ),
-  ran(
-    {
-      id: "call-add-pending-done",
-      scene: "shared-owner",
-      ask: "Add Lena.",
-      tool: "manage_shared_conversation",
-      args: { action: "add_person", person: INVITED },
-    },
-    {
-      action: "add_person",
-      conversation: conversation([ANA, RAJ]),
-      people: [ANA, RAJ, { ...PENDING_LENA }],
-      person: PENDING_LENA,
-    },
-    {
-      before: { conversation: ID, person: INVITED, member: false },
-      after: { conversation: ID, person: INVITED, pending: true },
-      summary: `Added ${INVITED} to ${QUOTED}. They join when they first sign in`,
-      changes: [
-        {
-          label: INVITED,
-          before: "Not in it",
-          after: "Joins when they sign in",
-        },
-      ],
-      affected: {
-        summary: `${INVITED} joins when they first sign in, and can then read everything said in it`,
-        count: 1,
-        people: [{ name: INVITED, email: INVITED, effect: "joins" }],
-      },
-    },
   ),
 
   // Bots: one added, who can ask it now; never the last one out.
@@ -588,6 +525,91 @@ export const SHARED_CALLS: SharedCall[] = [
       args: { action: "approve", decision: "allow" },
     },
     NOT_ITS_OWN,
+  ),
+
+  // Somebody who hasn't joined yet, added as pending; then the owner hands it over.
+  {
+    id: "call-add-pending-waiting",
+    scene: "shared-owner",
+    ask: "Add Lena, she starts Monday.",
+    tool: "manage_shared_conversation",
+    args: { action: "add_person", person: LENA_EMAIL },
+    change: PENDING_PREVIEW,
+    state: "waiting",
+    asks: ADD_ASKS,
+  },
+  ran(
+    {
+      id: "call-add-pending-done",
+      scene: "shared-owner",
+      ask: "Add Lena, she starts Monday.",
+      tool: "manage_shared_conversation",
+      args: { action: "add_person", person: LENA_EMAIL },
+    },
+    {
+      action: "add_person",
+      conversation: conversation([ANA, RAJ]),
+      people: [
+        { ...ANA, owner: true },
+        RAJ,
+        {
+          id: "pending_lena",
+          name: LENA_EMAIL,
+          email: LENA_EMAIL,
+          status: "pending",
+        },
+      ],
+      person: {
+        id: "pending_lena",
+        name: LENA_EMAIL,
+        email: LENA_EMAIL,
+        status: "pending",
+      },
+    },
+    {
+      ...PENDING_PREVIEW,
+      summary: `Added ${LENA_EMAIL} to ${QUOTED}. They join when they first sign in`,
+    },
+  ),
+  {
+    id: "call-owner-waiting",
+    scene: "shared-owner",
+    ask: "Make Raj the owner, I'm off next month.",
+    tool: "manage_shared_conversation",
+    args: { action: "make_owner", person: "Raj" },
+    change: OWNER_PREVIEW,
+    state: "waiting",
+    asks: MAKE_OWNER_ASKS,
+  },
+  ran(
+    {
+      id: "call-owner-done",
+      scene: "shared-owner",
+      ask: "Make Raj the owner, I'm off next month.",
+      tool: "manage_shared_conversation",
+      args: { action: "make_owner", person: "Raj" },
+    },
+    {
+      action: "make_owner",
+      conversation: conversation([ANA, RAJ]),
+      people: [ANA, { ...RAJ, owner: true }],
+      person: RAJ,
+      previousOwner: ANA,
+    },
+    {
+      ...OWNER_PREVIEW,
+      summary: `Made Raj Patel the owner of ${QUOTED}`,
+    },
+  ),
+  refused(
+    {
+      id: "call-owner-refused",
+      scene: "shared-owner",
+      ask: "Make me the owner.",
+      tool: "manage_shared_conversation",
+      args: { action: "make_owner", person: "Dana" },
+    },
+    SHARED_REFUSAL.handOverOwnerOnly,
   ),
 
   // The organization's switch: read, a change waiting with its before and after, then made.

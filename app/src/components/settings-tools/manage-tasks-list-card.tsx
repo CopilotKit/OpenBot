@@ -47,6 +47,13 @@ import {
   ScreenLinks,
 } from "./admin-card-parts";
 import { type ChangeView, changeViewOf } from "./admin-tool-results";
+import {
+  isRequestRead,
+  REQUEST_ACTIONS,
+  RequestStanding,
+  RequestsReadCard,
+  requestOf,
+} from "./manage-tasks-list-requests";
 import { NothingListed, OrgChangeBody } from "./organization-card-parts";
 import type { SettingsToolCardProps } from "./registry";
 import { SettingsReadCard } from "./settings-read-card";
@@ -57,6 +64,8 @@ import { SettingsReadCard } from "./settings-read-card";
  * and after, then the task as its own row now reads it: the row's icon and dot, its status in the
  * row's words, the row's line under it (that a stop keeps what was done, why it couldn't finish) and
  * Open to its conversation. Reopen, Try again and Stop are the row's own buttons (task-row.tsx).
+ * The requests the Bots wait on (read, put off, brought back) are drawn by
+ * manage-tasks-list-requests.tsx, as the decision dock shows them.
  *
  * Everything comes from the tool's structured answer, so the card reads the same live and after a
  * reload. Stacked for the chat column: one section under another, full width.
@@ -197,9 +206,19 @@ export function ManageTasksListCard({
         {...(reason ? { reason } : {})}
       />
     );
-  const look = ACTIONS[action] ?? { icon: IconChecklist, asked: LIST_TITLE };
+  if (isRequestRead(action))
+    return (
+      <RequestsReadCard
+        output={output}
+        state={state}
+        {...(reason ? { reason } : {})}
+      />
+    );
+  const look = ACTIONS[action] ??
+    REQUEST_ACTIONS[action] ?? { icon: IconChecklist, asked: LIST_TITLE };
   const change = changeViewOf(output);
   const task = taskOf(output?.task);
+  const request = requestOf(output?.request);
   const done = state === "done";
   return (
     <AdminChangeCard
@@ -207,7 +226,13 @@ export function ManageTasksListCard({
       footer={
         done && change ? (
           <OrgChangeBody
-            after={task ? <TaskStanding task={task} /> : null}
+            after={
+              task ? (
+                <TaskStanding task={task} />
+              ) : request ? (
+                <RequestStanding request={request} />
+              ) : null
+            }
             change={change}
             icon={IconChecklist}
             made

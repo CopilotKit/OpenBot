@@ -18,6 +18,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { Composer } from "@/components/channels/composer/composer";
 import {
   DictationButton,
@@ -101,6 +102,14 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
+/** The box asks the deployment whether the new design is on (`useRedesign`), as the app's root provides. */
+function withQueries(node: ReactNode) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return <QueryClientProvider client={client}>{node}</QueryClientProvider>;
+}
+
 function slot(root: ParentNode, name: string): HTMLElement {
   const found = root.querySelectorAll<HTMLElement>(`[data-slot="${name}"]`);
   if (found.length === 0) throw new Error(`No [data-slot="${name}"]`);
@@ -110,7 +119,9 @@ function slot(root: ParentNode, name: string): HTMLElement {
 test("the composer's form, input, attach and send carry their hooks, in both layouts", () => {
   for (const compact of [true, false]) {
     const view = render(
-      <Composer channelId="c-1" compact={compact} onSubmit={() => {}} />,
+      withQueries(
+        <Composer channelId="c-1" compact={compact} onSubmit={() => {}} />,
+      ),
     );
     const composer = slot(view.container, "composer");
     expect(composer.tagName).toBe("FORM");
@@ -136,13 +147,15 @@ test("the composer's form, input, attach and send carry their hooks, in both lay
 
 test("the composer's stop button carries its hook while a Bot is working", () => {
   const view = render(
-    <Composer
-      channelId="c-1"
-      compact
-      onStop={() => {}}
-      onSubmit={() => {}}
-      pending
-    />,
+    withQueries(
+      <Composer
+        channelId="c-1"
+        compact
+        onStop={() => {}}
+        onSubmit={() => {}}
+        pending
+      />,
+    ),
   );
   const stop = slot(slot(view.container, "composer"), "composer-stop");
   expect(stop.tagName).toBe("BUTTON");
@@ -154,7 +167,9 @@ test("the composer's stop button carries its hook while a Bot is working", () =>
 
 test("a conversation's composer sits in the composer column", () => {
   const view = render(
-    <ConversationView channelId="c-1" messages={[]} onSubmit={() => {}} />,
+    withQueries(
+      <ConversationView channelId="c-1" messages={[]} onSubmit={() => {}} />,
+    ),
   );
   const column = slot(view.container, "composer-column");
   expect(column.querySelector('form[data-slot="composer"]')).not.toBeNull();
