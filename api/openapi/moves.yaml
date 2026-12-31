@@ -644,6 +644,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/MoveNotes'
+        - $ref: '#/components/parameters/MoveMatched'
       responses:
         '200':
           description: The counts.
@@ -732,6 +733,20 @@ components:
       schema:
         type: string
       example: before-remove
+    MoveMatched:
+      name: OpenBot-Move-Matched
+      in: header
+      required: false
+      description: >-
+        Optional. 1 says that this client has already received an answer with
+        matches true for this import, and shows the person what noLongerHere
+        counts before it removes the OpenBot the move came from. Then Bots,
+        skills, conversations, memories, routines, goals and check-ins that
+        were deleted here since don't keep matches from being true. Without
+        it, or with any other value, they do.
+      schema:
+        type: string
+      example: '1'
   headers:
     MoveNotes:
       description: >-
@@ -1285,6 +1300,12 @@ components:
           description: >-
             For files, how many bytes are in this organization's file store
             now, read from the store itself.
+        noLongerHere:
+          type: integer
+          minimum: 1
+          description: >-
+            How many were here when the import ended and aren't now. Absent
+            when there are none, or for a kind it isn't counted for.
     ImportVerification:
       type: object
       required: [importId, matches, kinds, notes, reconnect]
@@ -1296,7 +1317,8 @@ components:
           type: boolean
           description: >-
             True when, for every kind, found plus leftOut is expected, and for
-            files foundBytes is expectedBytes.
+            files foundBytes is expectedBytes. With OpenBot-Move-Matched,
+            noLongerHere is added to found.
         kinds:
           type: array
           items:
@@ -1322,6 +1344,149 @@ components:
             shown.
           items:
             $ref: '#/components/schemas/ImportVerificationItem'
+        accounted:
+          type: array
+          description: >-
+            For every kind in the bundle, what became of each of its items, so
+            that a client can tell that none is missing without a word. Absent
+            when that can't be said of every kind, or from a server that
+            doesn't know this field. A client that removes the OpenBot the
+            move came from doesn't remove it without this list.
+          items:
+            $ref: '#/components/schemas/ImportAccountedKind'
+        learnedSkills:
+          $ref: '#/components/schemas/ImportLearnedSkills'
+    ImportLearnedSkills:
+      type: object
+      description: >-
+        What became of the learned skills in the bundle. Only the caller's own
+        are named. Present whenever accounted is; absent from a server that
+        doesn't know this field.
+      required: [renamed, leftOutNames, leftOutOthers]
+      properties:
+        renamed:
+          type: array
+          description: The caller's own that came under a new name.
+          items:
+            $ref: '#/components/schemas/ImportRenamedSkill'
+        leftOutNames:
+          type: array
+          description: The names of the caller's own that were not brought.
+          items:
+            type: string
+        leftOutOthers:
+          type: integer
+          minimum: 0
+          description: >-
+            How many others were not brought: someone else's, or shared with
+            everyone.
+    ImportRenamedSkill:
+      type: object
+      required: [from, to]
+      properties:
+        from:
+          type: string
+          description: Its name in the OpenBot the bundle came from.
+        to:
+          type: string
+          description: Its name here.
+    ImportAccountedKind:
+      type: object
+      description: >-
+        What became of one kind of the bundle's items. inPackage is imported
+        plus alreadyThere plus leftOut plus keptFirstCopy.
+      required:
+        - kind
+        - label
+        - inPackage
+        - imported
+        - alreadyThere
+        - leftOut
+        - leftOutReasons
+        - keptFirstCopy
+        - keptFirstCopyNames
+        - deletedThereKeptHere
+        - noLongerHere
+      properties:
+        kind:
+          type: string
+          minLength: 1
+          description: >-
+            Which kind, for telling the entries apart. New ones come; show
+            label, never this.
+        label:
+          type: string
+          minLength: 1
+          description: The kind in words, to show beside a number.
+        inPackage:
+          type: integer
+          minimum: 0
+          description: >-
+            How many the bundle held. 0 for a kind that is listed only for
+            deletedThereKeptHere.
+        imported:
+          type: integer
+          minimum: 0
+          description: How many this import wrote here.
+        alreadyThere:
+          type: integer
+          minimum: 0
+          description: >-
+            How many an earlier import had brought, or were here already, and
+            are up to date.
+        leftOut:
+          type: integer
+          minimum: 0
+          description: How many were not brought. leftOutReasons says why.
+        leftOutReasons:
+          type: array
+          description: Why, with counts that add up to leftOut.
+          items:
+            $ref: '#/components/schemas/ImportLeftOutReason'
+        keptFirstCopy:
+          type: integer
+          minimum: 0
+          description: >-
+            How many an earlier import had brought, and have changed since, or
+            may have, in the OpenBot the bundle came from. This organization
+            keeps the earlier version; the change is only in that OpenBot.
+        keptFirstCopyNames:
+          type: array
+          description: >-
+            The names of those that belong to the caller. One that belongs to
+            someone else, whose owner isn't known or that has no name is only
+            in keptFirstCopy, so there can be fewer names than that.
+          items:
+            type: string
+            minLength: 1
+        deletedThereKeptHere:
+          type: integer
+          minimum: 0
+          description: >-
+            How many an earlier import had brought, and were deleted since in
+            the OpenBot the bundle came from. They are still here.
+        noLongerHere:
+          type: integer
+          minimum: 0
+          description: >-
+            How many were here when the import ended and aren't now, counted
+            for this answer. Only for kinds whose items have an id of their
+            own. For any other kind it is 0, which doesn't say that they are
+            all still here.
+    ImportLeftOutReason:
+      type: object
+      required: [reason, count]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          description: >-
+            Why. not-needed is a technical record that is of no use to the
+            person. A client shows the count of any other reason, one it
+            doesn't know included.
+        count:
+          type: integer
+          minimum: 0
     ImportVerificationItem:
       type: object
       required: [kind]
@@ -1735,5 +1900,23 @@ components:
           - { kind: messages, expected: 2814, found: 2814, leftOut: 0 }
           - { kind: files, expected: 64, found: 64, leftOut: 0, expectedBytes: 152043520, foundBytes: 152043520 }
         notes: []
+        accounted:
+          - kind: rows:schedules
+            label: routines, check-ins and goals
+            inPackage: 12
+            imported: 8
+            alreadyThere: 2
+            leftOut: 1
+            leftOutReasons:
+              - { reason: belongs-to-missing, count: 1 }
+            keptFirstCopy: 1
+            keptFirstCopyNames: [Routine Monday report]
+            deletedThereKeptHere: 3
+            noLongerHere: 0
+        learnedSkills:
+          renamed:
+            - { from: Weekly report, to: Weekly report 2 }
+          leftOutNames: [Trip plans]
+          leftOutOthers: 1
         reconnect:
           - { appId: gmail, appName: Gmail, accountLabel: sam@example.com }
