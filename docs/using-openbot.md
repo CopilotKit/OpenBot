@@ -289,7 +289,9 @@ start. Choose the first to send it as your first message, **Work with another Bo
   links to the work. Only its latest word on a piece of work is a live link: an older progress line
   is left out once a newer one arrives, and a question it moved past without your answer is left out
   too. A question you answered stays, as what was asked. When one message of yours started several
-  pieces of work, the Bot reports once, when all of them are done.
+  pieces of work, the Bot reports once, when all of them are done. A piece of work waiting on your
+  answer doesn't hold the others back: the report names it as waiting, and its own result comes
+  later, on its own.
 - **What's new.** Come back to the chat and a line marks **New since you left**. Something that arrives
   while you read further up is marked **New messages**. The line stays until you send. A Bot saying
   it has started, or how far it has got, doesn't count as new.
@@ -298,7 +300,9 @@ start. Choose the first to send it as your first message, **Work with another Bo
   anything the Bot asked you stays open until you answer it on its card. Your chat with the Bot lists,
   above the message box, everything its work is waiting on you for, its subthreads' included. Beside
   a question from a subthread the Bot is driving, **Take over** takes that subthread over and opens
-  it.
+  it. While you drive, the Bot does nothing there: what it was about to do, and carrying on from an
+  answer you give to something it asked before you took over, waits until you hand the subthread
+  back.
 - **Review.** When the Bot is waiting on you in a subthread it's driving, the line that says it
   **is driving** names what it waits for instead: **Review approval** for an action it needs you to
   allow, **Review pause** for work that stopped at its limit, and **Review request** for something
