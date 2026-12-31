@@ -1,6 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as React from "react";
-import { Button } from "@/components/ui/button";
 import {
   Field,
   FieldDescription,
@@ -23,6 +22,7 @@ import { useSetup } from "./setup-context";
 import { Stage } from "./stage";
 import {
   StepActions,
+  StepBack,
   StepContinue,
   StepHeading,
   StepReveal,
@@ -104,6 +104,7 @@ export function AboutStep({ next, back }: StepProps) {
 
   return (
     <Stage
+      identity={{ name, organization: team ? organization : undefined }}
       panel={
         <WorkspacePreview
           identity={{
@@ -128,6 +129,7 @@ export function AboutStep({ next, back }: StepProps) {
         />
         <form
           className="contents"
+          id="onboarding-about"
           onSubmit={(event) => {
             event.preventDefault();
             if (ready && !saving) void save();
@@ -184,14 +186,15 @@ export function AboutStep({ next, back }: StepProps) {
             </p>
           ) : null}
           <StepActions>
-            <StepContinue disabled={!ready || saving} type="submit">
+            {/* Tied to the form by its id: in the new design's frame it is drawn in the footer. */}
+            <StepContinue
+              disabled={!ready || saving}
+              form="onboarding-about"
+              type="submit"
+            >
               Continue
             </StepContinue>
-            {back && (
-              <Button onClick={back} type="button" variant="ghost">
-                Back
-              </Button>
-            )}
+            {back && <StepBack onClick={back} />}
           </StepActions>
         </form>
       </div>

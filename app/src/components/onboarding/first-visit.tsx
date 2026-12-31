@@ -1,0 +1,310 @@
+import { useQuery } from "@tanstack/react-query";
+import { createContext, type ReactNode, useContext, useState } from "react";
+import { createPortal } from "react-dom";
+import { BotOrb } from "@/components/agents/bot-orb";
+import { OpenBotOrb } from "@/components/agents/openbot-orb";
+import {
+  type Icon,
+  IconBrain,
+  IconBuilding,
+  IconChevronLeft,
+  IconPlug,
+  IconShieldCheck,
+  IconUserCircle,
+} from "@/components/icons";
+import { agentListQueryOptions } from "@/lib/agents/queries";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  redesignQueryOptions,
+} from "@/lib/deployment/queries";
+import { finishAttributes } from "@/lib/finish";
+import { appConfig } from "@/lib/generated/application-config";
+import type { ActivityRow } from "@/lib/onboarding/activity";
+import type { StepId } from "@/lib/onboarding/steps";
+import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useSetup, type SetupIdentity } from "./setup-context";
+
+const PRODUCT = appConfig.brand.productName;
+
+/**
+ * The places in the first visit's frame that a step fills from inside its own content: Back in the
+ * header, the fine print and the step's buttons in the footer. Elements, once the frame has drawn
+ * them; null outside the frame, where a step lays its buttons out as it always did.
+ */
+type Slots = {
+  back: HTMLElement | null;
+  fine: HTMLElement | null;
+  actions: HTMLElement | null;
+};
+
+const FirstVisitSlots = createContext<Slots | null>(null);
+
+/**
+ * Whether the server has said which design this person gets (`redesign`), so onboarding draws one
+ * look from its first frame and never swaps today's for the new one under the person. A read that
+ * fails, or one that can't be made yet, is today's design, as `useRedesign` reads it.
+ */
+export function useDesignKnown(): boolean {
+  const read = useQuery(redesignQueryOptions());
+  return !(read.isPending && read.fetchStatus === "fetching");
+}
+
+/** Whether this is drawn inside the first visit's frame (the new design's onboarding). */
+export function useInFirstVisit(): boolean {
+  return useContext(FirstVisitSlots) !== null;
+}
+
+/**
+ * THE FIRST VISIT, AS THE NEW DESIGN DRAWS IT: one card over the tinted page, the OpenBot side on
+ * the left (its orb, its name and what the person has set up so far) and the step on the right,
+ * with the step's place in setup and Back at the top and its buttons at the foot. On a phone the
+ * card is the whole screen and the left side gives way to the orb above the first step's heading.
+ *
+ * Only the look: every step is the real one, behind the same gates (`routes/_authed/onboarding.tsx`
+ * and the terms page), and no signed-in sidebar is drawn behind it. Sign out keeps its place as the
+ * page's own (`PageSignOut`), drawn where the card's close would be.
+ */
+export function FirstVisitFrame({
+  children,
+  identity,
+}: {
+  children: ReactNode;
+  /** What the step is typing in now, over what is saved (About you's name and organization). */
+  identity?: SetupIdentity;
+}) {
+  const setup = useSetup();
+  const [back, setBack] = useState<HTMLElement | null>(null);
+  const [fine, setFine] = useState<HTMLElement | null>(null);
+  const [actions, setActions] = useState<HTMLElement | null>(null);
+  const bots = useBots();
+  // The card wears the first listed Bot's finish: the light at the foot of the OpenBot side.
+  const lead = bots[0];
+  const progress = setup?.progress;
+  return (
+    <FirstVisitSlots.Provider value={{ back, fine, actions }}>
+      <div aria-hidden className="fv-backdrop" data-first-visit-backdrop="" />
+      <section
+        aria-labelledby="first-visit-heading"
+        className="fv-card"
+        data-first-visit=""
+        {...(lead ? finishAttributes(lead.avatarSeed, lead.finish) : {})}
+      >
+        <aside aria-hidden className="fv-preview" data-first-visit-preview="">
+          <OpenBotOrb className="fv-logo" size={62} />
+          <strong>{PRODUCT}</strong>
+          {setup ? (
+            <Summary
+              identity={{ ...setup.identity, ...identity }}
+              rows={setup.rows}
+              step={setup.step}
+            />
+          ) : null}
+        </aside>
+        <div className="fv-shell">
+          <header className="fv-header">
+            <span className="fv-back" ref={setBack} />
+            {progress ? (
+              <div
+                aria-label="Setup progress"
+                aria-valuemax={progress.total}
+                aria-valuemin={1}
+                aria-valuenow={progress.position}
+                className="fv-steps"
+                role="progressbar"
+              >
+                {Array.from({ length: progress.total }, (_, i) => i + 1).map(
+                  (position) => (
+                    <i
+                      data-reached={
+                        position <= progress.position ? "" : undefined
+                      }
+                      key={position}
+                    />
+                  ),
+                )}
+              </div>
+            ) : (
+              <span className="fv-steps" />
+            )}
+            {/* Where the card's close is drawn: the page's Sign out lies over it (`PageSignOut`). */}
+            <span aria-hidden className="fv-close-place" />
+          </header>
+          <div className="fv-body" data-first-visit-body="">
+            {children}
+          </div>
+          <footer className="fv-footer">
+            <span className="fv-fine-place" ref={setFine} />
+            <span className="fv-actions" ref={setActions} />
+          </footer>
+        </div>
+      </section>
+    </FirstVisitSlots.Provider>
+  );
+}
+
+/** The person's Bots in their own order, as the server lists them; none while it hasn't. */
+function useBots() {
+  const listed = useQuery(agentListQueryOptions());
+  return listed.data ?? [];
+}
+
+/**
+ * Which of setup's facts each step has reached, in the design's order: the name and organization
+ * from About you on, the AI from Your AI, the apps, then how approvals and notifications are set.
+ */
+const REACHED: Record<StepId, number> = {
+  welcome: 0,
+  about: 2,
+  ai: 3,
+  apps: 4,
+  preferences: 5,
+  business: 5,
+  task: 5,
+};
+
+/**
+ * WHAT IS SET UP SO FAR, UNDER THE OPENBOT NAME: the person's name and organization, their AI,
+ * their apps and their approvals, each from what the server says (`useSetupActivity`), never a
+ * sample. A fact comes in with the step that sets it and stays for the steps after it; one with
+ * nothing to say yet keeps the design's word for it.
+ */
+function Summary({
+  identity,
+  rows,
+  step,
+}: {
+  identity: SetupIdentity;
+  rows: readonly ActivityRow[];
+  step: StepId;
+}) {
+  const reached = REACHED[step];
+  if (!reached) return null;
+  const named = (prefix: string) =>
+    rows
+      .filter((row) => row.id.startsWith(prefix) && row.sidebarName)
+      .map((row) => row.sidebarName)
+      .join(", ");
+  const preferences = rows
+    .filter((row) => row.id.startsWith("preference:"))
+    .map((row) => row.label);
+  const facts: [Icon, string, number][] = [
+    [IconUserCircle, identity.name?.trim() || "Your name", 1],
+    ...(identity.organization
+      ? [[IconBuilding, identity.organization, 2] as [Icon, string, number]]
+      : []),
+    [IconBrain, named("ai:") || "Your AI", 3],
+    [IconPlug, named("app:") || "Connected apps", 4],
+    ...preferences.map(
+      (label) => [IconShieldCheck, label, 5] as [Icon, string, number],
+    ),
+  ];
+  return (
+    <div className="fv-summary" data-first-visit-summary="">
+      {facts
+        .filter(([, , at]) => at <= reached)
+        .map(([Mark, line]) => (
+          <div key={line}>
+            <Mark aria-hidden className="fv-icon" />
+            <span>{line}</span>
+          </div>
+        ))}
+    </div>
+  );
+}
+
+/**
+ * The step's buttons, in the frame's footer: the main one last, at the right, as the design puts its
+ * one button there. Outside the frame, nothing: the step draws them as before.
+ */
+export function FirstVisitActions({ children }: { children: ReactNode }) {
+  const slots = useContext(FirstVisitSlots);
+  if (!slots?.actions) return null;
+  return createPortal(children, slots.actions);
+}
+
+/** Back, at the left of the frame's header, as the design's arrow. */
+export function FirstVisitBack({ onClick }: { onClick: () => void }) {
+  const slots = useContext(FirstVisitSlots);
+  if (!slots?.back) return null;
+  return createPortal(
+    <button
+      aria-label="Back"
+      className="fv-header-button"
+      data-first-visit-back=""
+      onClick={onClick}
+      type="button"
+    >
+      <IconChevronLeft aria-hidden className="fv-icon" />
+    </button>,
+    slots.back,
+  );
+}
+
+/** A line of fine print at the left of the frame's footer, beside the buttons. */
+export function FirstVisitFine({ children }: { children: ReactNode }) {
+  const slots = useContext(FirstVisitSlots);
+  if (!slots?.fine) return null;
+  return createPortal(<p className="fv-fine">{children}</p>, slots.fine);
+}
+
+/**
+ * WELCOME, IN THE NEW DESIGN: OpenBot's welcome, who the person is joining, and the Bots already
+ * there, drawn in their own finishes, with how many there are. Each Bot is one the server lists for
+ * this person, never a sample, and a workspace with none shows no row of them. The fine print is
+ * where the person's data stays; Get started goes on to the next real step.
+ */
+export function FirstVisitWelcome({
+  dataLocation,
+  children,
+}: {
+  dataLocation?: string;
+  /** The step's own Get started, drawn in the footer. */
+  children: ReactNode;
+}) {
+  const bots = useBots();
+  const me = useQuery(currentUserQueryOptions());
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  const organization = useCurrentOrganizationName();
+  // Joining is for somebody who came into an organization; whoever runs it is already there.
+  const joining =
+    capabilities.data?.edition === "team" &&
+    organization !== undefined &&
+    me.data?.role !== "owner";
+  const shown = bots.slice(0, 3);
+  return (
+    <>
+      <div className="fv-mini" aria-hidden>
+        <OpenBotOrb className="fv-logo" size={62} />
+      </div>
+      <h1 id="first-visit-heading" tabIndex={-1}>
+        Welcome to {PRODUCT}
+      </h1>
+      <p>
+        {joining ? `Join ${organization} and put` : "Put"} your Bots to work.
+        They can review a release, track signups or flag the next decision you
+        need to make.
+      </p>
+      {bots.length ? (
+        <div className="fv-bots" data-first-visit-bots="">
+          {shown.map((bot) => (
+            <BotOrb
+              finish={bot.finish}
+              key={bot.id}
+              name={bot.name}
+              seed={bot.avatarSeed}
+              size={34}
+            />
+          ))}
+          <small>
+            {bots.length === 1
+              ? "1 Bot in this workspace"
+              : `${bots.length} Bots in this workspace`}
+          </small>
+        </div>
+      ) : null}
+      {dataLocation ? <FirstVisitFine>{dataLocation}</FirstVisitFine> : null}
+      <FirstVisitActions>{children}</FirstVisitActions>
+    </>
+  );
+}

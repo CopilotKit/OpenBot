@@ -3,7 +3,6 @@ import * as React from "react";
 import { IconCheck, IconLoader, IconPlus } from "@/components/icons";
 import { useConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
-import { Button } from "@/components/ui/button";
 import { Item } from "@/components/ui/item";
 import { addDirectoryAppMutationOptions } from "@/lib/apps/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
@@ -23,6 +22,7 @@ import { brandMark } from "./brand-marks";
 import { Stage } from "./stage";
 import {
   StepActions,
+  StepBack,
   StepContinue,
   StepHeading,
   StepReveal,
@@ -97,11 +97,7 @@ export function AppsStep({ next, back }: StepProps) {
         ) : null}
         <StepActions>
           <StepContinue onClick={next}>Continue</StepContinue>
-          {back && (
-            <Button onClick={back} variant="ghost">
-              Back
-            </Button>
-          )}
+          {back && <StepBack onClick={back} />}
         </StepActions>
         <StepReveal delay={0.28}>
           <p

@@ -6,7 +6,6 @@ import {
   HOME_SCREEN_FIRST,
   NEWER_IOS_FIRST,
 } from "@/components/notifications/web-push-words";
-import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -24,6 +23,7 @@ import { useSetup } from "./setup-context";
 import { Stage } from "./stage";
 import {
   StepActions,
+  StepBack,
   StepContinue,
   StepHeading,
   StepReveal,
@@ -68,11 +68,7 @@ export function PreferencesStep({
         </div>
         <StepActions>
           <StepContinue onClick={next}>Continue</StepContinue>
-          {back && (
-            <Button onClick={back} variant="ghost">
-              Back
-            </Button>
-          )}
+          {back && <StepBack onClick={back} />}
         </StepActions>
       </div>
     </Stage>

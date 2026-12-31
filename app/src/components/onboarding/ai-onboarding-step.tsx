@@ -34,6 +34,7 @@ import { useSetup } from "./setup-context";
 import { Stage } from "./stage";
 import {
   StepActions,
+  StepBack,
   StepContinue,
   StepHeading,
   StepReveal,
@@ -450,12 +451,9 @@ export function AiOnboardingStep({
               </Button>
             )}
             {(adding || changing || back) && (
-              <Button
-                onClick={adding || changing ? closeChooser : back}
-                variant="ghost"
-              >
-                Back
-              </Button>
+              <StepBack
+                onClick={() => (adding || changing ? closeChooser : back)?.()}
+              />
             )}
           </StepActions>
         )}
