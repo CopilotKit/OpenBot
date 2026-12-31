@@ -10,7 +10,8 @@ import {
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import { SubthreadList } from "@/components/redesign-shell/subthread-list/subthread-list";
-import { useBotAttention } from "@/lib/channels/unread";
+import { markChannelReadMutationOptions } from "@/lib/channels/mutations";
+import { cachedRow, useBotAttention } from "@/lib/channels/unread";
 import {
   applyToLists,
   type ChannelActivityEvent,
@@ -32,6 +33,7 @@ import { settleReactWork } from "./settle-react-work";
  * ranked subthread list), the Bot's subthreads only, shared ones left out. A shared conversation
  * shows under each of its Bots, newest first among the subthreads, and opens on the group screen. A
  * colleague's message makes it unread without adding to the Bot's count; the reader's own doesn't.
+ * Only a mention draws a count on the row, and reading the conversation clears it in the list held.
  */
 const HERE = ORGANIZATION_PATH.split("/").at(-1) as string;
 const OPS = "bot_ops";
@@ -62,6 +64,7 @@ type Wire = {
   task: boolean;
   work: never[];
   shared?: true;
+  unreadMentions?: number;
 };
 
 function row(
@@ -101,6 +104,7 @@ const conversations: Wire[] = [
     shared: true,
     lastMessageBotId: null,
     lastMessage: "I've booked the movers.",
+    unreadMentions: 0,
   }),
   row("ops_older", [OPS], 5),
   row("ops_bot_driven", [OPS], 2, { driver: "bot" }),
@@ -118,7 +122,11 @@ const attention = {
 const originalFetch = globalThis.fetch;
 let originalOrganization: string | undefined;
 
+/** How many times a list of conversations was read. */
+let listReads = 0;
+
 function listed(url: URL): Response {
+  listReads += 1;
   const query = url.searchParams;
   let rows = conversations;
   const botId = query.get("botId");
@@ -207,6 +215,17 @@ beforeAll(() => {
       );
       if (one && method === "GET")
         return Response.json({ conversation: { ...one, members: [] } });
+      // markConversationRead: the server stamps the read and clears the person's mentions.
+      const read = conversations.find(
+        (each) =>
+          url.pathname ===
+          `${ORGANIZATION_PATH}/conversations/${each.id}/mark-read`,
+      );
+      if (read && method === "POST") {
+        read.lastReadAt = read.lastMessageAt;
+        if (read.unreadMentions !== undefined) read.unreadMentions = 0;
+        return new Response(null, { status: 204 });
+      }
       return problem(404, "Not served here.", "NOT_FOUND");
     },
     { preconnect: originalFetch.preconnect },
@@ -269,6 +288,10 @@ const sharedButton = (root: HTMLElement) =>
     `button[data-topic][data-ref="${SHARED}"]`,
   );
 
+/** The count drawn on the shared row, if any. */
+const mentionBadge = (root: HTMLElement) =>
+  sharedButton(root)?.querySelector<HTMLElement>(".mention-count") ?? null;
+
 const botUnread = (root: HTMLElement, botId: string) =>
   root.querySelector<HTMLElement>(`[data-bot="${botId}"]`)?.dataset.unread;
 
@@ -276,7 +299,7 @@ const botUnread = (root: HTMLElement, botId: string) =>
 function said(
   channelId: string,
   minutes: number,
-  by: { botId?: string; personId?: string },
+  by: { botId?: string; personId?: string; mentionsReader?: boolean },
 ): void {
   const at = ago(minutes);
   const target = conversations.find((one) => one.id === channelId);
@@ -284,7 +307,10 @@ function said(
     target.lastMessageAt = at;
     target.lastMessageBotId = by.botId ?? null;
     target.lastMessagePersonId = by.personId ?? null;
+    if (by.mentionsReader)
+      target.unreadMentions = (target.unreadMentions ?? 0) + 1;
   }
+  // The frame carries the count only to the person a message mentions.
   const event: ChannelActivityEvent = {
     channelId,
     organizationId: HERE,
@@ -293,6 +319,9 @@ function said(
     lastMessageAgentId: by.botId ?? null,
     lastMessagePersonId: by.personId ?? null,
     ...(target?.shared ? { shared: true as const } : {}),
+    ...(by.mentionsReader && target
+      ? { unreadMentions: target.unreadMentions }
+      : {}),
   };
   act(() => applyToLists(queryClient, event));
 }
@@ -339,6 +368,8 @@ test("a colleague's newer message makes the shared row unread without adding to 
   );
   expect(botUnread(container, OPS)).toBe("0");
   expect(botUnread(container, SUCCESS)).toBe("0");
+  // A message that names nobody draws no count.
+  expect(mentionBadge(container)).toBeNull();
 
   // The reader answers from another device: theirs names nobody, so it reads as read.
   said(SHARED, 0.25, {});
@@ -352,4 +383,52 @@ test("a colleague's newer message makes the shared row unread without adding to 
   // The same count does move for a Bot's answer in one of its own subthreads.
   said("ops_older", 0.1, { botId: OPS });
   await waitFor(() => expect(botUnread(container, OPS)).toBe("1"));
+  cleanup();
+});
+
+test("a mention draws a count on the shared row, and reading it clears the count in the list held, with no read of the list", async () => {
+  const { container } = view(`/bot?agent=${OPS}`);
+  await waitFor(() => expect(sharedButton(container)).toBeTruthy(), {
+    timeout: 3000,
+  });
+
+  await waitFor(() => expect(botUnread(container, OPS)).toBeDefined());
+  const opsCount = botUnread(container, OPS);
+  expect(mentionBadge(container)).toBeNull();
+
+  // A colleague @mentions the reader: the frame carries the count, the row is bold with a 1.
+  said(SHARED, 0.05, { personId: "maya", mentionsReader: true });
+  await waitFor(() => expect(mentionBadge(container)?.dataset.count).toBe("1"));
+  expect(sharedButton(container)?.classList.contains("is-unread")).toBe(true);
+  // Still no Bot's count moves: a mention is the person's, not a Bot's.
+  expect(botUnread(container, OPS)).toBe(opsCount);
+
+  // A plain message after it keeps the count the reader hasn't read yet.
+  said(SHARED, 0.04, { personId: "theo" });
+  expect(mentionBadge(container)?.dataset.count).toBe("1");
+
+  // Opening it marks it read: the count goes from the list held at once, without reading it again.
+  const reads = listReads;
+  await act(async () => {
+    await queryClient
+      .getMutationCache()
+      .build(queryClient, markChannelReadMutationOptions(queryClient))
+      .execute(SHARED);
+  });
+  await waitFor(() => expect(mentionBadge(container)).toBeNull());
+  expect(sharedButton(container)?.classList.contains("is-unread")).toBe(false);
+  expect(listReads).toBe(reads);
+
+  // A later plain message makes it bold again, and brings no old count back. Stamped a minute after
+  // the read, which the app stamped with its own clock.
+  const readAt = Date.parse(
+    conversations.find((one) => one.id === SHARED)?.lastReadAt ?? "",
+  );
+  const marked = cachedRow(queryClient, SHARED)?.lastReadAt ?? "";
+  const after = (Math.max(readAt, Date.parse(marked)) - now) / -60_000 - 1;
+  said(SHARED, after, { personId: "maya" });
+  await waitFor(() =>
+    expect(sharedButton(container)?.classList.contains("is-unread")).toBe(true),
+  );
+  expect(mentionBadge(container)).toBeNull();
 });

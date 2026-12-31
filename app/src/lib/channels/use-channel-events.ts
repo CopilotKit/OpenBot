@@ -155,6 +155,12 @@ export type ChannelActivityEvent = {
    */
   lastMessagePersonId?: string | null;
   /**
+   * How many messages have @mentioned this member since they last read the conversation, counting
+   * this one, as the list's `unreadMentions`. Sent only on a newest message that mentions them;
+   * absent on any other, and then the row keeps the count it has (the spread in `applyChannelEvent`).
+   */
+  unreadMentions?: number;
+  /**
    * True when `lastMessage` is a notice and not a message, as the list's `lastMessageIsNotice`. It is
    * about this event's line only: absent, the line is a message.
    */

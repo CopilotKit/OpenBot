@@ -76,17 +76,6 @@ export function oldestUnpinned(rows: readonly ListRow[]): number {
     : oldest;
 }
 
-/**
- * How many times the person was mentioned in the conversation since they last read it: where a
- * mention's count badge plugs in. The server's per-reader `unreadMentions` is still to come; until
- * it is there this is 0, and a colleague's message only makes the row bold (`unseen` in
- * shared/unread.ts), never a count.
- */
-export function mentionCount(channel: ChannelSummary): number {
-  const mentions = (channel as { unreadMentions?: unknown }).unreadMentions;
-  return typeof mentions === "number" && mentions > 0 ? mentions : 0;
-}
-
 /** The order the list is in, as one string, for effects that wait for a new order. */
 export const orderOf = (rows: readonly { id: string }[]) =>
   rows.map((row) => row.id).join(" ");
