@@ -5,6 +5,7 @@ import {
   type ChannelSummary,
   routineSpokeLast,
 } from "../src/lib/channels/queries";
+import { hasUnseenActivity } from "../src/lib/channels/unread";
 import {
   applyChannelEvent,
   applyChannelWork,
@@ -92,6 +93,69 @@ describe("an ordinary activity event", () => {
  * Who started the turn goes with the message it is about: a routine's clock in the roster
  * (`routineSpokeLast`) must never outlive the routine's message.
  */
+/*
+ * Which other person wrote the newest message, in a shared conversation: it makes the row unread for
+ * everybody but the writer (`hasUnseenActivity`), so it must never outlive its message.
+ */
+describe("which other person wrote the newest message", () => {
+  const read = "2024-04-01T00:00:00.000Z";
+  test("a colleague's message makes the row unread, and the person's own next one reads again", () => {
+    const data = cache([channel("a", { shared: true, lastReadAt: read })]);
+    const colleague = applyChannelEvent(
+      data,
+      event({
+        channelId: "a",
+        lastMessage: "Can you take the launch notes?",
+        lastMessageAt: "2024-04-01T00:05:00.000Z",
+        lastMessagePersonId: "user-ana",
+      }),
+    );
+    if (colleague === "unknown") throw new Error("unknown");
+    const row = colleague.pages[0]?.channels[0] as ChannelSummary;
+    expect(row.lastMessagePersonId).toBe("user-ana");
+    expect(hasUnseenActivity(row)).toBe(true);
+
+    // Their own reply, written on their phone: the server names nobody for them.
+    const own = applyChannelEvent(
+      colleague,
+      event({
+        channelId: "a",
+        lastMessage: "On it.",
+        lastMessageAt: "2024-04-01T00:06:00.000Z",
+        lastMessagePersonId: null,
+      }),
+    );
+    if (own === "unknown") throw new Error("unknown");
+    expect(hasUnseenActivity(own.pages[0]?.channels[0] as ChannelSummary)).toBe(
+      false,
+    );
+  });
+
+  test("a message that says nothing of it, from an older server, leaves the row naming nobody", () => {
+    const data = cache([
+      channel("a", {
+        shared: true,
+        lastReadAt: read,
+        lastMessage: "Can you take the launch notes?",
+        lastMessageAt: "2024-04-01T00:05:00.000Z",
+        lastMessagePersonId: "user-ana",
+      }),
+    ]);
+    const patched = applyChannelEvent(
+      data,
+      event({
+        channelId: "a",
+        lastMessage: "On it.",
+        lastMessageAt: "2024-04-01T00:06:00.000Z",
+      }),
+    );
+    if (patched === "unknown") throw new Error("unknown");
+    const row = patched.pages[0]?.channels[0] as ChannelSummary;
+    expect(row.lastMessagePersonId).toBeUndefined();
+    expect(hasUnseenActivity(row)).toBe(false);
+  });
+});
+
 describe("who started the newest message's turn", () => {
   test("rides on the message: a routine's turn marks the row, and a person's next message clears it", () => {
     const data = cache([channel("a")]);
