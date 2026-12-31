@@ -2990,6 +2990,8 @@ describe("the rules name the jobs the workflows run", () => {
       "reopened",
       "labeled",
       "ready_for_review",
+      "converted_to_draft",
+      "edited",
     ]);
     expect(workflow.jobs.changes.if).toBeUndefined();
     expect(workflow.jobs.verify.if).toBe("always()");

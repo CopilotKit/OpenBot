@@ -3,8 +3,9 @@ name: CI
 on:
   pull_request:
     # Adding full-ci must start the full replacement run on the same commit.
-    # A draft runs the fast set; marking it ready runs the rest (scripts/runner-class.test.ts).
-    types: [opened, synchronize, reopened, labeled, ready_for_review]
+    # Drafts defer ordinary tests and builds; ready starts applicable checks on the same SHA.
+    # edited includes retargeting; body edits reuse successful unchanged checks.
+    types: [opened, synchronize, reopened, labeled, ready_for_review, converted_to_draft, edited]
   # No merge queue: a pull request merges once its own run's `verify` passes, and every push to main
   # runs everything (scripts/ci-changes.ts), since the merged tree is one no run has checked yet. Its
   # real-browser jobs run in batches, about once in 20 minutes on the newest commit (`settle`).
@@ -138,8 +139,8 @@ jobs:
       desktop_browser_tests: ${{ steps.decide.outputs.desktop_browser_tests }}
       # A pull request's narrowed suite: `tests (changed files)` runs `bun test --changed=<it>`.
       changed_base: ${{ steps.decide.outputs.changed_base }}
-      # Whether the pull request is a draft now, not when the run's event fired (scripts/ci-changes.ts,
-      # liveDraft): the jobs a draft leaves out read it.
+      # CI defers draft events, and ready events whose live state returned to draft.
+      # A ready event gets its own validation even when the head is unchanged.
       draft: ${{ steps.decide.outputs.draft }}
       # On main, when this push's batch may start its real-browser jobs, in seconds since the epoch,
       # or empty for at once (scripts/ci-settle.ts): `settle` waits until then, and they wait for it.
@@ -884,7 +885,7 @@ jobs:
   mobile:
     name: native types
     needs: changes
-    if: needs.changes.outputs.mobile == 'true'
+    if: needs.changes.outputs.mobile == 'true' && needs.changes.outputs.draft != 'true'
     # Depot's 2 cores: 0.1 to 0.4 minutes longer than on 4, under the run's longest job
     # (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
@@ -1560,7 +1561,7 @@ jobs:
   test:
     name: tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     needs: [changes, static]
-    if: needs.changes.outputs.suite == 'true' && !cancelled() && needs.changes.result == 'success' && (needs.static.result == 'success' || needs.static.result == 'skipped')
+    if: needs.changes.outputs.suite == 'true' && !cancelled() && needs.changes.result == 'success' && (needs.static.result == 'success' || needs.static.result == 'skipped') && needs.changes.outputs.draft != 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
     timeout-minutes: 19 # usually about 2 minutes
     permissions:
@@ -1671,7 +1672,7 @@ jobs:
       checks: read
     # Also when a shard failed, so this reports the failure rather than being skipped, which a
     # required check would read as a pass. Not when the suite was not needed: then no shard ran.
-    if: always() && needs.changes.outputs.suite == 'true'
+    if: always() && needs.changes.outputs.suite == 'true' && needs.changes.outputs.draft != 'true'
     needs: [changes, test]
     outputs:
       # What cancelled the shards, when it names it: `verify` says it without reading the commit's
@@ -1740,7 +1741,7 @@ jobs:
   changed-tests:
     name: tests (changed files)
     needs: [changes, static]
-    if: needs.changes.outputs.partial == 'true' && !cancelled() && needs.changes.result == 'success' && (needs.static.result == 'success' || needs.static.result == 'skipped')
+    if: needs.changes.outputs.partial == 'true' && !cancelled() && needs.changes.result == 'success' && (needs.static.result == 'success' || needs.static.result == 'skipped') && needs.changes.outputs.draft != 'true'
     # Depot's 8 cores, as a shard: the suite's files run side by side, a worker per core, and a
     # narrowed pull request can reach up to one shard's share of the suite (scripts/ci-runners.test.ts).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
@@ -1893,7 +1894,7 @@ jobs:
   langgraph-ts:
     name: typescript langgraph engine
     needs: changes
-    if: needs.changes.outputs.langgraph_ts == 'true'
+    if: needs.changes.outputs.langgraph_ts == 'true' && needs.changes.outputs.draft != 'true'
     # Depot's 2 cores: 0.1 to 0.4 minutes longer than on 4, under the run's longest job
     # (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
@@ -1954,7 +1955,7 @@ jobs:
   python-harness:
     name: python harnesses
     needs: changes
-    if: needs.changes.outputs.python_harness == 'true'
+    if: needs.changes.outputs.python_harness == 'true' && needs.changes.outputs.draft != 'true'
     # Depot's 4 cores: fourteen harnesses at once, where each had 2 cores of its own.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 19 # usually under 3 minutes for the slowest harness
@@ -2079,7 +2080,7 @@ jobs:
   python-harness-compose:
     name: compose config
     needs: changes
-    if: needs.changes.outputs.python_harness == 'true'
+    if: needs.changes.outputs.python_harness == 'true' && needs.changes.outputs.draft != 'true'
     # Depot's 2 cores: 0.1 to 0.4 minutes longer than on 4, under the run's longest job
     # (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
@@ -2153,7 +2154,7 @@ jobs:
   build:
     name: build
     needs: changes
-    if: needs.changes.outputs.build == 'true'
+    if: needs.changes.outputs.build == 'true' && needs.changes.outputs.draft != 'true'
     # Depot's 4 cores: 0.5 minutes there, 0.4 on 16 (trial run 49018466007, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 14 # usually under a minute
@@ -2226,9 +2227,10 @@ jobs:
     # builds them anyway.
     needs: changes
     if: >-
-      github.event_name != 'pull_request' ||
+      needs.changes.outputs.draft != 'true' &&
+      (github.event_name != 'pull_request' ||
       needs.changes.outputs.components == 'true' ||
-      contains(github.event.pull_request.labels.*.name, 'full-ci')
+      contains(github.event.pull_request.labels.*.name, 'full-ci'))
     outputs:
       components: ${{ steps.list.outputs.components }}
     steps:
@@ -2625,8 +2627,8 @@ jobs:
         with:
           runner: depot-ubuntu-24.04-4
 
-  # One check for branch protection to require. A new job above is covered by this without anybody
-  # remembering to add it to a list, and a job that was skipped for the wrong reason is not a pass.
+  # One check for branch protection to require. The ready gate explicitly requires every selected
+  # dependency; scripts/ci-ready.test.ts keeps its results and selection map complete.
   # A job `changes` found nothing to do for is skipped and passes; `changes` itself must succeed, so
   # a decision that failed skips nothing.
   verify:
@@ -2662,6 +2664,7 @@ jobs:
             scripts/gh.ts
             scripts/retry.sh
             scripts/release-refs.ts
+            scripts/ci-ready.ts
           sparse-checkout-cone-mode: false
       # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
       # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
@@ -2756,6 +2759,15 @@ jobs:
                 echo "::error::A required check reported $result"; exit 1 ;;
             esac
           done
+      - name: Require selected jobs from this run
+        if: github.event_name == 'pull_request'
+        env:
+          DRAFT: ${{ needs.changes.outputs.draft }}
+        run: |
+          if [ "$DRAFT" != false ]; then
+            echo "::error::Draft validation is deferred. Mark ready when authorized for review."
+            exit 1
+          fi
       # A run with cancelled jobs names what cancelled it, from the commit's other checks: the one
       # whose stop-on-failure stopped it, or the newer run that replaced it (scripts/cancelled-by.ts).
       # Without it a run another workflow stopped read as a failure of its own shards.
@@ -2834,3 +2846,46 @@ jobs:
           # The base commit's title over git, not the API (scripts/release-refs.ts).
           RELEASE_REFS_GIT: "1"
         run: bun scripts/release-refs.ts freeze "$BASE_SHA" "$HEAD_SHA"
+      # Read-only metadata, last: no PR code runs with write permissions in this gate.
+      - name: Require current ready validation
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_RATE_LIMIT_MAX_WAIT: "0"
+          RESULT_CHANGES: ${{ needs.changes.result }}
+          RESULT_SETTLE: ${{ needs.settle.result }}
+          RESULT_STATIC: ${{ needs.static.result }}
+          RESULT_API: ${{ needs.api.result }}
+          RESULT_MOBILE: ${{ needs.mobile.result }}
+          RESULT_APP_BROWSER: ${{ needs.app-browser.result }}
+          RESULT_APP_BROWSER_WEBKIT: ${{ needs.app-browser-webkit.result }}
+          RESULT_APP_BROWSER_DESKTOP: ${{ needs.app-browser-desktop.result }}
+          RESULT_APP_BROWSER_SOAK: ${{ needs.app-browser-soak.result }}
+          RESULT_TEST: ${{ needs.test.result }}
+          RESULT_TEST_TOTAL: ${{ needs.test-total.result }}
+          RESULT_CHANGED_TESTS: ${{ needs.changed-tests.result }}
+          RESULT_STARTUP: ${{ needs.startup.result }}
+          RESULT_LANGGRAPH_TS: ${{ needs.langgraph-ts.result }}
+          RESULT_PYTHON_HARNESS: ${{ needs.python-harness.result }}
+          RESULT_PYTHON_HARNESS_COMPOSE: ${{ needs.python-harness-compose.result }}
+          RESULT_BUILD: ${{ needs.build.result }}
+          RESULT_COMPONENT_LIST: ${{ needs.component-list.result }}
+          RESULT_COMPONENT_DOCKERFILES: ${{ needs.component-dockerfiles.result }}
+          RESULT_SERVER: ${{ needs.server.result }}
+          RESULT_WATCHED: ${{ needs.watched.result }}
+          RESULT_BUDGET: ${{ needs.budget.result }}
+          SELECT_DRAFT: ${{ needs.changes.outputs.draft }}
+          SELECT_STATIC: ${{ needs.changes.outputs.static }}
+          SELECT_API: ${{ needs.changes.outputs.api }}
+          SELECT_RELEASE_POLICY: ${{ needs.changes.outputs.release_policy }}
+          SELECT_MOBILE: ${{ needs.changes.outputs.mobile }}
+          SELECT_APP_BROWSER: ${{ needs.changes.outputs.app_browser }}
+          SELECT_APP_BROWSER_WEBKIT: ${{ needs.changes.outputs.app_browser_webkit }}
+          SELECT_SUITE: ${{ needs.changes.outputs.suite }}
+          SELECT_PARTIAL: ${{ needs.changes.outputs.partial }}
+          SELECT_STARTUP: ${{ needs.changes.outputs.startup }}
+          SELECT_LANGGRAPH_TS: ${{ needs.changes.outputs.langgraph_ts }}
+          SELECT_PYTHON_HARNESS: ${{ needs.changes.outputs.python_harness }}
+          SELECT_BUILD: ${{ needs.changes.outputs.build }}
+          SELECT_COMPONENTS: ${{ needs.changes.outputs.components }}
+        run: bun scripts/ci-ready.ts

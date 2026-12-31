@@ -2106,6 +2106,28 @@ export function liveDraft(
   }
 }
 
+/** CI keeps draft events deferred and checks for a return to draft before allocating work. */
+export function deferredCi(
+  eventName: string,
+  event: PullRequestEvent,
+  repository: string,
+  command: (cmd: string[]) => string = exec,
+): boolean {
+  if (eventName !== "pull_request") return false;
+  if (event.pull_request?.draft !== false) return true;
+  // liveDraft reads only events marked draft. Force that read for a ready event too;
+  // an unavailable API is deferred, never permission to skip required validation.
+  return liveDraft(
+    eventName,
+    {
+      ...event,
+      pull_request: { ...event.pull_request, draft: true },
+    },
+    repository,
+    command,
+  );
+}
+
 /**
  * Why a push to main is more than a release commit (empty when it is only that), or undefined when
  * it cannot be told: a push of more than one commit, or a diff that could not be read.
@@ -2254,7 +2276,14 @@ if (import.meta.main) {
   for (const [output, value] of Object.entries(decision.run)) {
     writeOutput(output, String(value));
   }
-  writeOutput("draft", String(liveDraft(eventName, event, repository)));
+  writeOutput(
+    "draft",
+    String(
+      workflow === "ci"
+        ? deferredCi(eventName, event, repository)
+        : liveDraft(eventName, event, repository),
+    ),
+  );
   let settleUntil = "";
   if (
     // Main's own run of a push, not the release's call of these checks (scripts/ci-settle.ts,

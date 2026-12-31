@@ -77,10 +77,26 @@ of `CHANGELOG.md`.
 The required `release note` check fails a pull request that changes `CHANGELOG.md`, has no note,
 or deprecates part of the API without naming it in the note with its sunset. A change to CI alone
 still needs the section, with `none`. The check is a workflow of its own: editing the description
-runs it again in seconds, and never re-runs or cancels CI. Nothing needs to be pushed. A note can still be corrected after the pull
+runs it again in seconds. CI also checks edited pull requests for retargeting and reuses unchanged passing checks. Nothing needs to be pushed. A note can still be corrected after the pull
 request merges, by editing its description before the release is prepared.
 
 ## How CI runs on your pull request
+
+Open with `gh pr create --draft` (or `draft=true` in the API) while developing, batch changes and
+run tests locally before pushing. This saves repeated CI work; it does not remove ready validation.
+Drafts are encouraged, not mandatory. Once authorized for review, mark ready: even on the same
+commit, CI runs the checks applicable to the changes, with the existing path selection and reuse.
+Subsequent ready pushes do the same. Returning to draft defers ordinary tests and builds again.
+
+Drafts still run static/security checks, API policy checks, budget checks, merge guards and
+applicable Desktop OS builds. The required `verify` deliberately stays red on a deferred run;
+a draft's skips never authorize a merge. A ready run must pass every job its selection requires,
+and the final read-only check rejects a changed head, changed target or superseded CI run.
+Retargeting starts CI too; GitHub's `edited` event also covers description edits, which reuse
+unchanged passing checks. The separate Desktop workflow keeps running because its path-filtered
+results are read across workflows; it is not part of this deferral. Scheduled, manual, release
+and post-merge checks keep their existing behavior.
+
 
 - **A maintainer approves it first.** CI on a pull request from an outside contributor waits for a
   maintainer to approve it before it runs.

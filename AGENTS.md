@@ -27,6 +27,18 @@ own. Other agents: when a task matches a skill, read its `SKILL.md` before start
 
 How to contribute, and the checks to run: [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Before opening a pull request
+
+Run applicable tests locally as you work. Avoid using GitHub Actions as an iterative development
+environment. Keep your PR in draft until ready for review.
+
+To open a draft, use `gh pr create --draft` (or `draft=true` in the API). Batch changes before
+pushing. Security, policy and merge guards still run; Desktop's separate OS builds also run when
+applicable. CI defers ordinary tests and builds and keeps `verify` red until ready validation
+succeeds. Once authorized for review, mark ready: checks applicable to the changes run, including
+on subsequent ready pushes. Drafts are encouraged, not required; never change a pull request's
+state without authorization.
+
 ## How we work
 
 These hold for every change, whoever or whatever writes it. "The person you're working for" is
