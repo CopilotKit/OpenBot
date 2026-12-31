@@ -26,6 +26,7 @@ import {
 } from "../components";
 import { searchable, searchText } from "../conversation-search";
 import { IconCheck, IconMessages, IconSearch } from "../icons";
+import { newSubthreadHref } from "../main-chat/new-subthread";
 import { KINDS, queries } from "../queries";
 import { readAgain, writePinned } from "../query-client";
 import type { RedesignOffer } from "../redesign";
@@ -477,7 +478,7 @@ export function SubthreadList({
       icon={IconMessages}
       title="No subthreads yet."
       action={
-        <Button onPress={() => router.push("/new-conversation")}>
+        <Button onPress={() => router.push(newSubthreadHref(botId))}>
           New subthread
         </Button>
       }

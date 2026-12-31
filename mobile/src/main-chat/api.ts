@@ -84,6 +84,40 @@ export async function startSubthread(
 }
 
 /**
+ * THE FIRST MESSAGE OF A NEW SUBTHREAD, from the blank one New subthread opens (app/new-subthread.tsx): only now is the
+ * subthread started from the Bot's main chat, and the message goes there, to the Bot. Nothing is made before the
+ * person sends, so leaving a blank subthread leaves nothing behind, as the web app's New subthread (a blank chat made on
+ * its first send). Answers the subthread, for the screen to open.
+ *
+ * `startKey` and `id` are made once per blank subthread and kept until it is made, so a try again after a dropped send
+ * finds the subthread the first try started and is the same message.
+ */
+export async function sendNewSubthread({
+  botId,
+  mainId,
+  text,
+  id,
+  startKey,
+}: {
+  botId: string;
+  /** The Bot's main chat, where the screen knows it; else it is opened (started on first use). */
+  mainId?: string;
+  text: string;
+  id: string;
+  startKey: string;
+}): Promise<string> {
+  const main = mainId || (await openMainChat(botId)).id;
+  const subthread = await startSubthread(main, [], startKey);
+  await sendConversationMessage(ORGANIZATION_ID, subthread.id, {
+    id,
+    text,
+    botId,
+  });
+  readAgain([...KINDS.conversations, subthread.id]);
+  return subthread.id;
+}
+
+/**
  * SEND A MESSAGE THAT TAGS BOTS, as the line over the box said (the web app's main-chat send):
  * - in a main chat, it starts a subthread with them and goes there, so the main chat stays the person's conversation
  *   with its own Bot alone;

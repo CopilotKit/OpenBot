@@ -2292,6 +2292,9 @@ and **Bot settings**. In a subthread it shows the way back to the Bot, the subth
 its row has more choices; a question has a pencil after its answers, to write your own reply in the message box; and
 **Take over**, under the card beside **Later**, appears when the request comes from a subthread its Bot is running.
 
+**New subthread** opens a blank subthread with the Bot. It starts when you send your first message, so if you go back
+without sending, nothing is left behind. From the **Subthreads** tab, pick the Bot first.
+
 ## Suspend a member, or sign them out of their devices
 
 Admins do both under **Admin**, **People**, on the person's row.
