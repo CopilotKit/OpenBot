@@ -59,7 +59,12 @@ import {
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
-import { agentQueryOptions } from "@/lib/agents/queries";
+import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
+import { chatPlaceOf } from "@/components/main-chat/use-main-chat-view";
+import {
+  agentListQueryOptions,
+  agentQueryOptions,
+} from "@/lib/agents/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
@@ -78,6 +83,7 @@ import {
 } from "@/lib/copilot/kept-transcripts";
 import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
 import {
+  useMainChats,
   useNoBotComputers,
   useSharedConversations,
 } from "@/lib/deployment/queries";
@@ -158,6 +164,22 @@ function RouteComponent() {
    */
   const listed = listedChannel(useQueryClient(), channelId);
   const named = channel.data ?? listed;
+  // In the redesign, a Bot's main chat and its subthreads are headed by the Bot (`MainChatHeading`).
+  const mainChats = useMainChats();
+  const leadBot = useQuery(agentListQueryOptions()).data?.find(
+    (bot) => bot.id === channel.data?.agentIds[0],
+  );
+  const mainHeading =
+    mainChats && channel.data && chatPlaceOf(channel.data) && leadBot ? (
+      <MainChatHeading
+        bot={{
+          id: leadBot.id,
+          name: leadBot.name,
+          seed: leadBot.avatarSeed ?? leadBot.id,
+        }}
+        channel={channel.data}
+      />
+    ) : null;
   // Add people, for a person the server offers shared conversations to.
   const sharedOffered = useSharedConversations();
   // Bot Admin: the private marker beside the name.
@@ -410,6 +432,9 @@ function RouteComponent() {
               {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
               <div className="flex min-w-0 flex-1 items-center gap-1.5">
                 <SidebarToggle />
+                {mainHeading}
+                {mainHeading ? null : (
+                <>
                 <motion.div
                   animate={{ opacity: 1 }}
                   className="shrink-0"
@@ -452,6 +477,8 @@ function RouteComponent() {
                       ? "Conversation"
                       : null)}
                 </motion.span>
+                </>
+                )}
                 {/* Where it came from, for a conversation imported from another assistant. */}
                 {channel.data?.importedFrom ? (
                   <ImportedFromBadge importedFrom={channel.data.importedFrom} />

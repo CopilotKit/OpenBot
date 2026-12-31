@@ -64,6 +64,7 @@ import type { PartsNotLoaded } from "@/lib/copilot/parts-not-loaded";
 import type { Retrying } from "@/lib/copilot/reconnecting";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import type { Failure } from "@/lib/load-failure";
+import type { DividerLabel } from "@/lib/main-chat/unread-divider";
 import { useNotificationPermission } from "@/lib/notifications/permission";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { newId } from "../../lib/new-id";
@@ -144,7 +145,34 @@ export function ConversationView({
   draftKey,
   composerOpening,
   starting = false,
+  hiddenMessages,
+  divider,
+  onFollowing,
+  aboveComposer,
+  inPlaceOfComposer,
+  composerMenuRows,
+  onTaggedChange,
 }: {
+  /** Told every Bot tagged in the message box: forwarded to the composer. Redesign only. */
+  onTaggedChange?: ComposerProps["onTaggedChange"];
+  /** Rows under "Attach a file" in the message box's + menu: Hand back, in a subthread. */
+  composerMenuRows?: ComposerProps["menuRows"];
+  /** Told whether the transcript follows its end: forwarded to the transcript. Redesign only. */
+  onFollowing?: (following: boolean) => void;
+  /** A main chat's messages left out (`shownWork`): forwarded to the transcript. Redesign only. */
+  hiddenMessages?: ReadonlySet<string>;
+  /** A main chat's unread line: forwarded to the transcript. Redesign only. */
+  divider?: { at: string; label: DividerLabel };
+  /**
+   * Drawn right above the message box, in its column: in a main chat or subthread, the dock's slot
+   * and the line that says what Send will do (`MainChatStack`). Redesign only.
+   */
+  aboveComposer?: ReactNode;
+  /**
+   * Drawn in place of the message box: the bar of a subthread its Bot drives, with Take over.
+   * Redesign only.
+   */
+  inPlaceOfComposer?: ReactNode;
   messages: readonly Message[];
   threadId?: string;
   busy?: boolean;
@@ -1055,6 +1083,9 @@ export function ConversationView({
          */}
         <SendAsPersonContext.Provider value={sendAsPerson}>
           <ChatTranscript
+            {...(hiddenMessages ? { hiddenMessages } : {})}
+            {...(divider ? { divider } : {})}
+            {...(onFollowing ? { onFollowing } : {})}
             threadId={threadId}
             {...(channelId ? { conversationId: channelId } : {})}
             busy={busy}
@@ -1131,6 +1162,8 @@ export function ConversationView({
         ) : answerPrompt ? null : (
           starterSuggestions
         )}
+        {aboveComposer}
+        {inPlaceOfComposer ?? (
         <Composer
           answerPrompt={answerPrompt}
           // Offer notifications after a first message, and give a pending question priority.
@@ -1143,6 +1176,8 @@ export function ConversationView({
           }
           key={composerOpening}
           modelPicker={modelPicker}
+          {...(composerMenuRows ? { menuRows: composerMenuRows } : {})}
+          {...(onTaggedChange ? { onTaggedChange } : {})}
           {...(composerPrompt ?? {})}
           {...(draftKey ? { draftKey } : {})}
           agents={agents}
@@ -1212,6 +1247,7 @@ export function ConversationView({
            */
           stoppable={stoppable ?? pending}
         />
+        )}
       </ComposerColumn>
     </div>
   );
