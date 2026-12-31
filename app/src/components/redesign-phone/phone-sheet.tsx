@@ -1,8 +1,8 @@
 import { Drawer } from "@base-ui/react/drawer";
 import { animate } from "motion";
 import {
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type PointerEvent as ReactPointerEvent,
   type RefObject,
   useCallback,
   useEffect,
@@ -171,8 +171,7 @@ export function PhoneSheet({
           return;
         }
         if (ev?.type === "pointerup") suppressRelease(true);
-        if (!ev || ev.type !== "pointerup" || ev.timeStamp - time > 95)
-          speed = 0;
+        if (ev?.type !== "pointerup" || ev.timeStamp - time > 95) speed = 0;
         const done =
           ev?.type === "pointerup" && pullCloses(position, limit, speed);
         if (done) {

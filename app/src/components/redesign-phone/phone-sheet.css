@@ -41,7 +41,9 @@
     calc(100% - var(--phone-left-area, 0px) - var(--phone-right-area, 0px))
   );
   max-height: calc(
-    var(--visible-height, 100dvh) - var(--phone-top-area, 0px) - 16px
+    var(--visible-height, 100dvh) -
+    var(--phone-top-area, 0px) -
+    16px
   );
   margin-inline: auto;
   padding: 0 var(--phone-sheet-inset) var(--phone-safe-bottom, 12px);
@@ -164,11 +166,12 @@
 
 @media (prefers-reduced-motion: reduce) {
   :root[data-redesign] :is(.phone-sheet, .phone-sheet-backdrop) {
-    transition: none !important;
+    transition: none;
   }
 }
 
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more),
+  (forced-colors: active) {
   :root[data-redesign] :is(.phone-sheet, .phone-sheet-head) {
     background: var(--glass-base);
     -webkit-backdrop-filter: none;

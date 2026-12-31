@@ -1,5 +1,11 @@
 import { PHONE } from "@openbot/tokens/redesign";
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { typesWithKeyboard } from "@/lib/visible-screen";
 
 /**
@@ -67,7 +73,8 @@ export function readingStep(input: {
   headerFocused: boolean;
 }): boolean | null {
   const { top, scrollHeight, clientHeight, travel, direction } = input;
-  if (top < READING_TOP || scrollHeight - top - clientHeight < READING_END) return false;
+  if (top < READING_TOP || scrollHeight - top - clientHeight < READING_END)
+    return false;
   if (travel < READING_TRAVEL) return null;
   return direction > 0 && !input.headerFocused;
 }

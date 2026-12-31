@@ -72,7 +72,8 @@
   }
 }
 
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more),
+  (forced-colors: active) {
   :root[data-redesign] [data-phone-reading-layer] [data-phone-header] {
     @variant phone {
       background: var(--background);
@@ -95,6 +96,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   :root[data-redesign] [data-phone-reading-layer] [data-phone-header] {
-    transition: none !important;
+    transition: none;
   }
 }
