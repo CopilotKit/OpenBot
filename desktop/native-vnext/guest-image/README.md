@@ -85,7 +85,8 @@ native Desktop ships a guest built from an earlier published release. In order:
    index and per-architecture digests, `openbot-computer` sha256) and the same sha256 in
    `../qemu-guest/build.rb`.
 2. Run `guest-image.yml` on main. Its check refuses a Computer older than the latest published release.
-3. Copy each receipt's `sha256`, `manifestSha256` and `stockComputer.release` into `pinned.json`.
+3. Copy each receipt's `sha256`, `manifestSha256`, `stockComputer.release` (as `stockComputerRelease`)
+   and `workflowRun` into `pinned.json`.
 4. Publish the guest with `native-part-publish.yml` from that run. Its `guest-test` job first runs
    the image against the last published release's server (`release-guest-test.rb`), and the guest
    is signed only when that passed.

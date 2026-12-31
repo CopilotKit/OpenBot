@@ -292,6 +292,7 @@ one with just you and that Bot. Ask there for:
 - **Activity**: "What did my Bots do yesterday?", or what a rule blocked.
 - **What your Bots looked at**: "What did my Bots look at today?", and what your Chief of Staff held
   back. Asking it to raise one of those anyway works only there too.
+- **Your organization's invoices**, for owners and admins on OpenBot Cloud: "Show me our invoices."
 - **Your license**, for admins: "When does our license run out?", and asking for more time.
 - **A Bot in Bot Admin**, where your organization has it: how it's used, its monthly spend limit
   (seeing it, or setting it), its audit log and its traces.

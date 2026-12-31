@@ -62,6 +62,8 @@ const quitListeners = new Set<(event: { payload: QuitEvent }) => void>();
 const windowsBusyListeners = new Set<() => void>();
 /** The window's ear for Start chosen in the Status window (`setup:start`). */
 const startAskedListeners = new Set<() => void>();
+/** The window's ear for what an interrupted update left of the data (`update:data-kept`). */
+const dataKeptListeners = new Set<(event: { payload: string }) => void>();
 
 /** What `local_eval_steps` answers for the CLI call running now: the steps it has finished. */
 let localSteps: unknown = null;
@@ -105,11 +107,16 @@ mock.module("@tauri-apps/api/event", () => ({
     const windowsBusy = listener as unknown as () => void;
     if (name === "setup:windows-busy") windowsBusyListeners.add(windowsBusy);
     if (name === "setup:start") startAskedListeners.add(windowsBusy);
+    const dataKept = listener as unknown as (event: {
+      payload: string;
+    }) => void;
+    if (name === "update:data-kept") dataKeptListeners.add(dataKept);
     return () => {
       progressListeners.delete(listener);
       quitListeners.delete(quit);
       windowsBusyListeners.delete(windowsBusy);
       startAskedListeners.delete(windowsBusy);
+      dataKeptListeners.delete(dataKept);
     };
   },
 }));
@@ -430,6 +437,12 @@ function expectWorking(view: ReturnType<typeof render>, said: string) {
 
 function rowStatus(view: ReturnType<typeof render>, name: string) {
   return within(view.getByRole("listitem", { name }));
+}
+
+async function emitDataKept(payload: string) {
+  await act(async () => {
+    for (const listener of dataKeptListeners) listener({ payload });
+  });
 }
 
 async function emitProgress(payload: ProgressEvent) {
@@ -6371,6 +6384,49 @@ test("relaunch upgrades an older installation to this app's release as part of S
     root: "/tmp/local-eval-older-release",
     ...LOCAL_ADDRESSES,
   });
+});
+
+/*
+ * Windows restarted in the middle of an update, and the window came back as a first run: "Set up
+ * OpenBot", "Finishing setup", and a wait for Open OpenBot. What the shell answers at each cut is
+ * main.rs's `an_update_cut_at_any_step_reopens_as_the_installation_it_is`.
+ */
+test("an interrupted update says so, says what was checked of the data, and opens by itself", async () => {
+  setupConnectedLocalStack(
+    "/tmp/local-eval-interrupted",
+    localStatus("ready", "valid"),
+    // Cut while the new release was laid out: its own install record isn't there yet.
+    { installation: null, interruptedUpdate: true },
+  );
+  const moving = deferred<unknown>();
+  withOlderDeployment(() => moving.promise);
+  const view = await renderApp();
+  await waitFor(() =>
+    expect(
+      invokeCalls.some((call) => call.command === "upgrade_and_start"),
+    ).toBe(true),
+  );
+  expect(view.getByRole("heading", { name: "Updating OpenBot" })).toBeTruthy();
+  expect(view.getByText(/^Your last update was interrupted\./)).toBeTruthy();
+  expect(view.queryByRole("heading", { name: "Finishing setup" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Open OpenBot" })).toBeNull();
+  // Nothing is claimed of the data until the shell has put it back and checked.
+  expect(view.queryByText(/lost|stay as they are|as they were/)).toBeNull();
+  await emitDataKept("as-before");
+  expect(
+    view.getByText(
+      "Your Bots, sign-ins and data are as they were before the update.",
+    ),
+  ).toBeTruthy();
+  expect(view.queryByText(/Nothing was lost/)).toBeNull();
+  await emitDataKept("nothing-lost");
+  expect(view.getByText(/^Nothing was lost\./)).toBeTruthy();
+
+  await act(async () =>
+    moving.resolve({ from: "v0.3.0", to: "v0.3.1", moved: true }),
+  );
+  await expectHandover();
+  expect(view.queryByRole("button", { name: "Open OpenBot" })).toBeNull();
 });
 
 /** The commands that start or update OpenBot or its backend on this computer. */

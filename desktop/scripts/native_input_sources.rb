@@ -1,9 +1,10 @@
 # What a native runtime input is built from in this repository, and the check that an input was
 # built from the release commit's sources. check-windows-input-carrier.rb runs it on the commit the
 # input's stage-spec.json names (source_sha): every path below must be the same tree at that commit as at the release commit,
-# or the input is refused and must be built again from the release commit. A dependency commit
-# (Intelligence, the server) counts only as the pin recorded in one of these files, so a changed pin
-# is a changed source.
+# or the input is refused and must be built again from the release commit. The server commits an
+# input needs are pinned in this file, so a changed pin is a changed source. The Intelligence commit
+# is given to the build (native-input-build.yml); the approved input's bytes are pinned by
+# desktop/native-runtime-inputs.json.
 #
 # The Mac input is checked differently: rebuild-native-mac-input.rb builds the helper itself
 # (build_helper below) and records its commit and sha256 in computer-vm/provenance.json, and
@@ -13,10 +14,6 @@ require "open3"
 require "rbconfig"
 
 module NativeInputSources
-    # The Intelligence commit the native input's Intelligence programs are built from.
-    # archive-native-windows-sources.rb requires the Windows input's Intelligence commit to contain
-    # it; check-mac-input-carrier.rb requires the Mac input's manifest.json to record it.
-    INTELLIGENCE = "5512464ecaf383188e4f05dfe6fbb0d62bf0756f".freeze
     # The backend commits the native server (openbot/bin/openbot) needs, each with what it brings.
     # archive-native-windows-sources.rb and rebuild-native-mac-input.rb require the backend commit
     # to contain each one; check-mac-input-carrier.rb requires the Mac input's provenance.json to
@@ -87,6 +84,14 @@ module NativeInputSources
                 system("git", "-C", repo, "merge-base", "--is-ancestor", required, full, out: File::NULL, err: File::NULL)
         end
         { "commit" => full, "contains" => BACKEND.keys }
+    end
+
+    # Refuses (abort) unless `commit` in the Intelligence clone `repo` contains `required`, by git
+    # ancestry. Both are full commits.
+    def self.check_intelligence(repo, commit, required)
+        [commit, required].each { |sha| abort "#{sha.inspect} is not a 40-hex commit" unless /\A[0-9a-f]{40}\z/.match?(sha) }
+        abort "intelligence #{commit[0, 12]} does not contain the required #{required[0, 12]}" unless
+            system("git", "-C", repo, "merge-base", "--is-ancestor", required, commit, out: File::NULL, err: File::NULL)
     end
 
     # Refuses (abort) unless every path in `paths` is the same at `source` as at `release`. A path

@@ -2589,6 +2589,30 @@ mod tests {
         assert!(extended.parts.is_empty());
     }
 
+    /// A check-in paused for the person is read as a row of its own columns; one that was resumed
+    /// isn't asked for.
+    #[test]
+    fn paused_check_ins_are_read_for_the_person_only() {
+        let query = rows_query("proactive_pauses", "ada").unwrap();
+        assert!(
+            query.contains("r.owner_user_id = 'ada'") && query.contains("r.paused_at is not null")
+        );
+        let row = row_of(
+            "proactive_pauses",
+            r#"{"organization_id":"default","owner_user_id":"ada","agent_id":"helper","paused_at":"2026-12-02T10:00:00+00:00","resumed_at":null,"told_at":"2026-12-02T10:00:01+00:00","told_ping_id":"p1","created_at":"2026-12-01T10:00:00+00:00","updated_at":"2026-12-02T10:00:00+00:00"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            row,
+            json!({"t":"row","table":"proactive_pauses","row":{
+                "ownerUserId":"ada","agentId":"helper",
+                "pausedAt":{"$date":"2026-12-02T10:00:00+00:00"},"resumedAt":null,
+                "createdAt":{"$date":"2026-12-01T10:00:00+00:00"},
+                "updatedAt":{"$date":"2026-12-02T10:00:00+00:00"}
+            }})
+        );
+    }
+
     /// `psql` on `url`, read only as the move asks scv1's database (`stack::database_answer`).
     fn ask(url: &str, query: &str, read_only: bool) -> String {
         let mut command = std::process::Command::new("psql");

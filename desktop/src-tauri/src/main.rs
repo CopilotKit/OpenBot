@@ -504,6 +504,9 @@ struct AlreadyConfigured {
     launch: Option<preparation::Launch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     installation: Option<preparation::Launch>,
+    /// The last update stopped before it was done (`upgrade::unfinished`), and the next Start
+    /// finishes it: the window says so from its first screen.
+    interrupted_update: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     native_mac_fresh_setup: Option<bool>,
     auto_start: bool,
@@ -3337,9 +3340,14 @@ async fn upgrade_and_start_now(
                     "Putting back the version OpenBot was updating from.",
                 );
                 let previous = upgrade::previous_version(&target);
+                let kept = upgrade::data_kept(&target);
                 upgrade::recover(&target, &mut steps).map_err(|problem| {
                     Problem::with(UPGRADE_INTERRUPTED, upgrade::detail(&problem))
                 })?;
+                // Only now that it is back: the window says what became of the person's data.
+                if let Some(kept) = kept {
+                    let _ = handle.emit("update:data-kept", kept);
+                }
                 if let Some(previous) = previous {
                     desktop_telemetry::update_restored(
                         &handle,
@@ -14979,9 +14987,13 @@ fn already_configured_for_root(root: String) -> AlreadyConfigured {
          * launch record and no local stack. Offering that launch would reopen it against a service
          * this app no longer connects to, so it is not offered: the window starts the local setup,
          * and the installation, its settings and its data are all left where they are.
+         *
+         * Read wherever an update, a put-back or a Repair cut part way left it
+         * (`upgrade::opened_before`): an installation opened before is never set up as a new one.
          */
-        launch: preparation::launch(&root).filter(|_| local_eval.is_some()),
+        launch: upgrade::opened_before(&root).filter(|_| local_eval.is_some()),
         installation: preparation::installation(&root),
+        interrupted_update: upgrade::unfinished(&root, &upgrade::own()),
         native_mac_fresh_setup: None,
         auto_start: true,
         local_eval,
@@ -23760,6 +23772,264 @@ mod tests {
         assert_eq!(configured.saved.model_sessions.openai, Some(true));
         assert_eq!(configured.saved.model_sessions.anthropic, Some(false));
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Where an update is cut, by the step of `upgrade::Steps` it was on.
+    #[cfg(not(openbot_native))]
+    const UPDATE_CUTS: [&str; 10] = [
+        "stop",
+        "backing up",
+        "backed up",
+        "laying out",
+        "laid out",
+        "installing",
+        "installed",
+        "started",
+        "putting back: stop",
+        "putting back: restore",
+    ];
+
+    /// An update's steps on this installation's own files, as the app's leave them, with the app
+    /// gone (a panic) at `cut`. No engine: what the containers do is not what a relaunch reads.
+    #[cfg(not(openbot_native))]
+    struct CutUpdate {
+        root: PathBuf,
+        cut: &'static str,
+        putting_back: bool,
+    }
+
+    #[cfg(not(openbot_native))]
+    impl CutUpdate {
+        fn reach(&self, step: &str) {
+            let here = if self.putting_back {
+                format!("putting back: {step}")
+            } else {
+                step.to_owned()
+            };
+            if self.cut == here {
+                panic!("the app stopped: {here}");
+            }
+        }
+    }
+
+    #[cfg(not(openbot_native))]
+    impl upgrade::Steps for CutUpdate {
+        fn stop(&mut self) -> Result<(), Problem> {
+            self.reach("stop");
+            Ok(())
+        }
+        fn back_up(&mut self, to: &Path) -> Result<(), Problem> {
+            std::fs::write(to, "half").unwrap();
+            self.reach("backing up");
+            std::fs::write(to, "the whole database").unwrap();
+            self.reach("backed up");
+            Ok(())
+        }
+        fn lay_out(&mut self) -> Result<(), Problem> {
+            self.reach("laying out");
+            installed_release(&self.root, &upgrade::own().version);
+            self.reach("laid out");
+            Ok(())
+        }
+        fn install(&mut self) -> Result<(), Problem> {
+            self.reach("installing");
+            preparation::record(&self.root, None, vec!["the-new-image".into()]).unwrap();
+            self.reach("installed");
+            Ok(())
+        }
+        fn start(&mut self) -> Result<(), Problem> {
+            preparation::record_launch(&self.root, None).unwrap();
+            self.reach("started");
+            Ok(())
+        }
+        fn restore(&mut self, from: &Path) -> Result<(), Problem> {
+            assert_eq!(std::fs::read_to_string(from).unwrap(), "the whole database");
+            self.reach("restore");
+            Ok(())
+        }
+    }
+
+    /// `version`'s deployment in `root`, as `deployment::fetch` lays one out.
+    #[cfg(not(openbot_native))]
+    fn installed_release(root: &Path, version: &str) {
+        std::fs::write(root.join("docker-compose.yml"), "services:\n  server: {}\n").unwrap();
+        std::fs::write(deployment::images_path(root), "{}").unwrap();
+        deployment::record(root, version, upgrade::own().pinned).unwrap();
+    }
+
+    /// An installation set up, opened and used on an earlier release.
+    #[cfg(not(openbot_native))]
+    fn opened_on_an_earlier_release(label: &str) -> PathBuf {
+        let root = local_eval_root(label, Some(local_eval_state::Ownership::Created));
+        std::fs::write(root.join(".env"), "OPENAI_API_KEY=synthetic-openai\n").unwrap();
+        installed_release(&root, "v0.0.1");
+        preparation::record(&root, None, vec!["the-old-image".into()]).unwrap();
+        preparation::record_launch(&root, None).unwrap();
+        root
+    }
+
+    /// What the window is told when the app opens over `root` (`already_configured`).
+    #[cfg(not(openbot_native))]
+    fn told_at_launch(root: &Path) -> serde_json::Value {
+        let app = tauri::test::mock_builder()
+            .manage(Shell::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        serde_json::to_value(
+            already_configured(app.handle().clone(), root.to_string_lossy().into_owned()).unwrap(),
+        )
+        .unwrap()
+    }
+
+    /**
+    Windows restarted in the middle of the update from 1.4.3 to 1.4.5, and OpenBot opened again as if
+    it were being installed for the first time: "Set up OpenBot", "Finishing setup", and a wait for
+    Open OpenBot. The update had set `.openbot-launched.json` aside with the previous version, and the
+    window was told of a launch only when that file was in place.
+
+    Whatever step an update, or going back from one, is cut at, the app that opens next is told the
+    installation was opened before, and that its update was interrupted.
+    */
+    #[cfg(not(openbot_native))]
+    #[test]
+    fn an_update_cut_at_any_step_reopens_as_the_installation_it_is() {
+        let mut new_installs = Vec::new();
+        for cut in UPDATE_CUTS {
+            let root = opened_on_an_earlier_release("update-cut");
+            let mut steps = CutUpdate {
+                root: root.clone(),
+                cut,
+                putting_back: false,
+            };
+            let going_back = cut.starts_with("putting back");
+            if going_back {
+                steps.cut = "installed";
+            }
+            assert!(
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    upgrade::run(&root, &mut steps)
+                }))
+                .is_err(),
+                "{cut}: the app was to stop there"
+            );
+            if going_back {
+                steps.cut = cut;
+                steps.putting_back = true;
+                assert!(
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        upgrade::recover(&root, &mut steps).map(|_| ())
+                    }))
+                    .is_err(),
+                    "{cut}: the app was to stop there"
+                );
+            }
+            let told = told_at_launch(&root);
+            // Nothing was set aside yet when it stopped at Stop: the update starts over, unremarked.
+            let interrupted = cut != "stop";
+            if told.get("launch").is_none()
+                || told["interruptedUpdate"].as_bool() != Some(interrupted)
+            {
+                new_installs.push(format!("{cut}: {told}"));
+            }
+            assert!(regular_upgrade_due(root.to_string_lossy().into_owned()).is_some());
+
+            // "Nothing was lost" only where the new version cannot have run.
+            let kept = match cut {
+                "stop" | "backing up" | "backed up" | "laying out" | "laid out" | "installing" => {
+                    upgrade::DataKept::NothingLost
+                }
+                _ => upgrade::DataKept::AsBefore,
+            };
+            assert_eq!(upgrade::data_kept(&root), Some(kept), "{cut}");
+
+            // The next Start puts the previous version back, and it is still the same installation.
+            steps.cut = "";
+            steps.putting_back = true;
+            upgrade::recover(&root, &mut steps).unwrap();
+            let told = told_at_launch(&root);
+            assert!(told.get("launch").is_some(), "{cut}, put back: {told}");
+            assert_eq!(told["interruptedUpdate"], false, "{cut}, put back: {told}");
+            steps.putting_back = false;
+            assert!(matches!(
+                upgrade::run(&root, &mut steps),
+                upgrade::Ran::Moved
+            ));
+            let told = told_at_launch(&root);
+            assert!(told.get("launch").is_some(), "{cut}, updated: {told}");
+            assert_eq!(told["interruptedUpdate"], false, "{cut}, updated: {told}");
+            std::fs::remove_dir_all(root).unwrap();
+        }
+        assert!(
+            new_installs.is_empty(),
+            "read as a new install:\n{}",
+            new_installs.join("\n")
+        );
+    }
+
+    /// The same between any two of the files being set aside, and between any two going back.
+    #[cfg(not(openbot_native))]
+    #[test]
+    fn an_update_cut_between_two_files_reopens_as_the_installation_it_is() {
+        for moved in 0..=upgrade::KEPT.len() {
+            for laid_out in [false, true] {
+                let root = opened_on_an_earlier_release("update-cut-files");
+                let aside = root.join(upgrade::PREVIOUS);
+                std::fs::create_dir_all(&aside).unwrap();
+                let present: Vec<&str> = upgrade::KEPT
+                    .into_iter()
+                    .filter(|name| root.join(name).exists())
+                    .collect();
+                std::fs::write(
+                    aside.join("moved.json"),
+                    serde_json::to_vec(&present).unwrap(),
+                )
+                .unwrap();
+                // Setting aside goes from the first on; going back leaves the last still aside, over
+                // the new release's own files.
+                let set_aside: Vec<&str> = if laid_out {
+                    present.iter().skip(moved).copied().collect()
+                } else {
+                    present.iter().take(moved).copied().collect()
+                };
+                for name in &set_aside {
+                    std::fs::rename(root.join(name), aside.join(name)).unwrap();
+                }
+                if laid_out && set_aside.contains(&preparation::FILE) {
+                    installed_release(&root, &upgrade::own().version);
+                    preparation::record(&root, None, vec!["the-new-image".into()]).unwrap();
+                }
+                let told = told_at_launch(&root);
+                assert!(
+                    told.get("launch").is_some() && told["interruptedUpdate"] == true,
+                    "{set_aside:?} aside, new files {laid_out}: {told}"
+                );
+                std::fs::remove_dir_all(root).unwrap();
+            }
+        }
+    }
+
+    /// An installation whose install was cut (Repair, or an install Start asked for) was opened
+    /// before too. One that was installed and never opened is still a first run.
+    #[cfg(not(openbot_native))]
+    #[test]
+    fn a_cut_repair_reopens_as_the_installation_it_is_and_a_first_run_stays_one() {
+        let root = opened_on_an_earlier_release("repair-cut");
+        preparation::invalidate(&root).unwrap();
+        assert!(told_at_launch(&root).get("launch").is_some());
+        preparation::record(&root, None, vec!["pulled-again".into()]).unwrap();
+        let told = told_at_launch(&root);
+        assert!(told.get("launch").is_some(), "{told}");
+        assert_eq!(told["interruptedUpdate"], false);
+
+        // Left empty by a computer that lost power as it was written.
+        std::fs::write(root.join(preparation::LAUNCH), "").unwrap();
+        assert!(told_at_launch(&root).get("launch").is_some());
+
+        std::fs::remove_file(root.join(preparation::LAUNCH)).unwrap();
+        let told = told_at_launch(&root);
+        assert!(told.get("launch").is_none(), "{told}");
+        assert!(told.get("installation").is_some(), "{told}");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// An installation an earlier app set up against hosted or self-hosted Intelligence, or behind

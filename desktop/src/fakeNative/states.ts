@@ -139,6 +139,9 @@ function createStates(where: Where): States {
   // `#updating`: a relaunch that updates OpenBot on this computer, its download running until
   // `__fake.finishUpdate()`. The window shows the update's stages in the sidebar.
   const updatingRelaunch = where.hash === "#updating";
+  // `#update-interrupted`: the relaunch after an update was cut part way, which this Start puts back
+  // and finishes, until `__fake.finishUpdate()`.
+  const updateInterrupted = where.hash === "#update-interrupted";
   const connectedProblem = Object.hasOwn(CONNECTED_PROBLEMS, where.hash)
     ? CONNECTED_PROBLEMS[where.hash]
     : undefined;
@@ -216,6 +219,7 @@ function createStates(where: Where): States {
   const relaunch =
     where.hash === "#start" ||
     updatingRelaunch ||
+    updateInterrupted ||
     updateShort ||
     databaseCrashing ||
     startFails ||
@@ -666,6 +670,7 @@ function createStates(where: Where): States {
                     model: "open-ai-api-key",
                   },
               launch: { harness: { id: "langgraph" } },
+              interruptedUpdate: updateInterrupted,
               localEval: {
                 stack: "local-abc123",
                 ownership: "created",
@@ -741,6 +746,15 @@ function createStates(where: Where): States {
             running: true,
             detail:
               "Updating OpenBot. Your Bots, sign-ins and data stay as they are.",
+          });
+          return updated;
+        }
+        if (updateInterrupted) {
+          emit("setup:progress", {
+            step: "release",
+            ok: true,
+            running: true,
+            detail: "Putting back the version OpenBot was updating from.",
           });
           return updated;
         }
@@ -1118,7 +1132,8 @@ export function stateAnswer(where: Where): FallbackAnswer {
  * `__fake.finishSetUp` ends the rest of OpenBot setting up behind the AI step, and
  * `__fake.finishInstall` ends the install at `#licence-installing`. `__fake.download` is what the
  * download poll answers, `__fake.up` brings the Status window's services up at
- * `?started#status`, and `__fake.finishUpdate` ends the update at `#move-first` and `#updating`.
+ * `?started#status`, and `__fake.finishUpdate` ends the update at `#move-first`, `#updating` and
+ * `#update-interrupted`.
  */
 export function installStates(): void {
   const states = createStates({
