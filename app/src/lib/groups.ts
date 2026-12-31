@@ -303,6 +303,25 @@ function membersOf(members: ConversationMember[]) {
   };
 }
 
+/**
+ * Whether a conversation holds the message with this id: the check made before a failed start is
+ * discarded, when the first send's answer was lost and the server may have stored it anyway
+ * (`startGroupWith`). A first message is among the newest few lines, so one short page is read. A
+ * verdict about this moment, so no cache: it throws when the read fails, and the caller decides.
+ */
+export async function holdsMessage(
+  channelId: string,
+  messageId: string,
+): Promise<boolean> {
+  const page = await listConversationMessages(
+    organizationId(),
+    channelId,
+    { limit: 20 },
+    { fallback: "Couldn't read this conversation." },
+  );
+  return page.messages.some((message) => message.id === messageId);
+}
+
 /** One page of lines as the API answers it, newest first, made oldest first. */
 async function readLines(
   channelId: string,
