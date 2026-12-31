@@ -19,7 +19,9 @@ export function MessageFiles({
         <View
           key={file.id}
           accessible
-          accessibilityLabel={file.size ? `${file.name}, ${file.size}` : file.name}
+          accessibilityLabel={
+            file.size ? `${file.name}, ${file.size}` : file.name
+          }
           className="flex-row items-center rounded-[3px] bg-surface"
           style={{
             gap: 9,
@@ -38,7 +40,10 @@ export function MessageFiles({
               {file.name}
             </Text>
             {file.size ? (
-              <Text className="text-muted" style={{ fontSize: 12, lineHeight: 16 }}>
+              <Text
+                className="text-muted"
+                style={{ fontSize: 12, lineHeight: 16 }}
+              >
                 {file.size}
               </Text>
             ) : null}

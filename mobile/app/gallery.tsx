@@ -89,6 +89,18 @@ import {
   IconTrash,
 } from "../src/icons";
 import { PHONE_PROVIDERS, startingForm } from "../src/setup";
+// The new design's shared conversation (M7).
+import { DriverBar } from "../src/shared-conversation/driver-bar";
+import {
+  BotFace,
+  FacePile,
+  PersonFace,
+} from "../src/shared-conversation/faces";
+import { MessageFiles } from "../src/shared-conversation/message-files";
+import {
+  AddPicker,
+  PeopleSheetView,
+} from "../src/shared-conversation/people-sheet";
 import {
   BotLine,
   Faces,
@@ -102,18 +114,6 @@ import {
   type MembershipEvent,
   typingLine,
 } from "../src/shared-conversation/words";
-// The new design's shared conversation (M7).
-import { DriverBar } from "../src/shared-conversation/driver-bar";
-import {
-  BotFace,
-  FacePile,
-  PersonFace,
-} from "../src/shared-conversation/faces";
-import { MessageFiles } from "../src/shared-conversation/message-files";
-import {
-  AddPicker,
-  PeopleSheetView,
-} from "../src/shared-conversation/people-sheet";
 
 const BOTS = [
   { id: "research", name: "Research", seed: "research" },
@@ -985,18 +985,18 @@ export default function Gallery() {
                 ]}
               />
             </View>
-            {(["bot", "person", "taking", "someoneElse", "checking"] as const).map(
-              (state) => (
-                <DriverBar
-                  key={state}
-                  state={state}
-                  bot={{ id: "research", name: "Research" }}
-                  person="Grace Hopper"
-                  onTakeOver={() => {}}
-                  onRefresh={() => {}}
-                />
-              ),
-            )}
+            {(
+              ["bot", "person", "taking", "someoneElse", "checking"] as const
+            ).map((state) => (
+              <DriverBar
+                key={state}
+                state={state}
+                bot={{ id: "research", name: "Research" }}
+                person="Grace Hopper"
+                onTakeOver={() => {}}
+                onRefresh={() => {}}
+              />
+            ))}
             <MessageFiles
               files={[
                 { id: "f1", name: "Q4 pipeline.csv", size: "48 KB" },

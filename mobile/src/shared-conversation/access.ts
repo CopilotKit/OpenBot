@@ -7,7 +7,7 @@
  * so a stream mid-reply would otherwise keep arriving), and what the phone held of it (its lines, people, waits) is
  * dropped. A person added back reads it again as new; the mark goes once a read of it answers.
  *
- * Nothing here imports the phone, so the rule is tested on its own (tests/shared-access.test.ts).
+ * Nothing here imports the phone, so the rule is tested on its own (tests/shared-multiplayer.test.ts).
  */
 import type { ConversationMessage } from "../api/generated/model";
 

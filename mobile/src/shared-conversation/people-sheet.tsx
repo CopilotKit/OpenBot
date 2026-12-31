@@ -20,6 +20,7 @@ import { router } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 import type { Bot, OrganizationMember } from "../api/generated/model";
+import type { FinishedBot } from "../bot-finish";
 import {
   AccessLost,
   Icon,
@@ -30,7 +31,6 @@ import {
   SheetTitle,
   Text,
 } from "../components";
-import type { FinishedBot } from "../bot-finish";
 import {
   IconCheck,
   IconCircle,
@@ -161,10 +161,7 @@ export function MemberRow({
   accessibilityLabel?: string;
 }) {
   const words = (
-    <View
-      className="min-w-0 flex-1 flex-row items-center"
-      style={{ gap: 10 }}
-    >
+    <View className="min-w-0 flex-1 flex-row items-center" style={{ gap: 10 }}>
       {face}
       <View className="min-w-0 flex-1">
         <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "500" }}>
@@ -180,7 +177,11 @@ export function MemberRow({
   );
   return (
     <View
-      className={first ? "flex-row items-center" : "flex-row items-center border-border border-t"}
+      className={
+        first
+          ? "flex-row items-center"
+          : "flex-row items-center border-border border-t"
+      }
       style={{
         minHeight: 50,
         gap: 10,
@@ -334,7 +335,11 @@ export function RedesignedPeople({
         .catch(failed("That Bot could not be taken out."))
         .finally(() => mark(bot.id, false));
     });
-  const mention = (pick: { kind: "bot" | "person"; id: string; name: string }) => {
+  const mention = (pick: {
+    kind: "bot" | "person";
+    id: string;
+    name: string;
+  }) => {
     askToMention(channelId, pick);
     router.back();
   };
@@ -396,91 +401,95 @@ export function RedesignedPeople({
     };
     return (
       <ScrollScreen>
-      <AddPicker
-        title={adding.kind === "people" ? ADD_SOMEONE : ADD_A_BOT}
-        copy={adding.kind === "people" ? ADD_SOMEONE_COPY : ADD_A_BOT_COPY}
-        typed={typed}
-        onType={setTyped}
-        error={found.error}
-        choices={choices}
-        picked={adding.picked}
-        onToggle={toggle}
-        onCancel={() => {
-          setAdding(null);
-          setTyped("");
-        }}
-        onAdd={submit}
-      />
+        <AddPicker
+          title={adding.kind === "people" ? ADD_SOMEONE : ADD_A_BOT}
+          copy={adding.kind === "people" ? ADD_SOMEONE_COPY : ADD_A_BOT_COPY}
+          typed={typed}
+          onType={setTyped}
+          error={found.error}
+          choices={choices}
+          picked={adding.picked}
+          onToggle={toggle}
+          onCancel={() => {
+            setAdding(null);
+            setTyped("");
+          }}
+          onAdd={submit}
+        />
       </ScrollScreen>
     );
   }
 
   return (
     <ScrollScreen>
-    <PeopleSheetView
-      failure={
-        failure
-          ? sharedFailureSaid(failure.code, failure.message)
-          : members.error instanceof Error
-            ? members.error.message
+      <PeopleSheetView
+        failure={
+          failure
+            ? sharedFailureSaid(failure.code, failure.message)
+            : members.error instanceof Error
+              ? members.error.message
+              : undefined
+        }
+        people={peopleInOrder(people, me).map(
+          ({ person, title: name, self }) => {
+            const status = statusOf.get(person.userId) ?? "member";
+            const action = personAction(person, {
+              me,
+              iCreated,
+              joining: busy.has(person.userId) && !self,
+            });
+            return {
+              id: person.userId,
+              title: name,
+              face: personName(person),
+              line: personLine(person, status),
+              action,
+              busy: busy.has(person.userId),
+              onAction:
+                action === "Leave"
+                  ? leave
+                  : action === "Remove"
+                    ? () => remove(person.userId, personName(person))
+                    : undefined,
+              onPress:
+                self || status === "pending"
+                  ? undefined
+                  : () =>
+                      mention({
+                        kind: "person",
+                        id: person.userId,
+                        name: personName(person),
+                      }),
+            };
+          },
+        )}
+        bots={inBots.map((member) => {
+          const bot = botOf(member.id, member.name, mine);
+          const removable =
+            offered &&
+            mayRemoveBot(bot.id, {
+              botsInIt: inBots.length,
+              iCreated,
+              mine: myOwn,
+            });
+          return {
+            bot,
+            busy: busy.has(bot.id),
+            onRemove: removable ? () => removeOneBot(bot) : undefined,
+            onPress: () => mention({ kind: "bot", id: bot.id, name: bot.name }),
+          };
+        })}
+        onAddSomeone={
+          offered
+            ? () => setAdding({ kind: "people", picked: new Set() })
             : undefined
-      }
-      people={peopleInOrder(people, me).map(({ person, title: name, self }) => {
-        const status = statusOf.get(person.userId) ?? "member";
-        const action = personAction(person, {
-          me,
-          iCreated,
-          joining: busy.has(person.userId) && !self,
-        });
-        return {
-          id: person.userId,
-          title: name,
-          face: personName(person),
-          line: personLine(person, status),
-          action,
-          busy: busy.has(person.userId),
-          onAction:
-            action === "Leave"
-              ? leave
-              : action === "Remove"
-                ? () => remove(person.userId, personName(person))
-                : undefined,
-          onPress:
-            self || status === "pending"
-              ? undefined
-              : () =>
-                  mention({
-                    kind: "person",
-                    id: person.userId,
-                    name: personName(person),
-                  }),
-        };
-      })}
-      bots={inBots.map((member) => {
-        const bot = botOf(member.id, member.name, mine);
-        const removable =
-          offered &&
-          mayRemoveBot(bot.id, {
-            botsInIt: inBots.length,
-            iCreated,
-            mine: myOwn,
-          });
-        return {
-          bot,
-          busy: busy.has(bot.id),
-          onRemove: removable ? () => removeOneBot(bot) : undefined,
-          onPress: () => mention({ kind: "bot", id: bot.id, name: bot.name }),
-        };
-      })}
-      onAddSomeone={
-        offered ? () => setAdding({ kind: "people", picked: new Set() }) : undefined
-      }
-      onAddBot={
-        offered && botsToInvite(mine, inBots, "").length
-          ? () => setAdding({ kind: "bots", picked: new Set() })
-          : undefined
-      }
-    />
+        }
+        onAddBot={
+          offered && botsToInvite(mine, inBots, "").length
+            ? () => setAdding({ kind: "bots", picked: new Set() })
+            : undefined
+        }
+      />
     </ScrollScreen>
   );
 }
@@ -548,7 +557,10 @@ export function PeopleSheetView({
                   className="items-center justify-center rounded-full px-3 active:bg-fill"
                   style={{ minHeight: 44, minWidth: 44 }}
                 >
-                  <Text className="text-danger" style={{ fontSize: 15, fontWeight: "500" }}>
+                  <Text
+                    className="text-danger"
+                    style={{ fontSize: 15, fontWeight: "500" }}
+                  >
                     Leave
                   </Text>
                 </Pressable>
@@ -564,7 +576,11 @@ export function PeopleSheetView({
           />
         ))}
         {onAddSomeone ? (
-          <AddRow icon={IconUserPlus} title={ADD_SOMEONE} onPress={onAddSomeone} />
+          <AddRow
+            icon={IconUserPlus}
+            title={ADD_SOMEONE}
+            onPress={onAddSomeone}
+          />
         ) : null}
         <SectionName title={BOTS_SECTION} />
         {bots.map((row, index) => (
@@ -646,7 +662,10 @@ export function AddPicker({
       <SearchField value={typed} onChangeText={onType} placeholder="Search" />
       <Notice message={error} />
       <View className="flex-row items-center justify-between">
-        <Text className="text-muted" style={{ fontSize: 13, fontWeight: "500" }}>
+        <Text
+          className="text-muted"
+          style={{ fontSize: 13, fontWeight: "500" }}
+        >
           {selectedCount(picked.size)}
         </Text>
       </View>
@@ -663,7 +682,11 @@ export function AddPicker({
                 .join(", ")}
               disabled={Boolean(one.why)}
               onPress={() => onToggle(one.id)}
-              className={index === 0 ? "flex-row items-center" : "flex-row items-center border-border border-t"}
+              className={
+                index === 0
+                  ? "flex-row items-center"
+                  : "flex-row items-center border-border border-t"
+              }
               style={{
                 minHeight: 50,
                 gap: 10,
@@ -675,9 +698,14 @@ export function AddPicker({
             >
               {one.face}
               <View className="min-w-0 flex-1">
-                <Text style={{ fontSize: 15, lineHeight: 20 }}>{one.title}</Text>
+                <Text style={{ fontSize: 15, lineHeight: 20 }}>
+                  {one.title}
+                </Text>
                 {one.why || one.line ? (
-                  <Text className="text-muted" style={{ fontSize: 13, lineHeight: 18 }}>
+                  <Text
+                    className="text-muted"
+                    style={{ fontSize: 13, lineHeight: 18 }}
+                  >
                     {one.why ?? one.line}
                   </Text>
                 ) : null}

@@ -10,7 +10,7 @@
  * Taking over never answers anything: an approval or a question stays open and is answered only on its own card.
  *
  * The same reading as the web app's (app/src/lib/main-chat/driver.ts `driverOf`, `composerLocked`), held to it by
- * tests/shared-driver.test.ts. Nothing here imports the phone.
+ * tests/shared-multiplayer.test.ts. Nothing here imports the phone.
  */
 import type { Conversation } from "../api/generated/model";
 

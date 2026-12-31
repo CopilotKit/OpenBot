@@ -28,7 +28,10 @@ import {
   driverLine,
   driverOf,
 } from "../src/shared-conversation/driver";
-import { askToMention, takeMention } from "../src/shared-conversation/mention-request";
+import {
+  askToMention,
+  takeMention,
+} from "../src/shared-conversation/mention-request";
 import {
   conversationCalled,
   leaveConfirmation,
@@ -82,13 +85,26 @@ describe("a removed person loses the conversation at once", () => {
     expect(wasLost("c1")).toBe(false);
 
     const notFound = { status: 404, code: "CONVERSATION_NOT_FOUND" };
-    const quiet = { linesError: null, conversationError: null, conversationPending: false };
+    const quiet = {
+      linesError: null,
+      conversationError: null,
+      conversationPending: false,
+    };
     expect(accessLost({ ...quiet, told: true })).toBe(true);
-    expect(accessLost({ ...quiet, told: false, linesError: notFound })).toBe(true);
-    expect(accessLost({ ...quiet, told: false, conversationError: notFound })).toBe(true);
+    expect(accessLost({ ...quiet, told: false, linesError: notFound })).toBe(
+      true,
+    );
+    expect(
+      accessLost({ ...quiet, told: false, conversationError: notFound }),
+    ).toBe(true);
     // A refused read being read again isn't an answer yet.
     expect(
-      accessLost({ ...quiet, told: false, conversationError: notFound, conversationPending: true }),
+      accessLost({
+        ...quiet,
+        told: false,
+        conversationError: notFound,
+        conversationPending: true,
+      }),
     ).toBe(false);
     // Other failures (the network, a 500, a 403) are not losing it.
     expect(refusedAsGone({ status: 500 })).toBe(false);
@@ -103,7 +119,10 @@ describe("a removed person loses the conversation at once", () => {
       line("m2", "completed", { runId: "run_2" }),
       line("m1", "running", { runId: "run_1" }),
     ];
-    expect(turnsToFollow(lines, false, 4).map((one) => one.id)).toEqual(["m1", "m3"]);
+    expect(turnsToFollow(lines, false, 4).map((one) => one.id)).toEqual([
+      "m1",
+      "m3",
+    ]);
     expect(turnsToFollow(lines, false, 1).map((one) => one.id)).toEqual(["m1"]);
     expect(turnsToFollow(lines, true, 4)).toEqual([]);
   });
@@ -120,7 +139,12 @@ describe("a removed person loses the conversation at once", () => {
       let socket: RunSocket | undefined;
       const ends: string[] = [];
       followRun(
-        { token, runId: "run_3", onEvent: () => {}, onEnd: (why) => ends.push(why) },
+        {
+          token,
+          runId: "run_3",
+          onEvent: () => {},
+          onEnd: (why) => ends.push(why),
+        },
         {
           open() {
             socket = {
@@ -165,30 +189,50 @@ describe("who drives a shared subthread, and Take over between people", () => {
   });
 
   test("another person driving (S6 driverPersonId) reads as them driving, with Take over; the driver types", () => {
-    expect(drivenState({ driver: "person" }, { me: "p_ada", driverPersonId: "p_grace" })).toBe(
-      "person",
-    );
-    expect(drivenState({ driver: "person" }, { me: "p_ada", driverPersonId: "p_ada" })).toBe(
-      "free",
-    );
-    expect(drivenState({ driver: "person" }, { me: "p_ada", driverPersonId: null })).toBe("free");
-    expect(driverLine("person", "Grace")).toEqual({ lead: "Grace", rest: " is driving" });
+    expect(
+      drivenState(
+        { driver: "person" },
+        { me: "p_ada", driverPersonId: "p_grace" },
+      ),
+    ).toBe("person");
+    expect(
+      drivenState(
+        { driver: "person" },
+        { me: "p_ada", driverPersonId: "p_ada" },
+      ),
+    ).toBe("free");
+    expect(
+      drivenState({ driver: "person" }, { me: "p_ada", driverPersonId: null }),
+    ).toBe("free");
+    expect(driverLine("person", "Grace")).toEqual({
+      lead: "Grace",
+      rest: " is driving",
+    });
     expect(driverAction("person")).toEqual({ label: "Take over", busy: false });
   });
 
   test("two people press Take over at once: one wins, the other reads someone else is driving until Refresh", () => {
     expect(afterTakeOver({ kind: "taken", driver: "person" })).toBe("free");
-    expect(afterTakeOver({ kind: "refused", code: DRIVER_CHANGED })).toBe("someoneElse");
+    expect(afterTakeOver({ kind: "refused", code: DRIVER_CHANGED })).toBe(
+      "someoneElse",
+    );
     expect(driverLine("someoneElse", "Research")).toEqual({
       lead: null,
       rest: "Someone else is driving",
     });
-    expect(driverAction("someoneElse")).toEqual({ label: "Refresh", busy: false });
+    expect(driverAction("someoneElse")).toEqual({
+      label: "Refresh",
+      busy: false,
+    });
     expect(canType("someoneElse")).toBe(false);
     // No clear answer: locked, checking, until read again.
     expect(afterTakeOver({ kind: "lost" })).toBe("checking");
-    expect(afterTakeOver({ kind: "refused", code: "NOT_A_SUBTHREAD" })).toBe("checking");
-    expect(driverLine("checking", "Research")?.rest).toBe("Checking who can act");
+    expect(afterTakeOver({ kind: "refused", code: "NOT_A_SUBTHREAD" })).toBe(
+      "checking",
+    );
+    expect(driverLine("checking", "Research")?.rest).toBe(
+      "Checking who can act",
+    );
     // While asking, Take over is busy and nothing can be typed.
     expect(driverAction("taking")).toEqual({ label: "Take over", busy: true });
     expect(canType("taking")).toBe(false);
@@ -222,13 +266,25 @@ describe("the People sheet asks first, in the design's words", () => {
     expect(conversationCalled("  Q4 planning ", ["Grace"])).toBe("Q4 planning");
     expect(conversationCalled(undefined, [])).toBe("this conversation");
     expect(conversationCalled("", ["Grace"])).toBe("Grace");
-    expect(conversationCalled(undefined, ["Grace", "Linus", "Ada"])).toBe("Grace, Linus and Ada");
+    expect(conversationCalled(undefined, ["Grace", "Linus", "Ada"])).toBe(
+      "Grace, Linus and Ada",
+    );
   });
 
   test("the reader is You and first; a pending person says they haven't signed in; an unknown status reads as in it", () => {
     const people = [
-      { userId: "p_grace", name: "Grace Hopper", email: "grace@example.com", creator: true },
-      { userId: "p_ada", name: "Ada Lovelace", email: "ada@example.com", creator: false },
+      {
+        userId: "p_grace",
+        name: "Grace Hopper",
+        email: "grace@example.com",
+        creator: true,
+      },
+      {
+        userId: "p_ada",
+        name: "Ada Lovelace",
+        email: "ada@example.com",
+        creator: false,
+      },
     ];
     const rows = peopleInOrder(people, "p_ada");
     expect(rows.map((row) => [row.title, row.self])).toEqual([
@@ -236,14 +292,23 @@ describe("the People sheet asks first, in the design's words", () => {
       ["Grace Hopper", false],
     ]);
     const member = (status?: string) =>
-      ({ kind: "person", id: "p_linus", name: null, email: "linus@example.com", status }) as
-        unknown as ConversationMember;
+      ({
+        kind: "person",
+        id: "p_linus",
+        name: null,
+        email: "linus@example.com",
+        status,
+      }) as unknown as ConversationMember;
     expect(memberStatus(member("pending"))).toBe("pending");
     expect(memberStatus(member("member"))).toBe("member");
     expect(memberStatus(member("suspended"))).toBe("member");
     expect(memberStatus(member())).toBe("member");
-    expect(personLine(people[1] as never, "pending")).toBe("Hasn't signed in yet");
-    expect(personLine(people[0] as never, "member")).toBe("Started this conversation");
+    expect(personLine(people[1] as never, "pending")).toBe(
+      "Hasn't signed in yet",
+    );
+    expect(personLine(people[0] as never, "member")).toBe(
+      "Started this conversation",
+    );
     expect(personLine(people[1] as never, "member")).toBeUndefined();
   });
 
@@ -251,16 +316,24 @@ describe("the People sheet asks first, in the design's words", () => {
     expect(takeMention("c1")).toBeNull();
     askToMention("c1", { kind: "bot", id: "b_plan", name: "Planner" });
     expect(takeMention("c2")).toBeNull();
-    expect(takeMention("c1")).toEqual({ kind: "bot", id: "b_plan", name: "Planner" });
+    expect(takeMention("c1")).toEqual({
+      kind: "bot",
+      id: "b_plan",
+      name: "Planner",
+    });
     expect(takeMention("c1")).toBeNull();
   });
 });
 
 describe("files on a person's message in a shared conversation", () => {
   test("offered only where the server takes them, and sent by id once up", () => {
-    expect(sharedAttachingOffered({ sharedConversationAttachments: true })).toBe(true);
+    expect(
+      sharedAttachingOffered({ sharedConversationAttachments: true }),
+    ).toBe(true);
     expect(sharedAttachingOffered({})).toBe(false);
-    expect(sharedAttachingOffered({ sharedConversationAttachments: false })).toBe(false);
+    expect(
+      sharedAttachingOffered({ sharedConversationAttachments: false }),
+    ).toBe(false);
     expect(sharedAttachingOffered(undefined)).toBe(false);
     expect(
       attachmentIdsOf([
@@ -277,9 +350,13 @@ describe("files on a person's message in a shared conversation", () => {
       attachmentIds: ["a1", "a2"],
     });
     // Without files, nothing about them is sent: an older server never sees the field.
-    expect(sharedSendBody("m1", "Look", named)).not.toHaveProperty("attachmentIds");
+    expect(sharedSendBody("m1", "Look", named)).not.toHaveProperty(
+      "attachmentIds",
+    );
     const many = Array.from({ length: 12 }, (_, index) => `a${index}`);
-    expect(sharedSendBody("m1", "Look", named, many).attachmentIds).toHaveLength(8);
+    expect(
+      sharedSendBody("m1", "Look", named, many).attachmentIds,
+    ).toHaveLength(8);
   });
 
   test("everyone sees them on the message, with their sizes as the design says them", () => {
@@ -289,7 +366,9 @@ describe("files on a person's message in a shared conversation", () => {
     expect(filesOn({})).toEqual([]);
     expect(
       filesOn({
-        files: [{ id: "a1", name: "Q4.csv", mimeType: "text/csv", sizeBytes: 49_152 }],
+        files: [
+          { id: "a1", name: "Q4.csv", mimeType: "text/csv", sizeBytes: 49_152 },
+        ],
       }),
     ).toEqual([{ id: "a1", name: "Q4.csv", size: "48 KB" }]);
   });

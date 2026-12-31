@@ -18,8 +18,6 @@ import {
 } from "../src/components";
 import { queries } from "../src/queries";
 import { useSharedOffered } from "../src/shared-conversation/offered";
-import { RedesignedPeople } from "../src/shared-conversation/people-sheet";
-import { useRedesign } from "../src/use-redesign";
 import {
   addBot,
   addPerson,
@@ -45,9 +43,11 @@ import {
   personAddedLine,
   personName,
 } from "../src/shared-conversation/people-rules";
+import { RedesignedPeople } from "../src/shared-conversation/people-sheet";
 import { usePeopleSearch } from "../src/shared-conversation/use-people-search";
 import { sharedFailureSaid } from "../src/shared-conversation/words";
 import { useLoad } from "../src/use-load";
+import { useRedesign } from "../src/use-redesign";
 
 /** How big what leads a row is: the card's 32px tile. */
 const LEAD = 32;

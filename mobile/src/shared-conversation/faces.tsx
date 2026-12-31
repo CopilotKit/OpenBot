@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { useColorScheme, View } from "react-native";
 import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
-import { finishOf, finishPaint, type FinishedBot } from "../bot-finish";
+import { type FinishedBot, finishOf, finishPaint } from "../bot-finish";
 import { Text } from "../components";
 
 /**
@@ -12,7 +12,13 @@ import { Text } from "../components";
  * letters grow with the circle). A Bot's orb is its finish's sphere: lit from its hot point, deepening from `from` to
  * `to`, with its glow and its rim.
  */
-export function PersonFace({ name, size = 25 }: { name: string; size?: number }) {
+export function PersonFace({
+  name,
+  size = 25,
+}: {
+  name: string;
+  size?: number;
+}) {
   const initials = name
     .split(/[\s@._-]+/)
     .filter(Boolean)
@@ -127,7 +133,10 @@ export function FacePile({
         <View
           key={key}
           className="rounded-full border-2 border-background"
-          style={{ marginLeft: index > 0 ? -6 : 0, zIndex: faces.length - index }}
+          style={{
+            marginLeft: index > 0 ? -6 : 0,
+            zIndex: faces.length - index,
+          }}
         >
           {face}
         </View>

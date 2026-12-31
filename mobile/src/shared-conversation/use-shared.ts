@@ -33,6 +33,7 @@ import { readNewestPage } from "../newest-messages";
 import { KINDS } from "../queries";
 import { queryClient } from "../query-client";
 import { clientHeaders } from "../release";
+import { openNativeSocket } from "../watch-conversation";
 import {
   accessLost,
   forgetLost,
@@ -43,7 +44,6 @@ import {
   wasLost,
 } from "./access";
 import { onSharedLive, type SharedPresent } from "./live";
-import { openNativeSocket } from "../watch-conversation";
 import { followRun, type RunEnd } from "./run-follow";
 import { applyRunEvent, EMPTY_REPLY, type RunReply } from "./run-reply";
 

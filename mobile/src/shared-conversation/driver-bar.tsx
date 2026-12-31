@@ -1,8 +1,8 @@
 import { Pressable, useColorScheme, View } from "react-native";
-import { finishOf, finishPaint, type FinishedBot } from "../bot-finish";
+import { type FinishedBot, finishOf, finishPaint } from "../bot-finish";
 import { Text } from "../components";
-import { BotFace, PersonFace } from "./faces";
 import { type DriverState, driverAction, driverLine } from "./driver";
+import { BotFace, PersonFace } from "./faces";
 
 /**
  * In place of the message box while a Bot drives a shared subthread: who drives, and Take over (./driver.ts).

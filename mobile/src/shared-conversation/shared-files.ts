@@ -2,13 +2,16 @@
  * Files in a shared conversation, in the new design: a person attaches files to their message where the server takes
  * them (getDeployment's `sharedConversationAttachments`, S6), and everyone in it sees them on that message. Elsewhere
  * the box offers no attaching there, as the handoff says ("If shared send supports only text, hide unsupported
- * attachment actions there"). Pure rules, held by tests/shared-files.test.ts; it imports types only.
+ * attachment actions there"). Pure rules, held by tests/shared-multiplayer.test.ts; it imports types only.
  */
 import type { Attachment, Deployment } from "../api/generated/model";
 
 /** Whether the box offers attaching in a shared conversation. Absent, as from an older server, is not. */
 export function sharedAttachingOffered(
-  deployment: Pick<Deployment, "sharedConversationAttachments"> | null | undefined,
+  deployment:
+    | Pick<Deployment, "sharedConversationAttachments">
+    | null
+    | undefined,
 ): boolean {
   return deployment?.sharedConversationAttachments === true;
 }
@@ -17,9 +20,7 @@ export function sharedAttachingOffered(
 export function attachmentIdsOf(
   files: readonly { id?: string; uploading: boolean }[],
 ): string[] {
-  return files.flatMap((file) =>
-    file.id && !file.uploading ? [file.id] : [],
-  );
+  return files.flatMap((file) => (file.id && !file.uploading ? [file.id] : []));
 }
 
 /** A file's size as the design's file row says it: "512 B", "4 KB", "1.2 MB". */

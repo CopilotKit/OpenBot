@@ -10,17 +10,17 @@
  */
 import type { ConversationActivity } from "./conversation-events";
 import { takeOut } from "./newest-pages";
-import { markLost } from "./shared-conversation/access";
-import {
-  deliverSharedLive,
-  type SharedLiveFrame,
-} from "./shared-conversation/live";
 import { KINDS } from "./queries";
 import {
   readAgain,
   readAgainUnlessHeld,
   writeNewestMessage,
 } from "./query-client";
+import { markLost } from "./shared-conversation/access";
+import {
+  deliverSharedLive,
+  type SharedLiveFrame,
+} from "./shared-conversation/live";
 
 export function heardActivity(activity: ConversationActivity): void {
   readAgain(
