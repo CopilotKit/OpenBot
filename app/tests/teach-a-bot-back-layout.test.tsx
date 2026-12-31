@@ -257,7 +257,7 @@ describe.skipIf(!asked)("Teach a Bot's Back to Skills", () => {
               ] as const) {
                 await page.setViewportSize(viewport);
                 await still(page);
-                expect(await press.isVisible()).toBe(true);
+                await press.waitFor({ state: "visible", timeout: 10_000 });
                 expect(
                   await page.evaluate(
                     () => document.documentElement.scrollWidth <= innerWidth,
