@@ -2642,8 +2642,9 @@ components:
             an object with `messageId` (the message it tags) and the fields
             of MessageWork in the HTTP API: `kind` (`acknowledgement`,
             `progress`, `result` or `request`; an app reads one it doesn't
-            know as a plain message), and where known `taskId`,
-            `conversationId`, `requestId` and `failed`.
+            know as a plain message), and where known `taskId` (or
+            `taskIds`, on one result for several jobs started by one
+            message), `conversationId`, `requestId` and `failed`.
           examples:
             - attempt: 1
               attempts: 4

@@ -868,7 +868,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ConversationDriver'
+                $ref: '#/components/schemas/ConversationDriverChange'
               examples:
                 tookOver:
                   value:
@@ -940,7 +940,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ConversationDriver'
+                $ref: '#/components/schemas/ConversationDriverChange'
               examples:
                 handedBack:
                   value:
@@ -4544,7 +4544,7 @@ components:
         originConversationId:
           $ref: '#/components/schemas/ConversationOrigin'
         driver:
-          $ref: '#/components/schemas/ConversationDriverKind'
+          $ref: '#/components/schemas/ConversationDriver'
         tookOver:
           $ref: '#/components/schemas/ConversationTookOver'
         run:
@@ -4563,17 +4563,15 @@ components:
         For a subthread: the main chat it was started from, or that its Bot
         handed the work out from. Absent for a conversation that is no
         subthread.
-    ConversationDriverKind:
+    ConversationDriver:
       type: string
-      x-extensible-enum:
-        - person
-        - bot
+      x-extensible-enum: [person, bot]
       description: >-
-        For a subthread: who drives it now. bot, the Bot works it on its own
-        and reports back in the main chat; person, the caller does, and the
-        Bot answers them there as in any conversation. Absent for a
-        conversation that is no subthread. Read a value you don't know as
-        person.
+        Who drives the conversation, so who its next step waits on: person,
+        the people in it, as in a conversation a person started; bot, a Bot,
+        as in a task's own conversation, which a Bot works through on its
+        own. Absent from a server that predates it. An app reads absence and a
+        value it doesn't know alike: as person.
     ConversationTookOver:
       type: boolean
       description: >-
@@ -4793,7 +4791,7 @@ components:
         originConversationId:
           $ref: '#/components/schemas/ConversationOrigin'
         driver:
-          $ref: '#/components/schemas/ConversationDriverKind'
+          $ref: '#/components/schemas/ConversationDriver'
         tookOver:
           $ref: '#/components/schemas/ConversationTookOver'
         run:
@@ -4858,7 +4856,7 @@ components:
           description: >-
             What the caller tells the Bot as they hand it back, said in the
             subthread as their message.
-    ConversationDriver:
+    ConversationDriverChange:
       type: object
       description: Who drives a subthread, after a take over or a hand back.
       required:
@@ -4870,7 +4868,7 @@ components:
         conversationId:
           type: string
         driver:
-          $ref: '#/components/schemas/ConversationDriverKind'
+          $ref: '#/components/schemas/ConversationDriver'
         tookOver:
           $ref: '#/components/schemas/ConversationTookOver'
         run:
@@ -4900,7 +4898,21 @@ components:
             plain message.
         taskId:
           type: string
-          description: The job it belongs to (a Task's id), when it names one.
+          description: >-
+            The job it belongs to (a Task's id), when it names one. Absent on
+            a combined result, which names its jobs in taskIds.
+        taskIds:
+          type: array
+          description: >-
+            On a combined result: every job that started from the same
+            message of the person's, in the order they started. When one
+            message starts several jobs, the server holds their results and
+            says them in one result once all of them have finished or failed
+            (failed true when any did). A lone job's result names it in
+            taskId, as before.
+          minItems: 2
+          items:
+            type: string
         conversationId:
           type: string
           description: The subthread the job is worked in, when it has one.
@@ -4912,7 +4924,9 @@ components:
             request it answers.
         failed:
           type: boolean
-          description: Present and true on a result saying the job failed or was stopped.
+          description: >-
+            Present and true on a result saying the job failed or was stopped;
+            on a combined result, that one of its jobs did.
     ConversationPage:
       type: object
       required:
