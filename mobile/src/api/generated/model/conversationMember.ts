@@ -18,7 +18,9 @@ export interface ConversationMember {
   name: string | null;
   /** The person's email address, for a person. */
   email?: string;
-  /** For a person: whether they started the group, and so may take others out of it. */
+  /** For a person: whether they started the group, and so may take others out of it. In a shared conversation, whether they own it: the person who started it until they make somebody else the owner (setConversationOwner). */
   creator?: boolean;
   access?: ConversationMemberAccess;
+  /** For a person in a shared conversation: member, in it; or pending, added before they signed in to the organization, so they see nothing of it yet and join it when they first sign in. A pending person's id is the one to take them out by. Absent from servers before pending people, where everyone is a member. A value the app doesn't know reads as member. */
+  status?: string;
 }
