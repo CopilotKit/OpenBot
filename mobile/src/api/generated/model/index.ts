@@ -233,6 +233,8 @@ export * from "./botDefaultModel";
 export * from "./botDefaultModelInput";
 export * from "./botEndpoint";
 export * from "./botFilterParameter";
+export * from "./botFinish";
+export * from "./botFinishName";
 export * from "./botForbiddenResponse";
 export * from "./botGrant";
 export * from "./botGrantAction";

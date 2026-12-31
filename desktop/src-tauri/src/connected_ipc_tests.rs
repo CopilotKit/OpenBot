@@ -1851,6 +1851,10 @@ mod connected_ipc {
     ) -> Arc<openbot_desktop_lib::connected::sign_in::Session> {
         store.set(address, &format!("obr_saved{}", "s".repeat(32))).unwrap();
         let metadata = openbot_desktop_lib::connected::address::Metadata {
+            issuer: openbot_desktop_lib::connected::address::Issuer {
+                name: format!("{address}/api/auth"),
+                always_named: true,
+            },
             authorization_endpoint: format!("{address}/api/auth/oauth2/authorize"),
             token_endpoint: format!("{address}/api/auth/oauth2/token"),
             revocation_endpoint: None,

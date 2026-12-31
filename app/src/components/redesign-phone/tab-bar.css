@@ -1,0 +1,135 @@
+/*
+ * THE PHONE'S BOTTOM TAB BAR (tab-bar.tsx). Prototype 3915-3922, 4000-4012, 4066-4069; geometry
+ * `.phoneRoutes` / `#phoneHome`: x 0, y 768, 390 x 76, padding 6px 16px 12px, gap 6px.
+ */
+
+:root[data-redesign] [data-phone-tabs] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 490px;
+  min-height: calc(var(--phone-safe-bottom, 12px) + 64px);
+  gap: 6px;
+  padding: 6px 16px var(--phone-safe-bottom, 12px);
+  color: var(--foreground);
+
+  & a {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 0;
+    max-width: 120px;
+    min-height: 56px;
+    border-radius: var(--radius);
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    line-height: 16px;
+    text-decoration: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  & a:active,
+  & a[aria-current] {
+    color: var(--foreground);
+    font-weight: 620;
+  }
+
+  & a:active {
+    background-color: var(--accent);
+  }
+
+  & [data-phone-tab-icon] {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  & .icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  & a[aria-current] .icon {
+    stroke-width: 1.95;
+  }
+
+  & [data-phone-tab-badge] {
+    position: absolute;
+    inset: -5px auto auto 15px;
+    box-sizing: border-box;
+    min-width: 17px;
+    padding-inline: 4px;
+    color: var(--background);
+    background: var(--foreground);
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 620;
+    line-height: 17px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* On a list, the bar sits on the page's colour; at Home it is clear. */
+:root[data-redesign] [data-phone-tabs][data-on-page] {
+  background: var(--background);
+}
+
+/* Typing: the keyboard has the foot of the screen. */
+:root[data-redesign][data-typing] [data-phone-tabs] {
+  @variant phone {
+    display: none;
+  }
+}
+
+@media (max-width: 359px) {
+  :root[data-redesign] [data-phone-tabs] {
+    gap: 0;
+    padding-inline: 8px;
+  }
+}
+
+/* A phone on its side: one 44px row, each icon beside its label. */
+@media (max-height: 520px) and (max-width: 950px) {
+  :root[data-redesign] [data-phone-tabs] {
+    min-height: 44px;
+    padding-block: 0 max(3px, env(safe-area-inset-bottom));
+
+    & a {
+      flex-direction: row;
+      gap: 9px;
+      min-height: 44px;
+    }
+
+    & .icon {
+      width: 19px;
+      height: 19px;
+    }
+  }
+}
+
+@media (max-height: 500px) and (max-width: 950px) {
+  :root[data-redesign] [data-phone-tabs] {
+    & a[data-phone-tab="inbox"] > span:has([data-phone-tab-badge]) {
+      margin-right: 7px;
+    }
+
+    & [data-phone-tab-badge] {
+      top: -6px;
+      left: 13px;
+    }
+  }
+}

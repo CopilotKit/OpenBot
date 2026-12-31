@@ -58,6 +58,12 @@ import { StillWorkingError } from "@/components/channels/composer/queue";
 import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
+import { useMainChatSend } from "@/components/main-chat/use-main-chat-send";
+import {
+  mainChatProps,
+  scopeBots,
+  useMainChatView,
+} from "@/components/main-chat/use-main-chat-view";
 import { LostBotNotice } from "@/components/channels/lost-bot-notice";
 import { ProgressRow } from "@/components/channels/progress-row";
 import { useRunStatus } from "@/components/channels/run-status";
@@ -5017,6 +5023,20 @@ export function ChannelChat({
       : null;
   // The screen's canvas, when it has one: the Bot's analysis drawn beside the conversation.
   const canvas = useContext(CanvasContext);
+  /*
+   * A Bot's main chat or one of its subthreads, in the redesign: what it leaves out, its unread line,
+   * the stack above the box and, in a subthread its Bot drives, the bar in place of the box. Nothing
+   * anywhere else (`useMainChatView`).
+   */
+  const mainChat = useMainChatView({
+    channel,
+    agent,
+    messages: transcript,
+    bots: scopeBots(agentProfiles),
+    waiting: question ? { kind: "question" } : { kind: "none" },
+    inCall: call.active,
+  });
+  const sendFromMainChat = useMainChatSend();
 
   return (
     // Activity renderers resolve their agent through this SDK context. It must match useAgent's
@@ -5058,6 +5078,7 @@ export function ChannelChat({
             value={requestDock.on || cardsElsewhere}
           >
             <ConversationView
+              {...mainChatProps(mainChat)}
               // Remounted per conversation, so opening one puts the caret in its composer once.
               autoFocus
               threadId={channel.threadId}
@@ -5307,6 +5328,17 @@ export function ChannelChat({
                   await answerTo(draft.text, asked);
                   return;
                 }
+                mainChat.onSent?.();
+                // In a main chat or subthread, tagged Bots start a subthread or join this one.
+                if (
+                  await sendFromMainChat({
+                    scope: mainChat.scope ?? null,
+                    conversationId: channel.id,
+                    members: channel.agentIds,
+                    text: draft.text,
+                  })
+                )
+                  return;
                 await say(draft.text, draft.attachments);
               }}
               /**

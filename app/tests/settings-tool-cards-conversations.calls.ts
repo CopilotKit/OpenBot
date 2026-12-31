@@ -13,7 +13,8 @@ export type ConversationScene =
   | "conversations-list"
   | "conversations-rename"
   | "conversations-delete"
-  | "conversations-group";
+  | "conversations-group"
+  | "conversations-driver";
 
 export type ConversationChange = {
   before: Record<string, unknown>;
@@ -184,6 +185,30 @@ const REMOVE: ConversationChange = {
     count: 1,
     people: [{ name: RAJ.name, email: RAJ.email, effect: "leaves" }],
   },
+};
+
+/** A subthread Ledger started for work from its main chat, which it drives until taken over. */
+export const PRICING = {
+  id: "conv-pricing",
+  title: "Pricing page draft",
+  pinned: false,
+  group: false,
+  current: false,
+  ...ledger,
+};
+
+const TAKE_OVER: ConversationChange = {
+  before: { conversation: PRICING.id, driver: "bot" },
+  after: { conversation: PRICING.id, driver: "person" },
+  summary: `Took over "${PRICING.title}" from Ledger`,
+  changes: [{ label: "Driver", before: "Bot", after: "You" }],
+};
+
+const HAND_BACK: ConversationChange = {
+  before: { conversation: PRICING.id, driver: "person" },
+  after: { conversation: PRICING.id, driver: "bot" },
+  summary: `Handed "${PRICING.title}" back to Ledger`,
+  changes: [{ label: "Driver", before: "You", after: "Bot" }],
 };
 
 /** The server's sentences for what it refuses (conversation-words.ts, conversations-manage.ts). */
@@ -385,6 +410,48 @@ export const CONVERSATION_CALLS: ConversationCall[] = [
     },
     CREATOR_STAYS,
   ),
+
+  // A subthread its Bot drives, taken over, then handed back with what to do next.
+  ran({
+    id: "call-conversations-take-over",
+    scene: "conversations-driver",
+    ask: "Take over the pricing subthread.",
+    tool: "manage_conversation",
+    args: { action: "take_over", conversation: "pricing" },
+    change: TAKE_OVER,
+    output: {
+      action: "take_over",
+      conversation: PRICING,
+      driver: {
+        conversationId: PRICING.id,
+        driver: "person",
+        tookOver: true,
+        run: 4,
+      },
+    },
+  }),
+  ran({
+    id: "call-conversations-hand-back",
+    scene: "conversations-driver",
+    ask: "Hand it back to Ledger and tell it to send the draft.",
+    tool: "manage_conversation",
+    args: {
+      action: "hand_back",
+      conversation: "pricing",
+      note: "Send the draft.",
+    },
+    change: HAND_BACK,
+    output: {
+      action: "hand_back",
+      conversation: PRICING,
+      driver: {
+        conversationId: PRICING.id,
+        driver: "bot",
+        tookOver: false,
+        run: 5,
+      },
+    },
+  }),
 ];
 
 /** The approval requests the waiting calls opened, as the approvals API lists them. */

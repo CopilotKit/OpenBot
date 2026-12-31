@@ -53,11 +53,15 @@ stand("expo-crypto", {
 stand("expo-web-browser", {
   openAuthSessionAsync: async (opened: string) => {
     asked.push(`browser ${new URL(opened).origin}`);
-    const state = new URL(opened).searchParams.get("state");
-    return {
-      type: "success",
-      url: `openbotmobile://oauth/callback?code=code&state=${state}`,
-    };
+    // The person says yes wherever the page leads, as a browser follows it, until it comes back to the app.
+    let at = opened;
+    while (!at.startsWith("openbotmobile:")) {
+      const page = await fetch(at, { redirect: "manual" });
+      const next = page.headers.get("location");
+      if (!next) return { type: "dismiss" };
+      at = new URL(next, at).href;
+    }
+    return { type: "success", url: at };
   },
 });
 stand("react-native", { Platform: { OS: "ios" } });
