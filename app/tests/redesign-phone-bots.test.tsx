@@ -297,7 +297,9 @@ describe.skipIf(!asked)("the phone's Bots list", () => {
         await ungroup.and(page.locator("[data-over]")).waitFor();
         if (shots && engine === "chromium") {
           mkdirSync(shots, { recursive: true });
-          await page.screenshot({ path: join(shots, "phone-bots-ungroup.png") });
+          await page.screenshot({
+            path: join(shots, "phone-bots-ungroup.png"),
+          });
         }
         await page.mouse.up();
         await expectSettled(() => sent(page)).toContainEqual({
@@ -370,7 +372,7 @@ describe.skipIf(!asked)("the phone's Bots list", () => {
       const page = await open(engine, "light");
       try {
         await ready(page);
-        const box = await grip(page, "atlas").boundingBox();
+        const box = await steadyBox(grip(page, "atlas"));
         if (!box) throw new Error("no grip");
         const x = box.x + box.width / 2;
         const y = box.y + box.height / 2;
