@@ -55,17 +55,24 @@ beforeAll(() => {
         return Response.json({ agents: [WRITER] });
       // The new design, where a test turns it on for the organization in use.
       if (url.pathname.endsWith("/deployment"))
-        return Response.json({ edition: "team", api: ["v2"], redesign: true });
+        return Response.json({
+          edition: "team",
+          api: ["v2"],
+          redesign: newDesign,
+        });
       return Response.json({ error: "not served" }, { status: 404 });
     },
     { preconnect: originalFetch.preconnect },
   );
 });
 
+/** Whether getDeployment offers the new design; on only for the Inbox tests below. */
+let newDesign = false;
+
 afterEach(() => {
   cleanup();
   queryClient.clear();
-  setCurrentOrganization(undefined);
+  newDesign = false;
 });
 
 afterAll(async () => {
@@ -222,6 +229,7 @@ const footLink = (card: HTMLElement) =>
 
 /** Draw a scene where the new design is on, once the app knows it is. */
 async function drawInbox(scene: TasksScene) {
+  newDesign = true;
   setCurrentOrganization("default");
   const view = draw(scene);
   await waitFor(() => {
@@ -306,9 +314,11 @@ test("what was dismissed lists each with its day, read from the server's day, an
     "dismissed",
     "dismissed",
   ]);
-  // The day words come from the entry's day against the server's, never this machine's clock.
-  expect(rows[0]?.textContent).toContain("Today");
-  expect(rows[1]?.textContent).toContain("Yesterday");
+  // Each day is the entry's against the server's day, never this machine's clock, so it holds any day.
+  expect(rows.map((row) => row.getAttribute("data-entry-day"))).toEqual([
+    "today",
+    "yesterday",
+  ]);
   expect(within(card).queryByRole("button", { name: "Open" })).toBeNull();
 });
 

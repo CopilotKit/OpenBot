@@ -319,17 +319,20 @@ function EntryRow({
   words: Record<Place, string>;
   open?: boolean;
   /** The day it was done or dismissed on, said instead of where it sits. */
-  when?: string;
+  when?: { key: string; words: string };
 }) {
   const place = entryPlace(entry);
   const Icon = kindIcon(entry.kind, place);
-  const meta = [when ?? words[place], entry.bots[0]].filter(Boolean).join(" · ");
+  const meta = [when?.words || words[place], entry.bots[0]]
+    .filter(Boolean)
+    .join(" · ");
   const quiet = place === "done" || place === "dismissed";
   return (
     <Item
       data-entry={entry.id}
       data-entry-place={place}
       data-entry-state={entry.state}
+      {...(when ? { "data-entry-day": when.key } : {})}
       size="sm"
     >
       <ItemMedia variant="icon">
@@ -517,19 +520,28 @@ export function RequestsReadCard({
   );
 }
 
-/** A day, YYYY-MM-DD, as a heading says it: Today, Yesterday, or the date. */
-export function dayWords(day: string, today: string | null): string {
-  if (today && day === today) return "Today";
+/**
+ * A day, YYYY-MM-DD, against the server's today: `today`, `yesterday` or the day itself, and its words
+ * (Today, Yesterday, or the date). Never this device's clock or zone: the person's day is the server's.
+ */
+export function dayOf(
+  day: string,
+  today: string | null,
+): { key: string; words: string } {
+  if (today && day === today) return { key: "today", words: "Today" };
   const at = Date.parse(`${day}T00:00:00Z`);
-  if (Number.isNaN(at)) return "";
+  if (Number.isNaN(at)) return { key: day, words: "" };
   if (today && Date.parse(`${today}T00:00:00Z`) - at === 86_400_000)
-    return "Yesterday";
-  return new Intl.DateTimeFormat(undefined, {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  }).format(at);
+    return { key: "yesterday", words: "Yesterday" };
+  return {
+    key: day,
+    words: new Intl.DateTimeFormat(undefined, {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    }).format(at),
+  };
 }
 
 /** What the person finished or dismissed (`read_history`), newest first, each with its day. */
@@ -573,7 +585,7 @@ export function HistoryReadCard({
                   entry={entry}
                   open={false}
                   words={words}
-                  {...(entry.day ? { when: dayWords(entry.day, today) } : {})}
+                  {...(entry.day ? { when: dayOf(entry.day, today) } : {})}
                 />
               </Fragment>
             ))}
