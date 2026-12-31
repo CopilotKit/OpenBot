@@ -1,4 +1,5 @@
 import { sessionStore } from "@openbot/shared/browser-storage";
+import { useCallback, useSyncExternalStore } from "react";
 import { keptByThePage } from "@/lib/page-memory";
 import type { QueuedMessage } from "./queue";
 import { personalKey } from "./saved-draft";
@@ -76,6 +77,25 @@ function isQueuedMessage(value: unknown): value is QueuedMessage {
     typeof message.text === "string" &&
     Array.isArray(message.commandIds) &&
     Array.isArray(message.attachments)
+  );
+}
+
+/**
+ * The name a conversation's queue is kept under: the screen that queues into it and anything that
+ * asks what waits in it (Hand back, `useMainChatView`) name it the same way.
+ */
+export function conversationQueueKey(conversationId: string): string {
+  return `conversation:${conversationId}`;
+}
+
+/** How many messages wait in this queue now, kept current as it changes. */
+export function useQueuedCount(key: string): number {
+  return useSyncExternalStore(
+    useCallback(
+      (changed: () => void) => onQueuedInChanged(key, changed),
+      [key],
+    ),
+    () => queuedIn(key).length,
   );
 }
 

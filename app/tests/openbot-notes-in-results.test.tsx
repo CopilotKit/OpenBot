@@ -388,6 +388,30 @@ const MORE_ANSWERS: { tool: string; result: string }[] = [
   },
   // A shared conversation: a person added, the server's answer settings-tool-cards-shared-conversations.test.tsx draws.
   { tool: "manage_shared_conversation", result: ADDED_RESULT },
+  // The Bot rail read: the order arrange-my-bots-card.test.tsx draws, a Bot and a group of one.
+  {
+    tool: "arrange_my_bots",
+    result: read({
+      action: "show",
+      order: {
+        entries: [
+          {
+            kind: "bot",
+            bot: { botId: "ledger", name: "Ledger", avatarSeed: "ledger" },
+          },
+          {
+            kind: "group",
+            group: {
+              id: "grp_research",
+              name: "Research",
+              folded: false,
+              bots: [{ botId: "scout", name: "Scout", avatarSeed: "scout" }],
+            },
+          },
+        ],
+      },
+    }),
+  },
   // Usage: the shape settings-tool-cards-usage.fixture.tsx draws (a page that renders on import).
   {
     tool: "get_usage",
