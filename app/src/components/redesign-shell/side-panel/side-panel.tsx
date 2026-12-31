@@ -11,7 +11,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { IconArrowLeft, IconX } from "@/components/icons";
+import { IconArrowLeft, IconSearch, IconX } from "@/components/icons";
+import {
+  COMMAND_MENU_KEYS,
+  CommandMenuKeys,
+  openCommandMenu,
+} from "@/components/navigation/command-menu";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import {
@@ -75,6 +80,11 @@ export function useSidePanel(): SidePanel {
 }
 
 export type PanelOptions = {
+  /**
+   * What the head's title draws in place of `label`, such as the phone's Subthreads chooser. `label`
+   * still names the panel for Back.
+   */
+  title?: ReactNode;
   /** The panel's own controls, in its head just before Close. */
   actions?: ReactNode;
   /** Fill the screen (the phone's Subthreads and Bots tabs). */
@@ -368,7 +378,7 @@ function PanelHead({ compact = false }: { compact?: boolean }) {
     id: TITLE_ID,
     ref: host.titleRef,
     tabIndex: -1,
-    children: host.shown.label,
+    children: host.shown.title ?? host.shown.label,
   };
   return (
     <div className="side-panel-head">
@@ -408,6 +418,26 @@ function PanelHead({ compact = false }: { compact?: boolean }) {
           }
         />
         <TooltipContent side="bottom">Close panel</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              aria-haspopup="dialog"
+              aria-keyshortcuts={COMMAND_MENU_KEYS}
+              aria-label="Search OpenBot"
+              className="side-panel-search"
+              onClick={openCommandMenu}
+              size="icon"
+              variant="ghost"
+            >
+              <IconSearch aria-hidden />
+            </Button>
+          }
+        />
+        <TooltipContent side="bottom">
+          Search OpenBot <CommandMenuKeys />
+        </TooltipContent>
       </Tooltip>
     </div>
   );

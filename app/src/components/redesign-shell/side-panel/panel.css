@@ -245,6 +245,19 @@
   letter-spacing: -0.03em;
 }
 
+:root[data-redesign] .side-panel[data-phone] .side-panel-body {
+  padding: 4px 8px calc(20px + env(safe-area-inset-bottom));
+  scroll-padding-block: 8px calc(36px + env(safe-area-inset-bottom));
+}
+
+/* The phone's Subthreads and Bots: centred at 620px on a wide phone held sideways. */
+:root[data-redesign]
+  .side-panel[data-phone][data-full-screen]
+  .side-panel-body {
+  padding-inline: max(8px, calc((100% - 620px) / 2));
+  padding-bottom: 12px;
+}
+
 :root[data-redesign] .side-panel[data-phone] .side-panel-row {
   min-height: 48px;
   font-size: var(--text-15);

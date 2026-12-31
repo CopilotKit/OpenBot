@@ -7,11 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { RedesignFrame } from "@/components/redesign-shell/frame";
-import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
-import {
-  PhoneSubthreadList,
-  phoneSubthreadListActions,
-} from "@/components/redesign-shell/subthread-list/phone-subthread-list";
+import { useOpenPhoneList } from "@/components/redesign-shell/side-panel/phone-list";
 import type { WrapRow } from "@/components/redesign-shell/subthread-list/row";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
@@ -322,19 +318,12 @@ const swipe: WrapRow = (row, { pinned, togglePin }) => (
 
 /** `?frame=phone`: the real frame, around a page whose button opens the phone's Subthreads. */
 function PhonePage() {
-  const panel = useSidePanel();
+  const openPhoneList = useOpenPhoneList();
   return (
     <main className="p-16">
       <button
         id="open-subthreads"
-        onClick={() =>
-          panel.open(
-            { name: "subthreads", chat: null, bot: null },
-            "Subthreads",
-            <PhoneSubthreadList wrapRow={swipe} />,
-            { fullScreen: true, actions: phoneSubthreadListActions() },
-          )
-        }
+        onClick={() => openPhoneList("chats", { wrapRow: swipe })}
         type="button"
       >
         Subthreads

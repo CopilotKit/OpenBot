@@ -35,6 +35,7 @@ export function RedesignFrame() {
       delete root.dataset.redesign;
     };
   }, []);
+  // TODO(A6): wrap in DuplicateBotProvider open={(botId) => …} (duplicate-bot.tsx) once A6 is fused.
   return (
     <KeptStateProvider>
       <ShellProvider>
@@ -114,6 +115,7 @@ function Shell() {
         </div>
       </div>
       <SidePanelHost />
+      {/* TODO(A7): {shell.small ? <PhoneShell openList={openPhoneList} closeList={() => panel.close()} listShown={…} /> : null} once redesign-phone's PhoneShell is fused. */}
     </div>
   );
 }

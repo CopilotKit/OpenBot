@@ -69,33 +69,44 @@ export function PhoneSubthreadList({
   botId?: string;
   wrapRow?: WrapRow;
 }) {
-  const [chosen, setChosen] = useState(botId);
-  const [choosing, setChoosing] = useState(false);
-  const bots = useBots();
-  useLayoutEffect(() => show(chosen), [chosen]);
-  const name = bots.find((bot) => bot.id === chosen)?.name ?? "";
+  // The Bot it opens on; after that the title (`PhoneSubthreadTitle`) chooses.
+  useLayoutEffect(() => show(botId), [botId]);
+  const chosen = useShownBot();
   const scope: ShellScope = chosen
     ? { kind: "bot", botId: chosen }
     : { kind: "home" };
   return (
     <div className="phone-subthreads" id="phoneSubthreads">
-      <div className="phone-scope">
-        <button
-          aria-description={
-            chosen ? `Showing ${name}. Choose a different Bot.` : undefined
-          }
-          aria-haspopup="dialog"
-          className="byBot"
-          data-choose-scope=""
-          onClick={() => setChoosing(true)}
-          title="Show subthreads by Bot"
-          type="button"
-        >
-          <span>{chosen ? name : "All Bots"}</span>
-          <ListIcon.choose aria-hidden="true" />
-        </button>
-      </div>
       <ScopedList key={scopeKey(scope)} phone scope={scope} wrapRow={wrapRow} />
+    </div>
+  );
+}
+
+/**
+ * The panel's title on the phone's Subthreads, as the design draws it: whose subthreads are shown,
+ * All Bots or one Bot, as a button that chooses another.
+ */
+export function PhoneSubthreadTitle() {
+  const chosen = useShownBot();
+  const [choosing, setChoosing] = useState(false);
+  const bots = useBots();
+  const name = bots.find((bot) => bot.id === chosen)?.name ?? "";
+  return (
+    <>
+      <button
+        aria-description={
+          chosen ? `Showing ${name}. Choose a different Bot.` : undefined
+        }
+        aria-haspopup="dialog"
+        className="byBot"
+        data-choose-scope=""
+        onClick={() => setChoosing(true)}
+        title="Show subthreads by Bot"
+        type="button"
+      >
+        <span>{chosen ? name : "All Bots"}</span>
+        <ListIcon.choose aria-hidden="true" />
+      </button>
       <BotChoices
         bots={bots}
         chosen={chosen}
@@ -104,11 +115,11 @@ export function PhoneSubthreadList({
         open={choosing}
         pick={(next) => {
           setChoosing(false);
-          setChosen(next);
+          show(next);
         }}
         title="Show subthreads from"
       />
-    </div>
+    </>
   );
 }
 

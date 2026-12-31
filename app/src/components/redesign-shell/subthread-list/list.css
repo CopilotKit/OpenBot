@@ -941,15 +941,7 @@
   padding: 0 0 20px;
 }
 
-#phoneSubthreads .phone-scope {
-  display: flex;
-  flex: none;
-  align-items: center;
-  min-width: 0;
-  margin-block-end: 4px;
-}
-
-#phoneSubthreads .byBot {
+.side-panel-title .byBot {
   justify-content: flex-start;
   gap: 8px;
   max-width: 100%;
@@ -964,23 +956,23 @@
   text-align: start;
 }
 
-#phoneSubthreads .byBot > span {
+.side-panel-title .byBot > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-#phoneSubthreads .byBot > .icon {
+.side-panel-title .byBot > .icon {
   width: 14px;
   height: 14px;
   color: var(--list-muted);
 }
 
-#phoneSubthreads .byBot:is(:hover, :focus-visible) {
+.side-panel-title .byBot:is(:hover, :focus-visible) {
   background: var(--list-hover);
 }
 
-#phoneSubthreads .byBot:focus-visible {
+.side-panel-title .byBot:focus-visible {
   outline-offset: -3px;
 }
 
