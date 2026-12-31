@@ -214,6 +214,9 @@ none.
   conversation**. From a conversation with one Bot, press **Add people** in its header. Either way,
   **To:** fills with its people and Bots; add anyone else, then send. The one you started from stays
   as it was, and nothing said there is copied in: a shared conversation starts empty.
+- **Finding it.** A shared conversation is listed under each of its Bots, among that Bot's
+  subthreads, newest first, and under **You're driving** when you show only those. Press it to open
+  it.
 - **Asking a Bot.** Start your message with @ and the Bot's name. A Bot answers only when you name
   it, as in Slack and Microsoft Teams, so people can talk to each other without a Bot butting in. You
   can name several Bots in one message. A message that names no Bot is for the people, unless you're
