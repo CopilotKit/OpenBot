@@ -1,0 +1,49 @@
+/**
+ * Whether the signed-in person gets the new design on the phone, and which parts of it this server serves.
+ *
+ * One switch: `redesign` on what this OpenBot offers the person (getDeployment), offered to a deployment's test
+ * organizations first, the way Bot Admin is, and read here as the web app reads it. Absent (a server from before it)
+ * or false, the phone keeps today's app unchanged. True, the phone draws the new design, and each part that needs the
+ * server shows only where the server says it serves it:
+ *
+ * - `mainConversations`: a main chat per Bot, its subthreads, who drives each, work tags and unread from the server.
+ * - `personalOrder`: the person's own Bot order and groups, pin order, archive and restore.
+ * - `requests`: what the person's Bots wait on them for, one record each, for the dock and Inbox.
+ *
+ * A capability without the switch shows nothing new; the switch without a capability shows the new look over today's
+ * behaviour for that part. Nothing is ever reconstructed from the existence of an address.
+ *
+ * Screens read it through `useRedesign` (./use-redesign.ts); this file stays free of the app's packages so its rule is
+ * tested on its own.
+ */
+import type { Deployment } from "./api/generated/model";
+
+/** What of the new design this answer offers the person. */
+export type RedesignOffer = {
+  /** The new design at all. Everything below is false while this is. */
+  on: boolean;
+  mainConversations: boolean;
+  personalOrder: boolean;
+  requests: boolean;
+};
+
+/** Nothing of the new design: an older server, nobody signed in, or a person outside the test group. */
+export const REDESIGN_OFF: RedesignOffer = {
+  on: false,
+  mainConversations: false,
+  personalOrder: false,
+  requests: false,
+};
+
+/** What of the new design a deployment answer offers. Only an exact `true` turns anything on. */
+export function redesignOffer(
+  deployment: Deployment | undefined | null,
+): RedesignOffer {
+  if (deployment?.redesign !== true) return REDESIGN_OFF;
+  return {
+    on: true,
+    mainConversations: deployment.mainConversations === true,
+    personalOrder: deployment.personalOrder === true,
+    requests: deployment.requests === true,
+  };
+}
