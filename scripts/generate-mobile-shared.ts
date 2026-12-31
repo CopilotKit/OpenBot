@@ -167,7 +167,7 @@ export async function toolNameFile(): Promise<string> {
     // out, so the copy is the same wherever it is written from.
     const clean = code
       .split("\n")
-      .filter((line) => !/^\/\/ \S+\.[cm]?[jt]sx?$/.test(line))
+      .filter((line) => !/^\/\/ \S*\/\S+\.[a-z]+$/.test(line))
       .join("\n");
     return `${TOOL_NAME_HEADER}${clean}`;
   } finally {

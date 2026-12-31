@@ -8973,7 +8973,6 @@ function lookSentences(look) {
     lookCostSentence(look)
   ].filter(Boolean).join(" ");
 }
-// node_modules/.bun/cldr-bcp47@49.0.0/node_modules/cldr-bcp47/bcp47/timezone.json
 var timezone_default = {
   version: {
     _number: "$Revision$"
