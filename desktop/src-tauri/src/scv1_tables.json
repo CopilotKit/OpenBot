@@ -748,8 +748,9 @@
       "person": "content <> ''"
     },
     "proactive_pauses": {
-      "class": "history",
-      "why": "Check-in runtime: pauses, the hourly slot, pings sent, suggestions raised and events checked. The check-ins themselves are carried (schedules)."
+      "class": "read-here",
+      "said": "the check-ins that are paused",
+      "person": "paused_at is not null"
     },
     "proactive_people": {
       "class": "history",
