@@ -46,6 +46,10 @@ import type { ConversationSummary } from "./api/generated/model";
 import { getModelCatalogue } from "./api/generated/models/models";
 import { getPerson } from "./api/generated/people/people";
 import { listProactivityActivity } from "./api/generated/proactivity-activity/proactivity-activity";
+import {
+  getRequest,
+  listRequests,
+} from "./api/generated/requests/requests";
 import { getRoutine, listRoutines } from "./api/generated/routines/routines";
 import {
   getMorningBriefSettings,
@@ -68,6 +72,7 @@ export const KINDS = {
   routines: ["routines"],
   computers: ["computers"],
   conversations: ["conversations"],
+  requests: ["requests"],
 } as const;
 
 /** getRoutine's answer for a routine that isn't there, or isn't the person's. */
@@ -208,6 +213,31 @@ export const queries = {
     queryFn: () => getConversation(ORGANIZATION_ID, channelId),
   }),
   /** What waits on the person: the actions their Bots asked about, and the questions they asked. */
+  /**
+   * Every request a Bot waits on the person for, still open: its own and those of Bots it handed work to, every page.
+   * With a conversation, only that conversation's; without, the Bot's whole work (its main chat's dock). Read again
+   * when the socket says `requests` changed (./live-updates.ts).
+   */
+  openRequests: (botId: string, conversationId: string | null) => ({
+    queryKey: [...KINDS.requests, "open", botId, conversationId],
+    queryFn: () =>
+      everyPage(
+        (page) =>
+          listRequests(ORGANIZATION_ID, ME, {
+            ...page,
+            state: "open",
+            botId,
+            ...(conversationId ? { conversationId } : {}),
+          }),
+        (page) => page.requests,
+      ),
+  }),
+  /** One request as the server has it now: after an answer may have been lost on the way, or refused as changed. */
+  request: (requestId: string) => ({
+    queryKey: [...KINDS.requests, "one", requestId],
+    queryFn: () => getRequest(ORGANIZATION_ID, ME, requestId),
+    staleTime: 0,
+  }),
   approvalInbox: () => ({
     queryKey: [...KINDS.approvals, "inbox"],
     queryFn: loadApprovalInbox,
