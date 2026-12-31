@@ -19,7 +19,6 @@ import {
 } from "../src/approval-words";
 import { chatModelOptions } from "../src/chat-model";
 import { ItemCard } from "../src/check-ins";
-import { InboxGallery } from "../src/inbox/inbox-gallery";
 import {
   AccessLost,
   BotOrb,
@@ -97,6 +96,8 @@ import {
   IconTool,
   IconTrash,
 } from "../src/icons";
+import { ImportGallery } from "../src/imports/gallery";
+import { InboxGallery } from "../src/inbox/inbox-gallery";
 import { MainChatGallery } from "../src/main-chat/gallery";
 import { BotRow, GripGlyph } from "../src/personal-order/bot-row";
 import { GroupHeading } from "../src/personal-order/group-heading";
@@ -1302,6 +1303,11 @@ export default function Gallery() {
 
         <Part only={params.only} title="Inbox">
           <InboxGallery />
+        </Part>
+
+        {/* Import, from Account in the new design (src/imports/gallery.tsx). */}
+        <Part only={params.only} title="Import">
+          <ImportGallery />
         </Part>
       </ScrollScreen>
       <SearchBar

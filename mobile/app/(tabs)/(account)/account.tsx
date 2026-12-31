@@ -25,6 +25,7 @@ import {
   IconBuilding,
   IconChecks,
   IconClock,
+  IconDownload,
   IconHierarchy2,
   IconLogout,
   IconPlug,
@@ -33,6 +34,7 @@ import {
   IconTrash,
   type TablerIcon,
 } from "../../../src/icons";
+import { importOffered } from "../../../src/imports/offered";
 import { unregisterPush } from "../../../src/notifications";
 import { queries } from "../../../src/queries";
 import { useShareDetails, VERSION_LINE } from "../../../src/share-details";
@@ -158,6 +160,14 @@ export default function Account() {
             title="Chief of Staff"
             {...(chiefOfStaff.data.chiefOfStaff ? {} : { value: "Set up" })}
             onPress={() => router.push("/chief-of-staff")}
+          />
+        ) : null}
+        {/* Import, as the design's phone Account draws it under Preferences (src/imports). */}
+        {importOffered(redesign) ? (
+          <AccountRow
+            icon={IconDownload}
+            title="Import"
+            onPress={() => router.push("/import")}
           />
         ) : null}
         <AccountHeading title="Your Bots" />
