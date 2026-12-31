@@ -39,6 +39,38 @@ function invalidateDesktop(queryClient: QueryClient) {
 }
 
 /**
+ * Open earlier OpenBot. The desktop app gives its warning in its own dialog; with its Open, it
+ * shows setup, which starts it with its routines off, and this page goes with it.
+ */
+export function openEarlierOpenBotMutationOptions() {
+  return mutationOptions({
+    mutationFn: (): Promise<void> => invokeDesktop("open_earlier"),
+  });
+}
+
+/**
+ * Remove earlier OpenBot. The desktop app asks its question in its own dialog, and removes it only
+ * on that dialog's Remove: the page never says yes. Rejects with the desktop app's sentence when
+ * parts of it couldn't be removed; the section is read again either way.
+ */
+export function removeEarlierOpenBotMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (): Promise<string[]> => invokeDesktop("remove_earlier"),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: desktopKeys.earlier }),
+  });
+}
+
+/** Try again, after the earlier OpenBot didn't stop. */
+export function stopEarlierOpenBotMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (): Promise<void> => invokeDesktop("stop_earlier"),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: desktopKeys.earlier }),
+  });
+}
+
+/**
  * Restart OpenBot's processes. The desktop app ends each one and its supervisor starts it again;
  * the containers, the database among them, keep running. This page's requests fail for the few
  * seconds that takes.

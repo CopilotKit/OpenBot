@@ -46,6 +46,10 @@ type Deferred<T> = {
 let invokeCalls: Array<{ command: string; args?: unknown }> = [];
 /** What `move_waiting_now` answers: a move that waits for the person, or none. */
 let waitingNow: unknown = null;
+/** What `move_kept_now` answers: whether the earlier OpenBot kept here is open for a look. */
+let keptNow = false;
+/** What `scv1_moved_to_cloud` answers: said in place of the earlier OpenBot's offer, or nothing. */
+let movedNow: string | null = null;
 let invokeHandler: Invoke = async () => {
   throw new Error("invoke handler was not installed");
 };
@@ -76,6 +80,10 @@ mock.module("@tauri-apps/api/core", () => ({
       return typeof waitingNow === "function"
         ? Promise.resolve().then(waitingNow as () => unknown)
         : Promise.resolve(waitingNow);
+    // Asked at a connected launch: the earlier OpenBot kept here after its move (`keptNow`), or none.
+    if (command === "move_kept_now") return Promise.resolve(keptNow);
+    // Asked with the earlier OpenBot's offer: why none is made (`movedNow`), or nothing to say.
+    if (command === "scv1_moved_to_cloud") return Promise.resolve(movedNow);
     // What the window tells the log when an answer reaches it: not a step either.
     if (command === "local_eval_answer_landed") {
       answerNotes.push(args);
@@ -167,6 +175,8 @@ afterEach(() => {
   localStorage.clear();
   invokeCalls = [];
   waitingNow = null;
+  keptNow = false;
+  movedNow = null;
   localSteps = null;
   progressListeners.clear();
   quitListeners.clear();
@@ -1679,6 +1689,60 @@ test("a launch that is connected and signed in opens OpenBot and asks nothing of
   expect(strays).toEqual([]);
 });
 
+test("on OpenBot Cloud with the earlier OpenBot kept here, a launch opens OpenBot Cloud directly: Open and Remove are in Settings", async () => {
+  keptNow = false;
+  const strays = connectedShell({
+    connection: { mode: "connected", address: ELSEWHERE, signedIn: true },
+    scv1_found: false,
+    show_connected: null,
+  });
+  const view = await renderApp();
+  await view.findByText("Opening OpenBot…");
+  expect(
+    view.queryByRole("heading", { name: "Your earlier OpenBot" }),
+  ).toBeNull();
+  expect(asked().map((call) => call.command)).toEqual([
+    "connection",
+    "scv1_found",
+    "show_connected",
+  ]);
+  expect(strays).toEqual([]);
+});
+
+test("Open earlier OpenBot in Settings reopens the window on it: the launch starts the earlier OpenBot, and opens nothing of OpenBot Cloud", async () => {
+  keptNow = true;
+  const strays = connectedShell({
+    connection: { mode: "connected", address: ELSEWHERE, signedIn: true },
+    scv1_found: false,
+    show_connected: null,
+  });
+  const view = await renderApp();
+  // OpenBot on this computer's own launch: it asks this computer's commands.
+  await waitFor(() => expect(strays.length).toBeGreaterThan(0));
+  expect(
+    view.queryByRole("heading", { name: "Your earlier OpenBot" }),
+  ).toBeNull();
+  expect(view.queryByRole("button", { name: "Open OpenBot Cloud" })).toBeNull();
+  expect(asked().map((call) => call.command)).not.toContain("show_connected");
+});
+
+test("signed out, the first screen says why the earlier OpenBot isn't offered: moved to OpenBot Cloud, or its record unreadable", async () => {
+  for (const said of [
+    "Your earlier OpenBot already moved to OpenBot Cloud.",
+    "OpenBot couldn't read the record of an earlier move, so it won't bring your earlier OpenBot over. Nothing was changed. If you never moved it to OpenBot Cloud, contact support and we'll help you move it.",
+  ]) {
+    movedNow = said;
+    connectedShell({
+      connection: { mode: "connected", address: ELSEWHERE, signedIn: false },
+      take_connection_notice: null,
+      scv1_found: false,
+    });
+    const view = await renderApp();
+    expect(await view.findByText(said)).toBeTruthy();
+    view.unmount();
+  }
+});
+
 test("a launch after a restart opens on the move that waits for the person, and finishing it opens OpenBot", async () => {
   waitingNow = {
     notes: [
@@ -1828,6 +1892,71 @@ test("a launch on this computer after a move whose finish ended with nothing sen
     1,
   );
   expect(commands).not.toContain("show_connected");
+});
+
+test("a launch after a move whose last check got no answer offers OpenBot on this computer again, and a refusal says why", async () => {
+  waitingNow = {
+    notes: [],
+    key: "k1",
+    checked: false,
+    confirmNeeded: false,
+    wayBack: true,
+  };
+  const said = "Your routines may already run in OpenBot Cloud.";
+  const tries = [
+    () => {
+      throw { said };
+    },
+    () => null,
+  ];
+  const strays = connectedShell({
+    connection: THIS_COMPUTER,
+    scv1_found: false,
+    move_earlier_text: [],
+    move_give_up: () => tries.shift()?.(),
+  });
+  const view = await renderApp();
+  expect(await view.findByRole("button", { name: "Check again" })).toBeTruthy();
+  const back = view.getByRole("button", {
+    name: "Use OpenBot on this computer again",
+  });
+  await userEvent.click(back);
+  await view.findByText(said);
+  // Given up on the second try: the shell takes the window on from here.
+  await userEvent.click(back);
+  await waitFor(() =>
+    expect(
+      invokeCalls
+        .filter((call) => call.command === "move_give_up")
+        .map((call) => call.args),
+    ).toEqual([{ key: "k1" }, { key: "k1" }]),
+  );
+  const commands = invokeCalls.map((call) => call.command);
+  expect(commands).not.toContain("move_finish");
+  expect(commands).not.toContain("show_connected");
+  expect(strays).toEqual([]);
+});
+
+test("a launch after a move whose routines may already run in OpenBot Cloud offers no way back", async () => {
+  waitingNow = {
+    notes: [],
+    key: "k1",
+    checked: false,
+    confirmNeeded: false,
+    wayBack: false,
+    noWayBack: "OpenBot on this computer is stopped.",
+  };
+  connectedShell({
+    connection: THIS_COMPUTER,
+    scv1_found: false,
+    move_earlier_text: [],
+  });
+  const view = await renderApp();
+  await view.findByText("OpenBot on this computer is stopped.");
+  expect(view.getByRole("button", { name: "Check again" })).toBeTruthy();
+  expect(
+    view.queryByRole("button", { name: "Use OpenBot on this computer again" }),
+  ).toBeNull();
 });
 
 test("a launch after the sign-in ended says so once, with the address filled in and Sign in again", async () => {
@@ -9712,6 +9841,39 @@ test("mount navigates to OpenBot only when the selected root is already owned an
   };
 
   await renderApp();
+  await waitFor(() =>
+    expect(invokeCalls).toContainEqual({ command: "show_openbot" }),
+  );
+});
+
+/**
+ * The move's result promised "OpenBot removes what is still here the next time it starts". This
+ * launch tried (`scv1_leftovers`), and some of it is still here: the window says so in the same
+ * lines before OpenBot shows, and Continue opens it.
+ */
+test("a launch whose try at removing the earlier OpenBot's leftovers didn't finish says what is still here before OpenBot opens", async () => {
+  const root = "/tmp/openbot-owned-running-root";
+  const still =
+    "Still on this computer: OpenBot's software ghcr.io/copilotkit/openbot:sha256-3f4c.";
+  const next = "OpenBot removes what is still here the next time it starts.";
+  setupRootConfiguration(root, async () => emptyConfiguration());
+  const setupHandler = invokeHandler;
+  invokeHandler = async (command, args) => {
+    if (command === "already_running") return true;
+    if (command === "scv1_leftovers") return [still, next];
+    return setupHandler(command, args);
+  };
+
+  const view = await renderApp();
+  const region = await view.findByRole("region", {
+    name: "Still on this computer",
+  });
+  expect(region.textContent).toContain(still);
+  expect(region.textContent).toContain(next);
+  expect(invokeCalls.some((call) => call.command === "show_openbot")).toBe(
+    false,
+  );
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
   await waitFor(() =>
     expect(invokeCalls).toContainEqual({ command: "show_openbot" }),
   );
