@@ -1,0 +1,164 @@
+import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import type {
+  AnswerBotRequestBody,
+  BotRequestAnswer,
+} from "@/lib/api/generated/model";
+import {
+  answerRequest,
+  bringBackRequest,
+  deferRequest,
+} from "@/lib/api/generated/requests/requests";
+import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { approvalsKey } from "@/lib/approvals";
+import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { ClientError } from "@/lib/client";
+import { inBackground } from "@/lib/in-background";
+import { type BotRequest, ME, requestKeys } from "@/lib/requests/queries";
+
+/**
+ * Writes to a request: answer it, put it off until Later, bring it back. Each names the version the
+ * person saw, and each goes once however often it is pressed: one Idempotency-Key per request and
+ * version until the server has answered it, so a second press, or a retry after a dropped
+ * connection, is the same write.
+ */
+
+const keys = new Map<string, string>();
+const keyFor = (write: string, request: BotRequest) => {
+  const name = `${write}:${request.id}@${request.version}`;
+  let key = keys.get(name);
+  if (!key) {
+    key = idempotencyKey();
+    keys.set(name, key);
+  }
+  return { name, key };
+};
+
+/** The request, as the server now has it, in every list of open requests that holds it. */
+function settle(queryClient: QueryClient, request: BotRequest) {
+  queryClient.setQueriesData<BotRequest[]>(
+    { queryKey: ["requests", "open"] },
+    (list) =>
+      list?.flatMap((one) =>
+        one.id !== request.id
+          ? [one]
+          : request.state === "open"
+            ? [request]
+            : [],
+      ),
+  );
+  queryClient.setQueryData(requestKeys.one(request.id), request);
+}
+
+function readAgain(queryClient: QueryClient) {
+  inBackground(
+    queryClient.invalidateQueries({ queryKey: ["requests", "open"] }),
+    queryClient.invalidateQueries({ queryKey: approvalsKey }),
+    queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
+  );
+}
+
+/**
+ * Why the server would not take an answer: the request changed since the person saw it (a new
+ * version to review), or it no longer waits (answered elsewhere, out of time, or withdrawn). Each
+ * carries the request as it stands and the answer that was not sent, so the person can copy it or
+ * let it go. Nothing was applied.
+ */
+export type RequestConflict = {
+  code: "REQUEST_CHANGED" | "REQUEST_CLOSED";
+  request: BotRequest | undefined;
+  unsent: BotRequestAnswer | undefined;
+};
+
+export function conflictOf(error: unknown): RequestConflict | null {
+  if (!(error instanceof ClientError) || error.status !== 409) return null;
+  const code =
+    error.code === "REQUEST_CHANGED" ? "REQUEST_CHANGED" : "REQUEST_CLOSED";
+  const body = error.body ?? {};
+  return {
+    code,
+    request: body.request as BotRequest | undefined,
+    unsent: body.unsent as BotRequestAnswer | undefined,
+  };
+}
+
+/** Whether the answer never reached a verdict: the connection dropped, so the server may have it. */
+export const lostOnTheWay = (error: unknown) => !(error instanceof ClientError);
+
+/** One of: a decision on an approval, the person's words on a question, a choice on a paused run. */
+export type RequestAnswer = Omit<AnswerBotRequestBody, "version">;
+
+/** Answer a request, at the version the person saw. The answer is the server's to carry to the Bot. */
+export const answerRequestMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationFn: ({
+      request,
+      answer,
+    }: {
+      request: BotRequest;
+      answer: RequestAnswer;
+    }) => {
+      const { key } = keyFor("answer", request);
+      return answerRequest(
+        organizationId(),
+        ME,
+        request.id,
+        { version: request.version, ...answer },
+        { "Idempotency-Key": key },
+        { fallback: "Your answer couldn't be sent. Try again." },
+      );
+    },
+    onSuccess: (answered, { request }) => {
+      keys.delete(keyFor("answer", request).name);
+      settle(queryClient, answered);
+      readAgain(queryClient);
+    },
+    onError: (error, { request }) => {
+      // A verdict from the server ends this write; a dropped connection keeps its key for the retry.
+      if (lostOnTheWay(error)) return;
+      keys.delete(keyFor("answer", request).name);
+      const conflict = conflictOf(error);
+      if (conflict?.request) settle(queryClient, conflict.request);
+      if (conflict) readAgain(queryClient);
+    },
+  });
+
+/** Put a request off until Later, at the version the person saw. Nothing is decided. */
+export const deferRequestMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationFn: ({ request }: { request: BotRequest }) =>
+      deferRequest(
+        organizationId(),
+        ME,
+        request.id,
+        { version: request.version },
+        { "Idempotency-Key": keyFor("later", request).key },
+        { fallback: "Couldn't save it for later. Try again." },
+      ),
+    onSettled: (_answer, _error, { request }) => {
+      keys.delete(keyFor("later", request).name);
+    },
+    onSuccess: (deferred) => {
+      settle(queryClient, deferred);
+      readAgain(queryClient);
+    },
+  });
+
+/** Bring a request back from Later, so it waits with the rest again. Nothing is decided. */
+export const bringBackRequestMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationFn: ({ request }: { request: BotRequest }) =>
+      bringBackRequest(
+        organizationId(),
+        ME,
+        request.id,
+        { "Idempotency-Key": keyFor("back", request).key },
+        { fallback: "Couldn't bring it back. Try again." },
+      ),
+    onSettled: (_answer, _error, { request }) => {
+      keys.delete(keyFor("back", request).name);
+    },
+    onSuccess: (back) => {
+      settle(queryClient, back);
+      readAgain(queryClient);
+    },
+  });
