@@ -401,7 +401,7 @@ function sharedSummary(isPublic: boolean): string {
  * Last, for a Bot OpenBot doesn't run, whether it may run on this OpenBot's models: an admin's switch
  * (`model-gateway-row.tsx`).
  */
-function ConnectionSection({ agent }: { agent: AgentProfile }) {
+export function ConnectionSection({ agent }: { agent: AgentProfile }) {
   if (!hasConnection(agent)) return null;
   const editable = agent.canManage;
   return (

@@ -143,6 +143,8 @@ function serving(
       current = { ...current, pinned: true };
       return noContent();
     }
+    // Any other write is kept, so a test sees what was asked of the server.
+    if (sent.method !== "GET") writes.push(sent);
     return new Response(null, { status: 404 });
   }) as unknown as typeof fetch;
 }
@@ -158,6 +160,9 @@ function Opener({ botId }: { botId: string }) {
     </button>
   );
 }
+
+/** The router of the page drawn last, to read where the page is. */
+let shownRouter: { state: { location: { pathname: string } } } | null = null;
 
 function draw(botId: string, duplicate?: OpenDuplicate) {
   const page = (
@@ -182,6 +187,7 @@ function draw(botId: string, duplicate?: OpenDuplicate) {
     history: createMemoryHistory({ initialEntries: ["/"] }),
     routeTree: root,
   });
+  shownRouter = router;
   return render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router as never} />
@@ -319,11 +325,7 @@ test("Setup opens in the panel, Back returns to Bot settings, and Duplicate Bot 
   fireEvent.click(within(panel).getByRole("button", { name: /Setup/ }));
   const setup = await view.findByRole("complementary", { name: "Setup" });
   expect(within(setup).getByText("Compare equal periods.")).toBeTruthy();
-  expect(
-    within(setup)
-      .getByRole("link", { name: /Edit setup/ })
-      .getAttribute("href"),
-  ).toBe("/bots/growth/setup");
+  expect(within(setup).queryByRole("link", { name: /Edit setup/ })).toBeNull();
 
   fireEvent.click(within(setup).getByRole("button", { name: "Back" }));
   const back = await view.findByRole("complementary", { name: "Bot settings" });
@@ -356,7 +358,9 @@ test("a Bot the person may not change shows its orb with no picker, and Setup of
   expect(
     within(setup).queryByRole("button", { name: /Duplicate Bot/ }),
   ).toBeNull();
-  expect(within(setup).queryByRole("link", { name: /Edit setup/ })).toBeNull();
+  expect(
+    within(setup).queryByRole("button", { name: /Edit setup/ }),
+  ).toBeNull();
   expect(within(setup).queryByRole("switch")).toBeNull();
 });
 
@@ -375,9 +379,126 @@ test("a Bot connected from outside OpenBot offers no Duplicate", async () => {
   expect(
     within(setup).queryByRole("button", { name: /Duplicate Bot/ }),
   ).toBeNull();
+  fireEvent.click(
+    within(setup).getByRole("button", { name: /Connected agent/ }),
+  );
+  await view.findByRole("complementary", { name: "Connected agent" });
+  expect(shownRouter?.state.location.pathname).toBe("/");
+});
+
+/**
+ * Open the row named `row` in `from`, check its page is in the panel, titled `title`, with the page
+ * not moved, then go Back and return the page that comes back, titled `backTo`.
+ */
+async function opensInPanel(
+  view: ReturnType<typeof render>,
+  from: HTMLElement,
+  row: string,
+  title: string,
+  backTo: string,
+) {
+  // A row that opens a page of the panel is a button, never a link away.
   expect(
-    within(setup).getByRole("link", { name: /Connected agent/ }),
-  ).toBeTruthy();
+    within(from).queryByRole("link", { name: new RegExp(`^${row}`) }),
+  ).toBeNull();
+  fireEvent.click(
+    within(from).getByRole("button", { name: new RegExp(`^${row}`) }),
+  );
+  const page = await view.findByRole("complementary", { name: title });
+  expect(page.querySelector(".bot-settings[data-page]")).toBeTruthy();
+  expect(within(page).getByRole("button", { name: "Back" })).toBeTruthy();
+  expect(shownRouter?.state.location.pathname).toBe("/");
+  fireEvent.click(within(page).getByRole("button", { name: "Back" }));
+  return [page, await view.findByRole("complementary", { name: backTo })];
+}
+
+test("every row the design opens as a page opens it in the panel, titled as the design titles it, and Back returns", async () => {
+  serving(BOT, []);
+  const view = draw(BOT.id);
+  let panel = await openPanel(view);
+  for (const [row, title] of [
+    ["Plugins", "Plugins"],
+    ["Memory", "Memory"],
+    ["Skills", "Skills"],
+    ["Activity", "Activity"],
+    ["Setup", "Setup"],
+    ["Approvals", "Approvals"],
+    ["Sharing", "Sharing"],
+    ["Notifications", "Notifications"],
+  ] as const) {
+    [, panel] = await opensInPanel(view, panel, row, title, "Bot settings");
+    // Back lands on Bot settings, with its Pin.
+    expect(within(panel).getByRole("button", { name: "Pin Bot" })).toBeTruthy();
+  }
+
+  // Setup's own rows open their pages too, and Back returns to Setup.
+  fireEvent.click(within(panel).getByRole("button", { name: /^Setup/ }));
+  let setup = await view.findByRole("complementary", { name: "Setup" });
+  for (const [row, title] of [
+    ["Edit setup", "Edit setup"],
+    ["Default model", "Default model"],
+    ["Sharing", "Sharing"],
+  ] as const)
+    [, setup] = await opensInPanel(view, setup, row, title, "Setup");
+
+  // Edit setup is the Bot's name, title and instructions, in the panel.
+  fireEvent.click(within(setup).getByRole("button", { name: /^Edit setup/ }));
+  const identity = await view.findByRole("complementary", {
+    name: "Edit setup",
+  });
+  expect(
+    ((await within(identity).findByLabelText("Name")) as HTMLInputElement)
+      .value,
+  ).toBe("Growth Analyst");
+});
+
+test("Approvals' Connector actions opens Plugins in the panel, and Back returns to Approvals", async () => {
+  serving(BOT, []);
+  const view = draw(BOT.id);
+  const panel = await openPanel(view);
+  fireEvent.click(within(panel).getByRole("button", { name: /^Approvals/ }));
+  const approvals = await view.findByRole("complementary", {
+    name: "Approvals",
+  });
+  // The setting for every Bot is a page of Settings.
+  expect(
+    within(approvals)
+      .getByRole("link", { name: /Approval mode/ })
+      .getAttribute("href"),
+  ).toBe("/settings/approvals");
+  await opensInPanel(
+    view,
+    approvals,
+    "Connector actions",
+    "Plugins",
+    "Approvals",
+  );
+});
+
+test("Notifications sets how much of the Bot's work reaches you, on the Bot's lifecycle", async () => {
+  const writes: SentRequest[] = [];
+  serving(BOT, writes);
+  const view = draw(BOT.id);
+  const panel = await openPanel(view);
+  fireEvent.click(
+    within(panel).getByRole("button", { name: /^Notifications/ }),
+  );
+  const page = await view.findByRole("complementary", {
+    name: "Notifications",
+  });
+  const level = (await within(page).findByRole("combobox", {
+    name: "Notifications from Growth Analyst",
+  })) as HTMLSelectElement;
+  await waitFor(() => expect(level.disabled).toBe(false));
+  expect(level.value).toBe("all");
+  fireEvent.change(level, { target: { value: "needs_input" } });
+  await waitFor(() =>
+    expect(
+      writes.find((write) =>
+        write.path.endsWith(`/people/me/bot-notification-settings/${BOT.id}`),
+      ),
+    ).toMatchObject({ body: { notify: "needs_input" } }),
+  );
 });
 
 test("without the new design, today's Bot page draws none of Bot settings", async () => {

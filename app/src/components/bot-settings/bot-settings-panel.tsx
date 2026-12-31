@@ -1,7 +1,6 @@
 import { type FinishName, finishNamed } from "@openbot/tokens/finishes";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, type LinkComponentProps } from "@tanstack/react-router";
-import { type ComponentType, type ReactNode, useId, useState } from "react";
+import { useId, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { connectorCount } from "@/components/bot-profile/access";
 import { useDefaultModelEditor } from "@/components/bot-profile/default-model";
@@ -18,7 +17,6 @@ import {
   IconAiMagic,
   IconBell,
   IconCanvas,
-  IconChevronRight,
   IconCopy,
   IconDeviceDesktop,
   IconLayoutGrid,
@@ -36,9 +34,7 @@ import {
   IconUserAccount,
   IconUsers,
 } from "@/components/icons";
-import { useMedia } from "@/components/redesign-shell/shell-state";
 import {
-  COMPACT_PANEL,
   type SidePanel,
   useSidePanel,
 } from "@/components/redesign-shell/side-panel/side-panel";
@@ -76,7 +72,13 @@ import { mergeRoutines, working } from "@/lib/routines/merged";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { instructionsQueryOptions } from "@/lib/settings/queries";
 import { queryClient } from "@/query-client";
+import {
+  BOT_PAGE_TITLES,
+  type BotPageScreen,
+  BotSectionPage,
+} from "./bot-pages";
 import { useDuplicateBot } from "./duplicate-bot";
+import { ButtonRow, LinkRow, SwitchRow, useFollow } from "./rows";
 
 /*
  * BOT SETTINGS, the new design's side panel for one Bot (the sliders beside a conversation's Bot, or
@@ -84,8 +86,11 @@ import { useDuplicateBot } from "./duplicate-bot";
  * Bot has, then how it is set up, then the person's own list. Its Setup page: the Bot's instructions,
  * editing and duplicating it, and where and on what it runs.
  *
- * Every value is read as today's Bot page reads it. A row whose screen isn't in the new design yet
- * opens today's page for that section; Setup opens in the panel.
+ * Every value is read as today's Bot page reads it. Each row the design opens as a page of the panel
+ * (Plugins, Memory, Skills, Activity, Setup, Approvals, Sharing, Notifications; in Setup, Edit setup,
+ * Default model and Connected agent) opens there, with Back (`openBotPage`, bot-pages.tsx). A row the
+ * design sends to another panel that isn't built yet (Routines and Proactivity to the planning panel,
+ * Artifacts, Computer settings, Explore Bots) still opens today's page.
  */
 
 /** The panel's name, for the side panel's Back and for whoever asks which panel is shown. */
@@ -104,19 +109,46 @@ export function openBotSettings(
   );
 }
 
-function openSetup(
-  panel: SidePanel,
-  { botId, chatId }: { botId: string; chatId: string | null },
-) {
+/** Which Bot the panel is about, and the conversation it was opened from. */
+type BotAt = { botId: string; chatId: string | null };
+
+/**
+ * Open a page of Bot settings (`BOT_PAGE_TITLES`) in the panel, titled as the design titles it, with
+ * Back to the page it was opened from. Every row that the design opens as a page of the panel goes
+ * through here, so none leaves for today's Bot page.
+ */
+function openBotPage(panel: SidePanel, at: BotAt, screen: BotPageScreen) {
   panel.open(
     {
       name: BOT_SETTINGS_PANEL,
-      view: { screen: "setup" },
-      chat: chatId,
-      bot: botId,
+      view: { screen },
+      chat: at.chatId,
+      bot: at.botId,
     },
-    "Setup",
-    <BotSetupPage botId={botId} chatId={chatId} />,
+    BOT_PAGE_TITLES[screen],
+    <BotPage at={at} screen={screen} />,
+  );
+}
+
+/** A page of Bot settings, for the Bot as it is read now. */
+function BotPage({ at, screen }: { at: BotAt; screen: BotPageScreen }) {
+  const panel = useSidePanel();
+  const read = useBot(at.botId);
+  if (read.isPending) return null;
+  if (read.error)
+    return (
+      <p className="bot-settings-refused" role="alert">
+        {failureSaid(read.error)}
+      </p>
+    );
+  if (screen === "setup") return <Setup at={at} bot={read.data} />;
+  return (
+    <BotSectionPage
+      back={panel.back}
+      bot={read.data}
+      open={(next) => openBotPage(panel, at, next)}
+      screen={screen}
+    />
   );
 }
 
@@ -149,120 +181,17 @@ const NOTIFY_VALUE: Record<BotNotify, string> = {
   none: "Badges only",
 };
 
-/** A row's glyph, as the design draws it. */
-type Glyph = ComponentType<{ "aria-hidden"?: boolean; className?: string }>;
-
-/** What a row says: its glyph, its title, a line under it or a value at its end, and a chevron. */
-function RowBody({
-  icon: Icon,
-  title,
-  sub,
-  value,
-  chevron = true,
-}: {
-  icon?: Glyph;
-  title: string;
-  sub?: string;
-  value?: string;
-  chevron?: boolean;
-}) {
-  return (
-    <>
-      {Icon ? <Icon aria-hidden className="bot-settings-glyph" /> : null}
-      <span className="bot-settings-text">
-        <b>{title}</b>
-        {sub ? <em>{sub}</em> : null}
-      </span>
-      {value !== undefined ? (
-        <em className="bot-settings-value">{value}</em>
-      ) : null}
-      {chevron ? (
-        <IconChevronRight aria-hidden className="bot-settings-chevron" />
-      ) : null}
-    </>
-  );
-}
-
-type RowProps = Parameters<typeof RowBody>[0];
-
-/** A row that opens a screen of the app. */
-function LinkRow({
-  link,
-  onFollow,
+/** A row that opens a page of Bot settings in the panel, as the design opens it. */
+function PageRow({
+  screen,
+  at,
   ...body
-}: RowProps & { link: LinkComponentProps; onFollow?: () => void }) {
-  return (
-    <Link {...link} className="bot-settings-row" onClick={onFollow}>
-      <RowBody {...body} />
-    </Link>
-  );
-}
-
-/** A row that does something here. */
-function ButtonRow({
-  onClick,
-  disabled,
-  ...body
-}: RowProps & { onClick: () => void; disabled?: boolean }) {
-  return (
-    <button
-      className="bot-settings-row"
-      disabled={disabled}
-      onClick={onClick}
-      type="button"
-    >
-      <RowBody {...body} />
-    </button>
-  );
-}
-
-/** A row that is a switch: the whole row turns it, and the line under it says what it does. */
-function SwitchRow({
-  title,
-  sub,
-  on,
-  disabled,
-  onChange,
-}: {
-  title: string;
-  sub?: ReactNode;
-  on: boolean;
-  disabled?: boolean;
-  onChange: (on: boolean) => void;
+}: Omit<Parameters<typeof ButtonRow>[0], "onClick"> & {
+  screen: BotPageScreen;
+  at: BotAt;
 }) {
-  // Named by its title alone; the line under it describes it.
-  const id = useId();
-  return (
-    <button
-      aria-checked={on}
-      aria-describedby={sub ? `${id}-sub` : undefined}
-      aria-labelledby={`${id}-title`}
-      className="bot-settings-row"
-      data-switch=""
-      disabled={disabled}
-      onClick={() => onChange(!on)}
-      role="switch"
-      type="button"
-    >
-      <span className="bot-settings-text">
-        <b id={`${id}-title`}>{title}</b>
-        {sub ? <em id={`${id}-sub`}>{sub}</em> : null}
-      </span>
-      <i aria-hidden className="bot-settings-track" data-on={on} />
-    </button>
-  );
-}
-
-/**
- * Leaving the panel for a screen of the app: below 1,120px the panel lies over the page, so it closes
- * to show the screen; beside the page it stays.
- */
-function useFollow() {
   const panel = useSidePanel();
-  const compact = useMedia(COMPACT_PANEL);
-  return () => {
-    if (compact) panel.close({ focus: false });
-  };
+  return <ButtonRow {...body} onClick={() => openBotPage(panel, at, screen)} />;
 }
 
 /**
@@ -379,9 +308,9 @@ function Profile({
   bot: AgentProfile;
   chatId: string | null;
 }) {
-  const panel = useSidePanel();
   const follow = useFollow();
   const id = bot.id;
+  const here: BotAt = { botId: id, chatId };
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
   const memoryOffered = useOffersMemory();
@@ -497,10 +426,10 @@ function Profile({
         }
       />
       <div className="bot-settings-group">
-        <LinkRow
+        <PageRow
+          at={here}
           icon={IconPlug}
-          link={{ to: "/bots/$agentId/apps", params: at }}
-          onFollow={follow}
+          screen="connectors"
           title="Plugins"
           value={
             plugins.data ? `${connectorCount(plugins.data)} connected` : ""
@@ -514,10 +443,10 @@ function Profile({
           value=""
         />
         {memoryOffered ? (
-          <LinkRow
+          <PageRow
+            at={here}
             icon={IconMemory}
-            link={{ to: "/bots/$agentId/memory", params: at }}
-            onFollow={follow}
+            screen="memory"
             title="Memory"
             value={
               facts === undefined
@@ -526,25 +455,26 @@ function Profile({
             }
           />
         ) : null}
-        <LinkRow
+        <PageRow
+          at={here}
           icon={IconAiMagic}
-          link={{ to: "/bots/$agentId/skills", params: at }}
-          onFollow={follow}
+          screen="skills"
           title="Skills"
           value={plugins.data ? String(plugins.data.skills.length) : ""}
         />
-        <LinkRow
+        <PageRow
+          at={here}
           icon={IconActivity}
-          link={{ to: "/bots/$agentId/activity", params: at }}
-          onFollow={follow}
+          screen="activity"
           title="Activity"
           value=""
         />
       </div>
       <div className="bot-settings-group">
-        <ButtonRow
+        <PageRow
+          at={here}
           icon={IconAdjustments}
-          onClick={() => openSetup(panel, { botId: id, chatId })}
+          screen="setup"
           title="Setup"
           value={setupValue}
         />
@@ -555,26 +485,26 @@ function Profile({
           title="Computer"
           value={bot.isolated ? "Isolated" : ""}
         />
-        <LinkRow
+        <PageRow
+          at={here}
           icon={IconShieldTick}
-          link={{ to: "/bots/$agentId/approvals", params: at }}
-          onFollow={follow}
+          screen="approvals"
           title="Approvals"
           value={approvalValue}
         />
         {personal ? null : (
-          <LinkRow
+          <PageRow
+            at={here}
             icon={IconUsers}
-            link={{ to: "/bots/$agentId/sharing", params: at }}
-            onFollow={follow}
+            screen="sharing"
             title="Sharing"
             value={sharingValue}
           />
         )}
-        <LinkRow
+        <PageRow
+          at={here}
           icon={IconMessage}
-          link={{ to: "/bots/$agentId/reach", params: at }}
-          onFollow={follow}
+          screen="reach"
           title="Notifications"
           value={lifecycle.data ? NOTIFY_VALUE[lifecycle.data.notify] : ""}
         />
@@ -603,28 +533,11 @@ function Profile({
   );
 }
 
-/** The Bot's Setup page in the panel: Back returns to Bot settings. */
-export function BotSetupPage({
-  botId,
-}: {
-  botId: string;
-  chatId: string | null;
-}) {
-  const read = useBot(botId);
-  if (read.isPending) return null;
-  if (read.error)
-    return (
-      <p className="bot-settings-refused" role="alert">
-        {failureSaid(read.error)}
-      </p>
-    );
-  return <Setup bot={read.data} />;
-}
-
 const ISOLATED_WORDS =
   "This Bot runs on its own computer at extra cost. People who use it share its files and sign-ins.";
 
-function Setup({ bot }: { bot: AgentProfile }) {
+/** The Bot's Setup page in the panel: Back returns to Bot settings. */
+function Setup({ bot, at: here }: { bot: AgentProfile; at: BotAt }) {
   const follow = useFollow();
   const id = bot.id;
   const at = { agentId: id };
@@ -647,10 +560,10 @@ function Setup({ bot }: { bot: AgentProfile }) {
         {bot.instructions ?? ""}
       </p>
       {editable ? (
-        <LinkRow
+        <PageRow
+          at={here}
           icon={IconPencil}
-          link={{ to: "/bots/$agentId/setup", params: at }}
-          onFollow={follow}
+          screen="identity"
           sub="Name, title and instructions"
           title="Edit setup"
         />
@@ -682,27 +595,27 @@ function Setup({ bot }: { bot: AgentProfile }) {
       ) : null}
       <div className="bot-settings-group">
         {connected ? (
-          <LinkRow
+          <PageRow
+            at={here}
             icon={IconLink}
-            link={{ to: "/bots/$agentId/setup", params: at }}
-            onFollow={follow}
+            screen="agent"
             sub={bot.framework ?? setupSummary(bot)}
             title="Connected agent"
           />
         ) : (
-          <LinkRow
+          <PageRow
+            at={here}
             icon={IconStack2}
-            link={{ to: "/bots/$agentId/setup", params: at }}
-            onFollow={follow}
+            screen="model"
             sub={model.shortSummary}
             title="Default model"
           />
         )}
         {personal ? null : (
-          <LinkRow
+          <PageRow
+            at={here}
             icon={IconUsers}
-            link={{ to: "/bots/$agentId/sharing", params: at }}
-            onFollow={follow}
+            screen="sharing"
             sub={
               sharing === "everyone"
                 ? "Organization"
