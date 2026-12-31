@@ -103,8 +103,11 @@ export function SubthreadList({
   setError,
   notices,
   refreshOrganizations,
+  botId = null,
 }: {
   offer: RedesignOffer;
+  /** One Bot's subthreads only (the Bots tab's Subthreads button), or every Bot's. */
+  botId?: string | null;
   /** Signed in and working in an organization: the list reads. */
   working: boolean;
   /** A big screen, with the conversation open beside the list. */
@@ -137,7 +140,7 @@ export function SubthreadList({
 
   const subthreads = useNewestPages(
     subthreadPages({
-      botId: null,
+      botId,
       filter: shownFilter,
       archived: false,
       personalOrder: personal,

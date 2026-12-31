@@ -224,6 +224,8 @@ function Layout() {
             <Stack.Screen name="home" options={{ title: "" }} />
             <Stack.Screen name="conversation" options={{ title: "" }} />
             <Stack.Screen name="bot" options={{ title: "" }} />
+            {/* One Bot's subthreads, in the new design: the Subthreads button on a row in the Bots tab. */}
+            <Stack.Screen name="bot-subthreads" options={{ title: "" }} />
             <Stack.Screen
               name="new-conversation"
               options={{

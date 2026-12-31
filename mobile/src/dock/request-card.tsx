@@ -110,7 +110,7 @@ function QuestionParts({
   return (
     <View className="mt-3 gap-3">
       {parts.map((part, index) => (
-        <View key={`${part.header}-${index}`} className="gap-1.5">
+        <View key={`${part.header}:${part.question}`} className="gap-1.5">
           <Text className="font-medium text-[13.5px] leading-[19px]">
             {several ? (
               <Text tone="muted" className="text-[13.5px]">

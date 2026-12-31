@@ -9,7 +9,7 @@ import Animated, { type AnimatedStyle } from "react-native-reanimated";
 import Svg, { Path } from "react-native-svg";
 import { finishOf, finishPaint } from "../bot-finish";
 import { BotOrb, Icon, Text } from "../components";
-import { IconGripVertical, IconMessageCircle, IconPin } from "../icons";
+import { IconGripVertical, IconMessage, IconPin } from "../icons";
 
 /**
  * A Bot in the Bots tab, in the new design (the handoff's phone "bots" scene and ios/iosBots): the grip that sorts it,
@@ -191,13 +191,14 @@ export function BotRow({
       <Animated.View style={restStyle}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Chat with ${bot.name}`}
+          accessibilityLabel={`Subthreads for ${bot.name}`}
           onPress={onChat}
           hitSlop={4}
           style={{ width: HIT, height: HIT }}
           className="items-center justify-center rounded-full active:bg-fill"
         >
-          <Icon icon={IconMessageCircle} size={20} color="accent-muted" />
+          {/* The Subthreads tab's own mark (a bubble with lines), as the design draws it on each row. */}
+          <Icon icon={IconMessage} size={20} color="accent-muted" />
         </Pressable>
       </Animated.View>
     </View>

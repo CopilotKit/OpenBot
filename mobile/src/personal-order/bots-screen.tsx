@@ -105,8 +105,10 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
   );
   const actions = useOrderActions(nameOf);
 
-  const openBot = (botId: string) =>
-    router.push({ pathname: "/bot", params: { botId } });
+  // The design's row: tapping a Bot opens its chat; the button at its end opens its subthreads ("Subthreads for {Bot}").
+  // The Bot's own page stays one tap away, from its name at the top of that chat.
+  const subthreadsOf = (botId: string) =>
+    router.push({ pathname: "/bot-subthreads", params: { botId } });
   // The Bot's chat: its main chat where the server keeps one, else the chat the person already has with it.
   const chat = async (botId: string) => {
     setChatError(null);
@@ -197,7 +199,8 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
       );
     Alert.alert(
       "Remove group?",
-      `Remove ${group.name} from your sidebar? All bots and their chats will stay available.`,
+      // The design's words, with the phone's Bots list in place of the web app's sidebar.
+      `Remove ${group.name} from your Bots? All bots and their chats will stay available.`,
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -260,8 +263,8 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
         groupsSortable={groupsSortable(order)}
         refreshing={pull.refreshing}
         onRefresh={pull.onRefresh}
-        onOpen={openBot}
-        onChat={(botId) => void chat(botId)}
+        onOpen={(botId) => void chat(botId)}
+        onChat={subthreadsOf}
         botMenu={botMenu}
         onToggleGroup={(group) =>
           void actions.changeGroup(group.id, { folded: !group.folded })

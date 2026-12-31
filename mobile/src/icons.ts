@@ -66,7 +66,6 @@ export { default as IconLogout } from "@tabler/icons-react-native/IconLogout";
 export { default as IconMail } from "@tabler/icons-react-native/IconMail";
 export { default as IconMenu2 } from "@tabler/icons-react-native/IconMenu2";
 export { default as IconMessage } from "@tabler/icons-react-native/IconMessage";
-export { default as IconMessageCircle } from "@tabler/icons-react-native/IconMessageCircle";
 export { default as IconMessages } from "@tabler/icons-react-native/IconMessages";
 export { default as IconMicrophone } from "@tabler/icons-react-native/IconMicrophone";
 export { default as IconPencil } from "@tabler/icons-react-native/IconPencil";

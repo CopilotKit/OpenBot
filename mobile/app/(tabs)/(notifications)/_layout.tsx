@@ -39,10 +39,7 @@ export default function TasksLayout() {
   );
   return (
     <Stack screenOptions={useHeaderOptions()}>
-      <Stack.Screen
-        name="notifications"
-        options={bar}
-      />
+      <Stack.Screen name="notifications" options={bar} />
     </Stack>
   );
 }

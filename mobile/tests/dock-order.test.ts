@@ -288,6 +288,7 @@ test("a reply's key is the web app's", async () => {
   if (existsSync(WEB_MEMORY)) {
     const source = await Bun.file(WEB_MEMORY).text();
     expect(source).toContain('const REPLY = "request-reply:";');
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the web source's own template literal, matched as text.
     expect(source).toContain("`${REPLY}${botId}:${requestId}@${version}`");
   }
 });
