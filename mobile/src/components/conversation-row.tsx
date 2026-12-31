@@ -5,6 +5,7 @@ import { IconPin, IconPinnedOff } from "../icons";
 import { BotOrb } from "./bot-orb";
 import { cn } from "./cn";
 import { Icon } from "./icon";
+import { MentionCount, mentionsLabel } from "./mention-count";
 import { Text } from "./text";
 
 export type ConversationRowBot = {
@@ -26,6 +27,7 @@ export function ConversationRow({
   lastMessage,
   when,
   unread,
+  mentions = 0,
   working,
   selected,
   pinned,
@@ -37,6 +39,8 @@ export function ConversationRow({
   lastMessage?: string | null;
   when?: string;
   unread?: boolean;
+  /** Messages that @mentioned the person since they last read it (`mentionsUnread`), drawn as a count. */
+  mentions?: number;
   working?: boolean;
   /** The one open beside the list (iPhone Duo open), marked as the web app's sidebar marks its row. */
   selected?: boolean;
@@ -50,7 +54,7 @@ export function ConversationRow({
   const row = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${name}${pinned ? ", pinned" : ""}${unread ? ", new messages" : ""}`}
+      accessibilityLabel={`${name}${pinned ? ", pinned" : ""}${unread ? ", new messages" : ""}${mentions > 0 ? `, ${mentionsLabel(mentions)}` : ""}`}
       accessibilityActions={
         onSetPinned ? [{ name: "togglePin", label: pinLabel }] : undefined
       }
@@ -116,13 +120,16 @@ export function ConversationRow({
             </Text>
           ) : null}
         </View>
-        <Text
-          variant="label"
-          numberOfLines={1}
-          className={cn(unread && "font-semibold")}
-        >
-          {name}
-        </Text>
+        <View className="flex-row items-center gap-2">
+          <Text
+            variant="label"
+            numberOfLines={1}
+            className={cn("flex-1", unread && "font-semibold")}
+          >
+            {name}
+          </Text>
+          <MentionCount count={mentions} />
+        </View>
         {lastMessage ? (
           <Text tone="muted" numberOfLines={2} className="text-sm leading-5">
             {lastMessage}

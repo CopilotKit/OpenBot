@@ -5,6 +5,7 @@ import { View } from "react-native";
 import { Uniwind, useUniwind } from "uniwind";
 import type { CheckInItem } from "../src/api";
 import type {
+  BotOrder,
   ConversationMessage,
   ConversationWait,
   ModelChoiceInput,
@@ -18,6 +19,7 @@ import {
 } from "../src/approval-words";
 import { chatModelOptions } from "../src/chat-model";
 import { ItemCard } from "../src/check-ins";
+import { InboxGallery } from "../src/inbox/inbox-gallery";
 import {
   AccessLost,
   BotOrb,
@@ -65,6 +67,12 @@ import {
   TeamBotConsentCard,
 } from "../src/components/app-access-card";
 import { KeyFields, ProviderList } from "../src/connect-ai";
+import { GalleryDock } from "../src/dock/gallery-dock";
+import {
+  SAMPLE_APPROVAL,
+  SAMPLE_PAUSED,
+  SAMPLE_QUESTIONS,
+} from "../src/dock/samples";
 import {
   type Answer,
   DrawnCard,
@@ -72,6 +80,7 @@ import {
   type DrawnSetting,
   GALLERY_SAMPLES,
 } from "../src/gallery";
+import { ShellGallery } from "../src/home/shell-gallery";
 import {
   IconAlertCircle,
   IconBell,
@@ -88,7 +97,26 @@ import {
   IconTool,
   IconTrash,
 } from "../src/icons";
+import { MainChatGallery } from "../src/main-chat/gallery";
+import { BotRow, GripGlyph } from "../src/personal-order/bot-row";
+import { GroupHeading } from "../src/personal-order/group-heading";
+import {
+  GroupSheet,
+  type GroupSheetFor,
+} from "../src/personal-order/group-sheet";
 import { PHONE_PROVIDERS, startingForm } from "../src/setup";
+// The new design's shared conversation (M7).
+import { DriverBar } from "../src/shared-conversation/driver-bar";
+import {
+  BotFace,
+  FacePile,
+  PersonFace,
+} from "../src/shared-conversation/faces";
+import { MessageFiles } from "../src/shared-conversation/message-files";
+import {
+  AddPicker,
+  PeopleSheetView,
+} from "../src/shared-conversation/people-sheet";
 import {
   BotLine,
   Faces,
@@ -102,6 +130,7 @@ import {
   type MembershipEvent,
   typingLine,
 } from "../src/shared-conversation/words";
+import { SubthreadsGallery } from "../src/subthreads/gallery";
 
 // Sample Bots with no Bot record behind them, so no saved finish: every orb here passes finish null.
 const BOTS = [
@@ -276,6 +305,121 @@ function ProviderKeySample({ id }: { id: string }) {
         form={form}
         busy={false}
         onChange={setForm}
+      />
+    </View>
+  );
+}
+
+/** The Bots tab's parts in the new design (src/personal-order), in the design's states. */
+const SAMPLE_ORDER: BotOrder = {
+  entries: [
+    { kind: "bot", bot: { botId: "research", pinned: true, placed: true } },
+    {
+      kind: "group",
+      group: {
+        id: "grp_product",
+        name: "Product team",
+        folded: false,
+        bots: [{ botId: "analyst", pinned: false, placed: true }],
+        createdAt: "2026-12-20T09:00:00Z",
+        updatedAt: "2026-12-20T09:00:00Z",
+      },
+    },
+    { kind: "bot", bot: { botId: "writer", pinned: false, placed: true } },
+  ],
+};
+const SAMPLE_BOTS = [
+  {
+    id: "research",
+    name: "Research",
+    title: "Finds things out and writes them up",
+  },
+  { id: "analyst", name: "Analyst", title: "Reads the numbers" },
+  { id: "writer", name: "Writer", title: "Drafts and edits" },
+];
+function BotsTabSamples() {
+  const [sheet, setSheet] = useState<GroupSheetFor | null>(null);
+  const [folded, setFolded] = useState(false);
+  const none = async () => null;
+  return (
+    <View className="-mx-4">
+      <GroupHeading
+        name="Product team"
+        count={2}
+        folded={folded}
+        first
+        grip={<GripGlyph />}
+        canMoveUp={false}
+        canMoveDown
+        onToggle={() => setFolded(!folded)}
+        onChoose={() => {}}
+      />
+      <BotRow
+        bot={{
+          id: "research",
+          name: "Research",
+          title: "Finds things out and writes them up",
+        }}
+        needsYou={false}
+        pinned
+        grip={<GripGlyph />}
+        onOpen={() => {}}
+        onChat={() => {}}
+      />
+      <BotRow
+        bot={{
+          id: "analyst",
+          name: "Analyst",
+          title: "Reads the numbers",
+          avatarSeed: "analyst",
+        }}
+        needsYou
+        pinned={false}
+        grip={<GripGlyph />}
+        onOpen={() => {}}
+        onChat={() => {}}
+      />
+      <BotRow
+        bot={{ id: "writer", name: "Writer", title: "" }}
+        needsYou={false}
+        pinned={false}
+        onOpen={() => {}}
+        onChat={() => {}}
+      />
+      <GroupHeading
+        name="Légal & compliance"
+        count={3}
+        folded
+        canMoveUp
+        canMoveDown={false}
+        onToggle={() => {}}
+        onChoose={() => {}}
+      />
+      <View className="flex-row gap-2 px-4 pt-3">
+        <Button
+          size="sm"
+          onPress={() => setSheet({ kind: "new", botIds: ["writer"] })}
+        >
+          New group
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          onPress={() => {
+            const group = SAMPLE_ORDER.entries[1]?.group;
+            if (group) setSheet({ kind: "edit", group });
+          }}
+        >
+          Edit group
+        </Button>
+      </View>
+      <GroupSheet
+        open={sheet}
+        order={SAMPLE_ORDER}
+        bots={SAMPLE_BOTS}
+        onClose={() => setSheet(null)}
+        onCreate={none}
+        onEdit={none}
       />
     </View>
   );
@@ -560,6 +704,12 @@ export default function Gallery() {
             />
           </View>
         </Part>
+        <Part only={params.only} title="Bots tab (new design)">
+          <BotsTabSamples />
+        </Part>
+        <Part only={params.only} title="Subthreads, in the new design">
+          <SubthreadsGallery />
+        </Part>
         <Part only={params.only} title="A list's rows, to the screen's edges">
           <View className="-mx-4">
             <ListRow
@@ -842,6 +992,15 @@ export default function Gallery() {
           </View>
         </Part>
 
+        <Part only={params.only} title="Decision dock">
+          {/* The dock above the message box, on sample requests: tap through its pager, list, fold and reply. */}
+          <View className="-mx-4 gap-4">
+            <GalleryDock sample="approval" requests={[SAMPLE_APPROVAL]} />
+            <GalleryDock sample="questions" requests={SAMPLE_QUESTIONS} />
+            <GalleryDock sample="paused" requests={[SAMPLE_PAUSED]} />
+          </View>
+        </Part>
+
         <Part only={params.only} title="Sheet title (Android)">
           <SheetTitle title="New chat" />
         </Part>
@@ -878,6 +1037,10 @@ export default function Gallery() {
             stop={{ onStop: () => {} }}
             placeholder="Message Research"
           />
+        </Part>
+
+        <Part only={params.only} title="Main chat (new design)">
+          <MainChatGallery />
         </Part>
 
         <Part only={params.only} title="Notices">
@@ -995,6 +1158,116 @@ export default function Gallery() {
           <AccessLost onBack={() => {}} />
         </Part>
 
+        {/* The new design's shared conversation (M7): faces, who drives, the People sheet and its add sheet. */}
+        <Part only={params.only} title="Shared, new design">
+          <View className="gap-5">
+            <View className="flex-row items-center gap-3">
+              <PersonFace name="Ada Lovelace" />
+              <BotFace bot={{ id: "research", name: "Research" }} />
+              <FacePile
+                bots={[
+                  { id: "research", name: "Research" },
+                  { id: "analyst", name: "Analyst", finish: "mint" },
+                ]}
+                people={[
+                  { id: "ada", name: "Ada Lovelace" },
+                  { id: "grace", name: "Grace Hopper" },
+                ]}
+              />
+            </View>
+            {(
+              ["bot", "person", "taking", "someoneElse", "checking"] as const
+            ).map((state) => (
+              <DriverBar
+                key={state}
+                state={state}
+                bot={{ id: "research", name: "Research" }}
+                person="Grace Hopper"
+                onTakeOver={() => {}}
+                onRefresh={() => {}}
+              />
+            ))}
+            <MessageFiles
+              files={[
+                { id: "f1", name: "Q4 pipeline.csv", size: "48 KB" },
+                { id: "f2", name: "Board deck.pdf", size: "2.4 MB" },
+              ]}
+            />
+            <PeopleSheetView
+              people={[
+                {
+                  id: "me",
+                  title: "You",
+                  face: "Ada Lovelace",
+                  line: "Started this conversation",
+                  action: "Leave",
+                  busy: false,
+                  onAction: () => {},
+                },
+                {
+                  id: "grace",
+                  title: "Grace Hopper",
+                  face: "Grace Hopper",
+                  action: "Remove",
+                  busy: false,
+                  onAction: () => {},
+                  onPress: () => {},
+                },
+                {
+                  id: "linus",
+                  title: "linus@example.com",
+                  face: "linus@example.com",
+                  line: "Hasn't signed in yet",
+                  action: "Remove",
+                  busy: false,
+                  onAction: () => {},
+                },
+              ]}
+              bots={[
+                {
+                  bot: { id: "research", name: "Research" },
+                  busy: false,
+                  onPress: () => {},
+                  onRemove: () => {},
+                },
+                {
+                  bot: { id: "analyst", name: "Analyst" },
+                  busy: false,
+                  onPress: () => {},
+                },
+              ]}
+              onAddSomeone={() => {}}
+              onAddBot={() => {}}
+            />
+            <AddPicker
+              title="Add someone"
+              copy="New members can see the whole conversation."
+              typed=""
+              onType={() => {}}
+              choices={[
+                {
+                  id: "grace",
+                  title: "Grace Hopper",
+                  line: "grace@example.com",
+                  why: null,
+                  face: <PersonFace name="Grace Hopper" />,
+                },
+                {
+                  id: "linus",
+                  title: "Linus Torvalds",
+                  line: "linus@example.com",
+                  why: "In this conversation",
+                  face: <PersonFace name="Linus Torvalds" />,
+                },
+              ]}
+              picked={new Set(["grace"])}
+              onToggle={() => {}}
+              onCancel={() => {}}
+              onAdd={() => {}}
+            />
+          </View>
+        </Part>
+
         <Part only={params.only} title="Shared lines">
           <View className="items-center">
             <SharedHeading
@@ -1062,6 +1335,12 @@ export default function Gallery() {
             ]}
             size={56}
           />
+        </Part>
+        {/* The new design's shell: Home and Account (src/home/shell-gallery.tsx). */}
+        <ShellGallery only={params.only} Part={Part} />
+
+        <Part only={params.only} title="Inbox">
+          <InboxGallery />
         </Part>
       </ScrollScreen>
       <SearchBar

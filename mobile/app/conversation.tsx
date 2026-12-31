@@ -101,6 +101,13 @@ import {
   TeamBotConsentCard,
 } from "../src/components/app-access-card";
 import { readConversation } from "../src/conversation-read";
+import { sendTagged } from "../src/main-chat/api";
+import { withoutHidden } from "../src/main-chat/hidden-messages";
+import { SentLine, SentLook } from "../src/main-chat/sent-bubble";
+import { BelowUnreadLine } from "../src/main-chat/unread-line";
+import { useMainChat } from "../src/main-chat/use-main-chat";
+import { RequestDock, useDockReply } from "../src/dock";
+import { useRedesign } from "../src/use-redesign";
 import {
   type Answer,
   answersIn,
@@ -805,6 +812,8 @@ function PlainConversation({
     };
     const watch = watchConversationLive(channelId, {
       onEvent(event, replayed) {
+        // A main chat's work tag comes as an event of its own (../src/main-chat/work-history.ts).
+        hearMainChat.current(event);
         const ends =
           event.type === "RUN_FINISHED" || event.type === "RUN_ERROR";
         if (replayed) {
@@ -1061,7 +1070,68 @@ function PlainConversation({
     () => withRefusedTurns(shownMessages(read), refusedTurns.data ?? []),
     [read, refusedTurns.data],
   );
-  const shown = refusedIn.messages;
+  /*
+   * A Bot's main chat and its subthreads, in the new design (../src/main-chat/): what they leave out, the unread line,
+   * tagging, who drives. With the new design off, nothing: `mainChat.on` is false and every part below is today's.
+   */
+  const redesign = useRedesign(Boolean(session));
+  const mainChat = useMainChat({
+    look: redesign.on,
+    mainChats: redesign.mainConversations,
+    channelId: channelId ?? "",
+    conversation,
+    bots: bots.data,
+    messages: refusedIn.messages,
+    waiting: waitingHere.length > 0 ? { kind: "approval" } : { kind: "none" },
+    onReview: () =>
+      router.push({ pathname: "/approvals", params: { channelId } }),
+    unsent: text.trim().length > 0,
+  });
+  /*
+   * The requests dock, directly above the message box, in a Bot's main chat and its subthreads (../src/dock/). It draws
+   * nothing unless this server serves requests. While it has a reply to one request open, the message box writes that
+   * answer: the reply's own words and Send, without files, tags, the model or approvals.
+   */
+  const dock: ReactNode =
+    mainChat.on && mainChat.leadId ? (
+      <RequestDock
+        botId={mainChat.leadId}
+        conversationId={channelId}
+        isMain={mainChat.isMain}
+      />
+    ) : null;
+  const dockReply = useDockReply(mainChat.on ? channelId : undefined);
+  const replying = dockReply.reply;
+  const [replySending, setReplySending] = useState(false);
+  const hearMainChat = useRef(mainChat.hear);
+  hearMainChat.current = mainChat.hear;
+  // The person's bubbles in the new design, in the chat Bot's finish; null keeps today's.
+  const lookOn = redesign.on;
+  const sentPaint = mainChat.paint;
+  const sentLook = useMemo(
+    () => (lookOn ? { paint: sentPaint } : null),
+    [lookOn, sentPaint],
+  );
+  // In a main chat, where the person is reading decides whether what arrives gets the unread line.
+  const inMainChat = mainChat.on;
+  const scrolled = mainChat.scrolled;
+  const scroll = useMemo(
+    () =>
+      inMainChat
+        ? {
+            ...hiding.scroll,
+            onScroll: (event: Parameters<typeof hiding.scroll.onScroll>[0]) => {
+              hiding.scroll.onScroll(event);
+              scrolled(event.nativeEvent.contentOffset.y);
+            },
+          }
+        : hiding.scroll,
+    [inMainChat, hiding.scroll, scrolled],
+  );
+  const shown = useMemo(
+    () => withoutHidden(refusedIn.messages, mainChat.hidden),
+    [refusedIn.messages, mainChat.hidden],
+  );
   const shownNewest = useMemo(
     () => (newest ? shownMessages(newest) : NO_MESSAGES),
     [newest],
@@ -1167,6 +1237,8 @@ function PlainConversation({
     [channelId],
   );
   const decidingHere = waitingHere.length > 0;
+  const dividerAt = mainChat.divider?.at;
+  const dividerLabel = mainChat.divider?.label;
   // Each row of the list. It stays the same function while what the rows show of the conversation does.
   const renderItem = useCallback<ListRenderItem<Item>>(
     ({ item }) =>
@@ -1185,21 +1257,26 @@ function PlainConversation({
           onDecide={decide}
         />
       ) : (
-        <WithRefusal id={item.message.id}>
-          <MessageLine
-            message={item.message}
-            bot={
-              (isGroup &&
-                item.message.botId &&
-                speakers.get(item.message.botId)) ||
-              currentSpeaker
-            }
-            // A live reply doesn't say which Bot in a group is writing it: it is named once it is read back.
-            named={isGroup && !item.live}
-            decidingHere={decidingHere}
-            onReview={onReview}
-          />
-        </WithRefusal>
+        // In a Bot's main chat, the line over the first thing the person hasn't read.
+        <BelowUnreadLine
+          label={dividerAt === item.message.id ? dividerLabel : undefined}
+        >
+          <WithRefusal id={item.message.id}>
+            <MessageLine
+              message={item.message}
+              bot={
+                (isGroup &&
+                  item.message.botId &&
+                  speakers.get(item.message.botId)) ||
+                currentSpeaker
+              }
+              // A live reply doesn't say which Bot in a group is writing it: it is named once it is read back.
+              named={isGroup && !item.live}
+              decidingHere={decidingHere}
+              onReview={onReview}
+            />
+          </WithRefusal>
+        </BelowUnreadLine>
       ),
     [
       botsHere,
@@ -1210,6 +1287,8 @@ function PlainConversation({
       currentSpeaker,
       decidingHere,
       onReview,
+      dividerAt,
+      dividerLabel,
     ],
   );
   const header = useMemo(
@@ -1218,7 +1297,7 @@ function PlainConversation({
         // What was just sent, and the Bot at work on it, from the first moment: the page moves once for the two, and
         // not once for the message and again for the Bot.
         <View className="gap-5">
-          <Message from="person" text={sending} pending />
+          <SentLine text={sending} pending />
           {/* Not over the Bot's introduction while its orb is still flying up from it. */}
           {current && !flying ? (
             <MessageWorking
@@ -1330,6 +1409,26 @@ function PlainConversation({
   sendAsPerson.current = (said) => void send(said);
   sendStopped.current = send;
 
+  /**
+   * Sends the answer to the request the dock has open, through the dock: it closes the reply once the server took it,
+   * and says in the dock why when it didn't.
+   */
+  async function sendReply() {
+    if (!replying?.sendable || !dockReply.draft.trim() || replySending) return;
+    setReplySending(true);
+    try {
+      await replying.send(dockReply.draft);
+    } catch (failure) {
+      setError(
+        failure instanceof Error && failure.message
+          ? failure.message
+          : "Couldn't send your answer. Try again.",
+      );
+    } finally {
+      setReplySending(false);
+    }
+  }
+
   /** Sends what is in the box, or `given` as the person (an app card carrying the task on), leaving the box alone. */
   async function send(given?: string) {
     const pendingText = given ?? text;
@@ -1377,6 +1476,23 @@ function PlainConversation({
     chatModel?.clearError();
     if (given === undefined) setText("");
     try {
+      // Bots tagged in a main chat start a subthread, and the message goes there; in a subthread, they join it.
+      const scope = given === undefined ? mainChat.scope : null;
+      if (scope && scope.action !== "message") {
+        const target = await sendTagged({
+          scope,
+          conversationId: channelId,
+          members: conversation?.botIds ?? NO_BOTS,
+          text: pendingText,
+        });
+        mainChat.onSent();
+        if (target !== channelId)
+          router.push({
+            pathname: "/conversation",
+            params: { channelId: target },
+          });
+        return;
+      }
       const id = Crypto.randomUUID();
       await sendConversationMessage(ORGANIZATION_ID, channelId, {
         id,
@@ -1386,6 +1502,7 @@ function PlainConversation({
       });
       setDelivered({ id, text: pendingText });
       setAwaiting(id);
+      mainChat.onSent();
       // Delivered: it is drawn as sent from here on, and no longer as on its way too.
       setSending(null);
       // A failure already seen goes once something new is sent, so it isn't drawn after it.
@@ -1437,38 +1554,40 @@ function PlainConversation({
           onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
         >
           <View className="flex-1">
-            <Transcript
-              store={store}
-              list={list}
-              newest={shownNewest}
-              readRows={readRowsNow}
-              mineItems={mineItems}
-              approvalItems={approvalItems}
-              readAnswers={readAnswers}
-              readReport={readReport}
-              botName={botName}
-              botIds={botIds ?? NO_BOTS}
-              signedIn={Boolean(session)}
-              renderItem={renderItem}
-              header={header}
-              footer={footer}
-              onLoadOlder={loadOlder}
-              sending={Boolean(sending)}
-              calls={calls}
-              carryOn={carryOn}
-              botId={agentId}
-              me={person}
-              people={people}
-              refusals={refusedIn.refusals}
-              speaker={
-                speakers.get(agentId) ??
-                speakers.get(botsHere[0]?.id ?? "") ??
-                NO_SPEAKER
-              }
-              scroll={hiding.scroll}
-              side={side}
-              stopped={stopped}
-            />
+            <SentLook.Provider value={sentLook}>
+              <Transcript
+                store={store}
+                list={list}
+                newest={shownNewest}
+                readRows={readRowsNow}
+                mineItems={mineItems}
+                approvalItems={approvalItems}
+                readAnswers={readAnswers}
+                readReport={readReport}
+                botName={botName}
+                botIds={botIds ?? NO_BOTS}
+                signedIn={Boolean(session)}
+                renderItem={renderItem}
+                header={header}
+                footer={footer}
+                onLoadOlder={loadOlder}
+                sending={Boolean(sending)}
+                calls={calls}
+                carryOn={carryOn}
+                botId={agentId}
+                me={person}
+                people={people}
+                refusals={refusedIn.refusals}
+                speaker={
+                  speakers.get(agentId) ??
+                  speakers.get(botsHere[0]?.id ?? "") ??
+                  NO_SPEAKER
+                }
+                scroll={scroll}
+                side={side}
+                stopped={stopped}
+              />
+            </SentLook.Provider>
             {/* An empty conversation opens on the Bot: its orb, its name and what it does, in the middle of the page. */}
             {empty && current ? (
               <Animated.View
@@ -1557,41 +1676,74 @@ function PlainConversation({
                   }
                 />
               ) : null}
+              <Notice message={mainChat.notice} />
               {skip ? <SkipApprovalsLine skip={skip} /> : null}
-              <Composer
-                value={text}
-                onChangeText={setText}
-                onSend={() => void send()}
-                placeholder={
-                  isGroup
-                    ? "Message the group"
-                    : `Message ${current?.name ?? "this Bot"}`
-                }
-                disabled={!conversation?.active || (!agentId && !isGroup)}
-                sending={Boolean(sending)}
-                autoFocus={Boolean(draft)}
-                onAttach={
-                  attaching ? (from) => void chatFiles.attach(from) : undefined
-                }
-                files={chatFiles.files}
-                onRemoveFile={chatFiles.remove}
-                models={chatModel}
-                skip={skip}
-                stop={
-                  offer
-                    ? {
-                        onStop: () => void stop(),
-                        stopping: offer.stopping,
-                        label: "Stop the Bot",
-                      }
-                    : undefined
-                }
-              />
+              {dock}
+              {replying ? (
+                // The answer to the request the dock has open: its words, its Send, nothing else of the box's.
+                <Composer
+                  look={{
+                    ...mainChat.composerLook,
+                    reply: {
+                      label: replying.label,
+                      sendable: replying.sendable,
+                      opened: replying.opened,
+                    },
+                  }}
+                  menu={mainChat.menu}
+                  value={dockReply.draft}
+                  onChangeText={dockReply.setDraft}
+                  onSend={() => void sendReply()}
+                  placeholder={replying.placeholder}
+                  disabled={!conversation?.active}
+                  sending={replySending}
+                />
+              ) : (
+                <Composer
+                  look={mainChat.composerLook}
+                  scope={mainChat.scopeLine}
+                  inPlace={mainChat.inPlace}
+                  tags={mainChat.tags}
+                  menu={mainChat.menu}
+                  value={text}
+                  onChangeText={setText}
+                  onSend={() => void send()}
+                  placeholder={
+                    isGroup
+                      ? "Message the group"
+                      : `Message ${current?.name ?? "this Bot"}`
+                  }
+                  disabled={!conversation?.active || (!agentId && !isGroup)}
+                  sending={Boolean(sending)}
+                  autoFocus={Boolean(draft)}
+                  onAttach={
+                    attaching
+                      ? (from) => void chatFiles.attach(from)
+                      : undefined
+                  }
+                  files={chatFiles.files}
+                  onRemoveFile={chatFiles.remove}
+                  models={chatModel}
+                  skip={skip}
+                  stop={
+                    offer
+                      ? {
+                          onStop: () => void stop(),
+                          stopping: offer.stopping,
+                          label: "Stop the Bot",
+                        }
+                      : undefined
+                  }
+                />
+              )}
             </View>
           </KeyboardBar>
         </Animated.View>
-        <HidingHeader shown={hiding.shown} back={!inPane}>
-          {heading}
+        <HidingHeader shown={hiding.shown} back={!inPane && !mainChat.back}>
+          {mainChat.title ?? heading}
+          {mainChat.back ? (
+            <View className="absolute left-4">{mainChat.back}</View>
+          ) : null}
           {/*
            * Add people starts a new shared conversation with this Bot and the people picked, as ChatGPT and Teams
            * start a group chat from a one-to-one chat; this one stays private. Only for a person the server offers
@@ -2023,7 +2175,7 @@ const MessageLine = memo(function MessageLine({
     return named ? (
       <PersonHere message={message} />
     ) : (
-      <Message from="person" text={message.text} />
+      <SentLine text={message.text} />
     );
   // OpenBot's own note on a run it stopped: the app's notice, never more of what the Bot said, in a group too.
   if (message.role === "bot" && isRunGuardNotice(message.id))

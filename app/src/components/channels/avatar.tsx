@@ -125,8 +125,7 @@ function BoringFace({ id, size }: { id: string; size: number }) {
     ...agentListQueryOptions(),
     select: (agents) => agents.find((agent) => agent.id === id)?.avatarSeed,
   });
-  if (!seed)
-    return <span className="block size-full rounded-full bg-muted" />;
+  if (!seed) return <span className="block size-full rounded-full bg-muted" />;
   return <Avatar className="size-full" name={seed} size={size} />;
 }
 

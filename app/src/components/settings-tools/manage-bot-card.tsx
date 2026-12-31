@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { BotOrb } from "@/components/agents/bot-orb";
 import {
   IconArrowsExchange,
   IconCopy,
@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { useRedesign } from "@/lib/deployment/queries";
 import {
   AffectedRows,
   CardLabel,
@@ -43,6 +44,7 @@ import {
   placedSkillsOf,
   templateOf,
 } from "./bot-tool-results";
+import { CardBotOrb } from "./card-bot";
 import {
   HandedWorkRow,
   restoredCaption,
@@ -242,12 +244,7 @@ function HandoffRow({
         <CardRows>
           <Item size="sm">
             <ItemMedia>
-              <AbstractAvatar
-                finish={to.finish}
-                name={to.name}
-                seed={to.avatarSeed}
-                size={28}
-              />
+              <CardBotOrb bot={to} size={28} />
             </ItemMedia>
             <ItemContent className="min-w-0">
               <ItemTitle>{to.name}</ItemTitle>
@@ -282,6 +279,7 @@ function HandoffRow({
 /** The body of a done card: the row the action changed, as the Bot page draws it. */
 function Done({ result }: { result: ManageBotResult }) {
   const { state, action } = result;
+  const redesign = useRedesign();
   switch (action) {
     case "pin":
     case "unpin":
@@ -324,12 +322,17 @@ function Done({ result }: { result: ManageBotResult }) {
         <CardRows>
           <Item size="sm">
             <ItemMedia>
-              <AbstractAvatar
-                finish={result.copy.finish}
-                name={result.copy.name}
-                seed={result.copy.avatarSeed}
-                size={28}
-              />
+              {/* In the new design the copy is drawn as its orb, in the finish it kept. */}
+              {redesign && result.copy.avatarSeed !== undefined ? (
+                <BotOrb
+                  finish={result.copy.finish}
+                  name={result.copy.name}
+                  seed={result.copy.avatarSeed}
+                  size={28}
+                />
+              ) : (
+                <CardBotOrb bot={result.copy} size={28} />
+              )}
             </ItemMedia>
             <ItemContent className="min-w-0">
               <ItemTitle>{result.copy.name}</ItemTitle>

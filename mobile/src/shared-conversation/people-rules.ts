@@ -2,7 +2,7 @@
  * Who is in a shared conversation, who may take whom out, who may be added, and what New chat sends to start one: the
  * web app's rules and words (app/src/components/channels/group-people.tsx, invite-field.tsx, to-field.tsx,
  * compose-state.ts, app/src/lib/groups.ts, app/src/routes/_authed/_app/channel/new.tsx), kept apart from the screens so
- * a test holds them without a phone. It imports types only.
+ * a test holds them without a phone. It imports types, and New chat's words from shared/ (the phone's copy).
  */
 import type {
   ConversationMember,
@@ -22,9 +22,14 @@ export const NOT_SIGNED_IN = "Hasn't signed in yet";
 export const DEACTIVATED = "Deactivated";
 /** A person with neither a name nor an address, as the web app names them. */
 export const UNNAMED_PERSON = "Unnamed member";
-/** What New chat says once To: holds people, so the conversation is shared. */
-export const SHARED_NOTE =
-  "Bots here work for the conversation, so they can't use anyone's personal accounts or memory. To ask one, start a message with @ and its name.";
+/**
+ * What New chat says once To: holds people, and the line under To: for a conversation started from another: the
+ * web app's own, from shared/ (the phone's copy). The phone kept its own copy of the note, which went stale.
+ */
+export {
+  SHARED_NOTE,
+  startedFromLine,
+} from "../shared-copy/new-conversation-words";
 /**
  * People and no Bot in To:. The web app's words are "Add a Bot to To:, or start your message with @ and a Bot's name.":
  * its To: sits over a message box, and the Bots named in the first message start the conversation. The phone's sheet
@@ -302,7 +307,14 @@ export function startedFromOf(
   const bots = source.botIds.flatMap((id) => {
     const bot = usable.find((one) => one.id === id);
     return bot
-      ? [{ id, name: bot.name, seed: bot.avatarSeed ?? null, finish: bot.finish }]
+      ? [
+          {
+            id,
+            name: bot.name,
+            seed: bot.avatarSeed ?? null,
+            finish: bot.finish,
+          },
+        ]
       : [];
   });
   return {
@@ -317,13 +329,4 @@ export function startedFromOf(
           .map((person) => ({ email: person.email, name: person.name }))
       : [],
   };
-}
-
-/** The line under To: for a conversation started from another, the web app's. */
-export function startedFromLine(from: StartedFrom): string {
-  const leftOut =
-    from.leftOut > 0
-      ? ` ${from.leftOut === 1 ? "One of its Bots isn't" : `${from.leftOut} of its Bots aren't`} yours to share, so ${from.leftOut === 1 ? "it's" : "they're"} left out.`
-      : "";
-  return `A new shared conversation with the people and Bots from ${from.name}. ${from.group ? "That group" : "That conversation"} stays as it is, and nothing said there is copied.${leftOut}`;
 }

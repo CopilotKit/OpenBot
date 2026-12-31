@@ -37,6 +37,7 @@ import { readAgain } from "./query-client";
 import { taskLine, WAITS_ON_YOU } from "./tasks";
 import { useAction } from "./use-action";
 import { useLoad } from "./use-load";
+import { useRedesign } from "./use-redesign";
 import { webLink } from "./web-link";
 
 /*
@@ -402,19 +403,26 @@ export function SwipeItemRow(props: Parameters<typeof ItemRow>[0]) {
   const { item, onHide } = props;
   const action = useAction();
   const open = item.status === "open";
+  // In the new design no swipe starts work (the gesture contract: a swipe only looks or dismisses with Undo). The
+  // whole item already shows here, so right has nothing more to show: Work on it is its button, pressed.
+  const swipeStarts = !useRedesign().on;
   return (
     <View>
       <SwipeCard
         disabled={!open || Boolean(action.busy)}
-        accept={{
-          label: "Work on it",
-          icon: IconPlayerPlay,
-          onSwipe: () =>
-            void action.run("start", async () => {
-              await startItem(item);
-              readItemsAgain();
-            }),
-        }}
+        accept={
+          swipeStarts
+            ? {
+                label: "Work on it",
+                icon: IconPlayerPlay,
+                onSwipe: () =>
+                  void action.run("start", async () => {
+                    await startItem(item);
+                    readItemsAgain();
+                  }),
+              }
+            : undefined
+        }
         dismiss={
           onHide
             ? { label: "Hide", icon: IconEyeOff, onSwipe: onHide }
@@ -428,6 +436,30 @@ export function SwipeItemRow(props: Parameters<typeof ItemRow>[0]) {
           <Notice message={action.error} />
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * An item's review in an Inbox row (./inbox/review.tsx): what it says and where it came from, and what the person can
+ * do with it. Work on it is a button pressed here, never a swipe.
+ */
+export function ItemReview({
+  item,
+  seedOf,
+  finishOf,
+  onHide,
+}: {
+  item: CheckInItem;
+  seedOf?: (botId: string) => string | null | undefined;
+  /** The finish each Bot saved, by id, drawn with its seed. */
+  finishOf?: (botId: string) => string | null | undefined;
+  onHide?: () => void;
+}) {
+  return (
+    <View className="gap-3">
+      <ItemBody item={item} seedOf={seedOf} finishOf={finishOf} />
+      <ItemActions item={item} onHide={onHide} />
     </View>
   );
 }

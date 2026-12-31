@@ -1,6 +1,7 @@
-import { IconSettings, type Icon } from "@/components/icons";
 import type { ReactNode } from "react";
+import { type Icon, IconSettings } from "@/components/icons";
 import { cn } from "@/lib/utils";
+import { type CardBot, CardMark } from "./card-bot";
 import type { SettingsToolCallState } from "./registry";
 import { ScreenLink, type SettingsScreenLink } from "./screen-link";
 
@@ -20,9 +21,12 @@ export function SettingsReadCard({
   reason,
   link,
   wrapTitle = false,
+  bot,
   children,
 }: {
   title: string;
+  /** The one Bot it reads, drawn as its orb in place of the icon's tile, the icon at its foot. */
+  bot?: CardBot | null;
   /** A title that is a sentence (a job to do) wraps onto a second line instead of being cut. */
   wrapTitle?: boolean;
   /** One line under the title. */
@@ -55,9 +59,7 @@ export function SettingsReadCard({
           (body || (link && state === "done")) && "border-border border-b",
         )}
       >
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-background">
-          <Icon aria-hidden className="size-4 text-muted-foreground" />
-        </div>
+        <CardMark bot={bot} icon={Icon} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <p
             className={cn(

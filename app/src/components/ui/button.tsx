@@ -85,6 +85,11 @@ function Button({
   return (
     <ButtonPrimitive
       data-slot="button"
+      /*
+       * For the new design's page stylesheet (components/layout/redesign-page.css), which sizes a
+       * page's buttons by it. Not `data-size`: `has-data-[size=sm]` on an item group would match it.
+       */
+      data-button-size={size ?? undefined}
       className={cn(buttonVariants({ variant, size, className }))}
       nativeButton={nativeButton}
       render={render}

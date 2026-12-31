@@ -2,7 +2,10 @@ import Avatar from "boring-avatars";
 import { useBotLook } from "@/components/agents/bot-look";
 import { BotOrb } from "@/components/agents/bot-orb";
 
-/** A Bot's avatar: its orb, or its face in a skin that has not opted in to orbs. */
+/**
+ * A Bot's avatar: its orb, or its face in a skin that has not opted in to orbs. The orb is drawn in
+ * the finish the Bot saved (`finish`), else its seed's (`botFinish`).
+ */
 export function AbstractAvatar({
   name,
   seed,

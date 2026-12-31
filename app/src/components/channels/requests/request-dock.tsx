@@ -593,10 +593,9 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   /** The finish of the Bot that asks (else the conversation's Bot): its colour on what it asks. */
   const finishOf = (request: BotRequest | null | undefined) => {
     const asker = request?.askingBotId ?? request?.botId ?? botId;
-    return finishAttributes(
-      options.seedOf?.(asker) ?? asker,
-      options.savedFinishOf(asker),
-    );
+    const seed = options.seedOf?.(asker);
+    // A Bot with no record here takes no colour of its own: never one worked out from its id.
+    return seed ? finishAttributes(seed, options.savedFinishOf(asker)) : {};
   };
 
   const row = (id: string) => {

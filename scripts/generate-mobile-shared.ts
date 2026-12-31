@@ -4,8 +4,8 @@
  * OpenBot Mobile is a package of its own and doesn't import shared/ (mobile/AGENTS.md), so what it needs from
  * there is written into mobile/src/shared-copy/ by this script and committed, as the color scheme's copies are
  * (tokens/generate.ts). Never edit a copy: change shared/ and run `bun run mobile:shared`.
- * mobile/tests/tool-name-copy.test.ts and mobile/tests/ai-providers-copy.test.ts fail when a copy no longer says
- * what shared/ says.
+ * mobile/tests/tool-name-copy.test.ts and mobile/tests/ai-providers-copy.test.ts fail when a copy isn't, byte for
+ * byte, what this script would write now.
  *
  * - tool-name.js: `readToolName`, a tool call's name in words ("Asking you", "Asked you"),
  *   `researchRoleOfToolName`, whether a call searches the web or reads pages, and `readConnectPrompt` and
@@ -47,8 +47,14 @@
  * - feature-gates.ts: shared/feature-gates.ts, word for word, so a feature this OpenBot doesn't have set up
  *   reads on the phone as it does in the web app ("Slack isn't available on this OpenBot yet."), never sending
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
+ * - new-conversation-words.ts: shared/new-conversation-words.ts, word for word, so New chat's note on a shared
+ *   conversation and its started-from line read on the phone as in the web app. The phone kept its own copy of the
+ *   note, which went stale the day the web's changed.
  * - outside-steps.ts: shared/outside-steps.ts, word for word, so a step in another product's screens (turning
  *   on ChatGPT's device code sign-in) reads on the phone as it does in the web app, held to the same docs.
+ * - people-actions.ts: shared/people-actions.ts, word for word, so a shared conversation's People sheet offers
+ *   Leave, Remove and Make owner on the same rows as the web app's people panel, only where the server would do it.
+ *   The web app offered Make owner to somebody who only reads, which the phone hid (31 Dec 2026).
  * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
  *   random time drawn as the web app draws it (full, equal or poll jitter), never on a fixed beat.
  * - sign-in-wait.ts: shared/sign-in-wait.ts, word for word, so a sign-in to an AI provider that is waiting for
@@ -61,13 +67,12 @@
  * - ai-provider-marks.ts: the text of each mark shared/ai-provider-brands.ts gives a provider
  *   (shared/marks/<id>.svg), unchanged, for react-native-svg to draw.
  */
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { join, relative } from "node:path";
 import { PROVIDER_BRANDS } from "../shared/ai-provider-brands";
 
 const root = join(import.meta.dir, "..");
 const out = join(root, "mobile", "src", "shared-copy");
-const entry = join(out, ".entry.ts");
 
 const TOOL_NAME_HEADER = `/**
  * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts and shared/desktop-step.ts. Do not edit: change shared/ and run
@@ -83,7 +88,9 @@ export const COPIED = [
   "approval-outcomes.ts",
   "approval-settings-words.ts",
   "feature-gates.ts",
+  "new-conversation-words.ts",
   "outside-steps.ts",
+  "people-actions.ts",
   "retry-wait.ts",
   "sign-in-wait.ts",
   "unread.ts",
@@ -124,27 +131,24 @@ ${lines.join("\n")}
 `;
 }
 
-async function writeToolName() {
+/**
+ * The phone's tool-name.js, as this script writes it: everything it reads from shared/ bundled into one file. Built
+ * from an entry in a folder of its own, so the copy's test can build it while another run writes the real one.
+ * mobile/tests/tool-name-copy.test.ts holds the committed copy to it byte for byte (FOUND FUSING 1.5: a new tool's
+ * approval words were added to shared/ and the copy was never written again, so the phone's card read "arrange my
+ * bots on OpenBot settings" where the web's read "arrange your Bots").
+ */
+export async function toolNameFile(): Promise<string> {
+  const folder = await mkdtemp(join(out, ".build-"));
+  const entry = join(folder, "entry.ts");
+  const from = (file: string) => relative(folder, join(root, "shared", file));
   await writeFile(
     entry,
-    [
-      'export { researchRoleOfToolName } from "../../../shared/research";',
-      'export { approvalPhrase, ownToolAttempt, ownToolFailedLabel, readToolName, routinesAsk, settingsAsk, shareWords } from "../../../shared/tool-name";',
-      'export { desktopStepEnding } from "../../../shared/desktop-step";',
-      'export { appName } from "../../../shared/app-name";',
-      'export { eventName, eventWords } from "../../../shared/event-name";',
-      'export { readAnotherAccountPrompt, readConnectPrompt, SHOW_APP_ACCESS_TOOL } from "../../../shared/connect-prompt";',
-      'export { readLiveCheckIn } from "../../../shared/live-check-in";',
-      'export { CHIEF_OF_STAFF_DEFAULT, CHIEF_OF_STAFF_DEFAULT_WORDS, CHIEF_OF_STAFF_SCHEDULES, CHIEF_OF_STAFF_WHAT_IT_IS, scheduleChoiceLabel } from "../../../shared/chief-of-staff-schedule";',
-      'export { lookSentences, lookWakeSentence } from "../../../shared/proactivity-look-words";',
-      'export { deviceTimeZone, deviceZoneDiffers, zoneName } from "../../../shared/person-time-zone";',
-      'export { sayClock, sayDay, sayMoment, sayNext, sayScheduleIn, sayTimeOfDay, scheduleZoneNamed } from "../../../shared/scheduled-time";',
-      'export { withoutOpenBotNotes } from "../../../shared/openbot-notes";',
-      'export { formatDate, formatDateTime, formatTime, unbreakable } from "../../../shared/time-text";',
-      'export { botLookingBadge, botLookingState } from "../../../shared/bot-looking";',
-      'export { activityLookRun, lookRunning, lookWaitsOnYou } from "../../../shared/paused-look";',
-      "",
-    ].join("\n"),
+    TOOL_NAME_ENTRY.map((line) =>
+      line.replace(/"\.\.\/\.\.\/\.\.\/shared\/([^"]+)"/, (_, file) =>
+        JSON.stringify(from(file)),
+      ),
+    ).join("\n"),
   );
   try {
     const built = await Bun.build({
@@ -155,20 +159,44 @@ async function writeToolName() {
     });
     if (!built.success) {
       for (const log of built.logs) console.error(log);
-      process.exit(1);
+      throw new Error("The phone's tool-name.js didn't build.");
     }
     const code = await built.outputs[0]?.text();
     if (!code) throw new Error("Nothing was built.");
-    // The bundler names each source by its path on this computer in a comment: left out, so the copy is the same
-    // wherever it is written.
+    // The bundler names each source, ours and a package's, by its path from where it was run, in a comment: left
+    // out, so the copy is the same wherever it is written from.
     const clean = code
       .split("\n")
-      .filter((line) => !/^\/\/ .*\.ts$/.test(line))
+      .filter((line) => !/^\/\/ \S*\/\S+\.[a-z]+$/.test(line))
       .join("\n");
-    await writeFile(join(out, "tool-name.js"), `${TOOL_NAME_HEADER}${clean}`);
+    return `${TOOL_NAME_HEADER}${clean}`;
   } finally {
-    await rm(entry, { force: true });
+    await rm(folder, { recursive: true, force: true });
   }
+}
+
+/** What tool-name.js exports, each from its file in shared/. */
+const TOOL_NAME_ENTRY = [
+  'export { researchRoleOfToolName } from "../../../shared/research";',
+  'export { approvalPhrase, ownToolAttempt, ownToolFailedLabel, readToolName, routinesAsk, settingsAsk, shareWords } from "../../../shared/tool-name";',
+  'export { desktopStepEnding } from "../../../shared/desktop-step";',
+  'export { appName } from "../../../shared/app-name";',
+  'export { eventName, eventWords } from "../../../shared/event-name";',
+  'export { readAnotherAccountPrompt, readConnectPrompt, SHOW_APP_ACCESS_TOOL } from "../../../shared/connect-prompt";',
+  'export { readLiveCheckIn } from "../../../shared/live-check-in";',
+  'export { CHIEF_OF_STAFF_DEFAULT, CHIEF_OF_STAFF_DEFAULT_WORDS, CHIEF_OF_STAFF_SCHEDULES, CHIEF_OF_STAFF_WHAT_IT_IS, scheduleChoiceLabel } from "../../../shared/chief-of-staff-schedule";',
+  'export { lookSentences, lookWakeSentence } from "../../../shared/proactivity-look-words";',
+  'export { deviceTimeZone, deviceZoneDiffers, zoneName } from "../../../shared/person-time-zone";',
+  'export { sayClock, sayDay, sayMoment, sayNext, sayScheduleIn, sayTimeOfDay, scheduleZoneNamed } from "../../../shared/scheduled-time";',
+  'export { withoutOpenBotNotes } from "../../../shared/openbot-notes";',
+  'export { formatDate, formatDateTime, formatTime, unbreakable } from "../../../shared/time-text";',
+  'export { botLookingBadge, botLookingState } from "../../../shared/bot-looking";',
+  'export { activityLookRun, lookRunning, lookWaitsOnYou } from "../../../shared/paused-look";',
+  "",
+];
+
+async function writeToolName() {
+  await writeFile(join(out, "tool-name.js"), await toolNameFile());
   console.log("Wrote mobile/src/shared-copy/tool-name.js");
 }
 

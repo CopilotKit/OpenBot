@@ -228,6 +228,66 @@ describe.skipIf(!asked)("a Bot's main chat, above the message box", () => {
       });
 });
 
+/*
+ * The design's `mainHistory`: a main chat with no turns starts with the Bot's first view
+ * (`firstView`): its orb, its name, what it does, and its starter, "Work with another Bot" and "Open
+ * computer". The orb's wrapper is where New Bot's orb lands when a Bot is made.
+ */
+describe.skipIf(!asked)("a Bot's empty main chat", () => {
+  for (const engine of engines)
+    for (const [size, window] of [
+      ["laptop", LAPTOP],
+      ["phone", PHONE],
+    ] as const)
+      test(`opens on the Bot's first view, whose rows start the work, on a ${size} in ${engine}`, async () => {
+        for (const theme of ["light", "dark"] as const) {
+          // Each pass starts on an empty chat: the last one's starter was sent.
+          server.reset();
+          const page = await open(engine, window, theme);
+          const greeting = page.locator(".first-greeting");
+          await greeting
+            .getByRole("heading", { name: LEAD.name })
+            .waitFor({ timeout: 20_000 });
+          await expectSettled(() =>
+            greeting.locator(".first-greeting-orb").count(),
+          ).toBe(1);
+          // In the transcript, above the box.
+          const top = await edges(page, ".first-greeting");
+          const frame = await edges(page, '[data-slot="composer"]');
+          expect(top.bottom).toBeLessThanOrEqual(frame.top);
+          await styleConversation(page);
+          await shoot(
+            page,
+            shots,
+            `main-chat-first-view-${size}-${theme}-${engine}`,
+          );
+          if (theme === "dark") {
+            await page.close();
+            continue;
+          }
+
+          // "Work with another Bot" starts an @ in the box, which offers the person's other Bots.
+          await greeting
+            .getByRole("button", { name: "Work with another Bot" })
+            .click();
+          await page
+            .getByRole("option", { name: SALES.name })
+            .waitFor({ timeout: 20_000 });
+          await page.keyboard.press("Escape");
+          await page.keyboard.press("Backspace");
+
+          // The starter sends as the first message, and the first view gives way to the chat.
+          await greeting
+            .locator(".first-greeting-rows > button")
+            .first()
+            .click();
+          await page.getByText("On it.").waitFor({ timeout: 20_000 });
+          await expectSettled(() => greeting.count()).toBe(0);
+          await page.close();
+        }
+      });
+});
+
 /** Whether the header is out of the way: the layer says it is reading. */
 const reading = (page: Page) =>
   page

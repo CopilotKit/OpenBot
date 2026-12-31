@@ -1,0 +1,186 @@
+import * as Crypto from "expo-crypto";
+import { Redirect, router } from "expo-router";
+import { Button } from "heroui-native/button";
+import { useEffect, useRef, useState } from "react";
+import { Image, useWindowDimensions, View } from "react-native";
+import {
+  KeyboardAvoidingView,
+  useKeyboardState,
+} from "react-native-keyboard-controller";
+import { useUniwind } from "uniwind";
+import { authClient } from "../src/auth";
+import { finishOf, finishPaint } from "../src/bot-finish";
+import { orderBots } from "../src/bot-order";
+import { Notice, Screen, Text } from "../src/components";
+import { fieldOpacity, fieldSize, fieldTint, homeRecipient } from "../src/home";
+import { type HomeChoice, HomeComposer } from "../src/home/home-composer";
+import { HomeField } from "../src/home/home-field";
+import { keepHomeRecipient, readHomeRecipient } from "../src/home-recipient";
+import { sendFromHome } from "../src/home-send";
+import { queries } from "../src/queries";
+import { redesignOffer } from "../src/redesign";
+import { useLoad } from "../src/use-load";
+
+/** OpenBot's own orb, as the app icon draws it. */
+const ORB = require("../assets/orb.png");
+
+/**
+ * Home, in the new design, opened from the Home button at the start of every tab's header: OpenBot's orb and name, one
+ * message box with the Bot it goes to, and a still field of dots behind it in that Bot's colour. Nothing else: no
+ * feed, no counter, no second search.
+ *
+ * Sending delivers the message to the picked Bot and opens the conversation it went to: the Bot's main chat where the
+ * server serves main chats, else the one New chat opens with it (../src/home-send.ts). What was written stays in the
+ * box until it is delivered, and a failure says why beside it. While the keyboard is up OpenBot's name steps aside, so
+ * the box, its Bot and Send stay in sight.
+ *
+ * Without the new design there is no Home: its address goes to the tabs.
+ */
+export default function Home() {
+  const { data: session } = authClient.useSession();
+  const deployment = useLoad(queries.deployment(), Boolean(session));
+  const offer = redesignOffer(deployment.data);
+  const person = session?.user.id ?? "";
+  const bots = useLoad(queries.bots(), Boolean(session));
+  const { theme } = useUniwind();
+  const scheme = theme === "dark" ? "dark" : "light";
+  const { width, height } = useWindowDimensions();
+  const typing = useKeyboardState((state) => state.isVisible);
+
+  const [remembered, setRemembered] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  // The message's own id, made once and kept until it is delivered, so a second try is the same message.
+  const messageId = useRef(Crypto.randomUUID());
+  // Where the box's middle is, in the page, for the field to turn around.
+  const [box, setBox] = useState<{ x: number; y: number; width: number }>();
+
+  useEffect(() => {
+    if (!person) return;
+    let live = true;
+    void readHomeRecipient(person).then((id) => {
+      if (live) setRemembered((now) => now ?? id);
+    });
+    return () => {
+      live = false;
+    };
+  }, [person]);
+
+  // Only once this OpenBot has said what it offers: until then Home waits rather than leaving.
+  if (deployment.data && !offer.on) return <Redirect href="/" />;
+
+  const offered = orderBots((bots.data ?? []).filter((bot) => !bot.hidden));
+  const bot = homeRecipient(offered, remembered);
+  const choices: HomeChoice[] = offered.map((one) => ({
+    id: one.id,
+    name: one.name,
+    seed: one.avatarSeed || null,
+    finish: one.finish,
+  }));
+  const picked = choices.find((choice) => choice.id === bot?.id) ?? null;
+  const paint = bot ? finishPaint(finishOf(bot).finish, scheme) : null;
+  const none = Boolean(bots.data) && offered.length === 0;
+
+  async function send() {
+    const message = text.trim();
+    if (!bot || !message || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const channelId = await sendFromHome({
+        botId: bot.id,
+        text: message,
+        id: messageId.current,
+        mainConversations: offer.mainConversations,
+      });
+      void keepHomeRecipient(person, bot.id);
+      messageId.current = Crypto.randomUUID();
+      setText("");
+      router.push({
+        pathname: "/conversation",
+        params: { channelId, agentId: bot.id },
+      });
+    } catch (failure) {
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : "Couldn't send your message. Try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const size = fieldSize(width, height, box?.width ?? width - 32);
+  return (
+    <Screen>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        <View className="flex-1 justify-center pb-[6%]">
+          {paint && box ? (
+            <View
+              pointerEvents="none"
+              style={{
+                position: "absolute",
+                left: box.x - size / 2,
+                top: box.y - size / 2,
+              }}
+            >
+              <HomeField
+                size={size}
+                tint={fieldTint(paint, scheme)}
+                opacity={fieldOpacity(scheme)}
+              />
+            </View>
+          ) : null}
+          {typing ? null : (
+            <View className="mb-7 flex-row items-center justify-center gap-2.5 self-center bg-background px-2">
+              <Image
+                source={ORB}
+                accessibilityIgnoresInvertColors
+                style={{ width: 40, height: 40 }}
+              />
+              <Text
+                accessibilityRole="header"
+                className="font-semibold text-[28px] tracking-[-1.1px] leading-8"
+              >
+                OpenBot
+              </Text>
+            </View>
+          )}
+          <View
+            // As wide as the screen less 16 points a side, and 580 at most, in the middle.
+            className="w-full max-w-[612px] self-center px-4"
+            onLayout={(event) => {
+              const { x, y, width: w, height: h } = event.nativeEvent.layout;
+              setBox({ x: x + w / 2, y: y + h / 2, width: w - 32 });
+            }}
+          >
+            <HomeComposer
+              value={text}
+              onChangeText={setText}
+              onSend={() => void send()}
+              choices={choices}
+              picked={picked}
+              onPick={setRemembered}
+              paint={paint}
+              sending={busy}
+              disabled={!bot || Boolean(bots.error && !bots.data)}
+            />
+          </View>
+          <View className="mx-4 mt-3 gap-3">
+            <Notice message={error || bots.error} />
+            {bots.error && !bots.data ? (
+              <Button variant="outline" onPress={() => void bots.refresh()}>
+                Try again
+              </Button>
+            ) : null}
+            {none ? (
+              <Button onPress={() => router.push("/new-bot")}>New Bot</Button>
+            ) : null}
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Screen>
+  );
+}

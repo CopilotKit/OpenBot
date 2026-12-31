@@ -4743,8 +4743,8 @@ paths:
       tags:
         - Conversations
       operationId: takeOverConversation
-      summary: Take over a subthread from its Bot
-      description: 'Make the caller the driver of a subthread the Bot drives. Give the run the caller last read on it as expectedRun: when it has moved on since (another tab or person took it over, the Bot was handed it back), the change is refused with 409 DRIVER_CHANGED and nothing changes, so two takeovers never both win. On success the run goes up by one and tookOver is true; the Bot''s turn under way there is stopped, keeping what it already did, and anything it reports from that turn afterwards is not said. Taking over never answers anything: an approval or a question the Bot asked stays open, as it was, and is answered only on its own card. The Bot''s computer is neither taken nor given back. A subthread the caller already drives is answered as it stands. A conversation that is not a subthread (a main chat, or one with no originConversationId) is refused with 409 NOT_A_SUBTHREAD.'
+      summary: Take over a subthread or a shared conversation
+      description: 'Make the caller the driver of a subthread the Bot drives. Give the run the caller last read on it as expectedRun: when it has moved on since (another tab or person took it over, the Bot was handed it back), the change is refused with 409 DRIVER_CHANGED and nothing changes, so two takeovers never both win. On success the run goes up by one and tookOver is true; the Bot''s turn under way there is stopped, keeping what it already did, and anything it reports from that turn afterwards is not said. Taking over never answers anything: an approval or a question the Bot asked stays open, as it was, and is answered only on its own card. The Bot''s computer is neither taken nor given back. A subthread the caller already drives is answered as it stands. A conversation that is not a subthread (a main chat, or one with no originConversationId) is refused with 409 NOT_A_SUBTHREAD, unless it is a shared conversation. A shared conversation is taken over the same way, on the same run: any member who can post takes it over from the person driving it (one person drives it at a time: its owner, until somebody takes it over). On success driverPersonId is the caller, driver is person and the run goes up by one; tookOver stays false, as there is nothing to hand back. A member who can only read it is refused with 403 CONVERSATION_READ_ONLY, and somebody who isn''t in it with 404. Taking over a shared conversation changes who drives it and nothing else: every member still writes in it, a Bot''s turn under way is not stopped, and only the person who asked a Bot can stop its turn, answer its question or decide its approval, whoever drives. Everybody in it is told on the conversation events channel, and sees a line saying who took it over (ConversationMembershipEvent took_over).'
       security:
         - webSession: []
         - appOAuth:
@@ -4760,7 +4760,7 @@ paths:
               $ref: '#/components/schemas/TakeOverConversationRequest'
       responses:
         '200':
-          description: Who drives the subthread now.
+          description: Who drives the subthread or shared conversation now.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -4777,6 +4777,13 @@ paths:
                     driver: person
                     tookOver: true
                     run: 3
+                sharedTakenOver:
+                  value:
+                    conversationId: channel_9a2e
+                    driver: person
+                    driverPersonId: user_ines
+                    tookOver: false
+                    run: 2
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -4802,7 +4809,7 @@ paths:
         - Conversations
       operationId: handBackConversation
       summary: Hand a subthread back to its Bot
-      description: 'Give a subthread the caller took over back to its Bot. Give the run the caller last read on it as expectedRun: one that has moved on since is refused with 409 DRIVER_CHANGED. Only a subthread that was taken over can be handed back (409 NOT_TAKEN_OVER otherwise). It is refused with 409 HAND_BACK_BLOCKED while a message the caller sent there is still waiting for the Bot''s next step (sendMidTurnMessage): send or take it back first. A call with the Bot runs in the caller''s app, which keeps it from handing back during one. On success the Bot drives, the run goes up by one, and the Bot reports back in the main chat. note, when given, is said in the subthread as the caller''s message, and the Bot carries on from it; without one it carries on with what is there. Nothing the Bot is waiting on the caller for (an approval, a question) is answered by handing back: the Bot carries on once it is. The Bot''s computer is neither taken nor given back.'
+      description: 'Give a subthread the caller took over back to its Bot. Give the run the caller last read on it as expectedRun: one that has moved on since is refused with 409 DRIVER_CHANGED. Only a subthread that was taken over can be handed back (409 NOT_TAKEN_OVER otherwise). It is refused with 409 HAND_BACK_BLOCKED while a message the caller sent there is still waiting for the Bot''s next step (sendMidTurnMessage): send or take it back first. A call with the Bot runs in the caller''s app, which keeps it from handing back during one. On success the Bot drives, the run goes up by one, and the Bot reports back in the main chat. note, when given, is said in the subthread as the caller''s message, and the Bot carries on from it; without one it carries on with what is there. Nothing the Bot is waiting on the caller for (an approval, a question) is answered by handing back: the Bot carries on once it is. The Bot''s computer is neither taken nor given back. A shared conversation taken over by a member is not handed back (409 NOT_TAKEN_OVER): another member takes it over in turn.'
       security:
         - webSession: []
         - appOAuth:
@@ -4993,7 +5000,7 @@ paths:
         - Conversations
       operationId: addConversationMember
       summary: Add a person to a group conversation
-      description: 'Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots, and only from a caller shared conversations are offered to (sharedConversations in getDeployment): anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. A person they aren''t offered to can''t be added to one: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, and nobody is added. In a shared conversation, somebody the organization lets in who hasn''t signed in to it yet (a pending invitation to the organization) is added as pending: they are listed with status pending, count toward the conversation''s people, see nothing of it, and join it when they first sign in to the organization. An address that isn''t a member of the organization, or invited to it, is answered exactly as an address nobody has: 400 VALIDATION_ERROR. A shared conversation holds at most 50 people, pending ones included: one more is refused with 409 CONVERSATION_PEOPLE_LIMIT, and nobody is added. Adding somebody to a group conversation adds them to the group, exactly as before: a group is never made shared in place. To bring a group''s people and Bots into a shared conversation, start a new one with createConversation, naming them, with startedFrom naming the group; the group stays as it was.'
+      description: 'Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots, and only from a caller shared conversations are offered to (sharedConversations in getDeployment): anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. In a shared conversation, somebody the organization lets in who hasn''t signed in to it yet (a pending invitation to the organization) is added as pending: they are listed with status pending, count toward the conversation''s people, see nothing of it, and join it when they first sign in to the organization. An address that isn''t a member of the organization, or invited to it, is answered exactly as an address nobody has: 400 VALIDATION_ERROR. A shared conversation holds at most 50 people, pending ones included: one more is refused with 409 CONVERSATION_PEOPLE_LIMIT, and nobody is added. Adding somebody to a group conversation adds them to the group, exactly as before: a group is never made shared in place. To bring a group''s people and Bots into a shared conversation, start a new one with createConversation, naming them, with startedFrom naming the group; the group stays as it was.'
       security:
         - webSession: []
         - appOAuth:
@@ -8878,7 +8885,7 @@ paths:
         - Apps
       operationId: listAppDirectory
       summary: List the apps that can be added
-      description: 'Return one page of what can be added with createApp: the apps in OpenBot''s own catalogue (source catalogue) in the catalogue''s own order, then apps from the wider directory (source directory), the ones a person signs in to before the ones that take a key, each by title, ignoring case, and then by id. So a screen can show the pages as they arrive, in the order it shows them. appId names the app an entry was added as, or is null. An app that connects with a key but signs in through its vendor is listed once, as the sign-in, with keyVersion naming the same app connected with its key. search narrows the list to entries whose name or description holds it, ignoring case. source narrows it to one kind. Anybody signed in may read it, the wider directory included. While the organization''s apps are open (getAppsSetting), anybody may add what they find (createApp); where they''re locked down an administrator adds it, and anybody else asks for it (createAppAccessRequest). Where no directory is set up, the list holds the catalogue only and source=directory is unavailable. In the personal edition the catalogue leaves out entries meant for a team, unless they''re already added. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search and source that made it, so changing either starts again without one.'
+      description: 'Return one page of what can be added with createApp: the apps in OpenBot''s own catalogue (source catalogue) in the catalogue''s own order, then apps from the wider directory (source directory), the ones a person signs in to before the ones that take a key, each by title, ignoring case, and then by id. So a screen can show the pages as they arrive, in the order it shows them. appId names the app an entry was added as, or is null. An app that connects with a key but signs in through its vendor is listed once, as the sign-in, with keyVersion naming the same app connected with its key. search narrows the list to entries whose name or description holds it, ignoring case. source narrows it to one kind. Anybody signed in may read it, the wider directory included. While the organization''s apps are open (getAppsSetting), anybody may add what they find (createApp); where they''re locked down an administrator adds it, and anybody else asks for it (createAppAccessRequest). Where no directory is set up, the list holds the catalogue only and source=directory is unavailable. In the personal edition the catalogue leaves out entries meant for a team, unless they''re already added. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search and source that made it, so changing either starts again without one. With matchActions, search also matches each entry''s categories and the names of its actions, compared in lowercase letters and digits only, and each entry names the first action that matched (matchedAction). category narrows the list to entries in that category; catalogue entries have none, so it lists directory entries only. A cursor belongs to category and matchActions too. categories names every category the source holds, whatever the search and category.'
       security:
         - webSession: []
         - appOAuth:
@@ -8903,6 +8910,20 @@ paths:
           schema:
             type: boolean
             default: false
+        - name: matchActions
+          in: query
+          description: Also match search against each entry's categories and the names of its actions, in lowercase letters and digits only, and name the action that matched (matchedAction). Left out, search matches name or description, as before.
+          schema:
+            type: boolean
+            default: false
+        - name: category
+          in: query
+          description: Only the entries in this category, as categories names it, matched without regard to case.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[^\x00]*$
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -18408,7 +18429,7 @@ paths:
         - Requests
       operationId: answerRequest
       summary: Answer a request
-      description: 'Answer one request at the version the person saw: a question with the person''s words (response), an approval with one of its allowedDecisions (decision), a run paused at its limit with keep_going or stop (choice). It is the same answer, under the same rules, as the operation of its kind (respondToQuestion, decideApproval, respondToConversationQuestion, decideConversationApproval, answerPausedRun): what an approval may be allowed for, and who may answer, are those rules. The answer goes to that version only. A request that changed since (a new version: what it asks, its answers or whom it waits on) is refused with 409 REQUEST_CHANGED, carrying the request as it stands now and the answer that was not sent (unsent), so the person reviews the new version; nothing is applied to it. A request no longer waiting (answered here or elsewhere, from Slack, Teams or another tab; out of time; withdrawn because its work stopped or the conversation moved on) is refused with 409 REQUEST_CLOSED, carrying the request and its receipt, and unsent. The first answer wins. Nothing a person types in a conversation ever answers an approval: only this operation and the operations of its kind do. Sending again with the same Idempotency-Key answers once. Recorded on the audit trail. Only the person themselves may answer it.'
+      description: 'Answer one request at the version the person saw: a question with the person''s words (response), an approval with one of its allowedDecisions (decision), a run paused at its limit with keep_going or stop (choice). It is the same answer, under the same rules, as the operation of its kind (respondToQuestion, decideApproval, respondToConversationQuestion, decideConversationApproval, answerPausedRun): what an approval may be allowed for, and who may answer, are those rules. The answer goes to that version only. A request that changed since (a new version: what it asks, its answers or whom it waits on) is refused with 409 REQUEST_CHANGED, carrying the request as it stands now and the answer that was not sent (unsent), so the person reviews the new version; nothing is applied to it. A request no longer waiting (answered here or elsewhere, from Slack, Teams or another tab; out of time; withdrawn because its work stopped or the conversation moved on) is refused with 409 REQUEST_CLOSED, carrying the request and its receipt, and unsent. The first answer wins. Nothing a person types in a conversation ever answers an approval: only this operation and the operations of its kind do. Sending again with the same Idempotency-Key answers once. Every answer is recorded on the audit trail. Only the person themselves may answer it.'
       security:
         - webSession: []
         - appOAuth:
@@ -18476,7 +18497,7 @@ paths:
         - Requests
       operationId: deferRequest
       summary: Put a request off until later
-      description: 'Mark one waiting request Later for the person, at the version they saw, on every device they use. Later changes only where the request sits: it goes behind the others and stops counting as waiting on the person (counts.later), and it stays open, unanswered, at its source. Nothing is decided, dismissed or stopped, and the Bot is told nothing. Later holds for that version only: when the request changes (a new version) it comes back by itself. A request no longer waiting is refused with 409 REQUEST_CLOSED, and one that changed since with 409 REQUEST_CHANGED. Asking twice is harmless. Only the person themselves may put it off.'
+      description: 'Mark one waiting request Later for the person, at the version they saw, on every device they use. Later changes only how the request is listed: it carries later and stops counting as waiting on the person (counts.later), and it stays open, unanswered, at its source. Nothing is decided, dismissed or stopped, and the Bot is told nothing. Later holds for that version only: when the request changes (a new version) it comes back by itself. A request no longer waiting is refused with 409 REQUEST_CLOSED, and one that changed since with 409 REQUEST_CHANGED. Asking twice is harmless. Only the person themselves may put it off.'
       security:
         - webSession: []
         - appOAuth:
@@ -23793,6 +23814,66 @@ paths:
           $ref: '#/components/responses/OrganizationComputerNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ComputerUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/computers/clear-browser:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Computers
+      operationId: clearComputerBrowser
+      summary: Clear a Bot's browser on a computer
+      description: 'Clear one Bot''s browser on one of the organization''s computers: its cookies, site storage and history, which signs that Bot out of every site. Its files, the person''s saved logins and conversations stay, and no other Bot''s browser is touched. Recorded on the audit trail. The computer is named by whose it is, person:<id> or bot:<id>; botId names the Bot on a person''s computer. A computer in use (its activity working, waiting or held) is refused, so a session is never cut off part way. A computer that is not one of the organization''s is not found. Only an administrator of the organization may do this.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComputerTarget'
+            examples:
+              request:
+                value:
+                  computer: person:user_2b8kq4
+                  botId: research-assistant
+      responses:
+        '200':
+          description: Whether there was a browser to clear.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComputerBrowserCleared'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ComputerBrowserClearedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationComputerNotFound'
+        '409':
+          $ref: '#/components/responses/ComputerInUseConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -32166,7 +32247,7 @@ paths:
         - Support access
       operationId: turnOnSupportAccess
       summary: Let support enter the organization until a time the admin picks
-      description: 'Turn support access on until expiresAt, a time the admin picks: at least 5 minutes from now and at most 90 days from now. An app from before expiresAt sends duration instead (4 hours, 24 hours or 7 days from now), which is still served. Send one of the two; both, neither, or an end outside those bounds is 400 VALIDATION_ERROR. While it is on, OpenBot by CopilotKit support staff can enter the organization from support''s console and set up Bots: create them, change their settings and share them. They can''t read conversations, credentials or traces, and can''t turn support access on themselves. Already on, its end moves to the new one, earlier or later. It ends by itself at expiresAt, and an admin can turn it off before then. Every admin of the organization is told, and it is recorded on the audit trail with its end. Only an admin of the organization may turn it on, never a support session. Where Bot Admin isn''t offered to the caller, 403 BOT_ADMIN_OFF.'
+      description: 'Turn support access on until expiresAt, a time the admin picks: at least 5 minutes from now and at most 90 days from now. An app from before expiresAt sends duration instead (4 hours, 24 hours or 7 days from now), which is still served. Send one of the two; both, neither, or an end outside those bounds is 400 VALIDATION_ERROR. While it is on, OpenBot by CopilotKit support staff can enter the organization from support''s console and set up Bots: create them, change their settings and share them. They can''t read conversations, credentials or traces, and can''t turn support access on themselves. Already on, its end moves to the new one, earlier or later. It ends by itself at expiresAt, and an admin can turn it off before then. It is recorded on the audit trail with its end. Only an admin of the organization may turn it on, never a support session. Where Bot Admin isn''t offered to the caller, 403 BOT_ADMIN_OFF.'
       security:
         - webSession: []
       parameters:
@@ -48001,6 +48082,9 @@ components:
         - person
         - bot
       description: 'Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task''s own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn''t know alike: as person.'
+    ConversationDriverPerson:
+      type: string
+      description: 'For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn''t shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.'
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot that was asked and has not answered (handoff), a routine running into it (routine), or the person''s own turn, which the server is carrying on with no page open (turn).'
@@ -48206,6 +48290,8 @@ components:
           description: 'When the caller archived it, or null when they haven''t. An archived conversation is out of their sidebar and counts as nothing unread there until they unarchive it. Absent from a server that predates it. An app reads null and absence alike: as not archived.'
         driver:
           $ref: '#/components/schemas/ConversationDriver'
+        driverPersonId:
+          $ref: '#/components/schemas/ConversationDriverPerson'
         lastReadAt:
           type:
             - string
@@ -48378,6 +48464,8 @@ components:
           $ref: '#/components/schemas/ConversationOrigin'
         driver:
           $ref: '#/components/schemas/ConversationDriver'
+        driverPersonId:
+          $ref: '#/components/schemas/ConversationDriverPerson'
         tookOver:
           $ref: '#/components/schemas/ConversationTookOver'
         run:
@@ -48585,7 +48673,7 @@ components:
           description: The subthread's run as the caller last read it.
     ConversationDriverChange:
       type: object
-      description: Who drives a subthread, after a take over or a hand back.
+      description: Who drives a subthread or a shared conversation, after a take over or a hand back.
       required:
         - conversationId
         - driver
@@ -48596,6 +48684,8 @@ components:
           type: string
         driver:
           $ref: '#/components/schemas/ConversationDriver'
+        driverPersonId:
+          $ref: '#/components/schemas/ConversationDriverPerson'
         tookOver:
           $ref: '#/components/schemas/ConversationTookOver'
         run:
@@ -49303,7 +49393,8 @@ components:
             - started_from
             - joined
             - owner_changed
-          description: added, actorId added personId; removed, actorId took personId out; left, actorId left; bot_added and bot_removed, actorId added or took out botId; started_from, the conversation was started from startedFrom; joined, actorId joined a conversation its Bot shares with them (joinSharedConversation); owner_changed, actorId made personId the owner (setConversationOwner). A pending person who joins at their first sign-in arrives as added, by whoever added them. A client reads an action it doesn't know by the line's text.
+            - took_over
+          description: added, actorId added personId; removed, actorId took personId out; left, actorId left; bot_added and bot_removed, actorId added or took out botId; started_from, the conversation was started from startedFrom; joined, actorId joined a conversation its Bot shares with them (joinSharedConversation); owner_changed, actorId made personId the owner (setConversationOwner); took_over, actorId took the conversation over (takeOverConversation). A pending person who joins at their first sign-in arrives as added, by whoever added them. A client reads an action it doesn't know by the line's text.
         actorId:
           type: string
           description: The person who made the change.
@@ -49568,7 +49659,7 @@ components:
           description: The message's id.
         queued:
           type: boolean
-          description: 'True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when no Bot answers it: it named no Bot, and the conversation is not one person''s alone with one Bot.'
+          description: 'True when the message is waiting for its answer. False in a shared conversation when no Bot answers it: it named no Bot, and the conversation is not one person''s alone with one Bot. The same message sent again is answered exactly as its first send was, id and queued alike.'
     RefusedTurnMessage:
       type: object
       description: The message a refused turn was for.
@@ -51518,6 +51609,11 @@ components:
         - catalogue
         - directory
       description: OpenBot's own catalogue, or the wider app directory.
+    DirectoryMatchedAction:
+      type:
+        - string
+        - 'null'
+      description: 'Set only when the list was asked for with matchActions: the name of the first of the app''s actions whose name holds the search, compared in lowercase letters and digits only, for a screen to show beside the app. Null when the search matched the app''s name, description or a category instead, when there was no search, or when the app''s actions aren''t known before it is added. Absent means null.'
     CatalogueAppEntry:
       type: object
       description: An app in OpenBot's own catalogue.
@@ -51569,6 +51665,8 @@ components:
         oneStep:
           type: boolean
           description: 'Whether connecting needs nothing typed first: no account at all, or a vendor OpenBot registers itself with.'
+        matchedAction:
+          $ref: '#/components/schemas/DirectoryMatchedAction'
     DirectoryKeyVersion:
       type: object
       description: The same app connected with a key, for an app the directory offers as a sign-in in place of its key. Add it with createApp and connectsWith key. Absent for any other app.
@@ -51667,6 +51765,8 @@ components:
           description: How a person connects the app once it is added.
         keyVersion:
           $ref: '#/components/schemas/DirectoryKeyVersion'
+        matchedAction:
+          $ref: '#/components/schemas/DirectoryMatchedAction'
     AppDirectoryEntry:
       description: One app that can be added, by where it comes from.
       oneOf:
@@ -51699,6 +51799,11 @@ components:
           type: integer
           minimum: 0
           description: How many entries the whole list holds for this search and source, across every page, so a screen can say how many there are while it reads only the first page.
+        categories:
+          type: array
+          description: 'Every category the list holds for the source asked, whatever the search and category, each once, by name ignoring case: what a screen offers to narrow the list by (the category parameter). Absent from a server that doesn''t say.'
+          items:
+            type: string
     AppSetup:
       type: object
       description: How apps are set up on this OpenBot. Never a key.
@@ -51804,6 +51909,16 @@ components:
         canAddAccount:
           type: boolean
           description: Whether the person can connect a second account at this app beside this one, with connectApp's anotherAccount.
+        accountName:
+          type:
+            - string
+            - 'null'
+          description: 'Who the person''s default account is at the app, such as an email address: the identity listConnectedAccounts gives that account. Null where the app didn''t say. Absent from a server that doesn''t say.'
+        botIds:
+          type: array
+          description: 'The Bots the person can use that can use this connection now: each given at least one of the app''s actions (grantedTo of the app''s tools), by id. Absent from a server that doesn''t say.'
+          items:
+            type: string
     ConnectionPage:
       type: object
       required:
@@ -56119,6 +56234,27 @@ components:
                 - number
                 - 'null'
               description: Items per notice, or null when none was sent.
+    GoalMeasure:
+      type: object
+      description: 'A goal''s progress as a number: current of target, in unit. A screen draws current / target, kept between 0 and 1.'
+      required:
+        - current
+        - target
+        - unit
+      properties:
+        current:
+          type: number
+          description: How far along it is.
+        target:
+          type: number
+          exclusiveMinimum: 0
+          description: What reaching the goal means, in the same unit.
+        unit:
+          type:
+            - string
+            - 'null'
+          maxLength: 40
+          description: What both count, such as "%" or "signups". Null for a bare count.
     GoalSubscription:
       type: object
       additionalProperties: false
@@ -56196,6 +56332,11 @@ components:
         progress:
           type: string
           description: Where it stands, as the Bot last recorded it.
+        measure:
+          description: 'Where it stands as a number, as the Bot last recorded it with its progress: how far along (current) toward what (target), for a screen that draws a bar. Null when the Bot recorded no number. Absent from a server that doesn''t say.'
+          oneOf:
+            - $ref: '#/components/schemas/GoalMeasure'
+            - type: 'null'
         lastResult:
           type:
             - string
@@ -62547,6 +62688,51 @@ components:
           minLength: 1
           maxLength: 200
           description: The new owner, by their user id. A member of this organization; anybody else is not found.
+    ComputerActivityState:
+      type: string
+      x-extensible-enum:
+        - idle
+        - working
+        - waiting
+        - held
+      description: 'What is happening on a computer now. idle: nothing is using it. working: a Bot''s run is taking steps on it. waiting: a Bot asked the person to take over and waits for them. held: a person holds control of it. Read a value you don''t know as working.'
+    ComputerActivityConversation:
+      type: object
+      required:
+        - id
+        - threadId
+        - title
+      properties:
+        id:
+          type: string
+          description: The conversation.
+        threadId:
+          type: string
+          description: The thread in it whose run uses the computer.
+        title:
+          type: string
+          description: The conversation's title.
+    ComputerActivity:
+      type: object
+      description: Whether a computer is in use now, and by what.
+      required:
+        - state
+        - since
+        - conversation
+      properties:
+        state:
+          $ref: '#/components/schemas/ComputerActivityState'
+        since:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When that began. Null when idle.
+        conversation:
+          description: The conversation the computer is in use for, only where the reader may read it. Null when idle, or when the reader may not read it.
+          oneOf:
+            - $ref: '#/components/schemas/ComputerActivityConversation'
+            - type: 'null'
     Computer:
       type: object
       description: 'One of the organization''s computers as its administrator sees it: a person''s, or an isolated Bot''s. Where every person''s Bots share one computer, one person''s seat on one Bot there.'
@@ -62600,6 +62786,10 @@ components:
         updateAvailable:
           type: boolean
           description: True when it runs an older image than a new computer would. Absent where that cannot be told.
+        activity:
+          description: 'Whether it is in use now, and by what. A computer in use is not changed: clearComputerBrowser refuses it. Absent from a server that doesn''t say.'
+          allOf:
+            - $ref: '#/components/schemas/ComputerActivity'
     ComputerPage:
       type: object
       required:
@@ -62765,6 +62955,14 @@ components:
         cleared:
           type: boolean
           description: False when there was no profile to delete.
+    ComputerBrowserCleared:
+      type: object
+      required:
+        - cleared
+      properties:
+        cleared:
+          type: boolean
+          description: False when the Bot's browser had nothing to clear.
     ComputerUpdated:
       type: object
       required:
@@ -62802,6 +63000,10 @@ components:
         recoverable:
           type: boolean
           description: Set when state is failed. True when starting it again may work (wakeComputer starts it afresh). False when it would fail the same way, until something about the computer changes.
+        activity:
+          description: Whether it is in use now, and by what. Absent from a server that doesn't say.
+          allOf:
+            - $ref: '#/components/schemas/ComputerActivity'
     WorkspaceSnapshotKind:
       type: string
       x-extensible-enum:
@@ -78274,7 +78476,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     DriverConflict:
-      description: 'Who drives the subthread can''t change this way. DRIVER_CHANGED: its run is no longer expectedRun, because somebody changed it since the caller read it; read it again and decide. NOT_A_SUBTHREAD: the conversation is a main chat or no subthread. NOT_TAKEN_OVER: hand back only a subthread that was taken over. HAND_BACK_BLOCKED: a message is still waiting for the Bot''s next step. Or the Idempotency-Key was already used for a different request. getConversation reads the subthread''s run as it is now.'
+      description: 'Who drives the subthread can''t change this way. DRIVER_CHANGED: its run is no longer expectedRun, because somebody changed it since the caller read it; read it again and decide. In a shared conversation that is another member having taken it over first. NOT_A_SUBTHREAD: the conversation is a main chat, or neither a subthread nor shared. NOT_TAKEN_OVER: hand back only a subthread that was taken over, never a shared conversation. HAND_BACK_BLOCKED: a message is still waiting for the Bot''s next step. Or the Idempotency-Key was already used for a different request. getConversation reads the subthread''s run as it is now.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -82875,6 +83077,38 @@ components:
                 detail: Couldn't find that organization.
                 code: ORGANIZATION_NOT_FOUND
                 category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ComputerInUseConflict:
+      description: The computer is in use, or the Idempotency-Key was used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ComputerProblem'
+          examples:
+            inUse:
+              value:
+                type: https://open.bot/errors/computer-in-use
+                title: This computer is in use.
+                status: 409
+                detail: Finish the current session before changing this computer.
+                code: COMPUTER_IN_USE
+                category: conflict
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
@@ -93490,6 +93724,10 @@ components:
         wasRunning: true
     ComputerResetExample:
       summary: A profile deleted.
+      value:
+        cleared: true
+    ComputerBrowserClearedExample:
+      summary: A Bot's browser, cleared.
       value:
         cleared: true
     ComputerUpdatedExample:

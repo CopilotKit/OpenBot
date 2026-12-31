@@ -32,7 +32,7 @@ import {
   orbPalette,
   type Rgb,
 } from "../orb-palette";
-import { useRedesign } from "../redesign";
+import { useRedesign } from "../use-redesign";
 
 /**
  * Where each mesh color sits, in % of the orb: the 3×3 grid it was read off, as the web app's orb
@@ -84,7 +84,7 @@ export function BotOrb({
   state?: "idle" | "working";
 }) {
   const colors = seed === null ? null : orbPalette(seed);
-  const redesign = useRedesign();
+  const redesign = useRedesign().on;
   const dark = useColorScheme() === "dark";
   const drawn = redesign && seed !== null ? botFinish(seed, finish) : undefined;
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");

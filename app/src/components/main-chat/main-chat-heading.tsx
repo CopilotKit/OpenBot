@@ -27,13 +27,9 @@ export function MainChatHeading({
   bot,
 }: {
   channel: AgentChannel;
+  /** `finish`: the one the Bot saved, so its orb here is the one it has everywhere. */
   bot:
-    | {
-        id: string;
-        name: string;
-        seed: string;
-        finish: string | null | undefined;
-      }
+    | { id: string; name: string; seed: string | null; finish: string | null }
     | undefined;
 }) {
   const on = useMainChats();
@@ -85,6 +81,8 @@ export function MainChatHeading({
           <Link
             aria-label={`Back to ${bot.name}`}
             className={`inline-flex h-8 min-w-8 max-w-[38%] flex-[0_1_auto] items-center gap-1.5 rounded-md ps-1.5 pe-2 text-foreground hover:bg-muted @max-[735px]/conversation-header:gap-0 phone:min-h-11 phone:min-w-11 phone:justify-center phone:gap-0 phone:p-0 ${BACK_TYPE}`}
+            // A phone's swipe in from the left edge goes where this goes (lib/phone/edge-back.ts).
+            data-phone-back=""
             params={{ channelId: channel.originConversationId }}
             title={`Back to ${bot.name}`}
             to="/channel/$channelId"

@@ -200,7 +200,7 @@ export function RoutineBox({
   const lineBot = line
     ? (shownBot(line.botId) ??
       (line.botId
-        ? { name: UNNAMED_BOT, avatarSeed: line.botId }
+        ? { name: UNNAMED_BOT, avatarSeed: null }
         : fallbackBot(bots)))
     : null;
 

@@ -40,7 +40,7 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-const LEDGER = { id: "ledger", name: "Ledger", seed: "ledger", finish: null };
+const LEDGER = { id: "ledger", name: "Ledger", seed: "ledger", finish: "teal" };
 
 function channel(overrides: Partial<AgentChannel>): AgentChannel {
   return {
@@ -94,9 +94,27 @@ test("a main chat is headed Chat with its Bot, and the Bot's name opens its sett
 test("a subthread is headed by its title, with Back to its Bot opening the main chat", async () => {
   const view = draw(channel({ originConversationId: "main-ledger" }));
   await view.findByRole("heading", { name: "Pricing page draft" });
-  expect(
-    view.getByRole("link", { name: "Back to Ledger" }).getAttribute("href"),
-  ).toBe("/channel/main-ledger");
+  const back = view.getByRole("link", { name: "Back to Ledger" });
+  expect(back.getAttribute("href")).toBe("/channel/main-ledger");
+  // A phone's swipe in from the left edge goes where Back goes (lib/phone/edge-back.ts).
+  expect(back.hasAttribute("data-phone-back")).toBe(true);
+});
+
+test("the Bot's orb in the heading is drawn in the finish it saved", async () => {
+  document.documentElement.dataset.redesign = "";
+  try {
+    for (const chat of [
+      channel({ id: "main-ledger", main: true }),
+      channel({ originConversationId: "main-ledger" }),
+    ]) {
+      const view = draw(chat);
+      const orb = await view.findByRole("img", { name: "Ledger" });
+      expect(orb.getAttribute("data-palette")).toBe("teal");
+      cleanup();
+    }
+  } finally {
+    delete document.documentElement.dataset.redesign;
+  }
 });
 
 test("with the redesign off, or in an ordinary conversation, it draws nothing", async () => {

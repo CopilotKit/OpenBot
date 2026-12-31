@@ -26,6 +26,34 @@ test("every settings tool with an approval body has a title of its own, never it
   expect(named).toEqual([]);
 });
 
+/**
+ * The Inbox's actions went through `manage_tasks_list` with no words of their own, so a Bot's dismiss
+ * asked "change your Tasks list" (found on the card screenshots, 31 Dec 2026). Every action that
+ * changes the list says what it does; only a read has nothing to ask.
+ */
+test("every action that changes the Tasks list or Inbox asks in words of its own", () => {
+  const actions = [
+    "mark_done",
+    "keep_open",
+    "reopen",
+    "retry",
+    "stop",
+    "dismiss",
+    "restore",
+    "put_off_request",
+    "bring_back_request",
+  ];
+  const vague = actions.filter(
+    (action) =>
+      approvalPhrase({
+        toolRef: "openbot-settings/manage_tasks_list",
+        scope: "openbot-settings",
+        args: { action },
+      }) === "change your Tasks list",
+  );
+  expect(vague).toEqual([]);
+});
+
 test("pausing and resuming a Bot's routine or trigger say so, naming the Bot", () => {
   const asks = (action: string) =>
     approvalPhrase({
