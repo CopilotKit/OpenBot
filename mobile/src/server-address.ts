@@ -99,15 +99,55 @@ export function typedServer(typed: string, development = false): string {
 }
 
 /**
- * The metadata of an OpenBot the person chose, held to its own address: its tokens are only ever sent there. One whose
- * token endpoint is anywhere else isn't usable, and a revocation endpoint anywhere else is left out.
+ * The domain a name is under, when that has a dot in it itself: `open.bot` for `api.open.bot`, and none for `open.bot`.
+ * Names only: an IP address has no parent domain.
+ */
+function parentDomain({ hostname }: URL): string | undefined {
+  if (hostname.startsWith("[") || /^[\d.]+$/.test(hostname)) return undefined;
+  const parent = hostname.slice(hostname.indexOf(".") + 1).toLowerCase();
+  return hostname.includes(".") && parent.includes(".") ? parent : undefined;
+}
+
+/**
+ * Whether a page for the person's browser is where the OpenBot at `origin` may send it: that address itself, or, over
+ * https and on the same port, a sibling name under the same parent domain. An OpenBot can answer apps and people's
+ * browsers on two names, as OpenBot Cloud does (`api.open.bot` and `my.open.bot`).
+ */
+function ownPage(address: string, origin: string): boolean {
+  const page = new URL(address);
+  const home = new URL(origin);
+  if (page.origin === home.origin) return true;
+  const parent = parentDomain(home);
+  return (
+    page.protocol === "https:" &&
+    home.protocol === "https:" &&
+    page.port === home.port &&
+    parent !== undefined &&
+    parentDomain(page) === parent
+  );
+}
+
+/**
+ * The metadata of an OpenBot the person chose, held to its own address: its tokens are only ever sent there, and the
+ * browser only to a page of its own ({@link ownPage}). One whose token endpoint or sign-in page is anywhere else isn't
+ * usable, and a revocation endpoint or sign-out page anywhere else is left out.
  */
 export function ownMetadata(found: Metadata, origin: string): Metadata | null {
-  if (new URL(found.tokenEndpoint).origin !== origin) return null;
-  const { revocationEndpoint, ...rest } = found;
-  return revocationEndpoint && new URL(revocationEndpoint).origin === origin
-    ? found
-    : rest;
+  const { revocationEndpoint, endSessionEndpoint, ...rest } = found;
+  if (
+    new URL(found.tokenEndpoint).origin !== origin ||
+    !ownPage(found.authorizationEndpoint, origin)
+  )
+    return null;
+  return {
+    ...rest,
+    ...(revocationEndpoint && new URL(revocationEndpoint).origin === origin
+      ? { revocationEndpoint }
+      : {}),
+    ...(endSessionEndpoint && ownPage(endSessionEndpoint, origin)
+      ? { endSessionEndpoint }
+      : {}),
+  };
 }
 
 /**
@@ -219,7 +259,10 @@ export async function findServer(
   } catch {
     throw tooOld(host);
   }
-  if (!ownMetadata(metadata, origin)) return follow(metadata.tokenEndpoint);
+  if (new URL(metadata.tokenEndpoint).origin !== origin)
+    return follow(metadata.tokenEndpoint);
+  // It answers apps here, but its sign-in page isn't its own: there is no other address to follow it to.
+  if (!ownMetadata(metadata, origin)) throw tooOld(host);
 
   /*
    * Whether it takes this app's sign-in. It accepts the app's address only once its admin has set it up, and otherwise
