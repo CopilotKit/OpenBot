@@ -88,6 +88,7 @@ import {
   IconTool,
   IconTrash,
 } from "../src/icons";
+import { MainChatGallery } from "../src/main-chat/gallery";
 import { PHONE_PROVIDERS, startingForm } from "../src/setup";
 import {
   BotLine,
@@ -853,6 +854,10 @@ export default function Gallery() {
             stop={{ onStop: () => {} }}
             placeholder="Message Research"
           />
+        </Part>
+
+        <Part only={params.only} title="Main chat (new design)">
+          <MainChatGallery />
         </Part>
 
         <Part only={params.only} title="Notices">
