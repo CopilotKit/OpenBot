@@ -445,7 +445,7 @@ export const ListConversationsResponse = zod.object({
           .string()
           .optional()
           .describe(
-            "Who drives the conversation, so who its next step waits on: person, the people in it, as in a conversation a person started; bot, a Bot, as in a task's own conversation, which a Bot works through on its own. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
+            "Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task's own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
           ),
         tookOver: zod
           .boolean()
@@ -749,7 +749,7 @@ export const CreateConversationResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "Who drives the conversation, so who its next step waits on: person, the people in it, as in a conversation a person started; bot, a Bot, as in a task's own conversation, which a Bot works through on its own. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
+          "Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task's own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
         ),
       tookOver: zod
         .boolean()
@@ -1054,7 +1054,7 @@ export const GetConversationResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "Who drives the conversation, so who its next step waits on: person, the people in it, as in a conversation a person started; bot, a Bot, as in a task's own conversation, which a Bot works through on its own. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
+          "Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task's own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
         ),
       tookOver: zod
         .boolean()
@@ -1481,7 +1481,7 @@ export const OpenMainConversationResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "Who drives the conversation, so who its next step waits on: person, the people in it, as in a conversation a person started; bot, a Bot, as in a task's own conversation, which a Bot works through on its own. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
+          "Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task's own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
         ),
       tookOver: zod
         .boolean()
@@ -1735,7 +1735,7 @@ export const CreateSubthreadResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "Who drives the conversation, so who its next step waits on: person, the people in it, as in a conversation a person started; bot, a Bot, as in a task's own conversation, which a Bot works through on its own. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
+          "Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task's own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
         ),
       tookOver: zod
         .boolean()
@@ -1814,7 +1814,7 @@ export const TakeOverConversationResponse = zod
     driver: zod
       .string()
       .describe(
-        "Who drives the conversation, so who its next step waits on: person, the people in it, as in a conversation a person started; bot, a Bot, as in a task's own conversation, which a Bot works through on its own. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
+        "Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task's own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
       ),
     tookOver: zod
       .boolean()
@@ -1895,7 +1895,7 @@ export const HandBackConversationResponse = zod
     driver: zod
       .string()
       .describe(
-        "Who drives the conversation, so who its next step waits on: person, the people in it, as in a conversation a person started; bot, a Bot, as in a task's own conversation, which a Bot works through on its own. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
+        "Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task's own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
       ),
     tookOver: zod
       .boolean()
