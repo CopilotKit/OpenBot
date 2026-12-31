@@ -23,6 +23,8 @@
   --rd-muted: var(--muted-foreground);
   --rd-paper: var(--background);
   --rd-hero: var(--bot);
+  /* The Bot's colour where it is text or a line mark: clamped so it reads (`text-bot-signal`). */
+  --rd-hero-text: var(--bot-signal);
   --rd-hover: var(--accent);
   --rd-focus: var(--ring);
   --rd-radius: var(--radius-md);
@@ -117,7 +119,7 @@
 }
 
 .request-dock :is(.rd-source, .rd-fold) > svg:first-child:not(:only-child) {
-  color: var(--rd-hero);
+  color: var(--rd-hero-text);
 }
 
 .request-dock :is(.rd-source > span, .rd-peek) {
@@ -479,7 +481,7 @@
 }
 
 .request-dock .rd-reply-to > svg {
-  color: var(--rd-hero);
+  color: var(--rd-hero-text);
   flex: none;
 }
 
@@ -552,36 +554,36 @@
   }
 }
 
-/* A phone, or a window a phone's width: every target 44px. */
-@media (pointer: coarse), (max-width: 820px) {
-  .request-dock {
+/* The phone layout (the design's `phone` variant, app/src/redesign.css): every target 44px. */
+.request-dock {
+  @variant phone {
     --rd-hit: 44px;
     padding-block: 10px 4px;
-  }
-  .request-dock[data-folded] {
-    padding-block: 2px;
-  }
-  .request-dock [data-kind] .rd-choices button,
-  .request-dock .rd-alert .rd-choices button {
-    min-width: 44px;
-    min-height: 44px;
-  }
-  .request-dock [data-kind="approval"] .rd-choices .rd-more {
-    min-width: 44px;
-    min-height: 44px;
-  }
-  .request-dock .rd-manage button {
-    padding-inline: 6px;
-  }
-  .request-dock .rd-top .rd-pages button {
-    min-width: 44px;
-  }
-  .request-dock[data-editing] {
-    padding-block: 9px 11px;
-  }
-  .request-dock .rd-reply-to button {
-    height: 40px;
-    width: 40px;
+    &[data-folded] {
+      padding-block: 2px;
+    }
+    & [data-kind] .rd-choices button,
+    & .rd-alert .rd-choices button {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    & [data-kind="approval"] .rd-choices .rd-more {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    & .rd-manage button {
+      padding-inline: 6px;
+    }
+    & .rd-top .rd-pages button {
+      min-width: 44px;
+    }
+    &[data-editing] {
+      padding-block: 9px 11px;
+    }
+    & .rd-reply-to button {
+      height: 40px;
+      width: 40px;
+    }
   }
 }
 

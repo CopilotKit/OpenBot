@@ -294,10 +294,8 @@ describe.skipIf(!asked)("the decision dock", () => {
         .getByRole("button", { name: /1 \/ 2, show all requests/ })
         .waitFor();
       // No answerable card repeats in the conversation.
-      expect(
-        await page
-          .getByRole("region", { name: "Waiting for your approval" })
-          .count(),
+      await expectSettled(() =>
+        page.getByRole("region", { name: "Waiting for your approval" }).count(),
       ).toBe(0);
       // Exactly the two waiting requests, listed.
       await dock(page)
@@ -365,8 +363,8 @@ describe.skipIf(!asked)("the decision dock", () => {
       await expectSettled(() => api.answers.length).toBe(1);
       await dock(page).getByRole("button", { name: "Copy reply" }).waitFor();
       // Sending is off: the words stay only to copy.
-      expect(
-        await page.locator('[data-slot="composer-send"]').isDisabled(),
+      await expectSettled(() =>
+        page.locator('[data-slot="composer-send"]').isDisabled(),
       ).toBe(true);
       await shoot(page, shots, `dock-closed-${engine}-light-${LAPTOP.width}`);
       await dock(page).getByRole("button", { name: "Discard" }).click();
@@ -511,20 +509,22 @@ describe.skipIf(!asked)("the decision dock", () => {
         });
         // Allow once is in the finish of the Bot that asks: its card names one, and the fill is it.
         expect(
-          await laptop.locator(".request-dock .rd-primary").evaluate((button) => {
-            const card = button.closest("[data-finish]");
-            const probe = document.createElement("i");
-            probe.style.background = "var(--bot-action)";
-            card?.append(probe);
-            const finish = getComputedStyle(probe).backgroundColor;
-            probe.remove();
-            const scheme = getComputedStyle(document.body).color;
-            return {
-              finish: card?.getAttribute("data-finish") ?? null,
-              fill: getComputedStyle(button).backgroundColor === finish,
-              ownColour: finish !== scheme,
-            };
-          }),
+          await laptop
+            .locator(".request-dock .rd-primary")
+            .evaluate((button) => {
+              const card = button.closest("[data-finish]");
+              const probe = document.createElement("i");
+              probe.style.background = "var(--bot-action)";
+              card?.append(probe);
+              const finish = getComputedStyle(probe).backgroundColor;
+              probe.remove();
+              const scheme = getComputedStyle(document.body).color;
+              return {
+                finish: card?.getAttribute("data-finish") ?? null,
+                fill: getComputedStyle(button).backgroundColor === finish,
+                ownColour: finish !== scheme,
+              };
+            }),
         ).toMatchObject({ fill: true, ownColour: true });
         // requestList: rows 32 tall at 13.5px/455.
         await dock(laptop)
