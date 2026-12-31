@@ -267,6 +267,11 @@ pub fn skills_unknown_of(bot: &str) -> String {
     format!("Which of OpenBot's Skills \"{bot}\" uses. Check its Skills after the move")
 }
 
+/// The line for the Bots with no owner that the export doesn't have, `count` of them.
+pub fn unowned_bots_stay(count: usize) -> String {
+    format!("Bots without an owner: {count}")
+}
+
 /// The line for a skill of OpenBot's that a Bot had and this OpenBot doesn't ship any more.
 pub fn not_shipped_here(skill: &str, bot: &str) -> String {
     format!("OpenBot's Skill \"{skill}\" on \"{bot}\", which OpenBot no longer includes")

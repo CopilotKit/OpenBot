@@ -421,7 +421,7 @@ fn a_move_into_native_brings_the_files_of_the_persons_own_skills() {
 
 /// Regular's tables a Bot's skills are in: the person's Bot with one of OpenBot's skills switched off, one
 /// it no longer ships, and a skill of the person's own; one with every skill switched off; one never
-/// given its skills; a deleted one; somebody else's; and OpenBot's own, which no export carries.
+/// given its skills; a deleted one; somebody else's; and the one OpenBot sets up itself, with no owner.
 const BOTS_SKILLS: &str = "
     create table agents (id text primary key, name text not null);
     create table agent_profiles (agent_id text primary key, owner_user_id text, deleted_at timestamptz);
@@ -435,7 +435,7 @@ const BOTS_SKILLS: &str = "
         ('bot_3', 'ada', null), ('bot_4', 'ada', now()), ('bot_5', 'bob', null), ('bot_6', null, null);
     insert into enterprise_settings values ('personal_skills_given:bot_1'),
         ('personal_skills_given:bot_2'), ('personal_skills_given:bot_4'),
-        ('personal_skills_given:bot_5');
+        ('personal_skills_given:bot_5'), ('personal_skills_given:bot_6');
     insert into skills values ('skill-creator', 'Write a skill', 'catalogue'),
         ('bot-creator', 'Make a Bot', 'catalogue'), ('tidy-up', 'Tidy \"up\"', 'catalogue'),
         ('mine', 'Mine', 'yours');
@@ -445,7 +445,7 @@ const BOTS_SKILLS: &str = "
         ('skill', 'skill-creator', 'bot_3', 'ada', null),
         ('skill', 'bot-creator', 'bot_4', 'ada', null),
         ('skill', 'bot-creator', 'bot_5', 'bob', null),
-        ('skill', 'bot-creator', 'bot_6', null, null);
+        ('skill', 'bot-creator', 'bot_6', null, null), ('skill', 'skill-creator', 'bot_6', null, null);
 ";
 
 /// The rows of the skills Bots have, in the package `local` gives.
@@ -479,7 +479,8 @@ fn grants_in(local: &mut impl Local) -> Vec<Value> {
 A move into native from Regular with Bot Admin off, whose export says nothing of OpenBot's own skills:
 each Bot the export carries comes with exactly those it had, and with a row for each one switched off.
 One OpenBot no longer ships, a Bot nobody decided on, and a Bot of theirs not found in the export are
-named for the person to confirm and never end the move. With Bot Admin on the export has them, and they
+named for the person to confirm and never end the move; Bots with no owner not found in it are counted.
+With nothing of that, there is no line, so nothing to confirm. With Bot Admin on the export has them, and they
 go once. The same export on its way to OpenBot Cloud says nothing of those switched off. A database that
 can't be asked ends the move, with its own sentence.
 */
@@ -490,7 +491,7 @@ fn a_move_into_native_brings_exactly_the_shipped_skills_each_bot_had() {
     };
     regular.ask(BOTS_SKILLS).unwrap();
     let bot = |id: &str| json!({"t": "row", "table": "agents", "row": {"id": id}});
-    let bots = [bot("bot_1"), bot("bot_2"), bot("bot_3")];
+    let bots = [bot("bot_1"), bot("bot_2"), bot("bot_3"), bot("bot_6")];
     let has = |bot: &str| {
         json!({"t": "row", "table": "plugin_grants",
         "row": {"kind": "skill", "ref": "skill-creator", "agentId": bot}})
@@ -525,6 +526,10 @@ fn a_move_into_native_brings_exactly_the_shipped_skills_each_bot_had() {
             switched_off[2].clone(),
             json!({"t": "row", "table": "plugin_grants", "row": {"kind": "skill",
                 "ref": "skill-creator", "agentId": "bot_3", "grantedBy": "ada", "grantedAs": null}}),
+            json!({"t": "row", "table": "plugin_grants", "row": {"kind": "skill",
+                "ref": "bot-creator", "agentId": "bot_6", "grantedBy": null, "grantedAs": null}}),
+            json!({"t": "row", "table": "plugin_grants", "row": {"kind": "skill",
+                "ref": "skill-creator", "agentId": "bot_6", "grantedBy": null, "grantedAs": null}}),
         ]
     );
     let named = [
@@ -533,23 +538,26 @@ fn a_move_into_native_brings_exactly_the_shipped_skills_each_bot_had() {
     ];
     assert_eq!(left, named);
 
-    // A Bot the export doesn't have: one with no owner may be left out on purpose, the person's own never.
-    assert_eq!(moved(&[bot("bot_1"), bot("bot_3")]).1, named);
-    let (_, left) = moved(&[bot("bot_2"), bot("bot_3")]);
+    // Bots the export doesn't have: the person's own by name, those with no owner by their number.
+    let (_, unowned) = moved(&[bot("bot_1"), bot("bot_3")]);
+    println!("without the Bots with no owner, said: {unowned:?}");
+    let counted = |count| [vec![unowned_bots_stay(count)], named.to_vec()].concat();
+    assert_eq!(unowned, counted(2));
+    let (_, left) = moved(&[bot("bot_2"), bot("bot_3"), bot("bot_6")]);
     println!("without the person's own Bot, named: {left:?}");
     let unknown = ["Errands", "New one"].map(skills_unknown_of);
-    // With a line that can't be read, no Bot not found counts as left out on purpose.
+    // One on a line that can't be read isn't found either.
     let whole: String = bots.iter().map(|it| format!("{it}\n")).collect();
     let broken = whole.replace("\"bot_2\"}", "\"bot_2\"");
     assert_ne!(broken, whole);
     let (_, unread) = moved_from(Regular::of_lines(&broken));
-    println!("with a Bot's line that can't be read, named: {unread:?}");
-    let not_found = ["OpenBot", "Quiet"].map(skills_unknown_of);
-    let with_not_found = [&named[..], &not_found].concat();
-    assert_eq!((left, unread), (unknown.to_vec(), with_not_found));
+    println!("with a Bot's line that can't be read, said: {unread:?}");
+    assert_eq!((left, unread), (unknown.to_vec(), counted(1)));
 
-    let with_admin = [&bots[..], &[has("bot_1"), has("bot_3")]].concat();
-    let had = [has("bot_1"), has("bot_3")];
+    let has_bot_creator = json!({"t": "row", "table": "plugin_grants",
+        "row": {"kind": "skill", "ref": "bot-creator", "agentId": "bot_6"}});
+    let had = [has("bot_1"), has("bot_3"), has_bot_creator, has("bot_6")];
+    let with_admin = [&bots[..], &had].concat();
     assert_eq!(
         moved(&with_admin).0,
         [&had[..], &switched_off].concat(),
@@ -562,6 +570,15 @@ fn a_move_into_native_brings_exactly_the_shipped_skills_each_bot_had() {
         }),
     );
     assert_eq!(grants_in(&mut to_cloud), had);
+
+    // Every skill still shipped and every Bot decided on, as a normal OpenBot has it: no line at all.
+    regular
+        .ask(
+            "delete from plugin_grants where ref = 'tidy-up'; delete from skills where slug = 'tidy-up'; \
+             insert into enterprise_settings values ('personal_skills_given:bot_3')",
+        )
+        .unwrap();
+    assert_eq!(moved(&bots).1, Vec::<String>::new());
 
     let unread = shipped_skills("ada", &mut |_| Err("psql: connection refused".into()));
     assert!(unread.is_err(), "a failed query read as no skills");

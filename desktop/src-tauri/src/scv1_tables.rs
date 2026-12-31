@@ -39,7 +39,8 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::move_skills_left::{
-    files_stay_of, skills_unknown_of, GRANTS, OF_BOT, SKILL_FILES, SKILL_NAMED, STAYS,
+    files_stay_of, skills_unknown_of, unowned_bots_stay, GRANTS, OF_BOT, SKILL_FILES, SKILL_NAMED,
+    STAYS,
 };
 use crate::move_to_cloud::{Estimate, Export, Local, Part, Verification};
 /// The secrets among the rows, sealed again for native as they are read.
@@ -1857,8 +1858,7 @@ impl Write for NameSeen {
 }
 
 /// What the export's own gzip stream carries of skills, a line at a time: each skill's id, each skill
-/// file by its skill and path, each Bot's id, and each skill a Bot has, by the Bot and the skill. And
-/// whether a line of these couldn't be read (`unread`): what isn't here may then be in the export.
+/// file by its skill and path, each Bot's id, and each skill a Bot has, by the Bot and the skill.
 #[derive(Default)]
 struct SkillsSeen {
     pending: Vec<u8>,
@@ -1866,13 +1866,13 @@ struct SkillsSeen {
     files: HashSet<(String, String)>,
     bots: HashSet<String>,
     grants: HashSet<(String, String)>,
-    unread: bool,
 }
 
 impl SkillsSeen {
     fn line(&mut self, line: &[u8]) {
         // Every record begins with its `t` and `table`: only one of these four tables is parsed. A
-        // skill not found here is named to the person, and so is a Bot (`WithRegularRows::skills`).
+        // skill or Bot not found here, one on a line that can't be read too, is said to the person
+        // (`WithRegularRows::skills`).
         let head = &line[..line.len().min(200)];
         let one_of_these = [&b"\"skill"[..], b"\"agents\"", b"\"plugin_grants\""]
             .iter()
@@ -1881,7 +1881,6 @@ impl SkillsSeen {
             return;
         }
         let Ok(record) = serde_json::from_slice::<Value>(line) else {
-            self.unread = true;
             return;
         };
         let text = |name: &str| record["row"][name].as_str().unwrap_or_default().to_owned();
@@ -1996,9 +1995,8 @@ impl<L: Local, R: FnMut(&str) -> Result<Vec<Value>, String>> WithRegularRows<L, 
     one the export carries itself goes once, and one whose skill the export doesn't carry would be
     dropped where it lands, so it stays, its skill named (`left`). So the skills its Bots have
     (`move_skills_left::shipped_skills`): once, only for a Bot the export carries, and what can't go
-    named. A Bot not found in the export is named itself, once, but for one with no owner in an export
-    read whole: the export of a person who isn't an admin leaves those out on purpose. One an admin's
-    export lost reads the same, so it isn't named either.
+    named. The person's own Bot not found in the export is named itself, once; those with no owner are
+    counted, in one line. The export of the one person of an OpenBot on this computer has them all.
     */
     fn skills(&mut self, export: &Export, records: &mut Vec<Value>) -> Result<(), String> {
         if !records
@@ -2026,6 +2024,7 @@ impl<L: Local, R: FnMut(&str) -> Result<Vec<Value>, String>> WithRegularRows<L, 
             .map_err(|error| format!("the export's data isn't readable: {error}"))?;
         let seen = decoder.get_ref();
         let mut without = BTreeSet::new();
+        let mut unowned = HashSet::new();
         records.retain_mut(|record| {
             if record["table"] == GRANTS {
                 let of_bot = record
@@ -2035,7 +2034,9 @@ impl<L: Local, R: FnMut(&str) -> Result<Vec<Value>, String>> WithRegularRows<L, 
                 let text = |name: &str| record["row"][name].as_str().unwrap_or_default().to_owned();
                 let bot = text("agentId");
                 if !seen.bots.contains(&bot) {
-                    if seen.unread || of_bot["own"] != false {
+                    if of_bot["own"] == false {
+                        unowned.insert(bot);
+                    } else {
                         without.insert(skills_unknown_of(of_bot["named"].as_str().unwrap_or(&bot)));
                     }
                     return false;
@@ -2061,6 +2062,9 @@ impl<L: Local, R: FnMut(&str) -> Result<Vec<Value>, String>> WithRegularRows<L, 
             }
             !seen.files.contains(&(skill, text("path")))
         });
+        if !unowned.is_empty() {
+            without.insert(unowned_bots_stay(unowned.len()));
+        }
         self.left
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
