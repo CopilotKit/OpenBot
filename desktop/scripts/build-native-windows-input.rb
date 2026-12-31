@@ -48,6 +48,7 @@ require "json"
 require "open3"
 require "optparse"
 require "tmpdir"
+require_relative "native_input_sources"
 require_relative "native_runtime_inventory"
 require_relative "native_windows_sources"
 
@@ -616,11 +617,11 @@ Dir.mktmpdir(".windows-input-", out) do |work|
     say "openbot: openbot.exe (release #{release}), rustfs.exe, esbuild.exe #{wanted}, app and kit"
 
     # 6. What every file was built from, then the manifest over the bytes.
-    bundle_sources = { "format" => 1, "target" => TARGET, "sources" => receipt["sources"], "upstream" => receipt["upstream"],
-                       "files" => origin.sort.to_h }
+    bundle_sources = { "format" => 1, "target" => TARGET, "sources" => receipt["sources"].slice(*NativeInputSources::PUBLIC_SOURCES),
+                       "upstream" => receipt["upstream"], "files" => origin.sort.to_h }
     put.call("bundle-sources.json", bytes: JSON.pretty_generate(bundle_sources) + "\n", executable: false, source: "this build")
     manifest = { "version" => 1, "target" => TARGET, "provider" => PROFILE,
-                 "intelligence_commit" => sources.dig("intelligence", "commit"), "files" => records.sort.to_h }
+                 "intelligence_commit" => NativeInputSources::UNRECORDED, "files" => records.sort.to_h }
     manifest_bytes = JSON.pretty_generate(manifest) + "\n"
     File.binwrite(File.join(tree, MANIFEST), manifest_bytes)
     File.chmod(0o644, File.join(tree, MANIFEST))

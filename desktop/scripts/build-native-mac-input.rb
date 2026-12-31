@@ -217,7 +217,7 @@ Dir.mktmpdir(".mac-input-", out) do |work|
         [relative, { "sha256" => Digest::SHA256.file(path).hexdigest, "executable" => File.executable?(path) }]
     end
     manifest = JSON.pretty_generate("version" => 1, "target" => TARGET, "provider" => PROFILE,
-        "intelligence_commit" => intelligence_commit, "files" => records) + "\n"
+        "intelligence_commit" => NativeInputSources::UNRECORDED, "files" => records) + "\n"
     File.write(File.join(tree, MANIFEST), manifest)
     say "assembled #{records.size} files; building the Computer and the licence helper"
 

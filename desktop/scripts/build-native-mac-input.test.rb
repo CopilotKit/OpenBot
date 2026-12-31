@@ -1,7 +1,7 @@
 # What the Mac input build refuses before it builds anything (build-native-mac-input.rb), run as the
 # script itself on real archives and a real git repository: a part whose files are not the ones it
 # lists, a part of another commit than the checkout's, and an Intelligence commit that lacks the
-# required one.
+# required one. Also the npm package the licence helper needs, from a registry served here.
 #
 #   ruby desktop/scripts/build-native-mac-input.test.rb   (needs git, tar and zstd)
 require "digest"
@@ -9,7 +9,9 @@ require "fileutils"
 require "json"
 require "open3"
 require "rbconfig"
+require "socket"
 require "tmpdir"
+require_relative "native_build_pins"
 
 BUILD = File.join(__dir__, "build-native-mac-input.rb")
 $failures = 0
@@ -75,6 +77,48 @@ Dir.mktmpdir("mac-input-") do |root|
     out, status = build.call(part(root, "intelligence", "intelligence", first), first)
     check("a server commit without native's required commits is refused",
           !status.success? && out.include?("backend #{second[0, 12]} does not contain"), out)
+
+    # The licence verifier's one npm package goes into a checkout with none installed: the version and
+    # the sha512 are its pnpm-lock.yaml's, and a download with another sha512 is refused.
+    FileUtils.mkdir_p(File.join(root, "npm/package"))
+    File.write(File.join(root, "npm/package/index.js"), "export {};\n")
+    run("tar", "-czf", File.join(root, "zod.tgz"), "-C", File.join(root, "npm"), "package")
+    archive = File.binread(File.join(root, "zod.tgz"))
+    registry = TCPServer.new("127.0.0.1", 0)
+    asked = []
+    Thread.new do
+        loop do
+            client = registry.accept
+            asked << client.gets.split[1]
+            nil until client.gets.strip.empty?
+            client.write("HTTP/1.1 200 OK\r\nContent-Length: #{archive.bytesize}\r\nConnection: close\r\n\r\n", archive)
+            client.close
+        end
+    end
+    install = lambda do |name, bytes|
+        checkout = FileUtils.mkdir_p(File.join(root, name)).first
+        File.write(File.join(checkout, "pnpm-lock.yaml"), <<~YAML)
+            importers:
+              .:
+                dependencies:
+                  zod:
+                    specifier: ^1.2.0
+                    version: 1.2.3
+            packages:
+              zod@1.2.3:
+                resolution: {integrity: sha512-#{Digest::SHA512.base64digest(bytes)}}
+        YAML
+        begin
+            NativeBuildPins.locked_npm_package(checkout, "zod", File.join(root, "downloads"),
+                registry: "http://127.0.0.1:#{registry.addr[1]}")
+        rescue SystemExit
+            nil
+        end
+        File.file?(File.join(checkout, "node_modules/zod/index.js"))
+    end
+    check("the licence verifier's package is installed at the locked version",
+          install.call("locked", archive) && asked == ["/zod/-/zod-1.2.3.tgz"], asked.inspect)
+    check("a package that is not the locked one is refused", !install.call("swapped", "another package"))
 end
 
 abort "#{$failures} Mac input build test(s) FAILED" unless $failures.zero?

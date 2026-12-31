@@ -25,6 +25,13 @@ module NativeInputSources
         "d6be394ff76a62f2a950aead8469f246f796e4ef" => "native's server as merged: the navigation-only switch it is started with, and the move from the earlier OpenBot with its import",
         "6d3111dcbd850650a678fbe8de5502647c419986" => "the move records each moved row's fingerprint",
     }.freeze
+    # The sources whose repository is public. The input is a public artifact, so its records name
+    # these commits only.
+    PUBLIC_SOURCES = %w[openbot backend-openbot].freeze
+    # manifest.json's intelligence_commit: git's null id, no commit. The Mac build refuses parts and
+    # a checkout of different Intelligence commits; the Windows build has one archive for both.
+    UNRECORDED = ("0" * 40).freeze
+
     # The licence helper, intelligence/bin/operator-license.mjs: its source, and the build that
     # bundles it with the pinned Intelligence commit's licence verifier.
     HELPER = [
@@ -47,8 +54,6 @@ module NativeInputSources
         abort "The licence helper's source has changes that are not committed:\n#{dirty}" unless dirty.empty?
         commit, status = Open3.capture2("git", "-C", REPO, "rev-parse", "HEAD")
         abort "git rev-parse failed in #{REPO}" unless status.success?
-        intelligence_commit, status = Open3.capture2("git", "-C", intelligence, "rev-parse", "HEAD")
-        abort "#{intelligence} is not an Intelligence git worktree" unless status.success?
         script = File.join(REPO, HELPER.last)
         log, status = Open3.capture2e(RbConfig.ruby, script, intelligence, bun, destination)
         abort "build-native-operator-license.rb failed:\n#{log}" unless status.success? && File.file?(destination)
@@ -57,7 +62,6 @@ module NativeInputSources
             "path" => HELPER_FILE,
             "origin" => "#{HELPER.first} at #{commit.strip} (#{File.basename(script)})",
             "commit" => commit.strip,
-            "intelligence_commit" => intelligence_commit.strip,
             "sha256" => Digest::SHA256.file(destination).hexdigest,
         }
     end
@@ -74,7 +78,7 @@ module NativeInputSources
     ]).freeze
 
     # Refuses (abort) unless `commit` in the backend clone `repo` contains every BACKEND commit, by
-    # git ancestry. Returns its record for provenance.json: the full commit and the commits checked.
+    # git ancestry. Returns its record for provenance.json: the commits checked.
     def self.check_backend(repo, commit)
         full, status = Open3.capture2e("git", "-C", repo, "rev-parse", "--verify", "#{commit}^{commit}")
         abort "git rev-parse #{commit} in #{repo} failed: #{full.strip}" unless status.success?
@@ -83,7 +87,7 @@ module NativeInputSources
             abort "backend #{full[0, 12]} does not contain #{required[0, 12]} (#{why})" unless
                 system("git", "-C", repo, "merge-base", "--is-ancestor", required, full, out: File::NULL, err: File::NULL)
         end
-        { "commit" => full, "contains" => BACKEND.keys }
+        { "contains" => BACKEND.keys }
     end
 
     # Refuses (abort) unless `commit` in the Intelligence clone `repo` contains `required`, by git
