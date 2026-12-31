@@ -24,6 +24,7 @@ import type {
   ConversationMemberPage,
   ConversationMessage,
   ConversationMessagePage,
+  ConversationOwner,
   ConversationPage,
   ConversationPresencePage,
   ConversationResponse,
@@ -45,6 +46,7 @@ import type {
   SendConversationMessageRequest,
   SendMidTurnMessageRequest,
   SentConversationMessage,
+  SetConversationOwnerRequest,
   SharePrivateAnswerRequest,
   Transcription,
   TranscriptionUpload,
@@ -148,7 +150,14 @@ export const getListConversationMembersResponseMock =
   });
 
 export const getAddConversationMemberResponseMock =
-  (): AddedConversationMember => ({ personId: "usr_2f4a8c1b" });
+  (): AddedConversationMember => ({
+    personId: "usr_2f4a8c1b",
+    status: "member",
+  });
+
+export const getSetConversationOwnerResponseMock = (): ConversationOwner => ({
+  personId: "usr_2f4a8c1b",
+});
 
 export const getDecideConversationApprovalResponseMock = (): Approval => ({
   id: "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
@@ -896,6 +905,45 @@ export const getRemoveConversationMemberMockHandler = (
       }
 
       return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getSetConversationOwnerMockHandler = (
+  overrideResponse?:
+    | ConversationOwner
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; conversationId: string },
+            SetConversationOwnerRequest
+          >
+        >[0],
+      ) => Promise<ConversationOwner> | ConversationOwner),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<
+    { organizationId: string; conversationId: string },
+    SetConversationOwnerRequest
+  >(
+    "*/api/v2/organizations/:organizationId/conversations/:conversationId/owner",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; conversationId: string },
+          SetConversationOwnerRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSetConversationOwnerResponseMock(),
+        { status: 200 },
+      );
     },
     options,
   );
@@ -1983,6 +2031,7 @@ export const getConversationsMock = () => [
   getListConversationMembersMockHandler(),
   getAddConversationMemberMockHandler(),
   getRemoveConversationMemberMockHandler(),
+  getSetConversationOwnerMockHandler(),
   getDecideConversationApprovalMockHandler(),
   getRespondToConversationQuestionMockHandler(),
   getListConversationPresenceMockHandler(),
