@@ -113,3 +113,10 @@ export { default as IconColorFilter } from "@tabler/icons-react-native/IconColor
 export { default as IconDeviceDesktopDown } from "@tabler/icons-react-native/IconDeviceDesktopDown";
 export { default as IconHelpCircle } from "@tabler/icons-react-native/IconHelpCircle";
 export { default as IconMessageQuestion } from "@tabler/icons-react-native/IconMessageQuestion";
+// Import (src/imports): Account's row, the export's file, and what an import brought in.
+export { default as IconApps } from "@tabler/icons-react-native/IconApps";
+export { default as IconCalendarRepeat } from "@tabler/icons-react-native/IconCalendarRepeat";
+export { default as IconDownload } from "@tabler/icons-react-native/IconDownload";
+export { default as IconExternalLink } from "@tabler/icons-react-native/IconExternalLink";
+export { default as IconFileZip } from "@tabler/icons-react-native/IconFileZip";
+export { default as IconNotes } from "@tabler/icons-react-native/IconNotes";

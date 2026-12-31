@@ -20,6 +20,7 @@ import {
 } from "../src/approval-words";
 import { chatModelOptions } from "../src/chat-model";
 import { ItemCard } from "../src/check-ins";
+import { ImportGallery } from "../src/imports/gallery";
 import { InboxGallery } from "../src/inbox/inbox-gallery";
 import {
   AccessLost,
@@ -1358,6 +1359,11 @@ export default function Gallery() {
         </Part>
 
         <AppearanceHelpGallery only={params.only} Part={Part} />
+
+        {/* Import, from Account in the new design (src/imports/gallery.tsx). */}
+        <Part only={params.only} title="Import">
+          <ImportGallery />
+        </Part>
       </ScrollScreen>
       <SearchBar
         value={query}

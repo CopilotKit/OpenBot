@@ -345,6 +345,9 @@ function Layout() {
               name="organizations"
               options={{ title: "Organizations" }}
             />
+            {/* Import, from Account in the new design, and one import's own screen (src/imports). */}
+            <Stack.Screen name="import" options={{ title: "Import" }} />
+            <Stack.Screen name="import-result" options={{ title: "" }} />
             <Stack.Screen name="plugins" options={{ title: "Connectors" }} />
             <Stack.Screen name="bot-setup" options={{ title: "Setup" }} />
             <Stack.Screen name="bot-sharing" options={{ title: "Sharing" }} />

@@ -34,6 +34,7 @@ export default defineConfig({
           "Devices",
           "Event wake-ups",
           "Follow-ups",
+          "Imports",
           "Memory",
           "Models",
           "Notification settings",
