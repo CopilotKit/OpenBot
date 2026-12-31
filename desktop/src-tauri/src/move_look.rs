@@ -62,22 +62,8 @@ pub fn open_window(root: &Path, config_dir: &Path) -> std::io::Result<PathBuf> {
     }
     copy.extend_from_slice(format!("{}={}\n", CLOCK_SWITCH.0, CLOCK_SWITCH.1).as_bytes());
     let path = root.join(WINDOW_ENV_FILE);
-    write_private(&path, &copy)?;
+    crate::env::write_private_file(&path, &copy)?;
     Ok(path)
-}
-
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    use std::io::Write;
-    let mut file = options.open(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
 }
 
 /**
@@ -1771,3 +1757,26 @@ impl<S: Source> moving::Look for SourceLook<S> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    /// The window's copy of `.env` holds the same secrets, so Windows lets in only whom it lets in
+    /// to `.env`: the person and SYSTEM, with nothing from the folder.
+    #[test]
+    fn windows_keeps_the_windows_copy_of_the_settings_as_private_as_the_settings() {
+        let base = crate::test_support::temp_root("move-window-rights");
+        let (root, config) = (base.join("openbot"), base.join("config"));
+        std::fs::create_dir_all(&root).unwrap();
+        let settings = BTreeMap::from([("KEY_ENCRYPTION_KEY".into(), "made-up".into())]);
+        crate::env::write(&root.join(".env"), &settings, &BTreeMap::new()).unwrap();
+        let copy = open_window(&root, &config).unwrap();
+        let access = |path: &Path| crate::env::owner_only_acl::dacl_sddl(path).unwrap();
+        let (own, copied) = (access(&root.join(".env")), access(&copy));
+        let _ = std::fs::remove_dir_all(&base);
+        println!(".env {own}; the copy {copied}");
+        assert!(own.starts_with("D:P"), "{own}");
+        assert_eq!(copied, own);
+    }
+}

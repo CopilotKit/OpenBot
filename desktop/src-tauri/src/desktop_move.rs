@@ -1953,8 +1953,8 @@ const ROUTINES_OFF_SETTINGS: &str = openbot_desktop_lib::uninstall::ROUTINES_OFF
 
 /**
 Regular's server settings with `held` on top (`held_settings`): its own `.env` as it is, less what
-`held` sets, then `held`, written beside it with the person's own permissions only (0600), as
-`.env` holds the same secrets. Compose reads it in place of `.env` (`OPENBOT_SERVER_ENV_FILE`).
+`held` sets, then `held`, written beside it as `.env` is (`env::write_private_file`), as it holds
+the same secrets. Compose reads it in place of `.env` (`OPENBOT_SERVER_ENV_FILE`).
 With nothing held, a file an earlier start wrote is removed, and None.
 */
 pub(crate) fn routines_off_settings(
@@ -1989,13 +1989,7 @@ pub(crate) fn routines_off_settings(
     for (name, value) in held {
         settings.push_str(&format!("{name}={value}\n"));
     }
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(&path)?;
-    std::io::Write::write_all(&mut file, settings.as_bytes())?;
-    file.sync_all()?;
+    openbot_desktop_lib::env::write_private_file(&path, settings.as_bytes())?;
     // Read back as Compose will read it: anything else, and nothing starts (`held_secrets`).
     if std::fs::read_to_string(&path)? != settings {
         return Err(std::io::Error::other(
@@ -8218,6 +8212,43 @@ pub(crate) mod held_by_move_tests {
         );
         assert_eq!(gone, None);
         assert!(!left, "the settings file stayed");
+    }
+
+    /// The settings file with the routines off holds the same secrets as `.env`, so Windows lets in
+    /// only whom it lets in to `.env`: two accounts, the person and SYSTEM, nothing from the folder.
+    #[cfg(windows)]
+    #[test]
+    fn windows_keeps_the_settings_with_routines_off_as_private_as_the_settings() {
+        use std::collections::BTreeMap;
+        // Each account Windows lets in to `path`, and how, in its own words.
+        let access = |path: &Path| -> Vec<String> {
+            let said = std::process::Command::new("icacls")
+                .arg(path)
+                .output()
+                .unwrap();
+            assert!(said.status.success(), "{said:?}");
+            let said = String::from_utf8_lossy(&said.stdout).replace(&*path.to_string_lossy(), "");
+            let mut entries: Vec<String> = said
+                .lines()
+                .map(|line| line.trim().to_owned())
+                .filter(|line| line.contains(":("))
+                .collect();
+            entries.sort();
+            entries
+        };
+        let source = std::env::temp_dir().join(format!("routines-off-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&source).unwrap();
+        let settings = BTreeMap::from([("KEY_ENCRYPTION_KEY".into(), "made-up".into())]);
+        openbot_desktop_lib::env::write(&source.join(".env"), &settings, &BTreeMap::new()).unwrap();
+        let file = routines_off_settings(&source, &[ROUTINES_OFF])
+            .unwrap()
+            .unwrap();
+        let (own, copied) = (access(&source.join(".env")), access(&file));
+        let _ = std::fs::remove_dir_all(&source);
+        println!(".env {own:?}; the copy {copied:?}");
+        assert_eq!(own.len(), 2, "{own:?}");
+        assert!(own.iter().all(|entry| entry.ends_with(":(F)")), "{own:?}");
+        assert_eq!(copied, own);
     }
 
     /// The earlier OpenBot in `base/openbot`, installed, and the record in `base/config` that keeps
