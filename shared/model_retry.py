@@ -41,6 +41,8 @@ _PATTERNS: tuple[str, ...] = (
     "setup",
     "setupKinds",
     "notSpent",
+    "tooLong",
+    "notTooLong",
     "tooLarge",
     "wrongKey",
     "daily",
@@ -126,6 +128,8 @@ SPENT_KINDS = _pattern("spentKinds")
 SETUP = _pattern("setup")
 SETUP_KINDS = _pattern("setupKinds")
 NOT_SPENT = _pattern("notSpent")
+TOO_LONG = _pattern("tooLong")
+NOT_TOO_LONG = _pattern("notTooLong")
 TOO_LARGE = _pattern("tooLarge")
 WRONG_KEY = _pattern("wrongKey")
 DAILY = _pattern("daily")
@@ -350,7 +354,8 @@ def sort_provider_answer(
         if must_fix:
             return _needs_person(must_fix)
         # A request too large for the limit itself: the same request gets the same answer.
-        if told_not_to or TOO_LARGE.search(text):
+        too_long = TOO_LONG.search(text) and not NOT_TOO_LONG.search(text)
+        if told_not_to or too_long or TOO_LARGE.search(text):
             return OTHER
         return _temporary("throttled", asked_wait_ms(headers, text, now))
     if status == 402:

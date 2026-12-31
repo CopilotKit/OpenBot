@@ -85,6 +85,8 @@ type Policy = {
     | "setup"
     | "setupKinds"
     | "notSpent"
+    | "tooLong"
+    | "notTooLong"
     | "tooLarge"
     | "wrongKey"
     | "daily"
@@ -114,7 +116,20 @@ const SPENT_KINDS = pattern("spentKinds");
 const SETUP = pattern("setup");
 const SETUP_KINDS = pattern("setupKinds");
 const NOT_SPENT = pattern("notSpent");
+const TOO_LONG = pattern("tooLong");
+const NOT_TOO_LONG = pattern("notTooLong");
 const TOO_LARGE = pattern("tooLarge");
+
+/** Whether a provider's words say the request is too long for its model: the one list of them. */
+export function saysTooLong(text: string): boolean {
+  return TOO_LONG.test(text) && !NOT_TOO_LONG.test(text);
+}
+
+/** Whether a provider's words, or a proxy's in front of it, say the request is too big in bytes. */
+export function saysTooLarge(text: string): boolean {
+  return TOO_LARGE.test(text);
+}
+
 const WRONG_KEY = pattern("wrongKey");
 const DAILY = pattern("daily");
 const THROTTLE_KINDS = pattern("throttleKinds");
@@ -327,7 +342,8 @@ export function sortProviderAnswer(
     const mustFix = personMustFix(text, kinds);
     if (mustFix) return { class: "needs_person", reason: mustFix };
     // Groq answers a request bigger than its per-minute token limit with a 429: never fits.
-    if (toldNotTo || TOO_LARGE.test(text)) return { class: "other" };
+    if (toldNotTo || saysTooLarge(text) || saysTooLong(text))
+      return { class: "other" };
     const askedMs = askedWaitMs(headers, text, now);
     return {
       class: "temporary",
