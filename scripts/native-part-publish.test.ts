@@ -911,6 +911,7 @@ describe("the native input build shows and uploads only what it checked", () => 
         "$RUNNER_TEMP/input/native-guest-inputs.tar",
       );
       expect(upload?.with?.path, job).toBe(
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: the workflow's own expression, unexpanded.
         "${{ runner.temp }}/input/native-guest-inputs.tar",
       );
       for (const step of [check, upload]) {
