@@ -1,5 +1,5 @@
 import { PHONE } from "@openbot/tokens/redesign";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { typesWithKeyboard } from "@/lib/visible-screen";
 
 /**
@@ -192,5 +192,6 @@ export function usePhoneViewport(enabled: boolean): {
     if (!enabled) return;
     return followPhoneViewport(setNotice);
   }, [enabled]);
-  return { notice, dismiss: () => setNotice(null) };
+  const dismiss = useCallback(() => setNotice(null), []);
+  return { notice, dismiss };
 }
