@@ -28,6 +28,8 @@
   --rail: var(--sidebar);
   --enabled: var(--primary);
   --composer-face: var(--card);
+  --dock-fill: var(--card);
+  --dock-edge: var(--border);
   --glass-base: var(--popover);
   --glass-light: transparent;
   --glass-edge: var(--border);
@@ -76,6 +78,8 @@
   --rail: #F8F9FA;
   --enabled: #515DCE;
   --composer-face: #FFFFFF;
+  --dock-fill: color-mix(in srgb, #FFFFFF 97%, #101116 3%);
+  --dock-edge: color-mix(in srgb, #101116 11%, transparent);
   --glass-base: #FFFFFF;
   --glass-light: #FFFFFFDE;
   --glass-edge: #2022370B;
@@ -128,6 +132,8 @@
   --rail: #111114;
   --enabled: #6976DB;
   --composer-face: #262626;
+  --dock-fill: color-mix(in srgb, #171719 94%, #F2F2F4 6%);
+  --dock-edge: color-mix(in srgb, #F2F2F4 11%, transparent);
   --glass-base: #242428;
   --glass-light: #FFFFFF19;
   --glass-edge: #FFFFFF08;
@@ -847,6 +853,8 @@
   --color-rail: var(--rail);
   --color-enabled: var(--enabled);
   --color-composer-face: var(--composer-face);
+  --color-dock-fill: var(--dock-fill);
+  --color-dock-edge: var(--dock-edge);
   --color-glass-base: var(--glass-base);
   --color-glass-light: var(--glass-light);
   --color-glass-edge: var(--glass-edge);

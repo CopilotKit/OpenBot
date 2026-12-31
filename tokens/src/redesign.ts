@@ -60,6 +60,16 @@ export const ADDED: Record<string, Pair> = {
   enabled: { light: "#515DCE", dark: "#6976DB" },
   /** The message box's solid face, and what it shows where glass isn't drawn. */
   "composer-face": { light: "#FFFFFF", dark: "#262626" },
+  /** The request dock above the message box: its fill, the canvas with a little text colour in it. */
+  "dock-fill": {
+    light: "color-mix(in srgb, #FFFFFF 97%, #101116 3%)",
+    dark: "color-mix(in srgb, #171719 94%, #F2F2F4 6%)",
+  },
+  /** The request dock's edge: the text colour at 11%, seen through. */
+  "dock-edge": {
+    light: "color-mix(in srgb, #101116 11%, transparent)",
+    dark: "color-mix(in srgb, #F2F2F4 11%, transparent)",
+  },
   /** Raised glass's opaque base (menus, side panel). */
   "glass-base": { light: "#FFFFFF", dark: "#242428" },
   /** The lit top edge of glass, drawn as an inset highlight. */

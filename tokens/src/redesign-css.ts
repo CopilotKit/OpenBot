@@ -123,6 +123,8 @@ export function redesignStylesheet() {
   --rail: var(--sidebar);
   --enabled: var(--primary);
   --composer-face: var(--card);
+  --dock-fill: var(--card);
+  --dock-edge: var(--border);
   --glass-base: var(--popover);
   --glass-light: transparent;
   --glass-edge: var(--border);
