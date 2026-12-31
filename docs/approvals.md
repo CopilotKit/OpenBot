@@ -271,6 +271,34 @@ an ordinary click on a site does not let the Bot press that site's Send or Place
 and a rule you type in Settings, or a team rule, doesn't open a kind either. A rule that asks or hands
 off always applies.
 
+## Requests above the message box (new design)
+
+In the new design, everything a conversation's Bot waits on you for (an approval, a question, a run
+that reached its limit) sits in one place above the message box, and nowhere else in the
+conversation: the step that asked keeps its line, with nothing to press.
+
+- **One at a time.** The newest request shows first, with its answers. **‹** and **›** move between
+  them, and the count (**1 / 3**) opens the list of all of them. A request you've seen keeps its
+  place when a new one arrives; new ones join at the top.
+- **Later.** **Later** puts a request at the end of the list, under **Later**, and shows the next one.
+  **Bring back** returns it. If the Bot changes a request you put off, it comes back by itself.
+- **Fold.** The arrow at the right folds the requests to one line; press the line to open them
+  again. On a phone they fold while the keyboard is up and open again when it goes down, and a
+  window shorter than 500 pixels starts folded.
+- **Reply.** A question's **Write a reply** turns the message box into your answer to that question:
+  the bar above it says **Replying to** and the question. Your conversation draft waits untouched,
+  and each reply keeps its own draft. **×** closes the reply and keeps it; **Resume reply** opens it
+  again. Typing "yes" or "approve" in the ordinary message box is a message to the Bot. It never
+  answers a request: only the request's own buttons do.
+- **Answered somewhere else.** If you answered a request in another tab or on your phone, it leaves
+  the list. A reply you were writing to it isn't sent: you can **Copy reply** or **Discard** it.
+- **Couldn't tell.** If the connection drops as you answer, the request says so and offers
+  **Check again**, which looks before anything is sent again. An answer never goes twice.
+- **Stop.** Stopping the work behind a request says **Stopping…** until OpenBot confirms it.
+
+Each request is drawn in the colour of the Bot that asks, so a request from a Bot your Bot handed
+work to shows that Bot's colour.
+
 ## What asks
 
 | What the Bot is about to do | How it is recognized |

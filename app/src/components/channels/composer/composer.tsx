@@ -31,7 +31,6 @@ import {
   IconArrowUp,
   IconLoader2,
   IconPlayerStopFilled,
-  IconPlus,
 } from "@/components/icons";
 import { IconWaveform } from "@/components/icons/waveform";
 import { ReadOnlyNotice } from "@/components/licence/read-only";
@@ -93,6 +92,7 @@ import {
 } from "./draft";
 import { CONTROLS_ROW, MESSAGE_BOX_FRAME } from "./frame";
 import { keepLinesAsTyped } from "./line-breaks";
+import { type ComposerMenuRow, MessageOptions } from "./message-options";
 import {
   attachesPaste,
   isPastedText,
@@ -147,6 +147,7 @@ function takeHandedCaret(): boolean {
 
 /** One shared empty list for a box with no commands. */
 const NO_COMMANDS: readonly CommandOption[] = [];
+const NO_MENU_ROWS: readonly ComposerMenuRow[] = [];
 
 /** Send was pressed while live dictation listened, it heard nothing, and the box had nothing else. */
 const NOTHING_HEARD = "No words were heard, so nothing was sent. Try again.";
@@ -307,6 +308,13 @@ export type ComposerProps = {
    * conversation; the composer only gives it a place. Absent draws nothing.
    */
   modelPicker?: ReactNode;
+  /**
+   * Rows under "Attach a file" in the + menu, such as Hand back in a subthread the person took over.
+   * With any, the + is "Message options" and opens a menu; without, it opens the file picker.
+   */
+  menuRows?: readonly ComposerMenuRow[];
+  /** Told every Bot tagged with `@` in the box, in the order tagged, as that changes. */
+  onTaggedChange?: (agentIds: readonly string[]) => void;
   /** Agents that `@` can address. Empty means the mention menu reports an empty channel. */
   agents?: readonly AgentOption[];
   /**
@@ -678,6 +686,8 @@ function MessageBox({
   answerPrompt,
   header,
   modelPicker,
+  menuRows = NO_MENU_ROWS,
+  onTaggedChange,
   agents = [],
   lockedAgent: givenLockedAgent,
   commands = NO_COMMANDS,
@@ -2141,6 +2151,13 @@ function MessageBox({
   useEffect(() => {
     onAddressedChangeRef.current?.(addressed);
   }, [addressed]);
+  // Every Bot tagged with `@`, in the order tagged: what a main chat's line above the box reads.
+  const tagged = (draft.agentIds ?? []).join(" ");
+  const onTaggedChangeRef = useRef(onTaggedChange);
+  onTaggedChangeRef.current = onTaggedChange;
+  useEffect(() => {
+    onTaggedChangeRef.current?.(tagged === "" ? [] : tagged.split(" "));
+  }, [tagged]);
   /** What the editor shows: the words, started by the locked Bot's chip wherever it went. */
   const shownValue = useMemo(
     () => withLocked(value, lockedAgent),
@@ -2975,21 +2992,14 @@ function MessageBox({
             </div>
             <div className={cn("mt-2", CONTROLS_ROW)}>
               <div className="flex min-w-0 items-center gap-1">
-                {attachmentsEnabled ? (
-                  <Button
-                    aria-label="Attach a file"
-                    data-slot="composer-attach"
-                    // The button stays, and stays labelled: a conversation that cannot take another
-                    // message has not lost the ability to attach, it has lost the message.
-                    disabled={disabled}
-                    onClick={() => fileInputRef.current?.click()}
-                    size="icon"
-                    type="button"
-                    variant="ghost"
-                  >
-                    <IconPlus className="size-5" />
-                  </Button>
-                ) : null}
+                <MessageOptions
+                  attachments={attachmentsEnabled}
+                  disabled={disabled}
+                  iconClassName="size-5"
+                  onAttach={() => fileInputRef.current?.click()}
+                  rows={menuRows}
+                  size="icon"
+                />
                 {/* No attachments and nothing else behind a plus, so no plus: a disabled one that
                     explained nothing read as broken. */}
                 {modelPicker}
@@ -3088,18 +3098,15 @@ function MessageBox({
                 oneLine ? "flex items-center justify-between" : CONTROLS_ROW
               }
             >
-              {attachmentsEnabled ? (
-                <Button
-                  aria-label="Attach a file"
+              {attachmentsEnabled || menuRows.length > 0 ? (
+                <MessageOptions
+                  attachments={attachmentsEnabled}
                   className="size-7 rounded-full p-0"
-                  data-slot="composer-attach"
                   disabled={disabled}
-                  onClick={() => fileInputRef.current?.click()}
-                  type="button"
-                  variant="ghost"
-                >
-                  <IconPlus className="size-4" />
-                </Button>
+                  iconClassName="size-4"
+                  onAttach={() => fileInputRef.current?.click()}
+                  rows={menuRows}
+                />
               ) : (
                 <div />
               )}
