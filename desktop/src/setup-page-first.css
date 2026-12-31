@@ -316,6 +316,8 @@ main > .rail + .sheet.restart-layout.update-layout > .setup-body {
   color: var(--text-secondary);
   font-size: var(--text-sm);
   margin: 32px 0 0;
+  /* Empty until the data is checked, after an interrupted update: nothing below it moves then. */
+  min-height: 1lh;
 }
 
 .update-layout .update-progress > .row {
