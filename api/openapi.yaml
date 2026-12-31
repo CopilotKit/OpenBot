@@ -76473,7 +76473,7 @@ components:
           description: 'Whether it heads its section: the caller pinned it (pinBot), or an administrator assigned it to them.'
         placed:
           type: boolean
-          description: Whether the caller gave it a place. False for a Bot nobody placed yet, which sits by its newest activity.
+          description: Whether the caller gave it a place. False for a Bot nobody placed yet, which sits after the placed ones by its newest activity, so a Bot just made or just shared shows where the caller will see it.
     BotGroup:
       type: object
       description: One of the caller's own Bot groups.
