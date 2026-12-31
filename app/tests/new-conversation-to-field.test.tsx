@@ -344,7 +344,7 @@ test("a person in To: says what a shared conversation is, and comes out again", 
   await addToTo(view, "Marcus");
   expect(
     view.getByText(
-      "Bots here work for the conversation, so they can't use anyone's personal accounts or memory. To ask one, start a message with @ and its name.",
+      /uses only your own accounts/,
     ),
   ).not.toBeNull();
   fireEvent.click(view.getByRole("button", { name: "Remove Marcus" }));
@@ -353,7 +353,7 @@ test("a person in To: says what a shared conversation is, and comes out again", 
   );
   expect(
     view.queryByText(
-      "Bots here work for the conversation, so they can't use anyone's personal accounts or memory. To ask one, start a message with @ and its name.",
+      /uses only your own accounts/,
     ),
   ).toBeNull();
 });

@@ -372,6 +372,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether the files a person holds for their next message in a conversation (uploaded with uploadConversationAttachment, or in parts, with no uploadGroup) go to the Bots with the message sendConversationMessage sends there. Absent or false, as from an older OpenBot, sendConversationMessage sends the text alone and the files stay where they are, so an app that sends messages with it doesn't offer attaching files.",
       ),
+    sharedConversationAttachments: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a person's message in a shared conversation carries files (sendConversationMessage's attachmentIds, or the files held for the next message): kept on the message for everyone in it, listed in its files, and sent to the Bots it names as the sender's files. Absent or false, as from an older OpenBot, such a message is sent as its text alone, attachmentIds is refused, and an app offers no attaching in a shared conversation.",
+      ),
     conversationFiles: zod
       .boolean()
       .optional()
