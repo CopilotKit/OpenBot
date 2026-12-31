@@ -290,3 +290,70 @@ describe("a kind of action switched for a member's own Bots", () => {
     expect(disabled(reads)).toBe(false);
   });
 });
+
+/*
+ * ON A SERVER THAT KEEPS KINDS TURNED OFF (organizationBlockedGroups), the admin's switch is the
+ * kind's own setting: Off is saved for the kind, so it covers deletes the connector adds later too,
+ * and each action's own level is left as it was set.
+ */
+describe("a kind of action turned off for everybody, as its own setting", () => {
+  test("Off saves the kind, not each action, the row says it covers later actions, and On turns it back on", async () => {
+    state.app.organizationBlockedGroups = [];
+    const view = drawAdmin();
+    const user = userEvent.setup({ document });
+    const deleting = await view.findByRole("switch", {
+      name: "Deleting for everyone's Bots",
+    });
+    expect(checked(deleting)).toBe("true");
+    const row = deleting.closest("[data-action-group]") as HTMLElement;
+    expect(row.textContent).toContain("Covers actions added later");
+
+    await user.click(deleting);
+    await waitFor(() => expect(applies().length).toBe(1));
+    expect(reviews().map((one) => one.body)).toEqual([
+      { groups: [{ group: "deleting", blocked: true }] },
+    ]);
+    expect(state.app.organizationBlockedGroups).toEqual(["deleting"]);
+    // Each delete's own level is kept: the two blocked one by one, the third untouched.
+    expect(state.levels.GOOGLECALENDAR_CHANGE_03).toBeUndefined();
+    await waitFor(() => expect(checked(deleting)).toBe("false"));
+    // Each delete below says why it is blocked.
+    await waitFor(() =>
+      expect(
+        view.container.querySelectorAll('[data-blocked-by-group="deleting"]')
+          .length,
+      ).toBe(3),
+    );
+
+    // Survives a fresh read of the page, as after a reload.
+    view.unmount();
+    queryClient.clear();
+    const again = drawAdmin();
+    const kept = await again.findByRole("switch", {
+      name: "Deleting for everyone's Bots",
+    });
+    await waitFor(() => expect(checked(kept)).toBe("false"));
+
+    await user.click(kept);
+    await waitFor(() => expect(applies().length).toBe(2));
+    expect(reviews()[1]?.body).toEqual({
+      groups: [{ group: "deleting", blocked: false }],
+    });
+    expect(state.app.organizationBlockedGroups).toEqual([]);
+    await waitFor(() => expect(checked(kept)).toBe("true"));
+    expect(state.levels.GOOGLECALENDAR_CHANGE_01).toBe("blocked");
+  });
+
+  test("on a member's own page, a kind the admin turned off is off and can't be turned back on", async () => {
+    role = "member";
+    state.app.organizationBlockedGroups = ["sharing"];
+    const view = drawMine();
+    const sharing = await view.findByRole("switch", {
+      name: "Sharing for my Bots",
+    });
+    expect(checked(sharing)).toBe("false");
+    expect(disabled(sharing)).toBe(true);
+    const deleting = view.getByRole("switch", { name: "Deleting for my Bots" });
+    expect(disabled(deleting)).toBe(false);
+  });
+});

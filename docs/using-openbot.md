@@ -175,9 +175,9 @@ For what Read only does and who it covers, see
 
 You can also turn a whole kind of action on or off yourself, without a card. On a connector's page,
 under **Action permissions**, each kind (**Reads**, **Deleting**, **Sending**, **Sharing** and so on)
-has a switch. Off blocks every action of that kind; On puts them back to their default. An admin
-sets them for everyone's Bots in **Admin → Connectors**, and you set them for your own Bots under
-**Connectors** in the sidebar. Ask a Bot, "Turn off sharing for Google Calendar", and it asks on one
+has a switch. Off blocks every action of that kind; On puts them back. An admin sets them for
+everyone's Bots in **Admin → Connectors**, where Off also covers actions the connector adds later,
+and you set them for your own Bots under **Connectors** in the sidebar. Ask a Bot, "Turn off sharing for Google Calendar", and it asks on one
 card first. See
 [Approvals, "Turn a kind of action on or off"](approvals.md#turn-a-kind-of-action-on-or-off).
 

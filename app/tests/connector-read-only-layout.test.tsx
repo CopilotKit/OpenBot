@@ -170,9 +170,12 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}${path}?theme=${theme}`, {
-    waitUntil: "domcontentloaded",
-  });
+  await page.goto(
+    `${ORIGIN}${path}${path.includes("?") ? "&" : "?"}theme=${theme}`,
+    {
+      waitUntil: "domcontentloaded",
+    },
+  );
   return page;
 }
 
@@ -339,6 +342,64 @@ describe.skipIf(!asked)("A switch per kind of action", () => {
           await fits(mine);
           await inside(mine, sharing);
           await shoot(mine, `kinds-mine-${at}.png`);
+          await mine.close();
+        }, 120_000);
+
+        test(`a kind turned off as its own setting, and locked on a member's page, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const browser = await launch(engine);
+          const page = await open(
+            browser,
+            theme,
+            window,
+            "/admin/plugins/googlecalendar?kinds=",
+          );
+          const deleting = page.getByRole("switch", {
+            name: "Deleting for everyone's Bots",
+          });
+          await deleting.waitFor({ state: "attached" });
+          await styled(page);
+          await toTop(page, page.getByText("Action permissions"));
+          await fits(page);
+          await inside(page, deleting);
+          await shoot(page, `kind-setting-admin-${at}.png`);
+          await deleting.click();
+          await page
+            .locator(
+              '[role="switch"][aria-label="Deleting for everyone\'s Bots"][aria-checked="false"]',
+            )
+            .waitFor();
+          await page
+            .locator("[data-group-switch-result]:not(:empty)")
+            .waitFor();
+          await styled(page);
+          await fits(page);
+          await inside(page, deleting);
+          await shoot(page, `kind-setting-admin-off-${at}.png`);
+          // Each delete under Tools says why it is blocked.
+          const reason = page
+            .locator('[data-blocked-by-group="deleting"]')
+            .first();
+          await reason.waitFor();
+          await styled(page);
+          await toTop(page, reason);
+          await fits(page);
+          await shoot(page, `kind-setting-admin-tools-${at}.png`);
+          await page.close();
+
+          const mine = await open(
+            browser,
+            theme,
+            window,
+            "/mine/googlecalendar?kinds=deleting",
+          );
+          const locked = mine.locator(
+            '[role="switch"][aria-label="Deleting for my Bots"][aria-checked="false"]',
+          );
+          await locked.waitFor({ state: "attached" });
+          await styled(mine);
+          await fits(mine);
+          await inside(mine, locked);
+          await shoot(mine, `kind-setting-mine-${at}.png`);
           await mine.close();
         }, 120_000);
       }

@@ -8,6 +8,7 @@ import {
 import type {
   App,
   OrganizationToolPermissionChange,
+  OrganizationToolPermissionGroupChange,
   ToolPermissionChange,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
@@ -45,11 +46,23 @@ export type ApplyVariables<P> = {
  */
 function afterSave(queryClient: QueryClient, saved: ToolPermissionSave) {
   const readOnly = saved.review.readOnly?.after;
-  if (readOnly !== undefined)
+  const kinds = saved.review.groups;
+  const blockedGroups = kinds
+    ? kinds.filter((kind) => kind.after).map((kind) => kind.group)
+    : undefined;
+  if (readOnly !== undefined || blockedGroups !== undefined)
     queryClient.setQueryData<App[]>(appKeys.list(), (apps) =>
       apps?.map((app) =>
         app.id === saved.review.appId
-          ? { ...app, organizationReadOnly: readOnly }
+          ? {
+              ...app,
+              ...(readOnly === undefined
+                ? {}
+                : { organizationReadOnly: readOnly }),
+              ...(blockedGroups === undefined
+                ? {}
+                : { organizationBlockedGroups: blockedGroups }),
+            }
           : app,
       ),
     );
@@ -112,11 +125,16 @@ export const applyToolPermissionsMutationOptions = (queryClient: QueryClient) =>
     onError: (error) => afterRefusal(queryClient, error),
   });
 
-/** One kind of action switched on or off: the changes its switch sends, at one scope. */
+/**
+ * One kind of action switched on or off, at one scope: the levels its switch sends, or for everybody
+ * on a server that keeps kinds turned off, the kind's own setting.
+ */
 export type SwitchGroupVariables = {
   scope: ToolPermissionScope;
   appId: string;
   changes: GroupChange[];
+  /** For everybody: the kind turned off (blocked) or back on, a setting of its own. */
+  kind?: OrganizationToolPermissionGroupChange;
 };
 
 /** Review the changes, then save exactly that review with its token. */
@@ -124,14 +142,15 @@ async function reviewThenApply({
   scope,
   appId,
   changes,
+  kind,
 }: SwitchGroupVariables): Promise<ToolPermissionSave> {
   const reviewFallback = {
     fallback: "Couldn't work out what this would change.",
   };
   if (scope === "organization") {
-    const proposal = {
-      changes: changes as OrganizationToolPermissionChange[],
-    };
+    const proposal = kind
+      ? { groups: [kind] }
+      : { changes: changes as OrganizationToolPermissionChange[] };
     const review = await reviewOrganizationToolPermissions(
       organizationId(),
       appId,

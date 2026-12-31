@@ -43,6 +43,10 @@ if (params.get("theme") === "dark") {
 }
 const state = googleCalendar();
 if (params.get("readOnly") === "on") state.app.organizationReadOnly = true;
+// A server that keeps kinds turned off: `kinds` names the ones off now ("" for none).
+const kinds = params.get("kinds");
+if (kinds !== null)
+  state.app.organizationBlockedGroups = kinds.split(",").filter(Boolean);
 for (const tool of state.app.tools ?? []) {
   const at = Number(tool.name.slice(-2));
   tool.group = !tool.name.includes("CHANGE")

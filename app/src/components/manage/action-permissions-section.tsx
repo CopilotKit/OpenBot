@@ -46,13 +46,19 @@ export function ActionPermissionsSection({
   appId,
   scope,
   readOnly,
+  blockedGroups,
 }: {
   appId: string;
   scope: ToolPermissionScope;
   /** Whether the connector is read-only for everybody: its row is the admin's page's alone. */
   readOnly?: boolean;
+  /**
+   * The kinds turned off for everybody, where the server keeps them (`organizationBlockedGroups`): the
+   * admin's switches are then each kind's own setting, covering actions added later too.
+   */
+  blockedGroups?: readonly string[];
 }) {
-  const kinds = useActionGroups(appId, scope);
+  const kinds = useActionGroups(appId, scope, blockedGroups);
   return (
     <PageSection title="Action permissions">
       <PageRows>
@@ -134,7 +140,11 @@ function ReadOnlyRow({
  * the levels set now at this scope, and the switch's save. A person's own page also reads what an
  * admin set for everybody, which holds over theirs, and whether personal rules are on at all.
  */
-function useActionGroups(appId: string, scope: ToolPermissionScope) {
+function useActionGroups(
+  appId: string,
+  scope: ToolPermissionScope,
+  blockedGroups: readonly string[] | undefined,
+) {
   const mine = scope === "mine";
   const tools = useQuery(everyAppToolQueryOptions(appId));
   const teamLevels = useQuery(teamToolPermissionsQueryOptions());
@@ -169,6 +179,7 @@ function useActionGroups(appId: string, scope: ToolPermissionScope) {
         teamLevels: teamLevels.data ?? {},
         personalRulesOff:
           mine && settings.data?.team?.customRulesEnabled === false,
+        ...(blockedGroups === undefined ? {} : { blockedGroups }),
       })
     : [];
 
@@ -181,13 +192,20 @@ function useActionGroups(appId: string, scope: ToolPermissionScope) {
 
   const flip = (state: GroupState) => {
     // One save at a time: a press while another kind saves is ignored, never queued.
-    if (saving !== null || state.changes.length === 0) return;
+    if (saving !== null || (!state.kind && state.changes.length === 0)) return;
     const turningOn = !state.on;
     setSaved("");
     setSaving(state.group);
     setWanted({ group: state.group, on: turningOn });
     save.mutate(
-      { scope, appId, changes: state.changes },
+      {
+        scope,
+        appId,
+        changes: state.changes,
+        ...(state.kind
+          ? { kind: { group: state.group, blocked: !turningOn } }
+          : {}),
+      },
       {
         onSuccess: () => setSaved(savedWords(state, turningOn, scope)),
         onError: () => setWanted(null),
@@ -221,6 +239,10 @@ function savedWords(
   scope: ToolPermissionScope,
 ): string {
   const whose = scope === "organization" ? "everyone's Bots" : "your Bots";
+  if (state.kind)
+    return turnedOn
+      ? `${state.title} is on for ${whose}. Each action follows its own setting.`
+      : `${state.title} is off for ${whose}, including actions added later.`;
   const count = state.changes.length;
   const actions = count === 1 ? "1 action" : `${count} actions`;
   if (!turnedOn)
@@ -233,6 +255,7 @@ function savedWords(
 /** Why a kind's actions can't be switched here, for the row's line. */
 const HELD_WORDS: Record<GroupLock, string> = {
   read_only: "blocked by Read only",
+  group_off: "turned off by your admin",
   admin: "set by your admin",
   personal_rules_off: "set by your admin",
 };
@@ -240,12 +263,29 @@ const HELD_WORDS: Record<GroupLock, string> = {
 /** The row's line: how many actions, and the state the switch alone can't say. */
 function stateWords(state: GroupState): string {
   const count = state.actions === 1 ? "1 action" : `${state.actions} actions`;
+  // The kind's own setting, for everybody: it covers actions the connector adds later as well.
+  if (state.kind) {
+    const parts = [count];
+    if (state.kind.blocked) parts.push("Off");
+    else if (state.blocked > 0)
+      parts.push(
+        state.blocked === state.switchable
+          ? "All blocked one by one"
+          : `${state.blocked} blocked one by one`,
+      );
+    if (state.held > 0 && state.heldBy)
+      parts.push(`${state.held} ${HELD_WORDS[state.heldBy]}`);
+    parts.push("Covers actions added later");
+    return parts.join(" · ");
+  }
   if (state.switchable === 0)
     return state.heldBy === "personal_rules_off"
       ? `${count} · Your admin turned off personal rules`
       : state.heldBy === "read_only"
         ? `${count} · Blocked by Read only`
-        : `${count} · Set by your admin`;
+        : state.heldBy === "group_off"
+          ? `${count} · Turned off by your admin`
+          : `${count} · Set by your admin`;
   const parts = [count];
   if (state.blocked === state.switchable) parts.push("All blocked");
   else if (state.blocked > 0)
@@ -322,7 +362,7 @@ function GroupRows({
                   : `${state.title} for my Bots`
               }
               checked={state.on}
-              disabled={state.switchable === 0}
+              disabled={!state.kind && state.switchable === 0}
               onCheckedChange={() => kinds.flip(state)}
             />
           </ItemActions>

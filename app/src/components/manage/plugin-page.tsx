@@ -1893,6 +1893,9 @@ export function PluginPage({
           appId={key}
           readOnly={server.organizationReadOnly}
           scope="organization"
+          {...(server.organizationBlockedGroups
+            ? { blockedGroups: server.organizationBlockedGroups }
+            : {})}
         />
       ) : null}
 

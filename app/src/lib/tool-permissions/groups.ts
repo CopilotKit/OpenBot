@@ -65,7 +65,11 @@ export function groupOf(tool: { group?: string }): ActionGroup {
 export type GroupLevel = ToolLevel | TeamToolLevel;
 
 /** Why an action can't be switched at this scope. */
-export type GroupLock = "read_only" | "admin" | "personal_rules_off";
+export type GroupLock =
+  | "read_only"
+  | "group_off"
+  | "admin"
+  | "personal_rules_off";
 
 /** One action's change, as review and apply take it. */
 export type GroupChange = { toolName: string; level: GroupLevel };
@@ -91,18 +95,28 @@ export type GroupState = {
   on: boolean;
   /** What pressing it sends: Off blocks every switchable action, On puts each back to its default. */
   changes: GroupChange[];
+  /**
+   * For everybody, on a server that keeps kinds turned off (`App.organizationBlockedGroups`): the
+   * switch is the kind's own setting, which covers actions the connector adds later too, and pressing
+   * it sends `{ group, blocked }` rather than a level per action. Off is the kind turned off.
+   */
+  kind: { blocked: boolean } | null;
 };
 
 /**
  * The kinds a connector has, with what its switch shows and sends at one scope, from its whole
  * catalog and what is set now. A kind it has no action of isn't listed.
  *
- * For everybody (an admin), an action Read only blocks can't be switched: Read only holds it whatever
- * its own setting says. Off is Blocked, On is Members choose.
+ * For everybody (an admin), on a server that keeps kinds turned off, the switch is the kind's own
+ * setting: Off turns the kind off, which blocks its actions and any the connector adds to it later; On
+ * turns it back on, and each action's own setting applies again. On an older server: an action Read
+ * only blocks can't be switched, as Read only holds it whatever its own setting says; Off is Blocked,
+ * On is Members choose.
  *
  * For a person's own Bots, an action can't be switched where the server refuses to change it
- * (`lockOf` in the server's approvals/connector-permissions.ts): Read only blocks it, or an admin
- * blocked it for everybody; and none can while an admin has personal rules turned off. Off is
+ * (`lockOf` in the server's approvals/connector-permissions.ts): Read only blocks it, an admin turned
+ * its kind off for everybody, or an admin blocked it for everybody; and none can while an admin has
+ * personal rules turned off. Off is
  * Blocked, On is Needs approval, the level the single-action select shows for an action with nothing
  * set. Under an admin's Always ask the person can only be stricter, so On there is Always ask.
  */
@@ -112,14 +126,22 @@ export function actionGroups(input: {
   levels: ToolLevels;
   teamLevels: TeamToolLevels;
   personalRulesOff: boolean;
+  /**
+   * The kinds turned off for everybody, where the server keeps them (`App.organizationBlockedGroups`):
+   * on the admin's page each switch is then its kind's own setting. Absent: an older server, whose
+   * switches set each action's level.
+   */
+  blockedGroups?: readonly string[];
 }): GroupState[] {
-  const { tools, scope, levels, teamLevels, personalRulesOff } = input;
+  const { tools, scope, levels, teamLevels, personalRulesOff, blockedGroups } =
+    input;
+  const kinds = scope === "organization" && blockedGroups !== undefined;
   const byGroup = new Map<ActionGroup, AppTool[]>();
   for (const tool of tools) {
     const group = groupOf(tool);
     byGroup.set(group, [...(byGroup.get(group) ?? []), tool]);
   }
-  return ACTION_GROUPS.flatMap((group) => {
+  return ACTION_GROUPS.flatMap((group): GroupState[] => {
     const members = byGroup.get(group);
     if (!members) return [];
     let switchable = 0;
@@ -134,11 +156,13 @@ export function actionGroups(input: {
         ? "read_only"
         : scope === "organization"
           ? null
-          : teamLevels[tool.ref] === "blocked"
-            ? "admin"
-            : personalRulesOff
-              ? "personal_rules_off"
-              : null;
+          : tool.blockedByGroup
+            ? "group_off"
+            : teamLevels[tool.ref] === "blocked"
+              ? "admin"
+              : personalRulesOff
+                ? "personal_rules_off"
+                : null;
       if (lock) {
         held += 1;
         heldBy ??= lock;
@@ -161,6 +185,24 @@ export function actionGroups(input: {
       else off.push({ toolName: tool.name, level: "blocked" });
       if (current !== normal) on.push({ toolName: tool.name, level: normal });
     }
+    if (kinds) {
+      // The kind's own setting: on unless it is turned off, whatever each action's level says.
+      const kindOff = blockedGroups.includes(group);
+      return [
+        {
+          group,
+          title: GROUP_TITLES[group],
+          actions: members.length,
+          switchable,
+          blocked,
+          held,
+          heldBy,
+          on: !kindOff,
+          changes: [],
+          kind: { blocked: kindOff },
+        },
+      ];
+    }
     const isOn = switchable > 0 ? blocked < switchable : heldOpen > 0;
     return [
       {
@@ -173,6 +215,7 @@ export function actionGroups(input: {
         heldBy,
         on: isOn,
         changes: isOn ? off : on,
+        kind: null,
       },
     ];
   });

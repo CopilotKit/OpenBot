@@ -226,31 +226,49 @@ kind has no row for it. Each row says how many actions it covers. OpenBot sorts 
 from what the connector says about each one, the same way Read only and the Bot's changes do, never
 from an action's name on screen. It can miss a case: an action it can't place is an Other change.
 
-- **Off** blocks every action of that kind.
-- **On** puts every action of that kind back to its default.
+On **Admin → Connectors**, for everyone's Bots, the switch is a setting of the kind itself:
+
+- **Off** turns the kind off for everyone's Bots. Every action of that kind is blocked, and so is any
+  action of that kind the connector adds later. Each row says so: **Covers actions added later**.
+- **On** turns the kind back on. Each action of that kind follows its own setting under **Tools**
+  again, as it was set before.
+
+Turning a kind off doesn't change any action's own setting, as Read only doesn't. Under **Tools**,
+each action it blocks says **Blocked: Deleting is off** (or whichever kind), beside its own setting,
+which applies again once the kind is back on. Read only and a kind turned off hold together: an action
+either one blocks stays blocked.
+
+On **Connectors** in the sidebar, for your own Bots, the switch sets each action instead:
+
+- **Off** blocks every action of that kind for your Bots.
+- **On** puts every one back to **Needs approval**, or **Always ask** where an admin set that.
 
 Where only some of a kind are blocked, the row says **Some blocked** with how many, and the switch
-stays on. Press it once to block them all, and again to put them all back.
+stays on. Press it once to block them all, and again to put them all back. Your setting covers the
+actions the connector has now.
 
 The switch saves at once, through the same review as a Bot's change, without a card: you are making
 the change yourself. Under the rows, a line says what changed, such as "Deleting is off for
-everyone's Bots. 3 actions blocked." If something changed between the review and the save, OpenBot
-works the review out again once and saves that. Each action's own select under **Tools** stays for
+everyone's Bots, including actions added later." If something changed between the review and the
+save, OpenBot works the review out again once and saves that. Each action's own select stays for
 anything finer.
 
 | Where | Applies to | Off | On |
 | --- | --- | --- | --- |
-| **Admin → Connectors**, then the connector | Everyone's Bots | Blocked for everybody | **Members choose** |
+| **Admin → Connectors**, then the connector | Everyone's Bots | The kind is off: blocked for everybody, actions added later too | Each action's own setting |
 | **Connectors** in the sidebar, then the connector | Your Bots | Blocked for your Bots | **Needs approval**, or **Always ask** where an admin set that |
 
-A row can't be switched, and says why, when something above it holds every one of its actions: Read
-only (**Blocked by Read only**), an admin who blocked them for everybody (**Set by your admin**), or an
+On your own page, a row can't be switched, and says why, when something above it holds every one of
+its actions: an admin who turned the kind off for everybody (**Turned off by your admin**), Read only
+(**Blocked by Read only**), an admin who blocked them for everybody (**Set by your admin**), or an
 admin who turned off personal rules. Where only some are held, the row says how many, and the switch
-changes the rest. Reads always stay switchable under Read only.
+changes the rest. On Admin's page, Reads always stay switchable under Read only.
 
-A Bot can do the same for you: "Turn off sharing for Google Calendar", or "Turn deleting back on for
-everyone's Bots". It uses `manage_approval_rules` (`set_tool_permissions` with a `group`), and asks
-on one card first.
+A Bot can do the same for you: "Turn off sharing for Google Calendar for everyone", or "Turn deleting
+back on for everyone's Bots". It uses `manage_approval_rules` (`set_tool_permissions` with a
+`group`), and asks on one card first. For everyone's Bots, a kind set to blocked or back to
+**Members choose** is the kind's own setting, and the card says it covers actions the connector adds
+later too.
 
 ## The move rule
 

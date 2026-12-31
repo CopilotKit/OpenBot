@@ -74,6 +74,11 @@ export type TodayServer = {
    * from before them.
    */
   organizationReadOnly?: boolean;
+  /**
+   * The kinds of action an admin turned off for everybody. Given, the app answers it and each action's
+   * `blockedByGroup`, as a server that keeps kinds turned off does; left out, as one from before them.
+   */
+  organizationBlockedGroups?: string[];
   tools?: {
     name: string;
     ref?: string;
@@ -260,11 +265,21 @@ export function appBody(server: TodayServer): App {
             blockedByReadOnly:
               server.organizationReadOnly && actionGroupOf(tool) !== "read",
           }),
+      ...(server.organizationBlockedGroups === undefined
+        ? {}
+        : {
+            blockedByGroup: server.organizationBlockedGroups.includes(
+              actionGroupOf(tool),
+            ),
+          }),
     })),
     withdrawn: server.withdrawn ?? [],
     ...(server.organizationReadOnly === undefined
       ? {}
       : { organizationReadOnly: server.organizationReadOnly }),
+    ...(server.organizationBlockedGroups === undefined
+      ? {}
+      : { organizationBlockedGroups: server.organizationBlockedGroups }),
   };
 }
 

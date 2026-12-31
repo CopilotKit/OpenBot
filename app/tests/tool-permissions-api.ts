@@ -28,7 +28,11 @@ import { actionGroupOf, type TodayServer } from "./apps-api";
 
 /** What the server keeps for one app: the app itself (read-only on it) and the levels set for everybody. */
 export type ToolPermissionsServer = {
-  app: TodayServer & { organizationReadOnly: boolean };
+  app: TodayServer & {
+    organizationReadOnly: boolean;
+    /** Set, the server keeps kinds turned off; left out, one from before them. */
+    organizationBlockedGroups?: string[];
+  };
   /** The levels an admin set for everybody, by action name. Anything missing is members_choose. */
   levels: Record<string, string>;
   /** The signed-in person's own levels, by action name. Anything missing is needs_approval. */
@@ -70,14 +74,37 @@ function problem(status: number, code: string, detail: string) {
   );
 }
 
-/** One side of an action: what is set, what applies, and whether read-only blocks it. */
-function levelOf(level: string, readOnly: boolean, read: boolean) {
+/**
+ * One side of an action: what is set, what applies, and whether read-only or its kind turned off
+ * blocks it. `kindOff` undefined: a server without kinds turned off, which leaves the field out.
+ */
+function levelOf(
+  level: string,
+  readOnly: boolean,
+  read: boolean,
+  kindOff?: boolean,
+) {
   const blockedByReadOnly = readOnly && !read;
   return {
     stored: level,
-    effective: blockedByReadOnly ? "blocked" : level,
+    effective: blockedByReadOnly || kindOff ? "blocked" : level,
     blockedByReadOnly,
+    ...(kindOff === undefined ? {} : { blockedByGroup: kindOff }),
   };
+}
+
+/** The kinds turned off after a proposal, or undefined on a server without them. */
+function kindsAfter(
+  state: ToolPermissionsServer,
+  groups: { group: string; blocked: boolean }[] | undefined,
+): string[] | undefined {
+  const before = state.app.organizationBlockedGroups;
+  if (before === undefined) return undefined;
+  const after = new Set(before);
+  for (const kind of groups ?? [])
+    if (kind.blocked) after.add(kind.group);
+    else after.delete(kind.group);
+  return [...after];
 }
 
 const STRICTNESS: Record<string, number> = {
@@ -94,10 +121,13 @@ export function reviewOf(
   proposal: {
     readOnly?: boolean;
     changes?: { toolName: string; level: string }[];
+    groups?: { group: string; blocked: boolean }[];
   },
 ): ToolPermissionsReview {
   const before = state.app.organizationReadOnly;
   const after = proposal.readOnly ?? before;
+  const kindsBefore = state.app.organizationBlockedGroups;
+  const kindsLater = kindsAfter(state, proposal.groups);
   const changed = new Map(
     (proposal.changes ?? []).map((change) => [change.toolName, change.level]),
   );
@@ -106,8 +136,13 @@ export function reviewOf(
       const group = actionGroupOf(tool);
       const read = group === "read";
       const stored = state.levels[tool.name] ?? "members_choose";
-      const was = levelOf(stored, before, read);
-      const will = levelOf(changed.get(tool.name) ?? stored, after, read);
+      const was = levelOf(stored, before, read, kindsBefore?.includes(group));
+      const will = levelOf(
+        changed.get(tool.name) ?? stored,
+        after,
+        read,
+        kindsLater?.includes(group),
+      );
       const delta =
         (STRICTNESS[will.effective] ?? 0) - (STRICTNESS[was.effective] ?? 0);
       return {
@@ -132,6 +167,22 @@ export function reviewOf(
     appName: state.app.title,
     scope: "organization",
     readOnly: { before, after },
+    ...(kindsBefore === undefined || kindsLater === undefined
+      ? {}
+      : {
+          groups: [
+            ...new Set([
+              ...rows.map((row) => row.group),
+              ...kindsBefore,
+              ...kindsLater,
+            ]),
+          ].map((group) => ({
+            group,
+            actions: rows.filter((row) => row.group === group).length,
+            before: kindsBefore.includes(group),
+            after: kindsLater.includes(group),
+          })),
+        }),
     totals: {
       actions: rows.length,
       reads,
@@ -145,7 +196,7 @@ export function reviewOf(
     loosens: rows.some((row) => row.transition === "loosens"),
     rows,
     // Stands for the proposal and everything it was worked out from.
-    reviewToken: `review:${JSON.stringify([proposal, before, state.levels, (state.app.tools ?? []).length])}`,
+    reviewToken: `review:${JSON.stringify([proposal, before, kindsBefore, state.levels, (state.app.tools ?? []).length])}`,
   };
 }
 
@@ -172,13 +223,17 @@ export function reviewMineOf(
   const rows: ToolPermissionsReviewRow[] = [];
   for (const tool of state.app.tools ?? []) {
     const group = actionGroupOf(tool);
-    const blocked = readOnly && group !== "read";
+    const kindOff =
+      state.app.organizationBlockedGroups?.includes(group) === true;
+    const blocked = (readOnly && group !== "read") || kindOff;
     const everybody = state.levels[tool.name];
     const stored = state.mine[tool.name] ?? "needs_approval";
     const wanted = changed.get(tool.name);
     const locked = blocked
       ? {
-          reason: `Your admin made ${state.app.title} read-only for everyone in the organization.`,
+          reason: kindOff
+            ? `Your admin turned off ${group} in ${state.app.title} for everyone in the organization.`
+            : `Your admin made ${state.app.title} read-only for everyone in the organization.`,
         }
       : everybody === "blocked"
         ? {
@@ -197,12 +252,18 @@ export function reviewMineOf(
     const was = {
       stored,
       effective: blocked ? "blocked" : effectiveOf(stored, everybody),
-      blockedByReadOnly: blocked,
+      blockedByReadOnly: readOnly && group !== "read",
+      ...(state.app.organizationBlockedGroups === undefined
+        ? {}
+        : { blockedByGroup: kindOff }),
     };
     const will = {
       stored: after,
       effective: blocked ? "blocked" : effectiveOf(after, everybody),
-      blockedByReadOnly: blocked,
+      blockedByReadOnly: readOnly && group !== "read",
+      ...(state.app.organizationBlockedGroups === undefined
+        ? {}
+        : { blockedByGroup: kindOff }),
     };
     const delta =
       (STRICTNESS[will.effective] ?? 0) - (STRICTNESS[was.effective] ?? 0);
@@ -238,7 +299,7 @@ export function reviewMineOf(
     },
     loosens: rows.some((row) => row.transition === "loosens"),
     rows,
-    reviewToken: `mine:${JSON.stringify([proposal, readOnly, state.levels, state.mine])}`,
+    reviewToken: `mine:${JSON.stringify([proposal, readOnly, state.app.organizationBlockedGroups, state.levels, state.mine])}`,
   } as ToolPermissionsReview;
 }
 
@@ -340,6 +401,8 @@ export function toolPermissionsHandlers(state: ToolPermissionsServer) {
         state.app.organizationReadOnly = proposal.readOnly;
       for (const change of proposal.changes ?? [])
         state.levels[change.toolName] = change.level;
+      const kinds = kindsAfter(state, proposal.groups);
+      if (kinds !== undefined) state.app.organizationBlockedGroups = kinds;
       state.operations += 1;
       const saved: ToolPermissionsResult = {
         operationId: `op_${state.operations}`,
