@@ -12,7 +12,7 @@ import {
   updateSharedConversationsSetting,
 } from "@/lib/api/generated/organization-settings/organization-settings";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
-import { optimistically } from "@/lib/optimistic";
+import { drawAnswer, optimistically } from "@/lib/optimistic";
 
 /**
  * The admin's switch for shared conversations in the organization: on by default, and where it is
@@ -66,8 +66,8 @@ export function updateSharedConversationsSettingMutationOptions(
       queryKey: sharedConversationsSettingKeys.all,
       apply: (setting, change) => ({ ...setting, ...change }),
     }),
-    onSuccess: (saved) => {
-      queryClient.setQueryData(sharedConversationsSettingKeys.all, saved);
+    onSuccess: (saved, _change, kept) => {
+      drawAnswer(queryClient, sharedConversationsSettingKeys.all, saved, kept);
       void queryClient.invalidateQueries({
         queryKey: ["deployment", "shared-conversations"],
       });
