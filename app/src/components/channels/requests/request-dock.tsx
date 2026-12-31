@@ -62,8 +62,19 @@ import { RequestCard, RequestMark } from "./request-card";
 
 /** How long after the phone's keyboard goes down the dock opens again, so it doesn't jump mid-gesture. */
 export const KEYBOARD_SETTLE_MS = 140;
-/** A window this short folds the dock by itself when requests arrive. */
-const SHORT_WINDOW = "(max-height: 500px)";
+
+/** What a Bot says about a request: its own words, never an error's. */
+const questionAsked = (request: BotRequest) => request.message ?? "";
+/**
+ * What the phone shell marks on <html>: `data-typing` while the phone's keyboard is up, `data-short`
+ * while the window is too short for the dock open. `data-keyboard-open` is the keyboard's mark the
+ * app set before the phone shell (lib/visible-screen.ts), read as typing too.
+ */
+const PAGE_MARKS = ["data-typing", "data-short", "data-keyboard-open"];
+const typingNow = () =>
+  document.documentElement.hasAttribute("data-typing") ||
+  document.documentElement.hasAttribute("data-keyboard-open");
+const shortNow = () => document.documentElement.hasAttribute("data-short");
 
 const countWords = (n: number) => (n === 1 ? "1 request" : `${n} requests`);
 
@@ -201,7 +212,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       type: "sync",
       items,
       remembered: rememberedSelection(conversationId),
-      short: window.matchMedia(SHORT_WINDOW).matches,
+      short: shortNow(),
     });
   }, [on, items, byId, botId, conversationId]);
 
@@ -249,14 +260,30 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     }
   });
 
-  // The phone's keyboard folds the list, never a reply; it opens again a moment after it goes down.
+  /*
+   * The phone's keyboard folds the list, never a reply; it opens again a moment after it goes down.
+   * A window under 500px tall folds the dock by itself, and opens it again when it grows. Both are
+   * read from the page, as the phone shell marks it on <html> (`data-typing`, `data-short`).
+   */
   useEffect(() => {
     if (!on) return;
     const root = document.documentElement;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let up = root.hasAttribute("data-keyboard-open");
+    let up = typingNow();
+    let short = shortNow();
     const observer = new MutationObserver(() => {
-      const now = root.hasAttribute("data-keyboard-open");
+      const shortened = shortNow();
+      if (shortened !== short) {
+        short = shortened;
+        dispatch({
+          type: "short",
+          short,
+          dockFocused: Boolean(
+            dockRef.current?.contains(document.activeElement),
+          ),
+        });
+      }
+      const now = typingNow();
       if (now === up) return;
       up = now;
       clearTimeout(timer);
@@ -269,28 +296,11 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
           KEYBOARD_SETTLE_MS,
         );
     });
-    observer.observe(root, {
-      attributes: true,
-      attributeFilter: ["data-keyboard-open"],
-    });
+    observer.observe(root, { attributes: true, attributeFilter: PAGE_MARKS });
     return () => {
       observer.disconnect();
       clearTimeout(timer);
     };
-  }, [on]);
-
-  // A window under 500px tall folds the dock by itself, and opens it again when it grows.
-  useEffect(() => {
-    if (!on) return;
-    const short = window.matchMedia(SHORT_WINDOW);
-    const changed = () =>
-      dispatch({
-        type: "short",
-        short: short.matches,
-        dockFocused: Boolean(dockRef.current?.contains(document.activeElement)),
-      });
-    short.addEventListener("change", changed);
-    return () => short.removeEventListener("change", changed);
   }, [on]);
 
   const answer = useMutation(answerRequestMutationOptions(queryClient));
@@ -684,8 +694,8 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
           </div>
         </>
       ) : replyTarget.kind === "question" && replyTarget.message ? (
-        // The question in full; the band above already names it by its subject.
-        <p className="rd-context-prompt">{replyTarget.message}</p>
+        // The question in full, in the Bot's own words; the band above names it by its subject.
+        <p className="rd-context-prompt">{questionAsked(replyTarget)}</p>
       ) : null}
       {answer.error && !conflictOf(answer.error) ? (
         <p className="rd-alert" role="alert">

@@ -34,6 +34,8 @@ export function rememberSelection(conversationId: string, id: string | null) {
   const name = key(conversationId);
   if (!name) return;
   try {
+    // Written only when the selection changes: a render that keeps it writes nothing.
+    if (localStore().getItem(name) === id) return;
     if (id === null) localStore().removeItem(name);
     else localStore().setItem(name, id);
   } catch {

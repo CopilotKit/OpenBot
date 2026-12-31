@@ -207,6 +207,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "once per consent hand-off",
   },
+  "app/src/lib/requests/dock-memory.ts": {
+    calls: 1,
+    when: "once each time the decision dock's selected request changes",
+  },
   "app/src/lib/sections.tsx": {
     calls: 1,
     when: "a conversation opens and its path differs from the last one saved for this account and organization (sessionStorage)",

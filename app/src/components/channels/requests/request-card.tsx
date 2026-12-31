@@ -142,6 +142,8 @@ export function RequestCard({
   const options = request.kind === "question" ? (request.options ?? []) : [];
   const parts = request.question?.parts;
   const severalParts = request.kind === "question" && (parts?.length ?? 0) > 1;
+  /** What the Bot says about it: its own words, not an error's. */
+  const asked = request.message;
 
   return (
     <article
@@ -162,7 +164,7 @@ export function RequestCard({
         <h3 id={titleId} tabIndex={-1}>
           {request.subject}
         </h3>
-        {request.message ? <p>{request.message}</p> : null}
+        {asked ? <p>{asked}</p> : null}
         {request.answeredIn === "conversation" ? (
           <div className="rd-choices">
             <button

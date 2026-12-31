@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -392,11 +393,11 @@ describe.skipIf(!asked)("the decision dock", () => {
         "H3",
       );
 
-      const before = await dock(page).boundingBox();
+      const before = await steadyBox(dock(page));
       await page.mouse.move(LAPTOP.width / 2, 200);
       await page.mouse.wheel(0, -600);
       await page.mouse.wheel(0, 600);
-      expect(await dock(page).boundingBox()).toEqual(before);
+      expect(await steadyBox(dock(page))).toEqual(before);
 
       // Saved for Later: it goes last, and the next waiting request is shown.
       await dock(page).getByRole("button", { name: "Later" }).click();
@@ -422,9 +423,63 @@ describe.skipIf(!asked)("the decision dock", () => {
       ).toEqual(["three", "one", "two"]);
     }, 120_000);
 
+    test(`the same review asked twice keeps one question, and an empty dock takes no room, in ${engine}`, async () => {
+      // The design's `duplicate` scene: nothing waits yet, so the stack is the message box alone.
+      const empty = await open(engine, LAPTOP);
+      await styleConversation(empty);
+      await expectSettled(() =>
+        empty.locator('[data-slot="request-dock"]').count(),
+      ).toBe(0);
+
+      // The original review's one question waits; the person asks for the same review again.
+      api.requests = [
+        request({
+          id: "signup-drafts",
+          subject: "Include drafts?",
+          options: ["Yes", "No"],
+          job: {
+            taskId: "signup-prs",
+            runId: "run-1",
+            title: "Signup PRs",
+            state: "waiting",
+            canStop: true,
+          },
+        }),
+      ];
+      const page = await open(engine, LAPTOP);
+      await docked(page);
+      await box(page).click();
+      await page.keyboard.insertText(
+        "Review open pull requests for the signup fix.",
+      );
+      await sendable(page);
+      await page.keyboard.press("Enter");
+      await expectSettled(() => server.scene().runs.length).toBe(1);
+      // Still the one question, from the original work: no count to page, no second card.
+      await expectSettled(() =>
+        dock(page).evaluate((element) => element.getAttribute("data-count")),
+      ).toBe("1");
+      await expectSettled(() =>
+        dock(page)
+          .getByRole("button", { name: /show all requests/ })
+          .count(),
+      ).toBe(0);
+      await expectSettled(() => dock(page).locator("article").count()).toBe(1);
+      expect(api.answers).toEqual([]);
+      await shoot(
+        page,
+        shots,
+        `dock-duplicate-${engine}-light-${LAPTOP.width}`,
+      );
+    }, 120_000);
+
     test(`folds itself in a short landscape window, in ${engine}`, async () => {
       api.requests = [approval("invite", "Send the invite to Sam")];
       const page = await open(engine, SHORT_LANDSCAPE, "light", true);
+      // What the phone shell marks on the page in a window this short.
+      await page.evaluate(() =>
+        document.documentElement.setAttribute("data-short", ""),
+      );
       await docked(page);
       await expectSettled(() =>
         dock(page).evaluate((element) => element.hasAttribute("data-folded")),
@@ -446,12 +501,11 @@ describe.skipIf(!asked)("the decision dock", () => {
       await docked(page);
       const folded = () =>
         dock(page).evaluate((element) => element.hasAttribute("data-folded"));
-      // What lib/visible-screen.ts says while the keyboard is up.
+      // What the phone shell marks on the page while the keyboard is up.
       const keyboard = (up: boolean) =>
         page.evaluate((on) => {
-          if (on)
-            document.documentElement.setAttribute("data-keyboard-open", "");
-          else document.documentElement.removeAttribute("data-keyboard-open");
+          if (on) document.documentElement.setAttribute("data-typing", "");
+          else document.documentElement.removeAttribute("data-typing");
         }, up);
 
       await keyboard(true);
@@ -580,7 +634,7 @@ describe.skipIf(!asked)("the decision dock", () => {
         );
         const small = [];
         for (const target of await dock(phone).getByRole("button").all()) {
-          const size = await target.boundingBox();
+          const size = await steadyBox(target);
           if (size && (size.height < 44 || size.width < 44))
             small.push(
               `${(await target.getAttribute("aria-label")) ?? (await target.innerText())}: ${size.width}x${size.height}`,
