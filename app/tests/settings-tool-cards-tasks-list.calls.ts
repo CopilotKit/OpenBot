@@ -244,7 +244,7 @@ export const TASKS_CALLS: TasksCall[] = [
 /* ------------------------------------------------------------------------------------------------
  * Inbox's jobs. The shapes are the server's: `restore` as the Tasks list's restore answers it,
  * `put_off_request` / `bring_back_request` / `read_requests` as the requests' Later answers them,
- * and `dismiss`, `read_history` and `open` as handoff-redesign-notes/build/a5/for-s4.md asks.
+ * and `dismiss` and `read_history` as the Inbox's tool answers them (the server's tools/tasks-list.ts).
  * --------------------------------------------------------------------------------------------- */
 
 const FINDING = "Westlake renewal is 3 weeks out and nobody has replied";
@@ -270,17 +270,18 @@ const inboxEntry = (
   feedback: null,
   conversationId: null,
   opens: null,
-  later: null,
-  dismissedAt: null,
+  later: false,
+  closedAt: null,
   day: null,
   ...over,
 });
 
+/** As the server's dismiss says it (tools/tasks-list.ts): Needs you, then Dismissed. */
 const DISMISS: TasksChange = {
   before: { state: "needs_you" },
   after: { state: "dismissed" },
   summary: `Dismiss "${FINDING}" from review`,
-  changes: [{ label: FINDING, before: "For review", after: "Dismissed" }],
+  changes: [{ label: FINDING, before: "Needs you", after: "Dismissed" }],
 };
 
 const request = (id: string, subject: string, later: boolean) => ({
@@ -317,7 +318,7 @@ export const INBOX_CALLS: TasksCall[] = [
         id: "item:i-westlake",
         title: FINDING,
         state: "dismissed",
-        dismissedAt: "2026-12-11T10:02:00.000Z",
+        closedAt: "2026-12-11T10:02:00.000Z",
         day: TODAY,
       }),
     },
@@ -394,27 +395,29 @@ export const INBOX_CALLS: TasksCall[] = [
     ask: "What did I dismiss lately?",
     tool: "manage_tasks_list",
     args: { action: "read_history", view: "dismissed" },
+    // As the server's read_history answers it (tools/tasks-list.ts): one page under `history`,
+    // with the person's business day as `today`.
     output: {
-      entries: [
-        inboxEntry({
-          id: "item:i-westlake",
-          title: FINDING,
-          state: "dismissed",
-          day: TODAY,
-        }),
-        inboxEntry({
-          id: "question:q-region",
-          title: REGION,
-          state: "dismissed",
-          day: "2026-12-10",
-        }),
-      ],
-      nextCursor: null,
-      day: {
-        date: TODAY,
-        timeZone: "Europe/London",
-        startsAt: "2026-12-11T00:00:00Z",
-        endsAt: "2026-12-12T00:00:00Z",
+      history: {
+        view: "dismissed",
+        entries: [
+          inboxEntry({
+            id: "item:i-westlake",
+            title: FINDING,
+            state: "dismissed",
+            closedAt: "2026-12-11T10:02:00.000Z",
+            day: TODAY,
+          }),
+          inboxEntry({
+            id: "question:q-region",
+            title: REGION,
+            state: "dismissed",
+            closedAt: "2026-12-10T16:40:00.000Z",
+            day: "2026-12-10",
+          }),
+        ],
+        nextCursor: null,
+        today: TODAY,
       },
     },
   }),

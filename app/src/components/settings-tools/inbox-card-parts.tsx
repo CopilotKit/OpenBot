@@ -560,9 +560,13 @@ export function HistoryReadCard({
   const words = usePlaceWords();
   const dismissed = view === "dismissed";
   const screen = useListScreen(undefined, dismissed ? undefined : "done");
-  const entries = entriesNowOf(output?.entries);
-  const today = isObject(output?.day) ? textOrNull(output.day.date) : null;
-  const more = output?.nextCursor ? 1 : 0;
+  // The server answers `{history: {view, entries, nextCursor, today}}`; a flat page is read the same.
+  const page = isObject(output?.history) ? output.history : output;
+  const entries = entriesNowOf(page?.entries);
+  const today =
+    textOrNull(page?.today) ??
+    (isObject(page?.day) ? textOrNull(page.day.date) : null);
+  const more = page?.nextCursor ? 1 : 0;
   const title = dismissed ? "Dismissed from review" : "Done";
   return (
     <SettingsReadCard
