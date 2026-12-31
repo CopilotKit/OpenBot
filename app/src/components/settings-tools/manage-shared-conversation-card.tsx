@@ -15,6 +15,7 @@ import {
   IconUsers,
 } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
+import { PersonFace } from "@/components/shared-chat/person-face";
 import { Badge } from "@/components/ui/badge";
 import {
   Item,
@@ -24,6 +25,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { useRedesign } from "@/lib/deployment/queries";
 import { AdminChangeCard, CardLabel, CardRows } from "./admin-card-parts";
 import { type ChangeView, changeViewOf } from "./admin-tool-results";
 import { ListRows, OrgChangeBody } from "./organization-card-parts";
@@ -32,14 +34,17 @@ import { type SettingsToolCardProps, spokenName } from "./registry";
 /**
  * `manage_shared_conversation`: what a Bot does in a shared conversation for the person it acts as.
  * Start one, add or take out a person (somebody who hasn't joined the organization yet as pending) or
- * a Bot, make someone else the owner, and, for the person who asked a Bot only, stop its
+ * a Bot, make someone else the owner (the card then shows who owns it now and that the one before may
+ * leave), and, for the person who asked a Bot only, stop its
  * reply, answer its question or allow or deny what it waits on. Each is the card every settings
  * change leaves: the server's summary, change rows and who it reaches, and once made, what is true
  * now, drawn as the conversation draws it (its people with their pictures, its Bots with their orbs,
  * the conversation opening it). A refusal is the server's own sentence, under the call's title.
  *
  * Drawn from the tool's arguments and structured output alone, so it is the same live and after a
- * reload, and for a Bot connected over AG-UI as for a built-in one. Stacked for the chat column.
+ * reload, and for a Bot connected over AG-UI as for a built-in one. Stacked for the chat column. A
+ * person added before they signed in says they haven't signed in yet. In the new design its people
+ * wear the initials faces of the conversation's People panel, and the card's primitives its tokens.
  */
 
 /**
@@ -66,9 +71,9 @@ export type SharedConversationResult = {
   action: string;
   conversation?: Conversation;
   person?: Person;
-  people?: Person[];
   /** For make_owner: who owned it before. */
   previousOwner?: Person;
+  people?: Person[];
   bot?: Bot;
   bots?: Bot[];
   stopped?: { messageId: string; botId: string; botName: string };
@@ -99,6 +104,7 @@ function personOf(value: unknown): Person | undefined {
     id: text(value.id) || text(value.email),
     name: text(value.name) || text(value.email),
     email: text(value.email),
+    // A status this app doesn't know reads as a member, as the API says.
     ...(value.status === "pending" ? { pending: true } : {}),
     ...(value.owner === true ? { owner: true } : {}),
   };
@@ -181,6 +187,8 @@ const ACTION_ICONS: Record<string, IconLike> = {
   add_person: IconUserPlus,
   remove_person: IconUserMinus,
   make_owner: IconCrown,
+  // As a subthread's take over is drawn (manage-conversation-card.tsx).
+  take_over: IconHandStop,
   add_bot: IconRobot,
   remove_bot: IconRobot,
   stop: IconPlayerStop,
@@ -223,6 +231,9 @@ export function askedTitle(args: Record<string, unknown>): string {
       return person
         ? `Make ${person} the owner of ${which}`
         : `Make someone the owner of ${which}`;
+    // Taking it over makes the person the Bot acts for its driver.
+    case "take_over":
+      return `Take over ${which}`;
     case "add_bot":
       return bot ? `Add ${bot} to ${which}` : `Add a Bot to ${which}`;
     case "remove_bot":
@@ -355,9 +366,41 @@ function AfterRows({
     result.people
   )
     return (
-      <div>
-        <CardLabel>Who's in it now</CardLabel>
-        <PeopleRows label="People in the conversation" people={result.people} />
+      <div className="space-y-3">
+        <div>
+          <CardLabel>Who's in it now</CardLabel>
+          <PeopleRows
+            label="People in the conversation"
+            people={result.people}
+          />
+        </div>
+        {action === "make_owner" && result.previousOwner ? (
+          <OutcomeLine icon={IconCircleCheck}>
+            {result.previousOwner.name} stays in it, and can leave it now.
+          </OutcomeLine>
+        ) : null}
+      </div>
+    );
+  /*
+   * A hand-over from a server that lists only the new owner: who owns it now, drawn as the People list
+   * draws them, and who owned it before, who stays in it and may now leave.
+   */
+  if (action === "make_owner" && result.person)
+    return (
+      <div className="space-y-3">
+        <div>
+          <CardLabel>Owner now</CardLabel>
+          <PeopleRows
+            label="Owner of the conversation"
+            owner={result.person.id}
+            people={[result.person]}
+          />
+        </div>
+        {result.previousOwner ? (
+          <OutcomeLine icon={IconCircleCheck}>
+            {result.previousOwner.name} stays in it, and can leave it now.
+          </OutcomeLine>
+        ) : null}
       </div>
     );
   if ((action === "add_bot" || action === "remove_bot") && result.bots)
@@ -444,22 +487,39 @@ function OutcomeLine({
   );
 }
 
-/** Each person, as the conversation's People list draws them. */
+/**
+ * Each person, as the conversation's People list draws them: in the new design with the initials face
+ * the panel uses, today with their picture. Someone added before they signed in says so, and the
+ * owner is marked.
+ */
 function PeopleRows({
   people,
   label,
+  owner,
 }: {
   people: readonly Person[];
   label: string;
+  /** The owner's id, marked on their row. */
+  owner?: string;
 }) {
+  const redesign = useRedesign();
   return (
     <ListRows keyOf={(person) => person.id} label={label} rows={people}>
       {(person) => (
-        <Item data-person={person.email} size="sm">
+        <Item
+          data-owner={person.owner || person.id === owner ? "" : undefined}
+          data-pending={person.pending ? "" : undefined}
+          data-person={person.email}
+          size="sm"
+        >
           <ItemMedia>
-            <PersonAvatar
-              person={{ name: person.name, email: person.email, image: null }}
-            />
+            {redesign ? (
+              <PersonFace name={person.name} />
+            ) : (
+              <PersonAvatar
+                person={{ name: person.name, email: person.email, image: null }}
+              />
+            )}
           </ItemMedia>
           <ItemContent className="min-w-0">
             <ItemTitle className="w-auto min-w-0">
@@ -471,10 +531,11 @@ function PeopleRows({
                 : person.email}
             </ItemDescription>
           </ItemContent>
-          {person.owner || person.pending ? (
+          {/* The owner as the tool's output marks them, or as the hand-over names them. */}
+          {person.owner || person.id === owner || person.pending ? (
             <ItemActions>
               <Badge variant="muted">
-                {person.owner ? "Owner" : "Pending"}
+                {person.owner || person.id === owner ? "Owner" : "Pending"}
               </Badge>
             </ItemActions>
           ) : null}

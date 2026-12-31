@@ -121,6 +121,23 @@ async function answer(
     return Response.json({ attention, lastPingId: null, nextCursor: null });
   if (method === "GET" && path === `${ORG}/bot-order`)
     return Response.json(order);
+  // Pressing a Bot opens the person's one main chat with it (openMainConversation).
+  const main = path.match(/\/bots\/([^/]+)\/main-conversation$/);
+  if (method === "POST" && main) {
+    const botId = decodeURIComponent(main[1] ?? "");
+    return Response.json({
+      conversation: {
+        id: `main-${botId}`,
+        name: "",
+        kind: "main",
+        botIds: [botId],
+        visibility: "private",
+        createdAt: "2026-12-31T00:00:00Z",
+        updatedAt: "2026-12-31T00:00:00Z",
+      },
+      created: false,
+    });
+  }
   const placed = path.match(/\/bot-order\/bots\/([^/]+)$/);
   if (method === "PUT" && placed) {
     order = applyPlace(

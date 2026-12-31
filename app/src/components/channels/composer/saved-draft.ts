@@ -164,6 +164,13 @@ export function conversationDraftKey(conversationId: string): string {
   return `conversation:${conversationId}`;
 }
 
+/** Whether the box kept under `draftKey` holds something unsent: words, a chip or a file. */
+export function hasUnsentDraft(draftKey: string): boolean {
+  const key = savedDraftKey(draftKey);
+  // An empty draft is never kept (`writeSavedDraft`), so one that is there holds something.
+  return key !== undefined && readSavedDraft(key) !== undefined;
+}
+
 /**
  * Put `words` in the box kept under `draftKey`, unsent, for the next time it opens: a link's `?ask=`
  * for a conversation, as Home's box takes it. They take the place of what was kept there, as Home's

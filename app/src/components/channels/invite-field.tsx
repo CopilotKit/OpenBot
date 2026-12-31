@@ -22,7 +22,7 @@ import {
 } from "@/lib/teams/queries";
 
 /** How long typing rests before the organization's people are searched. */
-const DEBOUNCE_MS = 120;
+export const DEBOUNCE_MS = 120;
 
 /** A Bot the person may bring into the conversation. */
 export type InvitableBot = {
@@ -260,7 +260,7 @@ function InviteOption({
 }
 
 /** `value`, once it has stopped changing for `ms`. */
-function useDebounced<T>(value: T, ms: number): T {
+export function useDebounced<T>(value: T, ms: number): T {
   const [settled, setSettled] = useState(value);
   useEffect(() => {
     const timer = setTimeout(() => setSettled(value), ms);

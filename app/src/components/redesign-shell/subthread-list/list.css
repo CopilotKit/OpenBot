@@ -527,6 +527,22 @@
   background: var(--signal);
 }
 
+/* A mention's count, drawn as the design draws a count in a list (Inbox's For review count). */
+:is(#topicList, #phoneTopics) .row-flag > .mention-count {
+  display: inline-block;
+  flex: none;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 99px;
+  color: var(--list-muted);
+  background: var(--list-hover);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 555;
+  line-height: 19px;
+  text-align: center;
+}
+
 /* Options and Pin lie over the trailing status, so the row never shifts. */
 :is(#topicList, #phoneTopics) .row-tools {
   position: absolute;

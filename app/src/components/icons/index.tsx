@@ -95,6 +95,7 @@ import {
   FileBracesIcon,
   FileRemoveIcon,
   FileScriptIcon,
+  FileSpreadsheetIcon,
   Files01Icon,
   FileValidationIcon,
   FilterIcon,
@@ -534,6 +535,10 @@ export const IconFileCheck = defineIcon("file-check", FileValidationIcon);
 export const IconFileOff = defineIcon("file-off", FileRemoveIcon);
 export const IconFilePlus = defineIcon("file-plus", FileAddIcon);
 export const IconFiles = defineIcon("files", Files01Icon);
+export const IconFileSpreadsheet = defineIcon(
+  "file-spreadsheet",
+  FileSpreadsheetIcon,
+);
 export const IconFileText = defineIcon("file-text", File02Icon);
 export const IconFileTypeCsv = defineIcon("file-type-csv", Csv01Icon);
 export const IconFileTypeDocx = defineIcon("file-type-docx", Doc01Icon);
