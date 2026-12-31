@@ -134,6 +134,23 @@ Dir.mktmpdir("native-input-files-test-") do |root|
         check("  and the log counts each exception", allowed.all? { |text, count| log.include?("Allowed: #{text} (#{count})") }, log)
     end
 
+    browser = "\"// packages/injected/src/clock.ts\\n\" #{NativeInputFiles::MAP_EXPRESSION}"
+    computer = "openbot/bin/openbot-computer"
+    own = "x // packages/injected/src/clock.ts\nlet a = #{NativeInputFiles::MAP_EXPRESSION}"
+    both = { "playwright-core's own source map expression" => 2, "playwright-core's own source paths" => 1 }
+    [
+        ["playwright-core's own texts pass in the Computer's program", { computer => own }, browser, [], both],
+        ["they are refused when the package does not have them", { computer => own }, "", ["a source map", "a source path"], {}],
+        ["they are refused in another program", { "openbot/bin/openbot" => own }, browser, ["a source map", "a source path"], {}],
+        ["a source path the package does not have is refused", { computer => "#{own}\n// packages/injected/src/clock2.ts" }, browser, ["a source path"], both],
+        ["a longer path that starts with one it has is refused", { computer => "// packages/injected/src/clock.ts/own.ts" }, browser, ["a source path"], {}],
+        ["a real source map beside the expression is refused", { computer => "#{own}\n//# sourceMappingURL=data:application/json;base64,e30=" }, browser, ["a source map"], both],
+        ["a source map's address after the expression's start is refused", { computer => "/(?:\\/\\/[@#][\\s]*sourceMappingURL=own.js.map" }, browser, ["a source map"], {}],
+    ].each do |name, extra, text, broken, allowed|
+        found = result(root, clean, extra, browser: text)
+        check(name, found[:broken].keys == broken && found[:allowed] == allowed, found)
+    end
+
     found = result(root, clean, twice: true)
     check("a name the tar holds twice is refused", found[:broken].keys == ["a name the tar holds twice"], found[:broken])
 
