@@ -40,6 +40,7 @@ export default defineConfig({
           "Organization settings",
           "Organizations",
           "People",
+          "Personal order",
           "Proactivity activity",
           "Reactions",
           "Routines",

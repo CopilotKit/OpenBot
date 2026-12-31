@@ -1,0 +1,660 @@
+import { afterAll, beforeAll, beforeEach, describe, expect } from "bun:test";
+import type { Browser, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
+import { atTestEnd } from "../../tests/support/wait-until";
+import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import {
+  BOT_ID,
+  box,
+  CONVERSATION,
+  type ConversationServer,
+  sendable,
+  shoot,
+  startConversationServer,
+  styleConversation,
+  typed,
+} from "./conversation-browser-scene";
+import { test } from "./renderer-crash";
+
+/**
+ * THE DECISION DOCK, IN A REAL BROWSER, ON THE REAL CONVERSATION.
+ *
+ * Where the new design is offered and the server serves requests, what a conversation's Bot waits on
+ * the person for sits in one dock above the message box, and is answered there, by its id and at
+ * the version shown, and nowhere else. Against a server that answers as the requests API does
+ * (listRequests, answerRequest, deferRequest), with the app's stylesheet:
+ *
+ * - exactly the waiting requests show, and no answerable card repeats in the conversation;
+ * - an answer goes by id with its version and an Idempotency-Key; "yes" typed in the box is a message;
+ * - a reply is kept apart from the conversation's draft, and a reply to a request that closed is
+ *   offered to copy or discard, never sent;
+ * - the dock stays put while the conversation scrolls, keeps its selection across a reload, folds
+ *   itself in a short landscape window, and gives every target 44px on a phone;
+ * - its measures are the design's (the handoff's geometry, `approval`, `requestList`, `reply`,
+ *   `collapsed` and `separate` scenes), at a laptop's width and a phone's.
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/request-dock-browser.test.tsx
+ *
+ * OPENBOT_APP_ENGINES=chromium,webkit adds WebKit; OPENBOT_APP_SHOTS=<dir> saves each state, light
+ * and dark, at both widths.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
+  .split(",")
+  .map((engine) => engine.trim());
+
+const LAPTOP = { width: 1280, height: 800 };
+const PHONE = { width: 390, height: 844 };
+const SHORT_LANDSCAPE = { width: 844, height: 390 };
+
+const REQUESTS = "/api/v2/organizations/default/people/me/requests";
+
+type Request = Record<string, unknown> & {
+  id: string;
+  version: number;
+  state: string;
+  later: { at: string } | null;
+};
+
+let raised = 0;
+function request(over: Partial<Request> & { id: string }): Request {
+  raised += 1;
+  const at = new Date(Date.UTC(2026, 11, 31, 10, raised)).toISOString();
+  return {
+    version: 1,
+    kind: "question",
+    state: "open",
+    botId: BOT_ID,
+    askingBotId: BOT_ID,
+    conversationId: CONVERSATION,
+    askedFor: "sam",
+    canAnswer: true,
+    answeredIn: "here",
+    subject: "Include drafts?",
+    message: null,
+    raisedAt: at,
+    updatedAt: at,
+    expiresAt: null,
+    interruptId: null,
+    toolCallId: null,
+    responseSchema: null,
+    source: { kind: "question", id: over.id },
+    job: null,
+    later: null,
+    receipt: null,
+    ...over,
+  };
+}
+
+const approval = (id: string, subject: string) =>
+  request({
+    id,
+    kind: "approval",
+    subject,
+    message: "Sending something to other people asks you first.",
+    allowedDecisions: ["allow_once", "allow_conversation", "deny"],
+    source: { kind: "approval", id },
+  });
+
+/** What the requests API holds, and every write it was sent. */
+const api = {
+  requests: [] as Request[],
+  answers: [] as { id: string; key: string | null; body: unknown }[],
+  /** The next answer to this request is refused as closed: it was answered in another tab. */
+  closedElsewhere: null as string | null,
+};
+
+const json = (body: unknown, status = 200) =>
+  Response.json(body, {
+    status,
+    headers: { "cache-control": "private, no-store" },
+  });
+
+/** What the server answers for the requests API and the deployment; undefined leaves it to the scene. */
+async function requestsAt(
+  path: string,
+  incoming: globalThis.Request,
+): Promise<Response | undefined> {
+  if (path === "/api/v2/organizations/default/deployment")
+    return json({
+      generativeUi: true,
+      selfHostBanner: false,
+      localEvaluation: false,
+      edition: "team",
+      authProviders: [],
+      ssoConfigured: false,
+      ssoRequired: false,
+      redesign: true,
+      requests: true,
+    });
+  if (path === "/api/v2/organizations/default/people/me/approvals")
+    return json({ approvals: [], nextCursor: null });
+  if (path === "/api/v2/organizations/default/people/me/questions")
+    return json({ questions: [], nextCursor: null });
+  if (path === REQUESTS) {
+    const open = api.requests
+      .filter((one) => one.state === "open")
+      .sort((a, b) => String(b.raisedAt).localeCompare(String(a.raisedAt)));
+    return json({
+      requests: open,
+      counts: {
+        open: open.filter((one) => !one.later).length,
+        later: open.filter((one) => one.later).length,
+      },
+      nextCursor: null,
+    });
+  }
+  const one = path.match(/\/requests\/([^/]+)(\/answer|\/later)?$/);
+  if (!one || !path.startsWith(REQUESTS)) return undefined;
+  const found = api.requests.find((each) => each.id === one[1]);
+  if (!found) return json({ title: "No such request.", status: 404 }, 404);
+  if (one[2] === "/answer") {
+    const body = (await incoming.json()) as { version: number };
+    api.answers.push({
+      id: found.id,
+      key: incoming.headers.get("Idempotency-Key"),
+      body,
+    });
+    if (api.closedElsewhere === found.id) {
+      found.state = "answered";
+      return json(
+        {
+          type: "about:blank",
+          title: "This request no longer waits.",
+          status: 409,
+          code: "REQUEST_CLOSED",
+          request: found,
+          unsent: { response: (body as { response?: unknown }).response },
+        },
+        409,
+      );
+    }
+    found.state = "answered";
+    return json(found);
+  }
+  if (one[2] === "/later") {
+    found.later =
+      incoming.method === "PUT" ? { at: new Date().toISOString() } : null;
+    return json(found);
+  }
+  return json(found);
+}
+
+let server: ConversationServer;
+const browsers: [string, Browser][] = [];
+
+beforeAll(async () => {
+  if (!asked) return;
+  server = await startConversationServer({
+    answer: "On it.",
+    also: (incoming) => requestsAt(new URL(incoming.url).pathname, incoming),
+  });
+  await launchBrowserEngines(
+    await import("playwright-core"),
+    process.env.OPENBOT_APP_ENGINES,
+    browsers,
+  );
+}, 180_000);
+
+afterAll(async () => {
+  for (const [, browser] of browsers) await browser.close();
+  await server?.stop();
+}, BROWSER_TEARDOWN_MS);
+
+beforeEach(() => {
+  server?.reset();
+  api.requests = [];
+  api.answers = [];
+  api.closedElsewhere = null;
+});
+
+type Window = { width: number; height: number };
+
+async function open(
+  engine: string,
+  window: Window,
+  theme: "light" | "dark" = "light",
+  phone = false,
+): Promise<Page> {
+  const browser = browsers.find(([name]) => name === engine)?.[1];
+  if (!browser) throw new Error(`no ${engine}`);
+  const page = await browser.newPage({
+    viewport: window,
+    colorScheme: theme,
+    reducedMotion: "reduce",
+    ...(phone ? { hasTouch: true, isMobile: engine === "chromium" } : {}),
+  });
+  atTestEnd(() => page.close());
+  page.on("pageerror", (error) => console.error(error));
+  await page.goto(`${server.origin}/channel/${CONVERSATION}?theme=${theme}`);
+  // The new design's mark on the page, as the app sets it while the switch is on.
+  await page.evaluate(() =>
+    document.documentElement.setAttribute("data-redesign", ""),
+  );
+  await box(page).waitFor();
+  return page;
+}
+
+const dock = (page: Page) =>
+  page.getByRole("region", { name: "Pending requests" });
+
+const heading = (page: Page) => dock(page).getByRole("heading", { level: 3 });
+
+/** The message box while it holds a reply to a request: named for the request. */
+const replying = (page: Page) =>
+  page.locator('[contenteditable="true"][aria-label^="Reply to "]');
+
+/** The dock, drawn with the app's stylesheet, once it holds what the server says waits. */
+async function docked(page: Page) {
+  await dock(page).waitFor({ timeout: 20_000 });
+  await styleConversation(page);
+}
+
+/** A box's measures, as the handoff's geometry gives them. */
+const measured = (page: Page, selector: string) =>
+  page
+    .locator(selector)
+    .first()
+    .evaluate((element) => {
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      return {
+        height: Math.round(rect.height * 10) / 10,
+        padding: [
+          style.paddingTop,
+          style.paddingRight,
+          style.paddingBottom,
+          style.paddingLeft,
+        ].join(" "),
+        font: `${style.fontSize}/${style.fontWeight}`,
+        radius: style.borderTopLeftRadius,
+      };
+    });
+
+describe.skipIf(!asked)("the decision dock", () => {
+  for (const engine of engines) {
+    test(`shows exactly what waits, answered there by id and never by typing, in ${engine}`, async () => {
+      api.requests = [
+        request({
+          id: "drafts",
+          subject: "Include drafts?",
+          options: ["Yes", "No"],
+        }),
+        approval("invite", "Send the invite to Sam"),
+      ];
+      const page = await open(engine, LAPTOP);
+      await docked(page);
+      // Newest first: the approval, one of two.
+      await expectSettled(() => heading(page).textContent()).toBe(
+        "Send the invite to Sam",
+      );
+      await dock(page)
+        .getByRole("button", { name: /1 \/ 2, show all requests/ })
+        .waitFor();
+      // No answerable card repeats in the conversation.
+      await expectSettled(() =>
+        page.getByRole("region", { name: "Waiting for your approval" }).count(),
+      ).toBe(0);
+      // Exactly the two waiting requests, listed.
+      await dock(page)
+        .getByRole("button", { name: /show all requests/ })
+        .click();
+      await expectSettled(() =>
+        dock(page).locator("[data-select-request]").count(),
+      ).toBe(2);
+      await shoot(page, shots, `dock-list-${engine}-light-${LAPTOP.width}`);
+      await dock(page).locator('[data-select-request="invite"]').click();
+
+      // Typing "yes" in the message box is a message, never an answer.
+      await box(page).click();
+      await page.keyboard.insertText("yes");
+      await sendable(page);
+      await page.keyboard.press("Enter");
+      await expectSettled(() => server.scene().runs.length).toBe(1);
+      expect(api.answers).toEqual([]);
+
+      // Allowed in the dock: by id, at its version, once.
+      await dock(page).getByRole("button", { name: "Allow once" }).click();
+      await expectSettled(() => api.answers.length).toBe(1);
+      expect(api.answers[0]?.id).toBe("invite");
+      expect(api.answers[0]?.body).toEqual({
+        version: 1,
+        decision: "allow_once",
+      });
+      expect(api.answers[0]?.key).toBeTruthy();
+      // The other request is what's left.
+      await expectSettled(() => heading(page).textContent()).toBe(
+        "Include drafts?",
+      );
+    }, 120_000);
+
+    test(`keeps a reply apart from the message draft, and never sends one that closed, in ${engine}`, async () => {
+      api.requests = [
+        request({ id: "billing", subject: "Which team owns billing PRs?" }),
+      ];
+      const page = await open(engine, LAPTOP);
+      await docked(page);
+      await box(page).click();
+      await page.keyboard.insertText("Check the mobile build too");
+
+      await dock(page).getByRole("button", { name: "Write a reply" }).click();
+      // The message box is the reply's now, named for it, and empty.
+      await expectSettled(() => replying(page).innerText()).toBe("");
+      await replying(page).click();
+      await page.keyboard.insertText("Only the payments team");
+      await shoot(page, shots, `dock-reply-${engine}-light-${LAPTOP.width}`);
+
+      // Closed and kept: the conversation's own draft comes back, untouched.
+      await dock(page)
+        .getByRole("button", { name: "Close and keep draft" })
+        .click();
+      await expectSettled(() => typed(page)).toBe("Check the mobile build too");
+      await dock(page).getByRole("button", { name: "Resume reply" }).click();
+      await expectSettled(() => replying(page).innerText()).toBe(
+        "Only the payments team",
+      );
+
+      // Answered in another tab meanwhile: nothing is applied, and the words are the person's to copy.
+      api.closedElsewhere = "billing";
+      await replying(page).click();
+      await page.keyboard.press("Enter");
+      await expectSettled(() => api.answers.length).toBe(1);
+      await dock(page).getByRole("button", { name: "Copy reply" }).waitFor();
+      // Sending is off: the words stay only to copy.
+      await expectSettled(() =>
+        page.locator('[data-slot="composer-send"]').isDisabled(),
+      ).toBe(true);
+      await shoot(page, shots, `dock-closed-${engine}-light-${LAPTOP.width}`);
+      await dock(page).getByRole("button", { name: "Discard" }).click();
+      await expectSettled(() => typed(page)).toBe("Check the mobile build too");
+      expect(server.scene().runs).toEqual([]);
+    }, 120_000);
+
+    test(`stays put while the conversation scrolls, and keeps its place across a reload, in ${engine}`, async () => {
+      api.requests = [
+        request({ id: "one", subject: "First question?" }),
+        request({ id: "two", subject: "Second question?" }),
+        request({ id: "three", subject: "Third question?" }),
+      ];
+      const page = await open(engine, LAPTOP);
+      await docked(page);
+      await expectSettled(() => heading(page).textContent()).toBe(
+        "Third question?",
+      );
+      await dock(page).getByRole("button", { name: "Next request" }).click();
+      await expectSettled(() => heading(page).textContent()).toBe(
+        "Second question?",
+      );
+      // The heading takes the focus, never an answer.
+      expect(await page.evaluate(() => document.activeElement?.tagName)).toBe(
+        "H3",
+      );
+
+      const before = await steadyBox(dock(page));
+      await page.mouse.move(LAPTOP.width / 2, 200);
+      await page.mouse.wheel(0, -600);
+      await page.mouse.wheel(0, 600);
+      expect(await steadyBox(dock(page))).toEqual(before);
+
+      // Saved for Later: it goes last, and the next waiting request is shown.
+      await dock(page).getByRole("button", { name: "Later" }).click();
+      await expectSettled(
+        () => api.requests.find((one) => one.id === "two")?.later !== null,
+      ).toBe(true);
+
+      await page.reload();
+      await box(page).waitFor();
+      await docked(page);
+      await expectSettled(() => heading(page).textContent()).toBe(
+        "Third question?",
+      );
+      await dock(page)
+        .getByRole("button", { name: /show all requests/ })
+        .click();
+      await expectSettled(() =>
+        dock(page)
+          .locator("[data-select-request]")
+          .evaluateAll((rows) =>
+            rows.map((row) => row.getAttribute("data-select-request")),
+          ),
+      ).toEqual(["three", "one", "two"]);
+    }, 120_000);
+
+    test(`the same review asked twice keeps one question, and an empty dock takes no room, in ${engine}`, async () => {
+      // The design's `duplicate` scene: nothing waits yet, so the stack is the message box alone.
+      const empty = await open(engine, LAPTOP);
+      await styleConversation(empty);
+      await expectSettled(() =>
+        empty.locator('[data-slot="request-dock"]').count(),
+      ).toBe(0);
+
+      // The original review's one question waits; the person asks for the same review again.
+      api.requests = [
+        request({
+          id: "signup-drafts",
+          subject: "Include drafts?",
+          options: ["Yes", "No"],
+          job: {
+            taskId: "signup-prs",
+            runId: "run-1",
+            title: "Signup PRs",
+            state: "waiting",
+            canStop: true,
+          },
+        }),
+      ];
+      const page = await open(engine, LAPTOP);
+      await docked(page);
+      await box(page).click();
+      await page.keyboard.insertText(
+        "Review open pull requests for the signup fix.",
+      );
+      await sendable(page);
+      await page.keyboard.press("Enter");
+      await expectSettled(() => server.scene().runs.length).toBe(1);
+      // Still the one question, from the original work: no count to page, no second card.
+      await expectSettled(() =>
+        dock(page).evaluate((element) => element.getAttribute("data-count")),
+      ).toBe("1");
+      await expectSettled(() =>
+        dock(page)
+          .getByRole("button", { name: /show all requests/ })
+          .count(),
+      ).toBe(0);
+      await expectSettled(() => dock(page).locator("article").count()).toBe(1);
+      expect(api.answers).toEqual([]);
+      await shoot(
+        page,
+        shots,
+        `dock-duplicate-${engine}-light-${LAPTOP.width}`,
+      );
+    }, 120_000);
+
+    test(`folds itself in a short landscape window, in ${engine}`, async () => {
+      api.requests = [approval("invite", "Send the invite to Sam")];
+      const page = await open(engine, SHORT_LANDSCAPE, "light", true);
+      // What the phone shell marks on the page in a window this short.
+      await page.evaluate(() =>
+        document.documentElement.setAttribute("data-short", ""),
+      );
+      await docked(page);
+      await expectSettled(() =>
+        dock(page).evaluate((element) => element.hasAttribute("data-folded")),
+      ).toBe(true);
+      await dock(page).getByRole("button", { expanded: false }).waitFor();
+      await shoot(
+        page,
+        shots,
+        `dock-short-${engine}-light-${SHORT_LANDSCAPE.width}`,
+      );
+    }, 90_000);
+
+    test(`folds for the phone's keyboard, never over a reply, and opens again after it, in ${engine}`, async () => {
+      api.requests = [
+        request({ id: "one", subject: "First question?" }),
+        request({ id: "two", subject: "Second question?" }),
+      ];
+      const page = await open(engine, PHONE, "light", true);
+      await docked(page);
+      const folded = () =>
+        dock(page).evaluate((element) => element.hasAttribute("data-folded"));
+      // What the phone shell marks on the page while the keyboard is up.
+      const keyboard = (up: boolean) =>
+        page.evaluate((on) => {
+          if (on) document.documentElement.setAttribute("data-typing", "");
+          else document.documentElement.removeAttribute("data-typing");
+        }, up);
+
+      await keyboard(true);
+      await expectSettled(folded).toBe(true);
+      await keyboard(false);
+      await expectSettled(folded).toBe(false);
+
+      // A reply being written stays open under the keyboard.
+      await dock(page).getByRole("button", { name: "Write a reply" }).click();
+      await keyboard(true);
+      // The keyboard's fold is drawn by the next frame, as the first one above was.
+      await page.evaluate(
+        () =>
+          new Promise((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(done)),
+          ),
+      );
+      expect(await folded()).toBe(false);
+      await replying(page).waitFor();
+    }, 90_000);
+
+    for (const theme of ["light", "dark"] as const) {
+      test(`measures as the design does, laptop and phone, ${theme}, in ${engine}`, async () => {
+        api.requests = [
+          request({
+            id: "drafts",
+            subject: "Include drafts?",
+            options: ["Yes", "No"],
+          }),
+          approval("invite", "Send the invite to Sam"),
+        ];
+        // approval: the dock 12/21/7, its top row 32 tall, Allow 36 tall at 13.44px/570, 3px corners.
+        const laptop = await open(engine, LAPTOP, theme);
+        await docked(laptop);
+        await expectSettled(() => heading(laptop).textContent()).toBe(
+          "Send the invite to Sam",
+        );
+        await shoot(
+          laptop,
+          shots,
+          `dock-approval-${engine}-${theme}-${LAPTOP.width}`,
+        );
+        expect((await measured(laptop, ".request-dock")).padding).toBe(
+          "12px 21px 7px 21px",
+        );
+        expect((await measured(laptop, ".request-dock .rd-top")).height).toBe(
+          32,
+        );
+        const allow = await measured(laptop, ".request-dock .rd-primary");
+        expect(allow).toMatchObject({
+          height: 36,
+          padding: "8px 15px 8px 15px",
+          font: "13.44px/570",
+          radius: "3px",
+        });
+        // Allow once is in the finish of the Bot that asks: its card names one, and the fill is it.
+        expect(
+          await laptop
+            .locator(".request-dock .rd-primary")
+            .evaluate((button) => {
+              const card = button.closest("[data-finish]");
+              const probe = document.createElement("i");
+              probe.style.background = "var(--bot-action)";
+              card?.append(probe);
+              const finish = getComputedStyle(probe).backgroundColor;
+              probe.remove();
+              const scheme = getComputedStyle(document.body).color;
+              return {
+                finish: card?.getAttribute("data-finish") ?? null,
+                fill: getComputedStyle(button).backgroundColor === finish,
+                ownColour: finish !== scheme,
+              };
+            }),
+        ).toMatchObject({ fill: true, ownColour: true });
+        // requestList: rows 32 tall at 13.5px/455.
+        await dock(laptop)
+          .getByRole("button", { name: /show all requests/ })
+          .click();
+        const row = await measured(laptop, ".request-dock .rd-row");
+        expect(row).toMatchObject({ height: 32, font: "13.5px/455" });
+        await shoot(
+          laptop,
+          shots,
+          `dock-list-${engine}-${theme}-${LAPTOP.width}`,
+        );
+        // separate: a question's choices 34 tall at 13px/550, 7px 13px.
+        await dock(laptop).locator('[data-select-request="drafts"]').click();
+        const choice = await measured(
+          laptop,
+          '.request-dock [data-kind="question"] .rd-choices button',
+        );
+        expect(choice).toMatchObject({
+          height: 34,
+          padding: "7px 13px 7px 13px",
+          font: "13px/550",
+        });
+        // collapsed: one line, 6px above and below.
+        await dock(laptop)
+          .getByRole("button", { name: /^Minimize/ })
+          .click();
+        expect((await measured(laptop, ".request-dock")).padding).toBe(
+          "6px 21px 6px 21px",
+        );
+        await shoot(
+          laptop,
+          shots,
+          `dock-collapsed-${engine}-${theme}-${LAPTOP.width}`,
+        );
+
+        // On a phone: 10/16/4, a 44px top row, and every answer 44px tall.
+        const phone = await open(engine, PHONE, theme, true);
+        await docked(phone);
+        await expectSettled(() => heading(phone).textContent()).toBe(
+          "Send the invite to Sam",
+        );
+        await shoot(
+          phone,
+          shots,
+          `dock-approval-${engine}-${theme}-${PHONE.width}`,
+        );
+        expect((await measured(phone, ".request-dock")).padding).toBe(
+          "10px 16px 4px 16px",
+        );
+        expect((await measured(phone, ".request-dock .rd-top")).height).toBe(
+          44,
+        );
+        const small = [];
+        for (const target of await dock(phone).getByRole("button").all()) {
+          const size = await steadyBox(target);
+          if (size && (size.height < 44 || size.width < 44))
+            small.push(
+              `${(await target.getAttribute("aria-label")) ?? (await target.innerText())}: ${size.width}x${size.height}`,
+            );
+        }
+        expect(small).toEqual([]);
+        // reply: 9/16/11 on a phone.
+        await dock(phone).getByRole("button", { name: "Next request" }).click();
+        await dock(phone)
+          .getByRole("button", { name: "Write a reply" })
+          .click();
+        expect((await measured(phone, ".request-dock")).padding).toBe(
+          "9px 16px 11px 16px",
+        );
+        await shoot(
+          phone,
+          shots,
+          `dock-reply-${engine}-${theme}-${PHONE.width}`,
+        );
+      }, 150_000);
+    }
+  }
+});

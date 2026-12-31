@@ -342,20 +342,12 @@ test("To: says it takes Bots and people, and nothing is in it at first", async (
 test("a person in To: says what a shared conversation is, and comes out again", async () => {
   const view = renderApp();
   await addToTo(view, "Marcus");
-  expect(
-    view.getByText(
-      "Bots here work for the conversation, so they can't use anyone's personal accounts or memory. To ask one, start a message with @ and its name.",
-    ),
-  ).not.toBeNull();
+  expect(view.getByText(/uses only your own accounts/)).not.toBeNull();
   fireEvent.click(view.getByRole("button", { name: "Remove Marcus" }));
   await waitFor(() =>
     expect(view.queryByRole("button", { name: "Remove Marcus" })).toBeNull(),
   );
-  expect(
-    view.queryByText(
-      "Bots here work for the conversation, so they can't use anyone's personal accounts or memory. To ask one, start a message with @ and its name.",
-    ),
-  ).toBeNull();
+  expect(view.queryByText(/uses only your own accounts/)).toBeNull();
 });
 
 test("To: lists people as well as Bots the moment it opens, never the person themselves", async () => {

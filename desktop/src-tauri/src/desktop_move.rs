@@ -6552,6 +6552,10 @@ mod installation_report_tests {
         store: &credentials::Store,
     ) -> Arc<sign_in::Session> {
         let metadata = address::Metadata {
+            issuer: address::Issuer {
+                name: local.to_owned(),
+                always_named: true,
+            },
             authorization_endpoint: format!("{local}/authorize"),
             token_endpoint: format!("{local}/token"),
             revocation_endpoint: Some(format!("{local}/revoke")),
