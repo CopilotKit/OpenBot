@@ -205,15 +205,15 @@ test("making someone the owner waits with the owner before and after, then shows
   expect(owner.dataset.state).toBe("done");
   const ownerRow = owner.querySelector<HTMLElement>("[data-owner]");
   expect(ownerRow?.dataset.person).toBe(RAJ.email);
-  expect(owner.textContent).toContain("Ana Souza stays in it, and can leave it now.");
+  expect(owner.textContent).toContain(
+    "Ana Souza stays in it, and can leave it now.",
+  );
 
   expect(within(refused).getByRole("alert").textContent).toBe(
     SHARED_REFUSAL.handOverOwnerOnly,
   );
 
-  const lena = pending.querySelector<HTMLElement>(
-    `[data-person="${INVITED}"]`,
-  );
+  const lena = pending.querySelector<HTMLElement>(`[data-person="${INVITED}"]`);
   expect(lena?.hasAttribute("data-pending")).toBe(true);
   expect(lena?.textContent).toContain("Hasn't signed in yet");
 });

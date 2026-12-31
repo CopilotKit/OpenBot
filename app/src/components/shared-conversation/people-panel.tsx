@@ -1,8 +1,4 @@
-import {
-  useMutation,
-  useMutationState,
-  useQuery,
-} from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { ReadOnlyTag } from "@/components/bot-admin/sharing/read-only";
@@ -116,6 +112,7 @@ export function SharedPeoplePanel({
   // What was last done, for the line under the list and a screen reader.
   const [said, setSaid] = useState<string | null>(null);
   const fullId = useId();
+  const rowsId = useId();
 
   if (!group.data) return null;
   const people = group.data.people;
@@ -184,8 +181,9 @@ export function SharedPeoplePanel({
             </button>
           </li>
         ) : null}
-        {others.map((person) => {
+        {others.map((person, index) => {
           const pending = person.status === "pending";
+          const nameId = `${rowsId}-${index}`;
           return (
             <li
               className={MEMBER}
@@ -196,7 +194,9 @@ export function SharedPeoplePanel({
             >
               <PersonFace label={nameOf(person)} />
               <span className={WHO}>
-                <b className={NAME}>{nameOf(person)}</b>
+                <b className={NAME} id={nameId}>
+                  {nameOf(person)}
+                </b>
                 {person.creator ? (
                   <small className={SMALL}>Owner</small>
                 ) : pending ? (
@@ -205,13 +205,15 @@ export function SharedPeoplePanel({
               </span>
               {botAdmin && readOnlyMember(person) ? <ReadOnlyTag /> : null}
               {iOwn && !pending ? (
+                // Named "Make owner" exactly, as the screen guide finds it; whose row it is, its
+                // description says.
                 <button
+                  aria-describedby={nameId}
                   className={ACT}
                   onClick={() => ask({ kind: "owner", person })}
                   type="button"
                 >
                   Make owner
-                  <span className="sr-only">: {nameOf(person)}</span>
                 </button>
               ) : null}
               {iOwn ? (

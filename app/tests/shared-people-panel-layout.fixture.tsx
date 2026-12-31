@@ -6,8 +6,8 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
-import { PeopleContextLine } from "@/components/shared-people/people-context-line";
-import { SharedPeoplePanel } from "@/components/shared-people/shared-people-panel";
+import { PeopleContextLine } from "@/components/shared-conversation/people-context-line";
+import { SharedPeoplePanel } from "@/components/shared-conversation/people-panel";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -39,7 +39,7 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
 });
 
 const CHANNEL = "conv-launch";
-const people = [
+let people = [
   {
     userId: "priya",
     email: "priya@acme.test",
@@ -69,6 +69,15 @@ const people = [
 
 window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(String(input), location.origin);
+  // Handing it over, as the server does: the person named owns it now.
+  if (init?.method === "PUT" && url.pathname.endsWith("/owner")) {
+    const { personId } = JSON.parse(String(init.body)) as { personId: string };
+    people = people.map((one) => ({
+      ...one,
+      creator: one.userId === personId,
+    }));
+    return Response.json({ personId });
+  }
   if (url.pathname === ME_PATH)
     return meResponse({
       user: { id: "priya", role: "user", email: "priya@acme.test" },

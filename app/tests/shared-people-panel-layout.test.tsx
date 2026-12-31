@@ -45,14 +45,18 @@ const SCREENS = {
   panel: null,
   remove: "Remove Samantha Ortiz-Villanueva",
   leave: "Leave this conversation",
-  owner: /^Make owner: Marcus Lee/,
+  owner: { name: "Make owner", row: "Marcus Lee" },
+  // After the hand-over: the confirmation pressed, Marcus marked the owner.
+  handed: { name: "Make owner", row: "Marcus Lee" },
   add: "Add someone",
 } as const;
 type Screen = keyof typeof SCREENS;
 
 async function bundle(): Promise<string> {
   const built = await browserBuild({
-    entrypoints: [join(import.meta.dir, "shared-people-panel-layout.fixture.tsx")],
+    entrypoints: [
+      join(import.meta.dir, "shared-people-panel-layout.fixture.tsx"),
+    ],
     target: "browser",
     external: ["maplibre-gl"],
     plugins: [
@@ -167,8 +171,20 @@ async function open(
   await page.getByRole("list", { name: "People" }).waitFor();
   const press = SCREENS[screen];
   if (press) {
-    await page.getByRole("button", { name: press }).click();
+    await (typeof press === "string"
+      ? page.getByRole("button", { name: press })
+      : // Every Make owner is named the same: the one on Marcus's row.
+        page
+          .getByRole("listitem")
+          .filter({ hasText: press.row })
+          .getByRole("button", { name: press.name, exact: true })
+    ).click();
     await page.getByRole("dialog").waitFor();
+    // The picker's people arrive after it opens: the stylesheet is built for what is on the page.
+    if (screen === "add")
+      await page
+        .getByRole("checkbox", { name: "Dana Whitfield" })
+        .waitFor({ state: "attached" });
   }
   const classes = await page.evaluate(() =>
     [...document.querySelectorAll("[class]")].flatMap((element) => [
@@ -177,6 +193,22 @@ async function open(
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
+  // One is ticked, to show the picked fill and Add turned on.
+  if (screen === "add")
+    await page.getByRole("checkbox", { name: "Dana Whitfield" }).click();
+  // The hand-over confirmed: the dialog gone, Marcus marked the owner.
+  if (screen === "handed") {
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Make owner", exact: true })
+      .click();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    await page
+      .getByRole("listitem")
+      .filter({ hasText: "Marcus Lee" })
+      .getByText("Owner", { exact: true })
+      .waitFor();
+  }
   await still(page);
   return page;
 }
@@ -252,45 +284,57 @@ async function measure(page: Page) {
   });
 }
 
-describe.skipIf(!asked)("who is in a shared conversation, in the new design", () => {
-  for (const engine of engines)
-    for (const theme of THEMES)
-      for (const window of WINDOWS)
-        for (const screen of Object.keys(SCREENS) as Screen[]) {
-          test(`${screen} in ${engine}, ${theme}, ${window.width}px`, async () => {
-            const page = await open(engine, theme, window, screen);
-            const seen = await measure(page);
-            await shoot(
-              page,
-              `people-${screen}-${engine}-${theme}-${window.width}.png`,
-            );
-            const phone = window.width <= PHONE;
-            expect(seen.sideways).toBe(false);
-            expect(seen.face).toMatchObject({ width: 25, height: 25 });
-            expect(seen.face?.radius).toBe("50%");
-            for (const height of seen.rowHeights)
-              expect(height).toBeGreaterThanOrEqual(50);
-            expect(seen.panelCut).toEqual([]);
-            if (phone)
-              expect(seen.smallestPanelButton).toBeGreaterThanOrEqual(44);
-            if (screen !== "panel") {
-              const dialog = seen.dialog;
-              if (!dialog) throw new Error("no dialog");
-              expect(seen.dialogCut).toEqual([]);
-              expect(dialog.left).toBeGreaterThanOrEqual(0);
-              expect(dialog.right).toBeLessThanOrEqual(seen.window.width);
-              expect(dialog.top).toBeGreaterThanOrEqual(0);
-              if (phone) {
-                // A sheet from the bottom edge, the window's width.
-                expect(dialog.width).toBe(seen.window.width);
-                expect(Math.round(dialog.bottom)).toBe(seen.window.height);
-                expect(seen.smallestDialogButton).toBeGreaterThanOrEqual(44);
-              } else {
-                expect(dialog.width).toBe(430);
-                expect(dialog.bottom).toBeLessThanOrEqual(seen.window.height);
+describe.skipIf(!asked)(
+  "who is in a shared conversation, in the new design",
+  () => {
+    for (const engine of engines)
+      for (const theme of THEMES)
+        for (const window of WINDOWS)
+          for (const screen of Object.keys(SCREENS) as Screen[]) {
+            test(`${screen} in ${engine}, ${theme}, ${window.width}px`, async () => {
+              const page = await open(engine, theme, window, screen);
+              const seen = await measure(page);
+              await shoot(
+                page,
+                `people-${screen}-${engine}-${theme}-${window.width}.png`,
+              );
+              const phone = window.width <= PHONE;
+              expect(seen.sideways).toBe(false);
+              expect(seen.face).toMatchObject({ width: 25, height: 25 });
+              // Round: a corner at least half its side (Tailwind's rounded-full is an infinite one).
+              expect(
+                Number.parseFloat(seen.face?.radius ?? "0"),
+              ).toBeGreaterThanOrEqual(12.5);
+              for (const height of seen.rowHeights)
+                expect(height).toBeGreaterThanOrEqual(50);
+              expect(seen.panelCut).toEqual([]);
+              if (phone)
+                expect(seen.smallestPanelButton).toBeGreaterThanOrEqual(44);
+              if (screen === "handed")
+                expect(
+                  await page
+                    .locator('[data-person-id="marcus"]')
+                    .getAttribute("data-owner"),
+                ).toBe("");
+              if (screen !== "panel" && screen !== "handed") {
+                const dialog = seen.dialog;
+                if (!dialog) throw new Error("no dialog");
+                expect(seen.dialogCut).toEqual([]);
+                expect(dialog.left).toBeGreaterThanOrEqual(0);
+                expect(dialog.right).toBeLessThanOrEqual(seen.window.width);
+                expect(dialog.top).toBeGreaterThanOrEqual(0);
+                if (phone) {
+                  // A sheet from the bottom edge, the window's width.
+                  expect(dialog.width).toBe(seen.window.width);
+                  expect(Math.round(dialog.bottom)).toBe(seen.window.height);
+                  expect(seen.smallestDialogButton).toBeGreaterThanOrEqual(44);
+                } else {
+                  expect(dialog.width).toBe(430);
+                  expect(dialog.bottom).toBeLessThanOrEqual(seen.window.height);
+                }
               }
-            }
-            await page.close();
-          }, 60_000);
-        }
-});
+              await page.close();
+            }, 60_000);
+          }
+  },
+);

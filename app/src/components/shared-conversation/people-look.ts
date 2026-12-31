@@ -67,6 +67,7 @@ export const DIALOG_BUTTON = "tap:min-h-11";
 export const DIALOG_NOTE = "text-13 text-muted-foreground";
 export const DIALOG_ALERT = "text-13 text-destructive";
 
+export const PICKER_BODY = "flex min-h-0 flex-col gap-2";
 /** A picker: a face, a name and a tickbox per row, the ticked ones filled. */
 export const PICKER =
   "-mx-[7px] mt-2.5 mb-3.5 max-h-[min(48dvh,365px)] overflow-auto overscroll-contain pb-1";

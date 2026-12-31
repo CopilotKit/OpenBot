@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
-  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -40,6 +39,7 @@ import {
   PICK_NOTE,
   PICK_TEXT,
   PICKER,
+  PICKER_BODY,
 } from "./people-look";
 import { PersonFace } from "./person-face";
 
@@ -192,7 +192,10 @@ export function AddPeopleDialog({
     }
   }, [open]);
   const search = peopleSearchText(useDebounced(typed, DEBOUNCE_MS));
-  const found = useQuery({ ...peopleSearchQueryOptions(search), enabled: open });
+  const found = useQuery({
+    ...peopleSearchQueryOptions(search),
+    enabled: open,
+  });
   const people = (found.data ?? []).filter(
     (person) =>
       !present.ids.has(person.id) &&
@@ -237,7 +240,7 @@ export function AddPeopleDialog({
       open={open}
       title="Add someone"
     >
-      <DialogBody>
+      <PickerBody>
         <Input
           aria-label="Find someone"
           autoComplete="off"
@@ -300,9 +303,17 @@ export function AddPeopleDialog({
           </p>
         ) : null}
         <Alert>{error}</Alert>
-      </DialogBody>
+      </PickerBody>
     </FormDialog>
   );
+}
+
+/**
+ * A picker's body. Not the Dialog's own scrolling body: that clips at a 4px gutter, and the design
+ * fills a picked row 7px past the text on each side. The picker scrolls itself instead.
+ */
+function PickerBody({ children }: { children: ReactNode }) {
+  return <div className={PICKER_BODY}>{children}</div>;
 }
 
 /**
@@ -348,7 +359,7 @@ export function AddBotDialog({
       open={open}
       title="Add a Bot"
     >
-      <DialogBody>
+      <PickerBody>
         {/* biome-ignore lint/a11y/useSemanticElements: a group of tickboxes with one name, as a fieldset would be, without its legend's box. */}
         <div aria-label="Bots" className={PICKER} role="group">
           {bots.map((bot) => (
@@ -381,7 +392,7 @@ export function AddBotDialog({
           </p>
         ))}
         <Alert>{error}</Alert>
-      </DialogBody>
+      </PickerBody>
     </FormDialog>
   );
 }

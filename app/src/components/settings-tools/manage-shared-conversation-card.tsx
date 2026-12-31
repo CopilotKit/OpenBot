@@ -15,7 +15,7 @@ import {
   IconUsers,
 } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
-import { PersonFace } from "@/components/shared-people/person-face";
+import { PersonFace } from "@/components/shared-conversation/person-face";
 import {
   Item,
   ItemContent,

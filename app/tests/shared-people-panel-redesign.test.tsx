@@ -15,8 +15,8 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { PeopleContextLine } from "@/components/shared-people/people-context-line";
-import { SharedPeoplePanel } from "@/components/shared-people/shared-people-panel";
+import { PeopleContextLine } from "@/components/shared-conversation/people-context-line";
+import { SharedPeoplePanel } from "@/components/shared-conversation/people-panel";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { answerBotsList } from "./bots-api";
@@ -257,22 +257,22 @@ async function openPanel(as: Person, inIt: Person[]) {
 
 const rowOf = (id: string) =>
   document.querySelector<HTMLElement>(`[data-person-id="${id}"]`);
-const dialog = () => within(document.querySelector('[role="dialog"]') as HTMLElement);
+const dialog = () =>
+  within(document.querySelector('[role="dialog"]') as HTMLElement);
 /** Tick a row of the picker, as a person presses its tickbox, and see it ticked. */
 async function tick(name: string | RegExp) {
   const box = await dialog().findByRole("checkbox", { name });
   fireEvent.click(box);
   await waitFor(() => expect(box.getAttribute("aria-checked")).toBe("true"));
 }
-const memberWrites = () =>
-  writes.filter(([, path]) => !path.includes("/bots"));
+const memberWrites = () => writes.filter(([, path]) => !path.includes("/bots"));
 
 test("the owner sees Remove beside everyone else, and nobody else sees it", async () => {
   let view = await openPanel(PRIYA, [PRIYA, MARCUS]);
   // You first, then the others.
   expect(
-    [...document.querySelectorAll("[data-person-id]")].map(
-      (row) => row.getAttribute("data-person-id"),
+    [...document.querySelectorAll("[data-person-id]")].map((row) =>
+      row.getAttribute("data-person-id"),
     ),
   ).toEqual(["priya", "marcus"]);
   expect(view.getByRole("button", { name: "Remove Marcus" })).not.toBeNull();
@@ -281,7 +281,9 @@ test("the owner sees Remove beside everyone else, and nobody else sees it", asyn
   cleanup();
   queryClient.clear();
   view = await openPanel(MARCUS, [PRIYA, MARCUS]);
-  expect(view.queryByRole("button", { name: /^Remove (Priya|Marcus)$/ })).toBeNull();
+  expect(
+    view.queryByRole("button", { name: /^Remove (Priya|Marcus)$/ }),
+  ).toBeNull();
   expect(view.queryByRole("button", { name: /Make owner/ })).toBeNull();
   expect(
     view.getByRole("button", { name: "Leave this conversation" }),
@@ -295,7 +297,9 @@ test("Remove asks first: Cancel changes nothing, Remove takes them out", async (
     await dialog().findByRole("heading", { name: "Remove Marcus?" }),
   ).not.toBeNull();
   fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
-  await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+  await waitFor(() =>
+    expect(document.querySelector('[role="dialog"]')).toBeNull(),
+  );
   expect(memberWrites()).toEqual([]);
   expect(rowOf("marcus")).not.toBeNull();
 
@@ -309,15 +313,21 @@ test("Remove asks first: Cancel changes nothing, Remove takes them out", async (
 
 test("Leave asks first, and leaving takes the person out", async () => {
   const view = await openPanel(MARCUS, [PRIYA, MARCUS]);
-  fireEvent.click(view.getByRole("button", { name: "Leave this conversation" }));
+  fireEvent.click(
+    view.getByRole("button", { name: "Leave this conversation" }),
+  );
   expect(
     await dialog().findByRole("heading", { name: "Leave this conversation?" }),
   ).not.toBeNull();
   fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
-  await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+  await waitFor(() =>
+    expect(document.querySelector('[role="dialog"]')).toBeNull(),
+  );
   expect(memberWrites()).toEqual([]);
 
-  fireEvent.click(view.getByRole("button", { name: "Leave this conversation" }));
+  fireEvent.click(
+    view.getByRole("button", { name: "Leave this conversation" }),
+  );
   fireEvent.click(await dialog().findByRole("button", { name: "Leave" }));
   await waitFor(() => expect(left).toBe(1));
   expect(memberWrites()).toEqual([
@@ -327,7 +337,9 @@ test("Leave asks first, and leaving takes the person out", async () => {
 
 test("the owner can't leave while others are in it, and is told to make someone else the owner", async () => {
   const view = await openPanel(PRIYA, [PRIYA, MARCUS]);
-  fireEvent.click(view.getByRole("button", { name: "Leave this conversation" }));
+  fireEvent.click(
+    view.getByRole("button", { name: "Leave this conversation" }),
+  );
   const reason = await dialog().findByRole("alert");
   expect(reason.textContent).toContain("Make owner");
   const leave = dialog().getByRole("button", { name: "Leave" });
@@ -338,12 +350,19 @@ test("the owner can't leave while others are in it, and is told to make someone 
 
 test("Make owner asks, hands it over, and the panel shows the new owner", async () => {
   const view = await openPanel(PRIYA, [PRIYA, MARCUS]);
-  fireEvent.click(view.getByRole("button", { name: /^Make owner/ }));
+  // Named exactly "Make owner", as the screen guide finds it; its description says whose row.
+  const makeOwner = within(rowOf("marcus") as HTMLElement).getByRole("button", {
+    name: "Make owner",
+    description: "Marcus",
+  });
+  fireEvent.click(makeOwner);
   expect(
     await dialog().findByRole("heading", { name: "Make Marcus the owner?" }),
   ).not.toBeNull();
   fireEvent.click(dialog().getByRole("button", { name: "Make owner" }));
-  await waitFor(() => expect(rowOf("marcus")?.hasAttribute("data-owner")).toBe(true));
+  await waitFor(() =>
+    expect(rowOf("marcus")?.hasAttribute("data-owner")).toBe(true),
+  );
   expect(rowOf("priya")?.hasAttribute("data-owner")).toBe(false);
   expect(memberWrites()).toEqual([
     ["PUT", conversationPath(CHANNEL, "/owner"), { personId: "marcus" }],
@@ -353,7 +372,9 @@ test("Make owner asks, hands it over, and the panel shows the new owner", async 
     expect(view.queryByRole("button", { name: "Remove Marcus" })).toBeNull(),
   );
   expect(view.queryByRole("button", { name: /^Make owner/ })).toBeNull();
-  fireEvent.click(view.getByRole("button", { name: "Leave this conversation" }));
+  fireEvent.click(
+    view.getByRole("button", { name: "Leave this conversation" }),
+  );
   await dialog().findByRole("heading", { name: "Leave this conversation?" });
   expect(dialog().queryByRole("alert")).toBeNull();
 });
@@ -372,9 +393,7 @@ test("someone added before they signed in is listed as pending, and taken out by
   expect(row.hasAttribute("data-pending")).toBe(true);
   expect(row.textContent).toContain("Hasn't signed in yet");
   // Not someone to hand it to until they sign in.
-  expect(
-    within(row).queryByRole("button", { name: /^Make owner/ }),
-  ).toBeNull();
+  expect(within(row).queryByRole("button", { name: /^Make owner/ })).toBeNull();
 
   fireEvent.click(view.getByRole("button", { name: `Remove ${INVITED}` }));
   fireEvent.click(await dialog().findByRole("button", { name: "Remove" }));
@@ -456,12 +475,16 @@ test("the context line counts people and Bots and opens the panel", async () => 
 test("the dialog keeps the design's size, weight and shadow beside the primitive's own", async () => {
   const view = await openPanel(PRIYA, [PRIYA, MARCUS]);
   fireEvent.click(view.getByRole("button", { name: "Remove Marcus" }));
-  const title = await dialog().findByRole("heading", { name: "Remove Marcus?" });
+  const title = await dialog().findByRole("heading", {
+    name: "Remove Marcus?",
+  });
   expect(title.className.split(" ")).toEqual(
     expect.arrayContaining(["text-15", "font-[610]"]),
   );
   expect(title.className.split(" ")).not.toContain("text-base");
-  const box = document.querySelector('[data-slot="dialog-content"]') as HTMLElement;
+  const box = document.querySelector(
+    '[data-slot="dialog-content"]',
+  ) as HTMLElement;
   expect(box.className.split(" ")).toEqual(
     expect.arrayContaining(["shadow-dialog", "max-w-[430px]"]),
   );

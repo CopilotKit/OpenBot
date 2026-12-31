@@ -380,7 +380,11 @@ export const SHARED_CALLS: SharedCall[] = [
       after: { conversation: ID, person: INVITED, pending: true },
       summary: `Added ${INVITED} to ${QUOTED}. They join when they first sign in`,
       changes: [
-        { label: INVITED, before: "Not in it", after: "Joins when they sign in" },
+        {
+          label: INVITED,
+          before: "Not in it",
+          after: "Joins when they sign in",
+        },
       ],
       affected: {
         summary: `${INVITED} joins when they first sign in, and can then read everything said in it`,

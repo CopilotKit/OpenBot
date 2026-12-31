@@ -129,8 +129,16 @@ test("an action this app doesn't know is said in the server's own words", () => 
 
 test("a hand-over says who made whom the owner, naming the reader you, and stands alone", () => {
   const messages = [
-    line("1", { action: "owner_changed", actorId: "priya", personId: "marcus" }),
-    line("2", { action: "owner_changed", actorId: "marcus", personId: "priya" }),
+    line("1", {
+      action: "owner_changed",
+      actorId: "priya",
+      personId: "marcus",
+    }),
+    line("2", {
+      action: "owner_changed",
+      actorId: "marcus",
+      personId: "priya",
+    }),
     line(
       "3",
       { action: "owner_changed", actorId: "marcus", personId: "gone" },

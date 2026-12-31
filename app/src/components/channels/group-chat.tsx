@@ -1,4 +1,3 @@
-import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -10,15 +9,15 @@ import {
   useState,
 } from "react";
 import {
-  ConversationApprovals,
-  SkipApprovalsLine,
-} from "@/components/approvals/skip-approvals";
-import {
   ANSWER_PROMPT,
   QuestionNotice,
   questionUsesComposer,
   type WaitingQuestion,
 } from "@/components/approvals/question-notice";
+import {
+  ConversationApprovals,
+  SkipApprovalsLine,
+} from "@/components/approvals/skip-approvals";
 import { ReadOnlyComposerLine } from "@/components/bot-admin/sharing/read-only";
 import { SharedWaits } from "@/components/channels/shared-waits";
 import { IconLock } from "@/components/icons";
@@ -69,6 +68,7 @@ import {
   sharePrivateAnswerMutationOptions,
   stopTurnMutationOptions,
 } from "@/lib/groups";
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import type { RunReply } from "@/lib/live/run-reply";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
@@ -83,9 +83,9 @@ import type { MembershipEvent } from "@/lib/shared-conversations/wire";
 import { cn } from "@/lib/utils";
 import { AccessLost } from "./access-lost";
 import { ChannelAvatar } from "./avatar";
-import { ConnectAppCard } from "./connect-app-card";
 import { RestoringTranscript } from "./chat-transcript";
 import { Composer, type ComposerDraft, toAgentOptions } from "./composer";
+import { ConnectAppCard } from "./connect-app-card";
 import { ComposerColumn, transcriptColumn } from "./conversation-columns";
 import { PictureFileCard } from "./generated-image-card";
 import { firstUnreadLine, openOnRow, rowIn } from "./opening-place";
