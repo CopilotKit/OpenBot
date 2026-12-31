@@ -61,6 +61,7 @@ import {
   type SpaceTree,
   type TreeBot,
 } from "@/lib/bot-folders/tree";
+import { isComposing } from "@/lib/composing";
 import {
   type Failure,
   failureOf,
@@ -580,6 +581,7 @@ function RenameField({
       onChange={(event) => setValue(event.target.value)}
       onFocus={(event) => event.currentTarget.select()}
       onKeyDown={(event) => {
+        if (isComposing(event)) return;
         if (event.key === "Enter") {
           event.preventDefault();
           save();
