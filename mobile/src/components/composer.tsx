@@ -72,8 +72,9 @@ export type ComposerStop = {
 export type TaggableBot = {
   id: string;
   name: string;
-  seed: string;
-  /** The finish it saved (null where it saved none). */
+  /** Its own seed; null with no record of the Bot, drawn as the neutral orb. */
+  seed: string | null;
+  /** The finish the Bot saved, drawn with its seed. */
   finish: string | null | undefined;
 };
 

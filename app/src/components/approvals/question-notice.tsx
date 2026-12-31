@@ -257,7 +257,8 @@ export function QuestionNotice({
 }: {
   question: WaitingQuestion;
   botName: string;
-  avatarSeed: string;
+  /** The asking Bot's own seed; null with no record of it, drawn as the neutral orb. */
+  avatarSeed: string | null;
   /** The finish somebody chose for the Bot, drawn with its seed. */
   finish: string | null | undefined;
   onAnswered: (answer: string) => Promise<void>;

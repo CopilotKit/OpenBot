@@ -50,15 +50,31 @@ test("a saved finish wins, on both", () => {
 });
 
 test("a saved name this app doesn't know is drawn as the seed's finish, never as another", () => {
-  const phone = finishOf({ id: "agent_seed-7", finish: "aurora" });
+  const phone = finishOf({
+    id: "agent_1",
+    avatarSeed: "agent_seed-7",
+    finish: "aurora",
+  });
   expect(phone.chosen).toBe(false);
   expect(phone.finish.name).toBe(botFinish("agent_seed-7").finish.name);
 });
 
-test("a Bot with no seed is drawn from its id", () => {
-  expect(finishOf({ id: "agent_seed-3", avatarSeed: "" }).finish.name).toBe(
-    botFinish("agent_seed-3").finish.name,
-  );
+/*
+ * Found in review: a Bot with no record here was painted from its id, a colour it doesn't have, which
+ * then changed once its record arrived. It is silver, a neutral metal no seed picks.
+ */
+test("a Bot with no seed is painted neutral, never from its id", () => {
+  for (const id of SEEDS) {
+    const drawn = finishOf({ id, avatarSeed: "" });
+    expect([id, drawn.finish.name, drawn.chosen]).toEqual([
+      id,
+      "silver",
+      false,
+    ]);
+  }
+  expect(ORB_PALETTES.map((palette) => palette.name)).not.toContain("silver");
+  // A finish it saved still wins.
+  expect(finishOf({ id: "agent_1", finish: "gold" }).finish.name).toBe("gold");
 });
 
 test("dark paints are used only for the dark scheme", () => {

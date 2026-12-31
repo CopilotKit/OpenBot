@@ -410,7 +410,7 @@ export default function Conversations() {
           return {
             id,
             name: bot?.name ?? "Bot",
-            seed: bot?.avatarSeed ?? id,
+            seed: bot?.avatarSeed ?? null,
             finish: bot?.finish,
           };
         });

@@ -234,10 +234,11 @@ export function useMainChat(input: MainChatInput): MainChat {
 
   const named = (id: string): ScopeBot => {
     const bot = bots?.find((one) => one.id === id);
+    // No record of the Bot: the neutral orb, never a colour worked out from its id.
     return {
       id,
       name: bot?.name ?? "Bot",
-      seed: bot?.avatarSeed || id,
+      seed: bot?.avatarSeed || null,
       finish: bot?.finish,
     };
   };

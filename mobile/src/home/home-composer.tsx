@@ -9,11 +9,12 @@ import { IconArrowUp, IconChevronDown } from "../icons";
 import { useRedesignColors } from "../use-redesign-colors";
 
 /** A Bot Home can send to: its id, its name, and the seed its orb is drawn from. */
-/** A Bot Home can send to, with the finish it saved (null where it saved none). */
 export type HomeChoice = {
   id: string;
   name: string;
-  seed: string;
+  /** Its own seed; null with no record of the Bot, drawn as the neutral orb. */
+  seed: string | null;
+  /** The finish the Bot saved, drawn with its seed. */
   finish: string | null | undefined;
 };
 

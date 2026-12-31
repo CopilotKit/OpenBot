@@ -315,11 +315,12 @@ describe("routinesByBot", () => {
       true,
       false,
     ]);
+    // A Bot no list knows has no seed: the neutral orb, never a colour from its id.
     expect(groups.map((group) => group.seed)).toEqual([
       "seed-s1",
       "seed-s2",
       "seed-h1",
-      "stray",
+      null,
     ]);
   });
 

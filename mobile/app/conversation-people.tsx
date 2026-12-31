@@ -95,7 +95,7 @@ function TodayPeople() {
   const inIt = memberKeys(people);
   const myOwn = new Set(mine.filter((bot) => bot.mine).map((bot) => bot.id));
   const seedOf = (botId: string) =>
-    mine.find((bot) => bot.id === botId)?.avatarSeed || botId;
+    mine.find((bot) => bot.id === botId)?.avatarSeed ?? null;
   const finishOf = (botId: string) =>
     mine.find((bot) => bot.id === botId)?.finish;
   const invitable =
@@ -349,7 +349,7 @@ function TodayPeople() {
                     key={bot.id}
                     leading={
                       <BotOrb
-                        seed={bot.avatarSeed || bot.id}
+                        seed={bot.avatarSeed ?? null}
                         finish={bot.finish}
                         name={bot.name}
                         size={LEAD}

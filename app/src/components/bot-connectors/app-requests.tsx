@@ -152,7 +152,7 @@ function AppTile({ group }: { group: BotAppRequestGroup }) {
 function BotLink({ bot }: { bot: BotAppRequestGroup["bot"] }) {
   const roster = useQuery(agentListQueryOptions());
   const seed =
-    roster.data?.find((agent) => agent.id === bot.id)?.avatarSeed ?? bot.id;
+    roster.data?.find((agent) => agent.id === bot.id)?.avatarSeed ?? null;
   const finish = roster.data?.find((agent) => agent.id === bot.id)?.finish;
   return (
     <Link

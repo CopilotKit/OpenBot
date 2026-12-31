@@ -28,7 +28,7 @@ export type ViewHandle = ComponentRef<typeof View>;
 export type Box = { x: number; y: number; width: number; height: number };
 
 type Flight = {
-  seed: string;
+  seed: string | null;
   finish: string | null | undefined;
   name: string;
   from: Box;

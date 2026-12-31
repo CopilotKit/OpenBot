@@ -139,7 +139,7 @@ export function BotRow({
     >
       <Animated.View style={[{ width: ORB, height: ORB }, orbStyle]}>
         <BotOrb
-          seed={bot.avatarSeed || bot.id}
+          seed={bot.avatarSeed ?? null}
           finish={bot.finish}
           name={bot.name}
           size={ORB}

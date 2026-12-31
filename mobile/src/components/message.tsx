@@ -151,7 +151,7 @@ export const MessageWorking = memo(function MessageWorking({
   name,
   label,
 }: {
-  seed: string;
+  seed: string | null;
   /** The finish somebody chose for the Bot, drawn with its seed. */
   finish: string | null | undefined;
   name: string;

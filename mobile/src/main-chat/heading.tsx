@@ -15,7 +15,9 @@ import {
 type HeadedBot = {
   id: string;
   name: string;
-  seed: string;
+  /** Its own seed; null with no record of the Bot, drawn as the neutral orb. */
+  seed: string | null;
+  /** The finish the Bot saved, drawn with its seed. */
   finish: string | null | undefined;
 };
 

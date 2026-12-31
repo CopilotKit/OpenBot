@@ -34,7 +34,7 @@ export function MainChatHeading({
   channel: AgentChannel;
   /** `finish`: the one the Bot saved, so its orb here is the one it has everywhere. */
   bot:
-    | { id: string; name: string; seed: string; finish: string | null }
+    | { id: string; name: string; seed: string | null; finish: string | null }
     | undefined;
 }) {
   const on = useMainChats();

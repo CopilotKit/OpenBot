@@ -76,7 +76,7 @@ export default function Home() {
   const choices: HomeChoice[] = offered.map((one) => ({
     id: one.id,
     name: one.name,
-    seed: one.avatarSeed || one.id,
+    seed: one.avatarSeed || null,
     finish: one.finish,
   }));
   const picked = choices.find((choice) => choice.id === bot?.id) ?? null;

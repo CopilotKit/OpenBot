@@ -40,7 +40,7 @@ import {
 } from "../api/generated/conversations/conversations";
 import type { BotRequest } from "../api/generated/model";
 import { stopTask } from "../api/generated/tasks/tasks";
-import { botFinish, finishOf, finishPaint } from "../bot-finish";
+import { finishOf, finishPaint } from "../bot-finish";
 import { cn } from "../components/cn";
 import { Icon } from "../components/icon";
 import { Text } from "../components/text";
@@ -297,8 +297,8 @@ export function RequestDockShown({
     (request: BotRequest | null | undefined): FinishPaint => {
       const asker = request?.askingBotId || request?.botId || botId;
       const bot = bots?.find((one) => one.id === asker);
-      // No Bot record yet: nothing saved to read, so the seed's own finish until the list arrives.
-      const finish = bot ? finishOf(bot) : botFinish(asker, null);
+      // A Bot the list doesn't have is painted as no Bot (finishOf), never from its id.
+      const finish = finishOf(bot ?? { id: asker });
       return finishPaint(finish.finish, scheme);
     },
     [bots, botId, scheme],

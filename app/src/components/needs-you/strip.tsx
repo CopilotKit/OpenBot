@@ -95,7 +95,7 @@ function StripRow({
                 finish={bot.finish}
                 key={bot.id}
                 name={bot.name}
-                seed={bot.avatarSeed || bot.id}
+                seed={bot.avatarSeed || null}
                 size={28}
               />
             ))}

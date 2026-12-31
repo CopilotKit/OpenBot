@@ -19,9 +19,18 @@ export type FinishedBot = {
   finish?: string | null;
 };
 
+/**
+ * What paints a Bot this phone holds no record of (not loaded yet, or not the person's to see): silver, a neutral
+ * metal, as its orb is the neutral disc. Never a colour worked out from its id, which the Bot doesn't have.
+ */
+const NO_RECORD = "silver";
+
 /** A Bot's finish, from the Bot as the server sends it. */
 export function finishOf(bot: FinishedBot): BotFinish {
-  return botFinish(bot.avatarSeed || bot.id, bot.finish);
+  if (bot.avatarSeed) return botFinish(bot.avatarSeed, bot.finish);
+  if (bot.finish) return botFinish("", bot.finish);
+  // Nobody chose it: it stands in for a Bot not known here.
+  return { ...botFinish("", NO_RECORD), chosen: false };
 }
 
 /** A finish's paints for the phone's light or dark scheme. */

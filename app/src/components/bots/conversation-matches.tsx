@@ -137,7 +137,7 @@ function ConversationRow({
           <AbstractAvatar
             finish={bot?.finish}
             name={bot?.name ?? names}
-            seed={bot?.avatarSeed ?? only}
+            seed={bot?.avatarSeed ?? null}
             size={28}
           />
         ) : (

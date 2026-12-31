@@ -15,6 +15,7 @@ import { type ScopeBot, ScopeLine } from "./scope-line";
 import { SentBubble } from "./sent-bubble";
 import { UnreadLine } from "./unread-line";
 
+// Samples with no Bot record: no saved finish, drawn in the finish named like each seed.
 const RESEARCH: ScopeBot = {
   id: "research",
   name: "Research",
@@ -56,7 +57,11 @@ function Bar({
 }
 
 export function MainChatGallery() {
-  const paint = useChatPaint({ id: RESEARCH.id, avatarSeed: RESEARCH.seed });
+  const paint = useChatPaint({
+    id: RESEARCH.id,
+    avatarSeed: RESEARCH.seed,
+    finish: null,
+  });
   const [draft, setDraft] = useState("Check the signup PRs");
   const [tagged, setTagged] = useState<readonly string[]>([SALES.id]);
   const look = { paint: paint?.composer };

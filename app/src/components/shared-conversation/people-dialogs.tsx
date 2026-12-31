@@ -372,7 +372,7 @@ export function AddBotDialog({
                 <BotOrb
                   finish={bot.finish ?? null}
                   name={bot.name}
-                  seed={bot.avatarSeed ?? bot.id}
+                  seed={bot.avatarSeed ?? null}
                   size={24}
                 />
               }

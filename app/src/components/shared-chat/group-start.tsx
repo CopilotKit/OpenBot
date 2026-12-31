@@ -12,7 +12,7 @@ export function GroupStart({
   bots: readonly {
     id: string;
     name: string;
-    seed: string;
+    seed: string | null;
     /** The finish the Bot saved, so its orb is the one it has everywhere. */
     finish: string | null;
   }[];

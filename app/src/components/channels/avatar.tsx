@@ -116,7 +116,17 @@ const ORB_PAIR: Layout = {
 };
 
 function boringFace(id: string, size: number) {
-  return <Avatar className="size-full" name={id} size={size} />;
+  return <BoringFace id={id} size={size} />;
+}
+
+/** A Bot's face in a skin without orbs: from its own seed, or a plain disc for a Bot not listed. */
+function BoringFace({ id, size }: { id: string; size: number }) {
+  const { data: seed } = useQuery({
+    ...agentListQueryOptions(),
+    select: (agents) => agents.find((agent) => agent.id === id)?.avatarSeed,
+  });
+  if (!seed) return <span className="block size-full rounded-full bg-muted" />;
+  return <Avatar className="size-full" name={seed} size={size} />;
 }
 
 function orbFace(id: string, size: number) {
@@ -124,7 +134,8 @@ function orbFace(id: string, size: number) {
 }
 
 /**
- * A participant that is not a listed Bot, such as a computer, is seeded by its id. Its label is the
+ * A participant that is not a listed Bot, such as a computer, is the neutral orb, never a colour from
+ * its id (`BotOrb`). Its label is the
  * Bot's name and never the id, hidden or not: whatever reads the orb's label should hear a Bot.
  */
 function OrbFace({
@@ -147,7 +158,7 @@ function OrbFace({
       <BotOrb
         finish={bot?.finish}
         name={bot?.name ?? ""}
-        seed={bot?.avatarSeed ?? id}
+        seed={bot?.avatarSeed ?? null}
         size={size}
         startedBy={startedBy}
         state={state}
