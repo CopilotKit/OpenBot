@@ -107,7 +107,10 @@ a routine, a goal or another Bot, because it lets the Bot look and raise things 
 If you're allowed proactivity, you have a Chief of Staff. There is nothing to set up: open **Chief of
 Staff** at the top of Conversations and it is there, covering every Bot you use, reading every connector you
 connected, with a morning brief at 8:00 your time on weekdays, then every 4 hours. The first time
-you open it, its first look runs in its conversation while you watch. You can pause it whenever you
+you open it, its first look runs in its conversation while you watch. A look is a run your plan
+pays for, so with no card on file (once any free runs are used) OpenBot asks for one first, as
+**Look now** does, and the first look waits until there is one. Opening **All tasks** or **Made**,
+or a notification's link into them, never starts a look. You can pause it whenever you
 like, but not remove it. While proactivity is off it doesn't look, and the page says who turned it
 off.
 
