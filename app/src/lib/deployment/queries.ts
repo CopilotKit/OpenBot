@@ -597,9 +597,10 @@ export function botAdminQueryOptions() {
 
 /**
  * Whether the server offers the new design to the person signed in (`redesign` on getDeployment):
- * true only in the organizations the deployment names for trying it. Its own read for the reason Bot
- * Admin has one: it is the organization's and can change while the tab stays open. Absent is no, and
- * today's design stays exactly as it is.
+ * Bot finishes, the glass message box and the screens built on them. Its own read for the reason Bot
+ * Admin has one: it is the organization's, offered to named organizations first, and can be turned
+ * off while the tab stays open. Absent is no: an older server, or a person not offered it, keeps
+ * today's design.
  */
 export function redesignQueryOptions() {
   const organization = currentOrganizationId();
@@ -618,7 +619,11 @@ export function redesignQueryOptions() {
   });
 }
 
-/** Whether to draw the new design: true only once the server has said so, false while it is asked. */
+/**
+ * Whether to draw the new design: true only once the server has said it offers it to this person.
+ * False while the answer is on its way, and wherever it says no, so today's design never flickers
+ * away for somebody not offered the new one.
+ */
 export function useRedesign(): boolean {
   return useQuery(redesignQueryOptions()).data === true;
 }
