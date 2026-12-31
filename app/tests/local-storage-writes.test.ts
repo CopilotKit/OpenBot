@@ -219,6 +219,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a person picks a conversation view",
   },
+  "app/src/lib/sidebar-layout/device.ts": {
+    calls: 1,
+    when: "a person shows or hides Bot names, folds a section or picks a list's filter in the new design",
+  },
   "app/src/lib/support-access/session-memory.ts": {
     calls: 1,
     when: "a tab enters, sees live or leaves a support session, only when that changes",

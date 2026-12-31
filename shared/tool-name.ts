@@ -829,6 +829,18 @@ export function settingsAsk(
           leave: "leave a group conversation",
         }[String(asked)] ?? "change your conversations"
       );
+    // The new design's Bot rail, as its own menus say each change.
+    case "arrange_my_bots":
+      return (
+        {
+          move: "move a Bot in your Bots",
+          create_group: "make a group of your Bots",
+          rename_group: "rename a group of your Bots",
+          fold_group: "fold or unfold a group of your Bots",
+          move_group: "move a group of your Bots",
+          remove_group: "remove a group of your Bots",
+        }[String(asked)] ?? "arrange your Bots"
+      );
     // A shared conversation's jobs, as its People list and its Bot lines say them.
     case "manage_shared_conversation":
       return (
