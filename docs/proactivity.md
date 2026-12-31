@@ -339,6 +339,12 @@ Every Bot can say this, built in or connected over AG-UI.
 **Only you mark a task done.** A Bot can say a task looks finished; it stays on your list, marked,
 until you mark it done or say it isn't finished.
 
+**Bring back something you took off the list.** Nothing you dismiss or mark done is deleted. Bring it
+back and it is where it was: something a Bot found, or a question you put down, waits under **Needs
+you** again, and a task you marked done opens again. What can't be undone stays as it is: a question
+you answered, an approval you decided, something a Bot already started on or a newer find replaced,
+and a hand-off that's over. You can also ask a Bot: "bring back the venue question I dismissed".
+
 **An approval you haven't answered doesn't hold up a task.** The task finishes every step that
 doesn't need it, then brings the approval back to the top of your list. When you allow it, the
 task carries on with it.
