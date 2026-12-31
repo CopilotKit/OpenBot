@@ -52,14 +52,14 @@ import {
   NEW_BOTS_JOIN,
   nextLookLine,
   scheduleToSend,
-  WHAT_IT_DOES,
-  WHAT_IT_IS,
 } from "../src/proactivity";
 import { KINDS, queries } from "../src/queries";
 import { readAgain } from "../src/query-client";
 import { useAction } from "../src/use-action";
+import { useChecksWords } from "../src/use-checks-words";
 import { useLoad } from "../src/use-load";
 import { usePull } from "../src/use-pull";
+import { useRedesign } from "../src/use-redesign";
 
 /**
  * The Chief of Staff, as the web app's page: setting it up while there is none, and its page once there is. Opened
@@ -71,6 +71,10 @@ export default function ChiefOfStaffScreen() {
   const state = useLoad(queries.chiefOfStaff(), signedIn);
   const coverage = useLoad(queries.chiefOfStaffCoverage(), signedIn);
   const pull = usePull(state.refresh, coverage.refresh);
+  // In the new design it is Checks across Bots, whatever its Bot is called (Settings → Notifications → Checks across
+  // Bots); today's app names it after its Bot.
+  const redesign = useRedesign(signedIn).on;
+  const words = useChecksWords(signedIn);
   if (!session && !isPending) return <Redirect href="/" />;
   const set = state.data?.chiefOfStaff;
   const off = state.data?.off ?? null;
@@ -80,7 +84,9 @@ export default function ChiefOfStaffScreen() {
       onRefresh={pull.onRefresh}
       className="gap-6"
     >
-      <Stack.Screen options={{ title: set?.name || "Chief of Staff" }} />
+      <Stack.Screen
+        options={{ title: (!redesign && set?.name) || words.title }}
+      />
       <Notice message={state.error} />
       {state.data === undefined ? null : set ? (
         <Overview
@@ -104,11 +110,12 @@ type CoverageLoad = {
 
 /** What it is, said under the title before setup and after. */
 function WhatItIs() {
+  const words = useChecksWords();
   return (
     <View className="gap-2 px-1">
-      <Text className="text-[15px] leading-[21px]">{WHAT_IT_IS}</Text>
+      <Text className="text-[15px] leading-[21px]">{words.whatItIs}</Text>
       <Text tone="muted" className="text-sm leading-5">
-        {WHAT_IT_DOES}
+        {words.whatItDoes}
       </Text>
     </View>
   );
@@ -233,6 +240,7 @@ function SetUp({
  */
 function BriefAndApps({ off }: { off: string | null }) {
   const action = useAction();
+  const words = useChecksWords();
   const briefLoad = useLoad(queries.morningBrief());
   const appsLoad = useLoad(queries.chiefOfStaffApps());
   // A switch follows the press while it saves, and what the server saved after.
@@ -342,8 +350,7 @@ function BriefAndApps({ off }: { off: string | null }) {
             </Rows>
           ) : (
             <Text tone="muted" className="px-1 text-sm">
-              Connect an account under Connectors in Account so your Chief of
-              Staff can read from it.
+              {words.readsFrom}
             </Text>
           )}
         </Section>
@@ -370,6 +377,7 @@ function Overview({
   refresh: () => Promise<void>;
 }) {
   const action = useAction();
+  const words = useChecksWords();
   const instructions = useLoad(queries.chiefOfStaffInstructions());
   const closed = useLoad(queries.closedItems());
   // Its looks on the person's own kept clock, the morning brief's, named when the phone keeps another.
@@ -469,9 +477,7 @@ function Overview({
         <Rows>
           <Row
             icon={IconFileText}
-            title={
-              said ? instructionsTitle(said) : "How it decides what needs you"
-            }
+            title={said ? instructionsTitle(said) : words.instructionsRow}
             description={
               instructions.error ?? (said ? firstLine(said.text) : undefined)
             }

@@ -262,9 +262,9 @@ Native's, and builds its own only when neither fits. The development build shows
   the store's build), which a person can copy into a bug report. What only a computer has
   (the computer, the setup checklist, troubleshooting logs) and an admin's consoles stay on the web
   app.
-- **Tasks is one place**, a tab, the web app's Tasks tab at a phone's size: Needs you (approvals
-  and questions from the person's Bots, what their proactivity raised, and the tasks that wait on
-  the person, Now first), Being handled, and today's Done, folded. While this phone isn't told, its
+- **Tasks is one place**, a tab, the web app's Tasks tab at a phone's size, its parts in the Inbox's
+  words: For review (approvals and questions from the person's Bots, what their proactivity raised,
+  and the tasks that wait on the person, Now first), In progress, and Done today, folded. While this phone isn't told, its
   switch is the first row; once it is, the switch goes. Which kinds go where is Account,
   Notifications. Its header button opens the Chief of Staff's conversation. The addresses
   `needs-you` and `tasks` go there; `chief-of-staff` opens the Chief of Staff's conversation, which
@@ -344,6 +344,13 @@ getDeployment, and each part that needs the server shows only where its own capa
 - **The same rules as the web app.** Where a phone part follows a rule the web app also follows (the work shown in a
   main chat, the dock's order, the Bot order and its moves, the Subthreads sections), the phone keeps its own copy and
   a parity test in `mobile/tests` holds it to the web app's answers.
+- **The Inbox's words.** What waits on the person is For review, what a Bot is on is In progress, what finished today is
+  Done today, and a row that waits on the person says "Needs your input"; the values (`needs_you`, `being_handled`,
+  `done`) keep their names. The Chief of Staff is no longer a place: what it did across Bots is Checks across Bots,
+  under Account, Notifications. A screen shown in both designs takes those words from `checksWords(on)`
+  (`mobile/src/checks-words.ts`); the old design's own names are only in `mobile/src/old-design-words.ts`, which goes
+  with the switch. `mobile/tests/inbox-words.test.ts` fails on "Needs you", "Being handled" or "Chief of Staff"
+  anywhere else in the phone's code.
 - **A Bot's colour is its finish.** A Bot is drawn by `BotOrb` with its saved finish; anything else coloured by the Bot
   (Send, a sent message, an unread dot) takes `finishPaint` from `mobile/src/bot-finish.ts`. These are the only colours
   a screen sets by style, with one exception:

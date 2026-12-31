@@ -845,11 +845,11 @@ every time. A Bot never signs out on its own in a routine, a goal or a hand-off.
 site also signs it out of the other sites on the same domain (admin.example.com and www.example.com
 go together), and the card names each of them.
 
-## When a Bot needs you in its browser, on your phone
+## When a Bot needs your input in its browser, on your phone
 
 When a page stops a Bot until a person steps in (a security check such as Cloudflare's, a CAPTCHA,
 a passkey), or the Bot asks you to take over, OpenBot Mobile shows a card in the conversation:
-**needs you**, with what the Bot needs and **Waiting on you**. Press **Take control** to open the
+**needs your input**, with what the Bot needs and **Waiting on you**. Press **Take control** to open the
 Bot's computer with you in control, do what the card asks, then go back. The Bot carries on. Press
 **Cancel request** if you don't want to, and the Bot is told nobody took over. If a site's check keeps
 coming back, go back anyway: the site may not let the Bot's browser in, and the Bot doesn't ask you to
@@ -1981,7 +1981,7 @@ notifications.
 Where your OpenBot offers the new design, OpenBot Mobile shows it too. Without it, the app is as described above.
 
 **The tabs.** The tab bar names its four tabs: **Subthreads**, **Bots**, **Inbox** and **Account**. Inbox is where
-Tasks was, and its badge counts what needs you (99+ past 99). Every link and notification that opened Tasks or Chats
+Tasks was, and its badge counts what's for review (99+ past 99). Every link and notification that opened Tasks or Chats
 opens the same tab under its new name. Each tab's header starts with **Home**: OpenBot's orb and one message box, with
 the Bot it goes to inside it. Tap the Bot to pick another; Send takes that Bot's colour, and your message goes to your
 chat with it. Home remembers the Bot you last sent to. Beside the Bot, **+** adds photos from your library or files,
@@ -2037,8 +2037,10 @@ under **Today**, and what you saved under **Later**), **In progress**, and **Don
 and **Dismissed** going back as far as you like, a page at a time. Tap **Review** or **Answer**, or swipe a row right,
 to open it in place; nothing happens until you tap a choice, and a swipe never starts work, approves or answers. Swipe
 a row left to dismiss it, with **Undo**; dismissing answers nothing. Bring a dismissed row back from **Dismissed**.
-Chief of Staff's work arrives in Inbox as rows; its conversation and its settings are the two buttons at the top. A
-notification opens Inbox on the row it's about, or says if it was already answered, finished or dismissed.
+What the Chief of Staff did is now **Checks across Bots**: what they find arrives in Inbox as rows, with every other
+Bot's. Their schedule, the Bots they cover, their instructions, and the conversation they report in (**Open
+conversation**) are under **Account**, **Notifications**, **Checks across Bots**. A notification opens Inbox on the
+row it's about, or says if it was already answered, finished or dismissed.
 
 **Shared conversations** show who is in them as faces: a person is a circle with their initials, a Bot its orb. Tap
 the names at the top for the people and Bots in it: **Add someone** or **Add a Bot**, **Leave** on your own row, and
