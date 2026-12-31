@@ -247,6 +247,14 @@ none.
   What it asks to do waits above the box too, on a card: choose **Allow once** or **Don't allow**,
   then press the button that says the same. A shared conversation offers no standing answer, so it
   asks each time.
+- **Who drives it.** One person drives a shared conversation at a time: its owner, until somebody
+  takes it over. Anyone in it who can post can take it over, from whoever drives it,
+  as anyone in a Google Meet call can present instead of the person presenting. Taking it over
+  changes who drives it and nothing else: everyone still writes in it, a Bot's reply carries on, and
+  only the person who asked a Bot can still stop it, answer it or decide what it waits on. It isn't
+  handed back: whoever wants it next takes it over in turn. If two people take it over at once, the
+  first one wins and the other is told somebody else just did. Somebody who can only read the
+  conversation can't take it over.
 - **Your own connectors.** A Bot in a shared conversation can use your own connectors for you, such as your own inbox: ask "@Atlas check my inbox". It uses only
   your own account, never the account of whoever started the conversation or owns the Bot, and
   whoever asks next gets their own. The answer shows to you first, with a lock and **only you can see
@@ -298,8 +306,8 @@ none.
     conversation bold in **Chats**, with no notification and no count.
 - **Asking a Bot to do it.** Any Bot, built in or connected over AG-UI, can start a shared
   conversation for you, add or take out a person or a Bot, make someone else the owner, stop a reply
-  you asked for, answer its question with what you say, and allow or deny what a Bot is waiting on for
-  you. Each shows a card, and nothing changes until you approve it there. Starting one, adding
+  you asked for, answer its question with what you say, allow or deny what a Bot is waiting on for
+  you, and take the conversation over so you drive it. Each shows a card, and nothing changes until you approve it there. Starting one, adding
   someone, handing it over, and allowing or denying ask you every time, and a routine or a goal can't
   do them. A Bot can never allow something it is waiting on itself.
 - **Turning it off.** Admins only. Press your picture at the bottom of the sidebar, choose
