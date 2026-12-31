@@ -10338,6 +10338,34 @@ mod tests {
     }
 
     /**
+    Memories that can't be read, in OpenBot's own list or among those that went, end the move with
+    Retry alone, also when the Retry ends at the same: neither the failure's own kind nor what
+    stopped it offers to go on.
+    */
+    #[test]
+    fn memories_that_cant_be_read_never_offer_to_go_on() {
+        let list = openbot_desktop_lib::platform_contents::own_memories("[{\"id\":").err();
+        let went = memories_left(None, &scv1_computer_files::Carried::default()).err();
+        for (stage, detail) in [(moving::Stage::Export, list), (moving::Stage::Verify, went)] {
+            let detail = detail.expect("memories that can't be read read as none");
+            let failure = moving::Failure::Failed {
+                stage,
+                detail: detail.clone(),
+            };
+            assert_ne!(failure.kind(), CAN_GO_ON, "{detail}");
+            let now = [detail];
+            let last = LastTry {
+                retry: true,
+                kept_for: now.to_vec(),
+                go_on: true,
+            };
+            let kind = last.offered(Problem::plain("Kept."), &now).kind;
+            println!("{now:?}: offered {}", kind == Some(CAN_GO_ON));
+            assert_eq!(kind, None, "{now:?}");
+        }
+    }
+
+    /**
     A move that went on without what couldn't be read is done: the earlier OpenBot is never started
     again and only native answers, and no later launch moves it again, puts it back or removes it,
     nor does the launch's clean-up, even where the record says everything else is complete.
