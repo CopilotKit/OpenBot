@@ -1,5 +1,6 @@
-import type { ComponentType } from "react";
+import type { ComponentProps, ComponentType } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { BotOrb } from "@/components/agents/bot-orb";
 import {
   IconArrowsExchange,
   IconCopy,
@@ -26,6 +27,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { useRedesign } from "@/lib/deployment/queries";
 import {
   AffectedRows,
   CardLabel,
@@ -274,9 +276,18 @@ function HandoffRow({
   );
 }
 
+/*
+ * The orb in a finish. BotOrb takes the finish to draw from the new design's orbs; this reads the
+ * prop until that lands everywhere (as the finish picker does).
+ */
+const Orb = BotOrb as ComponentType<
+  ComponentProps<typeof BotOrb> & { finish?: string | null }
+>;
+
 /** The body of a done card: the row the action changed, as the Bot page draws it. */
 function Done({ result }: { result: ManageBotResult }) {
   const { state, action } = result;
+  const redesign = useRedesign();
   switch (action) {
     case "pin":
     case "unpin":
@@ -319,11 +330,21 @@ function Done({ result }: { result: ManageBotResult }) {
         <CardRows>
           <Item size="sm">
             <ItemMedia>
-              <AbstractAvatar
-                name={result.copy.name}
-                seed={result.copy.avatarSeed}
-                size={28}
-              />
+              {/* In the new design the copy is drawn as its orb, in the finish it kept. */}
+              {redesign ? (
+                <Orb
+                  finish={result.copy.finish}
+                  name={result.copy.name}
+                  seed={result.copy.avatarSeed}
+                  size={28}
+                />
+              ) : (
+                <AbstractAvatar
+                  name={result.copy.name}
+                  seed={result.copy.avatarSeed}
+                  size={28}
+                />
+              )}
             </ItemMedia>
             <ItemContent className="min-w-0">
               <ItemTitle>{result.copy.name}</ItemTitle>

@@ -13,8 +13,10 @@
  * an exclamation in a triangle), filling would hide the mark, so those are the outline.
  */
 import {
+  Activity01Icon,
   AiBrain01Icon,
   AiGenerativeIcon,
+  AiMagicIcon,
   AiImageIcon,
   Alert02Icon,
   AlertDiamondIcon,
@@ -39,6 +41,7 @@ import {
   BookOpen01Icon,
   BotIcon,
   BrowserIcon,
+  BrainIcon,
   BubbleChatIcon,
   Bug01Icon,
   Building03Icon,
@@ -48,6 +51,7 @@ import {
   CalendarSyncIcon,
   Camera01Icon,
   Cancel01Icon,
+  CanvasIcon,
   ChartHistogramIcon,
   CheckListIcon,
   CheckmarkBadge01Icon,
@@ -160,6 +164,7 @@ import {
   MicrosoftTeamsIcon,
   Minimize01Icon,
   MinusSignCircleIcon,
+  MinusSignIcon,
   MoreHorizontalIcon,
   Mortarboard02Icon,
   NetworkIcon,
@@ -173,6 +178,7 @@ import {
   PauseIcon,
   Pdf01Icon,
   PencilEdit02Icon,
+  Pin02Icon,
   PinIcon,
   PinOffIcon,
   PlayIcon,
@@ -201,6 +207,7 @@ import {
   SearchList02Icon,
   SecurityBlockIcon,
   SecurityCheckIcon,
+  ShieldCheckIcon,
   SecurityLockIcon,
   SecurityWarningIcon,
   SentIcon,
@@ -240,6 +247,7 @@ import {
   UserAdd01Icon,
   UserCheck01Icon,
   UserCircleIcon,
+  UserAccountIcon,
   UserGroupIcon,
   UserIcon,
   UserMinus01Icon,
@@ -733,6 +741,17 @@ export const IconWebhook = defineIcon("webhook", WebhookIcon);
 export const IconWorld = defineIcon("world", Globe02Icon);
 export const IconWorldOff = defineIcon("world-off", GlobeOffIcon);
 export const IconX = defineIcon("x", Cancel01Icon);
+
+// The new design's Bot settings draws these glyphs by the design's own names.
+export const IconActivity = defineIcon("activity", Activity01Icon);
+export const IconAiMagic = defineIcon("ai-magic", AiMagicIcon);
+export const IconCanvas = defineIcon("canvas", CanvasIcon);
+export const IconMemory = defineIcon("memory", BrainIcon);
+export const IconMinus = defineIcon("minus", MinusSignIcon);
+export const IconPin02 = defineIcon("pin-02", Pin02Icon);
+export const IconShieldTick = defineIcon("shield-tick", ShieldCheckIcon);
+export const IconUserAccount = defineIcon("user-account", UserAccountIcon);
+export const IconUserGroup = defineIcon("user-group", UserGroupIcon);
 export const IconZoomQuestion = defineIcon("zoom-question", SearchList02Icon);
 
 /* The icons only an artifact's cards draw (artifacts/kinds/artifact-icons.tsx). */

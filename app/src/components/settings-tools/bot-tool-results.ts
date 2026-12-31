@@ -12,7 +12,13 @@ import {
  * the answer, so a card is the same live and after a reload, and asks the server nothing more.
  */
 
-export type BotRef = { id: string; name: string; avatarSeed: string };
+export type BotRef = {
+  id: string;
+  name: string;
+  avatarSeed: string;
+  /** The finish it is drawn in, where the server sends it (a copy keeps its original's). */
+  finish?: string | null;
+};
 
 export type ManageBotAction =
   | "pause"
