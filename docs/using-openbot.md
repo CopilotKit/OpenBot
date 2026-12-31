@@ -1893,6 +1893,64 @@ signed in before it shows anything. Without a connection it says **Can't reach O
 again** once you're back online. On a phone that was signed out, opening the app also removes its
 notifications.
 
+#### OpenBot Mobile in the new design
+
+Where your OpenBot offers the new design, OpenBot Mobile shows it too. Without it, the app is as described above.
+
+**The tabs.** The tab bar names its four tabs: **Subthreads**, **Bots**, **Inbox** and **Account**. Inbox is where
+Tasks was, and its badge counts what needs you (99+ past 99). Every link and notification that opened Tasks or Chats
+opens the same tab under its new name. Each tab's header starts with **Home**: OpenBot's orb and one message box, with
+the Bot it goes to inside it. Tap the Bot to pick another; Send takes that Bot's colour, and your message goes to your
+chat with it. Home remembers the Bot you last sent to. **Account** has the same rows as before.
+
+**Your Bots, in your own order.** The Bots tab lists your Bots in your order, with your groups and pins. Nobody else
+sees it, and changing it changes nothing about a Bot, its chats or who can use it.
+
+- Tap a Bot to open your chat with it. The button at the end of its row opens **Subthreads for** that Bot.
+- **Needs your input** under a Bot's name, and a small mark on its orb, mean it's waiting on you. Something you put off
+  for later doesn't light it.
+- To reorder, hold the grip at the start of a row and drag; drop a Bot on a group's name to put it in that group. Or
+  hold the row for its menu: **Move up**, **Move down**, **Pin** or **Unpin**, and **Move to group**.
+- To make a group, tap the folder button in the header, name it (up to 48 characters, a name you don't already use)
+  and tick its Bots. You can have up to 50. A group's **...** button has **Edit group**, **Move up**, **Move down** and
+  **Remove group**; removing it keeps every Bot and chat. Tap a group's name to fold or unfold it.
+
+**A Bot's chat.** Each Bot has one chat with you, the same on every device; tap its name at the top to open the Bot.
+To bring other Bots in, tap **@** in the message box and pick them: the line above the box says what Send will do,
+such as "New Subthread with Sales and Finance", and Send starts a subthread with them. In a subthread, tagging a Bot
+adds it. A subthread a Bot started for you shows "Research is driving" in place of the message box; tap **Take over**
+to write in it yourself, and **+**, then **Hand back to Research**, to give it back, with what it should do next if
+you like. Taking over answers nothing: an approval or a question stays open on its own card. When you come back, a
+line marks what's new.
+
+**What a Bot is waiting on you for** sits just above the message box in its chat: a question, an approval, or work
+that paused at its limit. It shows one at a time; tap "2 / 3" to see them all. Answer right there, or tap **Write a
+reply** to answer a question in your own words in the message box. **Later** puts a request behind the others without
+deciding anything, and **Bring back** returns it. The dock folds to one line while you type. If a request changed or
+was answered elsewhere before your answer arrived, it says so and shows it as it is now; what you wrote can be copied
+or discarded, and is never sent to the changed request.
+
+**Subthreads** lists your subthreads in three parts: **Pinned**, **For review** (where a Bot waits on you) and
+**Subthreads**, with **You're driving**, **Bots are driving** or **All subthreads** at its heading. Pins keep your own
+order: sort them with the grip, or **Move up** and **Move down** in a row's menu (up to 50 pins). Swipe a row left to
+show **Pin**, then tap it. **Archive**, in the row's menu, takes it off the list with **Undo** for a few seconds;
+search finds archived ones under **Archived**.
+
+**Inbox** is where your Bots bring you work, in three tabs: **For review** (what can't wait under **Now**, the rest
+under **Today**, and what you saved under **Later**), **In progress**, and **Done today**, with **Done before today**
+and **Dismissed** going back as far as you like, a page at a time. Tap **Review** or **Answer**, or swipe a row right,
+to open it in place; nothing happens until you tap a choice, and a swipe never starts work, approves or answers. Swipe
+a row left to dismiss it, with **Undo**; dismissing answers nothing. Bring a dismissed row back from **Dismissed**.
+Chief of Staff's work arrives in Inbox as rows; its conversation and its settings are the two buttons at the top. A
+notification opens Inbox on the row it's about, or says if it was already answered, finished or dismissed.
+
+**Shared conversations** show who is in them as faces: a person is a circle with their initials, a Bot its orb. Tap
+the names at the top for the people and Bots in it: **Add someone** or **Add a Bot**, **Leave** on your own row, and
+removing someone (for the person who started it) each ask first. Where a Bot is driving, **Take over** works as in
+your own subthreads; if two people press it at once, one gets it and the other sees "Someone else is driving". Where
+your OpenBot takes files in shared conversations, everyone sees the ones on your message. Taken out of a conversation,
+your phone stops showing it at once, even mid-reply.
+
 ## Suspend a member, or sign them out of their devices
 
 Admins do both under **Admin**, **People**, on the person's row.
