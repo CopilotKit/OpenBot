@@ -135,6 +135,53 @@ and nothing changes until you allow it. Deleting a conversation and adding someo
 you every time, and a routine or another Bot's hand-off can't do either. Moving a conversation to
 another Bot is its own card ("move this conversation to Scout").
 
+## Your Bots and their subthreads (the new design)
+
+Where your OpenBot has the new design, the sidebar is two columns. The **Bot rail** on the left lists
+your Bots, and the column beside it lists the subthreads of the Bot you chose, or of every Bot on
+Home.
+
+### Arrange your Bots
+
+- The Bot rail shows each Bot's orb. Press the names button at the bottom of the rail to show their
+  names too. OpenBot remembers the choice on this computer.
+- Drag a Bot to move it, or focus it and press Alt+↑ or Alt+↓. Pinned Bots stay at the top. A Bot
+  you never moved sits by when you last used it.
+- Drop one Bot on another to make a **group**. A group has a name you can change, folds and unfolds,
+  and moves like a Bot. Removing a group keeps its Bots: they go back where the group stood.
+- The order is yours alone. Nobody else's sidebar changes.
+
+### Pin, archive and filter subthreads
+
+- Pinned subthreads stay at the top of the list. Drag a pin to change its place among your pins.
+- **Archive** takes a subthread out of the list without deleting it. **Undo** brings it straight
+  back. Find it later in Search, under **Archived**, and unarchive it there. A routine that posts to
+  an archived subthread doesn't bring it back.
+- The filter at the top of the list shows the subthreads you're driving, the ones a Bot is driving,
+  or both.
+
+### Make room for the conversation
+
+- ⌘B on a Mac, or Ctrl+B on Windows, hides the subthread list and keeps the Bot rail. Press it
+  again, or the button at the top left of the page, to bring the list back.
+- ⇧⌘B or Ctrl+Shift+B is **focus mode**: it hides both columns. Press it again, or **Exit focus
+  mode**, to bring them back. Focus mode is for a computer's screen; a phone has no room for it.
+- On a phone or a small window, the button at the top left opens your Bots and subthreads over the
+  page. Press outside them, or Escape, to close them.
+
+### The side panel
+
+Settings for a Bot, its files and other details open in a panel beside the conversation. A panel
+opened from inside another has a **Back** button that returns to the panel you came from, scrolled
+where you left it. **Close panel**, or Escape, closes it. On a wide screen, drag the panel's edge to
+make it wider or narrower, or press the edge to switch between wide and the usual width. On a
+smaller window the panel opens over the conversation.
+
+You can also ask a Bot: "show how my Bots are arranged", "move Atlas under Ledger", "group Scout and
+Atlas as Sales", "rename the Sales group to Revenue", "fold Sales", "archive this subthread",
+"unarchive the invoices one" or "move this pin to the top". The Bot shows each change on a card,
+with the order as it is afterwards.
+
 ## Write to a Bot while it works
 
 You don't have to wait for a Bot to finish. Type your message and send it while it works. It shows
@@ -992,7 +1039,8 @@ its keys on your computer. ⌘/ on a Mac, or Ctrl+/ on Windows, opens that list 
 | Command palette | ⌘K or Ctrl+K. Open a page, a Bot or a conversation by typing its name. |
 | Open Settings | ⌘, or Ctrl+, in OpenBot Desktop. |
 | Go back, go forward | ⌘[ and ⌘], or Alt+← and Alt+→, in OpenBot Desktop. |
-| Show or hide the sidebar | ⌘B or Ctrl+B. |
+| Show or hide the sidebar | ⌘B or Ctrl+B. In the new design, this hides the subthread list and keeps your Bots. |
+| Focus mode | ⇧⌘B or Ctrl+Shift+B, in the new design: hide your Bots and subthreads, then bring them back. |
 | Keyboard shortcuts | ⌘/ or Ctrl+/. |
 
 On a Mac, OpenBot Desktop's menu bar has them too, as other Mac apps do: **File → New

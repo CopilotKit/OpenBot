@@ -3,6 +3,8 @@ import type { ComponentType } from "react";
 import { ChannelItemContent } from "@/components/app-sidebar/channel-item-content";
 import { Badge } from "@/components/gallery/frame";
 import {
+  IconArchive,
+  IconArrowsVertical,
   IconLogout,
   IconMessages,
   IconPencil,
@@ -41,7 +43,9 @@ import { SettingsReadCard } from "./settings-read-card";
  * pin), each row opening its conversation. Who is in a group is drawn as the group's People list
  * says it. A change is the card every settings change leaves: its before and after, who it reaches,
  * and once made, the conversation as the list shows it now, or who is in the group now. Deleting
- * says it can't be undone, in the destructive tint, while it waits.
+ * says it can't be undone, in the destructive tint, while it waits. Archiving shows the conversation
+ * where it went (Search's Archived), unarchiving shows it back in the list, and moving a pin shows
+ * every pin in its new order with the one moved marked.
  *
  * Drawn from the tool's structured output alone, so it is the same live and after a reload, and for
  * a Bot connected over AG-UI as for a built-in one. Stacked for the chat column.
@@ -168,6 +172,9 @@ const ACTION_ICONS: Record<string, IconLike> = {
   add_person: IconUserPlus,
   remove_person: IconUserMinus,
   leave: IconLogout,
+  archive: IconArchive,
+  unarchive: IconArchive,
+  move_pin: IconArrowsVertical,
 };
 
 const iconOf = (action: string): IconLike =>
@@ -191,6 +198,12 @@ function askedTitle(args: Record<string, unknown>): string {
       return `Unpin ${which}`;
     case "delete":
       return `Delete ${which}`;
+    case "archive":
+      return `Archive ${which}`;
+    case "unarchive":
+      return `Unarchive ${which}`;
+    case "move_pin":
+      return `Move ${which} among your pins`;
     case "add_person":
       return person ? `Add ${person} to ${group}` : `Add someone to ${group}`;
     case "remove_person":
@@ -303,10 +316,40 @@ function ConversationChangeBody({
   const split = made ? { change } : splitUndo(change);
   const conversation = result?.conversation;
   const people = result?.people;
+  const pins = result?.conversations ?? [];
   const after =
-    !made || !conversation ? null : action === "rename" ||
+    !made || !conversation ? null : action === "move_pin" && pins.length > 0 ? (
+      <div data-pins-now="">
+        <CardLabel>Your pins now</CardLabel>
+        <CardRows className="bg-background p-1">
+          <ul aria-label="Pinned" className="flex flex-col gap-0.5">
+            {pins.map((pin) => (
+              <li
+                data-conversation-now={
+                  pin.id === conversation.id ? pin.id : undefined
+                }
+                key={pin.id}
+              >
+                <ConversationRow conversation={{ ...pin, current: false }} />
+              </li>
+            ))}
+          </ul>
+        </CardRows>
+      </div>
+    ) : action === "archive" ? (
+      <div data-conversation-now={conversation.id}>
+        <CardLabel>In Archived</CardLabel>
+        <CardRows className="bg-background p-1">
+          <ConversationRow
+            conversation={{ ...conversation, lastMessageAt: null }}
+          />
+        </CardRows>
+      </div>
+    ) : action === "rename" ||
       action === "pin" ||
-      action === "unpin" ? (
+      action === "unpin" ||
+      action === "unarchive" ||
+      action === "move_pin" ? (
       <div data-conversation-now={conversation.id}>
         <CardLabel>In your list</CardLabel>
         <CardRows className="bg-background p-1">

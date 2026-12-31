@@ -1,10 +1,437 @@
-import type { ReactNode } from "react";
+import {
+  createContext,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { IconArrowLeft, IconX } from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
+  type PanelFrame,
+  PanelPath,
+  type PanelPlace,
+} from "@/lib/sidebar-layout/panel-path";
+import { RAILS_TOGGLE_ID, useMedia, useShell } from "../shell-state";
 
-/** The side panel: beside the page on a wide window, over it below 1,120px, with its own Back. */
-export function SidePanelProvider({ children }: { children: ReactNode }) {
-  return children;
+/**
+ * THE SIDE PANEL: beside the page on a wide window, over it below 1,120px, with its own Back.
+ *
+ * A panel can be reached from several places, so Back goes to the panel this one was opened from
+ * (`PanelPath`), never to the browser's last page, and lands where the person left it: the same
+ * scroll, the same control focused. Closing it forgets the way back and puts focus where it was
+ * before the panel opened, or on the rails toggle when that control is gone.
+ *
+ * Below 1,120px it is the design system's Sheet, so the dialog role, aria-modal, the focus trap and
+ * the inert page all come from the primitive.
+ */
+
+/** Below this the panel opens over the page. */
+export const COMPACT_PANEL = "(max-width: 1119px)";
+
+const TITLE_ID = "side-panel-title";
+const BODY_ID = "side-panel-body";
+const PANEL_ID = "side-panel";
+
+export type SidePanel = {
+  /** Open `content` as the panel `place`, titled `label`. Opening a panel on the way back unwinds to it. */
+  open: (place: PanelPlace, label: string, content: ReactNode) => void;
+  /** Go back to the panel this one was opened from. */
+  back: () => void;
+  /** Close the panel. `focus: false` leaves focus where it is (a shortcut that moves on anyway). */
+  close: (options?: { focus?: boolean }) => void;
+  /** The panel shown, or null. */
+  current: PanelPlace | null;
+};
+
+const SidePanelContext = createContext<SidePanel | null>(null);
+
+export function useSidePanel(): SidePanel {
+  const panel = useContext(SidePanelContext);
+  if (!panel)
+    throw new Error("useSidePanel is used inside the new design's frame only.");
+  return panel;
 }
 
+type Shown = { place: PanelPlace; label: string; content: ReactNode };
+
+type HostState = {
+  compact: boolean;
+  shown: Shown | null;
+  backLabel: string | null;
+  width: number | null;
+  setWidth: (width: number | null) => void;
+  titleRef: React.RefObject<HTMLHeadingElement | null>;
+  bodyRef: React.RefObject<HTMLDivElement | null>;
+  panelRef: React.RefObject<HTMLElement | null>;
+  back: () => void;
+  close: (options?: { focus?: boolean }) => void;
+};
+
+const HostContext = createContext<HostState | null>(null);
+
+/** The element a click started on, kept for a moment: Safari doesn't focus a button it clicks. */
+function useClickedElement() {
+  const clicked = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const control = target?.closest<HTMLElement>(
+        "button, a[href], [role=button], [role=menuitem], [role=option], [tabindex]",
+      );
+      if (!control) return;
+      clicked.current = control;
+      queueMicrotask(() => {
+        if (clicked.current === control) clicked.current = null;
+      });
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, []);
+  return clicked;
+}
+
+const visible = (
+  element: HTMLElement | null | undefined,
+): element is HTMLElement =>
+  !!element?.isConnected && element.getClientRects().length > 0;
+
+export function SidePanelProvider({ children }: { children: ReactNode }) {
+  const shell = useShell();
+  const path = useRef(new PanelPath()).current;
+  // The content of each panel on the way back, so Back can draw it again.
+  const contents = useRef(new WeakMap<PanelFrame, ReactNode>()).current;
+  const [shown, setShown] = useState<Shown | null>(null);
+  const [width, setWidth] = useState<number | null>(null);
+  const [backLabel, setBackLabel] = useState<string | null>(null);
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  const opener = useRef<HTMLElement | null>(null);
+  const returning = useRef<PanelFrame | null | "title">(null);
+  const titleRef = useRef<HTMLHeadingElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLElement | null>(null);
+  const clicked = useClickedElement();
+  const { small, setRailsOpen } = shell;
+  const compact = useMedia(COMPACT_PANEL);
+  // A sheet over the page is never resized; a wide window starts again from the default.
+  useEffect(() => {
+    if (compact) setWidth(null);
+  }, [compact]);
+
+  /** The panel shown now, as a frame on the way back. */
+  const capture = useCallback((): PanelFrame | null => {
+    const now = shownRef.current;
+    if (!now) return null;
+    const element =
+      clicked.current ?? (document.activeElement as HTMLElement | null);
+    const focus =
+      element && panelRef.current?.contains(element) && element.id
+        ? element.id
+        : null;
+    const frame = path.capture({
+      ...now.place,
+      label: now.label,
+      top: bodyRef.current?.scrollTop ?? 0,
+      focus,
+    });
+    if (frame) contents.set(frame, now.content);
+    return frame;
+  }, [clicked, contents, path]);
+
+  const show = useCallback(
+    (next: Shown, frame: PanelFrame | null) => {
+      if (!shownRef.current) {
+        const element =
+          clicked.current ?? (document.activeElement as HTMLElement | null);
+        opener.current = element && element !== document.body ? element : null;
+      }
+      returning.current = frame ?? "title";
+      if (small) setRailsOpen(false);
+      setBackLabel(path.back ? path.backLabel() : null);
+      setShown(next);
+    },
+    [clicked, path, setRailsOpen, small],
+  );
+
+  const open = useCallback(
+    (place: PanelPlace, label: string, content: ReactNode) => {
+      const source = capture();
+      const frame = path.visit(place, source);
+      show({ place, label, content }, frame);
+    },
+    [capture, path, show],
+  );
+
+  const back = useCallback(() => {
+    const frame = path.back;
+    if (!frame) return;
+    path.visit(frame, frame);
+    const {
+      parent: _parent,
+      top: _top,
+      focus: _focus,
+      label,
+      ...place
+    } = frame;
+    show({ place, label, content: contents.get(frame) ?? null }, frame);
+  }, [contents, path, show]);
+
+  const close = useCallback(
+    ({ focus = true }: { focus?: boolean } = {}) => {
+      if (!shownRef.current) return;
+      path.clear();
+      setBackLabel(null);
+      setShown(null);
+      const target = opener.current;
+      opener.current = null;
+      if (!focus) return;
+      // After the panel is gone: the opener may sit under it, or be inert while it is open.
+      requestAnimationFrame(() => {
+        (visible(target)
+          ? target
+          : document.getElementById(RAILS_TOGGLE_ID)
+        )?.focus({
+          preventScroll: true,
+        });
+      });
+    },
+    [path],
+  );
+
+  // Once the panel is drawn: its title takes focus, then a panel returned to gets its place back.
+  useLayoutEffect(() => {
+    const frame = returning.current;
+    if (!shown || !frame) return;
+    returning.current = null;
+    titleRef.current?.focus({ preventScroll: true });
+    if (frame === "title") {
+      if (bodyRef.current) bodyRef.current.scrollTop = 0;
+      return;
+    }
+    if (bodyRef.current) bodyRef.current.scrollTop = frame.top;
+    if (frame.focus)
+      document.getElementById(frame.focus)?.focus({ preventScroll: true });
+  }, [shown]);
+
+  const api = useMemo<SidePanel>(
+    () => ({ open, back, close, current: shown?.place ?? null }),
+    [open, back, close, shown],
+  );
+  const host = useMemo<HostState>(
+    () => ({
+      compact,
+      shown,
+      backLabel,
+      width,
+      setWidth,
+      titleRef,
+      bodyRef,
+      panelRef,
+      back,
+      close,
+    }),
+    [compact, shown, backLabel, width, back, close],
+  );
+  return (
+    <SidePanelContext.Provider value={api}>
+      <HostContext.Provider value={host}>{children}</HostContext.Provider>
+    </SidePanelContext.Provider>
+  );
+}
+
+/** The panel itself: the last column of the frame on a wide window, a sheet over the page below. */
 export function SidePanelHost() {
-  return null;
+  const host = useContext(HostContext);
+  if (!host?.shown) return null;
+  if (host.compact) {
+    return (
+      <Sheet
+        open
+        onOpenChange={(open) => {
+          if (!open) host.close();
+        }}
+      >
+        <SheetContent
+          aria-describedby={undefined}
+          className="side-panel"
+          data-compact=""
+          finalFocus={false}
+          id={PANEL_ID}
+          initialFocus={host.titleRef}
+          ref={(element) => {
+            host.panelRef.current = element;
+          }}
+          showCloseButton={false}
+          side="right"
+        >
+          <PanelHead compact />
+          <PanelBody />
+        </SheetContent>
+      </Sheet>
+    );
+  }
+  return <WidePanel />;
+}
+
+function WidePanel() {
+  const host = useContext(HostContext);
+  if (!host) return null;
+  return (
+    <aside
+      aria-labelledby={TITLE_ID}
+      className="side-panel"
+      id={PANEL_ID}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        event.preventDefault();
+        host.close();
+      }}
+      ref={(element) => {
+        host.panelRef.current = element;
+      }}
+      style={host.width === null ? undefined : { width: host.width }}
+    >
+      <ResizeGrip />
+      <PanelHead />
+      <PanelBody />
+    </aside>
+  );
+}
+
+function PanelHead({ compact = false }: { compact?: boolean }) {
+  const host = useContext(HostContext);
+  if (!host?.shown) return null;
+  const titleProps = {
+    className: "side-panel-title",
+    id: TITLE_ID,
+    ref: host.titleRef,
+    tabIndex: -1,
+    children: host.shown.label,
+  };
+  return (
+    <div className="side-panel-head">
+      {host.backLabel ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                aria-label="Back"
+                className="side-panel-back"
+                data-panel-back=""
+                onClick={host.back}
+                size="icon"
+                variant="ghost"
+              >
+                <IconArrowLeft aria-hidden />
+              </Button>
+            }
+          />
+          <TooltipContent side="bottom">{host.backLabel}</TooltipContent>
+        </Tooltip>
+      ) : null}
+      {compact ? <SheetTitle {...titleProps} /> : <h2 {...titleProps} />}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              aria-label="Close panel"
+              className="side-panel-close"
+              onClick={() => host.close()}
+              size="icon"
+              variant="ghost"
+            >
+              <IconX aria-hidden />
+            </Button>
+          }
+        />
+        <TooltipContent side="bottom">Close panel</TooltipContent>
+      </Tooltip>
+    </div>
+  );
+}
+
+function PanelBody() {
+  const host = useContext(HostContext);
+  if (!host?.shown) return null;
+  return (
+    <div className="side-panel-body" id={BODY_ID} ref={host.bodyRef}>
+      {host.shown.content}
+    </div>
+  );
+}
+
+/** The panel's narrowest width, and the room the page keeps beside it. */
+const MIN_PANEL = 316;
+const PAGE_ROOM = 350;
+
+/** The width a drag or a key asks for, held between the panel's narrowest and the room there is. */
+export function panelWidth(
+  asked: number,
+  window: number,
+  rails: number,
+): number {
+  return Math.max(
+    MIN_PANEL,
+    Math.min(asked, window - rails - PAGE_ROOM, window * 0.55),
+  );
+}
+
+/**
+ * The grip on the panel's edge: drag it to resize, click it to switch between a wide panel (48% of
+ * the window) and the default, or press ← and → for 32px at a time.
+ */
+function ResizeGrip() {
+  const host = useContext(HostContext);
+  const origin = useRef(0);
+  const dragged = useRef(false);
+  if (!host) return null;
+  const size = (asked: number) => {
+    const rails =
+      document.querySelector<HTMLElement>(".shell-rails")?.offsetWidth ?? 0;
+    host.setWidth(panelWidth(asked, window.innerWidth, rails));
+  };
+  return (
+    <button
+      aria-controls={PANEL_ID}
+      aria-label="Toggle wider panel"
+      className="side-panel-grip"
+      onClick={(event) => {
+        if (dragged.current && event.detail) return;
+        if (host.width === null) size(window.innerWidth * 0.48);
+        else host.setWidth(null);
+      }}
+      onKeyDown={(event: ReactKeyboardEvent<HTMLButtonElement>) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        const now = host.panelRef.current?.offsetWidth ?? 0;
+        size(now + (event.key === "ArrowLeft" ? 32 : -32));
+      }}
+      onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) => {
+        origin.current = event.clientX;
+        dragged.current = false;
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event: ReactPointerEvent<HTMLButtonElement>) => {
+        if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+        if (Math.abs(event.clientX - origin.current) < 3) return;
+        dragged.current = true;
+        size(window.innerWidth - event.clientX);
+      }}
+      title="Drag to resize or click to toggle width"
+      type="button"
+    />
+  );
 }
