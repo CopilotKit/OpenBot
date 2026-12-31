@@ -13,7 +13,7 @@
 
 export const clamp = (min: number, max: number, value: number) => {
   "worklet";
-  return value > max ? max : value < min ? min : value;
+  return Math.min(max, Math.max(min, value));
 };
 
 /** How far a finger travels on a grip before it lifts the row. */

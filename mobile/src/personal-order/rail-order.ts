@@ -188,7 +188,10 @@ export function groupStepRequest(
   return direction < 0 ? { before: anchorOf(over) } : { after: anchorOf(over) };
 }
 
-/** The request that moves a group right before or after a top-level place (a dropped group). */
+/**
+ * The request that moves a group right before or after a top-level place (a dropped group); null when the group
+ * already sits there.
+ */
 export function groupMoveRequest(
   order: BotOrder,
   groupId: string,
@@ -196,6 +199,10 @@ export function groupMoveRequest(
   before: boolean,
 ): UpdateBotGroupRequest | null {
   if (over.kind === "group" && over.id === groupId) return null;
+  const units = topUnits(order);
+  const from = units.findIndex((u) => u.kind === "group" && u.id === groupId);
+  const at = units.findIndex((u) => u.kind === over.kind && u.id === over.id);
+  if (from >= 0 && at >= 0 && at === from + (before ? 1 : -1)) return null;
   return before ? { before: anchorOf(over) } : { after: anchorOf(over) };
 }
 
