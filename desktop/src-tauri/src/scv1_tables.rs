@@ -774,7 +774,7 @@ pub fn not_arrived(carried: &HashMap<String, u64>, verification: &Verification) 
             .find(|verified| verified.kind == kind)
             .map(|verified| {
                 let left_out = if learned {
-                    verified.left_out.max(skills_said_left_out(verification))
+                    skills_said_left_out(verification)
                 } else {
                     verified.left_out
                 };
@@ -797,14 +797,23 @@ pub fn not_arrived(carried: &HashMap<String, u64>, verification: &Verification) 
     said
 }
 
-/// How many learned skills the check says weren't brought (`Verification::learned_skills`). They
-/// aren't missing: they keep the earlier OpenBot another way (`move_waiting::Waiting::skills_left_out`).
-fn skills_said_left_out(verification: &Verification) -> u64 {
-    let Some(said) = &verification.learned_skills else {
-        return 0;
-    };
-    let named = said["leftOutNames"].as_array().map_or(0, Vec::len) as u64;
-    named.saturating_add(said["leftOutOthers"].as_u64().unwrap_or(0))
+/// How many learned skills the check says weren't brought: by their row count or by
+/// `Verification::learned_skills`, whichever says more. They aren't missing here: they keep the earlier
+/// OpenBot another way (`scv1_learning::unexplained`, `move_waiting::Waiting::skills_left_out`).
+pub fn skills_said_left_out(verification: &Verification) -> u64 {
+    let kind = format!("{ROWS}{LEARNED_SKILLS}");
+    let counted = verification
+        .kinds
+        .iter()
+        .filter(|verified| verified.kind == kind)
+        .map(|verified| verified.left_out)
+        .max()
+        .unwrap_or(0);
+    let said = verification.learned_skills.as_ref().map_or(0, |said| {
+        let named = said["leftOutNames"].as_array().map_or(0, Vec::len) as u64;
+        named.saturating_add(said["leftOutOthers"].as_u64().unwrap_or(0))
+    });
+    counted.max(said)
 }
 
 /// Of `keeps`, what needs no answer from the check: what no move carries, and what didn't leave.
