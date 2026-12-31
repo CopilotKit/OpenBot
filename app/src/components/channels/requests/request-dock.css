@@ -302,21 +302,22 @@
   margin-top: 12px;
 }
 
-/* A quick reply: the Button's `choice` variant, sized as the design's. */
+/* A quick reply: the Button's `choice` variant (its type too), sized as the design's. */
 .request-dock [data-kind="question"] .rd-choices button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   height: auto;
-  font-size: 13px;
   line-height: 1.3;
-  font-weight: 550;
   padding: 7px 13px;
   min-height: 34px;
 }
 
+/* Write a reply is a plain button, so it takes the quick replies' type by hand. */
 .request-dock [data-kind="question"] .rd-choices .rd-ask-other {
+  font-size: 13px;
+  font-weight: 550;
   color: var(--rd-muted);
   padding-inline: 10px;
 }
@@ -554,14 +555,10 @@
   }
 }
 
-/* The phone layout (the design's `phone` variant, app/src/redesign.css): every target 44px. */
+/* A finger or a phone's window (the design's `tap` variant, app/src/redesign.css): every target 44px. */
 .request-dock {
-  @variant phone {
+  @variant tap {
     --rd-hit: 44px;
-    padding-block: 10px 4px;
-    &[data-folded] {
-      padding-block: 2px;
-    }
     & [data-kind] .rd-choices button,
     & .rd-alert .rd-choices button {
       min-width: 44px;
@@ -571,11 +568,21 @@
       min-width: 44px;
       min-height: 44px;
     }
-    & .rd-manage button {
-      padding-inline: 6px;
-    }
     & .rd-top .rd-pages button {
       min-width: 44px;
+    }
+  }
+}
+
+/* The phone layout (the design's `phone` variant): tighter bands around those targets. */
+.request-dock {
+  @variant phone {
+    padding-block: 10px 4px;
+    &[data-folded] {
+      padding-block: 2px;
+    }
+    & .rd-manage button {
+      padding-inline: 6px;
     }
     &[data-editing] {
       padding-block: 9px 11px;
