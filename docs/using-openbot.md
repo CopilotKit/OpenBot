@@ -68,7 +68,7 @@ to start a conversation with it. **All Bots** opens the Bots page, with the rest
 
 ### Choose which Bot answers
 
-Type @ to choose another Bot, or start your message with a Bot's name ("Chief of Staff,
+Type @ to choose another Bot, or start your message with a Bot's name ("Research,
 plan my week"), say hi to it by name ("hi Research, …"), or ask it by name ("ask Research to …"): the
 line above the box names the Bot your message goes to. A Bot only mentioned along the way ("don't
 tell Research") isn't chosen. If your message names two Bots, OpenBot asks you to pick one with @. A
@@ -89,9 +89,10 @@ A link can open OpenBot with a message already typed in the box. Nothing is sent
 
 - `/?ask=<words>` opens Home with the words in the box. Words that start with a Bot's name go to that
   Bot when you send them.
-- `/?bot=chief-of-staff&ask=<words>` opens Home's box for your own Chief of Staff, whoever opens the
-  link. `?bot=` also takes a Bot's id, or `general-assistant` for your own General Assistant.
-- `/chief-of-staff?ask=<words>` opens your Chief of Staff's conversation with the words in its box.
+- `/?bot=chief-of-staff&ask=<words>` opens Home's box for the Bot that runs your own checks across
+  Bots, whoever opens the link. `?bot=` also takes a Bot's id, or `general-assistant` for your own General Assistant.
+- `/chief-of-staff?ask=<words>` opens the conversation of the Bot that runs your checks across Bots,
+  with the words in its box.
 - `/channel/<conversation id>?ask=<words>` does the same for any conversation of yours.
 
 ## Find a Bot or a conversation
@@ -367,7 +368,7 @@ named for it. Once you answer, the card folds into one line that says what you c
 way when you open the conversation again.
 
 The same question reaches you wherever you would see it: the card in the conversation in the web app,
-OpenBot Desktop and OpenBot Mobile, **Needs you** at the top of Conversations, and Slack or Teams
+OpenBot Desktop and OpenBot Mobile, your Inbox under **For review**, and Slack or Teams
 when the run came from there. Answer it in any of them and it shows as answered in the others. Outside the
 conversation, **Look at it** opens the conversation so you can see the steps first. OpenBot Mobile
 shows the card and what was answered; answer it in OpenBot on your computer, or in Slack or Teams.
@@ -786,7 +787,7 @@ under your name and the Bot's.
 
 Some pages stop a Bot until a person steps in: a security check such as Cloudflare's, a CAPTCHA, a
 passkey. The Bot can also ask you to take over itself. Either way the conversation shows a card,
-**needs you**, under the step that stopped, with the Bot's screen in it:
+**Needs your input**, under the step that stopped, with the Bot's screen in it:
 
 1. Press **Take control**. The Bot's browser opens, with you in control.
 2. Do what the card asks, such as passing the check.
@@ -849,7 +850,7 @@ go together), and the card names each of them.
 
 When a page stops a Bot until a person steps in (a security check such as Cloudflare's, a CAPTCHA,
 a passkey), or the Bot asks you to take over, OpenBot Mobile shows a card in the conversation:
-**needs you**, with what the Bot needs and **Waiting on you**. Press **Take control** to open the
+**Needs your input**, with what the Bot needs and **Waiting on you**. Press **Take control** to open the
 Bot's computer with you in control, do what the card asks, then go back. The Bot carries on. Press
 **Cancel request** if you don't want to, and the Bot is told nobody took over. If a site's check keeps
 coming back, go back anyway: the site may not let the Bot's browser in, and the Bot doesn't ask you to

@@ -261,13 +261,13 @@ Native's, and builds its own only when neither fits. The development build shows
   the store's build), which a person can copy into a bug report. What only a computer has
   (the computer, the setup checklist, troubleshooting logs) and an admin's consoles stay on the web
   app.
-- **Tasks is one place**, a tab, the web app's Tasks tab at a phone's size: Needs you (approvals
+- **Inbox is one place**, a tab, the web app's Inbox at a phone's size: For review (approvals
   and questions from the person's Bots, what their proactivity raised, and the tasks that wait on
-  the person, Now first), Being handled, and today's Done, folded. While this phone isn't told, its
+  the person, Now first), In progress, and Done today, folded. While this phone isn't told, its
   switch is the first row; once it is, the switch goes. Which kinds go where is Account,
-  Notifications. Its header button opens the Chief of Staff's conversation. The addresses
-  `needs-you` and `tasks` go there; `chief-of-staff` opens the Chief of Staff's conversation, which
-  is what the morning brief's notification opens. It was Notifications; its route keeps that name.
+  Notifications. The addresses `needs-you` and `tasks` go there; `chief-of-staff` opens the
+  conversation of the Bot that runs the person's checks across Bots, which is what the morning
+  brief's notification opens. It was Notifications; its route keeps that name.
 - **A tab's own list runs to the screen's edges, with no card** (`ListRow`): Chats, Bots,
   Tasks, and Organizations, where an organization is a row with its letter and the one
   worked in has the tick. A
@@ -315,7 +315,7 @@ Native's, and builds its own only when neither fits. The development build shows
   `mobile/src/carry-on.ts`); `mobile/tests/app-access-words.test.ts` holds its words to the web
   app's. A Team Bot's ask is its consent card. An approval is the web app's decision card, each
   answer with what it does. A Bot's computer waiting on the person (a check the page raised, the
-  Bot asking for help or for a value) is the web app's "needs you" card, read from the computer's
+  Bot asking for help or for a value) is the web app's "Needs your input" card, read from the computer's
   control state until it is answered, with Take control opening the Bot's Computer and Cancel
   request; once over, one line under its step says what came of it (`mobile/src/browser-wait.ts`).
   A refused or broken step says so ("Blocked: …", "…, didn't work"), a
