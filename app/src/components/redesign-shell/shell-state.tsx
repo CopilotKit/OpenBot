@@ -1,3 +1,4 @@
+import { PHONE } from "@openbot/tokens/redesign";
 import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import {
@@ -47,8 +48,8 @@ export function useShell(): ShellState {
   return shell;
 }
 
-/** The same small-screen test the design uses: a narrow window, or a short and fairly narrow one. */
-export const SMALL_SCREEN = "(max-width: 820px), (max-width: 950px) and (max-height: 500px)";
+/** The phone layout, the same test as the `phone:` variant: one definition, in the tokens. */
+export const SMALL_SCREEN = PHONE;
 
 export function useMedia(query: string): boolean {
   const [matches, setMatches] = useState(
