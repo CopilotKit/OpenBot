@@ -4660,6 +4660,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConversationResponse'
+              examples:
+                subthread:
+                  value:
+                    conversation:
+                      id: channel_7d1c
+                      name: Research Assistant
+                      botIds:
+                        - research-assistant
+                      threadId: thread_8e2b
+                      active: true
+                      lastMessageAt: null
+                      originConversationId: channel_3b8e
+                      driver: person
+                      tookOver: false
+                      run: 0
+                      unread: false
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -47059,7 +47075,7 @@ components:
       x-extensible-enum:
         - person
         - bot
-      description: 'Who drives the conversation, so who its next step waits on: person, the people in it, as in a conversation a person started; bot, a Bot, as in a task''s own conversation, which a Bot works through on its own. Absent from a server that predates it. An app reads absence and a value it doesn''t know alike: as person.'
+      description: 'Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task''s own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn''t know alike: as person.'
     ConversationTookOver:
       type: boolean
       description: 'For a subthread: true while the caller has taken it over from its Bot (takeOverConversation), so it can be handed back (handBackConversation). A subthread the caller started themselves is driven by them without being taken over.'
