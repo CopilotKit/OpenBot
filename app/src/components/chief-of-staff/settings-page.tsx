@@ -59,6 +59,7 @@ import {
   NEW_BOTS_JOIN,
   type Route,
   routeOf,
+  useBotFinishes,
   useBotSeeds,
 } from "./coverage-rows";
 import { MorningBriefRow } from "./morning-brief-row";
@@ -185,6 +186,7 @@ export function ChiefOfStaffSettingsPage() {
 function BotRow({
   bot,
   seed,
+  finish,
   enabled,
   route,
   disabled,
@@ -192,6 +194,7 @@ function BotRow({
 }: {
   bot: CoveredBot;
   seed: string;
+  finish: string | null | undefined;
   enabled: boolean;
   route: Route;
   disabled: boolean;
@@ -207,7 +210,12 @@ function BotRow({
         to="/bots/$agentId/proactivity"
       >
         <ItemMedia>
-          <AbstractAvatar name={bot.name} seed={seed} size={28} />
+          <AbstractAvatar
+            finish={finish}
+            name={bot.name}
+            seed={seed}
+            size={28}
+          />
         </ItemMedia>
         <ItemContent>
           <ItemTitle>
@@ -250,6 +258,7 @@ function BotsSection({
     updateChiefOfStaffCoverageMutationOptions(queryClient),
   );
   const seeds = useBotSeeds();
+  const finishes = useBotFinishes();
   const pending: CoverageChange | undefined = update.isPending
     ? update.variables
     : undefined;
@@ -291,6 +300,7 @@ function BotsSection({
                   bot={bot}
                   disabled={off === "admin" || update.isPending}
                   enabled={shown.enabled}
+                  finish={finishes?.get(bot.botId)}
                   onEnabled={(next) =>
                     update.mutate({ botId: bot.botId, enabled: next })
                   }

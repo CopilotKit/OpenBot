@@ -290,40 +290,12 @@ export function IsolatedRow({
    */
   words?: { title: string; description: string };
 }) {
-  const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
-  const { data: mine } = useQuery(myCapabilitiesQueryOptions());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<Failure | null>(null);
-  const available = capabilities?.isolatedBots ?? false;
-  // OpenBot Cloud gives each person one computer; the row says so and where a Bot can have its own.
-  const cloud = capabilities?.hostedSignIn === true;
-  const allowed = mine?.capabilities.isolatedComputers !== false;
-  const isPublic = agent.visibility === "public";
-  // A Bot that comes with OpenBot belongs to nobody, and the switch is a person's.
-  const editable =
-    agent.canManage &&
-    !agent.systemOwned &&
-    (agent.isolated || (available && allowed));
-
-  // Whether the row says this OpenBot can't give a Bot a computer of its own.
-  const deploymentCant = agent.isolated
-    ? !agent.isolationActive && agent.isolationOffReason === "deployment"
-    : !available;
-  const summary = agent.systemOwned
-    ? "Comes with OpenBot, so it runs on the computer of whoever is using it."
-    : agent.isolated
-      ? agent.isolationActive
-        ? (words?.description ?? isolatedExplained(isPublic))
-        : agent.isolationOffReason === "admin"
-          ? ISOLATION_WITHDRAWN
-          : agent.isolationOffReason === "deployment"
-            ? isolationGone(cloud)
-            : sharedSummary(isPublic)
-      : !available
-        ? isolationUnavailable(cloud)
-        : !allowed && agent.canManage
-          ? ISOLATION_NOT_ALLOWED
-          : (words?.description ?? sharedSummary(isPublic));
+  const { cloud, deploymentCant, editable, summary } = useIsolatedState(
+    agent,
+    words?.description,
+  );
 
   return (
     <Item size="sm">
@@ -364,6 +336,48 @@ export function IsolatedRow({
       </ItemActions>
     </Item>
   );
+}
+
+/**
+ * The Isolated switch's state, for every row that draws it (`IsolatedRow`, and Bot settings in the
+ * new design): whether it may be switched, and what is actually happening, in words. `working` is the
+ * sentence said wherever the switch does what it says (on and working, or off and free to turn on);
+ * every other case keeps its own sentence (withdrawn, gone, unavailable).
+ */
+export function useIsolatedState(agent: AgentProfile, working?: string) {
+  const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
+  const { data: mine } = useQuery(myCapabilitiesQueryOptions());
+  const available = capabilities?.isolatedBots ?? false;
+  // OpenBot Cloud gives each person one computer; the row says so and where a Bot can have its own.
+  const cloud = capabilities?.hostedSignIn === true;
+  const allowed = mine?.capabilities.isolatedComputers !== false;
+  const isPublic = agent.visibility === "public";
+  // A Bot that comes with OpenBot belongs to nobody, and the switch is a person's.
+  const editable =
+    agent.canManage &&
+    !agent.systemOwned &&
+    (agent.isolated || (available && allowed));
+
+  // Whether the row says this OpenBot can't give a Bot a computer of its own.
+  const deploymentCant = agent.isolated
+    ? !agent.isolationActive && agent.isolationOffReason === "deployment"
+    : !available;
+  const summary = agent.systemOwned
+    ? "Comes with OpenBot, so it runs on the computer of whoever is using it."
+    : agent.isolated
+      ? agent.isolationActive
+        ? (working ?? isolatedExplained(isPublic))
+        : agent.isolationOffReason === "admin"
+          ? ISOLATION_WITHDRAWN
+          : agent.isolationOffReason === "deployment"
+            ? isolationGone(cloud)
+            : sharedSummary(isPublic)
+      : !available
+        ? isolationUnavailable(cloud)
+        : !allowed && agent.canManage
+          ? ISOLATION_NOT_ALLOWED
+          : (working ?? sharedSummary(isPublic));
+  return { cloud, deploymentCant, editable, summary };
 }
 
 /** Where a Bot without a computer of its own runs: on the computer of whoever is using it. */

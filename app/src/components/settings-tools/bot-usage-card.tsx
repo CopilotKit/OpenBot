@@ -1,5 +1,4 @@
 import { Fragment } from "react";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import {
   MostActiveRows,
   PerDayChart,
@@ -7,7 +6,6 @@ import {
   UsageTiles,
   useModelName,
 } from "@/components/bot-admin/usage-parts";
-import { useBotSeeds } from "@/components/chief-of-staff/coverage-rows";
 import { IconChartBar } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-parts";
 import {
@@ -29,6 +27,7 @@ import {
 } from "@/lib/bot-usage/words";
 import { CardLabel } from "./admin-card-parts";
 import type { BotUsageResult } from "./bot-usage-tool-results";
+import { CardBotOrb } from "./card-bot";
 import type { SettingsToolCallState } from "./registry";
 import { openScreen } from "./screen-link";
 import { SettingsReadCard } from "./settings-read-card";
@@ -86,7 +85,6 @@ function OrganizationPart({
   days: number;
 }) {
   const modelName = useModelName();
-  const seeds = useBotSeeds();
   const more = organization.bots.active - organization.byBot.length;
   return (
     <>
@@ -106,9 +104,8 @@ function OrganizationPart({
                 {index > 0 ? <Separator /> : null}
                 <Item className="flex-nowrap" data-bot={row.botId} size="sm">
                   <ItemMedia>
-                    <AbstractAvatar
-                      name={row.name}
-                      seed={seeds?.get(row.botId) || row.botId}
+                    <CardBotOrb
+                      bot={{ ...row, id: row.botId, name: row.name }}
                       size={28}
                     />
                   </ItemMedia>
@@ -171,8 +168,10 @@ export function BotUsageCard({
       ? "Every Bot"
       : (result?.bot?.name ?? "A Bot's activity");
   const [screen] = result?.screens ?? [];
+  const bot = result?.bot;
   return (
     <SettingsReadCard
+      bot={bot ? { ...bot, id: bot.botId, name: bot.name } : null}
       caption={period}
       icon={IconChartBar}
       reason={message}

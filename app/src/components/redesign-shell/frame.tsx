@@ -1,5 +1,9 @@
-import { Outlet } from "@tanstack/react-router";
+import { Outlet, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
+import {
+  DuplicateBotProvider,
+  openDuplicateInMaker,
+} from "@/components/bot-settings/duplicate-bot";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ItemDialog } from "@/components/items/item-page";
@@ -51,14 +55,16 @@ export function RedesignFrame({
       delete root.dataset.redesign;
     };
   }, []);
-  // TODO(A6): wrap in DuplicateBotProvider open={(botId) => …} (duplicate-bot.tsx) once A6 is fused.
+  // Duplicate Bot, in Bot settings' Setup, opens New Bot as the copy.
   return (
     <KeptStateProvider>
-      <ShellProvider>
-        <SidePanelProvider>
-          <Shell list={list} />
-        </SidePanelProvider>
-      </ShellProvider>
+      <DuplicateBotProvider open={openDuplicateInMaker}>
+        <ShellProvider>
+          <SidePanelProvider>
+            <Shell list={list} />
+          </SidePanelProvider>
+        </ShellProvider>
+      </DuplicateBotProvider>
     </KeptStateProvider>
   );
 }
@@ -80,6 +86,13 @@ function Shell({ list }: { list?: ReactNode }) {
   const panel = useSidePanel();
   const openPhoneList = useOpenPhoneList();
   useShellHotkeys();
+  // Inbox is across every Bot, so its pages have no Bot's subthread list beside them: the rail, then
+  // Inbox, as the design draws it.
+  const atInbox = useRouterState({
+    select: (state) =>
+      state.location.pathname === "/inbox" ||
+      state.location.pathname.startsWith("/inbox/"),
+  });
   const overlay = shell.small && shell.railsOpen;
   // A desktop keeps the Bot rail when the list is hidden; focus mode, and a small screen's closed
   // rails, hide both.
@@ -105,7 +118,7 @@ function Shell({ list }: { list?: ReactNode }) {
         <BotRail />
         <div
           className="shell-list"
-          hidden={rails === "list-closed"}
+          hidden={rails === "list-closed" || atInbox}
           id={LIST_ID}
         >
           {list ?? <SubthreadList />}

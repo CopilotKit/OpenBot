@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/item";
 import { useOpenAppPage } from "@/lib/connections/open-app-page";
 import { relativeTime } from "@/lib/relative-time";
+import { CardBotOrb, cardBotOf, namedBotOf } from "./card-bot";
 import { OwnRow, OwnSection } from "./own-rows";
 import type { SettingsToolCardProps } from "./registry";
 import { openScreen, type SettingsScreenLink } from "./screen-link";
@@ -93,7 +94,15 @@ type Browser = {
   connectedAt?: string | null;
   lastUsedAt?: string | null;
 };
-type Folder = { id: string; folder: string; botId?: string; botName: string };
+type Folder = {
+  id: string;
+  folder: string;
+  botId?: string;
+  botName: string;
+  /** Its Bot's seed and saved finish (null: none chosen); absent from an older server. */
+  botAvatarSeed?: string;
+  botFinish?: string | null;
+};
 /** A site a person signed a Bot's browser in to, as the Bot's Computer page lists it. */
 type SignIn = { site: string; host?: string; signedInAt?: string };
 type Done = { kind: string; label: string; detail?: string | null };
@@ -122,7 +131,16 @@ export type ConnectionsOutput = {
   savedLogins?: SavedLogin[];
   browsers?: Browser[];
   folders?: Folder[];
-  signIns?: { bot: { id: string; name: string }; sites: SignIn[] };
+  /** The Bot, with its seed and saved finish (null: none chosen) where the server sends them. */
+  signIns?: {
+    bot: {
+      id: string;
+      name: string;
+      avatarSeed?: string;
+      finish?: string | null;
+    };
+    sites: SignIn[];
+  };
   keyCheck?: KeyCheck;
   done?: Done;
   screen?: { label: string; path: string };
@@ -491,7 +509,7 @@ function ConnectionsList({
         >
           {output.folders.map((folder) => (
             <OwnRow
-              description={`${folder.botName} · Read-only`}
+              description={<FolderBot folder={folder} />}
               id={folder.id}
               key={folder.id}
               media={<IconFolder />}
@@ -501,6 +519,18 @@ function ConnectionsList({
         </OwnSection>
       ) : null}
     </SettingsReadCard>
+  );
+}
+
+/** The Bot that reads a folder, its orb beside its name, and that it only reads. */
+function FolderBot({ folder }: { folder: Folder }) {
+  const bot = namedBotOf(folder);
+  if (!bot) return `${folder.botName} · Read-only`;
+  return (
+    <span className="inline-flex items-center gap-1">
+      <CardBotOrb bot={bot} size={14} />
+      {`${folder.botName} · Read-only`}
+    </span>
   );
 }
 
@@ -548,6 +578,7 @@ function SignInsList({
     : undefined;
   return (
     <SettingsReadCard
+      bot={cardBotOf(signIns?.bot) ?? null}
       caption={output.summary ?? "The sites a Bot stays signed in to."}
       icon={IconWorld}
       state={state}

@@ -1,0 +1,285 @@
+/*
+ * Bot settings in the side panel (the new design's measured values). The panel's own box, head and
+ * body padding are the side panel's (redesign-shell/side-panel/panel.css); this is its content:
+ * the intro (padding 10/10/16, gap 12), rows 48px tall (padding 11px 10px, gap 12, corners 3px,
+ * 13.5px; 15px on a phone), and a rule between the groups.
+ */
+
+/* The title is 16px here (18px on a phone), and the head keeps 8px at its end for Pin and Close. */
+:root[data-redesign] .side-panel:has(.bot-settings) .side-panel-title {
+  font-size: 16px;
+  letter-spacing: -0.025em;
+  user-select: none;
+}
+:root[data-redesign]
+  .side-panel:not([data-phone]):has(.bot-settings)
+  .side-panel-head {
+  padding-inline: 20px 8px;
+}
+:root[data-redesign]
+  .side-panel[data-phone]:has(.bot-settings)
+  .side-panel-title {
+  font-size: 18px;
+}
+
+/* Pin Bot, beside Close: 44px to touch, the ink and a hover fill while pinned. */
+:root[data-redesign] .side-panel-head .bot-settings-pin {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .side-panel-head .bot-settings-pin > svg {
+  width: 18px;
+  height: 18px;
+}
+:root[data-redesign] .side-panel-head .bot-settings-pin[aria-pressed="true"] {
+  color: var(--foreground);
+  background: var(--accent);
+}
+:root[data-redesign] .side-panel-head .bot-settings-pin:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+:root[data-redesign] .bot-settings {
+  font-size: 14px;
+  line-height: 1.42;
+  color: var(--foreground);
+}
+
+/* ---------- The intro ---------- */
+
+:root[data-redesign] .bot-settings-intro {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px 16px;
+}
+:root[data-redesign] .bot-settings-intro > div {
+  min-width: 0;
+}
+:root[data-redesign] .bot-settings-intro strong {
+  display: block;
+  margin-bottom: 3px;
+  font-weight: 570;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+:root[data-redesign] .bot-settings-intro p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--muted-foreground);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+:root[data-redesign] .bot-settings-intro[data-full] p {
+  display: block;
+  overflow: visible;
+}
+:root[data-redesign] .bot-settings-palette {
+  margin: 0 0 12px;
+}
+
+/* ---------- Rows ---------- */
+
+:root[data-redesign] .bot-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 11px 10px;
+  border-radius: var(--radius-md);
+  background: none;
+  font-size: 13.5px;
+  line-height: 1.42;
+  text-align: left;
+  color: var(--foreground);
+  -webkit-tap-highlight-color: transparent;
+}
+:root[data-redesign] .bot-settings-row:has(b + em) {
+  min-height: 60px;
+}
+:root[data-redesign] .bot-settings-row:hover,
+:root[data-redesign] .bot-settings-row:active {
+  background: var(--accent);
+}
+:root[data-redesign] .bot-settings-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+:root[data-redesign] .bot-settings-row:disabled {
+  cursor: default;
+}
+:root[data-redesign] .bot-settings-row > .bot-settings-glyph {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .bot-settings-row > .bot-settings-chevron {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .bot-settings-text {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+:root[data-redesign] .bot-settings-text b {
+  display: block;
+  font-weight: 510;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:root[data-redesign] .bot-settings-text em {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 2px;
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 420;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+/* People see the whole effect of a switch before changing it. */
+:root[data-redesign] .bot-settings-row[role="switch"] .bot-settings-text em {
+  display: block;
+  overflow: visible;
+}
+:root[data-redesign] .bot-settings-value {
+  flex: none;
+  max-width: 44%;
+  margin-left: auto;
+  overflow: hidden;
+  font-style: normal;
+  font-size: 12.5px;
+  font-weight: 420;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A switch's track: 34 × 20, the enabled colour and a tick when on, a ring when off. */
+:root[data-redesign] .bot-settings-track {
+  position: relative;
+  display: block;
+  flex: none;
+  box-sizing: border-box;
+  width: 34px;
+  height: 20px;
+  padding: 3px;
+  border-radius: 20px;
+  background: color-mix(
+    in srgb,
+    var(--muted-foreground) 64%,
+    var(--background)
+  );
+}
+:root[data-redesign] .bot-settings-track::before {
+  content: "";
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 2px #0002;
+}
+:root[data-redesign] .bot-settings-track[data-on="true"] {
+  background: var(--enabled);
+}
+:root[data-redesign] .bot-settings-track[data-on="true"]::before {
+  transform: translateX(14px);
+}
+:root[data-redesign] .bot-settings-track[data-on="true"]::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 7px;
+  width: 6px;
+  height: 3px;
+  border: solid white;
+  border-width: 0 0 1.6px 1.6px;
+  transform: rotate(-45deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-redesign] .bot-settings-track {
+    transition: background-color 0.15s ease-out;
+  }
+  :root[data-redesign] .bot-settings-track::before {
+    transition: transform 0.17s ease-out;
+  }
+}
+@media (forced-colors: active) {
+  :root[data-redesign] .bot-settings-track {
+    forced-color-adjust: none;
+    outline: 1px solid CanvasText;
+  }
+}
+
+/* ---------- Groups, headings and copy ---------- */
+
+:root[data-redesign] .bot-settings-group {
+  margin: 9px 10px 0;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+}
+:root[data-redesign] .bot-settings-group > .bot-settings-row {
+  width: calc(100% + 20px);
+  margin-inline: -10px;
+}
+:root[data-redesign] .bot-settings-subhead {
+  margin: 15px 10px 7px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 530;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .bot-settings-copy {
+  margin: 8px 10px 14px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+:root[data-redesign] .bot-settings-copy[data-standing] {
+  color: var(--foreground);
+}
+:root[data-redesign] .bot-settings-refused {
+  margin: 4px 10px 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--destructive);
+}
+
+/* ---------- Phone (the panel's own phone layout, `data-phone`) ---------- */
+
+:root[data-redesign] .side-panel[data-phone] .bot-settings-row {
+  font-size: 15px;
+}
+:root[data-redesign] .side-panel[data-phone] .bot-settings-text em {
+  font-size: 13px;
+}
+:root[data-redesign]
+  .side-panel[data-phone]
+  :is(.bot-settings-copy, .bot-settings-intro p) {
+  font-size: 15px;
+}

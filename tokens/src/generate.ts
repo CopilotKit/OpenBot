@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { oklchToHex, oklchToRgb } from "./color";
+import { cssColorToRgb, oklchToHex, oklchToRgb, toHex } from "./color";
+import { ADDED, SURFACES } from "./redesign";
 import { redesignStylesheet } from "./redesign-css";
 import { MEANING, type Mode, scheme, TOKENS, type Token } from "./scheme";
 import { REGIONS, WHOLE_FILES } from "./targets";
@@ -190,7 +191,43 @@ const WHOLE: Record<(typeof WHOLE_FILES)[number], (root: string) => string> = {
   "mobile/src/finishes.ts": (root) => mobileCopy(root, "finishes"),
   "mobile/src/finish-lighting.ts": (root) =>
     mobileCopy(root, "finish-lighting"),
+  "mobile/src/redesign-palette.ts": () => mobileRedesignPalette(),
 };
+
+/**
+ * The new design's surfaces and added colors for OpenBot Mobile, light and dark, each worked out to
+ * a hex the phone can draw (React Native has no `color-mix()` or `oklch()`).
+ */
+function mobileRedesignPalette() {
+  const names = [...Object.keys(SURFACES), ...Object.keys(ADDED)].filter(
+    (name) => name !== "saturation",
+  );
+  const mode = (m: Mode) =>
+    names
+      .map((name) => {
+        const value = (SURFACES[name] ?? ADDED[name])?.[m] as string;
+        const key = /^[a-z]+$/.test(name) ? name : JSON.stringify(name);
+        return `    ${key}: ${JSON.stringify(toHex(cssColorToRgb(value)))},`;
+      })
+      .join("\n");
+  return `// Written by \`bun run tokens:generate\` from tokens/src/redesign.ts. Don't edit it: change the values there.
+
+/**
+ * The new design's surfaces and the colors it adds (tokens/src/redesign.ts), light and dark, each as
+ * a hex the phone can draw. Use these under the \`redesign\` switch; outside it, the scheme's colors.
+ */
+export const REDESIGN_PALETTE = {
+  light: {
+${mode("light")}
+  },
+  dark: {
+${mode("dark")}
+  },
+} as const;
+
+export type RedesignColor = keyof (typeof REDESIGN_PALETTE)["light"];
+`;
+}
 
 /** OpenBot Mobile's copy of a finishes file (the table, the materials' lighting): word for word. */
 function mobileCopy(root: string, name: "finishes" | "finish-lighting") {

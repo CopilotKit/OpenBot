@@ -27,7 +27,10 @@ export function MainChatHeading({
   bot,
 }: {
   channel: AgentChannel;
-  bot: { id: string; name: string; seed: string } | undefined;
+  /** `finish`: the one the Bot saved, so its orb here is the one it has everywhere. */
+  bot:
+    | { id: string; name: string; seed: string; finish: string | null }
+    | undefined;
 }) {
   const on = useMainChats();
   const place = on ? chatPlaceOf(channel) : null;
@@ -50,7 +53,12 @@ export function MainChatHeading({
         >
           {/* Beside the Bot list the orb is already there; on a phone it is the only one. */}
           <span className="hidden shrink-0 phone:inline-flex">
-            <BotOrb name={bot.name} seed={bot.seed} size={21} />
+            <BotOrb
+              finish={bot.finish}
+              name={bot.name}
+              seed={bot.seed}
+              size={21}
+            />
           </span>
           <span className="min-w-0 truncate">
             <bdi>{bot.name}</bdi>
@@ -73,6 +81,8 @@ export function MainChatHeading({
           <Link
             aria-label={`Back to ${bot.name}`}
             className={`inline-flex h-8 min-w-8 max-w-[38%] flex-[0_1_auto] items-center gap-1.5 rounded-md ps-1.5 pe-2 text-foreground hover:bg-muted @max-[735px]/conversation-header:gap-0 phone:min-h-11 phone:min-w-11 phone:justify-center phone:gap-0 phone:p-0 ${BACK_TYPE}`}
+            // A phone's swipe in from the left edge goes where this goes (lib/phone/edge-back.ts).
+            data-phone-back=""
             params={{ channelId: channel.originConversationId }}
             title={`Back to ${bot.name}`}
             to="/channel/$channelId"
@@ -83,7 +93,12 @@ export function MainChatHeading({
               className="hidden size-4 text-muted-foreground @max-[735px]/conversation-header:block phone:block phone:size-5"
             />
             <span className="inline-flex shrink-0 @max-[735px]/conversation-header:hidden phone:hidden">
-              <BotOrb name={bot.name} seed={bot.seed} size={18} />
+              <BotOrb
+                finish={bot.finish}
+                name={bot.name}
+                seed={bot.seed}
+                size={18}
+              />
             </span>
             <span className="min-w-0 truncate phone:hidden">
               <bdi>{bot.name}</bdi>

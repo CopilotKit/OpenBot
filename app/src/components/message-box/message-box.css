@@ -544,7 +544,7 @@
     scroll-padding-bottom: calc(var(--underlap) + 16px);
     mask-image: linear-gradient(
       transparent 0,
-      #000 0px,
+      #000 var(--fade-start, 0px),
       #000 var(--sheet-start),
       var(--fade-under, #000e calc(100% - 24px)),
       transparent 100%
@@ -625,13 +625,27 @@
   :root:where([data-redesign]:not([data-skin]))
     [data-slot="conversation"][data-underlap]
     [data-slot="message-scroller-viewport"] {
-    /* Back to the transcript's own fade. */
-    mask-image: revert-layer;
+    /* Back to the transcript's own fade: at its top only (below). */
+    mask-image: linear-gradient(transparent, #000 var(--fade-start, 0px));
   }
   :root:where([data-redesign]:not([data-skin]))
     [data-slot="conversation"][data-underlap]
     > [data-slot="conversation-transcript"] {
     background: none;
+  }
+}
+
+/*
+ * THE TRANSCRIPT'S TOP, AT A COMPUTER (the design's `readingAbove`). Scrolled past its top
+ * (`data-reading-above`, chat-transcript.tsx), the words fade in over 32px under the top bar rather
+ * than being cut off at its edge, where they read as running under it. On a phone there is no fade:
+ * the transcript runs on under the reading header, which blurs it (phone-states.css).
+ */
+@media (min-width: 821px) and (min-height: 501px), (min-width: 951px) {
+  :root:where([data-redesign]:not([data-skin]))
+    [data-slot="message-scroller-viewport"][data-reading-above] {
+    --fade-start: 32px;
+    mask-image: linear-gradient(transparent, #000 var(--fade-start));
   }
 }
 

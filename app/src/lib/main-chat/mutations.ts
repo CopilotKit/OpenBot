@@ -114,6 +114,10 @@ function applyDriverChange(
       held && {
         ...held,
         driver: change.driver,
+        // In a shared conversation, the member who drives it now.
+        ...(change.driverPersonId !== undefined
+          ? { driverPersonId: change.driverPersonId }
+          : {}),
         tookOver: change.tookOver,
         run: change.run,
       },
@@ -150,16 +154,23 @@ export function takeOverMutationOptions(queryClient: QueryClient) {
     mutationFn: ({
       conversationId,
       expectedRun,
+      shared = false,
     }: {
       conversationId: string;
       expectedRun: number;
+      /** A shared conversation, taken over from the person driving it. */
+      shared?: boolean;
     }) =>
       takeOverConversation(
         organizationId(),
         conversationId,
         { expectedRun },
         once(),
-        { fallback: "Couldn't take over this subthread." },
+        {
+          fallback: shared
+            ? "Couldn't take over this conversation."
+            : "Couldn't take over this subthread.",
+        },
       ),
     onSuccess: (change) => applyDriverChange(queryClient, change),
     onError: (error, { conversationId }) =>
@@ -220,8 +231,9 @@ export function useOpenMainChat() {
 }
 
 /**
- * Take over a subthread: one hook for every place that offers it, the locked message box and the
- * dock's job menu alike. It names the run of the subthread as this tab last read it.
+ * Take over a subthread, or a shared conversation from the person driving it: one hook for every
+ * place that offers it, the locked message box, the dock's job menu and a shared conversation's
+ * driving line alike. It names the run as this tab last read it.
  */
 export function useTakeOver(conversationId: string) {
   const queryClient = useQueryClient();
@@ -232,6 +244,7 @@ export function useTakeOver(conversationId: string) {
       mutation.mutateAsync({
         conversationId,
         expectedRun: channel.data?.run ?? 0,
+        shared: channel.data?.shared === true,
       }),
     pending: mutation.isPending,
     error: mutation.error,

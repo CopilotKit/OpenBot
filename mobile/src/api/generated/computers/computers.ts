@@ -3,6 +3,7 @@
  */
 import type {
   ComputerActionResult,
+  ComputerBrowserCleared,
   ComputerClick,
   ComputerCommand,
   ComputerCommandResult,
@@ -169,6 +170,28 @@ export const resetComputer = async (
     ...options,
     ...jsonRequestOptions("POST", computerTarget, options?.headers),
   });
+};
+
+export const getClearComputerBrowserUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/clear-browser`;
+};
+
+/**
+ * Clear one Bot's browser on one of the organization's computers: its cookies, site storage and history, which signs that Bot out of every site. Its files, the person's saved logins and conversations stay, and no other Bot's browser is touched. Recorded on the audit trail. The computer is named by whose it is, person:<id> or bot:<id>; botId names the Bot on a person's computer. A computer in use (its activity working, waiting or held) is refused, so a session is never cut off part way. A computer that is not one of the organization's is not found. Only an administrator of the organization may do this.
+ * @summary Clear a Bot's browser on a computer
+ */
+export const clearComputerBrowser = async (
+  organizationId: string,
+  computerTarget: ComputerTarget,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ComputerBrowserCleared> => {
+  return apiRequest<ComputerBrowserCleared>(
+    getClearComputerBrowserUrl(organizationId),
+    {
+      ...options,
+      ...jsonRequestOptions("POST", computerTarget, options?.headers),
+    },
+  );
 };
 
 export const getUpdateComputerUrl = (organizationId: string) => {

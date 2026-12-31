@@ -5,6 +5,7 @@
  * ignored, and a result that isn't one of these is not drawn as one.
  */
 import type { ChangeLine } from "./admin-tool-results";
+import { type CardBot, cardBotOf } from "./card-bot";
 
 export type SharingLearningRead = { teaches: boolean; benefits: boolean };
 
@@ -23,7 +24,8 @@ export type SharingRead = {
   }[];
 };
 
-export type BotRefRead = { id: string; name: string };
+/** The Bot, with its seed and saved finish where the server sends them (`card-bot.tsx`). */
+export type BotRefRead = CardBot;
 export type PrincipalRead = { type: string; id: string; name: string };
 
 export type ManageBotSharingResult =
@@ -76,10 +78,8 @@ function learningOf(value: unknown): SharingLearningRead {
 }
 
 function botOf(value: unknown): BotRefRead | undefined {
-  if (!isObject(value)) return undefined;
-  const id = text(value.id);
-  if (!id) return undefined;
-  return { id, name: text(value.name) ?? "Your Bot" };
+  if (!isObject(value) || !text(value.id)) return undefined;
+  return cardBotOf({ ...value, name: text(value.name) ?? "Your Bot" });
 }
 
 /** A Bot's sharing as a card reads it, or undefined when it isn't one. */
