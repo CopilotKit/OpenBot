@@ -2606,8 +2606,6 @@ export * from "./taskListCounts";
 export * from "./taskListDay";
 export * from "./taskListEntry";
 export * from "./taskListEntryKind";
-export * from "./taskListEntryNotFoundResponse";
-export * from "./taskListEntryNotRestorableResponse";
 export * from "./taskListEntryNotDismissibleResponse";
 export * from "./taskListEntryNotFoundResponse";
 export * from "./taskListEntryNotRestorableResponse";

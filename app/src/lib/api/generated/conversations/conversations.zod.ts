@@ -271,18 +271,6 @@ export const ListConversationsQueryParams = zod.object({
     .describe(
       "How a search page is ordered. recent, the default and what a server older than it always does: pinned first, then the most recently used. title-first, read only with q: the conversations whose own name (what they are called, as summary says) holds q come first, then the rest, each part the most recently used first, pins not leading. A cursor belongs to the order that made it. A client sends title-first only where getDeployment says listFilters.",
     ),
-  archived: zod
-    .boolean()
-    .optional()
-    .describe(
-      "false for only the conversations the caller hasn't archived, as a sidebar lists them; true for only the ones they archived, to find one again. Absent, both, as a server older than it lists them. A client sends it only where getDeployment says personalOrder.",
-    ),
-  driver: zod
-    .enum(["person", "bot"])
-    .optional()
-    .describe(
-      "Only the conversations the caller drives (person) or a Bot drives (bot), as each one's driver says. Absent, both. A client sends it only where getDeployment says personalOrder.",
-    ),
   limit: zod
     .int()
     .min(listConversationsQueryLimitMin)
