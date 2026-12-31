@@ -59,21 +59,23 @@ const MEMBERS: ConversationMember[] = [
 
 const bot = (id: string): ToBot => ({ id, name: id, seed: id });
 
-test("the starter can take anyone out but not leave; anyone else can only leave; nobody acts on a row being added", () => {
-  const [ada, grace] = peopleOf(MEMBERS);
+test("the owner can take anyone out but not leave while others are in it; anyone else can only leave; nobody acts on a row being added", () => {
+  const people = peopleOf(MEMBERS);
+  const [ada, grace] = people;
   if (!ada || !grace) throw new Error("no people");
-  const asAda = { me: "ada", iCreated: iStarted(peopleOf(MEMBERS), "ada") };
-  const asGrace = {
-    me: "grace",
-    iCreated: iStarted(peopleOf(MEMBERS), "grace"),
-  };
-  expect(asAda.iCreated).toBe(true);
-  expect(asGrace.iCreated).toBe(false);
-  expect(personAction(ada, { ...asAda, joining: false })).toBeNull();
-  expect(personAction(grace, { ...asAda, joining: false })).toBe("Remove");
-  expect(personAction(grace, { ...asAda, joining: true })).toBeNull();
-  expect(personAction(grace, { ...asGrace, joining: false })).toBe("Leave");
-  expect(personAction(ada, { ...asGrace, joining: false })).toBeNull();
+  expect(iStarted(people, "ada")).toBe(true);
+  expect(iStarted(people, "grace")).toBe(false);
+  const asAda = { me: "ada", joining: false };
+  const asGrace = { me: "grace", joining: false };
+  expect(personAction(ada, people, asAda)).toBeNull();
+  expect(personAction(grace, people, asAda)).toBe("Remove");
+  expect(personAction(grace, people, { ...asAda, joining: true })).toBeNull();
+  expect(personAction(grace, people, asGrace)).toBe("Leave");
+  expect(personAction(ada, people, asGrace)).toBeNull();
+  // The owner alone in it may leave, as the server lets them (shared/people-actions.ts).
+  expect(personAction(ada, [ada], asAda)).toBe("Leave");
+  // A reader who isn't in the list is offered nothing.
+  expect(personAction(grace, people, { me: "lin", joining: false })).toBeNull();
 });
 
 test("a Bot comes out by the starter or its owner, and the last Bot always stays", () => {

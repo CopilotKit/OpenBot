@@ -4,12 +4,12 @@
  * test holds them without a phone. It imports types only.
  */
 import type { ConversationMember } from "../api/generated/model";
+import { rowOffers } from "../shared-copy/people-actions";
 import {
-  iStarted,
+  inConversation,
   NOT_SIGNED_IN,
   type PersonInIt,
   peopleOf,
-  personAction,
   personName,
 } from "./people-rules";
 
@@ -83,31 +83,6 @@ export function ownerNowSaid(name: string): string {
   return `${name} is the owner now.`;
 }
 
-/**
- * Whether the reader may make `person` the owner, the server's own rule (shared-members `makeOwner`): only the owner,
- * and only to somebody else in it who has signed in and can post there. A pending person isn't in it yet, and a
- * read-only one (an `access` other than `read_reply`; one the app doesn't know reads as read only) can't own it. Not
- * while they are still being added, or a write on their row is out.
- */
-export function mayMakeOwner(
-  person: { userId: string },
-  who: {
-    me: string | undefined;
-    iOwn: boolean;
-    status: "member" | "pending";
-    access: string | undefined;
-    busy: boolean;
-  },
-): boolean {
-  return (
-    who.iOwn &&
-    person.userId !== who.me &&
-    who.status === "member" &&
-    (who.access === undefined || who.access === "read_reply") &&
-    !who.busy
-  );
-}
-
 /** What the sheet draws on one person's row, read from the member list alone. */
 export type PersonOffers = {
   person: PersonInIt;
@@ -129,36 +104,48 @@ export function personRows(
   who: { me: string | undefined; busy: ReadonlySet<string>; offered: boolean },
 ): PersonOffers[] {
   const people = peopleOf(members);
-  const iOwn = iStarted(people, who.me);
   const byId = new Map(
     members
       .filter((member) => member.kind === "person")
       .map((member) => [member.id, member]),
   );
-  return peopleInOrder(people, who.me).map(({ person, title, self }) => {
+  const statusOf = (person: PersonInIt) => {
     const member = byId.get(person.userId);
-    const status = member ? memberStatus(member) : "member";
+    return member ? memberStatus(member) : "member";
+  };
+  // Who may do what to whom: the rule both apps share (shared/people-actions.ts), from the whole list.
+  const everyone = people.map((person) =>
+    inConversation(person, {
+      pending: statusOf(person) === "pending",
+      access: byId.get(person.userId)?.access,
+    }),
+  );
+  return peopleInOrder(people, who.me).map(({ person, title, self }) => {
+    const status = statusOf(person);
     const busy = who.busy.has(person.userId);
+    const offers = rowOffers(
+      everyone.find((one) => one.id === person.userId) ??
+        inConversation(person),
+      everyone,
+      who.me,
+    );
+    const action =
+      busy && !self
+        ? null
+        : offers.leave
+          ? "Leave"
+          : offers.remove
+            ? "Remove"
+            : null;
     return {
       person,
       title,
       self,
       status,
       line: personLine(person, status),
-      action: personAction(person, {
-        me: who.me,
-        iCreated: iOwn,
-        joining: busy && !self,
-      }),
-      makeOwner:
-        who.offered &&
-        mayMakeOwner(person, {
-          me: who.me,
-          iOwn,
-          status,
-          access: member?.access,
-          busy,
-        }),
+      action,
+      // Not while a write on their row is out.
+      makeOwner: who.offered && !busy && offers.makeOwner,
     };
   });
 }
