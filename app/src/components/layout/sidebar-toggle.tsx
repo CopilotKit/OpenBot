@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
 import { IconLayoutSidebar } from "@/components/icons";
+import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useOptionalSidebar } from "@/components/ui/sidebar";

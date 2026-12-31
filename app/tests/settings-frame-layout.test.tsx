@@ -257,7 +257,9 @@ describe.skipIf(!asked)("Settings in the new design", () => {
                 const account = page
                   .getByRole("navigation", { name: "OpenBot" })
                   .getByRole("button", { name: "Account" });
-                expect(await account.getAttribute("aria-current")).toBe("page");
+                await expectSettled(() =>
+                  account.getAttribute("aria-current"),
+                ).toBe("page");
                 expect(scroll.height).toBe(714);
               } else {
                 expect([nav.x, nav.width]).toEqual([66, 310]);
@@ -296,8 +298,8 @@ describe.skipIf(!asked)("Settings in the new design", () => {
                 expect(field.height).toBe(40);
                 expect(field.size).toBe(phone ? "16px" : "14px");
                 // A phone's list holds what the navigation holds on a desktop.
-                expect(
-                  await page
+                await expectSettled(() =>
+                  page
                     .getByRole("link", { name: "Admin settings" })
                     .first()
                     .isVisible(),
@@ -327,15 +329,17 @@ describe.skipIf(!asked)("Settings in the new design", () => {
         // A row's other name finds it: "sso" is Identity providers' word, "mcp" Connectors'.
         await search.fill("mcp");
         await expectSettled(() => rows.count()).toBe(1);
-        expect(await rows.first().getAttribute("href")).toBe("/admin/plugins");
+        await expectSettled(() => rows.first().getAttribute("href")).toBe(
+          "/admin/plugins",
+        );
         // Every word must match; nothing left says so.
         await search.fill("mcp people");
         await expectSettled(() => rows.count()).toBe(0);
-        expect(await page.getByRole("status").count()).toBe(1);
+        await expectSettled(() => page.getByRole("status").count()).toBe(1);
         // Escape clears the search first, and stays on the page.
         await search.press("Escape");
         await expectSettled(() => rows.count()).toBe(all);
-        expect(await search.inputValue()).toBe("");
+        await expectSettled(() => search.inputValue()).toBe("");
         expect(new URL(page.url()).pathname).toBe("/admin");
         // The window says where it is.
         expect(await page.title()).toBe("Admin settings · Settings · OpenBot");
@@ -412,8 +416,10 @@ describe.skipIf(!asked)("Settings in the new design", () => {
           const profile = page.locator(
             "[data-slot=page-body] a[data-pref=profile]",
           );
-          expect(await profile.getAttribute("href")).toBe("/settings/profile");
-          expect(await profile.textContent()).toContain(
+          await expectSettled(() => profile.getAttribute("href")).toBe(
+            "/settings/profile",
+          );
+          await expectSettled(() => profile.textContent()).toContain(
             "avery@northstar.example",
           );
           const initials = await look(
@@ -421,10 +427,8 @@ describe.skipIf(!asked)("Settings in the new design", () => {
             "[data-pref=profile] .profile-initials",
           );
           expect([initials.width, initials.height]).toEqual([44, 44]);
-          expect(
-            await page
-              .locator("[data-pref=profile] .profile-initials")
-              .textContent(),
+          await expectSettled(() =>
+            page.locator("[data-pref=profile] .profile-initials").textContent(),
           ).toBe("AC");
           const name = await look(
             page,
@@ -434,26 +438,22 @@ describe.skipIf(!asked)("Settings in the new design", () => {
           // The next section, 29px under the row (22px on a phone).
           const below = await page.evaluate(() => {
             const row = document.querySelector("[data-pref=profile]");
-            const next = row?.closest("[data-slot=page-section]")
-              ?.nextElementSibling;
+            const next = row?.closest(
+              "[data-slot=page-section]",
+            )?.nextElementSibling;
             if (!row || !next) return null;
-            const title = next.querySelector("[data-slot=page-section-title]");
-            return {
-              section: Math.round(
-                next.getBoundingClientRect().top -
-                  row.getBoundingClientRect().bottom,
-              ),
-              title: Math.round(
-                (title?.getBoundingClientRect().top ?? 0) -
-                  row.getBoundingClientRect().bottom,
-              ),
-            };
+            return Math.round(
+              next.getBoundingClientRect().top -
+                row.getBoundingClientRect().bottom,
+            );
           });
-          expect(below?.section).toBe(phone ? 22 : 29);
+          expect(below).toBe(phone ? 22 : 29);
 
           // Help goes to Help.
           const help = page.locator("[data-slot=page-body] a[data-pref=help]");
-          expect(await help.getAttribute("href")).toBe("/settings/help");
+          await expectSettled(() => help.getAttribute("href")).toBe(
+            "/settings/help",
+          );
 
           // Organization's count: the one invitation still waiting (the expired one isn't), in the
           // navigation on a desktop and in General's list on a phone.
@@ -465,8 +465,8 @@ describe.skipIf(!asked)("Settings in the new design", () => {
           const count = organization.getByRole("img", {
             name: "1 invitation waiting",
           });
-          expect(await count.isVisible()).toBe(true);
-          expect(await count.textContent()).toBe("1");
+          await expectSettled(() => count.isVisible()).toBe(true);
+          await expectSettled(() => count.textContent()).toBe("1");
 
           // The profile row opens Your profile, under General.
           await profile.click();
