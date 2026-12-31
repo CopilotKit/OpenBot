@@ -65,7 +65,7 @@ paths:
       summary: Let support enter the organization until a time the admin picks
       description: >-
         Turn support access on until expiresAt, a time the admin picks: at
-        least 5 minutes from now and at most 30 days from now. An app from
+        least 5 minutes from now and at most 90 days from now. An app from
         before expiresAt sends duration instead (4 hours, 24 hours or 7 days
         from now), which is still served. Send one of the two; both, neither,
         or an end outside those bounds is 400 VALIDATION_ERROR. While it is
@@ -255,7 +255,7 @@ components:
           format: date-time
           description: >-
             When support access ends by itself: at least 5 minutes and at most
-            30 days from now. The app offers 24 hours from now first.
+            90 days from now. The app offers 24 hours from now first.
         duration:
           $ref: '#/components/schemas/SupportAccessDuration'
           deprecated: true
@@ -464,7 +464,7 @@ components:
       value:
         state: 'off'
         earliestExpiresAt: '2026-12-16T09:05:00Z'
-        latestExpiresAt: '2027-01-15T09:00:00Z'
+        latestExpiresAt: '2027-03-16T09:00:00Z'
         recent: []
     SupportAccessOnExample:
       value:
@@ -483,7 +483,7 @@ components:
               staffEmail: sam@copilotkit.ai
               enteredAt: '2026-12-16T09:20:00Z'
         earliestExpiresAt: '2026-12-16T09:25:00Z'
-        latestExpiresAt: '2027-01-15T09:20:00Z'
+        latestExpiresAt: '2027-03-16T09:20:00Z'
         recent: []
     SupportSessionExample:
       value:

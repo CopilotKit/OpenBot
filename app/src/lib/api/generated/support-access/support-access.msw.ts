@@ -13,7 +13,7 @@ import type {
 export const getGetSupportAccessResponseMock = (): SupportAccess => ({
   state: "off",
   earliestExpiresAt: "2026-12-16T09:05:00Z",
-  latestExpiresAt: "2027-01-15T09:00:00Z",
+  latestExpiresAt: "2027-03-16T09:00:00Z",
   recent: [],
 });
 
@@ -35,7 +35,7 @@ export const getTurnOnSupportAccessResponseMock = (): SupportAccess => ({
     ],
   },
   earliestExpiresAt: "2026-12-16T09:25:00Z",
-  latestExpiresAt: "2027-01-15T09:20:00Z",
+  latestExpiresAt: "2027-03-16T09:20:00Z",
   recent: [],
 });
 
