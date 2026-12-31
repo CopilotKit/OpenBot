@@ -34,6 +34,12 @@ function openBot(name: string, options: Options = {}) {
   let tokensAt = "";
   /** Where it says people sign in. Its own address, unless a test moves it. */
   let signInAt = "";
+  /** The server its own sign-in page sends the browser on to, if a test names one. */
+  let signInLeadsTo = "";
+  /** Fields over its sign-in metadata. */
+  let metadata: Record<string, unknown> = {};
+  /** What its sign-in answers with, over the code and the name it gives itself. Null leaves a field out. */
+  let answers: Record<string, string | null> = {};
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -56,13 +62,34 @@ function openBot(name: string, options: Options = {}) {
         case "/.well-known/oauth-authorization-server/api/auth":
           if (options.noMetadata) break;
           return Response.json({
+            issuer: `${origin}/api/auth`,
+            authorization_response_iss_parameter_supported: true,
             authorization_endpoint: `${signInAt || origin}/api/auth/oauth2/authorize`,
             token_endpoint: `${tokensAt || origin}/api/auth/oauth2/token`,
             revocation_endpoint: `${tokensAt || origin}/api/auth/oauth2/revoke`,
             scopes_supported: ["offline_access", "openbot"],
             code_challenge_methods_supported: ["S256"],
+            ...metadata,
           });
         case "/api/auth/oauth2/authorize":
+          if (!request.headers.get("accept")?.includes("application/json")) {
+            if (signInLeadsTo)
+              return Response.redirect(
+                `${signInLeadsTo}${url.pathname}${url.search}`,
+              );
+            const back = new URL(url.searchParams.get("redirect_uri") ?? "");
+            for (const [field, value] of Object.entries({
+              code: `${name}-code`,
+              state: url.searchParams.get("state"),
+              iss: `${origin}/api/auth`,
+              ...answers,
+            }))
+              if (value !== null) back.searchParams.set(field, value);
+            return new Response(null, {
+              status: 302,
+              headers: { location: back.href },
+            });
+          }
           return Response.json({
             redirect: true,
             url: options.notForPhones
@@ -93,6 +120,15 @@ function openBot(name: string, options: Options = {}) {
     },
     moveSignInTo: (to: string) => {
       signInAt = to;
+    },
+    leadSignInTo: (to: string) => {
+      signInLeadsTo = to;
+    },
+    describe: (fields: Record<string, unknown>) => {
+      metadata = fields;
+    },
+    answerWith: (fields: Record<string, string | null>) => {
+      answers = fields;
     },
     stop: () => server.stop(true),
   };
@@ -147,6 +183,9 @@ beforeEach(() => {
   company.seen.length = 0;
   company.moveTokensTo("");
   company.moveSignInTo("");
+  company.leadSignInTo("");
+  company.describe({});
+  company.answerWith({});
 });
 
 test("nobody who chooses nothing notices: the app opens on the OpenBot it was built for, and keeps its sign-in where it always has", async () => {
@@ -244,11 +283,77 @@ test("an OpenBot whose sign-in page is at another address can't be chosen, nor s
   expect(elsewhere.seen).toEqual([]);
 });
 
-/** The metadata of an OpenBot at `origin` that names `signIn` and `signOut` for the browser, as the app holds it. */
+/** The codes an OpenBot was asked to exchange. */
+const exchanged = ({ seen }: { seen: Seen[] }) =>
+  seen
+    .filter((each) => each.path === "/api/auth/oauth2/token")
+    .map((each) => new URLSearchParams(each.body).get("code"));
+
+test("a sign-in answered by another OpenBot than the one chosen is not finished, and no code is exchanged", async () => {
+  const another = openBot("another");
+  others.push(another);
+  await start("connect", company.origin);
+  company.leadSignInTo(another.origin);
+  // However the chosen one describes itself.
+  for (const described of [
+    {},
+    { authorization_response_iss_parameter_supported: undefined },
+    { issuer: undefined },
+    { issuer: `${another.origin}/api/auth` },
+  ]) {
+    company.describe(described);
+    const signedIn = await start("sign-in");
+    expect(signedIn.error).toBeTruthy();
+    expect(exchanged(company)).toEqual([]);
+    expect(exchanged(another)).toEqual([]);
+  }
+  company.leadSignInTo("");
+  company.describe({});
+  expect((await start("sign-in")).error).toBeUndefined();
+  expect(exchanged(company)).toEqual(["company-code"]);
+});
+
+test("an OpenBot that says it names itself in every answer has to, by exactly its name, in a code and in an error", async () => {
+  await start("connect", company.origin);
+  const wrong = [null, "", `${company.origin}/api/auth/`, company.origin];
+  for (const iss of wrong) {
+    company.answerWith({ iss });
+    expect((await start("sign-in")).error).toMatch(/didn't finish/);
+    // An error is read only from the OpenBot that was asked.
+    company.answerWith({ iss, code: null, error: "access_denied" });
+    expect((await start("sign-in")).error).toMatch(/didn't finish/);
+  }
+  expect(exchanged(company)).toEqual([]);
+  company.answerWith({ code: null, error: "access_denied" });
+  expect((await start("sign-in")).error).toMatch(/cancelled/);
+  // One that doesn't say so may leave its name out.
+  company.describe({
+    authorization_response_iss_parameter_supported: undefined,
+  });
+  company.answerWith({ iss: null });
+  expect((await start("sign-in")).error).toBeUndefined();
+});
+
+test("an OpenBot that gives itself another address's name, or none, can't be chosen", async () => {
+  for (const issuer of [
+    undefined,
+    "openbot",
+    "https://my.open.bot/api/auth",
+    `${cloud.origin}/api/auth`,
+  ]) {
+    company.describe({ issuer });
+    const refused = await start("connect", company.origin);
+    expect(refused.error ?? "").toMatch(/ask whoever runs it to update/i);
+    expect(held()).toEqual({});
+  }
+});
+
+/** The metadata of an OpenBot at `origin` that names itself and `signIn` and `signOut` for the browser, as the app holds it. */
 const heldTo = (origin: string, signIn: string, signOut?: string) =>
   ownMetadata(
     readMetadata(
       {
+        issuer: `${signIn}/api/auth`,
         authorization_endpoint: `${signIn}/api/auth/oauth2/authorize`,
         token_endpoint: `${origin}/api/auth/oauth2/token`,
         ...(signOut
@@ -311,6 +416,7 @@ test("OpenBot Cloud is found with its sign-in page on either of its names", asyn
           return Response.json({ edition: "team", api: ["v2"] });
         if (url.pathname.startsWith("/.well-known/"))
           return Response.json({
+            issuer: "https://my.open.bot/api/auth",
             authorization_endpoint: `${page}/authorize`,
             token_endpoint: `${CLOUD}/token`,
             scopes_supported: ["offline_access", "openbot"],

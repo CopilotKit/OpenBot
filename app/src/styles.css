@@ -16,6 +16,10 @@
  */
 @import "./typeset.css";
 @import "./bot-markdown.css";
+/* The new design's decision dock above the message box, drawn only where it is offered. */
+@import "./components/channels/requests/request-dock.css";
+/* The new design on a phone: tab bar, sheets, swipe rows, keyboard states; nothing elsewhere. */
+@import "./components/redesign-phone/phone.css";
 /* The new design's finish picker (New Bot and Bot settings). */
 @import "./components/bots/finish-picker.css";
 

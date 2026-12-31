@@ -59,7 +59,9 @@ import {
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
-import { agentQueryOptions } from "@/lib/agents/queries";
+import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
+import { chatPlaceOf } from "@/components/main-chat/use-main-chat-view";
+import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
@@ -78,6 +80,7 @@ import {
 } from "@/lib/copilot/kept-transcripts";
 import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
 import {
+  useMainChats,
   useNoBotComputers,
   useSharedConversations,
 } from "@/lib/deployment/queries";
@@ -158,6 +161,22 @@ function RouteComponent() {
    */
   const listed = listedChannel(useQueryClient(), channelId);
   const named = channel.data ?? listed;
+  // In the redesign, a Bot's main chat and its subthreads are headed by the Bot (`MainChatHeading`).
+  const mainChats = useMainChats();
+  const leadBot = useQuery(agentListQueryOptions()).data?.find(
+    (bot) => bot.id === channel.data?.agentIds[0],
+  );
+  const mainHeading =
+    mainChats && channel.data && chatPlaceOf(channel.data) && leadBot ? (
+      <MainChatHeading
+        bot={{
+          id: leadBot.id,
+          name: leadBot.name,
+          seed: leadBot.avatarSeed ?? leadBot.id,
+        }}
+        channel={channel.data}
+      />
+    ) : null;
   // Add people, for a person the server offers shared conversations to.
   const sharedOffered = useSharedConversations();
   // Bot Admin: the private marker beside the name.
@@ -410,48 +429,53 @@ function RouteComponent() {
               {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
               <div className="flex min-w-0 flex-1 items-center gap-1.5">
                 <SidebarToggle />
-                <motion.div
-                  animate={{ opacity: 1 }}
-                  className="shrink-0"
-                  initial={headingEnters ? { opacity: 0 } : false}
-                  key={`avatar:${named?.name ?? channelId}`}
-                  transition={{
-                    duration: HEADING_ENTRANCE_SECONDS,
-                    ease: EASE_OUT,
-                  }}
-                >
-                  <ChannelAvatar
-                    participantIds={named?.agentIds ?? []}
-                    size={24}
-                  />
-                </motion.div>
-                <motion.span
-                  animate={
-                    prefersReducedMotion
-                      ? { opacity: 1 }
-                      : { opacity: 1, transform: "translateY(0px)" }
-                  }
-                  className="min-w-0 truncate font-medium text-sm"
-                  title={named?.name}
-                  initial={
-                    !headingEnters
-                      ? false
-                      : prefersReducedMotion
-                        ? { opacity: 0 }
-                        : { opacity: 0, transform: HEADING_ENTRANCE_OFFSET }
-                  }
-                  key={`name:${named?.name ?? channelId}`}
-                  transition={{
-                    duration: HEADING_ENTRANCE_SECONDS,
-                    ease: EASE_OUT,
-                  }}
-                >
-                  {/* Nothing while it loads, unless the list names it; one that could not load is still a conversation. */}
-                  {named?.name ??
-                    (channel.error && notHere !== "looking"
-                      ? "Conversation"
-                      : null)}
-                </motion.span>
+                {mainHeading}
+                {mainHeading ? null : (
+                  <>
+                    <motion.div
+                      animate={{ opacity: 1 }}
+                      className="shrink-0"
+                      initial={headingEnters ? { opacity: 0 } : false}
+                      key={`avatar:${named?.name ?? channelId}`}
+                      transition={{
+                        duration: HEADING_ENTRANCE_SECONDS,
+                        ease: EASE_OUT,
+                      }}
+                    >
+                      <ChannelAvatar
+                        participantIds={named?.agentIds ?? []}
+                        size={24}
+                      />
+                    </motion.div>
+                    <motion.span
+                      animate={
+                        prefersReducedMotion
+                          ? { opacity: 1 }
+                          : { opacity: 1, transform: "translateY(0px)" }
+                      }
+                      className="min-w-0 truncate font-medium text-sm"
+                      title={named?.name}
+                      initial={
+                        !headingEnters
+                          ? false
+                          : prefersReducedMotion
+                            ? { opacity: 0 }
+                            : { opacity: 0, transform: HEADING_ENTRANCE_OFFSET }
+                      }
+                      key={`name:${named?.name ?? channelId}`}
+                      transition={{
+                        duration: HEADING_ENTRANCE_SECONDS,
+                        ease: EASE_OUT,
+                      }}
+                    >
+                      {/* Nothing while it loads, unless the list names it; one that could not load is still a conversation. */}
+                      {named?.name ??
+                        (channel.error && notHere !== "looking"
+                          ? "Conversation"
+                          : null)}
+                    </motion.span>
+                  </>
+                )}
                 {/* Where it came from, for a conversation imported from another assistant. */}
                 {channel.data?.importedFrom ? (
                   <ImportedFromBadge importedFrom={channel.data.importedFrom} />

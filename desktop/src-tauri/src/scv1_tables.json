@@ -581,6 +581,10 @@
       "class": "history",
       "why": "Licence renewal bookkeeping. OpenBot Desktop moves the licence itself, before the move."
     },
+    "main_conversations": {
+      "class": "history",
+      "why": "Which conversation is a person's main chat with a Bot. The first open where it lands finds it again: the conversation they have with that Bot alone."
+    },
     "management_enrollment": {
       "class": "history",
       "why": "The deployment's own bookkeeping, not anything a person made. This OpenBot keeps its own."
@@ -981,6 +985,10 @@
     "sso_providers": {
       "class": "history",
       "why": "A company identity provider set up for a team OpenBot. The personal edition signs in on its own."
+    },
+    "subthread_drivers": {
+      "class": "history",
+      "why": "Who drives each subthread and its run, a moment's state. Where it lands, a task's conversation is its Bot's again and a subthread the person started is one of their conversations; everything said in either moves with it."
     },
     "support_entries": {
       "class": "history",
