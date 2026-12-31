@@ -2,7 +2,13 @@ import { BotOrb } from "@/components/agents/bot-orb";
 import { type SendScope, sendScopeWords } from "@/lib/main-chat/send-scope";
 import { SCOPE_TYPE } from "./type";
 
-export type ScopeBot = { id: string; name: string; seed: string };
+export type ScopeBot = {
+  id: string;
+  name: string;
+  seed: string;
+  /** The finish somebody chose for the Bot, which wins over its seed's (`botFinish`). */
+  finish?: string | null;
+};
 
 /**
  * The line above the message box that says what Send will do with the Bots tagged in it: start a
