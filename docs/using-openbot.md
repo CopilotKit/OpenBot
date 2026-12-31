@@ -224,13 +224,18 @@ in it.
   links to the work. Only its latest word on a piece of work is a live link: an older progress line
   is left out once a newer one arrives, and a question it moved past without your answer is left out
   too. A question you answered stays, as what was asked. When one message of yours started several
-  pieces of work, the Bot reports once, when all of them are done.
+  pieces of work, the Bot reports once, when all of them are done. A piece of work waiting on your
+  answer doesn't hold the others back: the report names it as waiting, and its own result comes
+  later, on its own.
 - **What's new.** Come back to the chat and a line marks **New since you left**. Something that arrives
   while you read further up is marked **New messages**. The line stays until you send. A Bot saying
   it has started, or how far it has got, doesn't count as new.
 - **Take over.** A subthread a Bot started for its work is the Bot's: the message box says the Bot
-  **is driving**. Press **Take over** to write in it yourself. Every message, file and Bot stays, and
-  anything the Bot asked you stays open until you answer it on its card.
+  **is driving**. Press **Take over** to write in it yourself, or press **Take over** beside its
+  request where your chat lists what's waiting on you. Every message, file and Bot stays, and anything
+  the Bot asked you stays open until you answer it on its card. While you drive, the Bot does nothing
+  there: what it was about to do, and carrying on from an answer you give to something it asked
+  before you took over, waits until you hand the subthread back.
 - **Hand back.** In a subthread you took over, the message box's **+** menu has **Hand back to** the
   Bot. Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
   reports back in your chat. You can't hand back during a call, or while a message of yours is still

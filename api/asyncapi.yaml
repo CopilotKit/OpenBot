@@ -1476,6 +1476,17 @@ components:
             conversation's unreadMentions in the list says it. Present only on
             a newest message that @mentions them; absent on every other
             message, and then the client keeps the count it has.
+        unread:
+          type: boolean
+          description: >-
+            Whether the conversation is unread to the person this message is
+            sent to, as the conversation's unread in the list says it, decided
+            by the server after this message was written. A Bot saying it took
+            a piece of work on, or how far it has got, never makes it unread;
+            its result, a question for them, or a failure does. Present only on
+            a message that carries a newest message (lastMessageAt set); absent
+            from a server older than this, and then the client decides from
+            lastMessageAt and lastReadAt as before.
         lastMessageIsNotice:
           type: boolean
           description: >-

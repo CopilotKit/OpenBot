@@ -3543,7 +3543,7 @@ export const SharePrivateAnswerResponse = zod
           .min(sharePrivateAnswerResponseWorkTaskIdsMin)
           .optional()
           .describe(
-            "On a combined result: every job that started from the same message of the person's, in the order they started. When one message starts several jobs, the server holds their results and says them in one result once all of them have finished or failed (failed true when any did). A lone job's result names it in taskId, as before.",
+            "On a combined result: every job that started from the same message of the person's, in the order they started. When one message starts several jobs, the server holds their results and says them in one result once each of them has finished, failed or stopped to wait on the person (failed true when any failed). A job waiting on the person is named in it as waiting, and its own result is said later, on its own, once. A lone job's result names it in taskId, as before.",
           ),
         conversationId: zod
           .string()
@@ -4000,7 +4000,7 @@ export const ListConversationMessagesResponse = zod.object({
               .min(listConversationMessagesResponseMessagesItemWorkTaskIdsMin)
               .optional()
               .describe(
-                "On a combined result: every job that started from the same message of the person's, in the order they started. When one message starts several jobs, the server holds their results and says them in one result once all of them have finished or failed (failed true when any did). A lone job's result names it in taskId, as before.",
+                "On a combined result: every job that started from the same message of the person's, in the order they started. When one message starts several jobs, the server holds their results and says them in one result once each of them has finished, failed or stopped to wait on the person (failed true when any failed). A job waiting on the person is named in it as waiting, and its own result is said later, on its own, once. A lone job's result names it in taskId, as before.",
               ),
             conversationId: zod
               .string()
