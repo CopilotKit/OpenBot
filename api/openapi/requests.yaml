@@ -169,8 +169,8 @@ paths:
         The first answer wins. Nothing a person types in a conversation ever
         answers an approval: only this operation and the operations of its
         kind do. Sending again with the same Idempotency-Key answers once.
-        Answers to approvals and questions are recorded on the audit trail.
-        Only the person themselves may answer it.
+        Every answer is recorded on the audit trail. Only the person
+        themselves may answer it.
       security:
         - webSession: []
         - appOAuth: [approvals:write]
