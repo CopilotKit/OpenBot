@@ -1,5 +1,5 @@
 import { SKIP_APPROVALS_TITLE } from "@openbot/shared/approval-settings-words";
-import { appToolName } from "@openbot/shared/tool-name";
+import { appToolName, settingsAsk } from "@openbot/shared/tool-name";
 import type { ComponentType } from "react";
 import {
   IconChecks,
@@ -85,8 +85,6 @@ const ASKED_TITLES: Record<string, string> = {
   reset_shared_bot_answers: "Make shared Bots ask again",
   remove_conversation_allow: "Turn off an allow in a conversation",
   set_tool_permission: "Change what an action does",
-  set_tool_permissions: "Change several action permissions",
-  set_read_only: "Make a connector read-only",
   skip_approvals: "Change Skip approvals",
 };
 
@@ -97,10 +95,25 @@ const ASKED_TITLES: Record<string, string> = {
  */
 const BULK = new Set(["set_read_only", "set_tool_permissions"]);
 
-/** What a bulk change is called before there is a result: Read only can be turned off as well as on. */
-function askedTitle(action: string, asked: Record<string, unknown>): string {
-  if (action === "set_read_only" && asked.readOnly === false)
-    return "Turn off read-only for a connector";
+/**
+ * What the card is called, waiting, saving and done. A bulk change is called what its approval card
+ * called it (`settingsAsk`, the approval's own words), so the card left after saving keeps the title
+ * the person approved: "Make a connector read-only for everyone's Bots" on both, not a shorter
+ * "Make a connector read-only" once it was saved. Read only can be turned off as well as on.
+ */
+function askedTitle(
+  action: string,
+  asked: Record<string, unknown>,
+  organization: boolean,
+): string {
+  if (BULK.has(action)) {
+    const ask = settingsAsk(
+      "manage_approval_rules",
+      { ...asked, action, ...(organization ? { scope: "organization" } : {}) },
+      undefined,
+    );
+    if (ask) return ask.charAt(0).toUpperCase() + ask.slice(1);
+  }
   return ASKED_TITLES[action] ?? "Change approval rules";
 }
 
@@ -656,7 +669,7 @@ export function ApprovalRulesCard({
       screens={result?.screens}
       state={state as AdminCardState}
       summaryInBody={bulk}
-      title={askedTitle(action, asked)}
+      title={askedTitle(action, asked, organization)}
     />
   );
 }

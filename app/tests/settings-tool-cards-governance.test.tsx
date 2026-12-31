@@ -719,6 +719,10 @@ test("making a connector read-only asks once, on one card whose 26 changes start
   ].find((card) => card.dataset.state === "done");
   if (!done) throw new Error("no card for the change made");
   const left = within(done);
+  // Called what the person approved, waiting and once made: never a shorter title after saving.
+  const asked = "Make a connector read-only for everyone's Bots";
+  expect(within(waiting).getAllByText(asked).length).toBeGreaterThan(0);
+  expect(left.getAllByText(asked).length).toBeGreaterThan(0);
   expect(left.getByRole("button", { name: "Review 26 changes" })).toBeTruthy();
   expect(done.querySelectorAll("[data-testid=before-after]").length).toBe(0);
   const link = left.getByRole("link", { name: "Open Google Calendar" });
