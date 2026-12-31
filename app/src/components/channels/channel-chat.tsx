@@ -228,6 +228,7 @@ import {
   refusedRun,
   requestNotMade,
   runErrorCode,
+  runRefusalKind,
   runErrorDetails,
   stoppedReason,
   THREAD_BUSY,
@@ -4207,6 +4208,8 @@ export function ChannelChat({
       resumesAt?: number,
       /** The Bot's own words under the sentence, for "Details" (`RunFailure.details`). */
       details?: string,
+      /** What the server calls the refusal (`RunFailure.refusalKind`). */
+      refusalKind?: string,
     ) => {
       if (quietReplay.current) return;
       if (!awaitingReply.current && !(laterRun && turnsRef.current > 0)) return;
@@ -4226,12 +4229,13 @@ export function ChannelChat({
       if (refusedMessage === null) askHeld(lastStarted);
       const say = (sentence: Failure) => {
         if (refusedMessage === null)
-          // The same failure said again without its code or details keeps them (`RunFailure`).
+          // The same failure said again without its code, details or kind keeps them (`RunFailure`).
           return setRunError((shown) =>
-            (shown?.code || shown?.details) &&
+            (shown?.code || shown?.details || shown?.refusalKind) &&
             shown.message === sentence.message &&
             !(sentence as RunFailure).code &&
-            !(sentence as RunFailure).details
+            !(sentence as RunFailure).details &&
+            !(sentence as RunFailure).refusalKind
               ? shown
               : sentence,
           );
@@ -4248,6 +4252,7 @@ export function ChannelChat({
           message,
           ...(code ? { code } : {}),
           ...(details ? { details } : {}),
+          ...(refusalKind ? { refusalKind } : {}),
           ...(resumesAt !== undefined ? { resumesAt } : {}),
         } as TurnEnding);
       void truer.then((sentence) => {
@@ -4295,6 +4300,7 @@ export function ChannelChat({
           runErrorCode(event),
           resumesAtOf(event, Date.now()),
           runErrorDetails(event),
+          runRefusalKind(event),
         );
       },
       onRunFailed: ({ error }) => {
