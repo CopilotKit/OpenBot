@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { type Failure, failureSaid } from "@/lib/load-failure";
 import { PersonFace } from "./person-face";
 
 /**
@@ -102,8 +103,11 @@ export function DrivingLine({
   person: { id: string; name: string };
   onTakeOver?: () => void;
   pending?: boolean;
-  /** Why the last Take over didn't go through, in the server's words. */
-  error?: string;
+  /**
+   * Why the last Take over didn't go through: said through `failureSaid`, in the server's words for a
+   * refusal and calm for a hold that says when to come back.
+   */
+  error?: Failure | null;
 }) {
   const labelId = useId();
   return (
@@ -138,7 +142,7 @@ export function DrivingLine({
           data-slot="take-over-error"
           role="alert"
         >
-          {error}
+          {failureSaid(error)}
         </p>
       ) : null}
     </div>

@@ -524,6 +524,20 @@ test("a 409 CONVERSATION_PEOPLE_LIMIT is said in the picker, and nobody is added
   expect(dialog().getByRole("heading", { name: "Add someone" })).not.toBeNull();
 });
 
+test("Find someone clears with its × and with Escape, and Escape in it doesn't close the picker", async () => {
+  const view = await openPanel(PRIYA, [PRIYA, MARCUS]);
+  fireEvent.click(view.getByRole("button", { name: "Add someone" }));
+  const find = (await dialog().findByRole("searchbox", {
+    name: "Find someone",
+  })) as HTMLInputElement;
+  await userEvent.type(find, "sam");
+  fireEvent.click(dialog().getByRole("button", { name: "Clear search" }));
+  await waitFor(() => expect(find.value).toBe(""));
+  await userEvent.type(find, "sam{Escape}");
+  await waitFor(() => expect(find.value).toBe(""));
+  expect(dialog().getByRole("heading", { name: "Add someone" })).not.toBeNull();
+});
+
 test("the context line counts people and Bots and opens People in this conversation in the side panel; pressed again it closes", async () => {
   me = PRIYA;
   people = [PRIYA, MARCUS];
