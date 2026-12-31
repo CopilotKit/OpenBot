@@ -98,6 +98,12 @@ export const ListBotsResponse = zod.object({
           .string()
           .describe("What it does, in its owner's words."),
         avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+        finish: zod
+          .string()
+          .optional()
+          .describe(
+            "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+          ),
         visibility: zod
           .enum(["public", "private"])
           .describe(
@@ -481,6 +487,29 @@ export const CreateBotBody = zod
       .describe(
         "The Bot's default model and thinking level, checked as updateBot checks it. Omit, or send null, for the deployment default.",
       ),
+    finish: zod
+      .enum([
+        "ruby",
+        "red",
+        "orange",
+        "yellow",
+        "citron",
+        "mint",
+        "teal",
+        "sky",
+        "cobalt",
+        "lilac",
+        "pink",
+        "white",
+        "silver",
+        "gold",
+        "bronze",
+        "black",
+      ])
+      .optional()
+      .describe(
+        "The finish it is drawn in. Omit to draw it from its avatarSeed.",
+      ),
     harness: zod
       .enum([
         "",
@@ -522,6 +551,12 @@ export const CreateBotResponse = zod.object({
         .string()
         .describe("What it does, in its owner's words."),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
@@ -778,6 +813,12 @@ export const GetBotResponse = zod.object({
         .string()
         .describe("What it does, in its owner's words."),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
@@ -1165,6 +1206,29 @@ export const UpdateBotBody = zod
       .describe(
         "A model from the connected provider and its thinking level. Null resets to the deployment default. Omit to keep the current setting.",
       ),
+    finish: zod
+      .enum([
+        "ruby",
+        "red",
+        "orange",
+        "yellow",
+        "citron",
+        "mint",
+        "teal",
+        "sky",
+        "cobalt",
+        "lilac",
+        "pink",
+        "white",
+        "silver",
+        "gold",
+        "bronze",
+        "black",
+      ])
+      .optional()
+      .describe(
+        "The finish it is drawn in from now on, for everybody who sees it. Only somebody who may change the Bot may set it, as with its name. Omit to keep the current finish.",
+      ),
   })
   .describe(
     "What changes about a Bot: only the fields to change. A field left out keeps the value it has, so a change to one field never writes another back as an app last read it. Sending every field, as apps did before, still works and changes what it says. A server older than this needed name, title, roleDescription and visibility on every change; getDeployment says partialBotChanges where they may be left out.",
@@ -1182,6 +1246,12 @@ export const UpdateBotResponse = zod.object({
         .string()
         .describe("What it does, in its owner's words."),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
@@ -1608,6 +1678,12 @@ export const ReadBotsResponse = zod.object({
           .string()
           .describe("What it does, in its owner's words."),
         avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+        finish: zod
+          .string()
+          .optional()
+          .describe(
+            "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+          ),
         visibility: zod
           .enum(["public", "private"])
           .describe(
@@ -1884,6 +1960,12 @@ export const DuplicateBotResponse = zod.object({
         .string()
         .describe("What it does, in its owner's words."),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
@@ -2153,6 +2235,12 @@ export const HideBotResponse = zod.object({
         .string()
         .describe("What it does, in its owner's words."),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
@@ -2422,6 +2510,12 @@ export const UnhideBotResponse = zod.object({
         .string()
         .describe("What it does, in its owner's words."),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
@@ -2691,6 +2785,12 @@ export const PinBotResponse = zod.object({
         .string()
         .describe("What it does, in its owner's words."),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
@@ -2960,6 +3060,12 @@ export const UnpinBotResponse = zod.object({
         .string()
         .describe("What it does, in its owner's words."),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
@@ -3277,6 +3383,12 @@ export const RevokeBotCallbackTokenResponse = zod.object({
         .string()
         .describe("What it does, in its owner's words."),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
@@ -3546,6 +3658,12 @@ export const RemoveBotKeyResponse = zod.object({
         .string()
         .describe("What it does, in its owner's words."),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
