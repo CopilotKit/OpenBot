@@ -4,7 +4,7 @@
 import type { ArtifactSummary } from "./artifactSummary";
 
 export interface ArtifactPage {
-  /** Most recently changed first. */
+  /** Most recently changed first; with botId, the caller's pins first, then the most recently changed. */
   artifacts: ArtifactSummary[];
   /**
    * Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
