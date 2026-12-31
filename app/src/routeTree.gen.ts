@@ -64,12 +64,14 @@ import { Route as AuthedAdminUsageRouteImport } from './routes/_authed/admin/usa
 import { Route as AuthedAdminWhatIfRouteImport } from './routes/_authed/admin/what-if'
 import { Route as AuthedSettingsIndexRouteImport } from './routes/_authed/settings/index'
 import { Route as AuthedSettingsPersonalRouteImport } from './routes/_authed/settings/_personal'
+import { Route as AuthedSettingsAccountAccessRouteImport } from './routes/_authed/settings/account-access'
 import { Route as AuthedSettingsApiKeysRouteImport } from './routes/_authed/settings/api-keys'
 import { Route as AuthedSettingsApprovalsRouteImport } from './routes/_authed/settings/approvals'
 import { Route as AuthedSettingsBrowsersRouteImport } from './routes/_authed/settings/browsers'
 import { Route as AuthedSettingsChiefOfStaffRouteImport } from './routes/_authed/settings/chief-of-staff'
 import { Route as AuthedSettingsComputerRouteImport } from './routes/_authed/settings/computer'
 import { Route as AuthedSettingsCredentialsRouteImport } from './routes/_authed/settings/credentials'
+import { Route as AuthedSettingsEveryBotRouteImport } from './routes/_authed/settings/every-bot'
 import { Route as AuthedSettingsImportRouteImport } from './routes/_authed/settings/import'
 import { Route as AuthedSettingsLearningRouteImport } from './routes/_authed/settings/learning'
 import { Route as AuthedSettingsMemoryRouteImport } from './routes/_authed/settings/memory'
@@ -146,6 +148,7 @@ import { Route as AuthedSettingsConnectedAccountsKeyRouteImport } from './routes
 import { Route as AuthedSettingsCredentialsNewRouteImport } from './routes/_authed/settings/credentials_.new'
 import { Route as AuthedSettingsImportSourceRouteImport } from './routes/_authed/settings/import_.$source'
 import { Route as AuthedSettingsImportsImportIdRouteImport } from './routes/_authed/settings/imports.$importId'
+import { Route as AuthedSettingsNotificationsKindRouteImport } from './routes/_authed/settings/notifications_.$kind'
 import { Route as AuthedSettingsOrganizationCancelPlanRouteImport } from './routes/_authed/settings/organization_.cancel-plan'
 import { Route as AuthedSettingsOrganizationInvoicesRouteImport } from './routes/_authed/settings/organization_.invoices'
 import { Route as AuthedSettingsProvidersProviderRouteImport } from './routes/_authed/settings/providers_.$provider'
@@ -488,6 +491,12 @@ const AuthedSettingsPersonalRoute = AuthedSettingsPersonalRouteImport.update({
   id: '/_personal',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
+const AuthedSettingsAccountAccessRoute =
+  AuthedSettingsAccountAccessRouteImport.update({
+    id: '/account-access',
+    path: '/account-access',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
 const AuthedSettingsApiKeysRoute = AuthedSettingsApiKeysRouteImport.update({
   id: '/api-keys',
   path: '/api-keys',
@@ -520,6 +529,11 @@ const AuthedSettingsCredentialsRoute =
     path: '/credentials',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
+const AuthedSettingsEveryBotRoute = AuthedSettingsEveryBotRouteImport.update({
+  id: '/every-bot',
+  path: '/every-bot',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
 const AuthedSettingsImportRoute = AuthedSettingsImportRouteImport.update({
   id: '/import',
   path: '/import',
@@ -935,6 +949,12 @@ const AuthedSettingsImportsImportIdRoute =
   AuthedSettingsImportsImportIdRouteImport.update({
     id: '/imports/$importId',
     path: '/imports/$importId',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
+const AuthedSettingsNotificationsKindRoute =
+  AuthedSettingsNotificationsKindRouteImport.update({
+    id: '/notifications_/$kind',
+    path: '/notifications/$kind',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
 const AuthedSettingsOrganizationCancelPlanRoute =
@@ -1378,12 +1398,14 @@ export interface FileRoutesByFullPath {
   '/admin/teams': typeof AuthedAdminTeamsRoute
   '/admin/usage': typeof AuthedAdminUsageRoute
   '/admin/what-if': typeof AuthedAdminWhatIfRoute
+  '/settings/account-access': typeof AuthedSettingsAccountAccessRoute
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
   '/settings/approvals': typeof AuthedSettingsApprovalsRoute
   '/settings/browsers': typeof AuthedSettingsBrowsersRoute
   '/settings/chief-of-staff': typeof AuthedSettingsChiefOfStaffRoute
   '/settings/computer': typeof AuthedSettingsComputerRoute
   '/settings/credentials': typeof AuthedSettingsCredentialsRoute
+  '/settings/every-bot': typeof AuthedSettingsEveryBotRoute
   '/settings/import': typeof AuthedSettingsImportRoute
   '/settings/learning': typeof AuthedSettingsLearningRoute
   '/settings/memory': typeof AuthedSettingsMemoryRoute
@@ -1451,6 +1473,7 @@ export interface FileRoutesByFullPath {
   '/settings/credentials/new': typeof AuthedSettingsCredentialsNewRoute
   '/settings/import/$source': typeof AuthedSettingsImportSourceRoute
   '/settings/imports/$importId': typeof AuthedSettingsImportsImportIdRoute
+  '/settings/notifications/$kind': typeof AuthedSettingsNotificationsKindRoute
   '/settings/organization/cancel-plan': typeof AuthedSettingsOrganizationCancelPlanRoute
   '/settings/organization/invoices': typeof AuthedSettingsOrganizationInvoicesRoute
   '/settings/providers/$provider': typeof AuthedSettingsProvidersProviderRoute
@@ -1577,12 +1600,14 @@ export interface FileRoutesByTo {
   '/admin/usage': typeof AuthedAdminUsageRoute
   '/admin/what-if': typeof AuthedAdminWhatIfRoute
   '/settings': typeof AuthedSettingsIndexRoute
+  '/settings/account-access': typeof AuthedSettingsAccountAccessRoute
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
   '/settings/approvals': typeof AuthedSettingsApprovalsRoute
   '/settings/browsers': typeof AuthedSettingsBrowsersRoute
   '/settings/chief-of-staff': typeof AuthedSettingsChiefOfStaffRoute
   '/settings/computer': typeof AuthedSettingsComputerRoute
   '/settings/credentials': typeof AuthedSettingsCredentialsRoute
+  '/settings/every-bot': typeof AuthedSettingsEveryBotRoute
   '/settings/import': typeof AuthedSettingsImportRoute
   '/settings/learning': typeof AuthedSettingsLearningRoute
   '/settings/memory': typeof AuthedSettingsMemoryRoute
@@ -1648,6 +1673,7 @@ export interface FileRoutesByTo {
   '/settings/credentials/new': typeof AuthedSettingsCredentialsNewRoute
   '/settings/import/$source': typeof AuthedSettingsImportSourceRoute
   '/settings/imports/$importId': typeof AuthedSettingsImportsImportIdRoute
+  '/settings/notifications/$kind': typeof AuthedSettingsNotificationsKindRoute
   '/settings/organization/cancel-plan': typeof AuthedSettingsOrganizationCancelPlanRoute
   '/settings/organization/invoices': typeof AuthedSettingsOrganizationInvoicesRoute
   '/settings/providers/$provider': typeof AuthedSettingsProvidersProviderRoute
@@ -1779,12 +1805,14 @@ export interface FileRoutesById {
   '/_authed/admin/usage': typeof AuthedAdminUsageRoute
   '/_authed/admin/what-if': typeof AuthedAdminWhatIfRoute
   '/_authed/settings/_personal': typeof AuthedSettingsPersonalRouteWithChildren
+  '/_authed/settings/account-access': typeof AuthedSettingsAccountAccessRoute
   '/_authed/settings/api-keys': typeof AuthedSettingsApiKeysRoute
   '/_authed/settings/approvals': typeof AuthedSettingsApprovalsRoute
   '/_authed/settings/browsers': typeof AuthedSettingsBrowsersRoute
   '/_authed/settings/chief-of-staff': typeof AuthedSettingsChiefOfStaffRoute
   '/_authed/settings/computer': typeof AuthedSettingsComputerRoute
   '/_authed/settings/credentials': typeof AuthedSettingsCredentialsRoute
+  '/_authed/settings/every-bot': typeof AuthedSettingsEveryBotRoute
   '/_authed/settings/import': typeof AuthedSettingsImportRoute
   '/_authed/settings/learning': typeof AuthedSettingsLearningRoute
   '/_authed/settings/memory': typeof AuthedSettingsMemoryRoute
@@ -1853,6 +1881,7 @@ export interface FileRoutesById {
   '/_authed/settings/credentials_/new': typeof AuthedSettingsCredentialsNewRoute
   '/_authed/settings/import_/$source': typeof AuthedSettingsImportSourceRoute
   '/_authed/settings/imports/$importId': typeof AuthedSettingsImportsImportIdRoute
+  '/_authed/settings/notifications_/$kind': typeof AuthedSettingsNotificationsKindRoute
   '/_authed/settings/organization_/cancel-plan': typeof AuthedSettingsOrganizationCancelPlanRoute
   '/_authed/settings/organization_/invoices': typeof AuthedSettingsOrganizationInvoicesRoute
   '/_authed/settings/providers_/$provider': typeof AuthedSettingsProvidersProviderRoute
@@ -1983,12 +2012,14 @@ export interface FileRouteTypes {
     | '/admin/teams'
     | '/admin/usage'
     | '/admin/what-if'
+    | '/settings/account-access'
     | '/settings/api-keys'
     | '/settings/approvals'
     | '/settings/browsers'
     | '/settings/chief-of-staff'
     | '/settings/computer'
     | '/settings/credentials'
+    | '/settings/every-bot'
     | '/settings/import'
     | '/settings/learning'
     | '/settings/memory'
@@ -2056,6 +2087,7 @@ export interface FileRouteTypes {
     | '/settings/credentials/new'
     | '/settings/import/$source'
     | '/settings/imports/$importId'
+    | '/settings/notifications/$kind'
     | '/settings/organization/cancel-plan'
     | '/settings/organization/invoices'
     | '/settings/providers/$provider'
@@ -2182,12 +2214,14 @@ export interface FileRouteTypes {
     | '/admin/usage'
     | '/admin/what-if'
     | '/settings'
+    | '/settings/account-access'
     | '/settings/api-keys'
     | '/settings/approvals'
     | '/settings/browsers'
     | '/settings/chief-of-staff'
     | '/settings/computer'
     | '/settings/credentials'
+    | '/settings/every-bot'
     | '/settings/import'
     | '/settings/learning'
     | '/settings/memory'
@@ -2253,6 +2287,7 @@ export interface FileRouteTypes {
     | '/settings/credentials/new'
     | '/settings/import/$source'
     | '/settings/imports/$importId'
+    | '/settings/notifications/$kind'
     | '/settings/organization/cancel-plan'
     | '/settings/organization/invoices'
     | '/settings/providers/$provider'
@@ -2383,12 +2418,14 @@ export interface FileRouteTypes {
     | '/_authed/admin/usage'
     | '/_authed/admin/what-if'
     | '/_authed/settings/_personal'
+    | '/_authed/settings/account-access'
     | '/_authed/settings/api-keys'
     | '/_authed/settings/approvals'
     | '/_authed/settings/browsers'
     | '/_authed/settings/chief-of-staff'
     | '/_authed/settings/computer'
     | '/_authed/settings/credentials'
+    | '/_authed/settings/every-bot'
     | '/_authed/settings/import'
     | '/_authed/settings/learning'
     | '/_authed/settings/memory'
@@ -2457,6 +2494,7 @@ export interface FileRouteTypes {
     | '/_authed/settings/credentials_/new'
     | '/_authed/settings/import_/$source'
     | '/_authed/settings/imports/$importId'
+    | '/_authed/settings/notifications_/$kind'
     | '/_authed/settings/organization_/cancel-plan'
     | '/_authed/settings/organization_/invoices'
     | '/_authed/settings/providers_/$provider'
@@ -2933,6 +2971,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsPersonalRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/account-access': {
+      id: '/_authed/settings/account-access'
+      path: '/account-access'
+      fullPath: '/settings/account-access'
+      preLoaderRoute: typeof AuthedSettingsAccountAccessRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/api-keys': {
       id: '/_authed/settings/api-keys'
       path: '/api-keys'
@@ -2973,6 +3018,13 @@ declare module '@tanstack/react-router' {
       path: '/credentials'
       fullPath: '/settings/credentials'
       preLoaderRoute: typeof AuthedSettingsCredentialsRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/every-bot': {
+      id: '/_authed/settings/every-bot'
+      path: '/every-bot'
+      fullPath: '/settings/every-bot'
+      preLoaderRoute: typeof AuthedSettingsEveryBotRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
     '/_authed/settings/import': {
@@ -3505,6 +3557,13 @@ declare module '@tanstack/react-router' {
       path: '/imports/$importId'
       fullPath: '/settings/imports/$importId'
       preLoaderRoute: typeof AuthedSettingsImportsImportIdRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/notifications_/$kind': {
+      id: '/_authed/settings/notifications_/$kind'
+      path: '/notifications/$kind'
+      fullPath: '/settings/notifications/$kind'
+      preLoaderRoute: typeof AuthedSettingsNotificationsKindRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
     '/_authed/settings/organization_/cancel-plan': {
@@ -4101,12 +4160,14 @@ const AuthedSettingsPersonalRouteWithChildren =
 
 interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsPersonalRoute: typeof AuthedSettingsPersonalRouteWithChildren
+  AuthedSettingsAccountAccessRoute: typeof AuthedSettingsAccountAccessRoute
   AuthedSettingsApiKeysRoute: typeof AuthedSettingsApiKeysRoute
   AuthedSettingsApprovalsRoute: typeof AuthedSettingsApprovalsRoute
   AuthedSettingsBrowsersRoute: typeof AuthedSettingsBrowsersRoute
   AuthedSettingsChiefOfStaffRoute: typeof AuthedSettingsChiefOfStaffRoute
   AuthedSettingsComputerRoute: typeof AuthedSettingsComputerRoute
   AuthedSettingsCredentialsRoute: typeof AuthedSettingsCredentialsRoute
+  AuthedSettingsEveryBotRoute: typeof AuthedSettingsEveryBotRoute
   AuthedSettingsImportRoute: typeof AuthedSettingsImportRoute
   AuthedSettingsLearningRoute: typeof AuthedSettingsLearningRoute
   AuthedSettingsMemoryRoute: typeof AuthedSettingsMemoryRoute
@@ -4129,6 +4190,7 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsCredentialsNewRoute: typeof AuthedSettingsCredentialsNewRoute
   AuthedSettingsImportSourceRoute: typeof AuthedSettingsImportSourceRoute
   AuthedSettingsImportsImportIdRoute: typeof AuthedSettingsImportsImportIdRoute
+  AuthedSettingsNotificationsKindRoute: typeof AuthedSettingsNotificationsKindRoute
   AuthedSettingsOrganizationCancelPlanRoute: typeof AuthedSettingsOrganizationCancelPlanRoute
   AuthedSettingsOrganizationInvoicesRoute: typeof AuthedSettingsOrganizationInvoicesRoute
   AuthedSettingsProvidersProviderRoute: typeof AuthedSettingsProvidersProviderRoute
@@ -4143,12 +4205,14 @@ interface AuthedSettingsRouteRouteChildren {
 
 const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsPersonalRoute: AuthedSettingsPersonalRouteWithChildren,
+  AuthedSettingsAccountAccessRoute: AuthedSettingsAccountAccessRoute,
   AuthedSettingsApiKeysRoute: AuthedSettingsApiKeysRoute,
   AuthedSettingsApprovalsRoute: AuthedSettingsApprovalsRoute,
   AuthedSettingsBrowsersRoute: AuthedSettingsBrowsersRoute,
   AuthedSettingsChiefOfStaffRoute: AuthedSettingsChiefOfStaffRoute,
   AuthedSettingsComputerRoute: AuthedSettingsComputerRoute,
   AuthedSettingsCredentialsRoute: AuthedSettingsCredentialsRoute,
+  AuthedSettingsEveryBotRoute: AuthedSettingsEveryBotRoute,
   AuthedSettingsImportRoute: AuthedSettingsImportRoute,
   AuthedSettingsLearningRoute: AuthedSettingsLearningRoute,
   AuthedSettingsMemoryRoute: AuthedSettingsMemoryRoute,
@@ -4175,6 +4239,7 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsCredentialsNewRoute: AuthedSettingsCredentialsNewRoute,
   AuthedSettingsImportSourceRoute: AuthedSettingsImportSourceRoute,
   AuthedSettingsImportsImportIdRoute: AuthedSettingsImportsImportIdRoute,
+  AuthedSettingsNotificationsKindRoute: AuthedSettingsNotificationsKindRoute,
   AuthedSettingsOrganizationCancelPlanRoute:
     AuthedSettingsOrganizationCancelPlanRoute,
   AuthedSettingsOrganizationInvoicesRoute:
