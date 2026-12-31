@@ -72,6 +72,7 @@ import {
   type DrawnSetting,
   GALLERY_SAMPLES,
 } from "../src/gallery";
+import { ShellGallery } from "../src/home/shell-gallery";
 import {
   IconAlertCircle,
   IconBell,
@@ -1028,6 +1029,8 @@ export default function Gallery() {
             size={56}
           />
         </Part>
+        {/* The new design's shell: Home and Account (src/home/shell-gallery.tsx). */}
+        <ShellGallery only={params.only} Part={Part} />
       </ScrollScreen>
       <SearchBar
         value={query}

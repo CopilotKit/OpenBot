@@ -50,6 +50,7 @@ export { default as IconFolder } from "@tabler/icons-react-native/IconFolder";
 export { default as IconHandStop } from "@tabler/icons-react-native/IconHandStop";
 export { default as IconHierarchy2 } from "@tabler/icons-react-native/IconHierarchy2";
 export { default as IconHistory } from "@tabler/icons-react-native/IconHistory";
+export { default as IconHome } from "@tabler/icons-react-native/IconHome";
 export { default as IconInfoCircle } from "@tabler/icons-react-native/IconInfoCircle";
 export { default as IconKey } from "@tabler/icons-react-native/IconKey";
 export { default as IconLayoutGrid } from "@tabler/icons-react-native/IconLayoutGrid";
