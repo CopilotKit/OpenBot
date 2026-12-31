@@ -2692,7 +2692,7 @@ export const SharePrivateAnswerResponse = zod
       .max(sharePrivateAnswerResponseFilesMax)
       .optional()
       .describe(
-        "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. Each is an attachment of the conversation, read at its attachment address by anyone in it.",
+        "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a shared conversation, on a person's message, the files they sent with it. Each is an attachment of the conversation, read at its attachment address by anyone in it, and by nobody once they are no longer in it.",
       ),
     origin: zod
       .object({
@@ -3112,7 +3112,7 @@ export const ListConversationMessagesResponse = zod.object({
           .max(listConversationMessagesResponseMessagesItemFilesMax)
           .optional()
           .describe(
-            "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. Each is an attachment of the conversation, read at its attachment address by anyone in it.",
+            "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a shared conversation, on a person's message, the files they sent with it. Each is an attachment of the conversation, read at its attachment address by anyone in it, and by nobody once they are no longer in it.",
           ),
         origin: zod
           .object({
@@ -3333,7 +3333,7 @@ export const ListConversationMessagesResponse = zod.object({
 });
 
 /**
- * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is for the people in it, and no Bot answers it. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
+ * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is for the people in it, and no Bot answers it. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held. Where getDeployment says sharedConversationAttachments, a message in a shared conversation carries files too, the ones attachmentIds names, or without it the files held for the next message as above. They are kept on the message for everyone in the conversation to read (its files, and listConversationFiles), and go to every Bot the message names as the sender's files. Whoever is no longer in the conversation can't read them, at any address.
  * @summary Send a message for the server to answer
  */
 export const sendConversationMessagePathOrganizationIdMin = 1;
@@ -3394,6 +3394,9 @@ export const sendConversationMessageBodyMentionsItemMax = 256;
 export const sendConversationMessageBodyMentionsItemRegExp = new RegExp("\\S");
 export const sendConversationMessageBodyMentionsMax = 20;
 
+export const sendConversationMessageBodyAttachmentIdsMin = 1;
+export const sendConversationMessageBodyAttachmentIdsMax = 8;
+
 export const SendConversationMessageBody = zod.object({
   id: zod
     .string()
@@ -3442,6 +3445,14 @@ export const SendConversationMessageBody = zod.object({
     .optional()
     .describe(
       "In a shared conversation, the people the message mentions, by their person ids. Each one in the conversation and offered shared conversations gets a notice, as their own notification settings say; the sender never does. Anyone else named is skipped, with no error. Ignored in any other conversation, and the answer is the same either way.",
+    ),
+  attachmentIds: zod
+    .array(zod.uuid())
+    .min(sendConversationMessageBodyAttachmentIdsMin)
+    .max(sendConversationMessageBodyAttachmentIdsMax)
+    .optional()
+    .describe(
+      "In a shared conversation, where getDeployment says sharedConversationAttachments, the files this message carries, in the order given: each the caller's own, uploaded to this conversation (uploadConversationAttachment, or an upload in parts, with any uploadGroup or none) and not yet sent with a message. A file that isn't one of those is refused with 400 and nothing is sent. The same id sent again with the same files is the same message. Without it, the files the caller holds for their next message there go with it, as attachmentsSentWithMessage says. Refused with 400 in any other conversation, where the files held for the next message go with it instead.",
     ),
 });
 
