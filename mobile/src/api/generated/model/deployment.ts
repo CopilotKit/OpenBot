@@ -118,6 +118,8 @@ export interface Deployment {
   conversationFiles?: boolean;
   /** Whether the organization has instructions every Bot in it gets (getOrganizationInstructions, updateOrganizationInstructions): an administrator writes them, and every member can read them. Absent or false, as from an older OpenBot, those operations answer 404 and an app shows no such screen. */
   organizationInstructions?: boolean;
+  /** Whether previewAppsLockDown answers, and locking apps down takes each app off the Bots whose owners may no longer give it. Absent or false, as from an older OpenBot, it answers 404, locking down takes back only what takeBackWhatOpenGave names, and an app says no count before an administrator locks apps down. */
+  appsLockDownPreview?: boolean;
   /**
    * The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can't use it: when they are all newer than the app's, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.
    * @minItems 1

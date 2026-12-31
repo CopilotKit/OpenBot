@@ -270,9 +270,13 @@ paths:
       summary: Open the organization's apps, or lock them down
       description: >-
         Open the organization's apps or lock them down (AppsSetting).
-        Locking down takes nothing back unless takeBackWhatOpenGave is sent
-        too. The change, and anything taken back, is recorded on the audit
-        trail. Only an administrator of the organization may change it.
+        Locking down takes an app off every Bot whose owner gave it and,
+        locked down, may no longer give it, in the same change; a Bot an
+        administrator owns keeps it. previewAppsLockDown says which before.
+        takeBackWhatOpenGave also takes back what OpenBot gave by itself.
+        Opening gives nothing back. The change, and anything taken back, is
+        recorded on the audit trail. Only an administrator of the organization
+        may change it.
       security:
         - webSession: []
         - appOAuth: [settings:write]
@@ -319,6 +323,61 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/apps/lock-down-preview:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Organization settings]
+      operationId: previewAppsLockDown
+      summary: Preview what locking the organization's apps down takes back
+      description: >-
+        Say what locking the organization's apps down would take back, without
+        changing anything (AppsLockDownPreview): how many Bots would lose an
+        app, and which apps, each with how many Bots. These are the apps a
+        Bot's owner gave it that, locked down, they may no longer give; a Bot
+        an administrator owns keeps them. Nothing comes back when apps are
+        opened again. Already locked down, it answers none. Only an
+        administrator may ask.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [settings:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: What locking down would take back.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppsLockDownPreview'
+              examples:
+                twoApps:
+                  value:
+                    bots: 3
+                    apps:
+                      - id: github
+                        name: GitHub
+                        bots: 2
+                      - id: notion
+                        name: Notion
+                        bots: 1
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '429':
           $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
@@ -2372,6 +2431,14 @@ components:
             an administrator writes them, and every member can read them.
             Absent or false, as from an older OpenBot, those operations
             answer 404 and an app shows no such screen.
+        appsLockDownPreview:
+          type: boolean
+          description: >-
+            Whether previewAppsLockDown answers, and locking apps down takes
+            each app off the Bots whose owners may no longer give it. Absent or
+            false, as from an older OpenBot, it answers 404, locking down takes
+            back only what takeBackWhatOpenGave names, and an app says no count
+            before an administrator locks apps down.
         api:
           type: array
           description: >-
@@ -2771,9 +2838,46 @@ components:
             read-only actions, and an app is open to Bot owners only once an
             administrator opens it. Either way each person's own account stays
             theirs, and an administrator connects a shared account. Switching
-            changes what giving does from then on. It doesn't take anything
-            back unless takeBackWhatOpenGave is sent too. Restrictions an
-            administrator sets on one app or one Bot hold either way.
+            changes what giving does from then on. Locking down also takes an
+            app off every Bot whose owner gave it and may no longer give it
+            (previewAppsLockDown); anything else stays unless
+            takeBackWhatOpenGave is sent too, and opening gives nothing back.
+            Restrictions an administrator sets on one app or one Bot hold
+            either way.
+    AppsLockDownPreview:
+      type: object
+      description: >-
+        What locking the organization's apps down would take back: the apps
+        Bots' owners gave them that, locked down, the owners may no longer
+        give. Opening the apps again gives none of it back.
+      additionalProperties: false
+      required: [bots, apps]
+      properties:
+        bots:
+          type: integer
+          minimum: 0
+          description: How many Bots would lose at least one app.
+        apps:
+          type: array
+          maxItems: 1000
+          description: Each app that would be taken off at least one Bot, by name.
+          items:
+            $ref: '#/components/schemas/AppsLockDownPreviewApp'
+    AppsLockDownPreviewApp:
+      type: object
+      additionalProperties: false
+      required: [id, name, bots]
+      properties:
+        id:
+          type: string
+          description: The app's id, as listApps names it.
+        name:
+          type: string
+          description: The app's name, as the app shows it.
+        bots:
+          type: integer
+          minimum: 1
+          description: How many Bots would lose this app.
     OrganizationInstructions:
       type: object
       description: >-
@@ -2803,9 +2907,10 @@ components:
             Sent with lockedDown true: also take back what OpenBot gave Bots by
             itself while the organization was open, which is a person's
             connected apps on their own Bots and the apps that need no sign-in
-            on every Bot. What an administrator or a Bot's owner gave by hand
-            stays, and so does every action left on a Bot whose actions on an
-            app they changed by hand, such as through batchUpdateBotGrants.
+            on every Bot. What an administrator gave by hand stays, and so does
+            what a Bot's owner gave by hand and may still give, and every
+            action left on a Bot whose actions on an app they changed by hand,
+            such as through batchUpdateBotGrants.
             Recorded on the audit trail. Ignored with lockedDown false: open
             apps would give it all again.
     WindowsAllowlistApps:

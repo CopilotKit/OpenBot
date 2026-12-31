@@ -162,6 +162,8 @@ export * from "./approvalStatus";
 export * from "./appServiceFailedResponse";
 export * from "./appSetup";
 export * from "./appSetupDirectoryProvider";
+export * from "./appsLockDownPreview";
+export * from "./appsLockDownPreviewApp";
 export * from "./appSource";
 export * from "./appsSetting";
 export * from "./appStateConflictResponse";
