@@ -20,12 +20,14 @@ import type {
 import type {
   AdminOnlyResponse,
   CancelComputerControlHeaders,
+  ClearComputerBrowserHeaders,
   ClickComputerHeaders,
   ComputerActionConflictResponse,
   ComputerActionRefusedResponse,
   ComputerActionResult,
   ComputerAnswerNotKeptResponse,
   ComputerBotNotFoundResponse,
+  ComputerBrowserCleared,
   ComputerClick,
   ComputerCommand,
   ComputerCommandResult,
@@ -41,6 +43,7 @@ import type {
   ComputerFilesList,
   ComputerHumanInput,
   ComputerHumanInputResult,
+  ComputerInUseConflictResponse,
   ComputerKey,
   ComputerNavigate,
   ComputerNavigation,
@@ -707,6 +710,143 @@ export const useResetComputer = <
   TContext
 > => {
   return useMutation(getResetComputerMutationOptions(options), queryClient);
+};
+export const getClearComputerBrowserUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/clear-browser`;
+};
+
+/**
+ * Clear one Bot's browser on one of the organization's computers: its cookies, site storage and history, which signs that Bot out of every site. Its files, the person's saved logins and conversations stay, and no other Bot's browser is touched. Recorded on the audit trail. The computer is named by whose it is, person:<id> or bot:<id>; botId names the Bot on a person's computer. A computer in use (its activity working, waiting or held) is refused, so a session is never cut off part way. A computer that is not one of the organization's is not found. Only an administrator of the organization may do this.
+ * @summary Clear a Bot's browser on a computer
+ */
+export const clearComputerBrowser = async (
+  organizationId: string,
+  computerTarget: ComputerTarget,
+  headers: ClearComputerBrowserHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ComputerBrowserCleared> => {
+  return apiRequest<ComputerBrowserCleared>(
+    getClearComputerBrowserUrl(organizationId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(computerTarget),
+    },
+  );
+};
+
+export const getClearComputerBrowserMutationKey = () =>
+  ["clearComputerBrowser"] as const;
+
+export const getClearComputerBrowserMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationComputerNotFoundResponse
+    | ComputerInUseConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ComputerUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof clearComputerBrowser>>,
+    TError,
+    ClearComputerBrowserMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof clearComputerBrowser>>,
+  TError,
+  ClearComputerBrowserMutationVariables,
+  TContext
+> => {
+  const mutationKey = getClearComputerBrowserMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof clearComputerBrowser>>,
+    ClearComputerBrowserMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return clearComputerBrowser(organizationId, data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ClearComputerBrowserMutationResult = NonNullable<
+  Awaited<ReturnType<typeof clearComputerBrowser>>
+>;
+export type ClearComputerBrowserMutationBody = ComputerTarget;
+export type ClearComputerBrowserMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationComputerNotFoundResponse
+  | ComputerInUseConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ComputerUnavailableResponse
+  | UnexpectedErrorResponse;
+export type ClearComputerBrowserMutationVariables = {
+  organizationId: string;
+  data: ComputerTarget;
+  headers: ClearComputerBrowserHeaders;
+};
+
+/**
+ * Clear one Bot's browser on one of the organization's computers: its cookies, site storage and history, which signs that Bot out of every site. Its files, the person's saved logins and conversations stay, and no other Bot's browser is touched. Recorded on the audit trail. The computer is named by whose it is, person:<id> or bot:<id>; botId names the Bot on a person's computer. A computer in use (its activity working, waiting or held) is refused, so a session is never cut off part way. A computer that is not one of the organization's is not found. Only an administrator of the organization may do this.
+ * @summary Clear a Bot's browser on a computer
+ */
+export const useClearComputerBrowser = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationComputerNotFoundResponse
+    | ComputerInUseConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ComputerUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof clearComputerBrowser>>,
+      TError,
+      ClearComputerBrowserMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof clearComputerBrowser>>,
+  TError,
+  ClearComputerBrowserMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getClearComputerBrowserMutationOptions(options),
+    queryClient,
+  );
 };
 export const getUpdateComputerUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/update`;

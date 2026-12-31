@@ -3933,6 +3933,15 @@ components:
         progress:
           type: string
           description: Where it stands, as the Bot last recorded it.
+        measure:
+          description: >-
+            Where it stands as a number, as the Bot last recorded it with its
+            progress: how far along (current) toward what (target), for a
+            screen that draws a bar. Null when the Bot recorded no number.
+            Absent from a server that doesn't say.
+          oneOf:
+            - $ref: "#/components/schemas/GoalMeasure"
+            - type: "null"
         lastResult:
           type:
             - string
@@ -3968,6 +3977,29 @@ components:
             - "null"
           format: date-time
           description: When it was completed, or null.
+    GoalMeasure:
+      type: object
+      description: >-
+        A goal's progress as a number: current of target, in unit. A screen
+        draws current / target, kept between 0 and 1.
+      required:
+        - current
+        - target
+        - unit
+      properties:
+        current:
+          type: number
+          description: How far along it is.
+        target:
+          type: number
+          exclusiveMinimum: 0
+          description: What reaching the goal means, in the same unit.
+        unit:
+          type:
+            - string
+            - "null"
+          maxLength: 40
+          description: What both count, such as "%" or "signups". Null for a bare count.
     GoalPage:
       type: object
       required:

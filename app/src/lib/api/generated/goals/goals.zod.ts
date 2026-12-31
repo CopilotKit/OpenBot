@@ -45,6 +45,10 @@ export const ListGoalsQueryParams = zod.object({
     ),
 });
 
+export const listGoalsResponseGoalsItemMeasureOneTargetExclusiveMin = 0;
+
+export const listGoalsResponseGoalsItemMeasureOneUnitMax = 40;
+
 export const listGoalsResponseGoalsItemSubscriptionsItemEventTypeMin = 1;
 export const listGoalsResponseGoalsItemSubscriptionsItemEventTypeMax = 128;
 
@@ -74,6 +78,34 @@ export const ListGoalsResponse = zod.object({
           progress: zod
             .string()
             .describe("Where it stands, as the Bot last recorded it."),
+          measure: zod
+            .union([
+              zod
+                .object({
+                  current: zod.number().describe("How far along it is."),
+                  target: zod
+                    .number()
+                    .gt(listGoalsResponseGoalsItemMeasureOneTargetExclusiveMin)
+                    .describe(
+                      "What reaching the goal means, in the same unit.",
+                    ),
+                  unit: zod
+                    .string()
+                    .max(listGoalsResponseGoalsItemMeasureOneUnitMax)
+                    .nullable()
+                    .describe(
+                      'What both count, such as "%" or "signups". Null for a bare count.',
+                    ),
+                })
+                .describe(
+                  "A goal's progress as a number: current of target, in unit. A screen draws current / target, kept between 0 and 1.",
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "Where it stands as a number, as the Bot last recorded it with its progress: how far along (current) toward what (target), for a screen that draws a bar. Null when the Bot recorded no number. Absent from a server that doesn't say.",
+            ),
           lastResult: zod
             .string()
             .nullable()
@@ -260,6 +292,10 @@ export const CreateGoalBody = zod.object({
   endsWhenMet: zod.boolean().default(createGoalBodyEndsWhenMetDefault),
 });
 
+export const createGoalResponseGoalMeasureOneTargetExclusiveMin = 0;
+
+export const createGoalResponseGoalMeasureOneUnitMax = 40;
+
 export const createGoalResponseGoalSubscriptionsItemEventTypeMin = 1;
 export const createGoalResponseGoalSubscriptionsItemEventTypeMax = 128;
 
@@ -280,6 +316,32 @@ export const CreateGoalResponse = zod.object({
       progress: zod
         .string()
         .describe("Where it stands, as the Bot last recorded it."),
+      measure: zod
+        .union([
+          zod
+            .object({
+              current: zod.number().describe("How far along it is."),
+              target: zod
+                .number()
+                .gt(createGoalResponseGoalMeasureOneTargetExclusiveMin)
+                .describe("What reaching the goal means, in the same unit."),
+              unit: zod
+                .string()
+                .max(createGoalResponseGoalMeasureOneUnitMax)
+                .nullable()
+                .describe(
+                  'What both count, such as "%" or "signups". Null for a bare count.',
+                ),
+            })
+            .describe(
+              "A goal's progress as a number: current of target, in unit. A screen draws current / target, kept between 0 and 1.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "Where it stands as a number, as the Bot last recorded it with its progress: how far along (current) toward what (target), for a screen that draws a bar. Null when the Bot recorded no number. Absent from a server that doesn't say.",
+        ),
       lastResult: zod
         .string()
         .nullable()
@@ -461,6 +523,10 @@ export const UpdateGoalBody = zod.object({
   endsWhenMet: zod.boolean().optional(),
 });
 
+export const updateGoalResponseGoalMeasureOneTargetExclusiveMin = 0;
+
+export const updateGoalResponseGoalMeasureOneUnitMax = 40;
+
 export const updateGoalResponseGoalSubscriptionsItemEventTypeMin = 1;
 export const updateGoalResponseGoalSubscriptionsItemEventTypeMax = 128;
 
@@ -481,6 +547,32 @@ export const UpdateGoalResponse = zod.object({
       progress: zod
         .string()
         .describe("Where it stands, as the Bot last recorded it."),
+      measure: zod
+        .union([
+          zod
+            .object({
+              current: zod.number().describe("How far along it is."),
+              target: zod
+                .number()
+                .gt(updateGoalResponseGoalMeasureOneTargetExclusiveMin)
+                .describe("What reaching the goal means, in the same unit."),
+              unit: zod
+                .string()
+                .max(updateGoalResponseGoalMeasureOneUnitMax)
+                .nullable()
+                .describe(
+                  'What both count, such as "%" or "signups". Null for a bare count.',
+                ),
+            })
+            .describe(
+              "A goal's progress as a number: current of target, in unit. A screen draws current / target, kept between 0 and 1.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "Where it stands as a number, as the Bot last recorded it with its progress: how far along (current) toward what (target), for a screen that draws a bar. Null when the Bot recorded no number. Absent from a server that doesn't say.",
+        ),
       lastResult: zod
         .string()
         .nullable()
@@ -635,6 +727,10 @@ export const PauseGoalHeader = zod.object({
     ),
 });
 
+export const pauseGoalResponseGoalMeasureOneTargetExclusiveMin = 0;
+
+export const pauseGoalResponseGoalMeasureOneUnitMax = 40;
+
 export const pauseGoalResponseGoalSubscriptionsItemEventTypeMin = 1;
 export const pauseGoalResponseGoalSubscriptionsItemEventTypeMax = 128;
 
@@ -656,6 +752,32 @@ export const PauseGoalResponse = zod.object({
       progress: zod
         .string()
         .describe("Where it stands, as the Bot last recorded it."),
+      measure: zod
+        .union([
+          zod
+            .object({
+              current: zod.number().describe("How far along it is."),
+              target: zod
+                .number()
+                .gt(pauseGoalResponseGoalMeasureOneTargetExclusiveMin)
+                .describe("What reaching the goal means, in the same unit."),
+              unit: zod
+                .string()
+                .max(pauseGoalResponseGoalMeasureOneUnitMax)
+                .nullable()
+                .describe(
+                  'What both count, such as "%" or "signups". Null for a bare count.',
+                ),
+            })
+            .describe(
+              "A goal's progress as a number: current of target, in unit. A screen draws current / target, kept between 0 and 1.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "Where it stands as a number, as the Bot last recorded it with its progress: how far along (current) toward what (target), for a screen that draws a bar. Null when the Bot recorded no number. Absent from a server that doesn't say.",
+        ),
       lastResult: zod
         .string()
         .nullable()
@@ -769,6 +891,10 @@ export const ResumeGoalHeader = zod.object({
     ),
 });
 
+export const resumeGoalResponseGoalMeasureOneTargetExclusiveMin = 0;
+
+export const resumeGoalResponseGoalMeasureOneUnitMax = 40;
+
 export const resumeGoalResponseGoalSubscriptionsItemEventTypeMin = 1;
 export const resumeGoalResponseGoalSubscriptionsItemEventTypeMax = 128;
 
@@ -789,6 +915,32 @@ export const ResumeGoalResponse = zod.object({
       progress: zod
         .string()
         .describe("Where it stands, as the Bot last recorded it."),
+      measure: zod
+        .union([
+          zod
+            .object({
+              current: zod.number().describe("How far along it is."),
+              target: zod
+                .number()
+                .gt(resumeGoalResponseGoalMeasureOneTargetExclusiveMin)
+                .describe("What reaching the goal means, in the same unit."),
+              unit: zod
+                .string()
+                .max(resumeGoalResponseGoalMeasureOneUnitMax)
+                .nullable()
+                .describe(
+                  'What both count, such as "%" or "signups". Null for a bare count.',
+                ),
+            })
+            .describe(
+              "A goal's progress as a number: current of target, in unit. A screen draws current / target, kept between 0 and 1.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "Where it stands as a number, as the Bot last recorded it with its progress: how far along (current) toward what (target), for a screen that draws a bar. Null when the Bot recorded no number. Absent from a server that doesn't say.",
+        ),
       lastResult: zod
         .string()
         .nullable()
@@ -902,6 +1054,10 @@ export const CompleteGoalHeader = zod.object({
     ),
 });
 
+export const completeGoalResponseGoalMeasureOneTargetExclusiveMin = 0;
+
+export const completeGoalResponseGoalMeasureOneUnitMax = 40;
+
 export const completeGoalResponseGoalSubscriptionsItemEventTypeMin = 1;
 export const completeGoalResponseGoalSubscriptionsItemEventTypeMax = 128;
 
@@ -922,6 +1078,32 @@ export const CompleteGoalResponse = zod.object({
       progress: zod
         .string()
         .describe("Where it stands, as the Bot last recorded it."),
+      measure: zod
+        .union([
+          zod
+            .object({
+              current: zod.number().describe("How far along it is."),
+              target: zod
+                .number()
+                .gt(completeGoalResponseGoalMeasureOneTargetExclusiveMin)
+                .describe("What reaching the goal means, in the same unit."),
+              unit: zod
+                .string()
+                .max(completeGoalResponseGoalMeasureOneUnitMax)
+                .nullable()
+                .describe(
+                  'What both count, such as "%" or "signups". Null for a bare count.',
+                ),
+            })
+            .describe(
+              "A goal's progress as a number: current of target, in unit. A screen draws current / target, kept between 0 and 1.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "Where it stands as a number, as the Bot last recorded it with its progress: how far along (current) toward what (target), for a screen that draws a bar. Null when the Bot recorded no number. Absent from a server that doesn't say.",
+        ),
       lastResult: zod
         .string()
         .nullable()

@@ -8878,7 +8878,7 @@ paths:
         - Apps
       operationId: listAppDirectory
       summary: List the apps that can be added
-      description: 'Return one page of what can be added with createApp: the apps in OpenBot''s own catalogue (source catalogue) in the catalogue''s own order, then apps from the wider directory (source directory), the ones a person signs in to before the ones that take a key, each by title, ignoring case, and then by id. So a screen can show the pages as they arrive, in the order it shows them. appId names the app an entry was added as, or is null. An app that connects with a key but signs in through its vendor is listed once, as the sign-in, with keyVersion naming the same app connected with its key. search narrows the list to entries whose name or description holds it, ignoring case. source narrows it to one kind. Anybody signed in may read it, the wider directory included. While the organization''s apps are open (getAppsSetting), anybody may add what they find (createApp); where they''re locked down an administrator adds it, and anybody else asks for it (createAppAccessRequest). Where no directory is set up, the list holds the catalogue only and source=directory is unavailable. In the personal edition the catalogue leaves out entries meant for a team, unless they''re already added. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search and source that made it, so changing either starts again without one.'
+      description: 'Return one page of what can be added with createApp: the apps in OpenBot''s own catalogue (source catalogue) in the catalogue''s own order, then apps from the wider directory (source directory), the ones a person signs in to before the ones that take a key, each by title, ignoring case, and then by id. So a screen can show the pages as they arrive, in the order it shows them. appId names the app an entry was added as, or is null. An app that connects with a key but signs in through its vendor is listed once, as the sign-in, with keyVersion naming the same app connected with its key. search narrows the list to entries whose name or description holds it, ignoring case. source narrows it to one kind. Anybody signed in may read it, the wider directory included. While the organization''s apps are open (getAppsSetting), anybody may add what they find (createApp); where they''re locked down an administrator adds it, and anybody else asks for it (createAppAccessRequest). Where no directory is set up, the list holds the catalogue only and source=directory is unavailable. In the personal edition the catalogue leaves out entries meant for a team, unless they''re already added. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search and source that made it, so changing either starts again without one. With matchActions, search also matches each entry''s categories and the names of its actions, compared in lowercase letters and digits only, and each entry names the first action that matched (matchedAction). category narrows the list to entries in that category; catalogue entries have none, so it lists directory entries only. A cursor belongs to category and matchActions too. categories names every category the source holds, whatever the search and category.'
       security:
         - webSession: []
         - appOAuth:
@@ -8903,6 +8903,20 @@ paths:
           schema:
             type: boolean
             default: false
+        - name: matchActions
+          in: query
+          description: Also match search against each entry's categories and the names of its actions, in lowercase letters and digits only, and name the action that matched (matchedAction). Left out, search matches name or description, as before.
+          schema:
+            type: boolean
+            default: false
+        - name: category
+          in: query
+          description: Only the entries in this category, as categories names it, matched without regard to case.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[^\x00]*$
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -23782,6 +23796,66 @@ paths:
           $ref: '#/components/responses/OrganizationComputerNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ComputerUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/computers/clear-browser:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Computers
+      operationId: clearComputerBrowser
+      summary: Clear a Bot's browser on a computer
+      description: 'Clear one Bot''s browser on one of the organization''s computers: its cookies, site storage and history, which signs that Bot out of every site. Its files, the person''s saved logins and conversations stay, and no other Bot''s browser is touched. Recorded on the audit trail. The computer is named by whose it is, person:<id> or bot:<id>; botId names the Bot on a person''s computer. A computer in use (its activity working, waiting or held) is refused, so a session is never cut off part way. A computer that is not one of the organization''s is not found. Only an administrator of the organization may do this.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComputerTarget'
+            examples:
+              request:
+                value:
+                  computer: person:user_2b8kq4
+                  botId: research-assistant
+      responses:
+        '200':
+          description: Whether there was a browser to clear.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComputerBrowserCleared'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ComputerBrowserClearedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationComputerNotFound'
+        '409':
+          $ref: '#/components/responses/ComputerInUseConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -51498,6 +51572,11 @@ components:
         - catalogue
         - directory
       description: OpenBot's own catalogue, or the wider app directory.
+    DirectoryMatchedAction:
+      type:
+        - string
+        - 'null'
+      description: 'Set only when the list was asked for with matchActions: the name of the first of the app''s actions whose name holds the search, compared in lowercase letters and digits only, for a screen to show beside the app. Null when the search matched the app''s name, description or a category instead, when there was no search, or when the app''s actions aren''t known before it is added. Absent means null.'
     CatalogueAppEntry:
       type: object
       description: An app in OpenBot's own catalogue.
@@ -51549,6 +51628,8 @@ components:
         oneStep:
           type: boolean
           description: 'Whether connecting needs nothing typed first: no account at all, or a vendor OpenBot registers itself with.'
+        matchedAction:
+          $ref: '#/components/schemas/DirectoryMatchedAction'
     DirectoryKeyVersion:
       type: object
       description: The same app connected with a key, for an app the directory offers as a sign-in in place of its key. Add it with createApp and connectsWith key. Absent for any other app.
@@ -51647,6 +51728,8 @@ components:
           description: How a person connects the app once it is added.
         keyVersion:
           $ref: '#/components/schemas/DirectoryKeyVersion'
+        matchedAction:
+          $ref: '#/components/schemas/DirectoryMatchedAction'
     AppDirectoryEntry:
       description: One app that can be added, by where it comes from.
       oneOf:
@@ -51679,6 +51762,11 @@ components:
           type: integer
           minimum: 0
           description: How many entries the whole list holds for this search and source, across every page, so a screen can say how many there are while it reads only the first page.
+        categories:
+          type: array
+          description: 'Every category the list holds for the source asked, whatever the search and category, each once, by name ignoring case: what a screen offers to narrow the list by (the category parameter). Absent from a server that doesn''t say.'
+          items:
+            type: string
     AppSetup:
       type: object
       description: How apps are set up on this OpenBot. Never a key.
@@ -51784,6 +51872,16 @@ components:
         canAddAccount:
           type: boolean
           description: Whether the person can connect a second account at this app beside this one, with connectApp's anotherAccount.
+        accountName:
+          type:
+            - string
+            - 'null'
+          description: 'Who the person''s default account is at the app, such as an email address: the identity listConnectedAccounts gives that account. Null where the app didn''t say. Absent from a server that doesn''t say.'
+        botIds:
+          type: array
+          description: 'The Bots the person can use that can use this connection now: each given at least one of the app''s actions (grantedTo of the app''s tools), by id. Absent from a server that doesn''t say.'
+          items:
+            type: string
     ConnectionPage:
       type: object
       required:
@@ -56099,6 +56197,27 @@ components:
                 - number
                 - 'null'
               description: Items per notice, or null when none was sent.
+    GoalMeasure:
+      type: object
+      description: 'A goal''s progress as a number: current of target, in unit. A screen draws current / target, kept between 0 and 1.'
+      required:
+        - current
+        - target
+        - unit
+      properties:
+        current:
+          type: number
+          description: How far along it is.
+        target:
+          type: number
+          exclusiveMinimum: 0
+          description: What reaching the goal means, in the same unit.
+        unit:
+          type:
+            - string
+            - 'null'
+          maxLength: 40
+          description: What both count, such as "%" or "signups". Null for a bare count.
     GoalSubscription:
       type: object
       additionalProperties: false
@@ -56176,6 +56295,11 @@ components:
         progress:
           type: string
           description: Where it stands, as the Bot last recorded it.
+        measure:
+          description: 'Where it stands as a number, as the Bot last recorded it with its progress: how far along (current) toward what (target), for a screen that draws a bar. Null when the Bot recorded no number. Absent from a server that doesn''t say.'
+          oneOf:
+            - $ref: '#/components/schemas/GoalMeasure'
+            - type: 'null'
         lastResult:
           type:
             - string
@@ -62520,6 +62644,51 @@ components:
           minLength: 1
           maxLength: 200
           description: The new owner, by their user id. A member of this organization; anybody else is not found.
+    ComputerActivityState:
+      type: string
+      x-extensible-enum:
+        - idle
+        - working
+        - waiting
+        - held
+      description: 'What is happening on a computer now. idle: nothing is using it. working: a Bot''s run is taking steps on it. waiting: a Bot asked the person to take over and waits for them. held: a person holds control of it. Read a value you don''t know as working.'
+    ComputerActivityConversation:
+      type: object
+      required:
+        - id
+        - threadId
+        - title
+      properties:
+        id:
+          type: string
+          description: The conversation.
+        threadId:
+          type: string
+          description: The thread in it whose run uses the computer.
+        title:
+          type: string
+          description: The conversation's title.
+    ComputerActivity:
+      type: object
+      description: Whether a computer is in use now, and by what.
+      required:
+        - state
+        - since
+        - conversation
+      properties:
+        state:
+          $ref: '#/components/schemas/ComputerActivityState'
+        since:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When that began. Null when idle.
+        conversation:
+          description: The conversation the computer is in use for, only where the reader may read it. Null when idle, or when the reader may not read it.
+          oneOf:
+            - $ref: '#/components/schemas/ComputerActivityConversation'
+            - type: 'null'
     Computer:
       type: object
       description: 'One of the organization''s computers as its administrator sees it: a person''s, or an isolated Bot''s. Where every person''s Bots share one computer, one person''s seat on one Bot there.'
@@ -62573,6 +62742,10 @@ components:
         updateAvailable:
           type: boolean
           description: True when it runs an older image than a new computer would. Absent where that cannot be told.
+        activity:
+          description: 'Whether it is in use now, and by what. A computer in use is not changed: clearComputerBrowser refuses it. Absent from a server that doesn''t say.'
+          allOf:
+            - $ref: '#/components/schemas/ComputerActivity'
     ComputerPage:
       type: object
       required:
@@ -62738,6 +62911,14 @@ components:
         cleared:
           type: boolean
           description: False when there was no profile to delete.
+    ComputerBrowserCleared:
+      type: object
+      required:
+        - cleared
+      properties:
+        cleared:
+          type: boolean
+          description: False when the Bot's browser had nothing to clear.
     ComputerUpdated:
       type: object
       required:
@@ -62775,6 +62956,10 @@ components:
         recoverable:
           type: boolean
           description: Set when state is failed. True when starting it again may work (wakeComputer starts it afresh). False when it would fail the same way, until something about the computer changes.
+        activity:
+          description: Whether it is in use now, and by what. Absent from a server that doesn't say.
+          allOf:
+            - $ref: '#/components/schemas/ComputerActivity'
     WorkspaceSnapshotKind:
       type: string
       x-extensible-enum:
@@ -82851,6 +83036,38 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    ComputerInUseConflict:
+      description: The computer is in use, or the Idempotency-Key was used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ComputerProblem'
+          examples:
+            inUse:
+              value:
+                type: https://open.bot/errors/computer-in-use
+                title: This computer is in use.
+                status: 409
+                detail: Finish the current session before changing this computer.
+                code: COMPUTER_IN_USE
+                category: conflict
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     ComputerBotNotFound:
       description: The Bot does not exist or is not the caller's to use, a file or a control request the call names does not exist, or the organization does not.
       headers:
@@ -93463,6 +93680,10 @@ components:
         wasRunning: true
     ComputerResetExample:
       summary: A profile deleted.
+      value:
+        cleared: true
+    ComputerBrowserClearedExample:
+      summary: A Bot's browser, cleared.
       value:
         cleared: true
     ComputerUpdatedExample:
