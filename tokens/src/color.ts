@@ -65,6 +65,57 @@ export function hexToRgb(value: string): Rgb {
   };
 }
 
+/** `#rgb`, `#rrggbb`, `#rrggbbaa`, a keyword the tokens use, or `oklch()`, as channels of 0–255. */
+function plainColor(value: string): Rgb {
+  const v = value.trim().toLowerCase();
+  if (v === "white") return { r: 255, g: 255, b: 255, alpha: 1 };
+  if (v === "black") return { r: 0, g: 0, b: 0, alpha: 1 };
+  if (v === "transparent") return { r: 0, g: 0, b: 0, alpha: 0 };
+  if (v.startsWith("oklch(")) return oklchToRgb(v);
+  if (/^#[\da-f]{3}$/.test(v))
+    return hexToRgb(`#${[...v.slice(1)].map((c) => c + c).join("")}`);
+  if (/^#[\da-f]{6}([\da-f]{2})?$/.test(v)) return hexToRgb(v);
+  throw new Error(`not a color the tokens use: ${value}`);
+}
+
+const MIX = /^color-mix\(\s*in srgb\s*,(.+)\)$/;
+
+/**
+ * A token's value as channels, for an app that can't draw CSS's own functions (React Native has no
+ * `color-mix()` or `oklch()`). `color-mix(in srgb, …)` is mixed as CSS mixes it: premultiplied by
+ * alpha, the second color taking what the first leaves when it gives no percentage. Channels stay
+ * unrounded, so `toHex` rounds once.
+ */
+export function cssColorToRgb(value: string): Rgb {
+  const mix = MIX.exec(value.trim());
+  if (!mix) return plainColor(value);
+  const parts = (mix[1] as string).split(",").map((part) => {
+    const at = /\s([\d.]+)%\s*$/.exec(part);
+    return {
+      color: plainColor(at ? part.slice(0, at.index) : part),
+      share: at ? Number(at[1]) / 100 : undefined,
+    };
+  });
+  const [a, b] = parts as [(typeof parts)[0], (typeof parts)[0]];
+  const p = a.share ?? (b.share === undefined ? 0.5 : 1 - b.share);
+  const q = b.share ?? 1 - p;
+  const alpha = a.color.alpha * p + b.color.alpha * q;
+  const channel = (x: number, y: number) =>
+    alpha === 0 ? 0 : (x * a.color.alpha * p + y * b.color.alpha * q) / alpha;
+  return {
+    r: channel(a.color.r, b.color.r),
+    g: channel(a.color.g, b.color.g),
+    b: channel(a.color.b, b.color.b),
+    alpha,
+  };
+}
+
+/** `#rrggbb`, or `#rrggbbaa` when the color is translucent. */
+export function toHex({ r, g, b, alpha }: Rgb) {
+  const rgb = `#${hex(Math.round(r))}${hex(Math.round(g))}${hex(Math.round(b))}`;
+  return alpha >= 1 ? rgb : `${rgb}${hex(Math.round(alpha * 255))}`;
+}
+
 /*
  * WCAG 2's contrast, for the tests that hold the scheme and the skins to it
  * (tokens/tests/contrast.test.ts, app/tests/skins-opendots-a11y.test.ts). One copy, so the two
