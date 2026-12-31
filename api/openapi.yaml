@@ -23804,6 +23804,66 @@ paths:
           $ref: '#/components/responses/ComputerUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/computers/clear-browser:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Computers
+      operationId: clearComputerBrowser
+      summary: Clear a Bot's browser on a computer
+      description: 'Clear one Bot''s browser on one of the organization''s computers: its cookies, site storage and history, which signs that Bot out of every site. Its files, the person''s saved logins and conversations stay, and no other Bot''s browser is touched. Recorded on the audit trail. The computer is named by whose it is, person:<id> or bot:<id>; botId names the Bot on a person''s computer. A computer in use (its activity working, waiting or held) is refused, so a session is never cut off part way. A computer that is not one of the organization''s is not found. Only an administrator of the organization may do this.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComputerTarget'
+            examples:
+              request:
+                value:
+                  computer: person:user_2b8kq4
+                  botId: research-assistant
+      responses:
+        '200':
+          description: Whether there was a browser to clear.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComputerBrowserCleared'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ComputerBrowserClearedExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationComputerNotFound'
+        '409':
+          $ref: '#/components/responses/ComputerInUseConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ComputerUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/computers/update:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -62851,6 +62911,14 @@ components:
         cleared:
           type: boolean
           description: False when there was no profile to delete.
+    ComputerBrowserCleared:
+      type: object
+      required:
+        - cleared
+      properties:
+        cleared:
+          type: boolean
+          description: False when the Bot's browser had nothing to clear.
     ComputerUpdated:
       type: object
       required:
@@ -82968,6 +83036,38 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    ComputerInUseConflict:
+      description: The computer is in use, or the Idempotency-Key was used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ComputerProblem'
+          examples:
+            inUse:
+              value:
+                type: https://open.bot/errors/computer-in-use
+                title: This computer is in use.
+                status: 409
+                detail: Finish the current session before changing this computer.
+                code: COMPUTER_IN_USE
+                category: conflict
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     ComputerBotNotFound:
       description: The Bot does not exist or is not the caller's to use, a file or a control request the call names does not exist, or the organization does not.
       headers:
@@ -93580,6 +93680,10 @@ components:
         wasRunning: true
     ComputerResetExample:
       summary: A profile deleted.
+      value:
+        cleared: true
+    ComputerBrowserClearedExample:
+      summary: A Bot's browser, cleared.
       value:
         cleared: true
     ComputerUpdatedExample:
