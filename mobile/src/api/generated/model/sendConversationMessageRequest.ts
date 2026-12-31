@@ -33,7 +33,7 @@ export interface SendConversationMessageRequest {
    */
   botIds?: string[];
   /**
-   * In a shared conversation, the people the message mentions, by their person ids. Each one in the conversation and offered shared conversations gets a notice, as their own notification settings say; the sender never does. Anyone else named is skipped, with no error. Ignored in any other conversation, and the answer is the same either way.
+   * In a shared conversation, the people the message mentions, by their person ids. Each one in the conversation and offered shared conversations gets a notice, as their own notification settings say; the sender never does. Each one in the conversation other than the sender also has the message counted in the conversation's unreadMentions until they read it. Anyone else named is skipped, with no error. Ignored in any other conversation, and the answer is the same either way.
    * @maxItems 20
    * @items.minLength 1
    * @items.maxLength 256
