@@ -14424,8 +14424,9 @@ mod tests {
             "parts from before",
             "kept after its move",
         ] {
-            // The parts this OpenBot runs beside itself are only looked for where it has them.
-            if case == "parts from before" && cfg!(target_os = "linux") {
+            // Parts from before are only looked for on a Mac: on Windows they end with the app
+            // (`earlier_children_ended`), and Linux has none.
+            if case == "parts from before" && !cfg!(target_os = "macos") {
                 continue;
             }
             let mut regular = FakeRegular::new(Some(true), true);
@@ -14441,13 +14442,17 @@ mod tests {
                 let run = native.join("run");
                 std::fs::create_dir_all(&run).unwrap();
                 std::fs::write(run.join("children.json"), b"{\"children\": [").unwrap();
-                use std::os::unix::fs::PermissionsExt as _;
-                for (path, mode) in [
-                    (native.clone(), 0o700),
-                    (run.clone(), 0o700),
-                    (run.join("children.json"), 0o600),
-                ] {
-                    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt as _;
+                    for (path, mode) in [
+                        (native.clone(), 0o700),
+                        (run.clone(), 0o700),
+                        (run.join("children.json"), 0o600),
+                    ] {
+                        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+                            .unwrap();
+                    }
                 }
                 Vec::new()
             };
