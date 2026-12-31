@@ -46,6 +46,12 @@ HIDDEN = ("/run", "/opt", "/home", "/root", "/srv", "/mnt", "/media", "/var", "/
 ID_PATTERN = re.compile(r"\A[A-Za-z0-9._-]{1,128}\Z")
 PORT_PATTERN = re.compile(r"\Aopenbot-vnext\.share\.[0-9]{1,12}\Z")
 KINDS = {"list", "read", "write", "run", "other"}
+# `settle`: the Computer's unit stopped (the Bots' programs end with it), then the data disk's
+# file system written through (syncfs commits its journal too), before Desktop reads what was
+# written to the disk and shuts the guest down.
+COMPUTER_UNIT = "openbot-managed-computer.service"
+DATA_MOUNT = "/run/openbot-vnext-guest-data/data"
+SETTLE_STOP_LIMIT = 120
 CGROUP_ROOT = "/sys/fs/cgroup"
 
 CLONE_NEWNS = 0x00020000
@@ -313,7 +319,8 @@ class Agent:
 
     def hello(self):
         self.send({"type": "hello", "protocol": PROTOCOL, "from": "openbot-vnext-host-share",
-                   "version": VERSION, "features": ["run", "cancel"], "max_concurrent": MAX_CONCURRENT})
+                   "version": VERSION, "features": ["run", "cancel", "settle"],
+                   "max_concurrent": MAX_CONCURRENT})
 
     def error(self, ident, code, message):
         self.send({"type": "error", "id": ident, "code": code, "message": message})
@@ -395,9 +402,36 @@ class Agent:
             self.run(frame)
         elif kind == "cancel":
             self.cancel(frame.get("id"))
+        elif kind == "settle":
+            ident = frame.get("id")
+            if not isinstance(ident, str) or not ID_PATTERN.match(ident):
+                self.error(None, "bad_request", "invalid id")
+                return
+            threading.Thread(target=self.settle, args=(ident,), daemon=True).start()
         else:
             ident = frame.get("id")
             self.error(ident if isinstance(ident, str) else None, "bad_request", "unknown type")
+
+    def settle(self, ident):
+        """Stops the Computer, then writes the data disk through; answers only once both are done."""
+        try:
+            subprocess.run(["/usr/bin/systemctl", "stop", COMPUTER_UNIT], check=True,
+                           timeout=SETTLE_STOP_LIMIT, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if not os.path.ismount(DATA_MOUNT):
+                raise OSError(f"{DATA_MOUNT} is not mounted")
+            fd = os.open(DATA_MOUNT, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+            try:
+                if libc.syncfs(fd) != 0:
+                    raise OSError(ctypes.get_errno(), "syncfs failed")
+            finally:
+                os.close(fd)
+        except (OSError, subprocess.SubprocessError) as error:
+            log(f"settle failed: {error}")
+            self.error(ident, "settle_failed", "the data disk could not be settled")
+            return
+        log("settled: the Computer stopped and its data disk was written through")
+        self.send({"type": "result", "id": ident, "settled": True})
 
     # --- operations ---
 

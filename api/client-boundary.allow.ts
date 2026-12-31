@@ -419,6 +419,12 @@ export const ALLOWED: Allowed[] = [
     why: "whether a deployment this app manages is already running, and the Recorder host's ping, asked with no credential",
   },
   {
+    file: "desktop/src-tauri/src/desktop_move.rs",
+    what: "/api/capabilities",
+    rule: "before-sign-in",
+    why: "whether the earlier OpenBot's server on this computer answers again after the move started it with its routines off, asked with no credential",
+  },
+  {
     file: "desktop/src-tauri/src/stack.rs",
     what: "/health",
     rule: "before-sign-in",

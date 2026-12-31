@@ -1123,6 +1123,23 @@ screen.
 The move adds your earlier Bots, conversations and files beside what you made since: nothing here
 is replaced. Before the move, OpenBot updates your earlier OpenBot and its data to this version.
 
+If your earlier OpenBot's license has ended, or ends within 14 days, OpenBot renews it before it
+starts the move. If CopilotKit asks for your agreement, the move's screen shows it with **Accept and
+renew**. If you were signed out, it shows **Sign in to OpenBot** first. The move then goes on by
+itself. A license that hasn't ended yet never stops the move. Without internet, the screen says that
+the license couldn't be renewed, and **Retry** tries again at once. An update of the earlier OpenBot
+that didn't finish is finished first. If the license isn't renewed, nothing is moved or deleted, and
+the screen says how your earlier OpenBot is now.
+
+While the move runs, the move's screen says "OpenBot on this computer is paused until the move is
+done. With a lot of data, this can take a while." The earlier OpenBot's window and its routines are
+off until the move ends, and so are the parts of its local Platform that work by themselves (its
+realtime gateway, its web app and Learning's worker). A message that Slack, Teams or a text sends
+to the earlier OpenBot while the move runs may not arrive. If one does arrive before the earlier
+OpenBot is removed, nothing is deleted: the move's screen offers **Retry**, and the move runs again
+with that message. If the move stops for any reason, the earlier OpenBot starts again as it was, with its
+window and routines on.
+
 The earlier OpenBot is removed only after OpenBot checks that everything you made there arrived:
 every Bot, conversation, file, setting and saved sign-in, the skills your Bots learned, and your
 approval rules, the app actions you set to ask or blocked, and which Bots may ask each other. Once
@@ -1136,6 +1153,52 @@ own instructions to your Bots when they're newer than your settings, and team ap
 aren't among your approval rules. If your earlier OpenBot holds either, it isn't removed, and the
 move's screen names what it holds. **Allow for this conversation** answers don't move, so a moved Bot
 asks again in that conversation.
+
+The learned skills that move come without the record, including recordings, of what each one was
+learned from. That record is deleted when your earlier OpenBot is removed. If a learned skill can't come
+along, your earlier OpenBot stays on this computer. The move's screen lists your own skills that
+didn't move by name, and gives only a number for any others. To remove your earlier OpenBot anyway,
+tick the box that removes it together with those skills, then choose **Remove earlier OpenBot**. This
+can't be undone. Without the tick, choose **Finish the move**: nothing of your earlier OpenBot is
+removed. If OpenBot can't check that everything came along, the screen says so, there is no box, and
+your earlier OpenBot stays. The screen also lists how many things of each kind didn't move, are here
+without their latest changes, or are no longer here. Check-ins you paused stay paused. Your conversations themselves move. If parts of
+recent conversations or recordings never reached your earlier OpenBot's database, the app says so
+before it asks to remove it.
+
+If your earlier OpenBot stayed after its move into OpenBot on this computer, remove it in **Settings
+→ Computer**, under **Earlier OpenBot on this computer**.
+
+Skill suggestions still waiting for your review, suggestions you rejected and old versions of learned
+skills don't move into OpenBot on this computer. The screen says how many of each there are, and waits
+for you to confirm before your earlier OpenBot is removed. If OpenBot can't count them, your earlier
+OpenBot isn't removed.
+
+The move works with any version of the earlier OpenBot's local Platform. It checks what is there
+before it changes anything. Skills you accepted in Platform 0.18 or later can't move yet: the move
+stops before it starts, nothing is changed, and your earlier OpenBot works as before. The move also
+stops, and says why, when it can't check your Skills, when a change to a Skill isn't saved yet, or
+when Platform holds something this version of OpenBot doesn't know. Skills that were only suggested
+don't stop it.
+
+Some things don't move into OpenBot on this computer: recordings and tests of your Bots in Platform,
+things you made directly in the local Platform, the folders of the **Org library** and your Bots'
+places in them, tasks of Bots you deleted, OpenBot's own agent on a Bot that works with other agents
+too, and the newest version of a file on a Bot's computer when the copy the move made is different.
+When there are any, the screen lists them, and your earlier OpenBot is removed only after you
+confirm. Copy what you want to keep first. To give a Bot OpenBot's own agent back after the move,
+ask any of your Bots to add it. When there are none, the move goes on by itself. Conversations made
+directly in Platform's own project for OpenBot, and extra Platform projects that hold only API keys,
+don't come along and aren't listed.
+
+If files on your Bots' computers can't be moved or checked, the move stops, nothing is deleted, and
+the screen offers **Retry**. If a Retry stops at exactly the same, you can also choose **Go on
+without them**. Everything else moves, and your routines run in this OpenBot. Your earlier OpenBot
+stays on this computer, complete and stopped, with its routines off, and OpenBot never removes it by
+itself. The screen names what didn't move. To remove the earlier OpenBot later, go to **Settings →
+Computer**, section **Earlier OpenBot on this computer**. OpenBot names what didn't move again
+before it removes anything. If OpenBot can't read your earlier OpenBot's database at all, nothing
+moves and everything stays where it is.
 
 File links in your Bots' files (a shortcut to another file, such as the ones a Bot's `npm install`
 or `python -m venv` makes) aren't carried. The files they point to inside a Bot's folder are moved.
@@ -1153,6 +1216,96 @@ start again, the screen says so with **Try again**; the move itself is done.
 OpenBot checks for a newer Computer image when it opens, and then every 12 to 18 minutes. It
 downloads a newer image in the background, beside the Computer that runs now. The next Start uses
 the newer image. Before the first Start has downloaded an image, these checks do nothing.
+
+## Your earlier OpenBot after a move to OpenBot Cloud
+
+When you move OpenBot on this computer to OpenBot Cloud, this version keeps the earlier OpenBot and
+doesn't remove it. Your routines run in OpenBot Cloud, and the earlier OpenBot stays stopped on this
+computer with its conversations and saved keys, and its routines off. The screen before the move
+finishes says so, and its button is **Finish the move**. When the move is done, the screen says why
+the earlier OpenBot stayed. Before you remove it, open your important files in OpenBot Cloud and
+check that each one is complete; the screen then says where to remove it. OpenBot Desktop opens
+OpenBot Cloud. To find the earlier OpenBot, go to **Settings →
+Computer**, section **Earlier OpenBot on this computer**.
+
+- **Open earlier OpenBot** opens it for a look, with its routines off. The warning beside the button
+  says what still runs while it is open: Bots there can still answer messages from connected apps
+  and carry on with tasks and follow-ups that are due. Open it only to look at or copy your files,
+  then close it. **Back to OpenBot Cloud**, closing the window, or **Quit** stops it.
+- **Remove earlier OpenBot** asks first: open your important files in OpenBot Cloud and check that
+  each one is complete, because this can't be undone. If the earlier OpenBot is older than this
+  version of OpenBot Desktop can check, it says instead that OpenBot can't tell that all your files
+  are in OpenBot Cloud, and that Remove deletes them from this computer either way. **Remove**
+  removes it from this computer. If some parts couldn't be removed, the section says so, and
+  **Remove earlier OpenBot** stays on offer. If it kept the software the earlier OpenBot ran on, or
+  storage, the section stays after OpenBot Desktop opens again: it says what was kept and why, and
+  **Remove earlier OpenBot** looks again. **Open earlier OpenBot** isn't offered there. OpenBot's
+  own machine goes only when OpenBot made it and it holds no containers, no storage with anything in
+  it, and no software OpenBot didn't download. Software is OpenBot's download only when every name
+  it has is one OpenBot downloads from; one other name, such as an image you built or loaded, keeps
+  the machine. The software OpenBot downloaded into it goes with it. Software with no name at all
+  goes with it only when OpenBot has a record of making the machine; without one, it keeps the
+  machine, because it may be something you built. The questions before **Remove** also say that
+  software with no name in OpenBot's own machine goes with it. If the software in the machine
+  can't be checked, the section says to choose **Remove** to try again, and to remove the machine
+  with Podman yourself if it keeps failing. A line about storage goes only once that storage is
+  no longer there.
+
+If there's no record of an earlier OpenBot, but OpenBot's machine is on this computer, the section
+says "A machine named openbot is on this computer.", with no **Open earlier OpenBot**. If OpenBot
+made that machine, **Remove** looks into it and removes it, with the software OpenBot downloaded
+into it, when it holds no containers, no storage with anything in it, and no software OpenBot didn't
+download. Here, software with no name keeps the machine, and the section names it as software with
+no name. So does storage that is empty but has
+a name someone gave it or a label: only empty storage the engine named itself, with no label, goes.
+Otherwise the machine stays, and the section says that it was kept and why, with **Remove** again.
+If OpenBot can't tell that it made the machine, **Remove** keeps it and everything in it, because
+OpenBot has no record of what it holds.
+
+If OpenBot Desktop closed while the earlier OpenBot was open, it stops it the next time it opens.
+The section says "Stopping your earlier OpenBot…" while it does. If it couldn't stop it, the section
+says "Couldn't stop the earlier OpenBot." with **Try again**. The same happens if it didn't stop on
+**Back to OpenBot Cloud** or when its window closed: it stays open, and the bar says so with **Try
+again**.
+
+An earlier OpenBot older than version 1.2.23 can't keep its routines off, so it isn't opened. If it
+couldn't be updated, OpenBot says "The earlier OpenBot couldn't be updated, so it can't be opened
+with its routines off." You can still remove it. If OpenBot can't confirm that the OpenBot in that
+folder is the one that moved, it doesn't remove it, and says to contact support.
+
+### When the last check of a move gets no answer
+
+Before a move to OpenBot Cloud finishes, OpenBot Desktop stops OpenBot on this computer and checks
+with OpenBot Cloud that everything arrived. If OpenBot Cloud doesn't answer that check, or refuses
+it, the screen says that OpenBot on this computer is stopped and that nothing was removed from it. It
+shows this again when you quit and reopen OpenBot Desktop.
+
+- **Check again** (or **Finish the move**) asks OpenBot Cloud again.
+- **Use OpenBot on this computer again** gives the move up and starts OpenBot here, with your
+  routines on. What was copied to OpenBot Cloud stays there with its routines off, and OpenBot
+  Desktop never finishes that move or removes anything for it. You can move again later.
+
+If your routines may already run in OpenBot Cloud, the screen says so and offers only the check, so
+they never run in both places.
+
+### Moving to OpenBot Cloud
+
+When you move your earlier OpenBot to OpenBot Cloud, your Bots' own skills move. The skills your
+Bots learned don't move, and neither do skill suggestions waiting for your review or the record each
+skill was learned from. The move's first screen says so before anything is sent, and the screen
+before the move finishes says so again above its button:
+
+- If removing your earlier OpenBot also deletes its backend, they're deleted when your earlier
+  OpenBot is removed.
+- If its backend stays, they stay in your earlier OpenBot.
+
+If Bot Admin is off in your earlier OpenBot and it keeps files with skills that don't belong to a
+Bot, those files stay behind; the skills themselves move. Both screens say so.
+
+If parts of your recent conversations or recordings never reached your earlier OpenBot's database,
+they won't move, and removing your earlier OpenBot deletes them. The screen that asks you to remove
+it says so above its button. You can keep your earlier OpenBot for now, and copy what you need from
+it. If OpenBot can't tell whether anything is missing, the move stops before anything is sent.
 
 ## When your company's OpenBot license ends
 

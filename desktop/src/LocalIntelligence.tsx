@@ -404,7 +404,7 @@ function updateFailedSaid(step: string | null, runsWhatItHad = true): string {
 }
 
 /** What renewing an ended licence asks of the person, with a card of its own (`LocalNeeds`). */
-type RenewalAsks =
+export type RenewalAsks =
   | "eula-acceptance-required"
   | "authentication-required"
   | "other-organization"
@@ -1922,7 +1922,7 @@ function needsPerson(sequence: LocalSequence): boolean {
  *
  * The names come from the licence and the sign-in, never ids or emails, and are shown as text.
  */
-function LicenceElsewhere({
+export function LicenceElsewhere({
   licenceOrganization,
   signedInOrganization,
   said,
@@ -2025,7 +2025,7 @@ function StartFresh({
   );
 }
 
-function SignInToCopilotKit({
+export function SignInToCopilotKit({
   onSignedIn,
   renewal = false,
   now = false,
@@ -2183,7 +2183,7 @@ function SignInToCopilotKit({
 const SIGN_OUT_DID_NOT_TAKE =
   "OpenBot couldn't sign out of the organization you're signed in to. Try again.";
 
-function AcceptTerms({
+export function AcceptTerms({
   refused,
   onAccept,
   onRetry,

@@ -69,6 +69,9 @@ struct Front {
     origin: reqwest::Url,
     cookie_name: String,
     run: Mutex<Option<Arc<Run>>>,
+    /// While true, every request but a read is refused 503 and never reaches the server
+    /// (`NativeOwnedFront::hold_writes`).
+    writes_held: std::sync::atomic::AtomicBool,
 }
 
 struct Run {
@@ -137,6 +140,7 @@ impl NativeOwnedFront {
                 URL_SAFE_NO_PAD.encode(rand::random::<[u8; 12]>())
             ),
             run: Mutex::new(None),
+            writes_held: std::sync::atomic::AtomicBool::new(false),
         });
         runtime.spawn(serve(listener, shared.clone(), false));
         runtime.spawn(serve(artifacts_listener, shared.clone(), true));
@@ -201,6 +205,26 @@ impl NativeOwnedFront {
             run.pending.lock().unwrap().take();
             run.session.lock().unwrap().take();
         }
+    }
+
+    /// Held: every request through the front but a read (GET, HEAD, OPTIONS) is refused 503 and
+    /// never reaches the server, the page's and the Recorder's alike. Not held: as before. Kept
+    /// across a detach and an attach.
+    pub fn hold_writes(&self, held: bool) {
+        self.shared
+            .writes_held
+            .store(held, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// `hold_writes(false)` as Start asks for it for the installation at `root`: only with the
+    /// turn to change its Platform (`platform_writers::turn_now`). Ok(false): a move holds it, and
+    /// the writes stay as they are.
+    pub fn let_writes_through_at_start(&self, root: &std::path::Path) -> Result<bool, String> {
+        let Some(_turn) = crate::platform_writers::turn_now(root)? else {
+            return Ok(false);
+        };
+        self.hold_writes(false);
+        Ok(true)
     }
 
     pub fn is_attached(&self) -> bool {
@@ -461,6 +485,14 @@ async fn handle(
         || !local_destination(request.uri().path())
     {
         return refuse(StatusCode::FORBIDDEN);
+    }
+    if front.writes_held.load(std::sync::atomic::Ordering::SeqCst)
+        && !matches!(
+            *request.method(),
+            Method::GET | Method::HEAD | Method::OPTIONS
+        )
+    {
+        return refuse(StatusCode::SERVICE_UNAVAILABLE);
     }
     // The Recorder's own operations, and its native host's connect code with the install's token:
     // each as Regular's server admits it, with no window session (`recorder_call`,
@@ -1567,6 +1599,195 @@ mod tests {
             statuses.len()
         );
     }
+
+    /**
+    While the front holds writes (a move holds OpenBot), the window's message, a change of its
+    own and the Recorder's capture are refused 503 by the front and never reach the server; its
+    reads still do. Let go, the same requests reach the server again.
+    */
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn while_writes_are_held_a_message_from_the_page_never_reaches_the_server() {
+        let page = EnteredPage::start();
+        let held = page.asks(true);
+        let let_go = page.asks(false);
+        println!("writes held: {held:?}");
+        println!("let go:      {let_go:?}");
+        page.end();
+        assert_eq!(
+            held.map(|(_, status)| status),
+            [503, 503, 503, 200],
+            "{held:?}"
+        );
+        assert_eq!(
+            let_go.map(|(_, status)| status),
+            [200, 200, 200, 200],
+            "{let_go:?}"
+        );
+    }
+
+    /**
+    A move that holds the page's writes and ends without putting them back (kept stopped, or
+    waiting), then OpenBot started again in the same app on the same front: Start lets the writes
+    through, once no move holds the turn; while one does, they stay held.
+    */
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_front_takes_writes_after_a_move_that_kept_it_stopped_and_a_start() {
+        let page = EnteredPage::start();
+        let turn = crate::platform_writers::take_turn(&page.root, 1, &mut || {}).unwrap();
+        page.front.hold_writes(true);
+        let beside = page.front.let_writes_through_at_start(&page.root).unwrap();
+        let during = page.message();
+        // The move ends with no put-back; OpenBot stops and starts again on the same front.
+        drop(turn);
+        page.front.detach();
+        page.front
+            .attach(page.child.clone(), "fixture-install-token")
+            .unwrap();
+        let page = page.entered_again();
+        let started = page.front.let_writes_through_at_start(&page.root).unwrap();
+        let after = page.message();
+        println!("Start beside the move: {beside} {during}; Start after it: {started} {after}");
+        page.end();
+        assert_eq!((beside, during), (false, 503));
+        assert_eq!((started, after), (true, 200));
+    }
+
+    /// The window's session on a front attached to `fixture_serves_a_page`, in a folder of its own.
+    #[cfg(target_os = "macos")]
+    struct EnteredPage {
+        root: std::path::PathBuf,
+        child: Arc<Mutex<OwnedChild>>,
+        front: NativeOwnedFront,
+        client: reqwest::blocking::Client,
+        cookie: String,
+    }
+
+    #[cfg(target_os = "macos")]
+    impl EnteredPage {
+        fn start() -> Self {
+            use crate::native_vnext_process::Launch;
+            use std::os::unix::fs::DirBuilderExt;
+            let root = std::env::temp_dir().join(format!(
+                "openbot-native-front-{}",
+                URL_SAFE_NO_PAD.encode(rand::random::<[u8; 9]>())
+            ));
+            std::fs::DirBuilder::new()
+                .mode(0o700)
+                .create(&root)
+                .unwrap();
+            let root = root.canonicalize().unwrap();
+            let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            let module = module_path!().split_once("::").unwrap().1;
+            let child = OwnedChild::launch(Launch {
+                executable: &std::env::current_exe().unwrap().canonicalize().unwrap(),
+                directory: &root,
+                args: &[
+                    "--exact".into(),
+                    format!("{module}::fixture_serves_a_page").into(),
+                ],
+                env: &[(PAGE_FIXTURE_PORT.into(), port.to_string().into())],
+                port,
+                health_path: "/health",
+                timeout: Duration::from_secs(10),
+                log: None,
+            })
+            .unwrap();
+            let child = Arc::new(Mutex::new(child));
+            let front = NativeOwnedFront::reserve().unwrap();
+            front
+                .attach(child.clone(), "fixture-install-token")
+                .unwrap();
+            let client = reqwest::blocking::Client::builder()
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(30))
+                .build()
+                .unwrap();
+            let page = EnteredPage {
+                root,
+                child,
+                front,
+                client,
+                cookie: String::new(),
+            };
+            page.entered_again()
+        }
+
+        /// The window entered again, as after a Start.
+        fn entered_again(mut self) -> Self {
+            let entry = tokio::runtime::Runtime::new()
+                .unwrap()
+                .block_on(self.front.issue_entry("/"))
+                .unwrap();
+            let entered = self.client.get(entry).send().unwrap();
+            assert_eq!(entered.status(), 303);
+            self.cookie = entered
+                .headers()
+                .get_all(header::SET_COOKIE)
+                .iter()
+                .filter_map(|value| value.to_str().ok())
+                .map(|value| value.split(';').next().unwrap().to_owned())
+                .collect::<Vec<_>>()
+                .join("; ");
+            self
+        }
+
+        /// What the front answers the window's `method` on `path`.
+        fn asked(&self, method: reqwest::Method, path: &str) -> u16 {
+            let origin = self.front.origin();
+            self.client
+                .request(method, format!("{origin}{path}"))
+                .header(header::COOKIE, &self.cookie)
+                .header(header::ORIGIN, origin)
+                .header("sec-fetch-site", "same-origin")
+                .body("{\"text\":\"hello\"}")
+                .send()
+                .unwrap()
+                .status()
+                .as_u16()
+        }
+
+        /// What the front answers the window's message.
+        fn message(&self) -> u16 {
+            self.asked(reqwest::Method::POST, PAGE_MESSAGE)
+        }
+
+        /// A message, a change, a delete and a read, with writes `held` or not.
+        fn asks(&self, held: bool) -> [(&'static str, u16); 4] {
+            self.front.hold_writes(held);
+            [
+                ("POST message", self.message()),
+                (
+                    "PATCH settings",
+                    self.asked(reqwest::Method::PATCH, "/api/v2/organizations/default"),
+                ),
+                (
+                    "DELETE message",
+                    self.asked(reqwest::Method::DELETE, &format!("{PAGE_MESSAGE}/m_1")),
+                ),
+                (
+                    "GET messages",
+                    self.asked(reqwest::Method::GET, PAGE_MESSAGE),
+                ),
+            ]
+        }
+
+        fn end(self) {
+            self.front.detach();
+            self.child.lock().unwrap().stop().unwrap();
+            std::fs::remove_dir_all(&self.root).unwrap();
+        }
+    }
+
+    /// Where the window sends a message.
+    #[cfg(target_os = "macos")]
+    const PAGE_MESSAGE: &str = "/api/v2/organizations/default/channels/c_1/messages";
 
     /// Moves the time the window's session was entered back by `by`, as if the window had been
     /// open that long.
