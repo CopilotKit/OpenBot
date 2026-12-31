@@ -163,11 +163,11 @@ export async function toolNameFile(): Promise<string> {
     }
     const code = await built.outputs[0]?.text();
     if (!code) throw new Error("Nothing was built.");
-    // The bundler names each source by its path on this computer in a comment: left out, so the copy is the same
-    // wherever it is written.
+    // The bundler names each source, ours and a package's, by its path from where it was run, in a comment: left
+    // out, so the copy is the same wherever it is written from.
     const clean = code
       .split("\n")
-      .filter((line) => !/^\/\/ .*\.ts$/.test(line))
+      .filter((line) => !/^\/\/ \S+\.[cm]?[jt]sx?$/.test(line))
       .join("\n");
     return `${TOOL_NAME_HEADER}${clean}`;
   } finally {

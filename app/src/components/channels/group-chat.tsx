@@ -213,6 +213,9 @@ export function GroupChat({
   const agents = useQuery(agentListQueryOptions()).data;
   const seedOf = (botId: string) =>
     agents?.find((bot) => bot.id === botId)?.avatarSeed || botId;
+  // The finish the Bot saved; null for a Bot the person can't list, drawn in the finish named like its seed.
+  const finishOf = (botId: string) =>
+    agents?.find((bot) => bot.id === botId)?.finish ?? null;
   const bots = group.data?.bots ?? [];
   /*
    * THE CONVERSATION'S COLOUR, in the new design: its first Bot's finish, the one that Bot saved, as a
@@ -223,10 +226,7 @@ export function GroupChat({
   const lead = bots[0];
   const conversationFinish =
     newLook && lead
-      ? finishAttributes(
-          seedOf(lead.id),
-          agents?.find((bot) => bot.id === lead.id)?.finish ?? null,
-        )
+      ? finishAttributes(seedOf(lead.id), finishOf(lead.id))
       : undefined;
   /*
    * READ ONLY, from its Bot's sharing (Bot Admin): this person reads along live but may not post,
@@ -702,6 +702,7 @@ export function GroupChat({
                     id: bot.id,
                     name: bot.name,
                     seed: seedOf(bot.id),
+                    finish: finishOf(bot.id),
                   }))}
                 >
                   {aloneWithOneBot
@@ -926,6 +927,7 @@ export function GroupChat({
               bot={{
                 name: names.get(drivenTurn.agentId) ?? "A Bot",
                 seed: seedOf(drivenTurn.agentId),
+                finish: finishOf(drivenTurn.agentId),
               }}
               person={{
                 id: askerOf(drivenTurn),

@@ -4,6 +4,7 @@ import { Fragment } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import {
   routeOf,
+  useBotFinishes,
   useBotSeeds,
 } from "@/components/chief-of-staff/coverage-rows";
 import { IconInbox } from "@/components/icons";
@@ -69,6 +70,7 @@ export function BotsToIncludePage() {
     updateChiefOfStaffCoverageMutationOptions(queryClient),
   );
   const seeds = useBotSeeds();
+  const finishes = useBotFinishes();
   const pending: CoverageChange | undefined = update.isPending
     ? update.variables
     : undefined;
@@ -116,6 +118,7 @@ export function BotsToIncludePage() {
                     >
                       <ItemMedia>
                         <AbstractAvatar
+                          finish={finishes?.get(bot.botId)}
                           name={bot.name}
                           seed={seeds?.get(bot.botId) || bot.botId}
                           size={24}

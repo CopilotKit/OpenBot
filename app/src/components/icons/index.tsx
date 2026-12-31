@@ -766,7 +766,7 @@ export const IconWorldOff = defineIcon("world-off", GlobeOffIcon);
 export const IconX = defineIcon("x", Cancel01Icon);
 export const IconZoomQuestion = defineIcon("zoom-question", SearchList02Icon);
 
-// The new design's Bot settings draws these glyphs by the design's own names.
+// The new design's Bot settings, and its Settings rows, draw these glyphs by the design's own names.
 export const IconActivity = defineIcon("activity", Activity01Icon);
 export const IconCanvas = defineIcon("canvas", CanvasIcon);
 export const IconMemory = defineIcon("memory", BrainIcon);
@@ -817,17 +817,14 @@ export const IconTrophy = defineIcon("trophy", TrophyIcon);
 export const IconTruck = defineIcon("truck", DeliveryTruck01Icon);
 export const IconWallet = defineIcon("wallet", Wallet01Icon);
 
-// The new design's Settings and Admin settings rows.
-export const IconActivity = defineIcon("activity", Activity01Icon);
+// The new design's Settings and Admin settings rows (with Activity, Canvas and User account above).
 export const IconMagic = defineIcon("magic", AiMagicIcon);
 export const IconOrganization = defineIcon("organization", Building01Icon);
-export const IconCanvas = defineIcon("canvas", CanvasIcon);
 export const IconChip = defineIcon("chip", ChipIcon);
 export const IconColors = defineIcon("colors", ColorsIcon);
 export const IconMoon = defineIcon("moon", Moon02Icon);
 export const IconShield = defineIcon("shield", Shield01Icon);
 export const IconShieldKey = defineIcon("shield-key", ShieldKeyIcon);
-export const IconUserAccount = defineIcon("user-account", UserAccountIcon);
 /*
  * The glyphs the new design's Settings rows draw where today's set has none of the same shape:
  * AI providers, Memory and Vault on Every Bot and Account access.
