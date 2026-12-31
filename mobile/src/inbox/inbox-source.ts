@@ -35,7 +35,7 @@ import {
 } from "../api/generated/tasks/tasks";
 import { KINDS, notOffered } from "../queries";
 import type { InboxEntry } from "./inbox-model";
-import { oldEntries, resolvedTaskEntry, hiddenItemEntry } from "./old-list";
+import { hiddenItemEntry, oldEntries, resolvedTaskEntry } from "./old-list";
 
 /** How many entries one page asks for: the API's most. */
 export const INBOX_PAGE = 100;

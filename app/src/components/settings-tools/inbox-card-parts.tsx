@@ -1,6 +1,8 @@
+import { formatDate } from "@openbot/shared/time-text";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { type ComponentType, Fragment, type ReactNode } from "react";
+import { CopyButton } from "@/components/copy-button";
 import {
   IconArchive,
   IconChecklist,
@@ -25,7 +27,9 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import type { TaskListResult } from "@/lib/api/generated/model";
 import { useRedesign } from "@/lib/deployment/queries";
+import { copyWords } from "@/lib/inbox/model";
 import { cn } from "@/lib/utils";
 import { CardLabel, CardRows } from "./admin-card-parts";
 import type { AdminScreen, ChangeLine } from "./admin-tool-results";
@@ -123,7 +127,15 @@ export type EntryNow = {
   opens: string | null;
   /** The person's business day it was done or dismissed on, YYYY-MM-DD. */
   day: string | null;
+  /** On a task, what its last finished turn came to, for Copy; null where the server sent none. */
+  result: TaskListResult | null;
 };
+
+function resultOf(value: unknown): TaskListResult | null {
+  if (!isObject(value) || typeof value.text !== "string" || !value.text.trim())
+    return null;
+  return { text: value.text, label: textOrNull(value.label) };
+}
 
 export function entryNowOf(value: unknown): EntryNow | null {
   if (!isObject(value) || typeof value.id !== "string") return null;
@@ -148,6 +160,7 @@ export function entryNowOf(value: unknown): EntryNow | null {
     conversationId: textOrNull(value.conversationId),
     opens: textOrNull(value.opens),
     day: textOrNull(value.day),
+    result: resultOf(value.result),
   };
 }
 
@@ -349,8 +362,14 @@ function EntryRow({
         </ItemTitle>
         {meta ? <ItemDescription>{meta}</ItemDescription> : null}
       </ItemContent>
-      {open && (entry.conversationId || entry.opens) ? (
+      {open && (entry.conversationId || entry.opens || entry.result) ? (
         <ItemActions>
+          {entry.result ? (
+            <CopyButton
+              label={copyWords(entry.result)}
+              text={entry.result.text}
+            />
+          ) : null}
           <OpenButton
             conversationId={entry.conversationId}
             opens={entry.opens}
@@ -536,12 +555,12 @@ export function dayOf(
     return { key: "yesterday", words: "Yesterday" };
   return {
     key: day,
-    words: new Intl.DateTimeFormat(undefined, {
+    words: formatDate(at, {
       weekday: "short",
       day: "numeric",
       month: "short",
       timeZone: "UTC",
-    }).format(at),
+    }),
   };
 }
 
