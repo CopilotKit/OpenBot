@@ -264,11 +264,17 @@ struct Regular(HashMap<u32, Vec<u8>>);
 
 impl Regular {
     fn exporting(records: &[Value]) -> Self {
+        Self::of_lines(
+            &records
+                .iter()
+                .map(|it| format!("{it}\n"))
+                .collect::<String>(),
+        )
+    }
+
+    fn of_lines(lines: &str) -> Self {
         let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-        for record in records {
-            serde_json::to_writer(&mut gzip, record).unwrap();
-            gzip.write_all(b"\n").unwrap();
-        }
+        gzip.write_all(lines.as_bytes()).unwrap();
         let data = gzip.finish().unwrap();
         let manifest = json!({"sourcePersonId": "ada", "counts": [], "dataParts": [
             {"number": 2, "bytes": data.len(), "sha256": sha256(&data)}]});
@@ -463,6 +469,7 @@ fn grants_in(local: &mut impl Local) -> Vec<Value> {
         .read_to_string(&mut text)
         .unwrap();
     text.lines()
+        .filter(|line| line.contains("plugin_grants"))
         .map(|line| serde_json::from_str::<Value>(line).unwrap())
         .filter(|record| record["table"] == "plugin_grants")
         .collect()
@@ -471,10 +478,10 @@ fn grants_in(local: &mut impl Local) -> Vec<Value> {
 /**
 A move into native from Regular with Bot Admin off, whose export says nothing of OpenBot's own skills:
 each Bot the export carries comes with exactly those it had, and with a row for each one switched off.
-One OpenBot no longer ships, and a Bot nobody decided on, are named for the person to confirm and never
-end the move. With Bot Admin on the export has them, and they go once. The same export on its way to
-OpenBot Cloud says nothing of those switched off. A database that can't be asked ends the move, with its
-own sentence.
+One OpenBot no longer ships, a Bot nobody decided on, and a Bot of theirs not found in the export are
+named for the person to confirm and never end the move. With Bot Admin on the export has them, and they
+go once. The same export on its way to OpenBot Cloud says nothing of those switched off. A database that
+can't be asked ends the move, with its own sentence.
 */
 #[test]
 fn a_move_into_native_brings_exactly_the_shipped_skills_each_bot_had() {
@@ -488,14 +495,15 @@ fn a_move_into_native_brings_exactly_the_shipped_skills_each_bot_had() {
         json!({"t": "row", "table": "plugin_grants",
         "row": {"kind": "skill", "ref": "skill-creator", "agentId": bot}})
     };
-    let moved = |export: &[Value]| {
-        let mut local = WithRegularRows::new(Regular::exporting(export), |person: &str| {
+    let moved_from = |export: Regular| {
+        let mut local = WithRegularRows::new(export, |person: &str| {
             shipped_skills(person, &mut |sql| regular.ask(sql))
         });
         let grants = grants_in(&mut local);
         let left = local.left().lock().unwrap().clone();
         (grants, left)
     };
+    let moved = |export: &[Value]| moved_from(Regular::exporting(export));
     let off = |bot: &str, skill: &str| {
         json!({"t": "row", "table": "plugin_grants",
         "row": {"kind": "skill-off", "ref": skill, "agentId": bot}})
@@ -524,6 +532,21 @@ fn a_move_into_native_brings_exactly_the_shipped_skills_each_bot_had() {
         skills_unknown_of("New one"),
     ];
     assert_eq!(left, named);
+
+    // A Bot the export doesn't have: one with no owner may be left out on purpose, the person's own never.
+    assert_eq!(moved(&[bot("bot_1"), bot("bot_3")]).1, named);
+    let (_, left) = moved(&[bot("bot_2"), bot("bot_3")]);
+    println!("without the person's own Bot, named: {left:?}");
+    let unknown = ["Errands", "New one"].map(skills_unknown_of);
+    // With a line that can't be read, no Bot not found counts as left out on purpose.
+    let whole: String = bots.iter().map(|it| format!("{it}\n")).collect();
+    let broken = whole.replace("\"bot_2\"}", "\"bot_2\"");
+    assert_ne!(broken, whole);
+    let (_, unread) = moved_from(Regular::of_lines(&broken));
+    println!("with a Bot's line that can't be read, named: {unread:?}");
+    let not_found = ["OpenBot", "Quiet"].map(skills_unknown_of);
+    let with_not_found = [&named[..], &not_found].concat();
+    assert_eq!((left, unread), (unknown.to_vec(), with_not_found));
 
     let with_admin = [&bots[..], &[has("bot_1"), has("bot_3")]].concat();
     let had = [has("bot_1"), has("bot_3")];

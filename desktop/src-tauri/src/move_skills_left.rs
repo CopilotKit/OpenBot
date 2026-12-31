@@ -163,6 +163,10 @@ pub const SKILL_OFF: &str = "skill-off";
 /// On a record of `shipped_skills` that can't go: the line that says so to the person instead.
 pub const STAYS: &str = "stays";
 
+/// On every record of `shipped_skills`, beside its row: the Bot's name (`named`), and whether it is the
+/// person's own (`own`) or has no owner. Taken off before the record goes in the bundle.
+pub const OF_BOT: &str = "ofBot";
+
 /// The skills OpenBot ships for the personal OpenBot, those this release's Self-Contained has.
 const SHIPPED: &str = include_str!("../../../examples/personal/skills.yaml");
 
@@ -178,6 +182,7 @@ fn shipped_here(slug: &str) -> bool {
 struct BotsSkills {
     bot: String,
     named: String,
+    own: bool,
     given: bool,
     grants: Vec<ShippedGrant>,
     off: Vec<String>,
@@ -210,7 +215,8 @@ pub fn shipped_skills(
         return Err("the export names its person oddly".to_owned());
     }
     let answer = ask(&format!(
-        "select json_build_object('bot', a.id, 'named', a.name, 'given', exists (select 1 from \
+        "select json_build_object('bot', a.id, 'named', a.name, 'own', \
+         p.owner_user_id is not null, 'given', exists (select 1 from \
          enterprise_settings e where e.key = 'personal_skills_given:' || a.id), 'grants', \
          coalesce((select json_agg(json_build_object('slug', s.slug, 'titled', s.title, 'by', \
          g.granted_by, 'as', to_jsonb(g)->>'granted_as') order by s.slug) from plugin_grants g \
@@ -231,13 +237,14 @@ pub fn shipped_skills(
     {
         let bot: BotsSkills = serde_json::from_str(line)
             .map_err(|_| "its database answered a Bot's skills oddly".to_owned())?;
-        let stays = |line: String| json!({ "t": "row", "table": GRANTS, "row": { "agentId": bot.bot }, STAYS: line });
+        let of_bot = json!({ "named": bot.named, "own": bot.own });
+        let stays = |line: String| json!({ "t": "row", "table": GRANTS, "row": { "agentId": bot.bot }, OF_BOT: of_bot, STAYS: line });
         if !bot.given {
             records.push(stays(skills_unknown_of(&bot.named)));
         }
         for grant in &bot.grants {
             records.push(if shipped_here(&grant.slug) {
-                json!({ "t": "row", "table": GRANTS, "row": { "kind": "skill", "ref": grant.slug,
+                json!({ "t": "row", "table": GRANTS, OF_BOT: of_bot, "row": { "kind": "skill", "ref": grant.slug,
                     "agentId": bot.bot, "grantedBy": grant.by, "grantedAs": grant.given_as } })
             } else {
                 stays(not_shipped_here(&grant.titled, &bot.named))
@@ -248,7 +255,7 @@ pub fn shipped_skills(
             .iter()
             .filter(|slug| bot.given && shipped_here(slug))
         {
-            records.push(json!({ "t": "row", "table": GRANTS,
+            records.push(json!({ "t": "row", "table": GRANTS, OF_BOT: of_bot,
                 "row": { "kind": SKILL_OFF, "ref": slug, "agentId": bot.bot } }));
         }
     }
