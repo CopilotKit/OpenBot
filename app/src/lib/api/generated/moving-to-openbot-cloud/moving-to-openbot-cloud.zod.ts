@@ -2750,6 +2750,8 @@ export const getImportVerificationResponseAccountedItemNoLongerHereMin = 0;
 
 export const getImportVerificationResponseLearnedSkillsLeftOutOthersMin = 0;
 
+export const getImportVerificationResponseLearnedSkillsLeftOutItemNameMin = 1;
+
 export const GetImportVerificationResponse = zod.object({
   importId: zod.string().min(getImportVerificationResponseImportIdMin),
   matches: zod
@@ -3096,9 +3098,28 @@ export const GetImportVerificationResponse = zod.object({
         .describe(
           "How many others were not brought: someone else's, or shared with everyone.",
         ),
+      leftOut: zod
+        .array(
+          zod.object({
+            name: zod
+              .string()
+              .min(getImportVerificationResponseLearnedSkillsLeftOutItemNameMin)
+              .optional()
+              .describe("Its name. Absent when it is someone else's."),
+            reason: zod
+              .string()
+              .describe(
+                "Why. shared-space-not-allowed: this account can't have a space shared with everyone. name-taken: there is a skill with this name here already. too-large: it is larger than a skill can be here, or there is no room left for it. not-valid: it can't be read as a skill here. not-confirmed: anything else, so it isn't known whether it can come. While any skill is not-confirmed, matches is false. A client reads a reason it doesn't know as not-confirmed.",
+              ),
+          }),
+        )
+        .optional()
+        .describe(
+          "One entry for each learned skill that was not brought, with why. Those with any reason but not-confirmed are counted in leftOutNames or leftOutOthers too. Absent from a server that doesn't know this field; then no reason is known.",
+        ),
     })
     .optional()
     .describe(
-      "What became of the learned skills in the bundle. Only the caller's own are named. Present whenever accounted is; absent from a server that doesn't know this field.",
+      "What became of the learned skills in the bundle. Only the caller's own and those shared with everyone are named. Present whenever accounted is; absent from a server that doesn't know this field.",
     ),
 });
