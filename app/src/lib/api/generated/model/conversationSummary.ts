@@ -105,7 +105,6 @@ export interface ConversationSummary {
   access?: ConversationMemberAccess;
   main?: ConversationMain;
   originConversationId?: ConversationOrigin;
-  driver?: ConversationDriver;
   tookOver?: ConversationTookOver;
   run?: ConversationRunNumber;
   unread?: ConversationUnread;
