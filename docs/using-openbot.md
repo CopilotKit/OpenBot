@@ -198,6 +198,23 @@ Home.
 - On a phone or a small window, the button at the top left opens your Bots and subthreads over the
   page. Press outside them, or Escape, to close them.
 
+### On a phone
+
+- The bar at the bottom has four tabs: **Subthreads**, **Bots**, **Inbox** and **Account**.
+- Swipe a subthread left to show **Pin** or **Unpin**, then tap it. A swipe only shows the button,
+  so a slip of the finger changes nothing.
+- Hold a subthread to see its options. The top of the sheet shows the Bot, the subthread's title
+  and how it starts: tap it to open the subthread. Below are **Pin**, **Rename**, **Archive**,
+  **Delete** and the rest. On a keyboard, the menu key or Shift+F10 opens the same sheet.
+- In a subthread, swipe right from a little way in from the left edge to go back to the Bot's
+  chat. The arrow that appears fills with the Bot's colour once letting go will go back. The very
+  edge of the screen is left to your phone's own Back.
+- Pull a sheet down by its top to close it.
+- While you read down a conversation, its header slides out of the way. Scroll up a little, or tap
+  the box to type, to bring it back.
+- On a phone the message box shows the model and approvals, not the Bot. To hand a conversation to
+  another Bot, open it in a wider window.
+
 ### The side panel
 
 Settings for a Bot, its files and other details open in a panel beside the conversation. A panel
