@@ -1733,6 +1733,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   async function startNative(choice: ModelChoice) {
     if (nativeAccountRoot === null || nativeStartInFlight.current) return;
     nativeStartInFlight.current = true;
+    let opensItself = false;
     try {
       if (nativeAccountRoot !== root.trim()) {
         setNativeLaunch({
@@ -1754,6 +1755,11 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         model: choice,
         harness: null,
       });
+      // As Regular's Start: only a first run waits for Open OpenBot, and an earlier OpenBot still
+      // to move shows its own screens first. Asked now: this Start may have begun before it was known.
+      const returnedTo = savedLaunch.current === installationKey;
+      savedLaunch.current = installationKey;
+      opensItself = returnedTo && !scv1 && !(await scv1Found());
       setNativeLaunch({ at: "ready" });
     } catch (error) {
       setNativeLaunch({ at: "failed", problem: asProblem(error) });
@@ -1764,10 +1770,11 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         tellStatusWindowStartIsOver(true);
       }
     }
+    if (opensItself) await openNativeWhenReady();
   }
 
+  // From Open OpenBot, which shows only once ready and is off while it opens, or a later Start.
   async function openNativeWhenReady() {
-    if (nativeLaunch?.at !== "ready" || showing) return;
     setShowing(true);
     setNativeLaunch({ at: "ready" });
     try {
