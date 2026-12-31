@@ -525,6 +525,7 @@ export * from "./conversationConflictResponse";
 export * from "./conversationDriver";
 export * from "./conversationDriverChange";
 export * from "./conversationDriverFilter";
+export * from "./conversationDriverPerson";
 export * from "./conversationFileItem";
 export * from "./conversationFileKind";
 export * from "./conversationFileKindAnswer";
