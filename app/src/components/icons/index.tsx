@@ -13,6 +13,7 @@
  * an exclamation in a triangle), filling would hide the mark, so those are the outline.
  */
 import {
+  Activity01Icon,
   AiBrain01Icon,
   AiGenerativeIcon,
   AiImageIcon,
@@ -43,6 +44,7 @@ import {
   BrowserIcon,
   BubbleChatIcon,
   Bug01Icon,
+  Building01Icon,
   Building03Icon,
   Building06Icon,
   BulbIcon,
@@ -50,11 +52,13 @@ import {
   CalendarSyncIcon,
   Camera01Icon,
   Cancel01Icon,
+  CanvasIcon,
   ChartHistogramIcon,
   CheckListIcon,
   CheckmarkBadge01Icon,
   CheckmarkCircle02Icon,
   CheckmarkSquare02Icon,
+  ChipIcon,
   CircleDashedIcon,
   ClipboardIcon,
   Clock01Icon,
@@ -64,6 +68,7 @@ import {
   CloudOffIcon,
   CloudServerIcon,
   CloudUploadIcon,
+  ColorsIcon,
   CompassIcon,
   ComputerArrowDownIcon,
   ComputerIcon,
@@ -162,6 +167,7 @@ import {
   MicrosoftTeamsIcon,
   Minimize01Icon,
   MinusSignCircleIcon,
+  Moon02Icon,
   MoreHorizontalIcon,
   Mortarboard02Icon,
   NetworkIcon,
@@ -211,6 +217,8 @@ import {
   Settings01Icon,
   ShapesIcon,
   Share08Icon,
+  Shield01Icon,
+  ShieldKeyIcon,
   SidebarLeftIcon,
   SlackIcon,
   SlidersHorizontalIcon,
@@ -240,6 +248,7 @@ import {
   UnavailableIcon,
   UnfoldMoreIcon,
   UnplugIcon,
+  UserAccountIcon,
   UserAdd01Icon,
   UserCheck01Icon,
   UserCircle02Icon,
@@ -262,19 +271,10 @@ import {
   Archive01Icon,
   ArchiveRestoreIcon,
   GripVerticalIcon,
-  // The new design's Settings and Admin settings glyphs, as the design names them.
-  Activity01Icon,
+  // Every Bot's and Account access's rows in the new design.
   BrainIcon,
-  Building01Icon,
-  CanvasIcon,
-  ChipIcon,
-  ColorsIcon,
-  Moon02Icon,
-  Shield01Icon,
-  ShieldKeyIcon,
   SquareLock01Icon,
   StickyNote01Icon,
-  UserAccountIcon,
 } from "@hugeicons/core-free-icons";
 // The glyphs only an artifact's cards draw (artifact-icons.tsx), kept apart from the app's own.
 import {

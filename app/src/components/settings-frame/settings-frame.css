@@ -55,11 +55,39 @@
   flex: none;
 }
 
-.settings-nav-item > span {
+.settings-nav-item > span:not(.settings-count) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/*
+ * Settings draws no rails toggle: its bar starts with Back ("‹ Home"), where the toggle would sit,
+ * as the design's Settings does on a desktop and a phone alike.
+ */
+.redesign-shell:has(.settings-nav) .shell-rails-toggle {
+  display: none;
+}
+
+/*
+ * THE COUNT beside Organization, here and in General's list on a phone: invitations to this person
+ * still waiting for an answer. A quiet round chip at the row's end; it goes once they are answered.
+ */
+.settings-count {
+  flex: none;
+  min-width: 20px;
+  margin-left: auto;
+  padding-inline: 5px;
+  border-radius: 999px;
+  background: var(--page-active);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 565;
+  line-height: 20px;
+  letter-spacing: 0;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .settings-nav-item:hover {
@@ -68,7 +96,7 @@
 }
 
 .settings-nav-item[aria-current="page"] {
-  background: color-mix(in srgb, var(--foreground) 7.2%, transparent);
+  background: var(--page-active);
   color: var(--foreground);
   font-weight: 555;
 }
@@ -91,6 +119,35 @@
   white-space: nowrap;
 }
 
+/*
+ * THE PERSON'S OWN ROW at the top of General: their initials in a 44px circle of the pale focus
+ * colour, their name a step larger than a row's, their address under it. 29px to the next section
+ * (22px on a phone).
+ */
+.profile-initials {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--profile-initials);
+  color: var(--foreground);
+  font-size: 15px;
+  font-weight: 585;
+  letter-spacing: -0.035em;
+}
+
+.redesign-page [data-pref="profile"] [data-slot="item-title"] {
+  font-size: 16px;
+  font-weight: 575;
+  letter-spacing: -0.023em;
+}
+
+.redesign-page [data-slot="page-section"]:has([data-pref="profile"]) + * {
+  margin-top: 29px;
+}
+
 /* The design narrows the column to 185px on a small desktop window. */
 @media (max-width: 900px) {
   .settings-nav {
@@ -102,5 +159,9 @@
 @media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
   .settings-nav {
     display: none;
+  }
+
+  .redesign-page [data-slot="page-section"]:has([data-pref="profile"]) + * {
+    margin-top: 22px;
   }
 }

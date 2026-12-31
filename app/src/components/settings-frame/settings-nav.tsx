@@ -15,6 +15,7 @@ import { routeExists } from "@/components/layout/redesign-page";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { InvitationCount } from "./invitation-count";
 import {
   SETTINGS_SECTIONS,
   type SettingsSection,
@@ -62,6 +63,12 @@ export function SettingsNav() {
     const here = current?.id === section.id;
     return (
       <Link
+        /*
+         * Which entry is current is `sectionOf`'s answer alone. The router's own would mark it too, by
+         * prefix (General's /settings under every Settings page), and its mark wins over ours: held
+         * to the exact address, it can only agree.
+         */
+        activeOptions={{ exact: true, includeSearch: false }}
         aria-current={here ? "page" : undefined}
         className="settings-nav-item"
         data-section={section.id}
@@ -70,6 +77,7 @@ export function SettingsNav() {
       >
         <Glyph />
         <span>{section.title}</span>
+        {section.id === "organization" ? <InvitationCount /> : null}
       </Link>
     );
   };

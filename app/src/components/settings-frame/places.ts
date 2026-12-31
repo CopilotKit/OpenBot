@@ -76,7 +76,12 @@ export function sectionAddress(
   return section.to.find(exists);
 }
 
-/** The section a page belongs to, by its address: the one whose address is the longest prefix. */
+/**
+ * The section a page belongs to, by its address: the one whose address is the longest prefix, so
+ * an Admin settings page is Admin settings' and /admin/usage is Usage's. General's /settings is a
+ * prefix of every Settings page, so it counts only for itself and for the pages opened from it
+ * (Your profile, Help, Import, Account access: their parent, below).
+ */
 export function sectionOf(
   pathname: string,
   exists: (path: string) => boolean,
@@ -93,7 +98,11 @@ export function sectionOf(
         best = { section, length: to.length };
     }
   }
-  return best?.section;
+  if (best) return best.section;
+  const parent = settingsParent(pathname)?.linkProps.to;
+  return typeof parent === "string" && parent !== pathname
+    ? sectionOf(parent, exists)
+    : undefined;
 }
 
 /**

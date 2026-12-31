@@ -8,11 +8,6 @@ import { LicenceBanner } from "@/components/layout/licence-banner";
 import { PageArrival } from "@/components/layout/page-arrival";
 import { PlanBanner } from "@/components/layout/plan-banner";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
-import {
-  PhoneShell,
-  pinSwipeAction,
-  SwipeRow,
-} from "@/components/redesign-phone";
 import { SupportSessionBanner } from "@/components/layout/support-session-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { BillingBanner } from "@/components/licence/billing-bar";
@@ -20,6 +15,11 @@ import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
 import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
 import { MovedElsewhereBanner } from "@/components/moves/moved-elsewhere-banner";
 import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
+import {
+  PhoneShell,
+  pinSwipeAction,
+  SwipeRow,
+} from "@/components/redesign-phone";
 import { KeptStateProvider } from "@/lib/kept-state";
 import { BotRail } from "./bot-rail/bot-rail";
 import { RailsToggle, useShellHotkeys } from "./rails-toggle";
@@ -39,12 +39,9 @@ import { SubthreadList } from "./subthread-list/subthread-list";
  * app keeps today's frame, untouched.
  */
 export function RedesignFrame({
-  foot,
   list,
 }: {
-  /** Under the page, at the foot of the screen: the phone's tab bar in Settings. */
-  foot?: ReactNode;
-  /** What sits beside the Bot rail in place of the subthreads: Settings' own navigation. */
+  /** What the second column holds in place of the subthread list: Settings' navigation. */
   list?: ReactNode;
 } = {}) {
   useEffect(() => {
@@ -59,7 +56,7 @@ export function RedesignFrame({
     <KeptStateProvider>
       <ShellProvider>
         <SidePanelProvider>
-          <Shell foot={foot} list={list} />
+          <Shell list={list} />
         </SidePanelProvider>
       </ShellProvider>
     </KeptStateProvider>
@@ -78,7 +75,7 @@ const swipeToPin: WrapRow = (row, { id, title, pinned, togglePin }) => (
   </SwipeRow>
 );
 
-function Shell({ foot, list }: { foot?: ReactNode; list?: ReactNode }) {
+function Shell({ list }: { list?: ReactNode }) {
   const shell = useShell();
   const panel = useSidePanel();
   const openPhoneList = useOpenPhoneList();
@@ -146,7 +143,6 @@ function Shell({ foot, list }: { foot?: ReactNode; list?: ReactNode }) {
           <NeedsYouPanel />
           <ItemDialog />
         </div>
-        {foot}
       </div>
       <SidePanelHost />
       {shell.small ? (

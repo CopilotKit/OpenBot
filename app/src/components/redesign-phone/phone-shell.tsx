@@ -1,6 +1,7 @@
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import { IconHome } from "@/components/icons";
+import { inSettings } from "@/components/settings-frame/places";
 import { usePhoneViewport } from "@/lib/phone/phone-viewport";
 import { type PhoneTab, PhoneTabBar } from "./tab-bar";
 
@@ -52,12 +53,15 @@ export function tabAt(
   if (list) return TAB_OF[list];
   if (pathname === INBOX_PATH || pathname.startsWith(`${INBOX_PATH}/`))
     return "inbox";
+  // Settings and Admin settings are Account's.
+  if (inSettings(pathname)) return "account";
   return null;
 }
 
 /** Where the tab bar shows at the foot of the page (not in a list, where the list draws its own). */
 export function tabBarOnPage(pathname: string): boolean {
-  return pathname === "/" || tabAt(pathname, null) === "inbox";
+  const tab = tabAt(pathname, null);
+  return pathname === "/" || tab === "inbox" || tab === "account";
 }
 
 function scrollToTop(element: Element | null) {
@@ -106,10 +110,16 @@ export function PhoneShell({
   onTabRef.current = (tab) => {
     const list = LIST_OF[tab];
     if (tab === current) {
+      // Account again, on a page under Settings: back to Settings' own list, as a tab bar pops to its root.
+      if (tab === "account" && pathname !== SETTINGS_PATH) {
+        void navigate({ to: SETTINGS_PATH });
+        return;
+      }
       scrollToTop(
         list
           ? document.getElementById("side-panel-body")
-          : document.scrollingElement,
+          : (document.querySelector("[data-slot=page-scroll]") ??
+              document.scrollingElement),
       );
       // Subthreads again: the list for every Bot, as it opens.
       if (list === "chats")

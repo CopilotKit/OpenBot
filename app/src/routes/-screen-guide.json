@@ -556,6 +556,10 @@
       "partOf": "import",
       "why": "One imported project, opened from its import."
     },
+    "_authed/settings/help.tsx": {
+      "partOf": "account",
+      "why": "Help in the new design, opened from Help on General: Report a bug, troubleshooting logs, the keyboard shortcuts and the version."
+    },
     "_authed/settings/index.tsx": {
       "screen": "account"
     },
@@ -585,6 +589,10 @@
     },
     "_authed/settings/passwords.tsx": {
       "oldAddress": true
+    },
+    "_authed/settings/profile.tsx": {
+      "partOf": "account",
+      "why": "Your profile in the new design, opened from your own row at the top of General: your name and standing instructions."
     },
     "_authed/settings/providers.tsx": {
       "screen": "ai_keys"
