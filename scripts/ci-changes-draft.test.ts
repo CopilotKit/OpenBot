@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { liveDraft } from "./ci-changes";
+import { deferredCi, liveDraft } from "./ci-changes";
 import { GH } from "./gh";
 
 // Imports a script that starts processes (scripts/test-timeouts.ts): its tests take milliseconds,
@@ -121,4 +121,31 @@ test("when the pull request cannot be read, the event's word stands", () => {
   expect(
     liveDraft("pull_request", event(true), "CopilotKit/OpenBot", command),
   ).toBe(true);
+});
+
+// Price readiness separately from the existing history traversal, which has its own fixture.
+test("CI's live ready-state read stays within its declared request count; draft events read nothing", () => {
+  const budgets = JSON.parse(
+    readFileSync(join(import.meta.dir, "../.github/api-budgets.json"), "utf8"),
+  );
+  const { asked, command } = gh("false\n");
+  expect(
+    deferredCi("pull_request", event(false), "CopilotKit/OpenBot", command),
+  ).toBe(false);
+  expect(asked).toEqual([
+    [...GH, "api", "repos/CopilotKit/OpenBot/pulls/3500", "--jq", ".draft"],
+  ]);
+  expect(asked.length).toBe(
+    budgets["ci-changes live draft state per ready pull request run"]?.rest,
+  );
+  const draft = gh("false\n");
+  expect(
+    deferredCi(
+      "pull_request",
+      event(true),
+      "CopilotKit/OpenBot",
+      draft.command,
+    ),
+  ).toBe(true);
+  expect(draft.asked).toEqual([]);
 });

@@ -1,5 +1,13 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
 import { deferredCi } from "./ci-changes";
 import {
@@ -287,4 +295,105 @@ describe("draft lifecycle, runner allocation and the required gate", () => {
       ),
     ).not.toThrow();
   });
+});
+
+// The actual CLI and gh.sh path, with read-only GitHub responses. A missing or extra endpoint
+// fails rather than being answered by a generic mock; the request ledger counts every call.
+test("the ready gate CLI spends its declared reads and does not read metadata for unvalidated jobs", () => {
+  const directory = mkdtempSync(join(tmpdir(), "openbot-ci-ready-"));
+  try {
+    const env: Record<string, string> = {};
+    for (const [job, value] of Object.entries(needs()))
+      env[`RESULT_${job.toUpperCase().replaceAll("-", "_")}`] = value.result;
+    for (const flag of ["draft", ...flags])
+      env[`SELECT_${flag.toUpperCase()}`] = flag === "draft" ? "false" : "true";
+    writeFileSync(
+      join(directory, "event.json"),
+      JSON.stringify({ pull_request: { ...pull, labels: [] } }),
+    );
+    writeFileSync(
+      join(directory, "self.json"),
+      JSON.stringify({ workflow_id: 7 }),
+    );
+    writeFileSync(
+      join(directory, "runs.json"),
+      JSON.stringify({
+        workflow_runs: [
+          { id: 100, head_sha: pull.head.sha, event: "pull_request" },
+        ],
+      }),
+    );
+    writeFileSync(join(directory, "pull.json"), JSON.stringify(pull));
+    const endpoints = [
+      "repos/owner/repo/actions/runs/100",
+      `repos/owner/repo/actions/workflows/7/runs?head_sha=${pull.head.sha}&event=pull_request&per_page=100`,
+      "repos/owner/repo/pulls/123",
+    ];
+    const files = ["self", "runs", "pull"];
+    writeFileSync(
+      join(directory, "gh"),
+      `#!/usr/bin/env bash
+set -eu
+[ "$1" = api ] || exit 2
+printf '%s\n' "$2" >> "$FIXTURE/requests"
+case "$2" in
+${endpoints.map((path, i) => `  '${path}') cat "$FIXTURE/${files[i]}.json" ;;`).join("\n")}
+  *) exit 2 ;;
+esac
+`,
+    );
+    chmodSync(join(directory, "gh"), 0o755);
+    const run = (extra: Record<string, string | undefined> = {}) => {
+      writeFileSync(join(directory, "requests"), "");
+      const result = Bun.spawnSync(
+        [process.execPath, join(import.meta.dir, "ci-ready.ts")],
+        {
+          env: {
+            ...process.env,
+            ...env,
+            ...extra,
+            FIXTURE: directory,
+            PATH: `${directory}:${process.env.PATH}`,
+            GH_TOKEN: "fixture-only",
+            GITHUB_EVENT_PATH: join(directory, "event.json"),
+            GITHUB_REPOSITORY: "owner/repo",
+            GITHUB_RUN_ID: "100",
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      return {
+        status: result.exitCode,
+        requests: readFileSync(join(directory, "requests"), "utf8")
+          .trim()
+          .split("\n")
+          .filter(Boolean),
+      };
+    };
+    const ready = run();
+    expect(ready.status).toBe(0);
+    expect(ready.requests).toEqual(endpoints);
+    const budgets = JSON.parse(
+      readFileSync(
+        join(import.meta.dir, "../.github/api-budgets.json"),
+        "utf8",
+      ),
+    );
+    expect(ready.requests.length).toBe(
+      budgets["ci-ready per ready pull request run"]?.rest,
+    );
+    for (const extra of [
+      { SELECT_DRAFT: "true" },
+      { RESULT_TEST: "skipped" },
+      { RESULT_TEST_TOTAL: "failure" },
+      { RESULT_TEST_TOTAL: "" },
+    ]) {
+      const blocked = run(extra);
+      expect(blocked.status).not.toBe(0);
+      expect(blocked.requests).toEqual([]);
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
