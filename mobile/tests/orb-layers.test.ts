@@ -23,6 +23,7 @@ import {
   type OrbFill,
   type OrbLayers,
   orbLayers,
+  placedInDrawing,
   silkSizeFor,
 } from "../src/orb-layers";
 import { botFinish } from "../src/orb-palette";
@@ -179,6 +180,67 @@ test("every finish's orb is the web's, layer for layer, light and dark, at every
             ...web,
           });
         }
+});
+
+/** An SVG transform's matrix, `matrix(a b c d e f)`, applied to a point. */
+function apply(transform: string, [x, y]: [number, number]): [number, number] {
+  const [a, b, c, d, e, f] = (/matrix\(([^)]*)\)/.exec(transform)?.[1] ?? "")
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  return [a * x + c * y + e, b * x + d * y + f];
+}
+
+test("each gradient lands where the web's does, placed in the drawing's own units", () => {
+  // The web places a gradient in its rectangle's box; the phone can't (iOS draws that flat), so it
+  // places it in the drawing's units, and every point of the gradient must land where the web's does.
+  const points: [number, number][] = [
+    [0.5, 0.5],
+    [1, 0.5],
+    [0.5, 1],
+    [0, 0],
+  ];
+  for (const finish of FINISHES)
+    for (const dark of [false, true]) {
+      const web = webLayers(
+        renderToStaticMarkup(
+          createElement(FinishOrbArt, {
+            finish,
+            dark,
+            size: 40,
+            tilt: finish.tilt,
+          }),
+        ),
+      );
+      const phone = orbLayers(finish, dark, finish.tilt, 40);
+      const pairs = [
+        ...web.core.map((layer, at) => [layer, phone.core[at]] as const),
+        ...web.glow.map((layer, at) => [layer, phone.glow[at]] as const),
+      ];
+      for (const [webLayer, phoneLayer] of pairs)
+        for (const point of points) {
+          const inBox = webLayer.transform
+            ? apply(webLayer.transform, point)
+            : point;
+          const width = webLayer.box?.width ?? 100;
+          const height = webLayer.box?.height ?? 100;
+          const expected = [inBox[0] * width, inBox[1] * height];
+          const actual = apply(placedInDrawing(phoneLayer), point);
+          expect({
+            finish: finish.name,
+            part: webLayer.part,
+            point,
+            close: actual.every(
+              (value, at) => Math.abs(value - expected[at]) < 1e-6,
+            ),
+          }).toEqual({
+            finish: finish.name,
+            part: webLayer.part,
+            point,
+            close: true,
+          });
+        }
+    }
 });
 
 test("the phone picks the silk the web picks for every size", () => {

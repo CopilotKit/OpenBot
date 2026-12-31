@@ -141,6 +141,39 @@ export function orbLayers(
   };
 }
 
+/**
+ * A layer's gradient placed in the drawing's own units, as the phone draws it: the circle of radius
+ * .5 at the middle of a unit square, taken by the web's transform (none: the identity), then
+ * stretched over the layer's rectangle, which always sits at its own origin.
+ *
+ * The web places each gradient in its rectangle's box (objectBoundingBox, SVG's default).
+ * react-native-svg on iOS draws such a gradient, once it has a transform, as one flat colour, its
+ * last stop's: every orb was a pale disc of its rim colour, seen in the simulator. In the drawing's
+ * own units (userSpaceOnUse) it draws as the web does.
+ */
+export function placedInDrawing(fill: OrbFill): string {
+  const width = fill.box?.width ?? 100;
+  const height = fill.box?.height ?? 100;
+  const [a, b, c, d, e, f] = fill.transform
+    ? (/^matrix\(([^)]*)\)$/
+        .exec(fill.transform.trim())?.[1]
+        .trim()
+        .split(/[\s,]+/)
+        .map(Number) ?? [])
+    : [1, 0, 0, 1, 0, 0];
+  if ([a, b, c, d, e, f].some((value) => !Number.isFinite(value)))
+    throw new Error(`not a matrix: ${fill.transform}`);
+  const placed = [
+    a * width,
+    b * height,
+    c * width,
+    d * height,
+    e * width,
+    f * height,
+  ];
+  return `matrix(${placed.join(" ")})`;
+}
+
 /** A material's grey silk, by its contrast: the pictures app/scripts/metal-silk.ts draws. */
 function metalSilk(contrast: number): OrbSilkSet {
   const set = `metal-${Math.round(contrast * 100)}`;

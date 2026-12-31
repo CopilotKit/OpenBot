@@ -29,6 +29,7 @@ import {
   type OrbSilkSet,
   type OrbSilkSize,
   orbLayers,
+  placedInDrawing,
 } from "../orb-layers";
 import {
   botFinish,
@@ -194,14 +195,11 @@ function Fills({
           <RadialGradient
             key={fill.part}
             id={`${id}${fill.part}`}
-            {...(fill.transform
-              ? {
-                  cx: "0.5",
-                  cy: "0.5",
-                  r: "0.5",
-                  gradientTransform: fill.transform,
-                }
-              : {})}
+            gradientUnits="userSpaceOnUse"
+            cx="0.5"
+            cy="0.5"
+            r="0.5"
+            gradientTransform={placedInDrawing(fill)}
           >
             {fill.stops.map((stop) => (
               <Stop
