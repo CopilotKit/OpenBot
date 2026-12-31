@@ -2,6 +2,7 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import { IconHome } from "@/components/icons";
 import { usePhoneViewport } from "@/lib/phone/phone-viewport";
+import { PhoneEdgeBack } from "./edge-back";
 import { type PhoneTab, PhoneTabBar } from "./tab-bar";
 
 /**
@@ -12,6 +13,9 @@ import { type PhoneTab, PhoneTabBar } from "./tab-bar";
  * at their head. A conversation has no tab bar: the message box has the foot of the screen.
  *
  * Moving between tabs never puts the focus in a text field, so the keyboard never rises on its own.
+ *
+ * In a subthread, a swipe to the right across the transcript goes Back (PhoneEdgeBack): the
+ * conversation marks its transcript `data-phone-transcript` and its Back button `data-phone-back`.
  *
  * The frame passes the way to open and close the lists (the side panel's), so this file depends on
  * nothing of the frame's own.
@@ -138,6 +142,7 @@ export function PhoneShell({
           {bar(current)}
         </div>
       ) : null}
+      <PhoneEdgeBack />
       <p
         aria-live="polite"
         className="phone-notice"

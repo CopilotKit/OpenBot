@@ -1,0 +1,353 @@
+import { afterAll, beforeAll, beforeEach, describe, expect } from "bun:test";
+import type { Browser, Page } from "playwright-core";
+import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { expectSettled } from "../../tests/support/settled-read";
+import { atTestEnd } from "../../tests/support/wait-until";
+import { approvalInboxResponse, SkipApprovalsServer } from "./approvals-api";
+import { answerBotsList } from "./bots-api";
+import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import {
+  box,
+  CONVERSATION,
+  type ConversationServer,
+  shoot,
+  startConversationServer,
+  styleConversation,
+} from "./conversation-browser-scene";
+import { CONVERSATIONS_PATH, ORGANIZATION_PATH } from "./conversations-api";
+import {
+  catalogueBody,
+  catalogueView,
+  modelChoiceConversation,
+} from "./models-api";
+import { test } from "./renderer-crash";
+
+/**
+ * ON A PHONE, THE MESSAGE BOX'S PICKERS FIT THE BAR AS THE DESIGN DRAWS THEM (prototype 3940-3949,
+ * 4000-4003): the app's own conversation, with the server offering the new design, in a real
+ * browser.
+ *
+ * The bug: the Bot picker and the model picker shared the bar's end with the microphone and Send
+ * and squeezed each other to a letter or two ("Tr…", "E…"). On a phone the design takes the Bot
+ * picker out of the bar, draws Approvals as its 44px shield, and the model as a 44px pill of its
+ * name (cut at 63px) and a 13px chevron; under 359px wide, a 44px circle of its name, cut at 38px.
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/phone-composer-pickers-browser.test.tsx
+ *
+ * Chromium by default; OPENBOT_APP_ENGINES=chromium,webkit adds WebKit. With OPENBOT_APP_SHOTS=<dir>
+ * the box is saved at 390 and 320 wide, light and dark.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
+  .split(",")
+  .map((engine) => engine.trim());
+
+const THREAD = "launch-thread";
+const BOT = {
+  ...getGetBotResponseMock().bot,
+  id: "general-assistant",
+  name: "Travel desk",
+  avatarSeed: "travel-desk",
+  finish: null,
+  mine: true,
+  canManage: true,
+  systemOwned: false,
+  hidden: false,
+  packageBotId: "general-assistant" as string | null,
+  runsOnOpenBotModel: true,
+  defaultModel: null,
+  visibility: "private" as const,
+};
+const MODEL = {
+  id: "claude-sonnet-5-5",
+  label: "Claude Sonnet 5.5",
+  vendor: "anthropic",
+  efforts: [],
+  defaultEffort: null,
+};
+const AT = "2026-12-08T18:00:00.000Z";
+/** The conversation as the person's list holds it: theirs to rename, so its Bot can be changed. */
+const LISTED = {
+  id: CONVERSATION,
+  name: BOT.name,
+  botIds: [BOT.id],
+  threadId: THREAD,
+  active: true,
+  lastMessageAt: AT,
+  summary: "Plan the launch week",
+  opening: null,
+  lastMessage: "Here is the plan.",
+  lastMessageBotId: BOT.id,
+  createdAt: AT,
+  pinned: false,
+  lastReadAt: AT,
+  canRename: true,
+  task: false,
+  work: [],
+};
+
+/** An iPhone upright, and the narrowest phone (under the design's 359px step). */
+const PHONE = { width: 390, height: 844 };
+const NARROW = { width: 320, height: 640 };
+
+let server: ConversationServer;
+const browsers: [string, Browser][] = [];
+let skip = new SkipApprovalsServer(() => BOT.id);
+
+async function also(request: Request): Promise<Response | undefined> {
+  const { method } = request;
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const sent = method === "GET" ? null : await request.text();
+  const mode = skip.answer(method, request.url, sent);
+  if (mode) return mode;
+  const listed = answerBotsList(
+    request.url,
+    { method, body: sent },
+    { visible: [BOT] },
+  );
+  if (listed) return listed;
+  if (method !== "GET") return undefined;
+  if (modelChoiceConversation(path) !== undefined)
+    return Response.json({
+      model: null,
+      effort: null,
+      connection: null,
+      stopped: null,
+    });
+  if (catalogueView(url) === "offered")
+    return Response.json(
+      catalogueBody({
+        provider: "anthropic",
+        source: "anthropic",
+        exposure: "all",
+        default: MODEL.id,
+        models: [MODEL],
+      }),
+    );
+  if (path === `${ORGANIZATION_PATH}/deployment`)
+    return Response.json({
+      generativeUi: true,
+      selfHostBanner: false,
+      localEvaluation: false,
+      edition: "team",
+      firstRunInCreate: true,
+      // A conversation's Bot can be changed: the Bot picker is drawn in the box.
+      conversationBotChange: true,
+      transcription: true,
+      authProviders: [],
+      ssoConfigured: false,
+      ssoRequired: false,
+      redesign: true,
+    });
+  if (path === `${ORGANIZATION_PATH}/bots/${BOT.id}`)
+    return Response.json({ bot: BOT });
+  if (path === `${ORGANIZATION_PATH}/bots/${BOT.id}/delegation`)
+    return Response.json({
+      botId: BOT.id,
+      mode: "self",
+      model: null,
+      effort: null,
+      instructions: "",
+      agents: [],
+      canManage: true,
+    });
+  if (path === CONVERSATIONS_PATH)
+    return Response.json({ conversations: [LISTED], nextCursor: null });
+  if (path === `${CONVERSATIONS_PATH}/${CONVERSATION}`)
+    return Response.json({
+      conversation: {
+        id: CONVERSATION,
+        name: BOT.name,
+        botIds: [BOT.id],
+        threadId: THREAD,
+        active: true,
+        lastMessageAt: AT,
+        work: [],
+      },
+    });
+  return approvalInboxResponse(request.url, {
+    enabled: true,
+    preferences: { enabled: true, mode: "manual" },
+    team: { defaultMode: "manual", ...skip.team() },
+    questions: [],
+  });
+}
+
+beforeAll(async () => {
+  if (!asked) return;
+  server = await startConversationServer({
+    answer: "Here is the plan.",
+    fixture: "message-box-glass.fixture.tsx",
+    also,
+  });
+  await launchBrowserEngines(
+    await import("playwright-core"),
+    process.env.OPENBOT_APP_ENGINES,
+    browsers,
+  );
+}, 180_000);
+
+afterAll(async () => {
+  for (const [, browser] of browsers) await browser.close();
+  await server?.stop();
+}, BROWSER_TEARDOWN_MS);
+
+beforeEach(() => {
+  server?.reset();
+  skip = new SkipApprovalsServer(() => BOT.id);
+});
+
+type Theme = "light" | "dark";
+
+async function conversation(
+  engine: string,
+  size: { width: number; height: number },
+  theme: Theme = "light",
+): Promise<Page> {
+  const browser = browsers.find(([name]) => name === engine)?.[1];
+  if (!browser) throw new Error(`no ${engine}`);
+  const page = await browser.newPage({
+    viewport: size,
+    colorScheme: theme,
+    reducedMotion: "reduce",
+    hasTouch: true,
+    isMobile: engine === "chromium",
+  });
+  atTestEnd(() => page.close());
+  page.on("pageerror", (error) => console.error(error));
+  await page.goto(
+    `${server.origin}/channel/${CONVERSATION}?theme=${theme}`,
+  );
+  await box(page).waitFor();
+  await page.locator("[data-slot=composer][data-glass]").waitFor();
+  await page.locator("[data-slot=composer-model]").waitFor();
+  // The Bot picker is drawn (the conversation's Bot can be changed): the phone is what hides it.
+  await page.locator("[data-slot=composer-bot]").waitFor({ state: "attached" });
+  await styleConversation(page);
+  return page;
+}
+
+/** The pickers as drawn: boxes, whether shown, the model's name and icons. */
+function pickers(page: Page) {
+  return page.evaluate(() => {
+    const one = (slot: string) =>
+      document.querySelector<HTMLElement>(`[data-slot=composer][data-glass] [data-slot=${slot}]`);
+    const rect = (el: Element | null) => {
+      if (!el || el.getClientRects().length === 0) return null;
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    const shownIcons = (el: Element | null) =>
+      el
+        ? [...el.querySelectorAll(":scope > svg")]
+            .map((svg) => rect(svg))
+            .filter((r) => r !== null)
+        : [];
+    const model = one("composer-model");
+    const name = model?.querySelector(":scope > span") ?? null;
+    const approvals = one("composer-approvals");
+    return {
+      bot: rect(one("composer-bot")),
+      model: rect(model),
+      modelRadius: model ? getComputedStyle(model).borderRadius : null,
+      modelSize: model ? getComputedStyle(model).fontSize : null,
+      name: rect(name),
+      nameCut: name ? name.scrollWidth > name.clientWidth : null,
+      modelIcons: shownIcons(model),
+      approvals: rect(approvals),
+      approvalsIcons: shownIcons(approvals),
+      approvalsWords: approvals
+        ? [...approvals.querySelectorAll(":scope > span")].some(
+            (span) => span.getClientRects().length > 0,
+          )
+        : false,
+    };
+  });
+}
+
+/** Every control of the box past its edge or over its neighbour, in words: nothing when whole. */
+function crowded(page: Page) {
+  return page.evaluate(() => {
+    const form = document.querySelector("[data-slot=composer][data-glass]");
+    if (!form) return ["no box"];
+    const edge = form.getBoundingClientRect();
+    const drawn = [...form.querySelectorAll<HTMLElement>("button")]
+      .filter((one) => one.getClientRects().length > 0)
+      .map((one) => ({
+        name: one.getAttribute("aria-label") ?? one.textContent ?? "a button",
+        rect: one.getBoundingClientRect(),
+      }));
+    const said: string[] = [];
+    for (const { name, rect } of drawn)
+      if (rect.left < edge.left - 0.5 || rect.right > edge.right + 0.5)
+        said.push(`${name} is past the box`);
+    for (const [index, { name, rect }] of drawn.entries()) {
+      const next = drawn[index + 1];
+      if (
+        next &&
+        Math.abs(next.rect.top - rect.top) < 4 &&
+        rect.right > next.rect.left + 0.5
+      )
+        said.push(`${name} lies over ${next.name}`);
+    }
+    return said;
+  });
+}
+
+describe.skipIf(!asked)("the message box's pickers on a phone", () => {
+  for (const engine of engines) {
+    test(`at 390px the Bot picker leaves the bar and the model shows 63px of its name, in ${engine}`, async () => {
+      const page = await conversation(engine, PHONE);
+      await expectSettled(async () => (await pickers(page)).bot).toBeNull();
+      const drawn = await pickers(page);
+      expect(drawn.model?.height).toBe(44);
+      expect(drawn.model?.width ?? 0).toBeLessThanOrEqual(95);
+      expect(drawn.modelRadius).toBe("22px");
+      expect(drawn.modelSize).toBe("14px");
+      // The name, cut at 63px (a little less where the 95px pill holds it): never a letter or two.
+      expect(drawn.name?.width ?? 0).toBeLessThanOrEqual(63);
+      expect(drawn.name?.width ?? 0).toBeGreaterThanOrEqual(55);
+      expect(drawn.nameCut).toBe(true);
+      // The chevron alone, 13px: the model's mark is not in the design's pill.
+      expect(drawn.modelIcons).toHaveLength(1);
+      expect(drawn.modelIcons[0]?.width).toBe(13);
+      if (drawn.approvals) {
+        expect([drawn.approvals.width, drawn.approvals.height]).toEqual([
+          44, 44,
+        ]);
+        expect(drawn.approvalsIcons).toHaveLength(1);
+        expect(drawn.approvalsWords).toBe(false);
+      }
+      expect(await crowded(page)).toEqual([]);
+    }, 60_000);
+
+    test(`under 359px the model is a 44px circle of its name, cut at 38px, in ${engine}`, async () => {
+      const page = await conversation(engine, NARROW);
+      await expectSettled(async () => (await pickers(page)).bot).toBeNull();
+      const drawn = await pickers(page);
+      expect(drawn.model?.height).toBe(44);
+      expect(drawn.model?.width).toBe(44);
+      expect(drawn.modelSize).toBe("12px");
+      expect(drawn.name?.width).toBe(38);
+      expect(drawn.modelIcons).toHaveLength(0);
+      expect(await crowded(page)).toEqual([]);
+    }, 60_000);
+  }
+
+  test.if(!!shots && engines.includes("chromium"))(
+    "screenshots: the box at 390 and 320 wide, light and dark",
+    async () => {
+      for (const theme of ["light", "dark"] as const)
+        for (const size of [PHONE, NARROW]) {
+          const page = await conversation("chromium", size, theme);
+          await expectSettled(async () => (await pickers(page)).bot).toBeNull();
+          await shoot(page, shots, `composer-pickers-${size.width}-${theme}`);
+          await page.close();
+        }
+    },
+    120_000,
+  );
+});
