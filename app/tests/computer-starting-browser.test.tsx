@@ -512,16 +512,54 @@ describe.skipIf(!asked)("a Bot's computer starting", () => {
         ["1440", WIDE],
         ["390", PHONE],
       ] as const) {
-        test(`opened before the Bot has used it: says it is starting, then shows the screen, in ${engine}, ${theme}, ${size}`, async () => {
+        test(`opened before the Bot has used it: says it is off, Turn on says it is starting, then shows the screen, in ${engine}, ${theme}, ${size}`, async () => {
           bootComputer("absent");
           const page = await conversation(engine, theme, window);
           try {
             await page.getByRole("button", { name: "Open Computer" }).click();
             const panel = sidebar(page);
+            // Opening it starts nothing: it says it is off, with the press that starts it.
+            const off = panel
+              .getByRole("tabpanel", { name: "Screen" })
+              .locator('[data-slot="computer-off"]');
+            await off.waitFor({ timeout: 15_000 });
+            await expectSettled(() =>
+              off.getByRole("status").textContent(),
+            ).toBe(
+              `${OWNER} computer is off. It starts when the Bot next uses it.`,
+            );
+            const turnOn = off.getByRole("button", { name: "Turn on" });
+            await expectSettled(() => turnOn.isVisible()).toBe(true);
+            await shoot(page, `off-${engine}-${theme}-${size}`);
+            expect(await fits(page)).toBe(true);
+            expect(wakes).toBe(0);
+
+            // Its terminal neither: the terminal's socket would start it, so the tab says it is off, with Turn on.
+            await panel.getByRole("tab", { name: "Terminal" }).click();
+            await expectSettled(() =>
+              panel
+                .getByRole("tabpanel", { name: "Terminal" })
+                .locator('[data-slot="computer-off"]')
+                .getByRole("button", { name: "Turn on" })
+                .count(),
+            ).toBe(1);
+            await expectSettled(() =>
+              panel
+                .getByRole("tab", { name: "Terminal" })
+                .getAttribute("aria-selected"),
+            ).toBe("true");
+            await shoot(page, `off-terminal-${engine}-${theme}-${size}`);
+            expect(await fits(page)).toBe(true);
+            expect(wakes).toBe(0);
+            await panel.getByRole("tab", { name: "Screen" }).click();
+            await off.waitFor();
+
+            await turnOn.click();
             const shown = starting(panel);
             await shown.waitFor({ timeout: 15_000 });
-            // Opening it is what starts it.
+            // The press is what starts it, once.
             expect(wakes).toBe(1);
+            await expectSettled(() => off.count()).toBe(0);
             // Said, and said to a screen reader, with a progress bar that names what it is waiting for.
             await expectSettled(() =>
               shown.getByRole("status").textContent(),
@@ -786,6 +824,12 @@ describe.skipIf(!asked)("a Bot's computer starting", () => {
         await style(page);
         await page.getByRole("button", { name: "Open Computer" }).click();
         const panel = sidebar(page);
+        await panel
+          .locator('[data-slot="computer-off"]')
+          .waitFor({ timeout: 15_000 });
+        // Styled for what it now draws, so the press lands on the button the person sees.
+        await style(page);
+        await panel.getByRole("button", { name: "Turn on" }).click();
         await starting(panel).waitFor({ timeout: 15_000 });
 
         const visibility = (hidden: boolean) =>
