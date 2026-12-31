@@ -13,6 +13,7 @@ import { Unfold } from "@/components/routines/unfold";
 import { Button } from "@/components/ui/button";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { fallbackBot, pickBotFor } from "@/lib/channels/start";
+import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import {
   proactiveAllowedQueryOptions,
   proactiveSettingsQueryOptions,
@@ -83,8 +84,9 @@ export function RoutineBox({
   examples?: readonly string[];
 }) {
   const read = useMutation(readRoutineSentenceMutationOptions());
+  const words = useCoordinatorWords();
   const createFromPlan = useMutation(
-    createFromPlanMutationOptions(queryClient),
+    createFromPlanMutationOptions(queryClient, words),
   );
   const undo = useMutation(undoMadeMutationOptions(queryClient));
   // The same two reads as the New routine page: both come from the one check-ins request.

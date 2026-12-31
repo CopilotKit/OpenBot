@@ -1,4 +1,5 @@
 import type { AgentProfile } from "@/lib/agents/queries";
+import type { ScheduleWords } from "@/lib/inbox/design-words";
 import { relativeTime } from "@/lib/relative-time";
 import { checkStopped, STOPPED_STATUS } from "@/lib/run-stop";
 import { lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
@@ -109,6 +110,7 @@ export function isOff(row: MergedRoutine): boolean {
 export function rowFact(
   row: MergedRoutine,
   goalStarts: string | null,
+  words: ScheduleWords,
 ): RowFact {
   if (isRunning(row)) return { text: "Running now", tone: "running" };
   const problem = warning(row);
@@ -121,7 +123,7 @@ export function rowFact(
     case "goal":
       return { text: goalStarts ?? "", tone: "normal" };
     case "check-in":
-      return { text: checkInWhen(row.checkIn), tone: "normal" };
+      return { text: checkInWhen(row.checkIn, words), tone: "normal" };
   }
 }
 

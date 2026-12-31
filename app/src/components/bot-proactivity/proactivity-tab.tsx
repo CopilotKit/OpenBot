@@ -59,8 +59,8 @@ import {
   chiefOfStaffQueryOptions,
 } from "@/lib/chief-of-staff/queries";
 import { useEventWakeUps } from "@/lib/deployment/queries";
-import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { useCoordinatorWords } from "@/lib/inbox/design-words";
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import {
   type ProactiveSetting,
@@ -177,6 +177,7 @@ function StatusSection({
   read: { isPending: boolean; error: Error | null };
 }) {
   const off = useProactivityOff();
+  const words = useCoordinatorWords();
   const toggle = useMutation(setProactiveMutationOptions(queryClient));
   const on = isProactive(checks);
   const turn = (next: boolean) => {
@@ -200,7 +201,7 @@ function StatusSection({
                   className="line-clamp-none"
                   data-looking={looking?.state}
                 >
-                  {looking ? lookingLine(looking) : ""}
+                  {looking ? lookingLine(looking, words) : ""}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
@@ -445,6 +446,7 @@ function WhenItLooksSection({
   checks: ProactiveSetting[];
 }) {
   const events = useEventWakeUps();
+  const words = useCoordinatorWords();
   return (
     <PageSection
       action={
@@ -479,7 +481,7 @@ function WhenItLooksSection({
         >
           <ItemContent>
             <ItemTitle>Schedule</ItemTitle>
-            <ItemDescription>{scheduleLine(checks)}</ItemDescription>
+            <ItemDescription>{scheduleLine(checks, words)}</ItemDescription>
           </ItemContent>
           <ItemActions>
             <IconChevronRight className="size-4 text-muted-foreground" />
