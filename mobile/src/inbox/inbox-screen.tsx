@@ -17,6 +17,7 @@ import { PushRow, usePushSwitch } from "../push-switch";
 import { useAnswering } from "../task-cards";
 import { usePull } from "../use-pull";
 import { useRedesign } from "../use-redesign";
+import { useRedesignColors } from "../use-redesign-colors";
 import {
   bySpeed,
   canDismiss,
@@ -500,12 +501,15 @@ function Subhead({
   text: string;
   now?: boolean | undefined;
 }) {
+  // The design's subhead colour where the new design's colours are; else the scheme's muted.
+  const muted = useRedesignColors()?.["muted-foreground"];
   return (
     <View className="mx-4 mt-4 mb-1 flex-row items-center gap-1.5">
       {now ? <View className="size-1.5 rounded-full bg-warning" /> : null}
       <Text
         accessibilityRole="header"
-        className="font-medium text-[13px] text-muted"
+        style={muted ? { color: muted } : undefined}
+        className={cn("font-medium text-[13px]", !muted && "text-muted")}
       >
         {text}
       </Text>

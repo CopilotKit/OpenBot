@@ -27,6 +27,7 @@ import {
   IconX,
 } from "../icons";
 import type { SkipApprovals } from "../skip-approvals";
+import { useRedesignColors } from "../use-redesign-colors";
 import { BotOrb } from "./bot-orb";
 import { cn } from "./cn";
 import { Icon } from "./icon";
@@ -449,10 +450,14 @@ function NewComposer({
     ? { backgroundColor: ready ? paint.readyFill : paint.idleFill }
     : undefined;
   const sendInk = paint ? (ready ? paint.readyInk : paint.idleInk) : undefined;
+  // The design's opaque face for the box, where the new design's colours are.
+  const face = useRedesignColors()?.["composer-face"];
   return (
     <View
+      style={face ? { backgroundColor: face } : undefined}
       className={cn(
-        "border border-border bg-surface p-1.5",
+        "border border-border p-1.5",
+        !face && "bg-surface",
         scope ? "rounded-[24px]" : "rounded-[26px]",
         disabled && !inPlace && "opacity-60",
       )}

@@ -15,6 +15,7 @@ import {
   IconGripVertical,
   IconX,
 } from "../icons";
+import { useRedesignColors } from "../use-redesign-colors";
 import {
   DRIVER_FILTER_LABEL,
   DRIVER_FILTERS,
@@ -40,9 +41,11 @@ export function SectionHeading({
   filter?: DriverFilter;
   onFilter?: (filter: DriverFilter) => void;
 }) {
+  // The design's subhead colour where the new design's colours are; else the scheme's muted.
+  const muted = useRedesignColors()?.["muted-foreground"];
   const label = (
     <Text
-      tone="muted"
+      {...(muted ? { style: { color: muted } } : { tone: "muted" })}
       className="font-medium text-[13px] leading-5 tracking-[-0.13px]"
     >
       {title}
