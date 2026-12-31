@@ -284,6 +284,7 @@ pages it asks to read, and, for Parallel, a session identifier for the conversat
 conversations are not sent. See [Public-web research](web-research.md#choice-and-controls).
 
 Each is turned on once: the server writes down that it turned it on (`personal_default_apps` in
-`enterprise_settings`) and never does it again, so one removed stays off. Starting offline doesn't
-stop the server. A connector is turned on without its tools, and the server asks for them again in the
+`enterprise_settings`) and never does it again, so one removed stays off, also after OpenBot Desktop
+moves an earlier OpenBot into OpenBot on this computer. Starting offline doesn't stop the
+server. A connector is turned on without its tools, and the server asks for them again in the
 background, and on every start, until the provider answers, so nobody has to press Refresh.
