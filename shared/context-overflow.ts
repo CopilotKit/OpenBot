@@ -371,6 +371,11 @@ const READERS: readonly Reader[] = [
   ),
   // Alibaba Model Studio: "Range of input length should be [1, 129024]".
   promptOver(/range of input length should be \[\d+, ?(?<limit>\d+)\]/i),
+  // Cerebras: "Please reduce the length of the messages or completion. Current length is 140012
+  // while limit is 131072".
+  promptOver(
+    /current length is (?<asked>[\d,]+) while limit is (?<limit>[\d,]+)/i,
+  ),
   // SiliconFlow: "length of prompt_tokens (51353) must be less than max_seq_len (32768)".
   promptOver(
     /length of prompt_tokens \((?<asked>[\d,]+)\) must be less than max_seq_len \((?<limit>[\d,]+)\)/i,
@@ -452,6 +457,20 @@ export const LEAST_CONVERSATION_TOKENS = 2_300;
 
 /** The share of the room a request is made down to after a refusal: our estimate is not exact. */
 export const UNDER_LIMIT_SHARE = 0.85;
+
+/**
+ * How many tokens to ask within after a refusal that named no limit, from the caller's own count of
+ * what was refused: that count less how far over the provider said it was, where it said so and the
+ * two agree (the caller's count is an estimate), else that count; and the same share under it that a
+ * named limit is given.
+ */
+export function fitWithoutLimit(refusedTokens: number, over?: number): number {
+  const held =
+    over !== undefined && over < refusedTokens
+      ? refusedTokens - over
+      : refusedTokens;
+  return Math.floor(held * UNDER_LIMIT_SHARE);
+}
 
 export type Room = {
   /** The window this model takes for a request, as the provider said it. */

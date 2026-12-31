@@ -251,6 +251,10 @@ describe("too long, in any provider's words", () => {
       { part: "input", limit: 129_024 },
     ],
     [
+      "Please reduce the length of the messages or completion. Current length is 140012 while limit is 131072",
+      { part: "input", limit: 131_072, requested: 140_012, input: 140_012 },
+    ],
+    [
       "length of prompt_tokens (51353) must be less than max_seq_len (32768).",
       { part: "input", limit: 32_768, requested: 51_353, input: 51_353 },
     ],
@@ -336,6 +340,11 @@ describe("too long, in any provider's words", () => {
     expect(startingFor(at, undefined).window).toBeUndefined();
     expect(roomAfter(overflow, 100_000)).toBeUndefined();
     expect(smallerOutputBudget(overflow, 32_000)).toBeUndefined();
+    // Only against the caller's own count of the request; a count smaller than that is an estimate
+    // the two don't agree on, so it isn't used.
+    expect(fitWithoutLimit(1_500_000, overflow.over)).toBe(889_615);
+    expect(fitWithoutLimit(400_000, overflow.over)).toBe(340_000);
+    expect(fitWithoutLimit(100_000)).toBe(85_000);
   });
 });
 
