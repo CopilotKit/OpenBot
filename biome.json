@@ -270,6 +270,7 @@
         "app/src/lib/voice/websocket.ts",
         "mobile/src/api/request.ts",
         "mobile/src/auth.ts",
+        "mobile/src/server-address.ts",
         "mobile/app/computer.tsx",
         "mobile/src/watch-conversation.ts",
         "mobile/src/live-updates.ts",
