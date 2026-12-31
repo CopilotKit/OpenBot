@@ -1,0 +1,379 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { type ReactElement, useEffect, useId, useRef } from "react";
+import { BotOrb } from "@/components/agents/bot-orb";
+import {
+  IconChevronRight,
+  IconFolder,
+  IconMessage,
+  IconMessageQuestion,
+  IconPin,
+  IconPlus,
+  IconSelector,
+} from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import { toast } from "@/components/ui/toast";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { setAgentHiddenMutationOptions } from "@/lib/agents/mutations";
+import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
+import { finishAttributes } from "@/lib/finish";
+import { failureSaid } from "@/lib/load-failure";
+import { useOpenMainChat } from "@/lib/main-chat/mutations";
+import { botOrderKeys } from "@/lib/sidebar-layout/queries";
+import {
+  botEntry,
+  railSignalLabel,
+  topUnits,
+} from "@/lib/sidebar-layout/rail-order";
+import { cn } from "@/lib/utils";
+import { queryClient } from "@/query-client";
+import { useSidePanel } from "../side-panel/side-panel";
+import { GroupHeading } from "./bot-rail";
+import { useOpenBot, useRailArrange } from "./rail-arrange";
+import { type RailModel, useRailModel } from "./rail-model";
+
+/**
+ * THE PHONE'S BOTS LIST: on a phone the Bots tab opens the side panel full screen on the person's
+ * Bots, in their own order and groups, as the rail draws them. Each row has a grip, the Bot's orb with
+ * its signal, its name over what it is waiting on (Needs your input, Unread messages) or else what it
+ * does, a pin when pinned, and a way to its subthreads. Pressing a row opens the Bot's chat.
+ *
+ * The rows move as the rail's do, with the rail's own drag, keys, menus and group dialogs
+ * (`useRailArrange`): a grip only sorts, an orb also pairs, Alt+Up and Alt+Down on a grip step it, and
+ * the grip opens its menu. Bots the person hid wait under the list, each with Show.
+ */
+export function PhoneBotList({
+  onSubthreads,
+}: {
+  /** Open the phone's Subthreads on one Bot (useOpenPhoneList passes it, with the phone's head and foot). */
+  onSubthreads: (botId: string) => void;
+}) {
+  const model = useRailModel();
+  const panel = useSidePanel();
+  const openMainChat = useOpenMainChat();
+  const openBot = useOpenBot();
+  const listRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const arrange = useRailArrange({
+    model,
+    list: listRef,
+    namesOpen: true,
+    phone: true,
+  });
+  const { order, arrangeable } = model;
+  const sortableGroups = arrangeable && topUnits(order).length > 1;
+
+  // The head's New group button asks the list, which owns the group dialog.
+  const { newGroup } = arrange.actions;
+  useEffect(() => {
+    const ask = () => newGroup(null);
+    newGroupAsked.add(ask);
+    return () => {
+      newGroupAsked.delete(ask);
+    };
+  }, [newGroup]);
+
+  const open = (botId: string) => {
+    panel.close({ focus: false });
+    void openMainChat.open(botId);
+  };
+  const subthreads = onSubthreads;
+
+  const row = (
+    botId: string,
+    place: { section?: string; folded?: boolean; afterGroup?: boolean },
+  ) => (
+    <PhoneBotRow
+      {...place}
+      arrangeable={arrangeable}
+      botId={botId}
+      current={openBot === botId}
+      key={botId}
+      model={model}
+      onGrip={(grip) => arrange.openMenu("bot", botId, grip)}
+      onOpen={open}
+      onSubthreads={subthreads}
+    />
+  );
+
+  return (
+    <div className="phone-bots-frame relative" data-rail-menu-frame="">
+      {arrange.overlays}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: keys and the context menu reach the grips inside */}
+      <div
+        className="phone-bots"
+        id={listId}
+        onContextMenu={arrange.onContextMenu}
+        onKeyDown={arrange.onKeyDown}
+        ref={listRef}
+      >
+        {order.entries.map((entry, index) => {
+          const afterGroup =
+            index > 0 && order.entries[index - 1]?.group !== undefined;
+          if (entry.bot) return row(entry.bot.botId, { afterGroup });
+          const group = entry.group;
+          if (!group) return null;
+          return [
+            <GroupHeading
+              group={group}
+              key={`group-${group.id}`}
+              listId={listId}
+              onCaption={() => arrange.setFolded(group, false)}
+              onFold={() => arrange.setFolded(group, !group.folded)}
+              onOptions={(button) =>
+                arrange.openMenu("group", group.id, button)
+              }
+              rowId={phoneRowId}
+              sortable={sortableGroups}
+            />,
+            ...group.bots.map((bot) =>
+              row(bot.botId, { section: group.id, folded: group.folded }),
+            ),
+          ];
+        })}
+      </div>
+      <HiddenBots onOpen={open} />
+    </div>
+  );
+}
+
+/** Asks from the head's New group button, heard by the list on screen. */
+const newGroupAsked = new Set<() => void>();
+
+/**
+ * The Bots list's own controls, for the panel's head: New group, where the person has their own
+ * order, and New Bot.
+ */
+export function PhoneBotListActions() {
+  const { arrangeable } = useRailModel();
+  return (
+    <>
+      {arrangeable ? (
+        <HeadButton label="New group">
+          <Button
+            aria-label="New group"
+            onClick={() => {
+              for (const ask of newGroupAsked) ask();
+            }}
+            size="icon"
+            variant="ghost"
+          >
+            <IconFolder aria-hidden />
+          </Button>
+        </HeadButton>
+      ) : null}
+      <HeadButton label="New Bot">
+        <Button
+          aria-label="New Bot"
+          nativeButton={false}
+          render={<Link search={{ new: true }} to="/bots" />}
+          size="icon"
+          variant="ghost"
+        >
+          <IconPlus aria-hidden />
+        </Button>
+      </HeadButton>
+    </>
+  );
+}
+
+function HeadButton({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactElement;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={children} />
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+const phoneRowId = (botId: string) => `phone-bot-${botId}`;
+
+/** What a Bot does, in its owner's words, when it has any. */
+function specialty(profile: AgentProfile | undefined): string {
+  return profile?.roleDescription.trim() ?? "";
+}
+
+function PhoneBotRow({
+  botId,
+  model,
+  current,
+  arrangeable,
+  section,
+  folded,
+  afterGroup,
+  onOpen,
+  onSubthreads,
+  onGrip,
+}: {
+  botId: string;
+  model: RailModel;
+  current: boolean;
+  arrangeable: boolean;
+  section?: string;
+  folded?: boolean;
+  afterGroup?: boolean;
+  onOpen: (botId: string) => void;
+  onSubthreads: (botId: string) => void;
+  onGrip: (grip: HTMLElement) => void;
+}) {
+  const profile = model.profiles.get(botId);
+  const signal = model.signals.get(botId) ?? "idle";
+  const name = profile?.name ?? "";
+  const detail = railSignalLabel(signal) || specialty(profile);
+  const pinned =
+    botEntry(model.order, botId)?.pinned ?? profile?.pinned === true;
+  const seed = profile?.avatarSeed ?? botId;
+  return (
+    <div
+      className="relative flex items-center hover:bg-accent"
+      data-after-group={afterGroup ? "" : undefined}
+      data-bot-row={botId}
+      data-folded={folded ? "" : undefined}
+      data-section={section ?? "other"}
+      id={phoneRowId(botId)}
+      {...finishAttributes(seed)}
+    >
+      {arrangeable ? (
+        <button
+          aria-haspopup="menu"
+          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+          aria-label={`Reorder ${name}`}
+          className="grid size-11 flex-[0_0_44px] cursor-grab touch-none select-none place-items-center rounded-md text-muted-foreground [-webkit-touch-callout:none] focus-visible:bg-accent focus-visible:text-foreground active:bg-accent active:text-foreground *:pointer-events-none [&_svg]:size-4"
+          data-grip=""
+          onClick={(event) => onGrip(event.currentTarget)}
+          type="button"
+        >
+          <IconSelector aria-hidden />
+        </button>
+      ) : null}
+      <button
+        aria-current={current ? "page" : undefined}
+        aria-description={
+          [detail, pinned ? "Pinned" : ""].filter(Boolean).join(", ") ||
+          undefined
+        }
+        aria-label={name}
+        className="flex min-h-[42px] w-full min-w-0 flex-1 items-center justify-start gap-3 rounded-md py-[11px] ps-0 pe-1.5 text-left text-15 text-foreground leading-[1.42] phone:min-h-[70px] phone:gap-3.5"
+        data-bot-press=""
+        onClick={() => onOpen(botId)}
+        type="button"
+      >
+        <span
+          aria-hidden="true"
+          className="rail-orb relative isolate inline-block size-[34px] flex-none leading-none"
+        >
+          <BotOrb name={name} seed={seed} size={34} />
+          {signal === "input" ? (
+            <span className="rail-notice pointer-events-none absolute -top-[9px] -right-2.5 grid size-3 place-items-center text-bot-signal [&_svg]:size-full">
+              <IconMessageQuestion />
+            </span>
+          ) : signal === "unread" ? (
+            <span className="rail-unread pointer-events-none absolute -top-[5px] -right-1.5 size-[7px] rounded-full bg-bot" />
+          ) : null}
+        </span>
+        <span className="block min-w-0 flex-1">
+          <b
+            className="block truncate font-[560] text-16 leading-[1.5] max-[365px]:text-15"
+            dir="auto"
+          >
+            {name}
+          </b>
+          {detail ? (
+            <small className="phone-bot-detail mt-[3px] block truncate font-[420] text-13 text-muted-foreground leading-[1.4]">
+              {detail}
+            </small>
+          ) : null}
+        </span>
+        {pinned ? (
+          <IconPin
+            aria-hidden
+            className="size-[15px] flex-none text-muted-foreground"
+          />
+        ) : null}
+      </button>
+      <button
+        aria-label={`Subthreads for ${name}`}
+        className="phone-bot-subthreads inline-flex h-11 min-w-11 flex-none items-center justify-center rounded-md text-muted-foreground [&_svg]:size-5"
+        onClick={() => onSubthreads(botId)}
+        title={`Subthreads for ${name}`}
+        type="button"
+      >
+        <IconMessage aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+/** Bots the person hid from their list, folded away under it, each with Show. */
+function HiddenBots({ onOpen }: { onOpen: (botId: string) => void }) {
+  const hidden = useQuery(agentListQueryOptions(true)).data ?? [];
+  const show = useMutation(setAgentHiddenMutationOptions(queryClient));
+  if (!hidden.length) return null;
+  return (
+    <details className="group mx-1 mt-3">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-2 font-[520] text-14 text-muted-foreground [&::-webkit-details-marker]:hidden">
+        <IconChevronRight
+          aria-hidden
+          className="size-[15px] group-open:rotate-90"
+        />
+        {`Hidden · ${hidden.length}`}
+      </summary>
+      {hidden.map((bot) => (
+        <div className="flex items-center gap-1.5" key={bot.id}>
+          <button
+            className="flex min-h-12 min-w-0 flex-1 items-center justify-start gap-3 rounded-md px-2.5 py-[11px] text-left text-15 text-foreground"
+            onClick={() => onOpen(bot.id)}
+            type="button"
+            {...finishAttributes(bot.avatarSeed)}
+          >
+            <span aria-hidden="true" className="flex-none leading-none">
+              <BotOrb name={bot.name} seed={bot.avatarSeed} size={24} />
+            </span>
+            <b
+              className="block min-w-0 flex-1 truncate font-[510] leading-[1.5]"
+              dir="auto"
+            >
+              {bot.name}
+            </b>
+          </button>
+          <button
+            aria-label={`Show ${bot.name}`}
+            className={cn(
+              "inline-flex min-h-11 min-w-[52px] items-center justify-center gap-[7px] rounded-md border border-border px-[11px] py-[7px] font-[510] text-14 text-muted-foreground",
+              show.isPending && show.variables?.agentId === bot.id
+                ? "opacity-50"
+                : undefined,
+            )}
+            disabled={show.isPending && show.variables?.agentId === bot.id}
+            onClick={() =>
+              show.mutate(
+                { agentId: bot.id, hidden: false },
+                {
+                  onSuccess: () =>
+                    void queryClient.invalidateQueries({
+                      queryKey: botOrderKeys.all,
+                    }),
+                  onError: (error) =>
+                    toast.add({ title: failureSaid(error), type: "error" }),
+                },
+              )
+            }
+            type="button"
+          >
+            Show
+          </button>
+        </div>
+      ))}
+    </details>
+  );
+}

@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
+import type { Conversation } from "@/lib/api/generated/model";
 import { applyPlace } from "@/lib/sidebar-layout/rail-order";
 import type {
   BotOrder,
@@ -60,6 +61,19 @@ const attention = BOTS.map((bot, i) => ({
   tasks: { needsInput: 0, failed: 0, replies: 0 },
   waitingIn: [],
 }));
+
+/** A Bot's main chat with Dana, as getConversation and openMainConversation return it. */
+function mainChat(botId: string): Conversation {
+  return {
+    id: `main-${botId}`,
+    name: BOTS.find((bot) => bot.id === botId)?.name ?? botId,
+    botIds: [botId],
+    threadId: `thread-main-${botId}`,
+    active: true,
+    lastMessageAt: null,
+    main: true,
+  };
+}
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(answer, { preconnect: realFetch.preconnect });
@@ -121,23 +135,16 @@ async function answer(
     return Response.json({ attention, lastPingId: null, nextCursor: null });
   if (method === "GET" && path === `${ORG}/bot-order`)
     return Response.json(order);
-  // Pressing a Bot opens the person's one main chat with it (openMainConversation).
+  // A Bot opens to its main chat: the server's one per person and Bot, started on first open.
   const main = path.match(/\/bots\/([^/]+)\/main-conversation$/);
-  if (method === "POST" && main) {
-    const botId = decodeURIComponent(main[1] ?? "");
+  if (method === "POST" && main)
     return Response.json({
-      conversation: {
-        id: `main-${botId}`,
-        name: "",
-        kind: "main",
-        botIds: [botId],
-        visibility: "private",
-        createdAt: "2026-12-31T00:00:00Z",
-        updatedAt: "2026-12-31T00:00:00Z",
-      },
+      conversation: mainChat(decodeURIComponent(main[1] ?? "")),
       created: false,
     });
-  }
+  const opened = path.match(/\/conversations\/main-([^/]+)$/);
+  if (method === "GET" && opened)
+    return Response.json(mainChat(decodeURIComponent(opened[1] ?? "")));
   const placed = path.match(/\/bot-order\/bots\/([^/]+)$/);
   if (method === "PUT" && placed) {
     order = applyPlace(
