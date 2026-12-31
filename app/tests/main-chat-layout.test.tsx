@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { browserBuild } from "./browser-bundle";
 import { still } from "./page-still";
@@ -226,14 +227,18 @@ describe.skipIf(!asked)("a main chat and its subthreads", () => {
               const heading = await look(page, "#pageHeading");
               expect(heading.size).toBe(phone ? "16px" : "15px");
               expect(heading.weight).toBe("610");
-              expect(heading.line).toBe(phone ? "20.8px" : "22.5px");
+              // WebKit gives 1.3 × 16px as 20.799999px.
+              expect(Number.parseFloat(heading.line)).toBeCloseTo(
+                phone ? 20.8 : 22.5,
+                2,
+              );
 
               if (scene === "main") {
                 const settings = await look(page, "#pageHeading a");
                 // #botDetails: 34px tall; 44px on a phone.
                 expect(settings.height).toBe(phone ? 44 : 34);
-                expect(
-                  await page
+                await expectSettled(() =>
+                  page
                     .getByRole("heading", { name: "Chat with Ledger" })
                     .count(),
                 ).toBe(1);
@@ -242,7 +247,7 @@ describe.skipIf(!asked)("a main chat and its subthreads", () => {
                 const back = await look(page, "[aria-label='Back to Ledger']");
                 expect(back.height).toBe(phone ? 44 : 32);
                 if (phone) expect(back.width).toBe(44);
-                expect(heading.height).toBe(phone ? 20.8 : 22.5);
+                expect(heading.height).toBeCloseTo(phone ? 20.8 : 22.5, 2);
               }
 
               if (scene === "main" || scene === "subthread") {
@@ -281,7 +286,11 @@ describe.skipIf(!asked)("a main chat and its subthreads", () => {
                 expect(takeOver.height).toBe(phone ? 44 : 38);
                 // 14px on a phone; 10px there beside Review, as the design's later rule says.
                 expect(takeOver.paddingInline).toBe(
-                  !phone ? "17px 17px" : scene === "ask" ? "10px 10px" : "14px 14px",
+                  !phone
+                    ? "17px 17px"
+                    : scene === "ask"
+                      ? "10px 10px"
+                      : "14px 14px",
                 );
                 expect(takeOver.radius).toBeGreaterThanOrEqual(
                   takeOver.height / 2,
