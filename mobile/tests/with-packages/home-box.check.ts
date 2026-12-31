@@ -167,13 +167,11 @@ const server = Bun.serve({
   },
 });
 
-/** expo-file-system's File: a Blob of the file at a `file://` address, named for it, as the phone's is. */
-class PhoneFile extends Blob {
-  readonly name: string;
+/** expo-file-system's File: the file at a `file://` address, a Blob named for it, sent in a form under its name. */
+class PhoneFile extends File {
   constructor(uri: string) {
     const path = new URL(uri).pathname;
-    super([readFileSync(path)]);
-    this.name = basename(path);
+    super([readFileSync(path)], basename(path));
   }
 }
 
