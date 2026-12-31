@@ -40,4 +40,10 @@ export interface SendConversationMessageRequest {
    * @items.pattern \S
    */
   mentions?: string[];
+  /**
+   * In a shared conversation, where getDeployment says sharedConversationAttachments, the files this message carries, in the order given: each the caller's own, uploaded to this conversation (uploadConversationAttachment, or an upload in parts, with any uploadGroup or none) and not yet sent with a message. A file that isn't one of those is refused with 400 and nothing is sent. The same id sent again with the same files is the same message. Without it, the files the caller holds for their next message there go with it, as attachmentsSentWithMessage says. Refused with 400 in any other conversation, where the files held for the next message go with it instead.
+   * @minItems 1
+   * @maxItems 8
+   */
+  attachmentIds?: string[];
 }
