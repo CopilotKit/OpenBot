@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { requireBrowserGuest } from "./local-browser/policy";
 import { spawn } from "node:child_process";
 /**
  * Date bombs: tests that pass on the day they are written and fail days later, because they judge a
@@ -75,7 +76,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   type FileStart,
   legRealNow,
@@ -510,6 +511,7 @@ export async function probe(options: {
   browser: boolean;
   clock?: string[];
 }): Promise<Probe> {
+  if (options.browser) requireBrowserGuest();
   const bun = process.execPath;
   const clocks: Probe = { runner: Date.now() };
   clocks.child = await readNumber([bun, "-e", "console.log(Date.now())"]);
@@ -1254,6 +1256,13 @@ if (import.meta.main) {
       );
       break;
     case "run":
+      if (
+        (rest.some((argument) => basename(argument) === "date-bomb.ts") &&
+          rest.includes("probe") &&
+          rest.includes("--browser")) ||
+        (process.env.OPENBOT_APP_BROWSER === "1" && rest.includes("test"))
+      )
+        requireBrowserGuest();
       if (!rest.length) {
         console.error(
           "Usage: bun scripts/date-bomb.ts run --days <n> [--label <leg>] [--out <file>] [--root <dir>] [--probe] [--expect-exit <code>] -- <command...>",

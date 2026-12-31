@@ -1,3 +1,4 @@
+import { requireBrowserGuest } from "../../scripts/local-browser/policy";
 /**
  * The recording mark (content/indicator.ts) in a real Chromium: how often it asks the browser what lies under it.
  *
@@ -16,6 +17,7 @@ import { BROWSER_TEARDOWN_MS } from "../../app/tests/browser-teardown";
 import { LOOK_MS } from "../src/content/indicator";
 
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
+if (asked) requireBrowserGuest();
 
 const PAGE = `<!doctype html>
 <html><head><title>Inbox</title><style>body { margin: 0; font: 14px sans-serif; } main { padding: 80px 24px; }</style></head>

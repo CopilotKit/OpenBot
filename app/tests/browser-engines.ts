@@ -1,3 +1,4 @@
+import { requireBrowserGuest } from "../../scripts/local-browser/policy";
 type BrowserFactory<T> = {
   launch(options?: { channel?: string }): Promise<T>;
 };
@@ -37,7 +38,9 @@ export async function launchBrowserEngines<T>(
   factories: Record<"chromium" | "webkit", BrowserFactory<T>>,
   selection: string | undefined,
   opened: [string, T][],
+  platform = process.platform,
 ): Promise<void> {
+  requireBrowserGuest(platform);
   for (const engine of selectedEngines(selection)) {
     // CI installs full Chromium without the headless shell.
     const browser =

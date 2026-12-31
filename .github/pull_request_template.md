@@ -3,6 +3,9 @@ environment. Keep your PR in draft until ready for review. Open with `gh pr crea
 (API: `draft=true`); once authorized for review, mark ready so applicable CI can validate the changes.
 Security, policy, merge guards and applicable Desktop OS builds still run on drafts.
 
+Report exact local test results. On macOS, use the [isolated Docker browser runner](../scripts/local-browser/README.md)
+and list native or live checks that need a separate environment.
+
 ## What this changes
 
 <!-- What it does, and why it is worth doing. -->

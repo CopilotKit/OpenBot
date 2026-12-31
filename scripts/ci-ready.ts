@@ -8,10 +8,17 @@ export type Pull = {
   number: number;
   state: string;
   draft: boolean;
-  head: { sha: string; repo: { full_name: string } };
+  head: { sha: string; ref: string; repo: { full_name: string } };
   base: { ref: string; sha: string };
 };
-export type Run = { id: number; head_sha: string; event: string };
+export type Run = {
+  id: number;
+  head_sha: string;
+  head_branch: string | null;
+  head_repository: { full_name: string } | null;
+  event: string;
+  pull_requests: { number: number }[];
+};
 
 // Keep the selection decision intact: false means unchanged inputs already passed or no
 // applicable paths. True means this run owes a successful job, never a skipped one.
@@ -87,9 +94,13 @@ export function requireCurrent(
     );
   if (
     !event.head.sha ||
+    !event.head.ref ||
+    !event.head.repo?.full_name ||
     !event.base.ref ||
     current.number !== event.number ||
     current.head.sha !== event.head.sha ||
+    current.head.ref !== event.head.ref ||
+    current.head.repo?.full_name !== event.head.repo.full_name ||
     current.base.ref !== event.base.ref
   )
     throw new Error(
@@ -98,11 +109,39 @@ export function requireCurrent(
   // The checkout is the event's merge tree, recorded by changes. Main's moving tip is guarded
   // separately; do not turn the repository's non-strict rules into a rebase requirement here.
   const own = runs.find((run) => run.id === runId);
+  const matchesHead = (run: Run) =>
+    run.event === "pull_request" &&
+    run.head_sha === event.head.sha &&
+    run.head_branch === event.head.ref &&
+    run.head_repository?.full_name === event.head.repo.full_name;
   if (
     !own ||
-    own.head_sha !== event.head.sha ||
-    own.event !== "pull_request" ||
-    runs.some((run) => run.id > runId)
+    !matchesHead(own) ||
+    !Array.isArray(own.pull_requests) ||
+    own.pull_requests.length > 1 ||
+    (own.pull_requests.length === 1 &&
+      own.pull_requests[0]?.number !== event.number) ||
+    runs.some((run) => {
+      if (run.id <= runId || (run.event && run.event !== "pull_request"))
+        return false;
+      if (run.head_sha && run.head_sha !== event.head.sha) return false;
+      if (run.head_branch && run.head_branch !== event.head.ref) return false;
+      if (
+        run.head_repository?.full_name &&
+        run.head_repository.full_name !== event.head.repo.full_name
+      )
+        return false;
+      // GitHub can omit associations for fork runs. The current run's ID is bound
+      // to its event. A newer possible match must hold the gate if identity is unclear.
+      return (
+        !Array.isArray(run.pull_requests) ||
+        run.pull_requests.length === 0 ||
+        run.pull_requests.some(
+          (pr) =>
+            !Number.isSafeInteger(pr?.number) || pr.number === event.number,
+        )
+      );
+    })
   )
     throw new Error(
       "This run is superseded or cannot be found; wait for the latest CI run.",

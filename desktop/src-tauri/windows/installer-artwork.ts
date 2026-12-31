@@ -1,3 +1,4 @@
+import { requireBrowserGuest } from "../../../scripts/local-browser/policy";
 /**
  * Draws the Windows installer's two bitmaps from the setup window's own artwork.
  *
@@ -86,6 +87,7 @@ function encodeBmp(
 }
 
 async function main() {
+  requireBrowserGuest();
   const css = readFileSync(join(desktop, "src", "styles.css"), "utf8");
   const orb = orbRules(css);
   const frame = token(css, "--sidebar");

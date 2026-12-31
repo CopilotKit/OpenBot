@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
-import { windowServerKeepsSurfaces } from "../../tests/support/macos-webkit";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
 import { personBody } from "./accounts-api";
@@ -38,8 +37,7 @@ setDefaultTimeout(30_000);
  * With OPENBOT_APP_SHOTS=<dir> it saves the panel, light and dark, in a desktop window and a narrow
  * one with Chief of Staff open, as bots-panel-<engine>-<width>-<theme>.png. With
  * OPENBOT_APP_VIDEOS=<dir> it records the panel opening and closing Bots, light and dark,
- * as bots-panel-<engine>-<theme>.webm; in Chromium alone on a Mac outside CI, where a WebKit video
- * can crash WindowServer (tests/support/macos-webkit.ts).
+ * as bots-panel-<engine>-<theme>.webm.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
@@ -760,13 +758,6 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
       if (!videos) return;
       mkdirSync(videos, { recursive: true });
       for (const [engine, browser] of engines) {
-        // A WebKit video on a Mac outside CI can crash WindowServer (tests/support/macos-webkit.ts).
-        if (engine === "webkit" && windowServerKeepsSurfaces()) {
-          console.warn(
-            "No WebKit videos on a Mac outside CI: WindowServer keeps every frame WebKit films.",
-          );
-          continue;
-        }
         // Once without a camera first: the first page a browser opens is slow to answer a press.
         await (await open(browser)).close();
         for (const theme of ["light", "dark"] as const) {

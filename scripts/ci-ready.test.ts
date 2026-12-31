@@ -38,9 +38,23 @@ const pull: Pull = {
   number: 123,
   state: "open",
   draft: false,
-  head: { sha: "a".repeat(40), repo: { full_name: "owner/repo" } },
+  head: {
+    ref: "feature",
+    sha: "a".repeat(40),
+    repo: { full_name: "owner/repo" },
+  },
   base: { ref: "main", sha: "b".repeat(40) },
 };
+function workflowRun(pull: Pull, id = 100, numbers = [pull.number]) {
+  return {
+    id,
+    head_sha: pull.head.sha,
+    event: "pull_request",
+    head_branch: pull.head.ref,
+    head_repository: pull.head.repo,
+    pull_requests: numbers.map((number) => ({ number })),
+  };
+}
 const flags = [...new Set(Object.values(selectedJobs).flat())];
 function needs(selected = true, draft = false): Needs {
   const results = Object.fromEntries(
@@ -268,8 +282,52 @@ describe("draft lifecycle, runner allocation and the required gate", () => {
     delete values.RESULT_TEST;
     expect(() => requireJobs(readNeeds(values), true, false)).toThrow();
   });
+  test("newer runs for unrelated same-SHA PRs do not supersede the current run", () => {
+    const other = { ...pull, number: 124 };
+    const runs = [
+      workflowRun(pull),
+      workflowRun(other, 101),
+      workflowRun({ ...other, head: { ...pull.head, ref: "other" } }, 102, []),
+      workflowRun(
+        {
+          ...other,
+          head: { ...pull.head, repo: { full_name: "fork/repo" } },
+        },
+        103,
+        [],
+      ),
+    ];
+    expect(() => requireCurrent(pull, pull, 100, runs)).not.toThrow();
+  });
+
+  test("forks with empty associations stay usable and old reruns fail closed", () => {
+    const fork = {
+      ...pull,
+      head: { ...pull.head, repo: { full_name: "fork/repo" } },
+    };
+    const own = { ...workflowRun(fork, 100, []), run_attempt: 3 };
+    const unrelated = workflowRun(pull, 101, []);
+    expect(() =>
+      requireCurrent(fork, fork, 100, [own, unrelated]),
+    ).not.toThrow();
+    for (const numbers of [[], [fork.number], [fork.number, 124]]) {
+      const newer = workflowRun(fork, 102, numbers);
+      expect(() => requireCurrent(fork, fork, 100, [own, newer])).toThrow();
+      if (numbers.length < 2)
+        expect(() =>
+          requireCurrent(fork, fork, 102, [own, newer]),
+        ).not.toThrow();
+      else
+        expect(() => requireCurrent(fork, fork, 102, [own, newer])).toThrow();
+    }
+    expect(() =>
+      requireCurrent(fork, fork, 100, [workflowRun(fork, 100, [124])]),
+    ).toThrow();
+    expect(() => requireCurrent(fork, pull, 100, [own])).toThrow();
+  });
+
   test("late completions, retargets, missing runs and rapid pushes cannot authorize a merge", () => {
-    const runs = [{ id: 100, head_sha: pull.head.sha, event: "pull_request" }];
+    const runs = [workflowRun(pull)];
     expect(() => requireCurrent(pull, pull, 100, runs)).not.toThrow();
     for (const current of [
       { ...pull, draft: true },
@@ -319,7 +377,8 @@ test("the ready gate CLI spends its declared reads and does not read metadata fo
       join(directory, "runs.json"),
       JSON.stringify({
         workflow_runs: [
-          { id: 100, head_sha: pull.head.sha, event: "pull_request" },
+          workflowRun(pull),
+          workflowRun({ ...pull, number: 124 }, 101),
         ],
       }),
     );

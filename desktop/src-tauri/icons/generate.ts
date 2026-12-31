@@ -1,3 +1,4 @@
+import { requireBrowserGuest } from "../../../scripts/local-browser/policy";
 /**
  * Writes OpenBot Desktop's icons from the two masters beside this file, with Tauri's own icon tool.
  *
@@ -87,6 +88,7 @@ async function padForMacOS(master: string, out: string) {
 }
 
 if (import.meta.main) {
+  requireBrowserGuest();
   const scratch = mkdtempSync(join(tmpdir(), "openbot-icons-"));
   try {
     tauriIcon(join(icons, "icon.png"), join(scratch, "app"));

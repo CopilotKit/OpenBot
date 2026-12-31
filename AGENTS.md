@@ -39,6 +39,11 @@ succeeds. Once authorized for review, mark ready: checks applicable to the chang
 on subsequent ready pushes. Drafts are encouraged, not required; never change a pull request's
 state without authorization.
 
+On macOS, run browser tests only in the repository's isolated Docker guest. Use the exact-file
+and exact-title command in [Local browser tests](scripts/local-browser/README.md). Keep browser-free
+tests on the host with `bun test --no-env-file`. For browser tools, CLI commands, MCP and nested
+runners, use the same Docker boundary. Record unsupported native and live checks separately.
+
 ## How we work
 
 These hold for every change, whoever or whatever writes it. "The person you're working for" is

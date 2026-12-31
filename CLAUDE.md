@@ -5,4 +5,7 @@
 
 Before creating a pull request, follow AGENTS.md’s draft, local testing and batching guidance.
 
+On macOS, run browser tests via the [isolated Docker runner](scripts/local-browser/README.md).
+Run browser-free tests with `bun test --no-env-file` and record any checks the guest cannot cover.
+
 @AGENTS.md
