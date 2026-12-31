@@ -117,6 +117,39 @@ export const ListComputersResponse = zod.object({
             .describe(
               "True when it runs an older image than a new computer would. Absent where that cannot be told.",
             ),
+          activity: zod
+            .object({
+              state: zod
+                .string()
+                .describe(
+                  "What is happening on a computer now. idle: nothing is using it. working: a Bot's run is taking steps on it. waiting: a Bot asked the person to take over and waits for them. held: a person holds control of it. Read a value you don't know as working.",
+                ),
+              since: zod.iso
+                .datetime({ offset: true })
+                .nullable()
+                .describe("When that began. Null when idle."),
+              conversation: zod
+                .union([
+                  zod.object({
+                    id: zod.string().describe("The conversation."),
+                    threadId: zod
+                      .string()
+                      .describe(
+                        "The thread in it whose run uses the computer.",
+                      ),
+                    title: zod.string().describe("The conversation's title."),
+                  }),
+                  zod.null(),
+                ])
+                .describe(
+                  "The conversation the computer is in use for, only where the reader may read it. Null when idle, or when the reader may not read it.",
+                ),
+            })
+            .describe("Whether a computer is in use now, and by what.")
+            .optional()
+            .describe(
+              "Whether it is in use now, and by what. A computer in use is not changed: clearComputerBrowser refuses it. Absent from a server that doesn't say.",
+            ),
         })
         .describe(
           "One of the organization's computers as its administrator sees it: a person's, or an isolated Bot's. Where every person's Bots share one computer, one person's seat on one Bot there.",
@@ -353,6 +386,37 @@ export const GetComputerResponse = zod.object({
     .describe(
       "Set when state is failed. True when starting it again may work (wakeComputer starts it afresh). False when it would fail the same way, until something about the computer changes.",
     ),
+  activity: zod
+    .object({
+      state: zod
+        .string()
+        .describe(
+          "What is happening on a computer now. idle: nothing is using it. working: a Bot's run is taking steps on it. waiting: a Bot asked the person to take over and waits for them. held: a person holds control of it. Read a value you don't know as working.",
+        ),
+      since: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When that began. Null when idle."),
+      conversation: zod
+        .union([
+          zod.object({
+            id: zod.string().describe("The conversation."),
+            threadId: zod
+              .string()
+              .describe("The thread in it whose run uses the computer."),
+            title: zod.string().describe("The conversation's title."),
+          }),
+          zod.null(),
+        ])
+        .describe(
+          "The conversation the computer is in use for, only where the reader may read it. Null when idle, or when the reader may not read it.",
+        ),
+    })
+    .describe("Whether a computer is in use now, and by what.")
+    .optional()
+    .describe(
+      "Whether it is in use now, and by what. Absent from a server that doesn't say.",
+    ),
 });
 
 /**
@@ -416,6 +480,37 @@ export const WakeComputerResponse = zod.object({
     .optional()
     .describe(
       "Set when state is failed. True when starting it again may work (wakeComputer starts it afresh). False when it would fail the same way, until something about the computer changes.",
+    ),
+  activity: zod
+    .object({
+      state: zod
+        .string()
+        .describe(
+          "What is happening on a computer now. idle: nothing is using it. working: a Bot's run is taking steps on it. waiting: a Bot asked the person to take over and waits for them. held: a person holds control of it. Read a value you don't know as working.",
+        ),
+      since: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When that began. Null when idle."),
+      conversation: zod
+        .union([
+          zod.object({
+            id: zod.string().describe("The conversation."),
+            threadId: zod
+              .string()
+              .describe("The thread in it whose run uses the computer."),
+            title: zod.string().describe("The conversation's title."),
+          }),
+          zod.null(),
+        ])
+        .describe(
+          "The conversation the computer is in use for, only where the reader may read it. Null when idle, or when the reader may not read it.",
+        ),
+    })
+    .describe("Whether a computer is in use now, and by what.")
+    .optional()
+    .describe(
+      "Whether it is in use now, and by what. Absent from a server that doesn't say.",
     ),
 });
 
