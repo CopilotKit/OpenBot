@@ -162,7 +162,7 @@ export const CreateConversationJoinTokenResponse = zod
   );
 
 /**
- * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. archived and driver narrow the page in the same order, with q, botId or neither; left out, every conversation is listed as before, archived ones included. Pins keep this order too: pinRank says the order the caller put their pins in. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order; where getDeployment says listFilters, q and botId go together, for a search of one Bot's conversations. unread, needsInput, pinned and shared narrow the page the same way, with q, botId or neither, where getDeployment says listFilters; order title-first puts the conversations whose own name holds q first. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. archived and driver narrow the page in the same order, with q, botId or neither; left out, every conversation is listed as before, archived ones included. Pins keep this order too: pinRank says the order the caller put their pins in. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List conversations
  */
 export const listConversationsPathOrganizationIdMin = 1;
@@ -183,6 +183,7 @@ export const listConversationsQueryMatchDefault = `all`;
 export const listConversationsQueryBotIdMin = 1;
 export const listConversationsQueryBotIdMax = 200;
 
+export const listConversationsQueryOrderDefault = `recent`;
 export const listConversationsQueryLimitDefault = 50;
 export const listConversationsQueryLimitMin = 1;
 export const listConversationsQueryLimitMax = 200;
@@ -215,7 +216,7 @@ export const ListConversationsQueryParams = zod.object({
     .max(listConversationsQueryBotIdMax)
     .optional()
     .describe(
-      "Only the conversations this Bot takes part in, one-Bot and group alike. A Bot the caller has no conversations with answers an empty page. Cannot be combined with q.",
+      "Only the conversations this Bot takes part in, one-Bot and group alike. A Bot the caller has no conversations with answers an empty page. Goes with q, for a search of this Bot's conversations, only where getDeployment says listFilters; a server older than it refuses the two together with 400.",
     ),
   archived: zod
     .boolean()
@@ -228,6 +229,36 @@ export const ListConversationsQueryParams = zod.object({
     .optional()
     .describe(
       "Only the conversations a person drives (person) or a Bot drives (bot), as each one's driver says. Absent, both. A client sends it only where getDeployment says personalOrder.",
+    ),
+  unread: zod
+    .boolean()
+    .optional()
+    .describe(
+      "true for only the conversations with something new to the caller, false for only the ones without: a message from a Bot or another person since they last read it, as the server decides unread for the caller's sidebar, where a Bot saying it took work on or how far it got never counts. Absent, both. A client sends it only where getDeployment says listFilters.",
+    ),
+  needsInput: zod
+    .boolean()
+    .optional()
+    .describe(
+      "true for only the conversations where something waits on the caller: a request listRequests lists open for them there (a question, an approval, a run paused at its limit) that they haven't put off with Later. false for only the ones where nothing does. Absent, both. A client sends it only where getDeployment says listFilters.",
+    ),
+  pinned: zod
+    .boolean()
+    .optional()
+    .describe(
+      "true for only the conversations the caller pinned, false for only the ones they didn't. Absent, both. A client sends it only where getDeployment says listFilters.",
+    ),
+  shared: zod
+    .boolean()
+    .optional()
+    .describe(
+      "true for only the conversations the caller has with somebody else besides one Bot: another person (a shared or group conversation with people) or more than one Bot. false for only their conversations with one Bot and nobody else. Absent, both. A client sends it only where getDeployment says listFilters.",
+    ),
+  order: zod
+    .enum(["recent", "title-first"])
+    .default(listConversationsQueryOrderDefault)
+    .describe(
+      "How a search page is ordered. recent, the default and what a server older than it always does: pinned first, then the most recently used. title-first, read only with q: the conversations whose own name (what they are called, as summary says) holds q come first, then the rest, each part the most recently used first, pins not leading. A cursor belongs to the order that made it. A client sends title-first only where getDeployment says listFilters.",
     ),
   limit: zod
     .int()

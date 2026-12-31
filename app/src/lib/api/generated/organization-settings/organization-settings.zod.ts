@@ -104,6 +104,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether a person can arrange their own sidebar on the server, the same on every app they use: their Bot order and Bot groups (getBotOrder), the order of their pinned conversations (placePinnedConversation), archiving a conversation (archived on updateConversation), listConversations' archived and driver filters, and bringing back an entry they took off their Tasks list (restoreTaskListEntry). Absent from a server older than it, which serves none of them.",
       ),
+    listFilters: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether search and lists can be narrowed on the server: listConversations takes q and botId together, the unread, needsInput, pinned and shared filters and order title-first, and listArtifacts takes botId, a Bot's own artifacts, with each artifact's source naming the message that made it. Absent from a server older than it, which refuses q with botId and lists every artifact for botId.",
+      ),
     listEntryChanges: zod
       .boolean()
       .optional()

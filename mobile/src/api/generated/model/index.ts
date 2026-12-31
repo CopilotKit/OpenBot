@@ -759,6 +759,7 @@ export * from "./listConversationMembersParams";
 export * from "./listConversationMessagesParams";
 export * from "./listConversationPresenceParams";
 export * from "./listConversationsMatch";
+export * from "./listConversationsOrder";
 export * from "./listConversationsParams";
 export * from "./listConversationWaitsParams";
 export * from "./listDestinationsParams";
