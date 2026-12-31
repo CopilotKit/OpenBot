@@ -11,7 +11,12 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { type SkillFormValues, skillFormSchema } from "@/lib/skills/form";
+import { useRedesign } from "@/lib/deployment/queries";
+import {
+  lowerCaseInPlace,
+  type SkillFormValues,
+  skillFormSchema,
+} from "@/lib/skills/form";
 import { cn } from "@/lib/utils";
 import { submitForm } from "@/lib/form-submit";
 import { failureSaid } from "@/lib/load-failure";
@@ -59,6 +64,7 @@ export function SkillFields({
    */
   slugLocked?: boolean;
 }) {
+  const redesign = useRedesign();
   const form = useForm({
     defaultValues,
     validators: { onSubmit: skillFormSchema },
@@ -78,17 +84,27 @@ export function SkillFields({
             <Input
               aria-invalid={isInvalid}
               className={sections ? "font-mono" : undefined}
-              disabled={slugLocked}
+              // Read-only in the new design, so the fixed command can still be focused and copied.
+              disabled={slugLocked && !redesign}
               id={field.name}
               name={field.name}
               onBlur={field.handleBlur}
               /*
                * Lower-cased as they type rather than refused afterwards. The server's pattern has no
-               * capitals in it, and "Standup" is a reasonable thing to type.
+               * capitals in it, and "Standup" is a reasonable thing to type. In place, keeping the
+               * caret, and not while an input method is composing (`lowerCaseInPlace`).
                */
               onChange={(event) =>
-                field.handleChange(event.target.value.toLowerCase())
+                field.handleChange(
+                  (event.nativeEvent as InputEvent).isComposing
+                    ? event.target.value
+                    : lowerCaseInPlace(event.target),
+                )
               }
+              onCompositionEnd={(event) =>
+                field.handleChange(lowerCaseInPlace(event.currentTarget))
+              }
+              readOnly={slugLocked && redesign}
               placeholder="standup"
               value={field.state.value}
             />
