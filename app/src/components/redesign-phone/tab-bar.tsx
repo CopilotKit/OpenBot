@@ -1,11 +1,10 @@
-import { UserCircle02Icon } from "@hugeicons/core-free-icons";
 import { useId } from "react";
 import { asksOf } from "@/components/bot-profile/attention";
 import {
-  defineIcon,
   IconInbox,
   IconLayoutGrid,
   IconMessage,
+  IconUserCircle02,
 } from "@/components/icons";
 import { useBotAttention } from "@/lib/channels/unread";
 
@@ -24,7 +23,7 @@ import { useBotAttention } from "@/lib/channels/unread";
  * a 44px row with the icon beside its label in a short landscape window.
  */
 
-const IconAccount = defineIcon("user-circle-02", UserCircle02Icon);
+const IconAccount = IconUserCircle02;
 
 export type PhoneTab = "subthreads" | "bots" | "inbox" | "account";
 

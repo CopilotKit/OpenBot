@@ -339,6 +339,16 @@ Every Bot can say this, built in or connected over AG-UI.
 **Only you mark a task done.** A Bot can say a task looks finished; it stays on your list, marked,
 until you mark it done or say it isn't finished.
 
+**Dismissing takes something off your review, and nothing else.** It answers nothing and stops
+nothing: an approval or a question still waits in its conversation, and a task carries on. It comes
+back by itself when it changes, and **Undo** or your Bot brings it back at any time. Something a Bot
+found is dismissed as its own **Dismiss** does it, so its check-in doesn't raise it again for 30 days.
+Ask any of your Bots to dismiss something for you; it asks you on a card first.
+
+**Nothing done or dismissed is ever deleted.** What was done, and what you dismissed, can be read
+back however long ago, a page at a time: ask any of your Bots what was done last week, or what you
+dismissed. **Done today** is today in your own time zone, the same on every device.
+
 **An approval you haven't answered doesn't hold up a task.** The task finishes every step that
 doesn't need it, then brings the approval back to the top of your list. When you allow it, the
 task carries on with it.

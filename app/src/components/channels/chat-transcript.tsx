@@ -85,6 +85,7 @@ import {
   IconX,
 } from "@/components/icons";
 import { ItemMessage } from "@/components/items/item-page";
+import { UnreadDivider } from "@/components/main-chat/unread-divider";
 import { AddCardButton } from "@/components/plan/add-card-button";
 import {
   SettingsToolCall,
@@ -189,6 +190,8 @@ import {
   folderStepSubject,
 } from "@/lib/folders/folder-steps";
 import { type Failure, failureSaid, isHeld } from "@/lib/load-failure";
+import { withoutHidden } from "@/lib/main-chat/hidden-messages";
+import type { DividerLabel } from "@/lib/main-chat/unread-divider";
 import {
   BotMarkdown,
   type LinkedFile,
@@ -329,6 +332,20 @@ import { useBrowserWait } from "./use-browser-wait";
 import { VoiceChatCard } from "./voice-chat-card";
 
 type ChatTranscriptProps = {
+  /**
+   * In a Bot's main chat and its subthreads (the redesign): the messages left out because a newer
+   * word on the same job replaced them (`shownWork`). Absent everywhere else, where nothing is left out.
+   */
+  hiddenMessages?: ReadonlySet<string>;
+  /**
+   * In a Bot's main chat (the redesign): the line above the first thing the person hasn't read, drawn
+   * in that message's own row (`unread-divider.ts`). Absent, no line.
+   */
+  divider?: { at: string; label: DividerLabel };
+  /** Told whether the view follows the end, as that changes: a main chat's "New messages" line. */
+  onFollowing?: (following: boolean) => void;
+  /** The transcript's name for a screen reader: "Chat with {Bot}" or "Subthread, {title}". */
+  label?: string;
   /** Server-owned thread identity, used only to correlate rendered result messages. */
   threadId?: string;
   /**
@@ -3822,12 +3839,16 @@ function stepsShape(item: TranscriptItem): "list" | "line" {
 const NO_CALLS_CARRIED: readonly string[] = [];
 
 export function ChatTranscript({
+  hiddenMessages,
+  divider,
+  onFollowing,
+  label,
   threadId,
   conversationId,
   busy = false,
   commandLabels = "",
   intro,
-  messages,
+  messages: allMessages,
   onRemoveQueued,
   onSendQueuedNow,
   queued = EMPTY_QUEUE,
@@ -3856,6 +3877,8 @@ export function ChatTranscript({
 }: ChatTranscriptProps) {
   // Drawn again when a step's result cut short here has been read back whole (`live-window.ts`).
   useSyncExternalStore(onReadBack, readBackCount);
+  // A main chat leaves out what a newer word on the same job replaced, with its steps.
+  const messages = withoutHidden(allMessages, hiddenMessages);
   const isDrawn = useDrawnTool();
   // Which calls draw a component, so one asked for too early is left out. See `shared/tool-steps.ts`.
   const isComponent = useComponentTest();
@@ -4157,6 +4180,10 @@ export function ChatTranscript({
   /* Whether the view follows a streaming reply; see `follow-intent`. */
   const follow = useFollowIntent(viewportRef, restoring);
   const { dispatch: dispatchFollow } = follow;
+  // Whether the person is at the end, for a main chat's "New messages" line (`unread-divider.ts`).
+  useEffect(() => {
+    onFollowing?.(follow.following);
+  }, [follow.following, onFollowing]);
   /*
    * Where this opening put the view (`openPlace` below), kept from here so a send can see it: an
    * opening on a row the person hasn't moved from yet.
@@ -4888,6 +4915,10 @@ export function ChatTranscript({
           : {})}
         {...rowGuard}
       >
+        {/* In the row it stands above, not a row of its own: the scroller counts rows by position. */}
+        {divider?.at === item.id ? (
+          <UnreadDivider label={divider.label} />
+        ) : null}
         {rowContent(subtaskLists.get(item.id) ?? item, index)}
         {cardEnded !== undefined && cardCopy !== undefined ? (
           // Lined up with the card, under the face of the Bot that drew it where it has one.
@@ -4960,6 +4991,7 @@ export function ChatTranscript({
                 <MessageScroller className="@container">
                   <TranscriptViewport
                     {...follow.viewportHandlers}
+                    {...(label ? { "aria-label": label } : {})}
                     data-following={follow.following}
                     onScroll={(event) => {
                       follow.viewportHandlers.onScroll?.(event);

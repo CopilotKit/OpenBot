@@ -80,6 +80,22 @@ export type AgentChannel = {
    * Present only where getDeployment says `botAdmin`; a value the app doesn't know reads as read only.
    */
   access?: string;
+  /**
+   * Present and true on the person's main chat with its Bot (openMainConversation). Present only
+   * where getDeployment says `mainConversations`.
+   */
+  main?: boolean;
+  /** On a subthread: the main chat it was started from. Absent from any other conversation. */
+  originConversationId?: string | null;
+  /**
+   * Who drives a subthread: `person` or `bot`, an open list (`driverOf` reads one it doesn't know as
+   * the person). Absent reads as the person.
+   */
+  driver?: string;
+  /** Present and true on a subthread the person took over from its Bot. */
+  tookOver?: boolean;
+  /** The subthread's run, which take over and hand back name so an older read can't win. */
+  run?: number;
 };
 
 /**
@@ -125,6 +141,13 @@ export type ChannelSummary = AgentChannel & {
   opening?: string | null;
   lastMessage: string | null;
   lastMessageAgentId: string | null;
+  /**
+   * The person who said the last message, when that is somebody other than this member: another
+   * person in a shared conversation, which makes it unread (`hasUnseenActivity`). Null for a Bot's
+   * message, this member's own, or a notice; absent from a server that predates it. Both read as no
+   * other person.
+   */
+  lastMessagePersonId?: string | null;
   /**
    * True when the last message is a notice ("This routine failed"), which the conversation's history
    * never holds. Absent for a message, and from a server that can't say, which reads as a message.
@@ -638,7 +661,7 @@ export function channelOf({ botIds, ...rest }: Conversation): AgentChannel {
   return { ...rest, agentIds: botIds, work: rest.work as ChannelWork[] };
 }
 
-function channelSummaryOf({
+export function channelSummaryOf({
   botIds,
   lastMessageBotId,
   ...rest
