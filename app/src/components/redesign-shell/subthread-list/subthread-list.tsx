@@ -29,6 +29,7 @@ import { toast } from "@/components/ui/toast";
 import { useFocusBand } from "@/hooks/use-focus-band";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { opensAsGroup } from "@/lib/channels/kind";
+import { INBOX_WORDS } from "@/lib/inbox/words";
 import {
   setChannelArchivedMutationOptions,
   setChannelPinnedMutationOptions,
@@ -454,7 +455,7 @@ export function ScopedList({
           id={`${bucket}-${scopeId}-review`}
           scope={scopeId}
           section="review"
-          title="For review"
+          title={INBOX_WORDS.review}
         >
           {sections.review.map((row, i) => rowFor(row, "review", i))}
         </Section>

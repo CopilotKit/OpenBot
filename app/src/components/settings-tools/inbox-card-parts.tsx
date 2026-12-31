@@ -26,6 +26,8 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { useRedesign } from "@/lib/deployment/queries";
+import { OLD_TASKS_WORDS } from "@/lib/inbox/old-design-words";
+import { INBOX_WORDS } from "@/lib/inbox/words";
 import { cn } from "@/lib/utils";
 import { CardLabel, CardRows } from "./admin-card-parts";
 import type { AdminScreen, ChangeLine } from "./admin-tool-results";
@@ -68,27 +70,28 @@ export type Place =
   | "dismissed"
   | "unknown";
 
-const INBOX_WORDS: Record<Place, string> = {
-  review: "For review",
-  later: "Later",
-  progress: "In progress",
-  done: "Done",
-  dismissed: "Dismissed",
+const NEW_DESIGN_WORDS: Record<Place, string> = {
+  review: INBOX_WORDS.review,
+  later: INBOX_WORDS.later,
+  progress: INBOX_WORDS.progress,
+  done: INBOX_WORDS.done,
+  dismissed: INBOX_WORDS.dismissed,
   unknown: "",
 };
 
+/** The old design's words, shown only while the redesign switch is off. */
 const TASKS_WORDS: Record<Place, string> = {
-  review: "Needs you",
-  later: "Later",
-  progress: "Being handled",
-  done: "Done",
-  dismissed: "Dismissed",
+  review: OLD_TASKS_WORDS.needsYou,
+  later: INBOX_WORDS.later,
+  progress: OLD_TASKS_WORDS.beingHandled,
+  done: INBOX_WORDS.done,
+  dismissed: INBOX_WORDS.dismissed,
   unknown: "",
 };
 
 /** The words for where things sit: Inbox's where the new design is on. */
 export function usePlaceWords(): Record<Place, string> {
-  return useRedesign() ? INBOX_WORDS : TASKS_WORDS;
+  return useRedesign() ? NEW_DESIGN_WORDS : TASKS_WORDS;
 }
 
 /** The screen the card opens at its foot: Inbox, on this entry's row when it has one. */
