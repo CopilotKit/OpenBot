@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useEffect, useId } from "react";
+import { Fragment, useCallback, useId } from "react";
 import { IconPlug } from "@/components/icons";
 import {
   PageEmpty,
@@ -47,6 +47,7 @@ import {
 } from "@/lib/chief-of-staff/queries";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { useWorkOnOpen } from "@/lib/plan/work-on-open";
 import { queryClient } from "@/query-client";
 
 /**
@@ -58,15 +59,14 @@ import { queryClient } from "@/query-client";
 
 type Configured = NonNullable<ChiefOfStaffAnswer["chiefOfStaff"]>;
 
-/** Chief of Staff ids whose first look this page load has already started. */
-const firstLooksStarted = new Set<string>();
-
 /**
  * A Chief of Staff that has never looked (a read made it, and nobody has opened it yet) runs its
- * first look as the page opens, live in its conversation, as Set up did. Once per Chief of Staff per
- * page load: leaving and coming back while that look runs starts no second one. Not while
- * proactivity is off for the person or they paused it, and not while OpenBot is read-only for want of a
- * payment: it runs once somebody has paid.
+ * first look as its own page opens, live in its conversation, as Set up did. Only its own page calls
+ * this (`useChiefOfStaff`); its lists never do. Once per Chief of Staff per page load: leaving and
+ * coming back while that look runs starts no second one. Not while proactivity is off for the person
+ * or they paused it, and not while OpenBot is read-only for want of a payment. It is a run of the
+ * person's plan, so it asks what Look now asks first (`useWorkOnOpen`): with no card, the dialog
+ * says why and no look starts.
  */
 export function useFirstLook(
   chiefOfStaff: Configured | null,
@@ -80,19 +80,13 @@ export function useFirstLook(
     chiefOfStaff.hasLooked === false &&
     off === null &&
     !chiefOfStaff.paused;
-  const botId = chiefOfStaff?.botId ?? "";
   const { mutate } = firstLook;
-  useEffect(() => {
-    if (!due || firstLooksStarted.has(botId)) return;
-    firstLooksStarted.add(botId);
-    mutate();
-  }, [due, botId, mutate]);
+  const start = useCallback(() => mutate(), [mutate]);
+  useWorkOnOpen(
+    due ? `chief-of-staff:first-look:${chiefOfStaff.botId}` : null,
+    start,
+  );
   return firstLook;
-}
-
-/** Forget which first looks were started, for a test that opens the page afresh. */
-export function forgetFirstLooks() {
-  firstLooksStarted.clear();
 }
 
 /** The Pause row's label: on, it doesn't look until it is switched off again. */
