@@ -1,7 +1,10 @@
 import { describe, expect } from "bun:test";
+import { expectSettled } from "../../tests/support/settled-read";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { ownBrowsersAsked } from "./browser-engines";
 import {
   ADD_CARD,
+  CARD_DECLINED,
   EMPLOYEE,
   EMPLOYEE_LINE,
   SENTRY_ALT,
@@ -9,13 +12,12 @@ import {
   sentryDrawn,
   shot,
   sideways,
+  TAXED,
   THEMES,
   WINDOWS,
   withPlanBrowser,
 } from "./plan-notices-layout.harness";
 import { test } from "./renderer-crash";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The free trial's screens, drawn by a real Chromium with the app's stylesheet, wide and on a
@@ -61,7 +63,7 @@ describe.concurrent.skipIf(!asked)(
           }
         }, 60_000);
 
-        for (const state of [STATES[1], STATES[2]])
+        for (const state of [STATES[1], STATES[2], TAXED, CARD_DECLINED])
           test(`the trial-used-up dialog, ${state.name}, ${theme}, ${width}px`, async () => {
             const page = await open("dialog", state, {
               width,
@@ -74,7 +76,11 @@ describe.concurrent.skipIf(!asked)(
               // The dialog at the end says it in one sentence (#2692), as the suite's
               // plan-free-trial.test.tsx reads it.
               await expectSettled(() => dialog.textContent()).toContain(
-                "All 500 Bot runs in your free trial are used.",
+                state === CARD_DECLINED
+                  ? "Your Bots are paused until another card is added."
+                  : state === TAXED
+                    ? "You've used all 500 of your own free Bot runs."
+                    : "All 500 Bot runs in your free trial are used.",
               );
               const link = dialog.getByRole("link", { name: "Add a card" });
               if (state.admin)
@@ -83,6 +89,31 @@ describe.concurrent.skipIf(!asked)(
                 );
               else await expectSettled(() => link.count()).toBe(0);
               expect(await sideways(page)).toBe(false);
+              // The price names the tax only where it is added, and stays inside its card without
+              // squeezing the title beside it.
+              const price = dialog.locator("[data-plan-card]");
+              const taxed = state === TAXED || state === CARD_DECLINED;
+              if (state.admin) {
+                await expectSettled(() => price.textContent()).toContain("$");
+                await expectSettled(async () =>
+                  ((await price.textContent()) ?? "").includes("before tax"),
+                ).toBe(taxed);
+                expect(
+                  await price.evaluate(
+                    (card) => card.scrollWidth - card.clientWidth,
+                  ),
+                ).toBe(0);
+                expect(
+                  await price
+                    .locator("[data-slot=item-title]")
+                    .evaluate((title) =>
+                      Math.round(
+                        title.getBoundingClientRect().height /
+                          Number.parseFloat(getComputedStyle(title).lineHeight),
+                      ),
+                    ),
+                ).toBeLessThanOrEqual(taxed ? 1 : 2);
+              }
             } finally {
               await page.close();
             }

@@ -1,3 +1,4 @@
+import { WorkButton } from "@/components/licence/work-button";
 import { useRenderTool } from "@copilotkit/react-core/v2";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
@@ -240,7 +241,7 @@ export function NextStepCard({
                 Open
               </Button>
             ) : (
-              <Button
+              <WorkButton
                 disabled={act.isPending}
                 onClick={() => {
                   // Bots can't run until a card is added: the dialog says why, in place of a run.
@@ -250,7 +251,7 @@ export function NextStepCard({
                 size="sm"
               >
                 {pressed === "start" ? "Starting…" : "Work on it"}
-              </Button>
+              </WorkButton>
             )}
             <Button
               disabled={act.isPending}

@@ -5,7 +5,7 @@ import {
 } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useSyncExternalStore } from "react";
-import AgentOrb from "@/components/agents/orb/agent-orb";
+import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
 import { organizationLabel } from "@/components/organizations/organization-menu";
 import { Button } from "@/components/ui/button";
@@ -71,11 +71,32 @@ function HeldPage({
   refusal: string;
   title: string;
 }) {
+  return (
+    <StandInPage said={refusal} title={title}>
+      {children}
+      <OtherOrganizations />
+    </StandInPage>
+  );
+}
+
+/**
+ * A page in place of the whole app, in the sign-in screen's own layout: why, what to do about it, and Sign out,
+ * which is always there.
+ */
+export function StandInPage({
+  children,
+  said,
+  title,
+}: {
+  children?: ReactNode;
+  said: string;
+  title: string;
+}) {
   const signOut = useSignOut();
   return (
     <div className="flex min-h-dvh w-full flex-col items-center">
       <div className="my-auto flex w-full max-w-82 flex-col items-center p-4">
-        <AgentOrb size="56px" />
+        <OpenBotOrb size="56px" />
         <h1 className="mt-8 text-center font-medium text-2xl tracking-tight">
           {title}
         </h1>
@@ -83,11 +104,10 @@ function HeldPage({
           className="mt-3 text-pretty text-center text-muted-foreground text-sm"
           role="status"
         >
-          {refusal}
+          {said}
         </p>
         <div className="mt-8 flex w-full flex-col gap-2">
           {children}
-          <OtherOrganizations />
           <Button
             className="h-10 w-full tracking-tight"
             disabled={signOut.pending}

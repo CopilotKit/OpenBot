@@ -589,6 +589,16 @@ else's behalf. It is a bearer capability — whoever opens it binds *their* acco
 minted for — so it is handed to the browser that asked and is never stored, logged, audited, or put
 anywhere a second person could read it. Do not forward it.
 
+**It is finished by the person who started it, in the organization they started it in.** The browser
+they come back to has to be signed in to OpenBot with the same account. Which organization that
+browser is showing makes no difference: the account is connected in the organization where the
+person pressed **Connect**, with the access they have there now. This matters most in OpenBot Desktop, where the
+sign-in opens in a separate browser that may be showing another organization. Where the browser is
+signed in to a different OpenBot account, or the person can no longer connect the connector in that
+organization, nothing is saved, the account that was just signed in to is removed at Composio, and
+the page says which of the two it was. The server log has a `composio-return-other-person` line,
+whose `which` is `person` or `organization`, and which names nobody.
+
 Coming back does not by itself grant anything. The return trip is an ordinary redirect with nothing
 signed in it, so the row that lets calls through is written only after Composio confirms the account
 is live. The page asks on return, and asks again on load, so a row that drifted heals. Composio is

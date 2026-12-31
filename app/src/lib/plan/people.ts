@@ -1,4 +1,5 @@
 import type { OrganizationPlanPerson } from "@/lib/api/generated/model";
+import type { PaymentStanding } from "@/lib/licence/billing";
 import { organizationNeedsCard, type PlanStatus } from "./queries";
 import { askSubject } from "./words";
 
@@ -19,16 +20,20 @@ export function adminsToAsk(
 
 /**
  * The members whose runs wait on the card, for an owner or an admin who can add it: the first ones
- * by name and how many in all. Null while nobody waits, or when the reader can't add the card.
+ * by name and how many in all. Null while nobody waits, when the reader can't add the card, and while a
+ * failed payment holds nobody back or has made OpenBot read-only, which its own bar says.
  */
 export function heldBack(
   plan: PlanStatus | undefined,
+  payment: PaymentStanding,
 ): { people: readonly PlanPerson[]; count: number } | null {
   if (!plan?.addCardUrl || !plan.heldBack) return null;
   const count = plan.heldBackCount ?? plan.heldBack.length;
   if (count < 1) return null;
   // On the plan or trialing nobody waits; the server sends no list then, but keep to that here too.
   if (plan.status !== "free" && !organizationNeedsCard(plan)) return null;
+  if (payment === "locked") return null;
+  if (plan.status === "past_due" && payment !== "unsaid") return null;
   return { people: plan.heldBack, count };
 }
 

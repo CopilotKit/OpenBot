@@ -9,7 +9,7 @@ import type { OrganizationPlanPerson } from "./organizationPlanPerson";
 export interface OrganizationPlan {
   /** True when this OpenBot runs an organization's Bots only while it is on a plan, or while the person the run counts against has free runs left. */
   required: boolean;
-  /** not_required when this OpenBot needs no plan. free when the organization isn't on the plan and the person reading has free runs left, or works for the company that makes OpenBot (copilotKitEmployee) and would otherwise read none. active on the plan. past_due when a payment failed and the card needs updating. none when a card is needed: the person's free runs are used up, or there are none, or the plan ended. trialing during a free trial that ends on a date (trialEndsAt); OpenBot Cloud's free allowance is counted in runs and doesn't use it. unknown when the plan couldn't be read just now; Bots keep running meanwhile. */
+  /** not_required when this OpenBot needs no plan. free when the organization isn't on the plan and the person reading has free runs left (or, from an older OpenBot, copilotKitEmployee is true and they would otherwise read none). active on the plan. past_due when a payment failed and the card needs updating. none when a card is needed: the person's free runs are used up, or there are none, or the plan ended. trialing during a free trial that ends on a date (trialEndsAt); OpenBot Cloud's free allowance is counted in runs and doesn't use it. unknown when the plan couldn't be read just now; Bots keep running meanwhile. */
   status: string;
   /**
    * How much of the reading person's free allowance is used, from 0 to 100. The allowance is the person's own, across every organization they are in. Rounded down, so it reads 100 only once every free run is used. Present only while required is true and status is neither active nor trialing; absent otherwise. The count itself is freeRunsUsed, out of freeRunsLimit.
@@ -32,7 +32,7 @@ export interface OrganizationPlan {
    * @minimum 1
    */
   freeRunsAllowance?: number;
-  /** True when the reading person works for the company that makes OpenBot: their verified email address is on the copilotkit.ai domain exactly. An employee's own runs are never refused for want of a plan, in any organization, whatever status says. status is still the organization's own (active, past_due and the rest), with one exception: where it would be none, an employee reads free, so once their free allowance is used they get freeRunsUsedPercent 100 and freeRunsAllowance. Their addCardUrl is null, unless they are an owner or an admin and the organization needs a card for members who aren't employees: then it is set, so they can pay for the others. past_due keeps its addCardUrl for an owner or an admin, since the organization's payment still needs updating for everyone else in it. Present only while required is true and the reader is an employee; absent otherwise. It is about the reader alone: other members of the same organization are unaffected, and the organization's plan is unchanged. */
+  /** Sent only by an older OpenBot. One that leaves it out treats everybody alike, whoever they work for, so read it as false when it is absent. From an older OpenBot: true when the reading person works for the company that makes OpenBot: their verified email address is on the copilotkit.ai domain exactly. An employee's own runs are never refused for want of a plan, in any organization, whatever status says. status is still the organization's own (active, past_due and the rest), with one exception: where it would be none, an employee reads free, so once their free allowance is used they get freeRunsUsedPercent 100 and freeRunsAllowance. Their addCardUrl is null, unless they are an owner or an admin and the organization needs a card for members who aren't employees: then it is set, so they can pay for the others. past_due keeps its addCardUrl for an owner or an admin, since the organization's payment still needs updating for everyone else in it. Present only while required is true and the reader is an employee; absent otherwise. It is about the reader alone: other members of the same organization are unaffected, and the organization's plan is unchanged. */
   copilotKitEmployee?: boolean;
   /**
    * When a free trial that ends on a date ends, while status is trialing. Null otherwise. OpenBot Cloud's free allowance is counted in runs and doesn't use it.
@@ -40,16 +40,30 @@ export interface OrganizationPlan {
    */
   trialEndsAt: string | null;
   /**
-   * When the plan's current month ends, while status is active. Null otherwise.
+   * When the plan's current month ends and it renews, while status is active. Null otherwise, and once the plan is canceled (endsAt).
    * @nullable
    */
   renewsAt: string | null;
+  /** When the plan ends, once an owner or an admin has canceled it. Bots keep running until then, and it doesn't renew. Present only while a canceled plan is still running; absent otherwise, and from a server that predates it. */
+  endsAt?: string;
   /**
    * Where an owner or an admin goes in the browser to add a card, or to update it after a failed payment. A page to open, not an API call. Null for a member, and when the organization needs no card. Set for an owner or an admin whose own free runs are left while other members' runs wait for the card (heldBackCount above 0).
    * @maxLength 2048
    * @nullable
    */
   addCardUrl: string | null;
+  /**
+   * Where an owner or an admin goes in the browser to add a card before one is needed, or to see and change how the organization pays. A page to open, not an API call. Unlike addCardUrl it doesn't mean anything is waiting for a card, so don't prompt because it is set. Null for a member, and where there is nothing to open. Present only while required is true; absent otherwise, and from a server that predates it.
+   * @maxLength 2048
+   * @nullable
+   */
+  billingUrl?: string | null;
+  /** True when the organization has a card saved that OpenBot uses without asking again. When somebody's free runs end, the organization goes onto the plan and their run goes ahead. While status is active, inviting somebody adds a seat, and the part of the month that is left is on the next invoice. False when there is none. Absent when the organization pays in a way that needs each seat bought first (SEAT_REQUIRED), while required is false, and from a server that predates it. */
+  cardOnFile?: boolean;
+  /** True when the organization's billing address is missing or can't be recognized, so sales tax can't be worked out. Nothing stops for it: Bots run and people can be invited. Ask an owner or an admin for the address, which they give at billingUrl. Sent only to an owner or an admin, and only while it is needed; absent otherwise, and from a server that predates it. */
+  billingAddressNeeded?: boolean;
+  /** True when the last saved card was declined as the plan was to start on it, and no other card has been saved since. cardOnFile is false then. Say so where you ask for a card, so the person uses another one. Sent only to an owner or an admin, and only while it is so; absent otherwise, and from a server that predates it. */
+  cardDeclined?: boolean;
   /**
    * The organization's owners and then its admins, so a member whose runs are held back knows whom to ask and how to reach them. Present only to a reader who is neither an owner nor an admin, while required is true and the reader's own runs can't start until a card is added or updated: status is none, or past_due with every free run used (freeRunsUsedPercent 100), or past_due where this OpenBot gives no free runs. Absent otherwise, and from a server that predates it. Only ever the reader's own organization's people.
    * @maxItems 100

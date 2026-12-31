@@ -1454,6 +1454,13 @@ components:
             - string
             - "null"
           description: The Bot that wrote the newest message, or null when a person did.
+        lastMessageIsNotice:
+          type: boolean
+          description: >-
+            True when lastMessage is a notice and not a message in the
+            conversation, as the conversation's lastMessageIsNotice in the list
+            says it. It is about this event's lastMessage only: absent, the line
+            is read as a message, whatever the line before it was.
         lastTurnInitiator:
           type:
             - string

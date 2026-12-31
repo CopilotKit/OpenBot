@@ -1,3 +1,4 @@
+import { WorkRow } from "@/components/licence/work-button";
 import { formatDateTime } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
@@ -54,6 +55,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useGoalEventSources } from "@/lib/deployment/queries";
+import { stopIfReadOnly, useReadOnly } from "@/lib/licence/read-only";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { useDraft } from "@/lib/use-draft";
 import { BotMarkdown, markdownComponents } from "@/lib/markdown";
@@ -123,6 +125,8 @@ export function summaryFor(
   routines: readonly RoutineRecord[] | undefined,
   /** The sources the server matches to subscriptions; undefined until it says, when all are named. */
   matched?: readonly string[],
+  /** Whether OpenBot is read-only for want of a payment, when nothing starts by itself. */
+  readOnly = false,
 ): string {
   const status = goalStatusOf(goal.status).label;
   // A state this app doesn't know: nothing it can say about it, or about what starts it.
@@ -130,6 +134,8 @@ export function summaryFor(
   if (goal.status === "completed") return status;
   if (goal.status === "paused")
     return `${status} · Nothing starts it until you resume it`;
+  if (readOnly)
+    return `${status} · Nothing starts it while OpenBot is read-only`;
   const enabled = triggers?.filter((trigger) => trigger.enabled);
   const starts = goalStarts(
     goal,
@@ -249,6 +255,7 @@ export function GoalPage({
   const [criteriaMissing, setCriteriaMissing] = useState(false);
   const triggers = useGoalTriggers(goal.id);
   const matched = useGoalEventSources();
+  const readOnly = useReadOnly();
   // The kinds of its enabled triggers: a subscription to one of them starts it through the trigger.
   const triggerKinds = (triggers.data ?? [])
     .filter((trigger) => trigger.enabled)
@@ -303,7 +310,7 @@ export function GoalPage({
   return (
     <PageShell
       backButton={{ label: "Routines", linkProps: back }}
-      description={summaryFor(goal, triggers.data, routines, matched)}
+      description={summaryFor(goal, triggers.data, routines, matched, readOnly)}
       title={goal.title}
     >
       {/* What can be done to it now. The page title names it, so this first section has no heading. */}
@@ -316,7 +323,9 @@ export function GoalPage({
                   <ItemTitle>On</ItemTitle>
                   <ItemDescription>
                     {goal.status === "active"
-                      ? `Its ${starters} start it.`
+                      ? readOnly
+                        ? "On, but nothing starts it while OpenBot is read-only."
+                        : `Its ${starters} start it.`
                       : `Paused. Its ${starters} won't start it.`}
                   </ItemDescription>
                 </ItemContent>
@@ -326,12 +335,14 @@ export function GoalPage({
                     aria-label="On"
                     checked={goal.status === "active"}
                     disabled={action.isPending}
-                    onCheckedChange={(active) =>
+                    onCheckedChange={(active) => {
+                      // Pausing is always open; on, it would start work that can't run.
+                      if (active && stopIfReadOnly()) return;
                       action.mutate({
                         id: goal.id,
                         action: active ? "resume" : "pause",
-                      })
-                    }
+                      });
+                    }}
                   />
                 </ItemActions>
               </Item>
@@ -342,7 +353,7 @@ export function GoalPage({
             <>
               <Item
                 render={
-                  <button
+                  <WorkRow
                     disabled={action.isPending}
                     onClick={() => {
                       // Bots can't run until a card is added: the dialog says why, in place of a run.

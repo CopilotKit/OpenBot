@@ -1,13 +1,22 @@
+import { useState } from "react";
 import { buttonVariants } from "@/components/ui/button";
+import { usePaymentStanding } from "@/lib/licence/read-only";
 import { personName } from "@/lib/organizations/words";
 import { adminsToAsk, askHref, heldBack } from "@/lib/plan/people";
-import { needsCard, type PlanStatus, usePlan } from "@/lib/plan/queries";
+import {
+  needsCard,
+  type PlanStatus,
+  paysByCard,
+  usePlan,
+} from "@/lib/plan/queries";
 import {
   askNamedNotice,
   blockedNotice,
+  CONTACT_SALES,
   cardAction,
   heldBackNotice,
   namesAndMore,
+  noPaymentPage,
 } from "@/lib/plan/words";
 import { cn } from "@/lib/utils";
 
@@ -24,9 +33,11 @@ const BAR_LINK = cn(
 );
 
 /**
- * A slim bar over every page while Bots can't run until a card is added or updated: the free trial
- * is used up, or the last payment failed. Nothing while runs are left on the free trial, whose bar
- * lives in Settings.
+ * A slim bar over every page while Bots can't run until a card is added: the free trial is used up.
+ * Nothing while runs are left on the free trial, whose bar lives in Settings, and nothing for a failed
+ * payment, which has a bar of its own (`BillingBanner`), so nobody reads that Bots are stopped beside a
+ * warning that they still run. An older server says nothing of that payment's state, and there this bar
+ * says it, as before (`needsCard`).
  *
  * Only where this OpenBot needs a plan (`required`); a self-hosted OpenBot and OpenBot Desktop draw
  * nothing. An owner or an admin is given the way to add the card (`addCardUrl`, the server's verdict
@@ -39,25 +50,37 @@ const BAR_LINK = cn(
  *
  * The same bar as the update and self-host ones, so it reads as OpenBot's own, packed from the left.
  * The card is added on another page, so the button is a link that leaves the app: the person comes
- * back signed in, and Bots run again.
+ * back signed in, and Bots run again. One who comes back because no payment page opened reads why
+ * instead, with the way to write to sales where their organization is too big to add a card.
  */
 export function PlanBanner() {
   const plan = usePlan();
+  const payment = usePaymentStanding();
+  const [cameBack] = useState(() => noPaymentPage(window.location.search));
   if (!plan) return null;
-  const waiting = heldBack(plan);
-  const blocked = needsCard(plan);
-  if (!blocked && !waiting) return null;
+  const noPage = plan.addCardUrl && paysByCard(plan) ? cameBack : null;
+  const waiting = heldBack(plan, payment);
+  const blocked = needsCard(plan, payment);
+  if (!blocked && !waiting && !noPage) return null;
   return (
     <aside
       aria-label="Plan"
       className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
     >
-      {waiting ? (
+      {noPage ? (
+        <p className="text-foreground" role="status">
+          {noPage.said}
+        </p>
+      ) : waiting ? (
         <HeldBack blocked={blocked} plan={plan} waiting={waiting} />
       ) : (
         <Blocked plan={plan} />
       )}
-      {plan.addCardUrl ? (
+      {noPage?.contactSales ? (
+        <a className={BAR_LINK} href={CONTACT_SALES.href}>
+          {CONTACT_SALES.label}
+        </a>
+      ) : plan.addCardUrl ? (
         <a className={BAR_LINK} href={plan.addCardUrl}>
           {cardAction(plan)}
         </a>

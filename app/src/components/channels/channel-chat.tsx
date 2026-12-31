@@ -1,3 +1,4 @@
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { EventType, type Message } from "@ag-ui/core";
 import {
   type Attachment,
@@ -400,6 +401,8 @@ type ChannelActivitySignature = {
   agentId: string;
   at: string;
   text: string;
+  /** Present for a line that is no message here, so no read of the history ever brings it. */
+  notice?: true;
 };
 
 function sameActivity(
@@ -1976,6 +1979,7 @@ export function ChannelChat({
         agentId: summary.lastMessageAgentId,
         at: summary.lastMessageAt,
         text: summary.lastMessage,
+        ...(summary.lastMessageIsNotice ? { notice: true as const } : {}),
       };
     };
 
@@ -2004,7 +2008,8 @@ export function ChannelChat({
      * answers is the last one, unless it doesn't hold that line yet: the store can be a beat behind
      * the list, and only then is it asked again. It used to be asked three times whenever the first
      * answer brought nothing new to the screen, which for a line already on screen is always, so a
-     * long conversation's whole history was built three times for every Bot reply.
+     * long conversation's whole history was built three times for every Bot reply. A notice is on
+     * the list only, so there is no line to wait for: read once, for what the turn left before it.
      */
     const pull = ({
       opening = false,
@@ -2013,6 +2018,12 @@ export function ChannelChat({
       opening?: boolean;
       news?: ChannelActivitySignature;
     } = {}) => {
+      // News may be a refusal (a routine's, refused as this page sat open). The opening reads them
+      // itself.
+      if (!opening)
+        void queryClient.invalidateQueries({
+          queryKey: channelKeys.refusedTurns(channel.id),
+        });
       const version = ++historyReadVersion.current;
       const isCurrent = () =>
         !cancelled && version === historyReadVersion.current;
@@ -2147,7 +2158,7 @@ export function ChannelChat({
             return;
           }
           // Nothing new, and the line it was for is on screen already: nothing more to read.
-          if (!news || holdsLine(news)) return;
+          if (!news || news.notice || holdsLine(news)) return;
           // The store can be a beat behind the list: asked again, a little later, twice.
           if (lagTry >= LAG_RETRY_DELAYS_MS.length) return;
           delayMs = equalJitter(LAG_RETRY_DELAYS_MS[lagTry] ?? 0);
@@ -2164,6 +2175,7 @@ export function ChannelChat({
           if (isCurrent()) {
             setRestoring(false);
             setEarlyHistory(null);
+            awaited = null;
           }
         }
       })();
@@ -2179,12 +2191,22 @@ export function ChannelChat({
      * the opening's still on its way (see `openedWith` below).
      */
     let openingOver = false;
+    /*
+     * THE NEWEST REPLY ANNOUNCED AND NOT READ FOR YET. A notice can follow a reply at once ("Skipped a
+     * step ..." after what the Bot said), before the store holds the reply. The notice's read takes
+     * over from the reply's, so it goes on waiting for the reply.
+     */
+    let awaited: ChannelActivitySignature | null = initialActivity?.notice
+      ? null
+      : initialActivity;
     let heardWhileOpening: ChannelActivitySignature | null = initialActivity;
     let finishedAwayWhileOpening = false;
     const hear = (activity: ChannelActivitySignature) => {
       if (sameActivity(selfReportedBotActivity.current, activity)) return;
-      if (!openingOver) heardWhileOpening = activity;
-      else pull({ news: activity });
+      if (!activity.notice) awaited = activity;
+      const news = awaited ?? activity;
+      if (!openingOver) heardWhileOpening = news;
+      else pull({ news });
     };
     const unsubscribe = queryClient.getQueryCache().subscribe(() => {
       const activity = authoredActivity();
@@ -2221,9 +2243,10 @@ export function ChannelChat({
      * list's already holds that turn. One that isn't is a turn that ended just before opening, which
      * the store can be a beat behind on, or a line this check can't match (a turn that only drew, or
      * a reply whose list line drops other text, such as link addresses and list numbers): read for
-     * as before, which is safe.
+     * as before, which is safe. A notice is no message, so there is nothing to read for.
      */
-    const openedWith = holdsLine;
+    const openedWith = (line: ChannelActivitySignature) =>
+      line.notice || holdsLine(line);
     void (async () => {
       await joinGatePromise;
       if (cancelled) return;
@@ -2235,8 +2258,9 @@ export function ChannelChat({
         !openedWith(heard)
       ) {
         pull({ opening: true, news: heard });
-      } else if (finishedAwayWhileOpening) {
-        pull({ opening: true });
+      } else {
+        awaited = null;
+        if (finishedAwayWhileOpening) pull({ opening: true });
       }
     })();
     return () => {
@@ -4416,7 +4440,7 @@ export function ChannelChat({
   const answer = useMutation(answerPersonQuestionMutationOptions(queryClient));
   const [answeredId, setAnsweredId] = useState<string | null>(null);
   const answerTo = async (text: string, asked = question) => {
-    if (!asked) return;
+    if (!asked || stopIfReadOnly()) return;
     const sent = answerMessage(asked, text);
     const idle = turnsRef.current === 0 && !agentRef.current.isRunning;
     const continueHere = await answer.mutateAsync({
@@ -4615,7 +4639,15 @@ export function ChannelChat({
    * refusal seen live and its record are one message and one notice. Nothing of a refused turn is
    * in the thread, so without the record a reload lost the message and the notice both.
    */
-  const storedRefusals = useQuery(refusedTurnsQueryOptions(channel.id)).data;
+  const storedRefusals = useQuery({
+    ...refusedTurnsQueryOptions(channel.id),
+    // A routine that keeps being refused is news the first time only, so the ones after it are read
+    // when the page is seen again or reconnects, as what was said is (`catch-up.ts`).
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
+  }).data;
+  /** Where each one drawn last was seen, so it stays there as more is said (`withRefusedTurns`). */
+  const [refusalsSeen] = useState(() => new Map<string, string>());
   /*
    * THE STORED COPY IS FOR READING ONLY. While it is drawn the join is still replaying onto an agent
    * it emptied, or the history that replaces it is still being read, and anything that changed the
@@ -4689,6 +4721,11 @@ export function ChannelChat({
     ),
     storedRefusals ?? [],
     sentAgain,
+    {
+      // A copy on screen may be only the newest page of it, before the read that says so is in.
+      olderToLoad: copyShown || olderThan !== undefined,
+      ...(copyShown || historyLoading ? {} : { lastSeen: refusalsSeen }),
+    },
   );
   for (const [messageId, sentence] of refusals)
     refused.refusals.set(messageId, sentence);

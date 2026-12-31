@@ -80,7 +80,8 @@ A message you haven't sent waits for you on this device for 30 days, through a r
 another page (adding a card, say) and back. It comes back with its files and with what you picked for
 it: the Bot, the model, its effort and its AI connection, **Skip approvals**, and everybody in **To:**.
 If the model you picked is no longer offered, the box shows the default instead. Once you send it, the
-next new message starts on the defaults.
+next new message starts on the defaults. Files OpenBot already stored come back whatever the size
+limit shown now, and a picture over 8 MB comes back as its file rather than a thumbnail.
 
 ### Links that open a Bot with a message ready
 
@@ -152,6 +153,19 @@ sent when the turn ends.
 
 When a Bot stops to ask you before it uses a tool, see
 [Approvals, "When a Bot asks by itself"](approvals.md#when-a-bot-asks-by-itself).
+
+## When a question says "Not answered"
+
+A Bot can put a question in the conversation: something to approve, a choice, a form, or a Bot or
+skill to create. If the question ends before you answer it, its card says **Not answered**, whatever
+Bot asked:
+
+- **The conversation went on without an answer.** The Bot withdrew the question, its turn failed, or
+  someone pressed **Stop**.
+- **The Bot didn't take your answer.** You answered, and the Bot turned the answer down.
+
+If the Bot had already stopped waiting when you pressed the button, the card says it couldn't send
+your answer. Either way, send a message with what you want instead.
 
 ## See what a Bot is doing
 
@@ -294,16 +308,18 @@ change it.
 
 When a Bot starts working on your message, it reads what it usually has: your instructions, your
 memory, its skills, its connectors, its computer, what it knows about you, and its other tools. If one of
-them can't be read, or takes too long, the Bot answers without it. It doesn't stop and leave you
+them can't be read, or takes too long, the Bot goes on without it. It doesn't stop and leave you
 with no answer, the same way Claude Code goes on without a tool server that failed to connect.
 
-A note above the answer then says which part it went without, and whether it failed or took too
-long: "The Bot answered without its connectors and its skills, because they didn't load." The answer may
-know less than usual. For example, it may not follow your instructions or use a connector it normally
-would.
+A note above what the Bot says next then names the part it went without, and whether it failed or
+took too long: "The Bot went on without its skills, because they didn't load. It tries again with your
+next message, so there's nothing you need to do." The answer may know less than usual. For example,
+it may not follow your instructions or use a connector it normally would.
 
 - Nothing is lost. Your next message reads every part again, so the part usually comes back by
   itself. To get this answer with it, send your message again.
+- A part you never set up is not a problem. A Bot with no skills, or a person with no memory yet,
+  gets no note.
 - The note's buttons open the screen that sets each part up: **Connectors** in the sidebar, **Skills**,
   **Memory**, **Computer** in Settings, or **Settings** for your instructions and what the Bot
   knows about you. If the same part keeps not loading, check it's set up there, or ask an admin.
@@ -312,9 +328,10 @@ would.
 
 A connector can also stop answering while the Bot is working. A Bot only reaches a connector when it uses
 it, so a connector that is down shows up then: "The Bot couldn't reach Notion, so it went on without
-it." The note sits above what the Bot says next and names each connector once. Usually the connector is down
-for a while, or its sign-in needs renewing. Open **Connectors** in the sidebar to check its connection
-and reconnect it, then ask again.
+it. It tries again with your next message. If this keeps happening, check the connection in
+Connectors." The note sits above what the Bot says next and names each connector once. Usually the connector is down
+for a while, or its sign-in needs renewing. If it keeps happening, open **Connectors** in the sidebar
+to check its connection and reconnect it, then ask again.
 
 You can also ask any Bot what the note means.
 
@@ -410,6 +427,49 @@ into a conversation.
 - **A key for a script to reach OpenBot** is one you make, not one you save: Settings, under **API
   keys**, then **Create key**.
 
+## Attach a file to a message
+
+Press **Attach a file** (the + beside the message box) and choose files, or drag them onto the
+message box or paste them. Up to 8 go with one message.
+
+- Your Bot reads pictures (PNG, JPEG, GIF, WebP), PDFs, Word, Excel and PowerPoint files in their
+  current formats (`.docx`, `.xlsx`, `.pptx`), and text files such as CSV, JSON, Markdown, HTML and
+  code. A text file under a name OpenBot doesn't know, such as a protein structure (`.pdb`), is read
+  as text.
+- Any other file, such as a zip, a binary scientific file or an older `.doc`, `.xls` or `.ppt`, is
+  attached too. Your Bot isn't shown what's inside it, only its name, kind and size, and it stays in
+  the conversation as a download. A Bot with a computer finds it there and can open it with a
+  program.
+- A picture OpenBot can't show is refused: AVIF, BMP, HEIC, HEIF, ICO, JPEG 2000, SVG or TIFF (an
+  iPhone's HEIC photo among them). A picture has to be PNG, JPEG, GIF or WebP: save it as one
+  first. Any other file some programs call an image, such as a CAD drawing (`.dwg`, `.dxf`), a
+  Photoshop file (`.psd`) or a JPEG XL picture (`.jxl`), is attached like any other file: a `.dxf`
+  saved as text is read as text, and the others are downloads.
+- A file named as a picture OpenBot shows (PNG, JPEG, GIF or WebP) or as a PDF (`.png`, `.jpg`,
+  `.pdf` and so on) that isn't one is refused, and the message says to save it again in that format.
+- A file named `.docx`, `.xlsx` or `.pptx` that OpenBot can't open is refused, and the message says
+  what to do:
+  - An older Office file, such as a `.doc` renamed, or a file with a password: save it as a `.docx`,
+    `.xlsx` or `.pptx` without a password.
+  - A file with macros, a template or a slide show: save it as a `.docx`, `.xlsx` or `.pptx`
+    without macros.
+  - A file that's too large once it's unpacked: save a smaller copy.
+  - A file of another Office kind than its name says, such as a Word document named `.xlsx`: rename
+    it to the extension the message gives.
+  - Anything else under one of these names: save it again in that format.
+- A file over the size limit is refused, and the message says the limit: 1 MB for most files where
+  OpenBot keeps files in its database (8 MB for pictures, PDFs and Office files), and 100 MB for
+  every file where it keeps them in an object store.
+- An empty file is refused: there's nothing in it to read or download.
+
+In a box that starts a new conversation, such as Home's, files upload when you send. If OpenBot
+refuses a file itself (too large for its kind or once it's unpacked, a type it won't take, contents
+it can't open), that file is left off and the rest of your message comes back. If the upload fails
+any other way (your connection, your session ending, a proxy in front of OpenBot), every file comes
+back with your words, so you can send again.
+
+A Bot can send you any of these files too, with the same exceptions; they arrive as the same card.
+
 ## View or download a file in a conversation
 
 A file a Bot sends you, and a file you attach, sits in the conversation as a card with its name,
@@ -498,9 +558,9 @@ OpenBot Mobile does the same in a Bot's answer: a picture from another website s
 **Show image**, and a picture inside a sentence as a small **Show image from** link. Press it and
 that one picture loads.
 
-An interface a Bot builds as a page of its own (a custom component, or one published in the
-Playground) loads no picture or video from another website at all, and has no **Show image**
-button: a button inside that page would be the Bot's, not yours. It shows the picture's
+An interface a Bot builds as a page of its own (a custom component, or one an admin published under
+Admin, **UI components**) loads no picture or video from another website at all, and has no
+**Show image** button: a button inside that page would be the Bot's, not yours. It shows the picture's
 description in its place. Pictures from OpenBot itself, and pictures written into the page, show
 as usual. See [What a page a Bot builds can load](#what-a-page-a-bot-builds-can-load). Every Bot is
 told this before it draws, so for a photo from the web it draws the picture box with **Show image**
@@ -733,6 +793,29 @@ An admin turns **People make their own Windows computer** on or off under **Admi
 Where your OpenBot doesn't create Windows computers (nobody can create one there, admins included),
 connect your own with **Make a code**.
 
+## Delete the Windows VMs OpenBot left behind
+
+In the team edition, where OpenBot makes Windows computers on your Azure, or used to, an admin sees
+each VM OpenBot couldn't delete under **Admin**, **Computers**, **Left behind in Azure**, so it
+doesn't keep costing money unnoticed. Each row names the VM (press **Copy** to copy its name), who it
+was for (or **No person on record**), when it was made, when OpenBot last tried to delete it and why
+that failed. **Show more** reads the next part of the list. A part can be empty, so you may need to
+press it more than once before more rows appear. Where OpenBot can't delete a Windows computer anymore, its row under **Windows
+computers** offers **Forget**, which takes it off OpenBot's list and leaves the VM in Azure: a VM
+forgotten that way isn't listed here, so delete it in Azure yourself.
+
+Delete the VM in the Azure portal: OpenBot keeps checking and takes each one off this list once it's
+gone. Where OpenBot isn't set up to manage Windows computers on Azure anymore, nothing checks them
+again, so after you delete them in the Azure portal they stay on this list.
+
+The section shows when OpenBot has VMs it couldn't delete, or to say the list couldn't load, with
+**Try again**. When it couldn't check the list again, it keeps the rows it last read and says the
+list may be out of date, with **Try again**; **Show more** waits until a check works. If nothing was
+listed, a failed check keeps the section hidden. When **Show more** can't load, it says so under the
+rows: press **Show more** again. When OpenBot is briefly holding off, the section says so calmly and
+asks again by itself. If OpenBot's server sends the list in a loop, the section says so, with no
+**Show more** and no **Try again**, since trying again doesn't help: tell whoever runs your OpenBot.
+
 ## When your Windows computer is asleep
 
 Where OpenBot made a Windows computer for you, it puts it to sleep while nobody uses it: it is
@@ -740,6 +823,10 @@ stopped, not removed, and its computing isn't paid for while it sleeps (its disk
 asleep once it has been idle for the time your OpenBot sets, 30 minutes unless that was changed, and
 nobody has taken it over or is recording on it. Idle counts from the last thing done with it: a
 Bot's step, someone taking control, a recording, or its screen open in OpenBot.
+
+What you had open is usually still there when it wakes. It can also start fresh, with your files kept
+and unsaved work gone: your OpenBot may be set to shut it down instead, and Windows or the cloud
+can't always bring everything back. So save your work before you leave it.
 
 You don't have to wake it for a Bot. When a Bot's step needs it, OpenBot wakes it and the step
 waits for it, up to about 3 minutes.
@@ -776,8 +863,7 @@ A Bot's **Reaching you** says this for each of Slack, Microsoft Teams and text m
 
 On OpenBot Cloud everyone gets a number of free Bot runs. Your count is your own, across every
 organization you're in. Once yours are used, your Bots in an organization with no card pause until
-an owner or an admin adds one. Your Bots, conversations and memory are all kept. A failed payment
-pauses them the same way until the card is updated.
+an owner or an admin adds one. Your Bots, conversations and memory are all kept.
 
 - **If you're a member,** the bar across the top of every page names the owners and admins who can
   add the card, with their email addresses. Press a name to write to them. The same people are listed
@@ -790,16 +876,98 @@ pauses them the same way until the card is updated.
 Only people in the same organization see these names. Nobody outside it does, and a member never sees
 which other members are waiting.
 
+## Add a card before you need one
+
+On OpenBot Cloud an owner or an admin can save a card at any time, so nobody's Bots stop when free
+Bot runs are used up. Where your organization can do this, the **Organization** page has a **Card**
+row:
+
+1. Open **Settings**, then **Organization**.
+2. On the **Card** row, press **Add a card**. The payment page opens, and you don't sign in again.
+3. Enter the card and your billing address, and save. You come back to the **Organization** page.
+
+With a card saved:
+
+- **You pay nothing yet.** Each person has their own free Bot runs and uses those first. The paid
+  plan starts by itself the first time somebody in the organization uses theirs up, and Bots keep
+  running.
+- **You pay for each seat, by the month.** Everyone in the organization has a seat, and so does
+  everyone you've invited who hasn't answered yet. The price of a seat depends on how many you have,
+  and the **Card** row says what yours cost now. Sales tax is worked out from your billing address,
+  and any that applies is a line of its own on the invoice.
+- **Inviting somebody adds a seat.** Before you press **Invite**, the dialog says what that seat adds
+  and what your plan will cost with it. The part of the month that is left goes on your next invoice.
+- **Removing somebody lowers your seats** from the next month.
+
+**More than 100 people?** The plan is sold for up to 100 seats. For a bigger organization, write to
+[sales@copilotkit.ai](mailto:sales@copilotkit.ai) to agree a price. If your organization already pays
+and grows past 100, nobody's Bots stop: you pay the price of 100 seats until we've agreed one.
+
+**If the card is declined** when the paid plan is to start, owners and admins are told so in the bar
+across the top of every page and on the **Organization** page. Press **Add a card** and use another
+card. The declined one isn't tried again.
+
+**Change card** on the same row replaces the card. If your billing address is missing, a **Billing
+address** row asks for it. Nothing stops in the meantime.
+
+## See your invoices, or cancel your plan
+
+Where your organization's **Organization** page has a **Card** row, an owner or an admin also finds:
+
+- **Invoices.** Every invoice, the latest first, with its total and whether it's paid or was
+  refunded. Open one to see it or save a copy. A refunded one opens its receipt, which says how much
+  went back to your card.
+- **Cancel plan.** The screen says when your plan ends before you confirm. Everyone's Bots keep
+  running until then. After that, people with free Bot runs left can still use them, and everyone
+  else's Bots pause. Nothing is deleted. The month isn't refunded, and if you added people that
+  month, their seats go on one last invoice. After a failed payment, canceling gives no extra time:
+  Bots still stop on the day the warning says, unless the card is updated.
+
+Until the plan ends, the **Plan** row says the day and has **Keep plan**, which undoes it. To start
+again after it has ended, press **Add a card**.
+
+You can also ask a Bot for your invoices, or to cancel or keep the plan. It shows invoices only in
+[a conversation of your own](how-openbot-works.md#what-a-bot-shows-only-to-you). It asks you
+before it changes anything, every time.
+
+## When a payment doesn't go through
+
+On OpenBot Cloud, Bots keep running for 14 days after a payment fails, and a warning at the top of the
+page tells everyone.
+
+- **For the first 7 days** you can close the warning. Until you do, it stays on every page and on every
+  device. Once closed, it comes back when you next sign in, and once a day while you stay signed in.
+- **For the last 7 days** it can't be closed, and it counts down the days.
+- **After 14 days** OpenBot is read-only.
+
+Owners and admins press **Update card** in the warning. Everyone else is told to ask an admin. The warning
+goes away by itself once the payment goes through.
+
+**Before a card expires,** owners and admins see a notice with the day and **Update card**. Close it with
+its **×** and it stays closed for the rest of the day, for you only.
+
+### While OpenBot is read-only
+
+OpenBot is read-only after a failed payment that nobody put right in time. A bar on every page says so.
+
+- **What still works:** you can sign in and out, and read, search, download and export everything. Admins
+  can still remove people and delete things. Nothing was deleted.
+- **What's off:** whatever starts a Bot. You can't send a message, run a task, a routine, a goal or a
+  check-in, start a voice call, or invite people. Press one of those and OpenBot says why and what to do.
+  Routines and check-ins don't run on their schedule either.
+- **To turn it on again,** an owner or an admin presses **Update your card** in the bar and pays. OpenBot
+  opens again by itself, usually within a minute or two, on every page people have open. If it doesn't,
+  press **Check again**.
+
 ## Move around
 
 ### Go back
 
-The back link at the top of a page goes back to where you came from. A page you opened
+To go back to where you came from, press the back link at the top of a page. A page you opened
 from inside a conversation (a card's link, an answer's menu, a notice) has a back link named for
 that conversation, and it takes you back there. A page with a close button, such as a Bot in Bot
-admin, has that instead of a back link. In OpenBot Desktop,
-⌘[ and ⌘] on a Mac, or Alt+← and Alt+→ on Windows, go back and forward, and so do your mouse's back
-and forward buttons.
+admin, has that instead of a back link. In OpenBot Desktop, ⌘[ and ⌘] on a Mac, or Alt+← and Alt+→
+on Windows, go back and forward, and so do your mouse's back and forward buttons.
 
 ### Keyboard shortcuts
 
@@ -1049,7 +1217,9 @@ The install guide has these steps in full:
 
 **Ask your Bot.** An admin can ask any Bot "when does our license run out?" or "ask for more time on
 our license". The request asks you first, with exactly what is sent. A Bot can't do either for anybody
-who isn't an admin, and says so.
+who isn't an admin, and says so. It does both only in
+[a conversation of your own](how-openbot-works.md#what-a-bot-shows-only-to-you), never one other people
+read.
 
 ## When OpenBot Desktop's license can't renew
 
@@ -1315,7 +1485,10 @@ with it.
 You can also ask your Bot, for example "How much has Deal Desk spent this month?". As an admin you
 can ask it to set or raise a limit ("Raise Deal Desk's limit to $150"); it asks you first on an
 approval card every time, showing the limit before and after. Somebody who isn't an admin is told at
-once that only admins can change it, and is never shown a card.
+once that only admins can change it, and is never shown a card. A Bot shows, sets or removes a limit
+only in [a conversation of your own](how-openbot-works.md#what-a-bot-shows-only-to-you), never one
+other people read.
+
 ## See a Bot's audit log and traces, in Bot Admin
 
 Where Bot Admin is on, an organization admin sees an **Audit log** at the bottom of a Bot's

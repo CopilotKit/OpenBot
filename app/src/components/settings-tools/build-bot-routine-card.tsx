@@ -25,6 +25,7 @@ import {
   withEventWhen,
 } from "@/lib/bot-routines/test-words";
 import { kindLabel, statusLine, summary } from "@/lib/bot-routines/words";
+import { useReadOnly } from "@/lib/licence/read-only";
 import { CardRows, ChangeRows } from "./admin-card-parts";
 import { changeViewOf } from "./admin-tool-results";
 import { botRoutineOf } from "./manage-bot-routines-card";
@@ -244,6 +245,7 @@ export function testOf(value: unknown): BotRoutineTestRecord | null {
 
 /** One routine as its open card on Routines & triggers says it: name, when and what, where it posts. */
 export function BuiltRoutine({ routine }: { routine: BotRoutineDetailRecord }) {
+  const readOnly = useReadOnly();
   const { item } = routine;
   return (
     <Item
@@ -288,7 +290,7 @@ export function BuiltRoutine({ routine }: { routine: BotRoutineDetailRecord }) {
           </Badge>
         ) : null}
         <span className="text-muted-foreground text-xs">
-          {statusLine(item)}
+          {statusLine(item, undefined, readOnly)}
         </span>
       </ItemFooter>
       {routine.draft ? (

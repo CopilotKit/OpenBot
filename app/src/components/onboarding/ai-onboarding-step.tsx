@@ -1,3 +1,4 @@
+import { WorkButton } from "@/components/licence/work-button";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as React from "react";
 import { IconPlus } from "@/components/icons";
@@ -73,14 +74,14 @@ function ConnectionProblem({
       <p className="text-sm text-destructive" role="alert">
         {check.isError ? check.error.message : entry.problem?.detail}
       </p>
-      <Button
+      <WorkButton
         disabled={check.isPending}
         onClick={() => check.mutate({ connectionId: entry.id, scope })}
         size="sm"
         variant="outline"
       >
         {check.isPending ? "Checking…" : "Check again"}
-      </Button>
+      </WorkButton>
     </div>
   );
 }

@@ -15,6 +15,29 @@ mod local_eval_ipc {
     const FIXED: [(&str, u16); 3] = [("api", 18082), ("dashboard", 18080), ("gateway", 14401)];
 
     /**
+    The app can read which images the CLI it pins pulls, and which release it installs. Publish
+    release writes `desktop-images.json` from them, and a new pin it cannot read stopped 1.4.4 there,
+    after everything else had passed.
+    */
+    #[test]
+    fn the_pinned_cli_says_which_images_it_pulls() {
+        use openbot_desktop_lib::local_images::{cli_cluster_images, cli_images};
+        let source = String::from_utf8_lossy(&std::fs::read(pinned_cli()).unwrap()).into_owned();
+        let images = cli_images(&source).expect(
+            "the pinned CLI must name one release and its images: a CLI that installs the newest \
+             stable release names none, and cannot be bundled",
+        );
+        assert!(!images.release.is_empty());
+        assert!(!images.fixed.is_empty() && !images.tagged.is_empty());
+        let cluster = cli_cluster_images(&source).expect("the pinned CLI's cluster images");
+        assert_eq!(cluster.len(), 3, "k3s, k3d's proxy and its tools: {cluster:?}");
+        // An earlier filter over names in the bundle is not the list.
+        let other = format!("x.filter(([name]) => !SETTING.test(name));\n{source}");
+        assert_eq!(cli_images(&other), Some(images));
+        assert_eq!(cli_cluster_images(&other), Some(cluster));
+    }
+
+    /**
     The CLI this app pins in `desktop/intelligence-cli.json`, exactly as published, unpacked once
     per checkout into the build folder. `npm pack` fetches the same tarball `cli-bundle.ts` puts in
     the installer.

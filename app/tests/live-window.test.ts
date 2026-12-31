@@ -121,6 +121,11 @@ describe("the live window", () => {
       expect(shortenOlderResults(turn(150, name), WHERE)).toBeNull();
   });
 
+  test("never cuts what the person answered a question with, so its card still reads it", () => {
+    const messages = turn(300, "askForm");
+    expect(shortenOlderResults(messages, WHERE)).toBeNull();
+  });
+
   test("a run from here starts after the last cut result, for the server to put the rest back", () => {
     const held = shortenOlderResults(turn(300), WHERE) ?? [];
     const from = afterCutResults(WHERE.threadId, held) ?? -1;

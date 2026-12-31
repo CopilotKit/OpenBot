@@ -1,12 +1,12 @@
 import { localStore } from "@openbot/shared/browser-storage";
 
 /*
- * What this person did about the license today, in this browser: closed the bar, or asked for more
- * time. Each lasts for the day, by this computer's calendar, and is kept under the person's own id,
- * so another admin on the same computer still sees the bar.
+ * What this person did about the license today, in this browser: closed the bar, closed the one that
+ * asks to connect a paid plan, closed the one about a card that expires, or asked for more time. Each
+ * lasts for the day, by this computer's calendar, and is kept under the person's own id, so another admin on the same computer still sees the bar.
  */
 
-type Did = "closed" | "asked";
+type Did = "closed" | "closed-connect" | "closed-card" | "asked";
 
 const key = (did: Did, userId: string) => `openbot.licence.${did}:${userId}`;
 

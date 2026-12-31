@@ -1960,6 +1960,7 @@ export function PluginPage({
              */
             <AppToolRows
               appId={key}
+              appName={title}
               botCount={botCount}
               countPending={roster.pending}
               listed={listed}

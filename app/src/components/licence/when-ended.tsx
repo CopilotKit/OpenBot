@@ -1,5 +1,9 @@
 import type { ReactNode } from "react";
-import { LICENSE_CONTACT, WHEN_ENDED } from "@/lib/licence/words";
+import {
+  LICENSE_CONTACT,
+  WHEN_ENDED,
+  WHEN_ENDED_UNTIL_THEN,
+} from "@/lib/licence/words";
 
 /** A sentence with the address to write to about the license, where it names it, as a link. */
 export function WithContactLink({ children }: { children: ReactNode }) {
@@ -29,11 +33,24 @@ export function ForANewKey() {
   );
 }
 
+/** Whether what the server says to do is to add a card, and not to write to somebody for a new key. */
+export const asksForCard = (help: string | null | undefined): help is string =>
+  Boolean(help) && !help?.includes(LICENSE_CONTACT);
+
 /**
- * What an ended license means, and who to write to for a new key. An evaluation names nobody: it is
- * the free license OpenBot Desktop runs on, and Desktop renews it.
+ * What an ended license means, and what to do: to add a card where the server says so (`help`), or who to
+ * write to for a new key. An evaluation says neither: it is the free license OpenBot Desktop runs on, and Desktop
+ * renews it.
  */
-export function WhenEnded({ kind }: { kind: "trial" | "paid" | "evaluation" }) {
+export function WhenEnded({
+  kind,
+  help,
+}: {
+  kind: "trial" | "paid" | "evaluation";
+  help?: string | null;
+}) {
+  if (kind !== "evaluation" && asksForCard(help))
+    return `${help} ${WHEN_ENDED_UNTIL_THEN}`;
   return (
     <>
       {WHEN_ENDED}

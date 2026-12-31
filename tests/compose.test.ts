@@ -1764,20 +1764,54 @@ test("mounts the model sign-in folder into the server, and only there", () => {
 });
 
 /*
- * A Bot's shell runs `ping` on its computer. iputils' ping carries the `cap_net_raw` file
- * capability, and a process cannot exec a file whose capabilities are outside the container's
- * bounding set. Docker's default set has NET_RAW; Podman's (the Desktop's engine on Windows and the
- * default everywhere) does not, so on Windows `ping 8.8.8.8` answered "Operation not permitted",
- * even as root. The computer asks for NET_RAW itself, so both engines give it the same.
+ * The Compose computer runs with the same permissions as a per-Bot computer: no new privileges,
+ * every capability dropped, and back only the ownership and user/group changes APT and dpkg need.
+ * The same list on Docker and on Podman, because both are given it explicitly.
  */
-test("the computer is given NET_RAW, so ping works on Podman as on Docker", () => {
+test("the computer has the same permissions as a per-Bot computer", () => {
   const computer = (
     parse(composeFile()) as {
-      services: Record<string, { cap_add?: string[]; cap_drop?: string[] }>;
+      services: Record<
+        string,
+        { cap_add?: string[]; cap_drop?: string[]; security_opt?: string[] }
+      >;
     }
   ).services["agent-computer"];
-  expect(computer?.cap_add ?? []).toContain("NET_RAW");
-  expect(computer?.cap_drop ?? []).not.toContain("NET_RAW");
+  expect(computer?.security_opt).toEqual(["no-new-privileges:true"]);
+  expect(computer?.cap_drop).toEqual(["ALL"]);
+  expect(computer?.cap_add).toEqual([
+    "CHOWN",
+    "DAC_OVERRIDE",
+    "FOWNER",
+    "SETUID",
+    "SETGID",
+  ]);
+});
+
+/*
+ * A Bot's shell runs `ping` on its computer, which has no NET_RAW. Every group may open ICMP echo
+ * sockets instead, so `ping` works without raw sockets, on Docker and on Podman.
+ */
+test("the computer lets every group ping without raw sockets", () => {
+  const computer = (
+    parse(composeFile()) as {
+      services: Record<string, { sysctls?: Record<string, string> }>;
+    }
+  ).services["agent-computer"];
+  expect(computer?.sysctls?.["net.ipv4.ping_group_range"]).toBe("0 65535");
+});
+
+/*
+ * A program in the computer may listen on a port below 1024 with no NET_BIND_SERVICE. Docker sets
+ * this by default and Podman does not, so the file sets it for both.
+ */
+test("the computer lets programs use ports below 1024", () => {
+  const computer = (
+    parse(composeFile()) as {
+      services: Record<string, { sysctls?: Record<string, string> }>;
+    }
+  ).services["agent-computer"];
+  expect(computer?.sysctls?.["net.ipv4.ip_unprivileged_port_start"]).toBe("0");
 });
 
 /*

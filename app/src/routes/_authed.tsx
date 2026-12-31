@@ -16,6 +16,7 @@ import { TeamFeaturesDialog } from "../components/edition/team-features-dialog";
 import { AppFrameSkeleton } from "../components/layout/app-frame-skeleton";
 import { ConnectionBanner } from "../components/layout/connection-banner";
 import { SupportSessionLayer } from "../components/layout/support-session-banner";
+import { BillingLayer } from "../components/licence/billing-bar";
 import { CommandMenu } from "../components/navigation/command-menu";
 import { NewOrganizationDialog } from "../components/organizations/new-organization-dialog";
 import { OrganizationBoundary } from "../components/organizations/organization-boundary";
@@ -64,6 +65,7 @@ import {
 import { ReportedErrorComponent } from "../lib/error-reporting";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
 import { standingInWhileLoadingAgain } from "../lib/load-again";
+import { firstBillingAnswer } from "../lib/licence/billing";
 import { PickerModeAccountSync } from "../lib/models/picker-mode-account-sync";
 import { onboardingDestination } from "../lib/onboarding/destination";
 import {
@@ -164,7 +166,10 @@ export const Route = createFileRoute("/_authed")({
       <BeingDeletedGate>
         {/* The held page in place of all of it, the moment the organization holds the person out while it is open. */}
         <HeldOutGate>
-          <AuthedApp />
+          {/* A failed payment on every page under here, and OpenBot read-only while its plan is locked. */}
+          <BillingLayer>
+            <AuthedApp />
+          </BillingLayer>
         </HeldOutGate>
       </BeingDeletedGate>
     </SupportSessionLayer>
@@ -314,7 +319,7 @@ async function guard({ context, location, preload }: GuardArgs) {
   /*
    * The questions the gates below decide on go out together, so the wait is the slowest one and
    * not the sum of them. They are decided in the order they always were: an unfinished deletion,
-   * terms, onboarding, the AI connection, then the shortened tool names. A question an earlier gate
+   * the billing state, terms, onboarding, the AI connection, then the shortened tool names. A question an earlier gate
    * never reads, because it returned or redirected, must not become an unhandled rejection, so each
    * keeps a handler on a side reference; a failure is still thrown where its gate awaits it.
    */
@@ -325,9 +330,12 @@ async function guard({ context, location, preload }: GuardArgs) {
       ? aiConnectionRequired(context.queryClient)
       : null;
   const toolNames = learnShortenedToolNames(context.queryClient);
+  // The visit's to wait for: a hover draws nothing.
+  const billing = preload ? null : firstBillingAnswer(context.queryClient);
   terms.catch(() => undefined);
   ai?.catch(() => undefined);
   toolNames.catch(() => undefined);
+  billing?.catch(() => undefined);
   /*
    * An account still being deleted (a deletion that stopped partway), before everything else: the
    * app is only the page that says so and offers to finish it (`BeingDeletedGate`). A server that
@@ -344,6 +352,11 @@ async function guard({ context, location, preload }: GuardArgs) {
     }
     return;
   }
+  /*
+   * An OpenBot locked until its company pays (`BillingLayer`): waited for here, for a short fixed time,
+   * so it is read-only from the first thing drawn, and a message box is never taken from under somebody.
+   */
+  await billing;
   /*
    * Terms to agree to (OpenBot Cloud), before onboarding and everything else: from anywhere to
    * the terms screen, which remembers where they were headed. The terms screen itself is let

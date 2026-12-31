@@ -1,3 +1,4 @@
+import { WorkButton } from "@/components/licence/work-button";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ComponentType, useEffect, useState } from "react";
 import {
@@ -451,14 +452,14 @@ export function StoppedConnectionNotice({
             </a>
           ) : null}
           {checkable ? (
-            <Button
+            <WorkButton
               disabled={check.isPending}
               onClick={() => check.mutate({ ...checkable, channelId })}
               size="sm"
               variant="outline"
             >
               {check.isPending ? "Checking…" : "Check again"}
-            </Button>
+            </WorkButton>
           ) : null}
           {card.otherModel && onChooseModel ? (
             <Button onClick={onChooseModel} size="sm" variant="outline">

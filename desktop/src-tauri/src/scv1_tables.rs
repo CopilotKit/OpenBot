@@ -128,7 +128,7 @@ fn counted(table: &str) -> Option<&str> {
 /// SQL's words, the names of tables and the columns named after one (`table.column`): a condition
 /// may ask another table, as a copy's check does, and a column missing there is an error, which
 /// keeps the earlier OpenBot as any unanswered question does.
-fn columns_of(condition: &str) -> Vec<String> {
+pub(crate) fn columns_of(condition: &str) -> Vec<String> {
     let mut columns = Vec::new();
     let mut quoted = false;
     let mut word = String::new();
@@ -165,7 +165,7 @@ fn columns_of(condition: &str) -> Vec<String> {
 }
 
 /// A string as an SQL literal.
-fn literal(text: &str) -> String {
+pub(crate) fn literal(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }
 

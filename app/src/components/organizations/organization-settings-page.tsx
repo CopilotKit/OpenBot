@@ -18,6 +18,8 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { BillingRows } from "@/components/plan/billing-rows";
+import { KeepPlanButton } from "@/components/plan/keep-plan-button";
 import { PlanPeopleSection } from "@/components/plan/plan-people-section";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -87,19 +89,21 @@ import {
   employeeTrialUsedUp,
   organizationNeedsCard,
   type PlanStatus,
+  planEnding,
   trialRunningLow,
   usePlan,
+  useSeatPrice,
 } from "@/lib/plan/queries";
 import {
   COPILOTKIT_EMPLOYEE_LINE,
   cardAction,
-  OTHERS_NEED_A_CARD,
-  PRICING_ROW,
+  othersNeedACard,
   PRICING_URL,
+  pricingRow,
   planSummary,
   runsUsed,
   trialUsed,
-  WHEN_USED_UP,
+  whenUsedUp,
 } from "@/lib/plan/words";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -213,7 +217,8 @@ function NameRow({
  * bills by), or a percentage from a server that sends no count. Then a line on what happens at the
  * end. From 80% used it offers the card under the bar, where the server sent the way to add one
  * (`addCardUrl`). A CopilotKit employee who has used it all keeps the full bar, with the line that
- * says their runs are free. A Pricing row follows it, opening the pricing page in a new tab.
+ * says their runs are free. An owner or an admin then sees the card, and the billing address while
+ * it is missing (`BillingRows`). A Pricing row follows, opening the pricing page in a new tab.
  */
 function PlanRow() {
   const plan = usePlan();
@@ -221,6 +226,7 @@ function PlanRow() {
   return (
     <>
       <PlanStanding plan={plan} />
+      <BillingRows plan={plan} />
       <Separator />
       <Item
         render={
@@ -230,7 +236,7 @@ function PlanRow() {
       >
         <ItemContent>
           <ItemTitle>Pricing</ItemTitle>
-          <ItemDescription>{PRICING_ROW}</ItemDescription>
+          <ItemDescription>{pricingRow(plan)}</ItemDescription>
         </ItemContent>
         <ItemActions>
           <IconExternalLink className="size-4 shrink-0 text-muted-foreground" />
@@ -241,6 +247,7 @@ function PlanRow() {
 }
 
 function PlanStanding({ plan }: { plan: PlanStatus }) {
+  const price = useSeatPrice(plan, { wanted: employeePaysForOthers(plan) });
   const used =
     plan.status === "free" && typeof plan.freeRunsUsedPercent === "number"
       ? plan.freeRunsUsedPercent
@@ -270,7 +277,7 @@ function PlanStanding({ plan }: { plan: PlanStatus }) {
             {/* An employee's runs never pause: they get their own line once it is all used. */}
             {plan.copilotKitEmployee !== true ? (
               <ItemDescription className="mt-1.5 line-clamp-none">
-                {WHEN_USED_UP}
+                {whenUsedUp(plan)}
               </ItemDescription>
             ) : employeeTrialUsedUp(plan) ? (
               <ItemDescription className="mt-1.5 line-clamp-none">
@@ -283,7 +290,7 @@ function PlanStanding({ plan }: { plan: PlanStatus }) {
              */}
             {employeePaysForOthers(plan) && plan.addCardUrl ? (
               <ItemDescription className="mt-1.5 line-clamp-none">
-                {OTHERS_NEED_A_CARD}
+                {othersNeedACard(plan, price)}
               </ItemDescription>
             ) : null}
           </ItemContent>
@@ -327,6 +334,8 @@ function PlanStanding({ plan }: { plan: PlanStatus }) {
               {cardAction(plan)}
             </a>
           </ItemActions>
+        ) : planEnding(plan) === "keep" ? (
+          <KeepPlanButton />
         ) : null}
       </Item>
     </>
