@@ -114,7 +114,12 @@ function parentDomain({ hostname }: URL): string | undefined {
  * browsers on two names, as OpenBot Cloud does (`api.open.bot` and `my.open.bot`).
  */
 function ownPage(address: string, origin: string): boolean {
-  const page = new URL(address);
+  let page: URL;
+  try {
+    page = new URL(address);
+  } catch {
+    return false;
+  }
   const home = new URL(origin);
   if (page.origin === home.origin) return true;
   const parent = parentDomain(home);
@@ -129,14 +134,18 @@ function ownPage(address: string, origin: string): boolean {
 
 /**
  * The metadata of an OpenBot the person chose, held to its own address: its tokens are only ever sent there, and the
- * browser only to a page of its own ({@link ownPage}). One whose token endpoint or sign-in page is anywhere else isn't
- * usable, and a revocation endpoint or sign-out page anywhere else is left out.
+ * browser only to a page of its own ({@link ownPage}). The name it gives itself (`issuer`), which its sign-in answers are
+ * checked against, is held to the same addresses as its sign-in page. One whose token endpoint, sign-in page or name is
+ * anywhere else, or that gives itself no name, isn't usable: every OpenBot an app can sign in to has given one. A
+ * revocation endpoint or sign-out page anywhere else is left out.
  */
 export function ownMetadata(found: Metadata, origin: string): Metadata | null {
   const { revocationEndpoint, endSessionEndpoint, ...rest } = found;
   if (
     new URL(found.tokenEndpoint).origin !== origin ||
-    !ownPage(found.authorizationEndpoint, origin)
+    !ownPage(found.authorizationEndpoint, origin) ||
+    !found.issuer ||
+    !ownPage(found.issuer, origin)
   )
     return null;
   return {
@@ -261,7 +270,7 @@ export async function findServer(
   }
   if (new URL(metadata.tokenEndpoint).origin !== origin)
     return follow(metadata.tokenEndpoint);
-  // It answers apps here, but its sign-in page isn't its own: there is no other address to follow it to.
+  // It answers apps here, but its sign-in page or its name isn't its own: there is no other address to follow it to.
   if (!ownMetadata(metadata, origin)) throw tooOld(host);
 
   /*

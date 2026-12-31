@@ -7,7 +7,7 @@ loopback port that answers the addresses the app uses as the real one does.
   asked (`Shape::Answers`);
 - the authorization endpoint, which accepts only the public client, `response_type=code`, an S256
   challenge and a redirect of exactly `http://127.0.0.1:<port>/callback`, and sends the browser
-  back with a code or with `error=access_denied`;
+  back with a code or with `error=access_denied`, naming itself (`iss`) either way;
 - the token endpoint: form-encoded, the client's id in the body, the verifier really checked
   against the challenge, a code that burns on its first use (right or wrong), and refresh tokens
   that rotate as the request arrives. As OpenBot's Better Auth does, a refresh token used again
@@ -205,6 +205,14 @@ struct State {
     /// What `/api/v2/echo` answers a token it takes instead of echoing, if anything
     /// (`echo_refuses`): a status, and headers and a JSON body.
     echo_forced: Option<Forced>,
+    /// Fields over the metadata, null for one it leaves out (`describes`).
+    described: serde_json::Map<String, serde_json::Value>,
+    /// Another server its sign-in pages send the browser on to (`sign_in_leads_to`).
+    sign_in_leads_to: Option<String>,
+    /// What its sign-in's answers name instead of itself, or nothing (`answers_as`).
+    answers_as: Option<Option<String>>,
+    /// Whether the window sign-in's answers name it too (`names_itself_to_the_window`).
+    names_itself_to_the_window: bool,
     /// Window sign-in codes not yet redeemed: the challenge each is bound to.
     window_codes: HashMap<String, String>,
     /// Window sign-ins started, in order: what the browser asked with.
@@ -820,15 +828,10 @@ impl FakeOpenBot {
     /// followed: what the app opens is `address`. What the tab ended on.
     pub fn browse_at(address: &str, person: &str) -> String {
         let address = reqwest::Url::parse(address).unwrap();
-        let answered = no_redirects()
-            .get(address)
-            .header("x-fake-person", person)
-            .send()
-            .unwrap();
-        let Some(back) = answered.headers().get("location") else {
-            return answered.text().unwrap();
+        let back = match sent_back(address, person) {
+            Ok(back) => back,
+            Err(page) => return page.text().unwrap(),
         };
-        let back = reqwest::Url::parse(back.to_str().unwrap()).unwrap();
         let listener = format!("127.0.0.1:{}", back.port().unwrap());
         raw_request(
             &listener,
@@ -966,6 +969,27 @@ impl FakeOpenBot {
         }
         // Nothing ended is answered again.
         state.rotated.clear();
+    }
+
+    /// From now on its metadata says `value` for `field`, or leaves it out when null.
+    pub fn describes(&self, field: &str, value: serde_json::Value) {
+        let mut state = self.state.lock().unwrap();
+        state.described.insert(field.to_owned(), value);
+    }
+
+    /// From now on its sign-in pages send the browser on to `another`'s, with everything asked.
+    pub fn sign_in_leads_to(&self, another: Option<&FakeOpenBot>) {
+        self.state.lock().unwrap().sign_in_leads_to = another.map(FakeOpenBot::address);
+    }
+
+    /// From now on its sign-in's answers name `iss`, or nobody, instead of itself.
+    pub fn answers_as(&self, iss: Option<&str>) {
+        self.state.lock().unwrap().answers_as = Some(iss.map(str::to_owned));
+    }
+
+    /// From now on the window sign-in's answers name it, as its own sign-in's do.
+    pub fn names_itself_to_the_window(&self) {
+        self.state.lock().unwrap().names_itself_to_the_window = true;
     }
 
     /// From now on it behaves as a load balancer or an ingress in front of OpenBot does when it
@@ -1199,6 +1223,7 @@ async fn answer(
                 "grant_types_supported": ["authorization_code", "refresh_token"],
                 "code_challenge_methods_supported": ["S256"],
                 "token_endpoint_auth_methods_supported": ["none"],
+                "authorization_response_iss_parameter_supported": true,
             });
             let end_session = match &shape {
                 Shape::EndSession => Some(format!("{address}{END_SESSION_PATH}")),
@@ -1213,10 +1238,26 @@ async fn answer(
                     format!("{address}{WINDOW_SIGN_IN_PATH}").into();
                 metadata[super::window::ORIGIN_FIELD] = address.clone().into();
             }
+            for (field, value) in state.lock().unwrap().described.clone() {
+                metadata[field] = value;
+            }
             json(StatusCode::OK, metadata)
         }
+        ("GET", "/api/auth/oauth2/authorize" | WINDOW_SIGN_IN_PATH)
+            if state.lock().unwrap().sign_in_leads_to.is_some() =>
+        {
+            let to = state.lock().unwrap().sign_in_leads_to.clone();
+            Response::builder()
+                .status(StatusCode::FOUND)
+                .header(
+                    "location",
+                    format!("{}{path}?{query}", to.unwrap_or_default()),
+                )
+                .body(full(""))
+                .unwrap()
+        }
         ("GET", WINDOW_SIGN_IN_PATH) if shape == Shape::Window => {
-            window_sign_in(&form(query.as_bytes()), &headers, &state)
+            window_sign_in(&form(query.as_bytes()), &headers, &address, &state)
         }
         ("POST", WINDOW_SESSION_PATH) if shape == Shape::Window => {
             let body = request.into_body().collect().await.unwrap().to_bytes();
@@ -1482,6 +1523,10 @@ async fn answer(
                 back.query_pairs_mut().append_pair("error", "access_denied");
             }
             back.query_pairs_mut().append_pair("state", get("state"));
+            let iss = state.lock().unwrap().answers_as.clone();
+            if let Some(iss) = iss.unwrap_or_else(|| Some(format!("{address}/api/auth"))) {
+                back.query_pairs_mut().append_pair("iss", &iss);
+            }
             Response::builder()
                 .status(StatusCode::FOUND)
                 .header("location", back.as_str())
@@ -1842,6 +1887,7 @@ fn cookie(headers: &[(String, String)], name: &str) -> Option<String> {
 fn window_sign_in(
     asked: &HashMap<String, String>,
     headers: &[(String, String)],
+    address: &str,
     state: &Mutex<State>,
 ) -> Response<Body> {
     let get = |name: &str| asked.get(name).map(String::as_str).unwrap_or("");
@@ -1905,6 +1951,10 @@ fn window_sign_in(
         }
     }
     back.query_pairs_mut().append_pair("state", state_given);
+    if state.lock().unwrap().names_itself_to_the_window {
+        back.query_pairs_mut()
+            .append_pair("iss", &format!("{address}/api/auth"));
+    }
     Response::builder()
         .status(StatusCode::FOUND)
         .header("location", back.as_str())
@@ -2299,6 +2349,26 @@ fn no_redirects() -> reqwest::blocking::Client {
         .unwrap()
 }
 
+/// Where the browser is sent back to on this computer once the person has answered as `person`,
+/// however many addresses the sign-in goes through; or the page it stays on.
+fn sent_back(
+    mut address: reqwest::Url,
+    person: &str,
+) -> Result<reqwest::Url, reqwest::blocking::Response> {
+    while address.path() != "/callback" {
+        let page = no_redirects()
+            .get(address)
+            .header("x-fake-person", person)
+            .send()
+            .unwrap();
+        let Some(next) = page.headers().get("location") else {
+            return Err(page);
+        };
+        address = reqwest::Url::parse(next.to_str().unwrap()).unwrap();
+    }
+    Ok(address)
+}
+
 /// One plain request over a socket, and everything that came back, status line and all.
 pub fn raw_request(to: &str, request: &str) -> String {
     let mut stream = std::net::TcpStream::connect(to).unwrap();
@@ -2378,21 +2448,13 @@ impl Browser {
                     let forged = get("/callback?code=forged-code&state=made-up");
                     visit.lock().unwrap().forged = forged;
                 }
-                let sent_back = no_redirects()
-                    .get(address)
-                    .header(
-                        "x-fake-person",
-                        if person == Person::Denies {
-                            "deny"
-                        } else {
-                            "approve"
-                        },
-                    )
-                    .send()
-                    .unwrap();
-                assert_eq!(sent_back.status(), 302, "{:?}", sent_back.text());
-                let back =
-                    reqwest::Url::parse(sent_back.headers()["location"].to_str().unwrap()).unwrap();
+                let answer = if person == Person::Denies {
+                    "deny"
+                } else {
+                    "approve"
+                };
+                let back = sent_back(address, answer)
+                    .unwrap_or_else(|page| panic!("{}: {:?}", page.status(), page.text()));
                 let tab = get(&format!("{}?{}", back.path(), back.query().unwrap_or("")));
                 visit.lock().unwrap().tab = tab;
             }));
