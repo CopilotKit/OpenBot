@@ -6214,6 +6214,7 @@ var artifactReadParameters = object({
 var artifactListParameters = object({
   search: string2().max(200).optional().describe("Part of an artifact's title."),
   kind: _enum(ARTIFACT_KIND_NAMES).optional(),
+  bot: string2().min(1).max(200).optional().describe("A Bot's name or id: only the artifacts made in the person's own conversations with that Bot, their pins first."),
   limit: number2().int().min(1).max(50).optional()
 });
 var artifactVersionsParameters = object({ id: artifactId });
@@ -6326,7 +6327,7 @@ var ARTIFACT_TOOL_DESCRIPTIONS = {
   [ARTIFACT_PATCH_TOOL]: "Change values inside a deck, dashboard or sheet with JSON Patch, without sending the rest: retitle a slide, add a row, change a widget's chart type. Applies all or none; an operation that can't apply changes nothing and you are told which one. Answers with the new version and the link.",
   [ARTIFACT_RENAME_TOOL]: "Rename an artifact: change the name it is listed and shared under. Its content and versions stay as they are, and no new version is made, so it needs no version from you. Use it when the person asks for a new name, or when what the artifact is about has changed. Answers with the artifact under its new name and the name it had.",
   [ARTIFACT_READ_TOOL]: "Read an artifact's content and its current version, or an earlier version's content. Read before you change an artifact you did not just write, and again whenever you are told it has moved on.",
-  [ARTIFACT_LIST_TOOL]: "Find the artifacts the person can open, most recently changed first, by part of a title or by kind. Use it when they refer to something made earlier that is not in this conversation.",
+  [ARTIFACT_LIST_TOOL]: "Find the artifacts the person can open, most recently changed first, by part of a title, by kind, or by the Bot whose conversations they were made in (that Bot's, their pins first). Each names the conversation and message it was made in, where known. Use it when they refer to something made earlier that is not in this conversation.",
   [ARTIFACT_VERSIONS_TOOL]: "List an artifact's versions, newest first, with who made each one (the person, a Bot for them, or a connected Bot), what changed and when.",
   [ARTIFACT_RESTORE_TOOL]: "Bring back an earlier version of an artifact. It becomes a new version on top, and nothing is lost: restoring version 2 of an artifact at version 5 makes version 6, a copy of 2. Answers with the new version and the link.",
   [ARTIFACT_EXPORT_TOOL]: "Turn an artifact into a real file the person can download, such as a .pptx, .docx, .xlsx or .pdf, and put it in this conversation. Use it only when the person asks for a file; otherwise the artifact itself is the result. Answers with the file.",
@@ -7552,6 +7553,15 @@ function settingsAsk(tool, args, target) {
         remove_person: "take someone out of a group conversation",
         leave: "leave a group conversation"
       }[String(asked)] ?? "change your conversations";
+    case "arrange_my_bots":
+      return {
+        move: "move a Bot in your Bots",
+        create_group: "make a group of your Bots",
+        rename_group: "rename a group of your Bots",
+        fold_group: "fold or unfold a group of your Bots",
+        move_group: "move a group of your Bots",
+        remove_group: "remove a group of your Bots"
+      }[String(asked)] ?? "arrange your Bots";
     case "manage_shared_conversation":
       return {
         start: "start a shared conversation",

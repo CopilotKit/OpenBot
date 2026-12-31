@@ -274,7 +274,6 @@ describe.skipIf(!asked)("the Bot rail", () => {
         ).toEqual([]);
         await page.getByRole("button", { name: "Show bot names" }).click();
         await page.waitForSelector(".redesign-shell[data-names-open]");
-        await page.waitForTimeout(300);
         await still(page);
         expect(
           near(await boxes(page, Object.keys(MEASURED.wide)), MEASURED.wide),
@@ -312,7 +311,8 @@ describe.skipIf(!asked)("the Bot rail", () => {
             .getAttribute("aria-description"),
         ).toBeTruthy();
         await rail.getByRole("button", { name: "Scout" }).click();
-        await page.waitForURL(`${ORIGIN}/bot?agent=scout`);
+        // Its main chat, the one conversation with it from every app.
+        await page.waitForURL(`${ORIGIN}/channel/main-scout`);
         await page.waitForFunction(
           () =>
             document
@@ -393,10 +393,13 @@ describe.skipIf(!asked)("the Bot rail", () => {
         await page.mouse.down();
         await page.mouse.move(x, y + 60, { steps: 12 });
         await page.mouse.move(x, y + 112, { steps: 12 });
-        await page.waitForTimeout(300);
+        await expectSettled(() =>
+          page.locator("[data-reordering]").count(),
+        ).toBe(1);
+        await still(page);
         await page.keyboard.press("Escape");
         await page.mouse.up();
-        await page.waitForTimeout(600);
+        await still(page);
         expect(await sent(page)).toEqual([]);
         expect(await order(page)).toEqual(IDS);
         await expectSettled(() =>
@@ -408,7 +411,7 @@ describe.skipIf(!asked)("the Bot rail", () => {
         await page.mouse.down();
         await page.mouse.move(x, y + 60, { steps: 12 });
         await page.mouse.move(x, y + 120, { steps: 12 });
-        await page.waitForTimeout(300);
+        await still(page);
         await page.mouse.up();
         await page.waitForFunction(
           () => (window as unknown as { sent: unknown[] }).sent.length > 0,
@@ -446,14 +449,14 @@ describe.skipIf(!asked)("the Bot rail", () => {
             // On a phone the rails wait behind the page's own button, which isn't built yet.
             if (width < 768) {
               await page.waitForSelector(".redesign-shell");
-              await page.waitForTimeout(800);
+              await still(page);
               await shoot(page, `${theme}-phone`);
               continue;
             }
             await ready(page);
             await shoot(page, `${theme}-desktop`);
             await page.getByRole("button", { name: "Show bot names" }).click();
-            await page.waitForTimeout(400);
+            await page.waitForSelector(".redesign-shell[data-names-open]");
             await still(page);
             await shoot(page, `${theme}-desktop-names`);
             await page

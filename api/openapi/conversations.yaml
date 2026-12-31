@@ -928,7 +928,7 @@ paths:
       tags:
         - Conversations
       operationId: takeOverConversation
-      summary: Take over a subthread from its Bot
+      summary: Take over a subthread or a shared conversation
       description: >-
         Make the caller the driver of a subthread the Bot drives. Give the run
         the caller last read on it as expectedRun: when it has moved on since
@@ -942,7 +942,21 @@ paths:
         its own card. The Bot's computer is neither taken nor given back. A
         subthread the caller already drives is answered as it stands. A
         conversation that is not a subthread (a main chat, or one with no
-        originConversationId) is refused with 409 NOT_A_SUBTHREAD.
+        originConversationId) is refused with 409 NOT_A_SUBTHREAD, unless it
+        is a shared conversation. A shared conversation is taken over the same way, on the same run: any
+        member who can post takes it over from the person driving it (one
+        person drives it at a time: its owner, until somebody takes it
+        over). On success driverPersonId is the
+        caller, driver is person and the run goes up by one; tookOver stays
+        false, as there is nothing to hand back. A member who can only read
+        it is refused with 403 CONVERSATION_READ_ONLY, and somebody who isn't
+        in it with 404. Taking over a shared conversation changes who drives
+        it and nothing else: every member still writes in it, a Bot's turn
+        under way is not stopped, and only the person who asked a Bot can
+        stop its turn, answer its question or decide its approval, whoever
+        drives. Everybody in it is told on the conversation events channel,
+        and sees a line saying who took it over (ConversationMembershipEvent
+        took_over).
       security:
         - webSession: []
         - appOAuth:
@@ -958,7 +972,7 @@ paths:
               $ref: '#/components/schemas/TakeOverConversationRequest'
       responses:
         '200':
-          description: Who drives the subthread now.
+          description: Who drives the subthread or shared conversation now.
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
@@ -975,6 +989,13 @@ paths:
                     driver: person
                     tookOver: true
                     run: 3
+                sharedTakenOver:
+                  value:
+                    conversationId: channel_9a2e
+                    driver: person
+                    driverPersonId: user_ines
+                    tookOver: false
+                    run: 2
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -1014,7 +1035,9 @@ paths:
         Bot carries on from it; without one it carries on with what is there.
         Nothing the Bot is waiting on the caller for (an approval, a question)
         is answered by handing back: the Bot carries on once it is. The Bot's
-        computer is neither taken nor given back.
+        computer is neither taken nor given back. A shared conversation taken
+        over by a member is not handed back (409 NOT_TAKEN_OVER): another
+        member takes it over in turn.
       security:
         - webSession: []
         - appOAuth:
@@ -4742,6 +4765,8 @@ components:
           $ref: '#/components/schemas/ConversationOrigin'
         driver:
           $ref: '#/components/schemas/ConversationDriver'
+        driverPersonId:
+          $ref: '#/components/schemas/ConversationDriverPerson'
         tookOver:
           $ref: '#/components/schemas/ConversationTookOver'
         run:
@@ -4781,6 +4806,15 @@ components:
         it person and Hand back makes it bot. Absent from a server that
         predates it. An app reads absence and a value it doesn't know alike:
         as person.
+    ConversationDriverPerson:
+      type: string
+      description: >-
+        For a shared conversation: which member drives it (its owner, until
+        somebody takes it over with takeOverConversation). A person always
+        drives a shared conversation. Absent for a conversation that isn't
+        shared, where the person driving it is the caller, and from a server
+        that predates it, where an app reads the caller as driving whatever
+        driver says a person drives.
     ConversationTookOver:
       type: boolean
       description: >-
@@ -4984,6 +5018,8 @@ components:
             it. An app reads null and absence alike: as not archived.
         driver:
           $ref: '#/components/schemas/ConversationDriver'
+        driverPersonId:
+          $ref: '#/components/schemas/ConversationDriverPerson'
         lastReadAt:
           type:
             - string
@@ -5108,7 +5144,9 @@ components:
             subthread as their message.
     ConversationDriverChange:
       type: object
-      description: Who drives a subthread, after a take over or a hand back.
+      description: >-
+        Who drives a subthread or a shared conversation, after a take over or
+        a hand back.
       required:
         - conversationId
         - driver
@@ -5119,6 +5157,8 @@ components:
           type: string
         driver:
           $ref: '#/components/schemas/ConversationDriver'
+        driverPersonId:
+          $ref: '#/components/schemas/ConversationDriverPerson'
         tookOver:
           $ref: '#/components/schemas/ConversationTookOver'
         run:
@@ -7692,13 +7732,15 @@ components:
             - started_from
             - joined
             - owner_changed
+            - took_over
           description: >-
             added, actorId added personId; removed, actorId took personId out;
             left, actorId left; bot_added and bot_removed, actorId added or
             took out botId; started_from, the conversation was started from
             startedFrom; joined, actorId joined a conversation its Bot shares
             with them (joinSharedConversation); owner_changed, actorId made
-            personId the owner (setConversationOwner). A pending person who
+            personId the owner (setConversationOwner); took_over, actorId
+            took the conversation over (takeOverConversation). A pending person who
             joins at their first sign-in arrives as added, by whoever added
             them. A client reads an action it doesn't know by the line's text.
         actorId:
@@ -8146,9 +8188,11 @@ components:
       description: >-
         Who drives the subthread can't change this way. DRIVER_CHANGED: its run
         is no longer expectedRun, because somebody changed it since the caller
-        read it; read it again and decide. NOT_A_SUBTHREAD: the conversation is
-        a main chat or no subthread. NOT_TAKEN_OVER: hand back only a subthread
-        that was taken over. HAND_BACK_BLOCKED: a message is still waiting for
+        read it; read it again and decide. In a shared conversation that is
+        another member having taken it over first. NOT_A_SUBTHREAD: the
+        conversation is a main chat, or neither a subthread nor shared.
+        NOT_TAKEN_OVER: hand back only a subthread that was taken over, never
+        a shared conversation. HAND_BACK_BLOCKED: a message is still waiting for
         the Bot's next step. Or the Idempotency-Key was already used for a
         different request. getConversation reads the subthread's run as it is
         now.
