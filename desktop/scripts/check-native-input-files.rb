@@ -1,6 +1,6 @@
 # Checks every file of native-guest-inputs.tar before native-input-build.yml uploads it:
 #
-#   ruby check-native-input-files.rb TARGET TAR CACHE_DIR
+#   ruby check-native-input-files.rb TARGET TAR CACHE_DIR SERVER_CLONE
 #
 # From the environment: SERVER_REPOSITORY (its name, no owner) and SERVER_COMMIT.
 #
@@ -14,9 +14,11 @@
 #
 # A program Bun compiled holds all of Bun, and Bun has some of these texts itself. A text counts as
 # Bun's own only when the official Bun of the same version and platform holds the same bytes with the
-# same 64 bytes on each side.
+# same 64 bytes on each side. Two texts of public libraries pass too (LIBRARY_HOST and LIBRARY_KEYS).
 #
-# The log is public: it gets each rule's name and how many files broke it, never a path or a text.
+# The log is public: it gets each rule's name and how many files broke it, never a path or a text, and
+# how often each exception for a public library was used.
+require "digest"
 require "find"
 require "open3"
 require "tmpdir"
@@ -43,6 +45,19 @@ module NativeInputFiles
     # Our packages that npm has, with the same files.
     PUBLIC_PACKAGES = %w[@copilotkit/shared @copilotkit/phoenix-channels].freeze
     CONTEXT = 64
+
+    # Texts of public libraries that two rules would refuse; report() counts each use.
+    # The cloud metadata host name @better-auth/core refuses requests to. It passes as a whole name
+    # only, and only while the version the server's bun.lock pins has it in this file.
+    LIBRARY = "@better-auth/core".freeze
+    LIBRARY_FILE = "package/dist/utils/host.mjs".freeze
+    LIBRARY_HOST = "instance-data.ec2.internal".freeze
+    LIBRARY_HOST_ALONE = /(?<![A-Za-z0-9._-])#{Regexp.escape(LIBRARY_HOST)}(?![A-Za-z0-9._-])/n
+    # GnuTLS's own test keys, in the file QEMU's Windows installer carries (native_windows_sources.rb
+    # pins the installer): this path with these bytes.
+    LIBRARY_KEYS = {
+        "computer-vm/bin/libgnutls-30.dll" => "c23b58ed59f07452f40c27db4f29168586b56db63ec66ac3da105a541b2885c1",
+    }.freeze
 
     SOURCE_NAME = /(?<!\.d)\.(?:[mc]?ts|tsx|exs?|eex|heex)\z/
     TEST_NAME = %r{\.(?:spec|test)\.[^/]+\z}
@@ -83,6 +98,24 @@ module NativeInputFiles
         false
     end
 
+    # Whether `bytes` break `rule` apart from the exceptions above, whose uses go into `allowed`.
+    def breaks?(rule, pattern, name, bytes, library, keys, allowed)
+        return true if pattern.match?(name.b)
+        return false unless pattern.match?(bytes)
+
+        if rule == "an internal host name" && LIBRARY_HOST_ALONE.match?(library.b)
+            rest = bytes.gsub(LIBRARY_HOST_ALONE, "")
+            uses = bytes.scan(LIBRARY_HOST_ALONE).size
+            allowed["the metadata host name of #{LIBRARY}"] += uses if uses.positive?
+            return pattern.match?(rest)
+        end
+        if rule == "a private key" && keys[name] == Digest::SHA256.hexdigest(bytes)
+            allowed["the test keys of #{File.basename(name)}"] += bytes.scan(pattern).size
+            return false
+        end
+        true
+    end
+
     # The rules a file of ours breaks. `bun` is the unmodified Bun's bytes.
     def own_rules(name, bytes, bun)
         rules = []
@@ -93,9 +126,10 @@ module NativeInputFiles
         rules
     end
 
-    # Checks the tar. `buns` has the unmodified Bun's path for intelligence and openbot. Returns the
-    # number of files, the number of ours in each folder, and how many files broke each rule.
-    def check(tar, repository:, commit:, buns:)
+    # Checks the tar. `buns` has the unmodified Bun's path for intelligence and openbot, `library` the
+    # text of LIBRARY_FILE. Returns the number of files, the number of ours in each folder, how many
+    # files broke each rule, and how often each exception was used.
+    def check(tar, repository:, commit:, buns:, library: "", keys: LIBRARY_KEYS)
         raise ArgumentError, "no server repository" if repository.to_s.empty?
         raise ArgumentError, "no server commit" unless /\A[0-9a-f]{40}\z/.match?(commit.to_s)
 
@@ -103,6 +137,7 @@ module NativeInputFiles
             "the server commit" => /#{commit[0, 12]}/n)
         bun = buns.transform_values { |path| File.binread(path) }
         broken = Hash.new(0)
+        allowed = Hash.new(0)
         ours = buns.keys.to_h { |folder| [folder, 0] }
         total = 0
         Dir.mktmpdir("native-input-files-") do |tree|
@@ -120,7 +155,7 @@ module NativeInputFiles
 
                 name = path.delete_prefix("#{tree}/").delete_prefix(PROFILE)
                 bytes = File.binread(path)
-                rules = anywhere.select { |_, pattern| pattern.match?(bytes) || pattern.match?(name.b) }.keys
+                rules = anywhere.select { |rule, pattern| breaks?(rule, pattern, name, bytes, library, keys, allowed) }.keys
                 rules << "an archive inside" if ARCHIVE.match?(bytes)
                 if ours?(name)
                     folder = name[%r{\A[^/]+}]
@@ -133,13 +168,30 @@ module NativeInputFiles
             broken["a name the tar holds twice"] = listed - total if listed != total
         end
         ours.each_value { |count| broken["a folder with no file of ours"] += 1 if count.zero? }
-        { files: total, ours: ours, broken: broken }
+        { files: total, ours: ours, broken: broken, allowed: allowed }
     end
 
     # What the log gets.
     def report(result)
         lines = ["Checked #{result[:files]} files, #{result[:ours].values.sum} of them ours"]
+        lines += result[:allowed].sort.map { |text, count| "Allowed: #{text} (#{count})" }
         lines + result[:broken].sort.map { |rule, count| "::error::Refused: #{rule} (#{count})" }
+    end
+
+    # LIBRARY_FILE of the @better-auth/core version that bun.lock pins at `commit` in the clone
+    # `server`, from npm's package once its sha512 is the lock's.
+    def fetch_library(server, commit, cache)
+        lock, status = Open3.capture2("git", "-C", server, "show", "#{commit}:bun.lock")
+        raise "the server's bun.lock can't be read" unless status.success?
+        pins = lock.scan(/^\s*"#{LIBRARY}": \["#{LIBRARY}@(\d+\.\d+\.\d+)".*"(sha512-[A-Za-z0-9+\/=]+)"\],?$/).uniq
+        raise "the server's bun.lock pins no single #{LIBRARY}" unless pins.size == 1
+
+        version, integrity = pins.first
+        archive = File.join(cache, "better-auth-core-#{version}.tgz")
+        NativeBuildPins.fetch_locked("https://registry.npmjs.org/#{LIBRARY}/-/core-#{version}.tgz", integrity, archive)
+        text, status = Open3.capture2("tar", "-xzOf", archive, LIBRARY_FILE)
+        raise "#{LIBRARY} #{version} has no #{LIBRARY_FILE}" unless status.success?
+        text
     end
 
     def fetch_buns(target, cache)
@@ -156,11 +208,12 @@ module NativeInputFiles
 end
 
 if $PROGRAM_NAME == __FILE__
-    target, tar, cache = ARGV
-    abort "Usage: ruby check-native-input-files.rb TARGET TAR CACHE_DIR" unless cache
+    target, tar, cache, server = ARGV
+    abort "Usage: ruby check-native-input-files.rb TARGET TAR CACHE_DIR SERVER_CLONE" unless server
     begin
         result = NativeInputFiles.check(tar, repository: ENV.fetch("SERVER_REPOSITORY"), commit: ENV.fetch("SERVER_COMMIT"),
-            buns: NativeInputFiles.fetch_buns(target, cache))
+            buns: NativeInputFiles.fetch_buns(target, cache),
+            library: NativeInputFiles.fetch_library(server, ENV.fetch("SERVER_COMMIT"), cache))
     rescue StandardError => error
         # Its message can hold a path.
         abort "::error::The input could not be checked (#{error.class})"
