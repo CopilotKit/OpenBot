@@ -244,7 +244,9 @@ describe.skipIf(!asked)("a Bot's empty main chat", () => {
           await greeting
             .getByRole("heading", { name: LEAD.name })
             .waitFor({ timeout: 20_000 });
-          expect(await greeting.locator(".first-greeting-orb").count()).toBe(1);
+          await expectSettled(() =>
+            greeting.locator(".first-greeting-orb").count(),
+          ).toBe(1);
           // In the transcript, above the box.
           const top = await edges(page, ".first-greeting");
           const frame = await edges(page, '[data-slot="composer"]');
@@ -271,7 +273,10 @@ describe.skipIf(!asked)("a Bot's empty main chat", () => {
           await page.keyboard.press("Backspace");
 
           // The starter sends as the first message, and the first view gives way to the chat.
-          await greeting.locator(".first-greeting-rows > button").first().click();
+          await greeting
+            .locator(".first-greeting-rows > button")
+            .first()
+            .click();
           await page.getByText("On it.").waitFor({ timeout: 20_000 });
           await expectSettled(() => greeting.count()).toBe(0);
           await page.close();
