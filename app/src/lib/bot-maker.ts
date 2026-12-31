@@ -1,0 +1,106 @@
+import type { BotTemplate } from "@openbot/shared/bot-templates";
+import { useSyncExternalStore } from "react";
+import type { AgentProfile } from "@/lib/agents/queries";
+import { aboutLine, starterFor } from "@/lib/agents/new-bot";
+
+/*
+ * New Bot in the new design, opened from anywhere: the + beside the Bots, a Bot's Setup (Duplicate
+ * Bot), a template. One dialog for the whole app (`BotMakerHost`, mounted once), as `openItemDialog`
+ * opens the item dialog. What opened it gets focus back when it closes.
+ */
+
+export type BotMakerRequest = {
+  /** Fill it in from a template, as Use template does. */
+  template?: BotTemplate;
+  /** Make a copy of this Bot (a Bot that runs on OpenBot), as Duplicate Bot does. */
+  copyFrom?: AgentProfile;
+  /** What opened it, given focus back on close. The focused element when left out. */
+  opener?: HTMLElement | null;
+};
+
+type Opened = (BotMakerRequest & { key: number }) | null;
+
+let opened: Opened = null;
+let count = 0;
+const listeners = new Set<() => void>();
+
+function set(next: Opened) {
+  opened = next;
+  for (const listener of listeners) listener();
+}
+
+/** Open New Bot over whatever is on screen. A second call while it is open does nothing. */
+export function openBotMaker(request: BotMakerRequest = {}) {
+  if (opened) return;
+  count += 1;
+  const focused =
+    typeof document === "undefined"
+      ? null
+      : (document.activeElement as HTMLElement | null);
+  set({ ...request, opener: request.opener ?? focused, key: count });
+}
+
+export function closeBotMaker() {
+  set(null);
+}
+
+export function useBotMakerRequest(): Opened {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => opened,
+    () => null,
+  );
+}
+
+/**
+ * Where focus goes when New Bot closes: what opened it, while it is still on the page and drawn;
+ * else the + that makes a Bot (`data-new-bot`); else wherever the dialog's own return lands.
+ */
+export function returnFocusTo(
+  opener: HTMLElement | null | undefined,
+): HTMLElement | null {
+  if (opener?.isConnected && opener.getClientRects().length > 0) return opener;
+  return document.querySelector<HTMLElement>("[data-new-bot]");
+}
+
+/** What a new Bot's first view says: the line under its name and the first thing to ask it. */
+export type FirstWords = { about: string; starter: string };
+
+/*
+ * What New Bot knew when it made a Bot and the server keeps nowhere: the template it came from. Held
+ * for the Bot just made, so its first view says the template's summary and offers its starter.
+ */
+let born: { botId: string; words: FirstWords } | null = null;
+
+export function rememberBorn(botId: string, template: BotTemplate | undefined) {
+  if (!template) {
+    born = null;
+    return;
+  }
+  born = {
+    botId,
+    words: {
+      about: aboutLine(template.summary),
+      starter: starterFor(template),
+    },
+  };
+}
+
+/**
+ * A Bot's first words: the template's, for the Bot New Bot just made from one; else its own
+ * instructions, and "What can you help me with?". Works for a connected agent too.
+ */
+export function firstWordsFor(bot: {
+  id: string;
+  roleDescription: string;
+}): FirstWords {
+  if (born?.botId === bot.id) return born.words;
+  return {
+    about:
+      aboutLine(bot.roleDescription) || "What would you like to work on first?",
+    starter: starterFor(undefined),
+  };
+}

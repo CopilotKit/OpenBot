@@ -1,6 +1,7 @@
 import type { BotTemplate } from "@openbot/shared/bot-templates";
 import { useNavigate } from "@tanstack/react-router";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
+import { useRedesign } from "@/lib/deployment/queries";
 
 /** Just longer than the sheet's 200ms exit, so it has finished sliding away before the page changes. */
 const SHEET_CLOSE_MS = 240;
@@ -29,6 +30,11 @@ export function PageNewBotSheet({
   agentAddress?: string;
 }) {
   const navigate = useNavigate();
+  /*
+   * The new design's dialog carries its orb to the new Bot's first view in the same moment the page
+   * changes, so nothing waits for the dialog to leave.
+   */
+  const redesign = useRedesign();
   return (
     <NewBotSheet
       agentAddress={agentAddress}
@@ -42,7 +48,7 @@ export function PageNewBotSheet({
               search: {},
               to: "/bots/$agentId",
             }),
-          SHEET_CLOSE_MS,
+          redesign ? 0 : SHEET_CLOSE_MS,
         );
       }}
       open={open}

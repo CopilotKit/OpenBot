@@ -6,7 +6,6 @@ import type {
 } from "@openbot/shared/bot-templates";
 import {
   DEFAULT_BOT_ENGINE,
-  OPENBOT_HARNESS_NAME,
   reachedThroughMastra,
   summaryFor,
   WEB_HARNESSES,
@@ -81,10 +80,14 @@ import {
 import { createAgentMutationOptions } from "@/lib/agents/mutations";
 import { publicVisibilityWords } from "@/lib/agents/public-words";
 import { testAgentConnection } from "@/lib/agents/queries";
-import { CreateBotRequestHarness } from "@/lib/api/generated/model";
-import { idempotencyKey } from "@/lib/api/request";
-import { sendRetrying } from "@/lib/api/retrying";
-import { giveBotApp, takeBackBotAppFor } from "@/lib/app-access/mutations";
+import {
+  CONNECTION_OPTIONS,
+  declaredFramework,
+  defaultInstructions,
+  poweredBy,
+  type Runtime,
+  settleNewBotApps,
+} from "@/lib/agents/new-bot";
 import {
   type GiveableApp,
   giveableAppsQueryOptions,
@@ -93,7 +96,11 @@ import { appsQueryOptions } from "@/lib/apps/queries";
 import { templateIcon } from "@/lib/bot-templates/library";
 import { isComposing } from "@/lib/composing";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { BotMaker } from "@/components/bots/bot-maker";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useRedesign,
+} from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
 import {
   type Failure,
@@ -146,6 +153,18 @@ export function NewBotSheet({
    */
   agentAddress?: string;
 }) {
+  const readOnly = useReadOnly();
+  // The new design's dialog, where the server offers it; today's sheet everywhere else.
+  if (useRedesign())
+    return (
+      <BotMaker
+        agentAddress={agentAddress}
+        onClose={onClose}
+        onCreated={onCreated}
+        open={open}
+        template={template}
+      />
+    );
   return (
     <Sheet
       onOpenChange={(next) => {
@@ -160,7 +179,7 @@ export function NewBotSheet({
         variant="inset"
       >
         {/* Inside the popup, so it unmounts on close and a reopened sheet starts empty. */}
-        {useReadOnly() ? (
+        {readOnly ? (
           <NewBotOff />
         ) : (
           <NewBotFlow
@@ -198,74 +217,9 @@ function NewBotOff() {
  * Advancing from the endpoint also tests it, so there is no separate Test action to forget.
  */
 const STEPS = ["about", "runtime", "endpoint"] as const;
-const CONNECTION_OPTIONS = [
-  ...WEB_HARNESSES.filter((harness) => harness.id === "byo-url"),
-  ...WEB_HARNESSES.filter((harness) => harness.id !== "byo-url"),
-];
 type Step = (typeof STEPS)[number];
 
-/**
- * Where the Bot runs: on this deployment, or behind a framework somebody hosts.
- *
- * The framework is kept for its connection instructions and default role description, and sent with
- * the create. Every framework but Mastra is reached the same way, at an AG-UI address. A Mastra
- * server is reached through Mastra's own API, which the server picks from the framework sent.
- */
-export type Runtime =
-  | { kind: "builtin" }
-  | { kind: "managed"; harness: string };
-
-/**
- * The framework as the API names it, or undefined for "An agent you already run" (`byo-url`), which
- * names none. The API lists the same ids as the harness catalogue, and api/openapi-harnesses.test.ts
- * fails if the two drift apart.
- */
-export function declaredFramework(
-  id: string,
-): CreateBotRequestHarness | undefined {
-  const known: readonly string[] = Object.values(CreateBotRequestHarness);
-  return id !== "" && known.includes(id)
-    ? (id as CreateBotRequestHarness)
-    : undefined;
-}
-
-/** Framework name used in default custom-agent instructions. */
-function frameworkName(runtime: Runtime): string {
-  if (runtime.kind === "builtin") return "Assistant";
-  if (runtime.harness === "byo-url") return "AG-UI agent";
-  const harness = WEB_HARNESSES.find(
-    (harness) => harness.id === runtime.harness,
-  );
-  return harness ? harness.name : "AG-UI agent";
-}
-
-/**
- * The subtitle under a new Bot's name: what runs it. OpenBot itself for a Bot that runs here, the
- * framework for one picked from the list. Nothing for an agent somebody already runs, since OpenBot
- * cannot know what is behind its address.
- */
-function poweredBy(runtime: Runtime): string {
-  if (runtime.kind === "builtin") return `Powered by ${OPENBOT_HARNESS_NAME}`;
-  if (runtime.harness === "byo-url") return "";
-  const framework = WEB_HARNESSES.find(
-    (harness) => harness.id === runtime.harness,
-  );
-  return framework ? `Powered by ${framework.name}` : "";
-}
-
-/**
- * The role description sent when the person wrote no custom instructions.
- *
- * The server requires one, and for a Bot that runs here it is more than a description: it is the
- * system prompt the Bot runs on. So that one gets a sentence it can actually act on. A Bot somebody
- * else runs takes its instructions from wherever it runs, and gets a plain line saying where.
- */
-function defaultInstructions(name: string, runtime: Runtime): string {
-  if (runtime.kind === "builtin") {
-    return `You are ${name}. Help the people you work with on whatever they bring you, clearly and briefly.`;
-  }
-  return `Connected from ${frameworkName(runtime)}.`;
-}
+export { declaredFramework, type Runtime };
 
 /**
  * The steps and everything answered in them, held above all three so going Back loses nothing.
@@ -549,20 +503,7 @@ function NewBotFlow({
       skillsToTell(brought.length, places),
     );
     giving.current = Promise.allSettled([
-      ...giveable.map((app) => {
-        const variables = {
-          agentId: agent.id,
-          app: app.key,
-          key: idempotencyKey(),
-        };
-        return sendRetrying<unknown>(
-          () =>
-            leftOut.has(app.key)
-              ? takeBackBotAppFor(variables)
-              : giveBotApp(variables),
-          { tries: APP_CHOICE_TRIES },
-        );
-      }),
+      settleNewBotApps(agent.id, giveable, (app) => !leftOut.has(app)),
       offering,
     ]).then(() => queryClient.invalidateQueries({ queryKey: pluginKeys.all }));
     setCreatedId(agent.id);
@@ -921,12 +862,6 @@ export const MASTRA_UNREACHABLE =
 const CREATED_BEAT_MS = 1600;
 /** Shorter with reduced motion: nothing is moving, so the pause is only long enough to read. */
 const CREATED_BEAT_REDUCED_MS = 900;
-/**
- * Tries for each app's give or no once the Bot exists, with backoff between (`sendRetrying`): enough
- * for a dropped request or a busy moment to pass, few enough that the hand-over, which waits for
- * them, is never held for long.
- */
-const APP_CHOICE_TRIES = 3;
 const ORB_LAYOUT_ID = "new-bot-orb";
 
 /**
