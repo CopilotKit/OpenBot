@@ -24,6 +24,8 @@ import { SharedWaits } from "@/components/channels/shared-waits";
 import { IconLock } from "@/components/icons";
 import {
   AnsweringLine,
+  DrivingLine,
+  otherDriver,
   turnDrivenByOther,
 } from "@/components/shared-chat/answering-line";
 import {
@@ -62,6 +64,7 @@ import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { refreshConversationFiles } from "@/lib/channels/conversation-files";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useOpenedUnread } from "@/lib/channels/mark-read";
+import { channelQueryOptions } from "@/lib/channels/queries";
 import {
   type ChatPlace,
   findChatPlace,
@@ -92,6 +95,7 @@ import {
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import type { RunReply } from "@/lib/live/run-reply";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { useTakeOver } from "@/lib/main-chat/mutations";
 import {
   BotMarkdown,
   markdownComponents,
@@ -340,6 +344,19 @@ export function GroupChat({
   const speakerLabels = newLook ? labelledLines(messages, me?.id) : NO_LABELS;
   // The turn someone else is driving now, if any: said above the box in the new design.
   const drivenTurn = newLook ? turnDrivenByOther(read, me?.id) : undefined;
+  /*
+   * WHO DRIVES IT, in the new design: the member the server names (`driverPersonId`), its owner until
+   * somebody takes it over. Another person driving is said above the box, with Take over for anyone
+   * who can post. Taken over from another tab or by another person, the live event moves it at once.
+   */
+  const conversation = useQuery({
+    ...channelQueryOptions(channelId),
+    enabled: newLook,
+  }).data;
+  const driverId = newLook
+    ? otherDriver(conversation?.driverPersonId, me?.id)
+    : undefined;
+  const takeOver = useTakeOver(channelId);
   // Someone besides the reader is in it: the box is a message to the group.
   const othersHere = otherPeople.length > 0;
   const working = read.some(
@@ -879,10 +896,28 @@ export function GroupChat({
             {typing}
           </p>
         ) : null}
+        {/* WHO DRIVES IT, when it isn't the reader: "{Person} is driving", and Take over. */}
+        {driverId ? (
+          <div className="mb-1.5">
+            <DrivingLine
+              error={takeOver.error?.message}
+              onTakeOver={
+                readOnly || !takeOver.ready
+                  ? undefined
+                  : () => {
+                      takeOver.takeOver().catch(() => {
+                        // Said on the line, from the mutation's error.
+                      });
+                    }
+              }
+              pending={takeOver.pending}
+              person={{ id: driverId, name: personName(driverId) }}
+            />
+          </div>
+        ) : null}
         {/*
-         * WHO IS DRIVING, while a Bot works for someone else: "{Bot} is answering {Person}", in the
-         * subthread driver bar's look. No Take over between people yet: the line takes one when the
-         * server offers it.
+         * WHOSE TURN IT IS, while a Bot works for someone else: "{Bot} is answering {Person}", in the
+         * subthread driver bar's look. Only the one who asked stops or answers it.
          */}
         {newLook && drivenTurn?.agentId ? (
           <div className="mb-1.5">
@@ -1073,6 +1108,11 @@ export function membershipSaid(
     case "owner_changed":
       return knows(first) && first.personId
         ? `${actor} made ${person(first.personId, false)} the owner`
+        : first.text;
+    // "Ada took over this conversation", "You took over this conversation".
+    case "took_over":
+      return knows(first) && first.actorId
+        ? `${actor} took over this conversation`
         : first.text;
     default:
       return first.text;

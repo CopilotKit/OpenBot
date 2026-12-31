@@ -159,6 +159,30 @@ test("a hand-over says who made whom the owner, naming the reader you, and stand
   );
 });
 
+test("taking it over says who took it over, naming the reader you, each its own line", () => {
+  const { heads } = membershipRuns([
+    line("1", { action: "took_over", actorId: "marcus" }),
+    line("2", { action: "took_over", actorId: "priya" }),
+    line("3", { action: "took_over", actorId: "priya" }),
+    line(
+      "4",
+      { action: "took_over", actorId: "lin" },
+      "Lin Wu took over this conversation.",
+    ),
+  ]);
+  expect([...heads.keys()]).toEqual(["1", "2", "3", "4"]);
+  expect(membershipSaid(heads.get("1") ?? [], who)).toBe(
+    "Marcus took over this conversation",
+  );
+  expect(membershipSaid(heads.get("2") ?? [], who)).toBe(
+    "You took over this conversation",
+  );
+  // Somebody the app can't name now is said as the server says it.
+  expect(membershipSaid(heads.get("4") ?? [], who)).toBe(
+    "Lin Wu took over this conversation.",
+  );
+});
+
 test("an ordinary line is not a membership line", () => {
   expect(
     membershipEventOf({

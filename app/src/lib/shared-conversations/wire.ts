@@ -17,7 +17,8 @@ import type {
 export type MembershipEvent = {
   /**
    * `added`, `removed`, `left`, `bot_added`, `bot_removed`, `started_from`, `joined` or
-   * `owner_changed` (`actorId` made `personId` the owner); the list can grow, and
+   * `owner_changed` (`actorId` made `personId` the owner) or `took_over` (`actorId` took the
+   * conversation over, and drives it now); the list can grow, and
    * a line with an action the app doesn't know is drawn from the server's own sentence (`text`).
    */
   action: string;

@@ -187,6 +187,8 @@ const ACTION_ICONS: Record<string, IconLike> = {
   add_person: IconUserPlus,
   remove_person: IconUserMinus,
   make_owner: IconCrown,
+  // As a subthread's take over is drawn (manage-conversation-card.tsx).
+  take_over: IconHandStop,
   add_bot: IconRobot,
   remove_bot: IconRobot,
   stop: IconPlayerStop,
@@ -229,6 +231,9 @@ export function askedTitle(args: Record<string, unknown>): string {
       return person
         ? `Make ${person} the owner of ${which}`
         : `Make someone the owner of ${which}`;
+    // Taking it over makes the person the Bot acts for its driver.
+    case "take_over":
+      return `Take over ${which}`;
     case "add_bot":
       return bot ? `Add ${bot} to ${which}` : `Add a Bot to ${which}`;
     case "remove_bot":

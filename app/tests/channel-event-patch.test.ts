@@ -9,6 +9,7 @@ import { hasUnseenActivity } from "../src/lib/channels/unread";
 import {
   applyChannelEvent,
   applyChannelWork,
+  applyDriverFrame,
   type ChannelActivityEvent,
 } from "../src/lib/channels/use-channel-events";
 
@@ -531,6 +532,50 @@ describe("a work list", () => {
  * Written by a sweep some seconds after the message that prompted it, so it arrives on its own long
  * after that message was announced.
  */
+describe("somebody took a shared conversation over", () => {
+  const open: AgentChannel = {
+    id: "c",
+    name: "Launch plan",
+    agentIds: ["courier"],
+    threadId: "t",
+    active: true,
+    lastMessageAt: null,
+    shared: true,
+    driver: "person",
+    driverPersonId: "morgan",
+    run: 4,
+  };
+
+  test("the open conversation's driver moves to the one who took it over, with its run", () => {
+    const after = applyDriverFrame(
+      open,
+      event({
+        channelId: "c",
+        driver: "person",
+        driverPersonId: "ines",
+        run: 5,
+      }),
+    );
+    expect(after?.driverPersonId).toBe("ines");
+    expect(after?.run).toBe(5);
+  });
+
+  test("an event older than the run held changes nothing, so a late one never puts an old driver back", () => {
+    const late = event({
+      channelId: "c",
+      driver: "person",
+      driverPersonId: "sam",
+      run: 3,
+    });
+    expect(applyDriverFrame(open, late)).toBe(open);
+  });
+
+  test("an event about anything else leaves the driver alone", () => {
+    const other = event({ channelId: "c", lastMessage: "Morning." });
+    expect(applyDriverFrame(open, other)).toBe(open);
+  });
+});
+
 describe("a summary", () => {
   test("patches only the summary, leaving the last message alone", () => {
     const data = cache([

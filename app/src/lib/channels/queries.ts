@@ -92,9 +92,17 @@ export type AgentChannel = {
    * the person). Absent reads as the person.
    */
   driver?: string;
+  /**
+   * In a shared conversation: the member who drives it, its owner until somebody takes it over.
+   * Absent from any other conversation, and from a server that predates it.
+   */
+  driverPersonId?: string;
   /** Present and true on a subthread the person took over from its Bot. */
   tookOver?: boolean;
-  /** The subthread's run, which take over and hand back name so an older read can't win. */
+  /**
+   * The run of a subthread or a shared conversation, which take over and hand back name so an older
+   * read can't win.
+   */
   run?: number;
 };
 

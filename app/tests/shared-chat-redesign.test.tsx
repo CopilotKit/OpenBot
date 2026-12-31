@@ -87,6 +87,13 @@ let sends: Record<string, unknown>[] = [];
 /** Every file uploaded, by name. */
 let uploads: string[] = [];
 let joins = 0;
+/** Who drives the conversation, as the server holds it; absent from a server that predates it. */
+let driver: { personId?: string; run: number; refuse?: boolean } = {
+  personId: MORGAN.userId,
+  run: 3,
+};
+/** The run each Take over named. */
+let takeOvers: number[] = [];
 
 /** The fake gateway: each run followed, with how to end it as the server would. */
 type Followed = Parameters<typeof followRun>[0] & {
@@ -148,6 +155,41 @@ beforeAll(() => {
       sends.push(JSON.parse(String(init?.body ?? "{}")));
       return Response.json({}, { status: 202 });
     }
+    // The conversation, with who drives it as the server names them.
+    if (url.pathname === conversationPath(CHANNEL) && method === "GET")
+      return Response.json({
+        conversation: {
+          id: CHANNEL,
+          name: "Launch plan",
+          botIds: [COURIER.id, ATLAS.id],
+          threadId: "t",
+          active: true,
+          lastMessageAt: null,
+          shared: true,
+          driver: "person",
+          ...(driver.personId ? { driverPersonId: driver.personId } : {}),
+          run: driver.run,
+        },
+      });
+    // Take over, as the server answers it: the run named must be the one it holds.
+    if (url.pathname === conversationPath(CHANNEL, "/take-over")) {
+      const { expectedRun } = JSON.parse(String(init?.body ?? "{}"));
+      takeOvers.push(expectedRun);
+      if (driver.refuse || expectedRun !== driver.run)
+        return problem(
+          409,
+          "Somebody else just took this conversation over.",
+          "DRIVER_CHANGED",
+        );
+      driver = { personId: MORGAN.userId, run: driver.run + 1 };
+      return Response.json({
+        conversationId: CHANNEL,
+        driver: "person",
+        driverPersonId: MORGAN.userId,
+        tookOver: false,
+        run: driver.run,
+      });
+    }
     if (url.pathname === conversationPath(CHANNEL, "/join-tokens")) {
       joins += 1;
       return Response.json(
@@ -198,6 +240,8 @@ afterEach(() => {
   uploads = [];
   followed = [];
   joins = 0;
+  driver = { personId: MORGAN.userId, run: 3 };
+  takeOvers = [];
   redesign = true;
   takesFiles = false;
   takenOut = false;
@@ -419,6 +463,53 @@ test("while a Bot works for someone else, the box says who it is answering, with
   expect(line.textContent).toBe("Courier is answering Ines Duarte");
   expect(line.getAttribute("data-driver-id")).toBe(INES.userId);
   expect(view.queryByRole("button", { name: "Take over" })).toBeNull();
+});
+
+const drivingLine = (view: ReturnType<typeof render>) =>
+  view.container.querySelector<HTMLElement>("[data-slot=driving-line]");
+
+test("when someone else drives, the box says who, and Take over names the run read and makes me the driver", async () => {
+  driver = { personId: INES.userId, run: 3 };
+  const view = await open(twoPeople([said("i1", INES.userId, "Morning.", 0)]));
+  const line = await waitFor(() => {
+    const found = drivingLine(view);
+    if (!found) throw new Error("no driving line yet");
+    return found;
+  });
+  expect(line.textContent).toBe("IDInes Duarte is drivingTake over");
+  expect(line.getAttribute("data-driver-id")).toBe(INES.userId);
+  // Taking over changes who drives and nothing else: the box is still there to write in.
+  view.getByRole("textbox", { hidden: true, name: "Message" });
+
+  fireEvent.click(view.getByRole("button", { name: "Take over" }));
+  await waitFor(() => expect(drivingLine(view)).toBeNull());
+  expect(takeOvers).toEqual([3]);
+});
+
+test("a Take over somebody beat me to says so, and the line shows who drives now", async () => {
+  driver = { personId: INES.userId, run: 3, refuse: true };
+  const view = await open(twoPeople([said("i1", INES.userId, "Morning.", 0)]));
+  fireEvent.click(await view.findByRole("button", { name: "Take over" }));
+  const alert = await view.findByRole("alert");
+  expect(alert.textContent).toBe(
+    "Somebody else just took this conversation over.",
+  );
+  expect(drivingLine(view)?.getAttribute("data-driver-id")).toBe(INES.userId);
+});
+
+test("while I drive, or on a server that doesn't say who drives, there is no driving line", async () => {
+  const mine = await open(twoPeople([said("i1", INES.userId, "Morning.", 0)]));
+  await mine.findByText("Morning.");
+  await settleReactWork();
+  expect(drivingLine(mine)).toBeNull();
+  cleanup();
+  queryClient.clear();
+
+  driver = { run: 0 };
+  const older = await open(twoPeople([said("i1", INES.userId, "Morning.", 0)]));
+  await older.findByText("Morning.");
+  await settleReactWork();
+  expect(drivingLine(older)).toBeNull();
 });
 
 test("my own running turn has no answering line: my Stop is on its line", async () => {
