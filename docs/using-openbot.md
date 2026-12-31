@@ -863,8 +863,7 @@ A Bot's **Reaching you** says this for each of Slack, Microsoft Teams and text m
 
 On OpenBot Cloud everyone gets a number of free Bot runs. Your count is your own, across every
 organization you're in. Once yours are used, your Bots in an organization with no card pause until
-an owner or an admin adds one. Your Bots, conversations and memory are all kept. A failed payment
-pauses them the same way until the card is updated.
+an owner or an admin adds one. Your Bots, conversations and memory are all kept.
 
 - **If you're a member,** the bar across the top of every page names the owners and admins who can
   add the card, with their email addresses. Press a name to write to them. The same people are listed
@@ -876,6 +875,89 @@ pauses them the same way until the card is updated.
 
 Only people in the same organization see these names. Nobody outside it does, and a member never sees
 which other members are waiting.
+
+## Add a card before you need one
+
+On OpenBot Cloud an owner or an admin can save a card at any time, so nobody's Bots stop when free
+Bot runs are used up. Where your organization can do this, the **Organization** page has a **Card**
+row:
+
+1. Open **Settings**, then **Organization**.
+2. On the **Card** row, press **Add a card**. The payment page opens, and you don't sign in again.
+3. Enter the card and your billing address, and save. You come back to the **Organization** page.
+
+With a card saved:
+
+- **You pay nothing yet.** Each person has their own free Bot runs and uses those first. The paid
+  plan starts by itself the first time somebody in the organization uses theirs up, and Bots keep
+  running.
+- **You pay for each seat, by the month.** Everyone in the organization has a seat, and so does
+  everyone you've invited who hasn't answered yet. The price of a seat depends on how many you have,
+  and the **Card** row says what yours cost now. Sales tax is worked out from your billing address,
+  and any that applies is a line of its own on the invoice.
+- **Inviting somebody adds a seat.** Before you press **Invite**, the dialog says what that seat adds
+  and what your plan will cost with it. The part of the month that is left goes on your next invoice.
+- **Removing somebody lowers your seats** from the next month.
+
+**More than 100 people?** The plan is sold for up to 100 seats. For a bigger organization, write to
+[sales@copilotkit.ai](mailto:sales@copilotkit.ai) to agree a price. If your organization already pays
+and grows past 100, nobody's Bots stop: you pay the price of 100 seats until we've agreed one.
+
+**If the card is declined** when the paid plan is to start, owners and admins are told so in the bar
+across the top of every page and on the **Organization** page. Press **Add a card** and use another
+card. The declined one isn't tried again.
+
+**Change card** on the same row replaces the card. If your billing address is missing, a **Billing
+address** row asks for it. Nothing stops in the meantime.
+
+## See your invoices, or cancel your plan
+
+Where your organization's **Organization** page has a **Card** row, an owner or an admin also finds:
+
+- **Invoices.** Every invoice, the latest first, with its total and whether it's paid or was
+  refunded. Open one to see it or save a copy. A refunded one opens its receipt, which says how much
+  went back to your card.
+- **Cancel plan.** The screen says when your plan ends before you confirm. Everyone's Bots keep
+  running until then. After that, people with free Bot runs left can still use them, and everyone
+  else's Bots pause. Nothing is deleted. The month isn't refunded, and if you added people that
+  month, their seats go on one last invoice. After a failed payment, canceling gives no extra time:
+  Bots still stop on the day the warning says, unless the card is updated.
+
+Until the plan ends, the **Plan** row says the day and has **Keep plan**, which undoes it. To start
+again after it has ended, press **Add a card**.
+
+You can also ask a Bot for your invoices, or to cancel or keep the plan. It shows invoices only in
+[a conversation of your own](how-openbot-works.md#what-a-bot-shows-only-to-you). It asks you
+before it changes anything, every time.
+
+## When a payment doesn't go through
+
+On OpenBot Cloud, Bots keep running for 14 days after a payment fails, and a warning at the top of the
+page tells everyone.
+
+- **For the first 7 days** you can close the warning. Until you do, it stays on every page and on every
+  device. Once closed, it comes back when you next sign in, and once a day while you stay signed in.
+- **For the last 7 days** it can't be closed, and it counts down the days.
+- **After 14 days** OpenBot is read-only.
+
+Owners and admins press **Update card** in the warning. Everyone else is told to ask an admin. The warning
+goes away by itself once the payment goes through.
+
+**Before a card expires,** owners and admins see a notice with the day and **Update card**. Close it with
+its **×** and it stays closed for the rest of the day, for you only.
+
+### While OpenBot is read-only
+
+OpenBot is read-only after a failed payment that nobody put right in time. A bar on every page says so.
+
+- **What still works:** you can sign in and out, and read, search, download and export everything. Admins
+  can still remove people and delete things. Nothing was deleted.
+- **What's off:** whatever starts a Bot. You can't send a message, run a task, a routine, a goal or a
+  check-in, start a voice call, or invite people. Press one of those and OpenBot says why and what to do.
+  Routines and check-ins don't run on their schedule either.
+- **To turn it on again,** an owner or an admin presses **Update your card** in the bar and pays. OpenBot
+  opens again by itself, usually within a minute or two, on every page people have open. If it doesn't,
+  press **Check again**.
 
 ## Move around
 
