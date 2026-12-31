@@ -45,7 +45,7 @@ import type {
   ConversationBotLimitResponse,
   ConversationBusy,
   ConversationConflictResponse,
-  ConversationDriver,
+  ConversationDriverChange,
   ConversationFilePage,
   ConversationJoinToken,
   ConversationLastBotResponse,
@@ -1957,8 +1957,8 @@ export const takeOverConversation = async (
   takeOverConversationRequest: TakeOverConversationRequest,
   headers: TakeOverConversationHeaders,
   options?: Parameters<typeof apiRequest>[1],
-): Promise<ConversationDriver> => {
-  return apiRequest<ConversationDriver>(
+): Promise<ConversationDriverChange> => {
+  return apiRequest<ConversationDriverChange>(
     getTakeOverConversationUrl(organizationId, conversationId),
     {
       ...options,
@@ -2102,8 +2102,8 @@ export const handBackConversation = async (
   handBackConversationRequest: HandBackConversationRequest,
   headers: HandBackConversationHeaders,
   options?: Parameters<typeof apiRequest>[1],
-): Promise<ConversationDriver> => {
-  return apiRequest<ConversationDriver>(
+): Promise<ConversationDriverChange> => {
+  return apiRequest<ConversationDriverChange>(
     getHandBackConversationUrl(organizationId, conversationId),
     {
       ...options,

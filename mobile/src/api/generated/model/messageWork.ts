@@ -8,12 +8,17 @@
 export interface MessageWork {
   /** What the message says about the work. acknowledgement and progress never make a conversation unread. Read a value you don't know as a plain message. */
   kind: string;
-  /** The job it belongs to (a Task's id), when it names one. */
+  /** The job it belongs to (a Task's id), when it names one. Absent on a combined result, which names its jobs in taskIds. */
   taskId?: string;
+  /**
+   * On a combined result: every job that started from the same message of the person's, in the order they started. When one message starts several jobs, the server holds their results and says them in one result once all of them have finished or failed (failed true when any did). A lone job's result names it in taskId, as before.
+   * @minItems 2
+   */
+  taskIds?: string[];
   /** The subthread the job is worked in, when it has one. */
   conversationId?: string;
   /** For request: the request the person answers on its own card (an approval or a question). For a message that answers one, the request it answers. */
   requestId?: string;
-  /** Present and true on a result saying the job failed or was stopped. */
+  /** Present and true on a result saying the job failed or was stopped; on a combined result, that one of its jobs did. */
   failed?: boolean;
 }

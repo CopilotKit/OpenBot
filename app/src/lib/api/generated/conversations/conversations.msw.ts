@@ -21,7 +21,7 @@ import type {
   CarryOnConversationRequest,
   ConversationActivity,
   ConversationBusy,
-  ConversationDriver,
+  ConversationDriverChange,
   ConversationFilePage,
   ConversationJoinToken,
   ConversationMemberPage,
@@ -238,19 +238,21 @@ export const getCreateSubthreadResponseMock = (
   ...overrideResponse,
 });
 
-export const getTakeOverConversationResponseMock = (): ConversationDriver => ({
-  conversationId: "channel_7d1c",
-  driver: "person",
-  tookOver: true,
-  run: 3,
-});
+export const getTakeOverConversationResponseMock =
+  (): ConversationDriverChange => ({
+    conversationId: "channel_7d1c",
+    driver: "person",
+    tookOver: true,
+    run: 3,
+  });
 
-export const getHandBackConversationResponseMock = (): ConversationDriver => ({
-  conversationId: "channel_7d1c",
-  driver: "bot",
-  tookOver: false,
-  run: 4,
-});
+export const getHandBackConversationResponseMock =
+  (): ConversationDriverChange => ({
+    conversationId: "channel_7d1c",
+    driver: "bot",
+    tookOver: false,
+    run: 4,
+  });
 
 export const getListConversationMembersResponseMock =
   (): ConversationMemberPage => ({
@@ -910,7 +912,7 @@ export const getCreateSubthreadMockHandler = (
 
 export const getTakeOverConversationMockHandler = (
   overrideResponse?:
-    | ConversationDriver
+    | ConversationDriverChange
     | ((
         info: Parameters<
           HttpResponseResolver<
@@ -918,7 +920,7 @@ export const getTakeOverConversationMockHandler = (
             TakeOverConversationRequest
           >
         >[0],
-      ) => Promise<ConversationDriver> | ConversationDriver),
+      ) => Promise<ConversationDriverChange> | ConversationDriverChange),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<
@@ -949,7 +951,7 @@ export const getTakeOverConversationMockHandler = (
 
 export const getHandBackConversationMockHandler = (
   overrideResponse?:
-    | ConversationDriver
+    | ConversationDriverChange
     | ((
         info: Parameters<
           HttpResponseResolver<
@@ -957,7 +959,7 @@ export const getHandBackConversationMockHandler = (
             HandBackConversationRequest
           >
         >[0],
-      ) => Promise<ConversationDriver> | ConversationDriver),
+      ) => Promise<ConversationDriverChange> | ConversationDriverChange),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<

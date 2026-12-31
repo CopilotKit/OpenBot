@@ -16,7 +16,7 @@ import type {
   CarryOnConversationRequest,
   ConversationActivity,
   ConversationBusy,
-  ConversationDriver,
+  ConversationDriverChange,
   ConversationFilePage,
   ConversationJoinToken,
   ConversationMemberPage,
@@ -418,8 +418,8 @@ export const takeOverConversation = async (
   conversationId: string,
   takeOverConversationRequest: TakeOverConversationRequest,
   options?: Parameters<typeof apiRequest>[1],
-): Promise<ConversationDriver> => {
-  return apiRequest<ConversationDriver>(
+): Promise<ConversationDriverChange> => {
+  return apiRequest<ConversationDriverChange>(
     getTakeOverConversationUrl(organizationId, conversationId),
     {
       ...options,
@@ -448,8 +448,8 @@ export const handBackConversation = async (
   conversationId: string,
   handBackConversationRequest: HandBackConversationRequest,
   options?: Parameters<typeof apiRequest>[1],
-): Promise<ConversationDriver> => {
-  return apiRequest<ConversationDriver>(
+): Promise<ConversationDriverChange> => {
+  return apiRequest<ConversationDriverChange>(
     getHandBackConversationUrl(organizationId, conversationId),
     {
       ...options,

@@ -510,7 +510,7 @@ export * from "./conversationBotLimitResponse";
 export * from "./conversationBusy";
 export * from "./conversationConflictResponse";
 export * from "./conversationDriver";
-export * from "./conversationDriverKind";
+export * from "./conversationDriverChange";
 export * from "./conversationFileItem";
 export * from "./conversationFileKind";
 export * from "./conversationFileKindAnswer";

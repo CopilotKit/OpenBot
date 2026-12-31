@@ -445,7 +445,7 @@ export const ListConversationsResponse = zod.object({
           .string()
           .optional()
           .describe(
-            "For a subthread: who drives it now. bot, the Bot works it on its own and reports back in the main chat; person, the caller does, and the Bot answers them there as in any conversation. Absent for a conversation that is no subthread. Read a value you don't know as person.",
+            "Who drives the conversation, so who its next step waits on: person, the people in it, as in a conversation a person started; bot, a Bot, as in a task's own conversation, which a Bot works through on its own. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
           ),
         tookOver: zod
           .boolean()
@@ -749,7 +749,7 @@ export const CreateConversationResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "For a subthread: who drives it now. bot, the Bot works it on its own and reports back in the main chat; person, the caller does, and the Bot answers them there as in any conversation. Absent for a conversation that is no subthread. Read a value you don't know as person.",
+          "Who drives the conversation, so who its next step waits on: person, the people in it, as in a conversation a person started; bot, a Bot, as in a task's own conversation, which a Bot works through on its own. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
         ),
       tookOver: zod
         .boolean()
@@ -1054,7 +1054,7 @@ export const GetConversationResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "For a subthread: who drives it now. bot, the Bot works it on its own and reports back in the main chat; person, the caller does, and the Bot answers them there as in any conversation. Absent for a conversation that is no subthread. Read a value you don't know as person.",
+          "Who drives the conversation, so who its next step waits on: person, the people in it, as in a conversation a person started; bot, a Bot, as in a task's own conversation, which a Bot works through on its own. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
         ),
       tookOver: zod
         .boolean()
@@ -1481,7 +1481,7 @@ export const OpenMainConversationResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "For a subthread: who drives it now. bot, the Bot works it on its own and reports back in the main chat; person, the caller does, and the Bot answers them there as in any conversation. Absent for a conversation that is no subthread. Read a value you don't know as person.",
+          "Who drives the conversation, so who its next step waits on: person, the people in it, as in a conversation a person started; bot, a Bot, as in a task's own conversation, which a Bot works through on its own. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
         ),
       tookOver: zod
         .boolean()
@@ -1735,7 +1735,7 @@ export const CreateSubthreadResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "For a subthread: who drives it now. bot, the Bot works it on its own and reports back in the main chat; person, the caller does, and the Bot answers them there as in any conversation. Absent for a conversation that is no subthread. Read a value you don't know as person.",
+          "Who drives the conversation, so who its next step waits on: person, the people in it, as in a conversation a person started; bot, a Bot, as in a task's own conversation, which a Bot works through on its own. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
         ),
       tookOver: zod
         .boolean()
@@ -1814,7 +1814,7 @@ export const TakeOverConversationResponse = zod
     driver: zod
       .string()
       .describe(
-        "For a subthread: who drives it now. bot, the Bot works it on its own and reports back in the main chat; person, the caller does, and the Bot answers them there as in any conversation. Absent for a conversation that is no subthread. Read a value you don't know as person.",
+        "Who drives the conversation, so who its next step waits on: person, the people in it, as in a conversation a person started; bot, a Bot, as in a task's own conversation, which a Bot works through on its own. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
       ),
     tookOver: zod
       .boolean()
@@ -1895,7 +1895,7 @@ export const HandBackConversationResponse = zod
     driver: zod
       .string()
       .describe(
-        "For a subthread: who drives it now. bot, the Bot works it on its own and reports back in the main chat; person, the caller does, and the Bot answers them there as in any conversation. Absent for a conversation that is no subthread. Read a value you don't know as person.",
+        "Who drives the conversation, so who its next step waits on: person, the people in it, as in a conversation a person started; bot, a Bot, as in a task's own conversation, which a Bot works through on its own. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
       ),
     tookOver: zod
       .boolean()
@@ -3316,6 +3316,8 @@ export const SharePrivateAnswerBody = zod
   })
   .describe("Whether the asker shares a private answer with the conversation.");
 
+export const sharePrivateAnswerResponseWorkTaskIdsMin = 2;
+
 export const sharePrivateAnswerResponseToolCallsMin = 0;
 
 export const sharePrivateAnswerResponseComponentsItemToolCallIdMin = 1;
@@ -3346,7 +3348,16 @@ export const SharePrivateAnswerResponse = zod
         taskId: zod
           .string()
           .optional()
-          .describe("The job it belongs to (a Task's id), when it names one."),
+          .describe(
+            "The job it belongs to (a Task's id), when it names one. Absent on a combined result, which names its jobs in taskIds.",
+          ),
+        taskIds: zod
+          .array(zod.string())
+          .min(sharePrivateAnswerResponseWorkTaskIdsMin)
+          .optional()
+          .describe(
+            "On a combined result: every job that started from the same message of the person's, in the order they started. When one message starts several jobs, the server holds their results and says them in one result once all of them have finished or failed (failed true when any did). A lone job's result names it in taskId, as before.",
+          ),
         conversationId: zod
           .string()
           .optional()
@@ -3361,7 +3372,7 @@ export const SharePrivateAnswerResponse = zod
           .boolean()
           .optional()
           .describe(
-            "Present and true on a result saying the job failed or was stopped.",
+            "Present and true on a result saying the job failed or was stopped; on a combined result, that one of its jobs did.",
           ),
       })
       .optional()
@@ -3752,6 +3763,8 @@ export const ListConversationMessagesQueryParams = zod.object({
     ),
 });
 
+export const listConversationMessagesResponseMessagesItemWorkTaskIdsMin = 2;
+
 export const listConversationMessagesResponseMessagesItemToolCallsMin = 0;
 
 export const listConversationMessagesResponseMessagesItemComponentsItemToolCallIdMin = 1;
@@ -3791,7 +3804,14 @@ export const ListConversationMessagesResponse = zod.object({
               .string()
               .optional()
               .describe(
-                "The job it belongs to (a Task's id), when it names one.",
+                "The job it belongs to (a Task's id), when it names one. Absent on a combined result, which names its jobs in taskIds.",
+              ),
+            taskIds: zod
+              .array(zod.string())
+              .min(listConversationMessagesResponseMessagesItemWorkTaskIdsMin)
+              .optional()
+              .describe(
+                "On a combined result: every job that started from the same message of the person's, in the order they started. When one message starts several jobs, the server holds their results and says them in one result once all of them have finished or failed (failed true when any did). A lone job's result names it in taskId, as before.",
               ),
             conversationId: zod
               .string()
@@ -3807,7 +3827,7 @@ export const ListConversationMessagesResponse = zod.object({
               .boolean()
               .optional()
               .describe(
-                "Present and true on a result saying the job failed or was stopped.",
+                "Present and true on a result saying the job failed or was stopped; on a combined result, that one of its jobs did.",
               ),
           })
           .optional()
