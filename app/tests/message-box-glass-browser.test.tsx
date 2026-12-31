@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { approvalInboxResponse, SkipApprovalsServer } from "./approvals-api";
 import { answerBotsList } from "./bots-api";
@@ -373,7 +374,7 @@ function measure(page: Page) {
 async function scrollBack(page: Page, by: number) {
   const viewport = page.locator("[data-slot=message-scroller-viewport]");
   // By the wheel, as a person scrolls: the scroller keeps following the end through a script's scroll.
-  const middle = await viewport.boundingBox();
+  const middle = await steadyBox(viewport);
   if (!middle) throw new Error("no transcript");
   await page.mouse.move(
     middle.x + middle.width / 2,
@@ -759,9 +760,9 @@ describe.skipIf(!asked)("the new design's message box", () => {
           "[data-slot=message-box-glass]{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}",
       });
       await still(page);
-      const form = await page
-        .locator("[data-slot=composer][data-glass]")
-        .boundingBox();
+      const form = await steadyBox(
+        page.locator("[data-slot=composer][data-glass]"),
+      );
       if (!form) throw new Error("no box");
       // The empty middle of the box, between its placeholder and its pickers.
       const clip = {
