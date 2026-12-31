@@ -10,6 +10,7 @@ import {
   IconChevronRight,
   IconCreditCard,
   IconDownload,
+  IconHelpCircle,
   IconLayoutGrid,
   IconListCheck,
   IconOrganization,
@@ -21,10 +22,18 @@ import {
 import { PageRows, PageSection } from "@/components/layout/page-parts";
 import { routeExists } from "@/components/layout/redesign-page";
 import { ThemeRow } from "@/components/settings/theme-row";
-import { Item, ItemContent, ItemMedia, ItemTitle } from "@/components/ui/item";
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { initialsOf } from "@/lib/organizations/words";
+import { InvitationCount } from "./invitation-count";
 import {
   SETTINGS_SECTIONS,
   type SettingsSection,
@@ -38,6 +47,8 @@ type Row = {
   to: readonly string[];
   /** Only on a phone, where Settings is this one list and has no navigation beside it. */
   phone?: boolean;
+  /** Drawn before the chevron: Organization's count of invitations waiting. */
+  after?: ReactNode;
 };
 
 const SECTION_ICONS: Record<SettingsSection["id"], Icon> = {
@@ -64,7 +75,35 @@ const fromSection = (id: SettingsSection["id"]): Row => {
 };
 
 /**
- * GENERAL'S LISTS in the new design: Preferences (Appearance, Account access, Import), then on a
+ * THE PERSON'S OWN ROW, first on General: their initials, name and address, opening Your profile
+ * (their name and standing instructions). Until who they are has loaded, nothing.
+ */
+export function ProfileRow() {
+  const user = useQuery(currentUserQueryOptions()).data;
+  if (!user) return null;
+  const name = user.needsName ? "" : (user.name?.trim() ?? "");
+  return (
+    <Item
+      data-pref="profile"
+      render={(props) => <Link to="/settings/profile" {...props} />}
+      size="sm"
+    >
+      <ItemMedia>
+        <span aria-hidden className="profile-initials">
+          {initialsOf({ name: name || null, email: user.email })}
+        </span>
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>{name || user.email}</ItemTitle>
+        {name ? <ItemDescription>{user.email}</ItemDescription> : null}
+      </ItemContent>
+      <IconChevronRight className="icon-chevron-right" />
+    </Item>
+  );
+}
+
+/**
+ * GENERAL'S LISTS in the new design: the person's own row, Preferences (Appearance, Account access, Import, Help), then on a
  * phone what the navigation holds on a desktop (Notifications; Your Bots; the organization's own),
  * then, under the organization's name, Explore Bots, Artifacts and Inbox. Each row goes to the page
  * that already does it; a row whose page this app doesn't have is left out.
@@ -90,10 +129,16 @@ export function GeneralRows() {
       icon: IconDownload,
       to: ["/settings/import"],
     },
+    {
+      key: "help",
+      title: "Help",
+      icon: IconHelpCircle,
+      to: ["/settings/help"],
+    },
   ];
   const yourBots: Row[] = [fromSection("every-bot"), fromSection("connectors")];
   const organization: Row[] = [
-    fromSection("organization"),
+    { ...fromSection("organization"), after: <InvitationCount /> },
     fromSection("billing"),
     fromSection("usage"),
     ...(admin ? [fromSection("admin")] : []),
@@ -138,6 +183,7 @@ export function GeneralRows() {
               <ItemContent>
                 <ItemTitle>{row.title}</ItemTitle>
               </ItemContent>
+              {row.after}
               <IconChevronRight className="icon-chevron-right" />
             </Item>
           </Fragment>
@@ -149,6 +195,11 @@ export function GeneralRows() {
   const bots = draw(yourBots);
   return (
     <>
+      <PageSection>
+        <PageRows>
+          <ProfileRow />
+        </PageRows>
+      </PageSection>
       <PageSection title="Preferences">
         {draw(preferences, <ThemeRow />)}
       </PageSection>

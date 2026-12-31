@@ -124,6 +124,7 @@ async function open(
   engine: string,
   theme: Theme,
   window: Window,
+  ready = ".redesign-page [data-slot=page-title]",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -149,7 +150,7 @@ async function open(
     });
   });
   await page.goto(`${ORIGIN}${path}`);
-  await page.locator(".redesign-page [data-slot=page-title]").waitFor();
+  await page.locator(ready).first().waitFor();
   const key = `${path}-${window.width}`;
   let sheet = css.get(key);
   if (!sheet) {
@@ -265,15 +266,14 @@ describe.skipIf(!asked)("Settings in the new design", () => {
               }
 
               // Rows (.setItem): 44px, 15px at 535, a 3px corner.
-              const row = await look(
-                page,
-                "[data-slot=page-body] a[data-slot=item]:not(.hidden)",
-              );
+              const ROW =
+                "[data-slot=page-body] a[data-slot=item]:not(.hidden, [data-pref=profile])";
+              const row = await look(page, ROW);
               expect(row.height).toBe(phone ? 48 : 44);
               expect(row.radius).toBe(3);
               const rowTitle = await look(
                 page,
-                "[data-slot=page-body] a[data-slot=item] [data-slot=item-title]",
+                `${ROW} [data-slot=item-title]`,
               );
               expect([rowTitle.size, rowTitle.weight]).toEqual(["15px", "535"]);
 
@@ -338,4 +338,152 @@ describe.skipIf(!asked)("Settings in the new design", () => {
         await page.close();
       }
     }, 60_000);
+
+  for (const engine of engines)
+    for (const size of [WIDE, PHONE])
+      test(`every page starts right under its title in ${engine}, ${size.width}px`, async () => {
+        // Whatever a page starts with (a titled section, a notice with today's own margin, the
+        // person's row) sits at the top of the page's body: no margin of today's look counts.
+        for (const path of [
+          "/settings/notifications",
+          "/settings/import",
+          "/settings",
+        ]) {
+          const page = await open(path, engine, "light", size);
+          try {
+            const gap = await page.evaluate(() => {
+              const body = document.querySelector("[data-slot=page-body]");
+              const first = body?.firstElementChild;
+              if (!body || !first) return null;
+              return Math.round(
+                first.getBoundingClientRect().top -
+                  body.getBoundingClientRect().top,
+              );
+            });
+            expect({ path, gap }).toEqual({ path, gap: 0 });
+          } finally {
+            await page.close();
+          }
+        }
+      }, 60_000);
+
+  for (const engine of engines)
+    test(`the navigation marks only the current section in ${engine}`, async () => {
+      // General's /settings is a prefix of every Settings page; only its own pages light it.
+      const lit = {
+        "/settings": ["General"],
+        "/settings/notifications": ["Notifications"],
+        "/settings/profile": ["General"],
+        "/settings/help": ["General"],
+        "/settings/usage": ["Usage"],
+        "/admin": ["Admin settings"],
+        "/admin/plugins": ["Admin settings"],
+      };
+      for (const [path, names] of Object.entries(lit)) {
+        const page = await open(path, engine, "light", WIDE);
+        try {
+          const current = await page
+            .locator(
+              "nav[aria-label=Settings] [aria-current=page] > span:first-of-type",
+            )
+            .allTextContents();
+          expect({ path, current }).toEqual({ path, current: names });
+        } finally {
+          await page.close();
+        }
+      }
+    }, 60_000);
+
+  for (const engine of engines)
+    for (const size of [WIDE, PHONE])
+      test(`General's own row, Help and Organization's count in ${engine}, ${size.width}px`, async () => {
+        const phone = size.width === PHONE.width;
+        const page = await open("/settings", engine, "light", size);
+        try {
+          // The person's row: initials in a 44px circle, the name at 16px/575, the address under it.
+          const profile = page.locator(
+            "[data-slot=page-body] a[data-pref=profile]",
+          );
+          expect(await profile.getAttribute("href")).toBe("/settings/profile");
+          expect(await profile.textContent()).toContain(
+            "avery@northstar.example",
+          );
+          const initials = await look(
+            page,
+            "[data-pref=profile] .profile-initials",
+          );
+          expect([initials.width, initials.height]).toEqual([44, 44]);
+          expect(
+            await page
+              .locator("[data-pref=profile] .profile-initials")
+              .textContent(),
+          ).toBe("AC");
+          const name = await look(
+            page,
+            "[data-pref=profile] [data-slot=item-title]",
+          );
+          expect([name.size, name.weight]).toEqual(["16px", "575"]);
+
+          // Help goes to Help.
+          const help = page.locator("[data-slot=page-body] a[data-pref=help]");
+          expect(await help.getAttribute("href")).toBe("/settings/help");
+
+          // Organization's count: the one invitation still waiting (the expired one isn't), in the
+          // navigation on a desktop and in General's list on a phone.
+          const organization = phone
+            ? page.locator("[data-slot=page-body] a[data-pref=organization]")
+            : page.locator(
+                "nav[aria-label=Settings] [data-section=organization]",
+              );
+          const count = organization.getByRole("img", {
+            name: "1 invitation waiting",
+          });
+          expect(await count.isVisible()).toBe(true);
+          expect(await count.textContent()).toBe("1");
+
+          // The profile row opens Your profile, under General.
+          await profile.click();
+          await page.waitForURL(`${ORIGIN}/settings/profile`);
+          await expectSettled(() => page.title()).toBe(
+            "Your profile · Settings · OpenBot",
+          );
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+  for (const engine of engines)
+    for (const gone of [false, true])
+      test(`closing Settings gives focus back ${gone ? "to the page when its launcher is gone" : "to its launcher"} in ${engine}`, async () => {
+        const page = await open("/", engine, "light", WIDE, "main");
+        try {
+          if (gone)
+            await page.evaluate(() =>
+              sessionStorage.setItem("launcher", "once"),
+            );
+          const launcher = page.getByRole("link", { name: "Open settings" });
+          await launcher.focus();
+          await launcher.press("Enter");
+          await page.waitForURL(`${ORIGIN}/settings`);
+          // Opening Settings puts focus on its title; Escape there leaves it.
+          await expectSettled(() =>
+            page.evaluate(() =>
+              document.activeElement?.getAttribute("data-slot"),
+            ),
+          ).toBe("page-title");
+          await page.keyboard.press("Escape");
+          await page.waitForURL(`${ORIGIN}/`);
+          // The launcher, drawn again, has focus; where it's gone, the first shown, non-inert
+          // fallback (the message box, not the inert one) does.
+          await expectSettled(() =>
+            page.evaluate(
+              () =>
+                document.activeElement?.getAttribute("aria-label") ??
+                document.activeElement?.textContent,
+            ),
+          ).toBe(gone ? "Message" : "Open settings");
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 });

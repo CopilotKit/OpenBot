@@ -66,18 +66,13 @@ function RouteComponent() {
    * AI Bots run on (AI providers): several providers, each with a page of its own.
    */
   /*
-   * The new design: Preferences and the organization's pages as one list (on a phone, all of
-   * Settings), then what General has always held, each section unchanged.
+   * The new design: the person's own row (opening Your profile, which holds their name and standing
+   * instructions), Preferences (Help holds the keyboard shortcuts) and the organization's pages as
+   * one list (on a phone, all of Settings), then what else General has always held, unchanged.
    */
   if (useRedesignDrawn())
     return (
       <PageShell phoneTitle="Settings" title="General">
-        <PageSection title="About you">
-          <PageRows>
-            <NameRow />
-            <StandingInstructionsRow />
-          </PageRows>
-        </PageSection>
         <GeneralRows />
         <CompanySignInSection />
         <UsageDataSection />
@@ -86,9 +81,6 @@ function RouteComponent() {
             <SkinPicker />
           </PageRows>
           <MessageListPreference />
-        </PageSection>
-        <PageSection id={KEYBOARD_SHORTCUTS_SECTION} title="Keyboard shortcuts">
-          <KeyboardShortcutRows />
         </PageSection>
         <PageSection title="OpenBot">
           <StarOnGitHubButton />

@@ -1014,9 +1014,17 @@ organization's name, **Organization**, **Billing**, **Usage** and, for an admin,
 On a phone, General is the whole list. **Admin settings** has a search at the top that finds a page
 by its name or by what it's about: "sso" finds Identity providers, "mcp" finds Connectors.
 
+General starts with your own row: your name and email. Choose it to open **Your profile**, where you
+change your name and the standing instructions every Bot follows. **Help**, under Preferences, has
+**Report a bug**, **Get troubleshooting logs**, the keyboard shortcuts and which version of OpenBot
+you're on. ⌘/ or Ctrl+/ opens it at the shortcuts. When someone invites you to another
+organization, a number beside **Organization** shows how many invitations are waiting for your
+answer.
+
 Press Esc to clear a search, then to go up a level (from an Admin page to Admin settings), then to
-leave Settings and go back to where you were. The search button at the top right opens the command
-palette. A page you go back to opens where you left it.
+leave Settings and go back to where you were. When you leave Settings, the button or box you opened
+it from has the focus again, so you can carry on with the keyboard. The search button at the top
+right opens the command palette. A page you go back to opens where you left it.
 
 ### Switch organization
 
