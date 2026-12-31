@@ -3161,7 +3161,9 @@ mod tests {
         let root = scratch.0.join("OpenBot");
         let app = app(&scratch.0.join("Applications"), REGULAR_IDENTIFIER);
         let places = on_a_mac(&scratch.0).places();
-        let settings = scratch.0.join("Library/Caches").join(REGULAR_IDENTIFIER);
+        // Joined folder by folder, as `MacPlaces` joins them: a path on record is compared as text.
+        let library = scratch.0.join("Library");
+        let settings = library.join("Caches").join(REGULAR_IDENTIFIER);
         std::fs::create_dir_all(&root).unwrap();
         std::fs::create_dir_all(&settings).unwrap();
         write(
@@ -4439,10 +4441,9 @@ mod tests {
     fn settings_stay_and_are_said_when_this_apps_identifier_isnt_known() {
         let scratch = Scratch::new("unknown");
         let home = scratch.0.join("home");
-        let support = home
-            .join("Library/Application Support")
-            .join(REGULAR_IDENTIFIER);
-        let caches = home.join("Library/Caches").join(REGULAR_IDENTIFIER);
+        let library = home.join("Library");
+        let support = library.join("Application Support").join(REGULAR_IDENTIFIER);
+        let caches = library.join("Caches").join(REGULAR_IDENTIFIER);
         std::fs::create_dir_all(&support).unwrap();
         std::fs::create_dir_all(&caches).unwrap();
         let left = remove_app(
@@ -4687,7 +4688,9 @@ mod tests {
         let home = scratch.0.join("home");
         let root = home.join("OpenBot");
         std::fs::create_dir_all(&root).unwrap();
-        let settings = || filled(home.join("Library/Caches").join(REGULAR_IDENTIFIER));
+        // Joined folder by folder, as `MacPlaces` joins them: a path on record is compared as text.
+        let caches = home.join("Library").join("Caches");
+        let settings = || filled(caches.join(REGULAR_IDENTIFIER));
         let left = settings();
         let record = Record {
             settings_paths: vec![left.clone()],

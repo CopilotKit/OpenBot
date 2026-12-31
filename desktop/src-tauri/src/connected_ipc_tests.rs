@@ -2621,7 +2621,7 @@ mod connected_ipc {
     */
     #[test]
     fn a_kept_session_runs_only_until_back_or_quit() {
-        use std::process::{Child, Command};
+        use std::process::Child;
         let shell = Connected::new().kept_session();
         shell.choose(choice::Mode::Connected, ADDRESS, Some("org_1"));
         let source = temp_root("openbot-kept-source");
@@ -2650,7 +2650,7 @@ mod connected_ipc {
             Ok(())
         });
         let start = || {
-            *running.lock().unwrap() = Some(Command::new("/bin/sleep").arg("600").spawn().unwrap())
+            *running.lock().unwrap() = Some(long_running());
         };
         let runs = || {
             running
@@ -2707,7 +2707,7 @@ mod connected_ipc {
     */
     #[test]
     fn try_again_ends_what_an_earlier_run_left_of_the_earlier_openbot() {
-        use std::process::{Child, Command};
+        use std::process::Child;
         let shell = Connected::new().kept_session();
         shell.choose(choice::Mode::Connected, ADDRESS, Some("org_1"));
         let source = temp_root("openbot-kept-source");
@@ -2726,9 +2726,7 @@ mod connected_ipc {
         desktop_move::stop_kept_for_test(shell.handle(), |_| Ok(()));
         // What the killed app left, stood in for by a process of this test's own: the first try
         // doesn't end it, a later one does.
-        let left: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(Some(
-            Command::new("/bin/sleep").arg("600").spawn().unwrap(),
-        )));
+        let left: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(Some(long_running())));
         let tries = Arc::new(Mutex::new(0));
         let (ending, tried) = (Arc::clone(&left), Arc::clone(&tries));
         desktop_move::native_leftovers_for_test(shell.handle(), move |_| {
@@ -4347,13 +4345,24 @@ fn remove_on_an_engine_holding_none_of_it_says_data_may_remain() {
         (shell, source)
     }
 
+    /// A process of the test's own that runs until it is ended, or for ten minutes. Windows has no
+    /// `sleep` program: there, one `ping` of this computer a second.
+    fn long_running() -> std::process::Child {
+        let mut command = if cfg!(windows) {
+            let mut ping = std::process::Command::new("ping");
+            ping.args(["-n", "600", "127.0.0.1"]);
+            ping
+        } else {
+            let mut sleep = std::process::Command::new("/bin/sleep");
+            sleep.arg("600");
+            sleep
+        };
+        command.stdout(std::process::Stdio::null()).spawn().unwrap()
+    }
+
     /// The earlier OpenBot's stand-in, started as Start starts it.
     fn start_kept(running: &Arc<Mutex<Option<std::process::Child>>>) {
-        let child = std::process::Command::new("/bin/sleep")
-            .arg("600")
-            .spawn()
-            .unwrap();
-        *running.lock().unwrap() = Some(child);
+        *running.lock().unwrap() = Some(long_running());
     }
 
     fn kept_runs(running: &Arc<Mutex<Option<std::process::Child>>>) -> bool {
