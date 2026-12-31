@@ -2699,6 +2699,9 @@ pub(crate) mod tests {
             } else if query.contains("cpki.learning_skill") {
                 // No Skill from before 0.18, and no suggestion.
                 String::new()
+            } else if query.contains("json_build_array('imported'") {
+                // Nothing someone made there themselves.
+                String::new()
             } else if query.contains("readable_project_workflows") {
                 state
                     .skills

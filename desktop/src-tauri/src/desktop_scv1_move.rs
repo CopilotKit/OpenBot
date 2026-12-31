@@ -2928,6 +2928,7 @@ fn move_into_native(
         export_started: None,
         quarantine: None,
         found: None,
+        made: None,
         left_here: Vec::new(),
         rows_left,
         learning_spaces: None,
@@ -3127,6 +3128,8 @@ struct Scv1Here {
     quarantine: Option<platform_writers::QuarantineShown>,
     /// What its Platform holds that the export doesn't carry (`export_starting`). None until then.
     found: Option<openbot_desktop_lib::platform_contents::Found>,
+    /// What someone made in its Platform themselves, a line each (`export_starting`). None: not known.
+    made: Option<Vec<String>>,
     /// What its own database holds that the export leaves out, a line each (`export_starting`).
     left_here: Vec<String>,
     /// What was read of its database for the bundle and can't go, a line each (`WithRegularRows`).
@@ -4081,6 +4084,9 @@ impl moving::Here for Scv1Here {
         })?;
         self.quarantine = Some(quarantine);
         say_left_out(&LEFT_OUT, &stopped.found);
+        self.made = made_in_platform(&stopped.found, &self.held, |query| {
+            stack::database_answer(engine, root, query, DATABASE_WITHIN)
+        });
         self.found = Some(stopped.found);
         self.learning_spaces =
             stack::database_answer(engine, root, scv1_learning::SPACES_QUERY, DATABASE_WITHIN)
@@ -4119,7 +4125,7 @@ impl moving::Here for Scv1Here {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let left = [self.left_here.as_slice(), rows_left.as_slice()].concat();
-        goes_with_it(self.found.as_ref(), &left)
+        goes_with_it(self.found.as_ref(), self.made.as_deref(), &left)
     }
 
     /// The files on its computer that changed after they were copied, as the last look at it, once
@@ -4492,8 +4498,10 @@ impl moving::Here for Scv1Here {
 
     /// THE PLACE that says what of the person's the export left out, and the numbers they were shown,
     /// for a move into this OpenBot: what goes of its Skills, by kind (`Found::left_out`). None when
-    /// a number can't be read. Learned skills in use are `skills_left_out`.
+    /// a number can't be read, or what someone made in its Platform. Learned skills in use are
+    /// `skills_left_out`.
     fn left_out_counts(&mut self) -> Option<Vec<move_waiting::LeftOut>> {
+        self.made.as_ref()?;
         left_out_shown(self.found.as_ref()?.left_out(), &LEFT_OUT, || {
             std::thread::sleep(std::time::Duration::from_millis(250))
         })
@@ -6071,10 +6079,11 @@ fn left_out_screen(screen: &Mutex<LeftOutScreen>) -> std::sync::MutexGuard<'_, L
 }
 
 /// What doesn't move and is deleted with it, for the person to confirm: of its Platform, its Skills
-/// with their numbers and that there are Recordings or tests of Bots; of its own database, what the
-/// export leaves out (`scv1_tables::left_here`).
+/// with their numbers, that there are Recordings or tests of Bots, and what someone made there
+/// themselves (`made`); of its own database, what the export leaves out (`scv1_tables::left_here`).
 fn goes_with_it(
     found: Option<&openbot_desktop_lib::platform_contents::Found>,
+    made: Option<&[String]>,
     left_here: &[String],
 ) -> Vec<String> {
     let mut lines = Vec::new();
@@ -6087,8 +6096,39 @@ fn goes_with_it(
             lines.push("Tests of your Bots in Platform".to_owned());
         }
     }
+    lines.extend_from_slice(made.unwrap_or_default());
     lines.extend_from_slice(left_here);
     lines
+}
+
+/// What someone made in the earlier OpenBot's Platform themselves, a line each
+/// (`Found::made_there`). OpenBot's own conversations are those its database names (`ask`, one
+/// question for its answer), in the tables it has (`held`).
+fn made_in_platform(
+    found: &openbot_desktop_lib::platform_contents::Found,
+    held: &std::collections::BTreeMap<String, u64>,
+    ask: impl FnOnce(&str) -> Result<String, String>,
+) -> Option<Vec<String>> {
+    found.made_there(|| {
+        let asked: Vec<String> = ["intelligence_channel_mappings", "group_bot_threads"]
+            .iter()
+            .filter(|table| held.contains_key(**table))
+            .map(|table| format!("select json_build_array(thread_id)::text from {table}"))
+            .collect();
+        if asked.is_empty() {
+            return Ok(Default::default());
+        }
+        ask(&asked.join(" union "))?
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(|line| {
+                serde_json::from_str::<[String; 1]>(line)
+                    .map(|[id]| id)
+                    .map_err(|_| "the id of a conversation can't be read".to_owned())
+            })
+            .collect()
+    })
 }
 
 /// What the window is to show of what the move leaves out: each kind there is any of, with its
@@ -13745,7 +13785,9 @@ mod tests {
     Recordings or tests of Bots in the earlier OpenBot's Platform don't move, nor do the Org
     library's folders, the Bots' places in it, the tasks of deleted Bots and the newest version of a
     file that changed after it was copied: the removal waits until the person confirmed them, and
-    removes nothing before. With none of them it goes on by itself.
+    removes nothing before. The same goes for what someone made in that Platform themselves. With
+    none of them, as when only OpenBot used it, it goes on by itself. What was made there not read:
+    nothing is removed.
     */
     #[test]
     fn what_doesnt_move_is_removed_only_once_the_person_confirmed() {
@@ -13753,15 +13795,44 @@ mod tests {
         // Of each: how often it was removed before a yes, and in all.
         let mut removed = Vec::new();
         let nothing = "cpki.trajectories=false\ncpki.project_eval_cases=false\n";
-        let file = "/workspace/computers/user_1~agent_1/plan.md";
-        for (name, tables, [folders, places, tasks]) in [
-            ("a Recording", "cpki.trajectories=true\n", [0, 0, 0]),
-            ("a Bot test", "cpki.project_eval_cases=true\n", [0, 0, 0]),
-            ("a folder", nothing, [1, 0, 0]),
-            ("a place", nothing, [0, 1, 0]),
-            ("a task", nothing, [0, 0, 1]),
-            ("a changed file", nothing, [0, 0, 0]),
-            ("none", nothing, [0, 0, 0]),
+        let changed_file = "/workspace/computers/user_1~agent_1/plan.md";
+        let rows = "cpki.projects=true\ncpki.api_keys=true\ncpki.learning_containers=true\n\
+                    cpki.threads=true\ncpki.run_events=true\ncpki.memories=true\n";
+        let and = |table: &str| format!("{rows}cpki.{table}=true\n");
+        let (channel, note, file) = (and("channels"), and("trajectory_guidance"), and("files"));
+        // Its own import, which its database knows.
+        let its_own = "[\"imported\",\"t2\",\"chat-2\"]\n";
+        for (name, tables, [folders, places, tasks], made) in [
+            ("a Recording", "cpki.trajectories=true\n", [0, 0, 0], None),
+            (
+                "a Bot test",
+                "cpki.project_eval_cases=true\n",
+                [0, 0, 0],
+                None,
+            ),
+            ("a folder", nothing, [1, 0, 0], None),
+            ("a place", nothing, [0, 1, 0], None),
+            ("a task", nothing, [0, 0, 1], None),
+            ("a changed file", nothing, [0, 0, 0], None),
+            ("none", nothing, [0, 0, 0], None),
+            ("only OpenBot's", rows, [0, 0, 0], Some(its_own)),
+            ("a channel", &channel, [0, 0, 0], Some(its_own)),
+            (
+                "an import",
+                rows,
+                [0, 0, 0],
+                Some("[\"imported\",\"t9\",null]\n"),
+            ),
+            (
+                "another project's",
+                rows,
+                [0, 0, 0],
+                Some("[\"elsewhere\"]\n"),
+            ),
+            ("a note", &note, [0, 0, 0], Some("[\"notes\"]\n")),
+            ("a space", rows, [0, 0, 0], Some("[\"spaces\"]\n")),
+            ("a file", &file, [0, 0, 0], Some(its_own)),
+            ("not read", rows, [0, 0, 0], None),
         ] {
             let found = platform_contents::found(&mut |_, query| {
                 if query == scv1_tables::DATABASES_QUERY {
@@ -13769,18 +13840,23 @@ mod tests {
                 } else if query == platform_contents::TABLES_QUERY {
                     Ok(tables.to_owned())
                 } else {
-                    Err("not asked here".to_owned())
+                    made.map(str::to_owned)
+                        .ok_or_else(|| "can't be read".to_owned())
                 }
             })
             .unwrap();
+            let mappings = [("intelligence_channel_mappings".to_owned(), 1)].into();
+            let made = made_in_platform(&found, &mappings, |_| Ok("[\"chat-2\"]\n".to_owned()));
             let answer =
                 format!("bot_folders={folders}\nbot_folder_places={places}\nbot_tasks={tasks}\n");
             let held = scv1_tables::held(&answer).unwrap();
             let left_here = scv1_tables::left_here(&held, &answer).unwrap();
-            let staying =
-                move_left_behind::with_platform(None, goes_with_it(Some(&found), &left_here));
+            let staying = move_left_behind::with_platform(
+                None,
+                goes_with_it(Some(&found), made.as_deref(), &left_here),
+            );
             let changed: Vec<String> = (name == "a changed file")
-                .then(|| file.to_owned())
+                .then(|| changed_file.to_owned())
                 .into_iter()
                 .collect();
             let staying = move_left_behind::with_platform(
@@ -13805,7 +13881,7 @@ mod tests {
                     complete: true,
                     notes: staying.clone().into_iter().collect(),
                     stays_here: staying,
-                    left_out: Some(Vec::new()),
+                    left_out: made.map(|_| Vec::new()),
                     accounted: Some(vec![Default::default()]),
                     skills_left_out: Some(Default::default()),
                     skills_not_read: Some(Default::default()),
@@ -13848,7 +13924,15 @@ mod tests {
                 ("a place", 0, 1),
                 ("a task", 0, 1),
                 ("a changed file", 0, 1),
-                ("none", 1, 1)
+                ("none", 1, 1),
+                ("only OpenBot's", 1, 1),
+                ("a channel", 0, 1),
+                ("an import", 0, 1),
+                ("another project's", 0, 1),
+                ("a note", 0, 1),
+                ("a space", 0, 1),
+                ("a file", 0, 1),
+                ("not read", 0, 0)
             ]
         );
     }

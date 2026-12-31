@@ -14,6 +14,7 @@ What can't be read is Err, never none.
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::move_waiting::{LeftOut, LeftOutKind, SkillsLeftOut};
+use crate::scv1_learning::SHARED_CONTAINER;
 use crate::scv1_tables::{literal, DATABASES_QUERY};
 
 /// Asks one of the databases of Platform's server (its name, then the question), read only, for its
@@ -48,6 +49,48 @@ const OF_SKILLS: &[&str] = &[
 const SUGGESTED: &str = "Skills your Bots suggested in Platform, not accepted";
 const RECORDINGS: &str = "Recordings in Platform";
 const EVALS: &str = "Tests of your Bots in Platform";
+const CHANNELS: &str = "Channels and their setup in Platform";
+const CONVERSATIONS: &str = "Conversations in Platform that aren't from OpenBot";
+const NOTES: &str = "Notes on Recordings in Platform";
+const SPACES: &str = "Learning spaces made in Platform";
+const OTHER: &str = "Other data in Platform";
+
+/// The tables a row in any of which is `CHANNELS`.
+const OF_CHANNELS: &[&str] = &[
+    "channels",
+    "channel_adapter_configs",
+    "channel_adapter_credentials",
+];
+
+/// The tables a row in any of which is `OTHER`.
+const OF_OTHER: &str =
+    "agent_access agent_assignments agent_grants agent_packages agent_share_members \
+     agent_tasks agents channel_conversation_threads channel_files channel_inbound_deliveries \
+     channel_inbound_events channel_kv channel_provider_conversations \
+     channel_provider_installations channel_provider_messages connections conversation_agents \
+     conversation_members conversation_messages conversation_threads conversations \
+     delivery_bindings directory_group_members directory_groups directory_identities \
+     directory_identity_providers directory_people directory_removals directory_scim_tokens \
+     directory_scim_users end_user_agent_consents end_user_agent_preferences \
+     end_user_consent_defaults end_user_declined_defaults end_user_notification_routes \
+     end_user_preferences file_contents files learning_agent_assignment_sets \
+     learning_agent_assignments learning_personal_space_open_skills learning_personal_spaces \
+     learning_project_release_destinations learning_release_destinations \
+     learning_thread_assignments memory_sources policy_action_boundaries \
+     policy_approval_preferences policy_approval_rules policy_capability_rules \
+     policy_connection_approvals policy_network_rules policy_settings push_devices \
+     schedule_check_in_people schedule_check_in_pings schedule_check_in_runs \
+     schedule_check_in_settings schedule_check_in_suggestions schedule_responsibilities \
+     schedule_responsibility_events schedule_responsibility_runs \
+     schedule_responsibility_source_bindings schedule_responsibility_triggers \
+     schedule_routine_runs schedule_routines skill_tools skills tool_servers \
+     ui_component_functions ui_component_sources ui_component_withholdings ui_components \
+     vault_project_settings vault_secrets voice_sessions workflow_discovery_dismissals \
+     workflow_insight_tool_reviews workflow_occurrence_reviews";
+
+/// The project OpenBot's setup makes, by its slug: one live project of an organization has it.
+const OPENBOTS_PROJECT: &str =
+    "(select p.id from cpki.projects p where p.slug = 'local-app' and p.deleted_at is null)";
 
 /// How many Skills Platform shows: those accepted, the ones from a Recording among them, and those
 /// only suggested. Merged, withdrawn and dismissed ones aren't counted.
@@ -85,6 +128,21 @@ struct Learned {
     name: String,
 }
 
+/// What someone made in Platform themselves, as far as its own database can tell.
+#[derive(Clone, Default)]
+struct Made {
+    /// A note on a Recording.
+    notes: bool,
+    /// A Learning space with an id OpenBot doesn't give, or in another project.
+    spaces: bool,
+    /// Settings of Learning other than the ones set for a project by default.
+    settings: bool,
+    /// A conversation in another project.
+    elsewhere: bool,
+    /// Each conversation imported into OpenBot's project, by the ids it has.
+    imported: Vec<Vec<String>>,
+}
+
 /// Platform's database as it was asked.
 #[derive(Clone)]
 pub struct Found {
@@ -98,6 +156,8 @@ pub struct Found {
     deleted: Option<Deleted>,
     /// None: it can't be read.
     learned: Option<Vec<Learned>>,
+    /// None: it can't be read.
+    made: Option<Made>,
 }
 
 /// Numbers only, for the log.
@@ -152,6 +212,44 @@ impl Found {
     /// Whether it has tests of Bots.
     pub fn bot_tests(&self) -> bool {
         self.holds("project_eval_cases")
+    }
+
+    /**
+    What someone made in Platform themselves and no move carries, a line each, for the person to
+    confirm. `openbots`: the ids of the conversations OpenBot knows, asked only when there are
+    imported ones; one it doesn't know isn't from OpenBot. None: not known, as when either can't be
+    read.
+    */
+    pub fn made_there(
+        &self,
+        openbots: impl FnOnce() -> Result<BTreeSet<String>, String>,
+    ) -> Option<Vec<String>> {
+        let made = self.made.as_ref()?;
+        let conversations = made.elsewhere
+            || !made.imported.is_empty() && {
+                let known = openbots()
+                    .map_err(|detail| {
+                        log::warn!("[move] OpenBot's conversations can't be read: {detail}")
+                    })
+                    .ok()?;
+                made.imported
+                    .iter()
+                    .any(|ids| !ids.iter().any(|id| known.contains(id)))
+            };
+        let other = made.settings || OF_OTHER.split(' ').any(|table| self.holds(table));
+        Some(
+            [
+                (CHANNELS, OF_CHANNELS.iter().any(|table| self.holds(table))),
+                (CONVERSATIONS, conversations),
+                (NOTES, made.notes),
+                (SPACES, made.spaces),
+                (OTHER, other),
+            ]
+            .into_iter()
+            .filter(|(_, some)| *some)
+            .map(|(what, _)| what.to_owned())
+            .collect(),
+        )
     }
 
     /// How much of its Skills the move leaves out, by kind, none of it shown yet. None: not known.
@@ -284,6 +382,7 @@ pub fn found(ask: Ask) -> Result<Found, String> {
         skills: Skills::default(),
         deleted: None,
         learned: None,
+        made: None,
     };
     found.skills = skills(&found, ask)?;
     // Neither ends a move: what can't be read here is not known, and keeps the earlier OpenBot.
@@ -295,6 +394,9 @@ pub fn found(ask: Ask) -> Result<Found, String> {
         .ok();
     found.learned = learned(&found, ask)
         .map_err(|detail| unread("the learned Skills", detail))
+        .ok();
+    found.made = made(&found, ask)
+        .map_err(|detail| unread("what was made in the Platform", detail))
         .ok();
     Ok(found)
 }
@@ -400,6 +502,65 @@ fn learned(found: &Found, ask: Ask) -> Result<Vec<Learned>, String> {
             })
         })
         .collect()
+}
+
+/// `Made`. A table without a row is not asked.
+fn made(found: &Found, ask: Ask) -> Result<Made, String> {
+    let mut questions = Vec::new();
+    if found.holds("trajectory_guidance") {
+        questions.push(
+            "select json_build_array('notes')::text where exists (select from \
+             cpki.trajectory_guidance g where g.guidance is not null)"
+                .to_owned(),
+        );
+    }
+    if found.holds("learning_project_settings") {
+        questions.push(
+            "select json_build_array('settings')::text where exists (select from \
+             cpki.learning_project_settings s where s.updated_by is distinct from \
+             'policy:native-desktop-default')"
+                .to_owned(),
+        );
+    }
+    if found.holds("learning_containers") {
+        questions.push(format!(
+            "select json_build_array('spaces')::text where exists (select from \
+             cpki.learning_containers c where c.project_id not in {OPENBOTS_PROJECT} or not (c.id = \
+             '{SHARED_CONTAINER}' or c.id ~ '^user-[0-9a-f]{{32}}$'))"
+        ));
+    }
+    if found.holds("threads") {
+        // Not every version has each of these columns.
+        questions.push(format!(
+            "select json_build_array('elsewhere')::text where exists (select from cpki.threads t \
+             where t.deleted_at is null and t.project_id not in {OPENBOTS_PROJECT})"
+        ));
+        questions.push(format!(
+            "select json_build_array('imported', t.id, to_jsonb(t) ->> 'thread_id')::text from \
+             cpki.threads t where t.deleted_at is null and to_jsonb(t) ->> 'import_metadata' is \
+             not null and t.project_id in {OPENBOTS_PROJECT}"
+        ));
+    }
+    let mut made = Made::default();
+    if questions.is_empty() {
+        return Ok(made);
+    }
+    for line in lines(&ask(&found.database, &questions.join(" union all "))?) {
+        let unread = || "what was made in it can't be read".to_owned();
+        let mut parts = serde_json::from_str::<Vec<Option<String>>>(line)
+            .map_err(|_| unread())?
+            .into_iter()
+            .flatten();
+        match parts.next().as_deref() {
+            Some("notes") => made.notes = true,
+            Some("settings") => made.settings = true,
+            Some("spaces") => made.spaces = true,
+            Some("elsewhere") => made.elsewhere = true,
+            Some("imported") => made.imported.push(parts.collect()),
+            _ => return Err(unread()),
+        }
+    }
+    Ok(made)
 }
 
 /// The Skills as Platform itself shows them (`readable_project_workflows`, which leaves out what was
@@ -593,6 +754,147 @@ mod tests {
         ] {
             assert!(left(learned.as_deref(), spaces).is_none(), "{case}");
         }
+    }
+
+    #[test]
+    fn every_table_named_to_the_person_is_one_the_move_knows() {
+        let known: BTreeSet<&str> = lines(TABLES).collect();
+        let named: Vec<&str> = OF_OTHER.split(' ').chain(OF_CHANNELS.to_vec()).collect();
+        println!("{} tables", named.len());
+        assert!(named.iter().all(|table| known.contains(table)), "{named:?}");
+    }
+
+    /**
+    What someone made in Platform, asked of real PostgreSQL (`SCV1_PLATFORM_DATABASE_URL`, a scratch
+    server; skipped without it), in a database of its own. The rows of a Platform only OpenBot used
+    are none of it: its project, its key, its Learning spaces, its conversations and those it
+    imported, and what was cleared or deleted. Each thing made there is named, alone.
+    */
+    #[test]
+    fn what_someone_made_in_platform_is_told_from_openbots_own() {
+        let Ok(url) = std::env::var("SCV1_PLATFORM_DATABASE_URL") else {
+            return;
+        };
+        const ITS: &str = "openbot_move_made";
+        let psql = |database: &str, query: &str| -> Result<String, String> {
+            let out = std::process::Command::new("psql")
+                .args([&url, "-XqtA", "-v", "ON_ERROR_STOP=1", "-c"])
+                .arg(format!("\\connect {database}"))
+                .args(["-c", query])
+                .output()
+                .map_err(|error| error.to_string())?;
+            if out.status.success() {
+                Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+            } else {
+                Err(String::from_utf8_lossy(&out.stderr).into_owned())
+            }
+        };
+        psql("postgres", &format!("drop database if exists {ITS}")).unwrap();
+        psql("postgres", &format!("create database {ITS}")).unwrap();
+        for query in [
+            "create schema cpki",
+            "create table cpki.projects (id int, slug text, deleted_at timestamptz)",
+            "create table cpki.api_keys (project_id int, name text, deleted_at timestamptz)",
+            "create table cpki.learning_containers (project_id int, id text, name text)",
+            "create table cpki.learning_schedules (local_time text, time_zone text)",
+            "create table cpki.learning_project_schedules (project_id int, local_time text)",
+            "create table cpki.threads (id text, thread_id text, project_id int, import_metadata \
+             jsonb, deleted_at timestamptz)",
+            "create table cpki.run_events (thread_id text)",
+            "create table cpki.learning_thread_memberships (learning_container_id text)",
+            "create table cpki.memories (id text)",
+            "create table cpki.trajectory_guidance (guidance text)",
+            "create table cpki.learning_project_settings (updated_by text)",
+            "create table cpki.channels (id text)",
+            "create table cpki.channel_adapter_configs (id text)",
+            "create table cpki.channel_adapter_credentials (id text)",
+            "create table cpki.files (id text)",
+            "create table cpki.shell_contexts (id text)",
+            "insert into cpki.projects values (7, 'local-app', null), (6, 'local-app', now())",
+            "insert into cpki.api_keys values (7, 'Local evaluation', null)",
+            "insert into cpki.learning_schedules values ('02:00', 'Etc/UTC')",
+            "insert into cpki.learning_project_schedules values (7, null)",
+            "insert into cpki.learning_containers values (7, 'openbot', 'OpenBot'), \
+             (7, 'user-0123456789abcdef0123456789abcdef', 'Ada')",
+            "insert into cpki.threads values ('t1', null, 7, null, null), \
+             ('t2', 'chat-2', 7, '{\"source\": \"langgraph\"}', null), \
+             ('t3', null, 7, '{\"source\": \"langgraph\"}', now()), ('t4', null, 8, null, now())",
+            "insert into cpki.run_events values ('t1')",
+            "insert into cpki.learning_thread_memberships values ('openbot')",
+            "insert into cpki.memories values ('m1')",
+            "insert into cpki.trajectory_guidance values (null)",
+            "insert into cpki.learning_project_settings values ('policy:native-desktop-default')",
+            "insert into cpki.shell_contexts values ('s1')",
+        ] {
+            psql(ITS, query).unwrap();
+        }
+        let lines_now = || {
+            found(&mut |database, query| {
+                if query == DATABASES_QUERY {
+                    return Ok(format!("{ITS}\n"));
+                }
+                psql(database, query)
+            })
+            .unwrap()
+            .made_there(|| Ok(BTreeSet::from(["chat-2".to_owned()])))
+        };
+        let own = lines_now();
+        println!("only OpenBot's: {own:?}");
+        assert_eq!(own, Some(Vec::new()));
+        for (what, row, line) in [
+            ("a channel", "channels values ('mine')", CHANNELS),
+            (
+                "a channel's setup",
+                "channel_adapter_configs values ('mine')",
+                CHANNELS,
+            ),
+            (
+                "a channel's sign-in",
+                "channel_adapter_credentials values ('mine')",
+                CHANNELS,
+            ),
+            (
+                "an imported conversation",
+                "threads values ('mine', null, 7, '{}', null)",
+                CONVERSATIONS,
+            ),
+            (
+                "a conversation in another project",
+                "threads values ('mine', null, 8, null, null)",
+                CONVERSATIONS,
+            ),
+            ("a note", "trajectory_guidance values ('more')", NOTES),
+            (
+                "a space",
+                "learning_containers values (7, 'team', 'Team')",
+                SPACES,
+            ),
+            (
+                "a space in another project",
+                "learning_containers values (8, 'openbot', 'Other')",
+                SPACES,
+            ),
+            ("a file", "files values ('mine')", OTHER),
+            (
+                "a setting",
+                "learning_project_settings values ('person-1')",
+                OTHER,
+            ),
+        ] {
+            let table = row.split(' ').next().unwrap();
+            psql(ITS, &format!("create table kept as table cpki.{table}")).unwrap();
+            psql(ITS, &format!("insert into cpki.{row}")).unwrap();
+            let some = lines_now();
+            println!("{what}: {some:?}");
+            assert_eq!(some, Some(vec![line.to_owned()]), "{what}");
+            psql(ITS, &format!("truncate cpki.{table}")).unwrap();
+            psql(ITS, &format!("insert into cpki.{table} table kept")).unwrap();
+            psql(ITS, "drop table kept").unwrap();
+        }
+        assert_eq!(lines_now(), Some(Vec::new()));
+        psql(ITS, "alter table cpki.threads drop column project_id").unwrap();
+        assert_eq!(lines_now(), None, "never none");
+        psql("postgres", &format!("drop database {ITS}")).unwrap();
     }
 
     /**
