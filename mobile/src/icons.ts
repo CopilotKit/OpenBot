@@ -102,4 +102,3 @@ export { default as IconArchiveOff } from "@tabler/icons-react-native/IconArchiv
 export { default as IconArrowDown } from "@tabler/icons-react-native/IconArrowDown";
 export { default as IconFilter } from "@tabler/icons-react-native/IconFilter";
 export { default as IconGripVertical } from "@tabler/icons-react-native/IconGripVertical";
-export { default as IconMessage } from "@tabler/icons-react-native/IconMessage";
