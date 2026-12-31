@@ -47,6 +47,10 @@
  * - feature-gates.ts: shared/feature-gates.ts, word for word, so a feature this OpenBot doesn't have set up
  *   reads on the phone as it does in the web app ("Slack isn't available on this OpenBot yet."), never sending
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
+ * - membership-words.ts: shared/membership-words.ts, word for word, so a shared conversation's membership lines
+ *   ("You added Grace and Lin", "Lin left", "Ada made Grace the owner", "Ada took over this conversation") read on
+ *   the phone as they do in the web app.
+ *   Each app kept its own copy of these words, and the two drifted.
  * - outside-steps.ts: shared/outside-steps.ts, word for word, so a step in another product's screens (turning
  *   on ChatGPT's device code sign-in) reads on the phone as it does in the web app, held to the same docs.
  * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
@@ -83,6 +87,7 @@ export const COPIED = [
   "approval-outcomes.ts",
   "approval-settings-words.ts",
   "feature-gates.ts",
+  "membership-words.ts",
   "outside-steps.ts",
   "retry-wait.ts",
   "sign-in-wait.ts",

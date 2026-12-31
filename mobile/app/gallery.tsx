@@ -126,10 +126,8 @@ import {
   SharedHeading,
   Waits,
 } from "../src/shared-conversation/shared-conversation";
-import {
-  type MembershipEvent,
-  typingLine,
-} from "../src/shared-conversation/words";
+import { typingLine } from "../src/shared-conversation/words";
+import type { MembershipEvent } from "../src/shared-copy/membership-words";
 import { SubthreadsGallery } from "../src/subthreads/gallery";
 
 const BOTS = [

@@ -1,3 +1,4 @@
+import { listSaid } from "@openbot/shared/membership-words";
 import { Link } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import { ChannelAvatar } from "@/components/channels/avatar";
@@ -189,12 +190,6 @@ const ACTION_ICONS: Record<string, IconLike> = {
 };
 
 const iconOf = (action: string): IconLike => ACTION_ICONS[action] ?? IconUsers;
-
-/** A list of names as a sentence says it. */
-function listSaid(names: readonly string[]): string {
-  if (names.length <= 1) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-}
 
 /** What a call asks for, before it has an answer: "this" conversation when none was named. */
 export function askedTitle(args: Record<string, unknown>): string {
