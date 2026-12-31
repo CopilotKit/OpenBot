@@ -1467,6 +1467,15 @@ components:
             that carries a newest message (lastMessageAt set); absent from a
             server older than this, and then the client knows nothing of who
             wrote it.
+        unreadMentions:
+          type: integer
+          minimum: 0
+          description: >-
+            How many messages have @mentioned the person this message is sent
+            to since they last read the conversation, counting this one, as the
+            conversation's unreadMentions in the list says it. Present only on
+            a newest message that @mentions them; absent on every other
+            message, and then the client keeps the count it has.
         lastMessageIsNotice:
           type: boolean
           description: >-

@@ -160,8 +160,8 @@ a connector an administrator gave the Bot that its owner had connected; the scre
 
 ### Roles on a Bot (Bot Admin)
 
-Where the server offers Bot Admin (`botAdmin` on getDeployment: only to organizations it names for
-testing, off everywhere else), every Bot has one **owner**, a person, and can be shared with people
+Where the server offers Bot Admin (`botAdmin` on getDeployment: every organization where the new design
+is on, and the organizations it names for testing; never the personal edition), every Bot has one **owner**, a person, and can be shared with people
 and teams in one of two roles:
 
 | Who           | Chats with it | Changes it (instructions, connectors, routines, model, sharing) | Deletes it | Gives it to a new owner |

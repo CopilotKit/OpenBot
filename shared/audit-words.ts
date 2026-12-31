@@ -60,7 +60,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "personal_ai_connection.default_changed": "Change your default AI",
   "service_terms.accepted": "Agree to the terms",
   "support_access.turned_on": "Turn on support access",
-  "support_access.changed": "Change how long support access lasts",
+  "support_access.changed": "Change when support access ends",
   "support_access.turned_off": "Turn off support access",
   "support_session.entered": "Enter as support",
   "support_session.exited": "Leave a support session",

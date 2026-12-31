@@ -133,8 +133,13 @@ function ReconnectOne() {
      */
     if (address) {
       started.current = true;
+      /*
+       * Just for the person, as the import adds what it can and as Add custom MCP offers by default:
+       * an app they used on their own elsewhere is never added for everyone unasked. Always said, as
+       * the server reads it left out as everyone for an admin (lib/audience.ts).
+       */
       return addAtAddress.mutate(
-        { title: name, url: address },
+        { title: name, url: address, visibility: "private" },
         {
           onSuccess: (outcome) => {
             if (outcome.added) return open(outcome.server.id);

@@ -1,8 +1,5 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
-import type {
-  SupportAccess,
-  SupportAccessDuration,
-} from "@/lib/api/generated/model";
+import type { SupportAccess } from "@/lib/api/generated/model";
 import {
   exitSupportSession,
   turnOffSupportAccess,
@@ -16,13 +13,16 @@ import { forgetSupportSession } from "./session-memory";
 
 const FALLBACK = "Couldn't change support access. Try again in a moment.";
 
-/** Turn support access on for 4 hours, 24 hours or 7 days from now. The answer goes in the cache. */
+/**
+ * Turn support access on until the time the admin picked; already on, its end moves there. The answer
+ * goes in the cache.
+ */
 export function turnOnSupportAccessMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: (duration: SupportAccessDuration): Promise<SupportAccess> =>
+    mutationFn: (expiresAt: string): Promise<SupportAccess> =>
       turnOnSupportAccess(
         organizationId(),
-        { duration },
+        { expiresAt },
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
       ),

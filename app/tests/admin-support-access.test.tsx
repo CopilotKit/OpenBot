@@ -21,13 +21,16 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { localInput, whenWords } from "@/lib/support-access/words";
 import { queryClient } from "@/query-client";
 import { deploymentBody } from "./admin-settings-api";
 import { recordStorageWrites } from "./refused-storage";
 import {
   ACCESS_OFF,
   ACCESS_ON,
+  RECENT_GRANTS,
   SUPPORT_REFUSAL,
 } from "./settings-tool-cards-support.calls";
 import { settleReactWork } from "./settle-react-work";
@@ -36,7 +39,8 @@ import { settleReactWork } from "./settle-react-work";
  * Support access, through the API's own addresses and answers (getSupportAccess, turnOnSupportAccess,
  * turnOffSupportAccess, getSupportSession, exitSupportSession), faked at the fetch boundary:
  *
- * - an admin turns support access on for the length they chose, and off again;
+ * - an admin turns support access on until the date and time they picked, inside the window the
+ *   server said, and off again;
  * - Admin lists Support access only where Bot admin is offered;
  * - a tab the server's support entry sent here shows the support session's bar, and Exit ends the
  *   session and goes to the ended page; a session that ends by itself goes there too; a tab nobody
@@ -67,6 +71,8 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 const ORG = "/api/v2/organizations/default";
 const ACCESS = `${ORG}/support-access`;
 const SESSION = `${ORG}/support-session`;
@@ -206,24 +212,43 @@ async function draw(page: () => React.ReactNode) {
   );
 }
 
-test("an admin turns support access on for the length they chose, then off", async () => {
-  const view = await draw(SupportAccessPage);
-  const lengths = await view.findByRole("radiogroup");
-  // Three lengths, 24 hours chosen first; the admin picks 7 days.
-  const radios = within(lengths).getAllByRole("radio");
-  expect(radios).toHaveLength(3);
-  const day = within(lengths).getByRole("radio", { name: "24 hours" });
-  const week = within(lengths).getByRole("radio", { name: "7 days" });
-  expect(day.getAttribute("aria-checked")).toBe("true");
-  fireEvent.click(week);
-  await waitFor(() => expect(week.getAttribute("aria-checked")).toBe("true"));
+/** The Ends field, a date and time in this browser's own time. */
+const endsField = (view: ReturnType<typeof render>) =>
+  view.findByLabelText("Ends") as Promise<HTMLInputElement>;
 
+test("an admin turns support access on until the date and time they picked, then off", async () => {
+  const opened = Date.now();
+  const view = await draw(SupportAccessPage);
+  const ends = await endsField(view);
+  const seen = Date.now();
+  // 24 hours from when the page opened is filled in, to the minute, held to the server's window.
+  expect(ends.type).toBe("datetime-local");
+  const offered = new Date(ends.value).getTime();
+  expect(offered).toBeGreaterThanOrEqual(opened + 24 * HOUR - 60_000);
+  expect(offered).toBeLessThanOrEqual(seen + 24 * HOUR);
+  expect(ends.min).toBe(localInput(new Date(ACCESS_OFF.earliestExpiresAt)));
+  expect(ends.max).toBe(localInput(new Date(ACCESS_OFF.latestExpiresAt)));
+
+  // Past the latest end: said under the field, and Turn on sends nothing.
+  const person = userEvent.setup({ document });
+  await person.clear(ends);
+  await person.type(ends, localInput(new Date(Date.now() + 100 * DAY)));
+  await waitFor(() => expect(ends.getAttribute("aria-invalid")).toBe("true"));
+  expect(
+    view.getByRole("button", { name: "Turn on" }).hasAttribute("disabled"),
+  ).toBeTrue();
+
+  // The admin picks three days ahead.
+  const picked = localInput(new Date(Date.now() + 3 * DAY));
+  await person.clear(ends);
+  await person.type(ends, picked);
+  await waitFor(() => expect(ends.getAttribute("aria-invalid")).toBeNull());
   fireEvent.click(view.getByRole("button", { name: "Turn on" }));
   await waitFor(() => expect(writes).toHaveLength(1));
   expect(writes[0]).toMatchObject({
     method: "PUT",
     path: ACCESS,
-    body: { duration: "7d" },
+    body: { expiresAt: new Date(picked).toISOString() },
   });
   expect(writes[0]?.idempotencyKey).toMatch(/^[0-9a-f]{32}$/);
 
@@ -240,6 +265,15 @@ test("an admin turns support access on for the length they chose, then off", asy
       row.getAttribute("data-support-grant"),
     ),
   ).toEqual(["grant_now", "grant_last_week", "grant_last_month"]);
+  // History says the end each grant was set to: the picked one, and an older grant's too.
+  expect(
+    view.container.querySelector('[data-support-grant="grant_now"]')
+      ?.textContent,
+  ).toContain(whenWords(ACCESS_ON.current.expiresAt));
+  expect(
+    view.container.querySelector('[data-support-grant="grant_last_month"]')
+      ?.textContent,
+  ).toContain(`Set to end ${whenWords(RECENT_GRANTS[1]?.expiresAt ?? "")}`);
   expect(
     view.container.querySelectorAll("[data-support-entry]").length,
   ).toBeGreaterThan(0);
@@ -292,14 +326,14 @@ test("Admin lists Support access only where Bot admin is offered, and the page a
 
 test("Bot admin switched off while the page is open reads the gate again, and the page goes", async () => {
   const view = await draw(SupportAccessPage);
-  await view.findByRole("radiogroup");
+  await endsField(view);
   const gateReads = () =>
     asked.filter((one) => one.path === `${ORG}/deployment`).length;
   const before = gateReads();
   botAdmin = false;
   await queryClient.invalidateQueries({ queryKey: ["support-access"] });
   await waitFor(() => expect(gateReads()).toBeGreaterThan(before));
-  await waitFor(() => expect(view.queryByRole("radiogroup")).toBeNull());
+  await waitFor(() => expect(view.queryByLabelText("Ends")).toBeNull());
 });
 
 test("a tab nobody entered from never asks for a support session", async () => {
