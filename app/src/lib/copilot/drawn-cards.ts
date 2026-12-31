@@ -95,10 +95,12 @@ export type OfferedHere = {
 
 /**
  * Settings tools that exist only in the new design, by name: arranging the Bot rail has no place in
- * today's sidebar. Their cards are declared only where the new design is on.
+ * today's sidebar, and searching connectors by what they do is the new design's Add connector. Their
+ * cards are declared only where the new design is on.
  */
 const REDESIGN_SETTINGS_TOOLS: ReadonlySet<string> = new Set([
   "arrange_my_bots",
+  "find_connectors",
 ]);
 
 /**
