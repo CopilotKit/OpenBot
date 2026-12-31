@@ -463,6 +463,7 @@ impl OwnedChild {
                 if Instant::now() >= deadline {
                     return false;
                 }
+                // exact-wait: polls this app's own child's process group ending.
                 thread::sleep(INTERVAL);
             }
         };
@@ -943,6 +944,7 @@ fn gone_within(known: Known, group: bool, limit: Duration) -> bool {
         if Instant::now() >= deadline {
             return false;
         }
+        // exact-wait: polls a process on this computer ending.
         thread::sleep(INTERVAL);
     }
 }

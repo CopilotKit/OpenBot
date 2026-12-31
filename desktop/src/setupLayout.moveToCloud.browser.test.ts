@@ -1,5 +1,6 @@
 import { describe, expect } from "bun:test";
 import { test } from "../../tests/support/browser-test";
+import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import {
@@ -497,15 +498,13 @@ describe.concurrent.skipIf(!asked)(
             name: "Before your earlier OpenBot is removed",
           })
           .waitFor();
-        expect(
-          await page
-            .getByRole("button", { name: "Remove earlier OpenBot" })
-            .count(),
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Remove earlier OpenBot" }).count(),
         ).toBe(1);
-        expect(
-          await page.getByRole("button", { name: "Finish the move" }).count(),
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Finish the move" }).count(),
         ).toBe(0);
-        expect(await page.getByRole("checkbox").count()).toBe(1);
+        await expectSettled(() => page.getByRole("checkbox").count()).toBe(1);
         const said = await page.evaluate(
           () => document.querySelector("main")?.textContent ?? "",
         );
@@ -541,14 +540,12 @@ describe.concurrent.skipIf(!asked)(
           "Your earlier OpenBot isn't removed: it stays stopped on this computer, with its conversations and saved keys, and its routines are off. You can remove it later in Settings > Computer > Earlier OpenBot on this computer.",
         );
         expect(before).not.toContain("can't be recovered");
-        expect(await page.getByRole("checkbox").count()).toBe(0);
-        expect(
-          await page
-            .getByRole("button", { name: "Remove earlier OpenBot" })
-            .count(),
+        await expectSettled(() => page.getByRole("checkbox").count()).toBe(0);
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Remove earlier OpenBot" }).count(),
         ).toBe(0);
-        expect(
-          await page.getByRole("button", { name: "Save a copy" }).count(),
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Save a copy" }).count(),
         ).toBe(1);
         await page.getByRole("button", { name: "Finish the move" }).click();
         // Whichever the finish came to: the result, or that no move was waiting.
@@ -570,9 +567,11 @@ describe.concurrent.skipIf(!asked)(
           "Keep OpenBot on this computer",
           "Use OpenBot on this computer",
         ])
-          expect(await page.getByRole("button", { name }).count()).toBe(0);
-        expect(
-          await page.getByRole("button", { name: "Open OpenBot" }).count(),
+          await expectSettled(() =>
+            page.getByRole("button", { name }).count(),
+          ).toBe(0);
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Open OpenBot" }).count(),
         ).toBe(1);
         for (const line of [
           "You're on OpenBot Cloud",

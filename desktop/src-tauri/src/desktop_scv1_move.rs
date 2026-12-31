@@ -6250,7 +6250,7 @@ impl RegularHere for ThisRegular {
             })
         }) {
             log::warn!(
-                "[scv1 move] its Platform's back end didn't say it started: {}",
+                "[scv1 move] its Platform's backend didn't say it started: {}",
                 said(problem)
             );
         }

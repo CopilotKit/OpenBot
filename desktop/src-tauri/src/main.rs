@@ -9126,6 +9126,7 @@ impl uninstall::Computer for ThisComputerAtUninstall {
             if answered.is_ok() {
                 break;
             }
+            // exact-wait: polls the engine in this computer's own OpenBot machine.
             std::thread::sleep(std::time::Duration::from_secs(2));
             answered = acquire::machine_api_answers(name);
         }
