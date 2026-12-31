@@ -417,7 +417,7 @@ function BrowserWindow({
       {/* The window over the app: the browser's frame, lifted off the dimmed page under it. */}
       <div
         ref={frame}
-        className="pointer-events-auto relative flex w-full min-w-0 flex-col overflow-clip rounded-xl border border-border bg-background shadow-2xl"
+        className="computer-window-frame pointer-events-auto relative flex w-full min-w-0 flex-col overflow-clip rounded-xl border border-border bg-background shadow-2xl"
         style={width === undefined ? undefined : { width }}
       >
         {offer ? (
@@ -1706,6 +1706,7 @@ export function ComputerView({
             aria-label="The Bot's screen"
             initialFocus={closeButton}
             finalFocus={focusAfterClose}
+            data-live={settled ? undefined : ""}
             className={`computer-window fixed inset-0 z-50 flex flex-col overflow-y-auto outline-none ${settled ? "p-2 sm:p-8" : "p-2 sm:p-4"}`}
           >
             {/*

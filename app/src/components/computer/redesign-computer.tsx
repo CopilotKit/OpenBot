@@ -204,7 +204,7 @@ export function ComputerRequestCard({
   const { control, busy, change, someoneElse, problem } =
     useComputerControl(botId);
   const bot = useQuery(agentQueryOptions(botId)).data;
-  const who = useWho(botId);
+  const who = useWho(botId, bot?.name);
   const panel = useSidePanelIfAny();
   const holding = control?.holder === "human" && !someoneElse;
   const requestId = currentRequestId(control?.request, toolCallId);
@@ -212,7 +212,8 @@ export function ComputerRequestCard({
   const thumbnail = useThumbnail(botId, true);
   const inPanel =
     panel?.current?.name === COMPUTER_PANEL && panel.current.bot === botId;
-  const finish = bot ? finishAttributes(bot.avatarSeed) : {};
+  // The Bot's saved finish; until its record is read, none (the page's own).
+  const finish = bot ? finishAttributes(bot.avatarSeed, bot.finish) : {};
 
   const openPanel = () => {
     if (panel && !inPanel) openIn(panel, { botId, name: who });

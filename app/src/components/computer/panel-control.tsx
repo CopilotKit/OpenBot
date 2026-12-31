@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { IconDeviceDesktop, IconEye, IconPointer } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
@@ -7,6 +8,10 @@ import {
   waitingReason,
 } from "@/lib/computers/control";
 import { watchComputer } from "@/lib/computers/panel-view";
+import {
+  activityState,
+  computerStatusQueryOptions,
+} from "@/lib/computers/queries";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { useSignInAtWheel } from "@/lib/passwords/at-wheel";
 import { passwordKeys } from "@/lib/passwords/queries";
@@ -46,6 +51,7 @@ export function ComputerPanelControl({
   const holding =
     control?.holder === "human" && !control.transitioning && !someoneElse;
   const signIn = useSignInAtWheel(control, holding);
+  const activity = useQuery(computerStatusQueryOptions(botId)).data?.activity;
   if (!control) return null;
   const requestId = control.request?.id;
   const failed = problem ? (
@@ -134,11 +140,20 @@ export function ComputerPanelControl({
     );
   }
 
+  /*
+   * In use or ready, where the server says (`activity`, read with the screen's own status, which never wakes the
+   * computer). An older server doesn't say: then only who has the wheel, as the control read gives it.
+   */
+  const state = activity ? activityState(activity) : null;
   const status = control.transitioning
     ? "Finishing the current action…"
     : someoneElse
       ? "Someone else has control"
-      : `${who} has control`;
+      : state === "working"
+        ? `${who} is using the computer`
+        : state === "idle"
+          ? "Ready"
+          : `${who} has control`;
   return (
     <div className="computer-status">
       <span>

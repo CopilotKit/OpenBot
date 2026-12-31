@@ -78,6 +78,10 @@ type Wheel = {
 
 /** The computer's wheel as the server holds it now. */
 let wheel: Wheel = { holder: "bot", requested: false };
+/** What the server says the computer is doing (`ComputerStatus.activity`), or nothing, as an older server. */
+let activity:
+  | { state: string; since: string | null; conversation: null }
+  | undefined;
 /** Every call the app made, as `METHOD path` with the body it sent. */
 const calls: { line: string; body: unknown }[] = [];
 
@@ -154,6 +158,13 @@ beforeAll(() => {
           computer: "bot",
         },
       });
+    // The computer's status: running, and in use as `activity` says; an older server sends no activity.
+    if (path.endsWith("/computers/ops"))
+      return Response.json({
+        botId: "ops",
+        state: "ready",
+        ...(activity ? { activity } : {}),
+      });
     if (path.endsWith("/screenshot"))
       return Response.json({
         base64: "AAAA",
@@ -178,6 +189,7 @@ afterEach(() => {
   queryClient.clear();
   calls.length = 0;
   wheel = { holder: "bot", requested: false };
+  activity = undefined;
 });
 
 afterAll(async () => {
@@ -406,4 +418,47 @@ test("a Bot asking for the person badges the heading's button and opens nothing 
   expect(view.queryByRole("complementary")).toBeNull();
   expect(button.getAttribute("aria-expanded")).toBe("false");
   expect(asksForTheWheel()).toEqual([]);
+});
+
+test("the panel says the computer is in use only where the server says so; an older server's says who has control", async () => {
+  activity = {
+    state: "working",
+    since: "2026-12-31T00:00:00.000Z",
+    conversation: null,
+  };
+  const view = inFrame(<ComputerPanelButton botId="ops" name="Operations" />);
+  fireEvent.click(await view.findByRole("button", { name: "Open computer" }));
+  const panel = await view.findByRole("complementary", { name: "Computer" });
+  await within(panel).findByText("Operations is using the computer");
+  cleanup();
+  queryClient.clear();
+
+  // A state this app doesn't know reads as in use; idle is Ready.
+  activity = { state: "streaming", since: null, conversation: null };
+  const later = inFrame(<ComputerPanelButton botId="ops" name="Operations" />);
+  fireEvent.click(await later.findByRole("button", { name: "Open computer" }));
+  await within(
+    await later.findByRole("complementary", { name: "Computer" }),
+  ).findByText("Operations is using the computer");
+  cleanup();
+  queryClient.clear();
+
+  activity = { state: "idle", since: null, conversation: null };
+  const idle = inFrame(<ComputerPanelButton botId="ops" name="Operations" />);
+  fireEvent.click(await idle.findByRole("button", { name: "Open computer" }));
+  await within(
+    await idle.findByRole("complementary", { name: "Computer" }),
+  ).findByText("Ready");
+  cleanup();
+  queryClient.clear();
+
+  // No activity at all: nothing is claimed about use, only who holds the wheel.
+  activity = undefined;
+  const older = inFrame(<ComputerPanelButton botId="ops" name="Operations" />);
+  fireEvent.click(await older.findByRole("button", { name: "Open computer" }));
+  const olderPanel = await older.findByRole("complementary", {
+    name: "Computer",
+  });
+  await within(olderPanel).findByText("Operations has control");
+  expect(within(olderPanel).queryByText(/using the computer|Ready/)).toBeNull();
 });

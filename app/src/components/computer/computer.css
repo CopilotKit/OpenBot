@@ -19,7 +19,9 @@
 }
 
 /* `.wHead`: 56 tall, 19 in and 20 from the right. */
-:root[data-redesign] .side-panel[data-panel="computer"] .side-panel-head {
+:root[data-redesign]
+  .side-panel[data-panel="computer"]:not([data-compact])
+  .side-panel-head {
   gap: 5px 6px;
   padding: 0 20px 0 19px;
 }
@@ -353,6 +355,11 @@
   font-weight: 480;
 }
 
+/* `.decisionBox .choices button`: the main one at 570. */
+:root[data-redesign] .computer-request .computer-button[data-primary] {
+  font-weight: 570;
+}
+
 :root[data-redesign] .computer-thumbnail {
   position: absolute;
   top: 50%;
@@ -486,6 +493,35 @@
 }
 
 /* ---------- The full-size view ---------- */
+
+/*
+ * `#computerWindow`: the live screen 36px in from every edge of a wide window, at 3px corners; on a phone it takes the
+ * whole screen. The window keeps its page's own shape inside that room (`useFittedWidth`), so a tall sign-in window
+ * is never squeezed to a sliver.
+ */
+:root[data-redesign] .computer-window[data-live] {
+  padding: 36px;
+}
+
+:root[data-redesign] .computer-window[data-live] > div {
+  height: calc(100svh - 72px);
+  min-height: calc(100svh - 72px);
+}
+
+:root[data-redesign] .computer-window-frame {
+  border-radius: var(--radius-md);
+}
+
+@media (max-width: 820px) {
+  :root[data-redesign] .computer-window[data-live] {
+    padding: 0;
+  }
+
+  :root[data-redesign] .computer-window[data-live] > div {
+    height: 100svh;
+    min-height: 100svh;
+  }
+}
 
 /* `.pcConfirm`: 424 wide at most, 24 inside, on the glass, 17px title, 14px copy, buttons at the end. */
 :root[data-redesign] .computer-confirm {
