@@ -113,3 +113,5 @@ export { default as IconColorFilter } from "@tabler/icons-react-native/IconColor
 export { default as IconDeviceDesktopDown } from "@tabler/icons-react-native/IconDeviceDesktopDown";
 export { default as IconHelpCircle } from "@tabler/icons-react-native/IconHelpCircle";
 export { default as IconMessageQuestion } from "@tabler/icons-react-native/IconMessageQuestion";
+// The new design's own glyphs where Tabler has no match (src/design-glyphs.tsx): the Bots tab's round Subthreads mark.
+export { IconMessageRound } from "./design-glyphs";

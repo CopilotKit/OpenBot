@@ -6,7 +6,6 @@ import { Uniwind, useUniwind } from "uniwind";
 import { AppearanceHelpGallery } from "../src/account/appearance-help-gallery";
 import type { CheckInItem } from "../src/api";
 import type {
-  BotOrder,
   ConversationMessage,
   ConversationWait,
   ModelChoiceInput,
@@ -99,12 +98,7 @@ import {
   IconTrash,
 } from "../src/icons";
 import { MainChatGallery } from "../src/main-chat/gallery";
-import { BotRow, GripGlyph } from "../src/personal-order/bot-row";
-import { GroupHeading } from "../src/personal-order/group-heading";
-import {
-  GroupSheet,
-  type GroupSheetFor,
-} from "../src/personal-order/group-sheet";
+import { BotsTabGallery } from "../src/personal-order/bots-gallery";
 import { PHONE_PROVIDERS, startingForm } from "../src/setup";
 // The new design's shared conversation (M7).
 import { DriverBar } from "../src/shared-conversation/driver-bar";
@@ -304,121 +298,6 @@ function ProviderKeySample({ id }: { id: string }) {
         form={form}
         busy={false}
         onChange={setForm}
-      />
-    </View>
-  );
-}
-
-/** The Bots tab's parts in the new design (src/personal-order), in the design's states. */
-const SAMPLE_ORDER: BotOrder = {
-  entries: [
-    { kind: "bot", bot: { botId: "research", pinned: true, placed: true } },
-    {
-      kind: "group",
-      group: {
-        id: "grp_product",
-        name: "Product team",
-        folded: false,
-        bots: [{ botId: "analyst", pinned: false, placed: true }],
-        createdAt: "2026-12-20T09:00:00Z",
-        updatedAt: "2026-12-20T09:00:00Z",
-      },
-    },
-    { kind: "bot", bot: { botId: "writer", pinned: false, placed: true } },
-  ],
-};
-const SAMPLE_BOTS = [
-  {
-    id: "research",
-    name: "Research",
-    title: "Finds things out and writes them up",
-  },
-  { id: "analyst", name: "Analyst", title: "Reads the numbers" },
-  { id: "writer", name: "Writer", title: "Drafts and edits" },
-];
-function BotsTabSamples() {
-  const [sheet, setSheet] = useState<GroupSheetFor | null>(null);
-  const [folded, setFolded] = useState(false);
-  const none = async () => null;
-  return (
-    <View className="-mx-4">
-      <GroupHeading
-        name="Product team"
-        count={2}
-        folded={folded}
-        first
-        grip={<GripGlyph />}
-        canMoveUp={false}
-        canMoveDown
-        onToggle={() => setFolded(!folded)}
-        onChoose={() => {}}
-      />
-      <BotRow
-        bot={{
-          id: "research",
-          name: "Research",
-          title: "Finds things out and writes them up",
-        }}
-        needsYou={false}
-        pinned
-        grip={<GripGlyph />}
-        onOpen={() => {}}
-        onChat={() => {}}
-      />
-      <BotRow
-        bot={{
-          id: "analyst",
-          name: "Analyst",
-          title: "Reads the numbers",
-          avatarSeed: "analyst",
-        }}
-        needsYou
-        pinned={false}
-        grip={<GripGlyph />}
-        onOpen={() => {}}
-        onChat={() => {}}
-      />
-      <BotRow
-        bot={{ id: "writer", name: "Writer", title: "" }}
-        needsYou={false}
-        pinned={false}
-        onOpen={() => {}}
-        onChat={() => {}}
-      />
-      <GroupHeading
-        name="Légal & compliance"
-        count={3}
-        folded
-        canMoveUp
-        canMoveDown={false}
-        onToggle={() => {}}
-        onChoose={() => {}}
-      />
-      <View className="flex-row gap-2 px-4 pt-3">
-        <Button
-          size="sm"
-          onPress={() => setSheet({ kind: "new", botIds: ["writer"] })}
-        >
-          New group
-        </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          onPress={() => {
-            const group = SAMPLE_ORDER.entries[1]?.group;
-            if (group) setSheet({ kind: "edit", group });
-          }}
-        >
-          Edit group
-        </Button>
-      </View>
-      <GroupSheet
-        open={sheet}
-        order={SAMPLE_ORDER}
-        bots={SAMPLE_BOTS}
-        onClose={() => setSheet(null)}
-        onCreate={none}
-        onEdit={none}
       />
     </View>
   );
@@ -686,7 +565,7 @@ export default function Gallery() {
           </View>
         </Part>
         <Part only={params.only} title="Bots tab (new design)">
-          <BotsTabSamples />
+          <BotsTabGallery />
         </Part>
         <Part only={params.only} title="Subthreads, in the new design">
           <SubthreadsGallery />
