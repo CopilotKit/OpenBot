@@ -33,7 +33,6 @@ import {
   ChangeRows,
 } from "./admin-card-parts";
 import type { ChangeLine } from "./admin-tool-results";
-import { useBotFinishes } from "@/components/chief-of-staff/coverage-rows";
 import { BotCardFrame, type StateWords, useAskedBot } from "./bot-card-frame";
 import {
   type BotSharedConversationsResult,
@@ -452,7 +451,6 @@ export function BotSharedConversationsCard({
   const result = botSharedConversationsResultOf(output);
   const action = result?.action ?? conversationsActionOf(args.action) ?? "list";
   const asked = useAskedBot(args);
-  const finishes = useBotFinishes();
   const done = result !== null && state === "done";
   const words: StateWords = { ...CONVERSATION_WORDS[action] };
   if (result?.action === "list")

@@ -40,7 +40,7 @@ function Page() {
               <FinishPickerTrigger
                 controls={`finish-${bot.id}`}
                 expanded={false}
-                finish={bot.finish}
+                finish={bot.finish ?? null}
                 name={bot.name}
                 onToggle={() => {}}
                 seed={bot.avatarSeed}

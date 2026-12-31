@@ -500,14 +500,14 @@ function decisionOf(status: string): "allowed" | "denied" | undefined {
   return undefined;
 }
 
-/** What comes of it, beside its mark and the orb of the Bot it names. */
+/** What comes of it, beside its mark and the orb of the Bot it names, where it names one. */
 function OutcomeLine({
   icon: Icon,
   bot,
   children,
 }: {
   icon: IconLike;
-  bot: Bot;
+  bot?: Bot;
   children: React.ReactNode;
 }) {
   return (
@@ -516,7 +516,7 @@ function OutcomeLine({
       role="status"
     >
       <Icon className="size-4 shrink-0" />
-      <CardBotOrb bot={bot} size={18} />
+      {bot ? <CardBotOrb bot={bot} size={18} /> : null}
       <span>{children}</span>
     </p>
   );

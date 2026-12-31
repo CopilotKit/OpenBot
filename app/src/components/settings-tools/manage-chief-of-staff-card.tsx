@@ -285,7 +285,6 @@ function BotAvatar({
   avatarSeed?: string | undefined;
   finish?: string | null | undefined;
 }) {
-  const finishes = useBotFinishes();
   return (
     <CardBotOrb
       bot={{

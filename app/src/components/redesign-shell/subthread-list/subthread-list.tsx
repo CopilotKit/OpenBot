@@ -369,7 +369,6 @@ export function ScopedList({
         finish={finishOf(row)}
         mentions={mentionCount(row.channel, openId)}
         unread={isUnread(row.channel, openId)}
-        mentions={mentionCount(row.channel, openId)}
         working={isWorking(row.channel, delegating)}
       />
     );

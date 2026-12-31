@@ -245,7 +245,6 @@ function HandoffRow({
           <Item size="sm">
             <ItemMedia>
               <CardBotOrb bot={to} size={28} />
-
             </ItemMedia>
             <ItemContent className="min-w-0">
               <ItemTitle>{to.name}</ItemTitle>
