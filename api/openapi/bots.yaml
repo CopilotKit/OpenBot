@@ -124,8 +124,8 @@ paths:
         that AG-UI address, which the server checks before saving. A key, when
         given, is stored encrypted and never returned. Asking for isolated
         needs the caller's Isolated Bots switch and a deployment that can give
-        a Bot a computer of its own. connectedApps none starts it with none
-        of the caller's connected apps (see BotConnectedApps). A repeated
+        a Bot a computer of its own. With connectedApps none, it starts with
+        none of the caller's connected apps (see BotConnectedApps). A repeated
         request with the same Idempotency-Key and body returns the first
         result.
       security:
@@ -497,9 +497,9 @@ paths:
         hasCallbackToken are false. Its runs send no key until the caller
         sets one with updateBot's auth. The copy keeps a computer of its own
         only when the caller may give it one. Needs the caller's Bots switch.
-        The copy holds none of the original's grants; connectedApps none also
-        starts it with none of the caller's connected apps (see
-        BotConnectedApps). No body copies it as before.
+        With connectedApps none, the copy starts with none of the caller's
+        connected apps (see BotConnectedApps). Sent with no body, it is
+        copied as before.
       security:
         - webSession: []
         - appOAuth: [bots:write]
