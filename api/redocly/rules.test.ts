@@ -77,6 +77,12 @@ test("each convention is enforced", () => {
     (parameter: { $ref?: string }) =>
       parameter.$ref !== "#/components/parameters/Cursor",
   );
+  // A JSON answer with no example, which the app's mocks are made from.
+  const listBots = broken.paths[BOTS].get.responses["200"];
+  broken.paths[BOTS].get.responses["200"] = {
+    description: listBots.description ?? "The Bots.",
+    content: { "application/json": { schema: { type: "object" } } },
+  };
   // Not OpenAPI 3.1.
   broken.openapi = "3.0.3";
 
@@ -87,6 +93,7 @@ test("each convention is enforced", () => {
     "openbot/idempotency-key-on-writes",
     "openbot/problem-details-errors",
     "openbot/cursor-paging",
+    "openbot/success-examples",
     "openbot/openapi-3-1",
   ]) {
     expect(rules).toContain(rule);
@@ -172,6 +179,31 @@ test("an area's own problem must be the shared one and more", () => {
   expect(lint(extended).map((found) => found.ruleId)).toContain(
     "openbot/problem-details-errors",
   );
+});
+
+test("no generated client or mock reaches for a library the apps don't have", () => {
+  /*
+   * An answer with no example was mocked with faker, which no app depends on, and the app's
+   * typecheck broke on a pull request that only changed the spec. success-examples refuses the
+   * spec; this refuses what was generated from it, whatever else would bring faker in.
+   */
+  const generated = [
+    "app/src/lib/api/generated",
+    "mobile/src/api/generated",
+    "extension/src/shared/generated",
+  ];
+  const importing: string[] = [];
+  for (const folder of generated) {
+    for (const file of new Bun.Glob("**/*.ts").scanSync(join(ROOT, folder))) {
+      if (
+        readFileSync(join(ROOT, folder, file), "utf8").includes(
+          "@faker-js/faker",
+        )
+      )
+        importing.push(`${folder}/${file}`);
+    }
+  }
+  expect(importing).toEqual([]);
 });
 
 test("a collision names what Intelligence owns", () => {

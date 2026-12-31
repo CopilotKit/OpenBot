@@ -20,4 +20,9 @@ export interface TaskListCounts {
    * @minimum 0
    */
   now: number;
+  /**
+   * How many of Needs you the person saved for Later (an entry's `later`): Inbox's For review count is needsYou less later. Absent from a server that predates it.
+   * @minimum 0
+   */
+  later?: number;
 }

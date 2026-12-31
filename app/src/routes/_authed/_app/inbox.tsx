@@ -1,21 +1,46 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
+import { InboxPage } from "@/components/inbox/inbox-page";
+import { redesignQueryOptions } from "@/lib/deployment/queries";
+import { type InboxTab, parseTab } from "@/lib/inbox/model";
+import { inboxCountQueryOptions } from "@/lib/inbox/queries";
+import { loadFirstScreen } from "@/lib/route-data";
 import { searchTextEntry } from "@/lib/search-text";
 
 /**
- * Placeholder for Inbox's address, so the Chief of Staff's old addresses have somewhere to send
- * people in this branch. The Inbox page itself replaces this file.
+ * Inbox: everything the person's Bots wait on them for, across every Bot (docs/proactivity.md, "Inbox"). In the new
+ * design only; elsewhere All tasks is where it is. Opening it reads the list and starts nothing.
+ *
+ * `tab`: For review (none), In progress (`progress`), Done today (`done`). `entry`: a row a link
+ * opened the page on, opened in place.
  */
-type InboxTab = "review" | "progress" | "done";
-const TABS = new Set<string>(["review", "progress", "done"]);
-
 export const Route = createFileRoute("/_authed/_app/inbox")({
   validateSearch: (
     search: Record<string, unknown>,
-  ): { tab?: InboxTab; entry?: string } => ({
-    ...(typeof search.tab === "string" && TABS.has(search.tab)
-      ? { tab: search.tab as InboxTab }
-      : {}),
-    ...searchTextEntry("entry", search.entry),
-  }),
-  component: () => null,
+  ): { tab?: Exclude<InboxTab, "review">; entry?: string } => {
+    const tab = parseTab(search.tab);
+    return {
+      ...(tab === "review" ? {} : { tab }),
+      ...searchTextEntry("entry", search.entry),
+    };
+  },
+  beforeLoad: async ({ context, search }) => {
+    const redesign = await context.queryClient
+      .ensureQueryData(redesignQueryOptions())
+      .catch(() => false);
+    if (!redesign)
+      throw redirect({
+        to: "/chief-of-staff/tasks",
+        search: search.entry ? { entry: search.entry } : {},
+        replace: true,
+      });
+  },
+  // Only the list: never the Chief of Staff's own read, whose set-up can start a look.
+  loader: ({ context }) =>
+    loadFirstScreen(context.queryClient, [inboxCountQueryOptions()]),
+  component: InboxRoute,
 });
+
+function InboxRoute() {
+  const { tab, entry } = Route.useSearch();
+  return <InboxPage tab={tab ?? "review"} {...(entry ? { entry } : {})} />;
+}
