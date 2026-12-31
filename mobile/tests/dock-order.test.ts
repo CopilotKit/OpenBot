@@ -278,20 +278,19 @@ describe.skipIf(!existsSync(WEB))("the phone's rules are the web app's", () => {
     });
 });
 
-describe.skipIf(!existsSync(WEB_MEMORY))(
-  "a reply's key is the web app's",
-  () => {
-    test("the same request at the same version, the same key", async () => {
-      const web = (await import(WEB_MEMORY)) as {
-        replyDraftKey: typeof replyDraftKey;
-        isReplyDraftKey: typeof isReplyDraftKey;
-      };
-      const key = replyDraftKey("bot_research", "req_renewals", 3);
-      expect(key).toBe(web.replyDraftKey("bot_research", "req_renewals", 3));
-      expect(web.isReplyDraftKey(key)).toBe(true);
-    });
-  },
-);
+/*
+ * A reply's key, as the web app writes it. Its dock-memory.ts reads the browser's storage, which the phone's tests
+ * can't load, so the key is held to the web file's own words instead.
+ */
+test("a reply's key is the web app's", async () => {
+  const key = replyDraftKey("bot_research", "req_renewals", 3);
+  expect(key).toBe("request-reply:bot_research:req_renewals@3");
+  if (existsSync(WEB_MEMORY)) {
+    const source = await Bun.file(WEB_MEMORY).text();
+    expect(source).toContain('const REPLY = "request-reply:";');
+    expect(source).toContain("`${REPLY}${botId}:${requestId}@${version}`");
+  }
+});
 
 test("a reply begun to one version is never the reply to the next", () => {
   const memory = createDockMemory();
