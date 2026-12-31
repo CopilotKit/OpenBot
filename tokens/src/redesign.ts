@@ -128,6 +128,13 @@ export const RADII = {
 } as const;
 
 /**
+ * The phone layout: a narrow window, or a short wide one (a phone on its side). Tailwind's `phone:`
+ * variant (app/src/redesign.css), so every screen writes one name for both conditions.
+ */
+export const PHONE =
+  "(max-width: 820px), (max-width: 950px) and (max-height: 500px)";
+
+/**
  * Type. The design sets body text at 14px/1.42 with a slight negative tracking, chat at 15.5px
  * (15px when the conversation is narrow, 16px on a phone) and every input at 16px, on every device.
  */
