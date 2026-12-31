@@ -830,7 +830,7 @@ impl FakeOpenBot {
         let address = reqwest::Url::parse(address).unwrap();
         let back = match sent_back(address, person) {
             Ok(back) => back,
-            Err(page) => return page.text().unwrap(),
+            Err(page) => return page,
         };
         let listener = format!("127.0.0.1:{}", back.port().unwrap());
         raw_request(
@@ -2351,10 +2351,7 @@ fn no_redirects() -> reqwest::blocking::Client {
 
 /// Where the browser is sent back to on this computer once the person has answered as `person`,
 /// however many addresses the sign-in goes through; or the page it stays on.
-fn sent_back(
-    mut address: reqwest::Url,
-    person: &str,
-) -> Result<reqwest::Url, reqwest::blocking::Response> {
+fn sent_back(mut address: reqwest::Url, person: &str) -> Result<reqwest::Url, String> {
     while address.path() != "/callback" {
         let page = no_redirects()
             .get(address)
@@ -2362,7 +2359,7 @@ fn sent_back(
             .send()
             .unwrap();
         let Some(next) = page.headers().get("location") else {
-            return Err(page);
+            return Err(page.text().unwrap());
         };
         address = reqwest::Url::parse(next.to_str().unwrap()).unwrap();
     }
@@ -2453,8 +2450,7 @@ impl Browser {
                 } else {
                     "approve"
                 };
-                let back = sent_back(address, answer)
-                    .unwrap_or_else(|page| panic!("{}: {:?}", page.status(), page.text()));
+                let back = sent_back(address, answer).unwrap_or_else(|page| panic!("{page}"));
                 let tab = get(&format!("{}?{}", back.path(), back.query().unwrap_or("")));
                 visit.lock().unwrap().tab = tab;
             }));
