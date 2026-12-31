@@ -11,10 +11,14 @@
   letter-spacing: -0.025em;
   user-select: none;
 }
-:root[data-redesign] .side-panel:not([data-phone]):has(.bot-settings) .side-panel-head {
+:root[data-redesign]
+  .side-panel:not([data-phone]):has(.bot-settings)
+  .side-panel-head {
   padding-inline: 20px 8px;
 }
-:root[data-redesign] .side-panel[data-phone]:has(.bot-settings) .side-panel-title {
+:root[data-redesign]
+  .side-panel[data-phone]:has(.bot-settings)
+  .side-panel-title {
   font-size: 18px;
 }
 
@@ -183,7 +187,11 @@
   height: 20px;
   padding: 3px;
   border-radius: 20px;
-  background: color-mix(in srgb, var(--muted-foreground) 64%, var(--background));
+  background: color-mix(
+    in srgb,
+    var(--muted-foreground) 64%,
+    var(--background)
+  );
 }
 :root[data-redesign] .bot-settings-track::before {
   content: "";

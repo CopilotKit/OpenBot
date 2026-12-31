@@ -14,9 +14,9 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { BotProfile } from "@/components/bot-profile/profile";
 import { openBotSettings } from "@/components/bot-settings/bot-settings-panel";
 import { DuplicateBotProvider } from "@/components/bot-settings/duplicate-bot";
-import { BotProfile } from "@/components/bot-profile/profile";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import {
   SidePanelHost,
@@ -97,7 +97,10 @@ const BOT: AgentProfile = {
 function serving(
   bot: AgentProfile,
   writes: SentRequest[],
-  { refuseFinish = false } = {},
+  {
+    refuseFinish = false,
+    held,
+  }: { refuseFinish?: boolean; held?: Promise<void> } = {},
 ) {
   let current = { ...bot };
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -116,6 +119,8 @@ function serving(
       return botResponse(current);
     if (path === botPath(bot.id) && sent.method === "PATCH") {
       writes.push(sent);
+      // The answer waits until the test lets it through.
+      await held;
       if (refuseFinish)
         return problemResponse(403, "Only its owner can change this Bot.");
       current = { ...current, ...(sent.body as Partial<AgentProfile>) };
@@ -191,15 +196,16 @@ test("Bot settings lists the Bot's rows, in the design's order, with Pin beside 
 
   const active = within(panel).getByRole("switch", { name: /Active/ });
   expect(active.getAttribute("aria-checked")).toBe("true");
-  const names = [
-    ...panel.querySelectorAll(".bot-settings-row b"),
-  ].map((b) => b.textContent);
+  const names = [...panel.querySelectorAll(".bot-settings-row b")].map(
+    (b) => b.textContent,
+  );
   expect(names).toEqual([
     "Active",
     "Routines",
     "Proactivity",
     "Plugins",
     "Artifacts",
+    "Memory",
     "Skills",
     "Activity",
     "Setup",
@@ -211,7 +217,9 @@ test("Bot settings lists the Bot's rows, in the design's order, with Pin beside 
     "Explore Bots",
   ]);
   expect(
-    within(panel).getByRole("link", { name: /Routines/ }).getAttribute("href"),
+    within(panel)
+      .getByRole("link", { name: /Routines/ })
+      .getAttribute("href"),
   ).toBe("/bots/growth/routines");
 
   // Pin sits in the header, before Close, and says what it does.
@@ -232,20 +240,25 @@ test("Bot settings lists the Bot's rows, in the design's order, with Pin beside 
 
 test("choosing a finish saves it on this Bot alone, and a refusal puts the old one back and says why", async () => {
   const writes: SentRequest[] = [];
-  serving(BOT, writes);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  serving(BOT, writes, { held });
   const view = draw(BOT.id);
   const panel = await openPanel(view);
 
-  const orb = within(panel).getByRole("button", {
-    name: /^Choose orb color, /,
-  });
-  const before = orb.getAttribute("aria-label");
-  fireEvent.click(orb);
-  expect(orb.getAttribute("aria-expanded")).toBe("true");
+  const orb = () =>
+    within(panel).getByRole("button", { name: /^Choose orb color, / });
+  const before = orb().getAttribute("aria-label");
+  fireEvent.click(orb());
+  expect(orb().getAttribute("aria-expanded")).toBe("true");
   fireEvent.click(within(panel).getByRole("button", { name: "Gold" }));
-  // Shown at once, before the server answers.
-  expect(orb.getAttribute("aria-label")).toBe("Choose orb color, Gold");
-  await waitFor(() => expect(writes).toHaveLength(1));
+  // Shown while the server has yet to answer.
+  await waitFor(() =>
+    expect(orb().getAttribute("aria-label")).toBe("Choose orb color, Gold"),
+  );
+  expect(writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({
     method: "PATCH",
     path: botPath(BOT.id),
@@ -254,6 +267,10 @@ test("choosing a finish saves it on this Bot alone, and a refusal puts the old o
   expect(within(panel).getByRole("status").textContent).toBe(
     "Growth Analyst · Gold",
   );
+  answer();
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+  expect(orb().getAttribute("aria-label")).toBe("Choose orb color, Gold");
+  expect(before).not.toBe("Choose orb color, Gold");
 
   // Refused: the finish it had comes back, with the server's reason.
   cleanup();
@@ -267,10 +284,16 @@ test("choosing a finish saves it on this Bot alone, and a refusal puts the old o
   });
   fireEvent.click(trigger);
   fireEvent.click(within(second).getByRole("button", { name: "Gold" }));
-  expect(
-    (await within(second).findByRole("alert")).textContent,
-  ).toContain("Only its owner can change this Bot.");
-  expect(trigger.getAttribute("aria-label")).toBe(before);
+  expect((await within(second).findByRole("alert")).textContent).toContain(
+    "Only its owner can change this Bot.",
+  );
+  await waitFor(() =>
+    expect(
+      within(second)
+        .getByRole("button", { name: /^Choose orb color, / })
+        .getAttribute("aria-label"),
+    ).toBe(before),
+  );
   expect(refused).toHaveLength(1);
 });
 
@@ -284,7 +307,9 @@ test("Setup opens in the panel, Duplicate Bot opens New Bot as a copy, and Back 
   const setup = await view.findByRole("complementary", { name: "Setup" });
   expect(within(setup).getByText("Compare equal periods.")).toBeTruthy();
   expect(
-    within(setup).getByRole("link", { name: /Edit setup/ }).getAttribute("href"),
+    within(setup)
+      .getByRole("link", { name: /Edit setup/ })
+      .getAttribute("href"),
   ).toBe("/bots/growth/setup");
   fireEvent.click(within(setup).getByRole("button", { name: /Duplicate Bot/ }));
   expect(copies).toEqual([BOT.id]);
@@ -303,11 +328,15 @@ test("a Bot the person may not change shows its orb with no picker, and Setup of
   expect(
     within(panel).queryByRole("button", { name: /^Choose orb color/ }),
   ).toBeNull();
-  expect(within(panel).getByRole("img", { name: "Growth Analyst" })).toBeTruthy();
+  expect(
+    within(panel).getByRole("img", { name: "Growth Analyst" }),
+  ).toBeTruthy();
 
   fireEvent.click(within(panel).getByRole("button", { name: /Setup/ }));
   const setup = await view.findByRole("complementary", { name: "Setup" });
-  expect(within(setup).queryByRole("button", { name: /Duplicate Bot/ })).toBeNull();
+  expect(
+    within(setup).queryByRole("button", { name: /Duplicate Bot/ }),
+  ).toBeNull();
   expect(within(setup).queryByRole("link", { name: /Edit setup/ })).toBeNull();
   expect(within(setup).queryByRole("switch")).toBeNull();
 });
@@ -324,8 +353,12 @@ test("a Bot connected from outside OpenBot offers no Duplicate", async () => {
   const panel = await openPanel(view);
   fireEvent.click(within(panel).getByRole("button", { name: /Setup/ }));
   const setup = await view.findByRole("complementary", { name: "Setup" });
-  expect(within(setup).queryByRole("button", { name: /Duplicate Bot/ })).toBeNull();
-  expect(within(setup).getByRole("link", { name: /Connected agent/ })).toBeTruthy();
+  expect(
+    within(setup).queryByRole("button", { name: /Duplicate Bot/ }),
+  ).toBeNull();
+  expect(
+    within(setup).getByRole("link", { name: /Connected agent/ }),
+  ).toBeTruthy();
 });
 
 test("without the new design, today's Bot page draws none of Bot settings", async () => {

@@ -1,13 +1,13 @@
 import type { FinishName } from "@openbot/tokens/finishes";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, type LinkComponentProps } from "@tanstack/react-router";
-import { type ComponentType, useId, useState } from "react";
+import { type ComponentType, type ReactNode, useId, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
-import { useDefaultModelEditor } from "@/components/bot-profile/default-model";
-import { hasConnection } from "@/components/bot-profile/setup-fields";
-import { useIsolatedState } from "@/components/bot-profile/setup";
-import { useBot, useBotPlugins } from "@/components/bot-profile/use-bot-reads";
 import { connectorCount } from "@/components/bot-profile/access";
+import { useDefaultModelEditor } from "@/components/bot-profile/default-model";
+import { useIsolatedState } from "@/components/bot-profile/setup";
+import { hasConnection } from "@/components/bot-profile/setup-fields";
+import { useBot, useBotPlugins } from "@/components/bot-profile/use-bot-reads";
 import {
   FinishPicker,
   FinishPickerTrigger,
@@ -36,12 +36,13 @@ import {
   IconUserAccount,
   IconUserGroup,
 } from "@/components/icons";
+import { useMedia } from "@/components/redesign-shell/shell-state";
 import {
   COMPACT_PANEL,
   type SidePanel,
   useSidePanel,
 } from "@/components/redesign-shell/side-panel/side-panel";
-import { useMedia } from "@/components/redesign-shell/shell-state";
+import { setupSummary } from "@/lib/agents/bot-summaries";
 import { botChange } from "@/lib/agents/form";
 import {
   setAgentFinishMutationOptions,
@@ -52,7 +53,6 @@ import {
 import type { AgentProfile } from "@/lib/agents/queries";
 import { useBotSharing } from "@/lib/agents/sharing";
 import { shownSubtitle } from "@/lib/agents/subtitle";
-import { setupSummary } from "@/lib/agents/bot-summaries";
 import type { BotFinishName } from "@/lib/api/generated/model";
 import { approvalSettingsOptions, botSkipQueryOptions } from "@/lib/approvals";
 import { setBotPausedMutationOptions } from "@/lib/bot-lifecycle/mutations";
@@ -226,14 +226,18 @@ function SwitchRow({
   onChange,
 }: {
   title: string;
-  sub?: string;
+  sub?: ReactNode;
   on: boolean;
   disabled?: boolean;
   onChange: (on: boolean) => void;
 }) {
+  // Named by its title alone; the line under it describes it.
+  const id = useId();
   return (
     <button
       aria-checked={on}
+      aria-describedby={sub ? `${id}-sub` : undefined}
+      aria-labelledby={`${id}-title`}
       className="bot-settings-row"
       data-switch=""
       disabled={disabled}
@@ -242,8 +246,8 @@ function SwitchRow({
       type="button"
     >
       <span className="bot-settings-text">
-        <b>{title}</b>
-        {sub ? <em>{sub}</em> : null}
+        <b id={`${id}-title`}>{title}</b>
+        {sub ? <em id={`${id}-sub`}>{sub}</em> : null}
       </span>
       <i aria-hidden className="bot-settings-track" data-on={on} />
     </button>
@@ -281,7 +285,9 @@ function Intro({
   const paletteId = useId();
   const [open, setOpen] = useState(false);
   const [said, setSaid] = useState("");
-  const finish = useMutation(setAgentFinishMutationOptions(queryClient, bot.id));
+  const finish = useMutation(
+    setAgentFinishMutationOptions(queryClient, bot.id),
+  );
   const chosen = botFinish(bot.avatarSeed, bot.finish).finish;
   const triggerId = `${paletteId}-orb`;
   const close = () => {
@@ -362,7 +368,13 @@ export function BotSettingsPanel({
   return <Profile bot={read.data} chatId={chatId} />;
 }
 
-function Profile({ bot, chatId }: { bot: AgentProfile; chatId: string | null }) {
+function Profile({
+  bot,
+  chatId,
+}: {
+  bot: AgentProfile;
+  chatId: string | null;
+}) {
   const panel = useSidePanel();
   const follow = useFollow();
   const id = bot.id;
@@ -414,13 +426,14 @@ function Profile({ bot, chatId }: { bot: AgentProfile; chatId: string | null }) 
     : bot.defaultModel
       ? model.shortSummary
       : "";
-  const approvalValue = skip.data?.skipApprovals && skip.data.available
-    ? "Skip approvals"
-    : approvals.data?.preferences.effectiveMode === "auto"
-      ? "Auto"
-      : approvals.data
-        ? "Manual"
-        : "";
+  const approvalValue =
+    skip.data?.skipApprovals && skip.data.available
+      ? "Skip approvals"
+      : approvals.data?.preferences?.effectiveMode === "auto"
+        ? "Auto"
+        : approvals.data
+          ? "Manual"
+          : "";
   const sharingValue =
     sharing === "everyone"
       ? "Organization"

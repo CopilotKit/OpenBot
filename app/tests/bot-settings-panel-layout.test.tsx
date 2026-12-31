@@ -237,7 +237,10 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               '.bot-settings-row[role="switch"]',
             );
             near(active.y, intro.y + intro.h);
-            for (const row of [active, await measure(page, ".bot-settings-group .bot-settings-row")]) {
+            for (const row of [
+              active,
+              await measure(page, ".bot-settings-group .bot-settings-row"),
+            ]) {
               near(row.h, want.row.h);
               near(row.padTop, want.row.padTop);
               near(row.padLeft, want.row.padLeft);
@@ -245,7 +248,9 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               near(row.size, want.row.size);
               near(row.radius, want.row.radius);
             }
-            expect((await measure(page, ".bot-settings-group")).ruleTop).toBe(1);
+            expect((await measure(page, ".bot-settings-group")).ruleTop).toBe(
+              1,
+            );
 
             // Pin comes just before Close in the header.
             const labels = await page

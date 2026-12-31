@@ -125,7 +125,9 @@
   :root:not([data-keys]) :is(.finish-drop > svg, .finish-swatch > .bot-orb) {
     transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
   }
-  :root:not([data-keys]) .finish-trigger:enabled:active > :is(.finish-drop, .bot-orb) {
+  :root:not([data-keys])
+    .finish-trigger:enabled:active
+    > :is(.finish-drop, .bot-orb) {
     scale: 0.96;
   }
   :root .finish-trigger .finish-drop {
