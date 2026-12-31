@@ -114,6 +114,8 @@ export interface Deployment {
   attachmentsReadWhole?: boolean;
   /** Whether the files a person holds for their next message in a conversation (uploaded with uploadConversationAttachment, or in parts, with no uploadGroup) go to the Bots with the message sendConversationMessage sends there. Absent or false, as from an older OpenBot, sendConversationMessage sends the text alone and the files stay where they are, so an app that sends messages with it doesn't offer attaching files. */
   attachmentsSentWithMessage?: boolean;
+  /** Whether a person's message in a shared conversation carries files (sendConversationMessage's attachmentIds, or the files held for the next message): kept on the message for everyone in it, listed in its files, and sent to the Bots it names as the sender's files. Absent or false, as from an older OpenBot, such a message is sent as its text alone, attachmentIds is refused, and an app offers no attaching in a shared conversation. */
+  sharedConversationAttachments?: boolean;
   /** Whether listConversationFiles answers: one list of a conversation's files (what people attached and what Bots sent), the artifacts made in it, the links said in it and the websites its Bots read. Absent or false, as from an older OpenBot, an app doesn't offer the conversation's Files and links panel. */
   conversationFiles?: boolean;
   /** Whether the organization has instructions every Bot in it gets (getOrganizationInstructions, updateOrganizationInstructions): an administrator writes them, and every member can read them. Absent or false, as from an older OpenBot, those operations answer 404 and an app shows no such screen. */

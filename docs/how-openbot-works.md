@@ -220,6 +220,12 @@ none.
   alone in it with one Bot: then that Bot answers.
 - **Mentioning a person.** The same @ list has the people in the conversation. Naming someone tells
   them about the message.
+- **Attaching files.** Attach files to your message as in a conversation of your own, up to 8 at a
+  time, with the same size limits and checks. They go with your message for everyone in the
+  conversation to open, and are listed in its **Files and links**. Each Bot your message names reads
+  them as your files; a message that names no Bot shares them with the people only. As in Slack and
+  Microsoft Teams, someone who leaves or is taken out can't open them any more, nor any link to them
+  they kept.
 - **Watching.** Everyone sees a Bot's answer arrive as it is written, with the tools it uses. What a
   Bot draws (a chart, a card, a picture, a file it sends) shows for everyone, as it does in a
   conversation of your own, while it is drawn and after you come back to the conversation. The same
