@@ -32154,8 +32154,8 @@ paths:
       tags:
         - Support access
       operationId: turnOnSupportAccess
-      summary: Let support enter the organization for a while
-      description: 'Turn support access on for 4 hours, 24 hours or 7 days from now. While it is on, OpenBot by CopilotKit support staff can enter the organization from support''s console and set up Bots: create them, change their settings and share them. They can''t read conversations, credentials or traces, and can''t turn support access on themselves. Already on, it is set to end that long from now. It ends by itself at expiresAt. Every admin of the organization is told, and it is recorded on the audit trail. Only an admin of the organization may turn it on, never a support session. Where Bot Admin isn''t offered to the caller, 403 BOT_ADMIN_OFF.'
+      summary: Let support enter the organization until a time the admin picks
+      description: 'Turn support access on until expiresAt, a time the admin picks: at least 5 minutes from now and at most 90 days from now. An app from before expiresAt sends duration instead (4 hours, 24 hours or 7 days from now), which is still served. Send one of the two; both, neither, or an end outside those bounds is 400 VALIDATION_ERROR. While it is on, OpenBot by CopilotKit support staff can enter the organization from support''s console and set up Bots: create them, change their settings and share them. They can''t read conversations, credentials or traces, and can''t turn support access on themselves. Already on, its end moves to the new one, earlier or later. It ends by itself at expiresAt, and an admin can turn it off before then. Every admin of the organization is told, and it is recorded on the audit trail with its end. Only an admin of the organization may turn it on, never a support session. Where Bot Admin isn''t offered to the caller, 403 BOT_ADMIN_OFF.'
       security:
         - webSession: []
       parameters:
@@ -32167,9 +32167,9 @@ paths:
             schema:
               $ref: '#/components/schemas/SupportAccessRequest'
             examples:
-              day:
+              until:
                 value:
-                  duration: 24h
+                  expiresAt: '2026-12-17T17:00:00Z'
       responses:
         '200':
           description: Where support access stands now.
@@ -43858,6 +43858,8 @@ components:
         avatarSeed:
           type: string
           description: The seed its avatar is drawn from.
+        finish:
+          $ref: '#/components/schemas/BotFinish'
         visibility:
           $ref: '#/components/schemas/BotVisibility'
         hidden:
@@ -44130,6 +44132,9 @@ components:
         defaultModel:
           $ref: '#/components/schemas/BotDefaultModelInput'
           description: The Bot's default model and thinking level, checked as updateBot checks it. Omit, or send null, for the deployment default.
+        finish:
+          $ref: '#/components/schemas/BotFinishName'
+          description: The finish it is drawn in. Omit to draw it from its avatarSeed.
         harness:
           type: string
           description: 'The framework an agent somebody runs themselves is built on, by its id in OpenBot''s harness list (shared/harnesses.json), which the server checks every create against. Empty means none was named, as for an agent somebody already runs. "byo-url" is not one: it names no framework. Kept only with an endpoint, with one exception: "langgraph-ts" sent with no endpoint asks for a Bot that runs inside OpenBot on OpenBot''s own LangGraph (TypeScript) engine, which is what the New Bot sheet sends. The deployment decides what each run uses: a Claude plan keeps the Claude Agent SDK engine, a ChatGPT plan signed in on OpenBot Desktop the OpenAI Agents SDK engine, and an administrator may switch new Bots back to the built-in agent.'
@@ -44178,6 +44183,9 @@ components:
         defaultModel:
           $ref: '#/components/schemas/BotDefaultModelInput'
           description: A model from the connected provider and its thinking level. Null resets to the deployment default. Omit to keep the current setting.
+        finish:
+          $ref: '#/components/schemas/BotFinishName'
+          description: The finish it is drawn in from now on, for everybody who sees it. Only somebody who may change the Bot may set it, as with its name. Omit to keep the current finish.
     AuditFilterText:
       type: string
       maxLength: 4096
@@ -47247,6 +47255,10 @@ components:
                 minLength: 1
                 maxLength: 320
                 pattern: \S
+    BotFinish:
+      type: string
+      description: 'The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName''s names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn''t know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.'
+      example: cobalt
     BotAccessRole:
       type: string
       description: 'A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn''t know as user.'
@@ -47374,6 +47386,26 @@ components:
           maxLength: 40
           pattern: ^[a-z][a-z0-9-]*$
           description: Who serves the model, as the catalogue's connections name it (ModelCatalogueConnection source). The default applies for a person with a connection of that kind that can run. Omit for the default connection's.
+    BotFinishName:
+      type: string
+      enum:
+        - ruby
+        - red
+        - orange
+        - yellow
+        - citron
+        - mint
+        - teal
+        - sky
+        - cobalt
+        - lilac
+        - pink
+        - white
+        - silver
+        - gold
+        - bronze
+        - black
+      description: 'A finish to draw the Bot in, by its name. The names a person reads are, in this order: Ruby, Coral, Tangerine, Sun, Citron, Jade, Lagoon, Azure, Cobalt, Violet, Orchid, Marble, Silver, Gold, Bronze and Onyx. Choosing one changes this Bot only. Absent leaves the finish as it is. A later release may add names.'
     BotComputer:
       type: string
       enum:
@@ -48160,6 +48192,10 @@ components:
             - 'null'
           format: date-time
           description: When the caller last had it open. Null for never.
+        unreadMentions:
+          type: integer
+          minimum: 0
+          description: 'How many messages @mentioned the caller in it since they last read it: what a count is drawn for, as a message from another person that names nobody only makes the conversation unread. Never counts the caller''s own messages. Zero once the caller reads it, from any device. Absent from a server that predates it, which an app reads as zero. An app that marks the conversation read clears it at once, and a count stands only while something was said after lastReadAt.'
         lastReadMessageId:
           type:
             - string
@@ -49485,7 +49521,7 @@ components:
             pattern: \S
         mentions:
           type: array
-          description: In a shared conversation, the people the message mentions, by their person ids. Each one in the conversation and offered shared conversations gets a notice, as their own notification settings say; the sender never does. Anyone else named is skipped, with no error. Ignored in any other conversation, and the answer is the same either way.
+          description: In a shared conversation, the people the message mentions, by their person ids. Each one in the conversation and offered shared conversations gets a notice, as their own notification settings say; the sender never does. Each one in the conversation other than the sender also has the message counted in the conversation's unreadMentions until they read it. Anyone else named is skipped, with no error. Ignored in any other conversation, and the answer is the same either way.
           maxItems: 20
           uniqueItems: true
           items:
@@ -55929,6 +55965,8 @@ components:
         avatarSeed:
           type: string
           description: What the Bot's picture is drawn from.
+        finish:
+          $ref: '#/components/schemas/BotFinish'
         peopleOn:
           type: integer
           minimum: 0
@@ -67926,7 +67964,8 @@ components:
         - 4h
         - 24h
         - 7d
-      description: How long it was set to last, as SupportAccessDuration. A later OpenBot may add a length; read one you don't know by expiresAt.
+        - until
+      description: 'How long it was set to last, as SupportAccessDuration, or until: the admin picked its end, which is expiresAt. A later OpenBot may add a length; read one you don''t know by expiresAt.'
     SupportEndReason:
       type: string
       x-extensible-enum:
@@ -68016,6 +68055,14 @@ components:
           description: 'on: support can enter until current.expiresAt. off: support can''t enter. A later OpenBot may add a state; read one you don''t know as off.'
         current:
           $ref: '#/components/schemas/SupportGrant'
+        earliestExpiresAt:
+          type: string
+          format: date-time
+          description: The earliest end turnOnSupportAccess accepts as of this answer, for a picker's lower bound. Absent from a server before expiresAt.
+        latestExpiresAt:
+          type: string
+          format: date-time
+          description: The latest end turnOnSupportAccess accepts as of this answer, for a picker's upper bound. Absent from a server before expiresAt.
         recent:
           type: array
           maxItems: 10
@@ -68028,15 +68075,22 @@ components:
         - 4h
         - 24h
         - 7d
-      description: 'How long support access stays on: 4 hours, 24 hours or 7 days. 24 hours is what the app offers first.'
+      description: 'How long support access stays on: 4 hours, 24 hours or 7 days, as apps from before expiresAt send it.'
     SupportAccessRequest:
       type: object
       additionalProperties: false
-      required:
-        - duration
+      description: 'When support access ends. Send expiresAt, or, from an app before it, duration: exactly one of the two.'
       properties:
+        expiresAt:
+          type: string
+          format: date-time
+          description: 'When support access ends by itself: at least 5 minutes and at most 90 days from now. The app offers 24 hours from now first.'
         duration:
           $ref: '#/components/schemas/SupportAccessDuration'
+          deprecated: true
+          x-deprecation-date: '2026-12-31'
+          x-sunset: '2028-01-01'
+          description: 'Deprecated. Send expiresAt instead. How long from now support access stays on: 4 hours, 24 hours or 7 days.'
     SupportSession:
       type: object
       required:
@@ -71866,6 +71920,8 @@ components:
         avatarSeed:
           type: string
           description: What the Bot's picture is drawn from, as everywhere else the app draws a Bot.
+        finish:
+          $ref: '#/components/schemas/BotFinish'
     ProactivityWakeSource:
       type: string
       x-extensible-enum:
@@ -73094,6 +73150,8 @@ components:
             - string
             - 'null'
           description: What its orb is drawn from, or null for its id.
+        finish:
+          $ref: '#/components/schemas/BotFinish'
         role:
           $ref: '#/components/schemas/TaskListBotRole'
     TaskListWaitingOn:
@@ -74379,6 +74437,8 @@ components:
         avatarSeed:
           type: string
           description: The seed the Bot's avatar is drawn from.
+        finish:
+          $ref: '#/components/schemas/BotFinish'
         space:
           $ref: '#/components/schemas/BotFolderSpaceAnswer'
         folderId:
@@ -94703,6 +94763,8 @@ components:
     SupportAccessOffExample:
       value:
         state: 'off'
+        earliestExpiresAt: '2026-12-16T09:05:00Z'
+        latestExpiresAt: '2027-03-16T09:00:00Z'
         recent: []
     SupportAccessOnExample:
       value:
@@ -94713,13 +94775,15 @@ components:
             id: usr_maya
             name: Maya Chen
           turnedOnAt: '2026-12-16T09:00:00Z'
-          duration: 24h
-          expiresAt: '2026-12-17T09:00:00Z'
+          duration: until
+          expiresAt: '2026-12-17T17:00:00Z'
           entries:
             - id: 019ed7a1-1d3c-7a4f-8b5e-6c7d8e9f0a11
               staffName: Sam Lee
               staffEmail: sam@copilotkit.ai
               enteredAt: '2026-12-16T09:20:00Z'
+        earliestExpiresAt: '2026-12-16T09:25:00Z'
+        latestExpiresAt: '2027-03-16T09:20:00Z'
         recent: []
     SupportSessionExample:
       value:

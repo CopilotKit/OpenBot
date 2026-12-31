@@ -352,10 +352,7 @@ export async function signIn(
     SIGN_IN_BROWSER,
   );
   if (result.type !== "success") return false;
-  const code = readCallback(result.url, {
-    state: nonce,
-    ...(found.issuer ? { issuer: found.issuer } : {}),
-  });
+  const code = readCallback(result.url, { ...found, state: nonce });
   const answer = await tokenRequest(
     found.tokenEndpoint,
     codeExchange(code, verifier),

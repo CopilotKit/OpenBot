@@ -188,12 +188,18 @@ async function look(page: Page, selector: string) {
     .evaluate((element) => {
       const style = getComputedStyle(element);
       const rect = element.getBoundingClientRect();
+      // WebKit computes 14px × 1.36 as 19.040001px where Chromium says 19.04px: a length is read to
+      // the hundredth of a pixel, as the boxes are to the tenth.
+      const px = (value: string) =>
+        value.endsWith("px")
+          ? `${Math.round(Number.parseFloat(value) * 100) / 100}px`
+          : value;
       return {
         height: Math.round(rect.height * 10) / 10,
         width: Math.round(rect.width * 10) / 10,
-        size: style.fontSize,
+        size: px(style.fontSize),
         weight: style.fontWeight,
-        line: style.lineHeight,
+        line: px(style.lineHeight),
         paddingInline: `${style.paddingLeft} ${style.paddingRight}`,
         marginBlock: `${style.marginTop} ${style.marginBottom}`,
         radius: Number.parseFloat(style.borderTopLeftRadius),
@@ -275,6 +281,9 @@ describe.skipIf(!asked)("a main chat and its subthreads", () => {
                 // #driverBar and .takeOver: a 38px pill at 13px/560, 17px either side; 44px on a phone.
                 const bar = await look(page, "[data-slot=driver-bar]");
                 expect(bar.height).toBe(phone ? 44 : 38);
+                // .driverInfo: 14px on a 1.36 line, at a desktop width and on a phone alike.
+                const info = await look(page, "[data-slot=driver-bar] > div");
+                expect([info.size, info.line]).toEqual(["14px", "19.04px"]);
                 const takeOver = await look(
                   page,
                   "[data-slot=driver-bar] button[aria-describedby]",

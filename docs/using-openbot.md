@@ -1603,6 +1603,17 @@ You can also ask your Bot, for example "How many tokens have I used this month?"
 card in the conversation with its own Export CSV. Only an admin's Bot can read the organization's
 usage, and a Bot shows usage only in a conversation of your own, never one other people read.
 
+## Choose the colour a Bot is drawn in
+
+Each Bot has a finish: the colour or metal its orb and its conversation are drawn in. Ask any of
+your Bots, for example "Draw yourself in Cobalt" or "Make Scout gold". You see the Bot's orb before
+and after on a card and approve it; then everybody who sees the Bot sees the new finish. There are
+sixteen: Ruby, Coral, Tangerine, Sun, Citron, Jade, Lagoon, Azure, Cobalt, Violet, Orchid, Marble,
+Silver, Gold, Bronze and Onyx. A Bot nobody chose one for keeps its own colour.
+
+You need to be the Bot's owner, or an admin for a Bot everyone can use, as for renaming it.
+[More about finishes](coworkers.md#a-bots-finish).
+
 ## Give every Bot in the organization the same instructions
 
 In the team edition an admin can write instructions every Bot in the organization follows, in every
@@ -1620,7 +1631,8 @@ Bot can say what they are. [How the layers fit together](coworkers.md#instructio
 
 ## Look after your organization's Bots (Bot admin)
 
-Where your organization has Bot admin (it is being tried out with a few organizations first), **Bot
+Bot admin comes with OpenBot's new design, for every organization (the personal edition doesn't have
+it). Where your organization has it, **Bot
 admin** in the sidebar lists every Bot you look after: as an admin, every Bot in the organization;
 otherwise, the Bots you can change. Over the last 30 days, it shows how many Bots there are and how
 many are active, how many conversations they ran in against the 30 days before, and how many people
@@ -1811,21 +1823,23 @@ I added last week". The Bot shows the change on a card, before and after.
 
 ## Let support into your organization
 
-Where your organization has Bot admin, an admin can let OpenBot by CopilotKit support into it for a
-set time, to help set up Bots. Open Admin → **Support access**, choose **4 hours**, **24 hours** or
-**7 days**, and press **Turn on**. Support access turns off by itself when that time is up, and
-**Turn off** ends it at once, along with any support session under way.
+Where your organization has Bot admin, an admin can let OpenBot by CopilotKit support into it until a
+date and time they pick, to help set up Bots. Open Admin → **Support access**, pick when it ends under
+**Ends** (24 hours from now is filled in; it can be from 5 minutes up to 90 days ahead), and press
+**Turn on**. Support access turns off by itself at that time, and **Turn off** ends it sooner, at
+once, along with any support session under way.
 
 While it's on, support can set up Bots, their models and who can use them. Support can never read
 conversations, credentials or traces, nor turn support access on or off. Everything support does is
 on the audit trail, under Admin → Activity, marked as support, and so is each time support access is
 turned on or off.
 
-Support access lists each time it was on: who turned it on, for how long, how it ended, and which
-support staff came in under it and when.
+Support access lists each time it was on: who turned it on, when it was set to end, how it ended, and
+which support staff came in under it and when.
 
-You can also ask your Bot, for example "Is support access on?", "Turn on support access for 4 hours"
-or "Turn off support access". It shows a card in the conversation, before and after. Turning it on
+You can also ask your Bot, for example "Is support access on?", "Turn on support access until Friday at
+5 pm" or "Turn off support access". Named no time, it offers 24 hours from now. It shows a card in the
+conversation, before and after. Turning it on
 asks you on the approval card every time, and never happens in a routine; turning it off and reading
 it don't ask. Only an admin's Bot can do either.
 

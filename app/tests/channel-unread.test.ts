@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { unseen, unseenFromBot } from "@openbot/shared/unread";
+import { mentionsUnread, unseen, unseenFromBot } from "@openbot/shared/unread";
 import {
   hasUnseenActivity,
   isUnread,
@@ -159,6 +159,59 @@ describe("a shared conversation", () => {
         ),
       ),
     ).toBe(true);
+  });
+
+  /*
+   * A count only for a mention: Slack badges a channel for a mention alone, Teams marks it with an @,
+   * Google Chat with a dot, and any other unread message makes it bold and nothing more.
+   */
+  describe("a mention's count", () => {
+    const row = {
+      lastMessageAt: "2026-12-31T10:00:00.000Z",
+      lastReadAt: "2026-12-31T09:00:00.000Z",
+      lastMessageBotId: null,
+      lastMessagePersonId: "user-ana",
+    };
+
+    test("mentioned since the last read: the server's count, and bold", () => {
+      expect(mentionsUnread({ ...row, unreadMentions: 2 })).toBe(2);
+      expect(unseen({ ...row, unreadMentions: 2 })).toBe(true);
+      expect(
+        mentionsUnread({ ...row, lastReadAt: null, unreadMentions: 1 }),
+      ).toBe(1);
+    });
+
+    test("a colleague's message that names nobody: bold, and no count", () => {
+      expect(mentionsUnread({ ...row, unreadMentions: 0 })).toBe(0);
+      expect(unseen({ ...row, unreadMentions: 0 })).toBe(true);
+    });
+
+    test("read here or on another device: no count before the server says so", () => {
+      const read = {
+        ...row,
+        lastReadAt: "2026-12-31T10:05:00.000Z",
+        unreadMentions: 3,
+      };
+      expect(mentionsUnread(read)).toBe(0);
+      expect(unseen(read)).toBe(false);
+    });
+
+    test("the person's own message after a mention they read elsewhere: no count", () => {
+      expect(
+        mentionsUnread({
+          ...row,
+          lastMessagePersonId: null,
+          lastReadAt: "2026-12-31T10:00:00.000Z",
+          unreadMentions: 1,
+        }),
+      ).toBe(0);
+    });
+
+    test("a server from before the count, or a value no server sends: no count", () => {
+      expect(mentionsUnread(row)).toBe(0);
+      expect(mentionsUnread({ ...row, unreadMentions: -1 })).toBe(0);
+      expect(mentionsUnread({ ...row, unreadMentions: Number.NaN })).toBe(0);
+    });
   });
 });
 
