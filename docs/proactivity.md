@@ -237,7 +237,8 @@ On **Checks across Bots**:
   private instructions these checks follow, with **Reset to default** and **Previous versions**).
 - **Recent checks**: every check from the last 30 days, what started it, what it read, how it ended
   and what it cost, for every Bot or one. **Held back** lists what was weighed and didn't need you,
-  each with **Raise anyway**. **Check now** runs one at once. Under them, what was raised or held
+  each with **Raise anyway**. **Check now** runs one at once: it is what **Look now** was on the
+  Chief of Staff's page, a look across your Bots and connectors now, without waiting for the next. Under them, what was raised or held
   back of what your Bots reported, and how many checks were used.
 - **Who checks**: **Checked by**, which Bot runs these checks (OpenBot's own, or one of your own
   Bots, a Bot you connected included; its schedule and instructions carry over), and **What it has
@@ -253,8 +254,9 @@ your Inbox, under **For review**. Between those, they also look when a Bot that 
 raised something, with no more than one extra look in an hour. One look asks up to 8 Bots; the rest
 wait for the next.
 
-Their schedule is the one schedule for every Bot that reports to them: those Bots look when they
-run, not on their own **How often**. Changing it changes it for all of them at once. A Bot that
+How often the Chief of Staff looked is now the checks' **Frequency**: how often they look, every 4
+hours unless you choose another. Their schedule is the one schedule for every Bot that reports to
+them: those Bots look when they run, not on their own **How often**. Changing it changes it for all of them at once. A Bot that
 reaches you directly, a Bot they don't cover, and every Bot while you have no checks across Bots keep
 their own schedule.
 
