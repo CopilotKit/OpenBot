@@ -41,6 +41,9 @@ jobs:
     permissions:
       contents: read
     steps:
+      # check-image.rb opens the finished image through nbd. Known here, before a build starts.
+      - name: The runner's kernel has nbd
+        run: sudo modprobe nbd max_part=16
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
@@ -159,6 +162,8 @@ jobs:
         with: *build-checkout
       - name: Install the build tools
         run: |
+          # First, so a kernel without nbd (check-image.rb needs it) stops here, not after the build.
+          sudo modprobe nbd max_part=16
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             ruby mmdebstrap umoci skopeo mtools dosfstools gpg gpgv qemu-utils e2fsprogs fdisk zstd python3 libcap2-bin
@@ -181,7 +186,8 @@ jobs:
             "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/$LLVM.tar.zst"
           echo "$LLVM_SHA256  $RUNNER_TEMP/llvm.tar.zst" | sha256sum --check --strict
           mkdir -p "$RUNNER_TEMP/llvm"
-          tar --zstd -xf "$RUNNER_TEMP/llvm.tar.zst" -C "$RUNNER_TEMP/llvm" --strip-components=1
+          # Packed with a 1 GiB window; zstd takes 128 MiB at most unless told.
+          tar -I 'zstd --long=30' -xf "$RUNNER_TEMP/llvm.tar.zst" -C "$RUNNER_TEMP/llvm" --strip-components=1
           rm "$RUNNER_TEMP/llvm.tar.zst"
       - name: Build the guest layers
         env:

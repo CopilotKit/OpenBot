@@ -140,7 +140,7 @@ test("every failure gives a plain, non-empty sentence without its own name or In
 
 test("the reason and failure lists in this test match the source", () => {
   expect(new Set(reasons).size).toBe(23);
-  expect(localFailures.length).toBe(19);
+  expect(localFailures.length).toBe(21);
 });
 
 test("Docker reasons block the runtime when the probe has no answer", () => {

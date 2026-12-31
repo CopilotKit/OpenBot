@@ -102,6 +102,15 @@ fn main() {
                     "set_usage_data",
                     // Ctrl+Q in the window on Windows. See `src/quit-shortcut.js`.
                     "quit",
+                    // Back to OpenBot Cloud, from the bar over the earlier OpenBot kept here while
+                    // it is open for a look. See `src/kept-session.js`.
+                    "back_to_cloud",
+                    // Settings' Earlier OpenBot on this computer: what it shows, Open, Remove and
+                    // Try again. See `src/desktop_move.rs`.
+                    "earlier_openbot",
+                    "open_earlier",
+                    "remove_earlier",
+                    "stop_earlier",
                     // The zoom keys no menu carries. See `src/zoom-shortcut.js`.
                     "zoom",
                     // Where OpenBot runs, and Settings' Sign out, Change and the organisation

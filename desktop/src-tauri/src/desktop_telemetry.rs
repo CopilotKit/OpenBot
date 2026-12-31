@@ -1062,6 +1062,8 @@ pub fn cli_failure(failure: local_eval::Failure) -> telemetry::CliFailure {
         F::RootlessPodman => T::RootlessPodman,
         F::DownloadStalled => T::DownloadStalled,
         F::BelowSecurityFloor => T::BelowSecurityFloor,
+        // Never sent: `run_local_eval` answers these without a `setup_failed`; no CLI call failed.
+        F::RoutinesNotOff | F::PlatformNotBack => T::Unavailable,
     }
 }
 
@@ -2706,6 +2708,7 @@ mod tests {
                 checks_passed: false,
                 shortfall,
                 cause: None,
+                renewal_applied: false,
             })
         };
         for normal in [

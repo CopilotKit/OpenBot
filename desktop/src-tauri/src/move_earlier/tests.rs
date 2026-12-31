@@ -97,7 +97,7 @@ fn sent(keep: &mut Keep<Served>) {
 /// sends them; `Value::Null` for one that names none).
 fn note(items: &[&str], records: &[Value]) -> Note {
     serde_json::from_value(json!({
-        "code": "regular-changed-both",
+        "code": "regular-changed-both", "count": items.len(),
         "message": "Copy what you want to keep from your earlier OpenBot before you remove it.",
         "items": items,
         "records": records,
@@ -120,6 +120,10 @@ fn waiting_with(notes: &[Note]) -> Waiting {
         waits: true,
         echoed: true,
         alone: true,
+        left_out: Some(Vec::new()),
+        accounted: Some(vec![Default::default()]),
+        skills_left_out: Some(Default::default()),
+        skills_not_read: Some(Default::default()),
         ..Waiting::default()
     }
 }
@@ -864,6 +868,8 @@ impl Answered {
             notes: self.notes.clone(),
             reconnect: Vec::new(),
             carried: Vec::new(),
+            learned_skills: None,
+            accounted: Some(vec![Default::default()]),
             not_matching: Vec::new(),
             holds_routines: true,
         }
@@ -2498,6 +2504,12 @@ impl crate::move_to_cloud::Cloud for ClosesAtCheck {
 struct RecordIn(PathBuf);
 
 impl crate::move_to_cloud::Here for RecordIn {
+    fn left_out_counts(&mut self) -> Option<Vec<crate::move_waiting::LeftOut>> {
+        None
+    }
+    fn skills_left_out(&mut self, _: &Verification) -> Option<crate::move_waiting::SkillsLeftOut> {
+        Some(Default::default())
+    }
     fn footprint(&mut self) -> Option<u64> {
         None
     }

@@ -722,6 +722,62 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
   }
 
   /*
+   * The same relaunch part-way through the move, with parts of this OpenBot from before still
+   * running (`blocked`): the window says so with Retry, and nothing starts by itself, not even on
+   * the AI connection carried over.
+   */
+  test("a relaunch part-way through the move with parts from before still running starts nothing", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 900, height: 750 },
+    });
+    try {
+      await page.addInitScript(`
+        let control;
+        Object.defineProperty(globalThis, "__workbench", {
+          configurable: true,
+          get: () => control,
+          set: (next) => {
+            control = next;
+            next.setAnswer("scv1_move_pending", {
+              mode: "value",
+              value: {
+                root: ${JSON.stringify(ROOT)},
+                resumes: true,
+                blocked: "Parts of OpenBot from before are still running.",
+              },
+            });
+            next.setAnswer("scv1_move_carry", {
+              mode: "value",
+              value: {
+                licence: null,
+                connection: { provider: "anthropic", login: "api-key" },
+              },
+            });
+            next.setAnswer("already_running", { mode: "value", value: false });
+            next.setAnswer("start_stack", { mode: "value", value: null });
+          },
+        });
+      `);
+      await open(page);
+      await page
+        .getByRole("button", { name: "Retry", exact: true })
+        .waitFor({ timeout: 10_000 });
+      await settled(page);
+      await page.waitForTimeout(1_500);
+      const seen = await page.evaluate(() => ({
+        alert: document.querySelector('[role="alert"]')?.textContent,
+        calls: globalThis.__workbench?.calls().map(({ command }) => command),
+      }));
+      console.log(`relaunch held: ${JSON.stringify(seen)}`);
+      expect(seen.alert).toContain("still running");
+      expect(seen.calls).not.toContain("start_stack");
+      expect(seen.calls).not.toContain("scv1_move_run");
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  /*
    * The move finished (journal: removed), and Desktop is launched again. Seen on Windows and on the
    * Mac: setup ran again from its first screen, and its AI step was empty, though the key the move
    * carried was still kept. Like Regular, the relaunch starts again by itself on that connection.
@@ -1216,16 +1272,19 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
           value: {
             putBack: {
               state: "restored",
-              said: "Your earlier OpenBot is back as it was before the move.",
+              said: "Your earlier OpenBot is back, but Bots can't use folders or run commands on this computer until it's moved here. Select Retry to move it.",
             },
             settings: null,
           },
         });
       });
       await page
-        .getByText("Your earlier OpenBot is back as it was before the move.", {
-          exact: true,
-        })
+        .getByText(
+          "Your earlier OpenBot is back, but Bots can't use folders or run commands on this computer until it's moved here. Select Retry to move it.",
+          {
+            exact: true,
+          },
+        )
         .waitFor({ timeout: 5_000 });
       await settled(page);
       if (shots)
@@ -1242,7 +1301,7 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
       const restored = {
         said: await onScreen(
           page,
-          "Your earlier OpenBot is back as it was before the move.",
+          "Your earlier OpenBot is back, but Bots can't use folders or run commands on this computer until it's moved here. Select Retry to move it.",
         ),
         retryEnabled: await retryEnabled(),
         movesBeforeRetry: await runs(),
@@ -1253,16 +1312,19 @@ describe.skipIf(!asked)("the move from the earlier OpenBot", () => {
       });
       await page.getByRole("button", { name: "Retry", exact: true }).click();
       await page
-        .getByText("Your earlier OpenBot is back as it was before the move.", {
-          exact: true,
-        })
+        .getByText(
+          "Your earlier OpenBot is back, but Bots can't use folders or run commands on this computer until it's moved here. Select Retry to move it.",
+          {
+            exact: true,
+          },
+        )
         .waitFor({ state: "hidden", timeout: 5_000 });
       await settled(page);
       const afterRetry = {
         moves: await runs(),
         putBackSaid: await onScreen(
           page,
-          "Your earlier OpenBot is back as it was before the move.",
+          "Your earlier OpenBot is back, but Bots can't use folders or run commands on this computer until it's moved here. Select Retry to move it.",
         ),
       };
       console.log(

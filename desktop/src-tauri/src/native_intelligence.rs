@@ -368,6 +368,143 @@ pub(super) struct Intelligence {
     openbot_port: u16,
     /// The installation's Learning secret, when the licence has Learning (`learning_model::TOKEN`).
     learning_token: Option<Zeroizing<String>>,
+    /// Platform's duties row as it was before a move held it (`move_look::platform_duties_held`).
+    /// Some while a move holds them; the installation keeps it on record as well.
+    duties_held: Option<openbot_desktop_lib::move_look::PlatformDuties>,
+    /// The installation.
+    root: PathBuf,
+    /// The OpenBot server's scheduled-work lead, held from a session of Desktop's own while a move
+    /// holds it (`LeadHold`).
+    lead_held: Option<LeadHold>,
+}
+
+/// The lock every OpenBot server takes to lead its scheduled work (a session advisory lock): while
+/// another session holds it, no server leads, and no job that runs only on the leader runs.
+const LEAD_SQL: &str = "select pg_advisory_lock(hashtextextended('openbot:scheduled-work', 0));\n\
+     select 'lead held';\n";
+
+/**
+The scheduled-work lead held from a `psql` of Desktop's own on OpenBot's database, for as long as
+this value lives: its lock asked for at once, granted when the server that leads lets it go (it is
+started again), and given back when this is dropped (`psql` ends with its input).
+*/
+pub(super) struct LeadHold {
+    child: std::process::Child,
+    input: Option<std::process::ChildStdin>,
+    said: std::sync::mpsc::Receiver<String>,
+}
+
+impl LeadHold {
+    fn take(psql: impl Fn() -> Command) -> Result<Self, String> {
+        let mut command = psql();
+        command
+            .args(["-XqAt", "-v", "ON_ERROR_STOP=1", "-d", OPENBOT_DATABASE])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null());
+        let mut child = command
+            .spawn()
+            .map_err(|error| format!("the scheduled-work lead couldn't be asked for: {error}"))?;
+        let mut input = child.stdin.take().ok_or("psql took no input")?;
+        let output = child.stdout.take().ok_or("psql gave no output")?;
+        let (tell, said) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            use std::io::BufRead as _;
+            for line in std::io::BufReader::new(output)
+                .lines()
+                .map_while(Result::ok)
+            {
+                if tell.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        if let Err(error) = input.write_all(LEAD_SQL.as_bytes()) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!(
+                "the scheduled-work lead couldn't be asked for: {error}"
+            ));
+        }
+        Ok(Self {
+            child,
+            input: Some(input),
+            said,
+        })
+    }
+
+    /// Ok once the lock is granted to this session, within `within`; Err otherwise.
+    fn held_within(&mut self, within: Duration) -> Result<(), String> {
+        let until = Instant::now() + within;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            match self.said.recv_timeout(left) {
+                Ok(line) if line.trim() == "lead held" => return Ok(()),
+                Ok(_) => {}
+                Err(_) => {
+                    return Err(format!(
+                        "the scheduled-work lead wasn't held within {} s",
+                        within.as_secs()
+                    ))
+                }
+            }
+        }
+    }
+}
+
+impl Drop for LeadHold {
+    fn drop(&mut self) {
+        drop(self.input.take());
+        let until = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < until {
+            if matches!(self.child.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            // exact-wait: psql ending with its input, which lets the lead go.
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// How long the lead may take to be granted once the server starts again.
+const LEAD_HELD_WITHIN: Duration = Duration::from_secs(60);
+/// How long Platform may take to say it holds its duties (it reads its row every 5 seconds).
+const DUTIES_HELD_WITHIN: Duration = Duration::from_secs(30);
+
+/// What Platform's API starts with on every system: where it listens, only on this computer's
+/// loopback address, and its files and database.
+fn app_api_environment(
+    port: u16,
+    recorder: bool,
+    bun: &Path,
+    receipt_keys: &Path,
+    objects: &Path,
+    database: &str,
+) -> Vec<(OsString, OsString)> {
+    vec![
+        pair("NODE_ENV", "production"),
+        pair("HOST", "127.0.0.1"),
+        pair("PORT", port.to_string()),
+        pair("INTELLIGENCE_SCALE_ENABLED", "false"),
+        pair("APP_API_WORKER_CHILD_BUN_PATH", spelled(bun)),
+        pair("APP_API_STOP_BUDGET_MS", "60000"),
+        pair(
+            "APP_API_SOCKETS_ENABLED",
+            if recorder { "true" } else { "false" },
+        ),
+        pair("AUTH_COOKIE_SECURE", "false"),
+        pair("AUTH_TRUST_HOST", "true"),
+        pair("AUTH_SECRET", random_hex()),
+        pair("FF_RUNTIME_V2_RUN_WRITES", "true"),
+        pair("APP_API_V2_RECEIPT_KEYS_FILE", spelled(receipt_keys)),
+        pair("APP_OBJECT_STORE_DIRECTORY", spelled(objects)),
+        pair("DATABASE_URL", database),
+        pair("LEARNING_QUEUE_DATABASE_URL", database),
+        pair("OTEL_SDK_DISABLED", "true"),
+        pair(DATABASE_POOL[0].0, DATABASE_POOL[0].1),
+    ]
 }
 
 impl Intelligence {
@@ -494,6 +631,22 @@ impl Intelligence {
         )?;
         // Migrations succeeded on this runtime: re-pin the record to it (spec §2.4).
         installation_id(root, host, Some(profile.manifest_sha256()))?;
+        // Platform's duties as they were before a move that never put them back, before its API
+        // reads them.
+        let put_back =
+            openbot_desktop_lib::move_look::platform_duties_put_back_by_start(root, &mut |sql| {
+                postgres
+                    .admin_query(&psql, DB, sql)
+                    .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+                    .map_err(|problem| problem.detail.unwrap_or(problem.said))
+            });
+        match put_back {
+            Ok(Some(_)) => log::info!("[move] Start put back Platform's duties as before a move"),
+            Ok(None) => {}
+            Err(detail) => {
+                log::warn!("[move] Platform's duties couldn't be put back yet: {detail}")
+            }
+        }
 
         native_part_progress::step(Step::Intelligence);
         let api_path = profile.verified_resource(API, true)?;
@@ -533,28 +686,14 @@ impl Intelligence {
             ]);
             env
         };
-        env.extend([
-            pair("NODE_ENV", "production"),
-            pair("HOST", "127.0.0.1"),
-            pair("PORT", port.to_string()),
-            pair("INTELLIGENCE_SCALE_ENABLED", "false"),
-            pair("APP_API_WORKER_CHILD_BUN_PATH", spelled(&bun)),
-            pair("APP_API_STOP_BUDGET_MS", "60000"),
-            pair(
-                "APP_API_SOCKETS_ENABLED",
-                if recorder { "true" } else { "false" },
-            ),
-            pair("AUTH_COOKIE_SECURE", "false"),
-            pair("AUTH_TRUST_HOST", "true"),
-            pair("AUTH_SECRET", random_hex()),
-            pair("FF_RUNTIME_V2_RUN_WRITES", "true"),
-            pair("APP_API_V2_RECEIPT_KEYS_FILE", spelled(&receipt_keys)),
-            pair("APP_OBJECT_STORE_DIRECTORY", spelled(&objects)),
-            pair("DATABASE_URL", runtime),
-            pair("LEARNING_QUEUE_DATABASE_URL", runtime),
-            pair("OTEL_SDK_DISABLED", "true"),
-            pair(DATABASE_POOL[0].0, DATABASE_POOL[0].1),
-        ]);
+        env.extend(app_api_environment(
+            port,
+            recorder,
+            &bun,
+            &receipt_keys,
+            &objects,
+            runtime,
+        ));
         env.extend(APP_API_NATIVE.iter().map(|(name, value)| pair(name, value)));
         env.extend([
             // A local evaluation licence runs only on the installation that wrote this evidence
@@ -657,6 +796,7 @@ impl Intelligence {
             checks_passed: true,
             shortfall: None,
             cause: None,
+            renewal_applied: false,
         };
         Ok(Self {
             openbot: None,
@@ -670,6 +810,9 @@ impl Intelligence {
             runtime: launched_from,
             openbot_port,
             learning_token,
+            duties_held: None,
+            root: root.to_owned(),
+            lead_held: None,
         })
     }
 
@@ -694,6 +837,162 @@ impl Intelligence {
         report.readiness = Readiness::Stopped;
         report.checks_passed = false;
         Ok(report)
+    }
+
+    /**
+    For the move to OpenBot Cloud, everything here that writes to its databases by itself held
+    still, in this order, each seen held:
+    - Platform's duties (`move_look::platform_duties_held`), the row as it was kept on record in
+      the installation first, until its API says `held` on `/api/health`;
+    - the OpenBot server's scheduled-work lead, asked for from a session of Desktop's own
+      (`LeadHold`), and the server started again with its clock off, only in this handle
+      (`OpenBot::run_with_clock`): no server leads, so no job that runs only on the leader (channel
+      listening, routines, goals, check-ins, sweeps) runs, and none starts on the clock;
+    - the Computer's data disk counting its writes (`OpenBot::count_computer_writes`).
+
+    With `off` false, all of it put back (`release_move_hold`) and the clock on again.
+    */
+    pub(super) fn hold_for_move(&mut self, off: bool) -> Result<(), String> {
+        let words = |problem: Problem| problem.detail.unwrap_or(problem.said);
+        if !off {
+            let released = self.release_move_hold();
+            self.openbot()
+                .map_err(words)?
+                .run_with_clock(false)
+                .map_err(words)?;
+            return released;
+        }
+        let psql = self.runtime.verified_resource(PSQL, true).map_err(words)?;
+        if self.duties_held.is_none() {
+            let prior =
+                openbot_desktop_lib::move_look::platform_duties_held(&self.root, &mut |sql| {
+                    self.postgres
+                        .admin_query(&psql, DB, sql)
+                        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+                        .map_err(words)
+                })?;
+            self.duties_held = Some(prior);
+        }
+        self.platform_says(&["held"], DUTIES_HELD_WITHIN)?;
+        if self.lead_held.is_none() {
+            self.lead_held = Some(LeadHold::take(self.postgres.psql(&psql))?);
+        }
+        let openbot = self.openbot().map_err(words)?;
+        openbot.run_with_clock(true).map_err(words)?;
+        self.lead_held
+            .as_mut()
+            .ok_or("the scheduled-work lead wasn't asked for")?
+            .held_within(LEAD_HELD_WITHIN)?;
+        log::info!("[move] Platform's duties and the scheduled-work lead are held");
+        self.openbot().map_err(words)?.count_computer_writes()
+    }
+
+    /**
+    What `hold_for_move` held, put back: the scheduled-work lead let go, and Platform's duties row
+    put back as the installation keeps it on record (`move_look::platform_duties_put_back`), a hold
+    whose answer was lost included, then its API, while it runs, seen to say so. Only while a move
+    here holds the turn to change the Platform; nothing on record: nothing to do. Err: the row
+    couldn't be put back, and stays on record to be put back again, by a put-back or by Start.
+    */
+    pub(super) fn release_move_hold(&mut self) -> Result<(), String> {
+        let words = |problem: Problem| problem.detail.unwrap_or(problem.said);
+        drop(self.lead_held.take());
+        let held = self.duties_held.take();
+        if !openbot_desktop_lib::platform_writers::move_holds_turn(&self.root) {
+            return Ok(());
+        }
+        let psql = self.runtime.verified_resource(PSQL, true).map_err(words);
+        let back = psql.and_then(|psql| {
+            openbot_desktop_lib::move_look::platform_duties_put_back(&self.root, &mut |sql| {
+                self.postgres
+                    .admin_query(&psql, DB, sql)
+                    .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+                    .map_err(words)
+            })
+        });
+        let prior = match back {
+            Ok(Some(prior)) => prior,
+            Ok(None) => return Ok(()),
+            Err(detail) => {
+                self.duties_held = held;
+                return Err(detail);
+            }
+        };
+        // Stopped for the second look, its API reads the row again when it starts.
+        if self.openbot.is_some() {
+            self.platform_says(&[prior.state()], DUTIES_HELD_WITHIN)?;
+        }
+        log::info!("[move] Platform's duties and the scheduled-work lead are let go");
+        Ok(())
+    }
+
+    /// Ok once Platform's API says its installation is one of `states` on `/api/health`, within
+    /// `within`; Err with what it said last.
+    fn platform_says(&mut self, states: &[&str], within: Duration) -> Result<(), String> {
+        let until = Instant::now() + within;
+        loop {
+            let said = owned_get(
+                &mut self.api.lock().unwrap(),
+                "/api/health",
+                &self.project_key,
+            )
+            .map(|health| health["installation"].as_str().unwrap_or("").to_owned());
+            match said {
+                Ok(state) if states.contains(&state.as_str()) => return Ok(()),
+                said if Instant::now() >= until => {
+                    return Err(format!(
+                        "Platform didn't say {} within {} s: {}",
+                        states.join(" or "),
+                        within.as_secs(),
+                        match said {
+                            Ok(state) => format!("it says {state:?}"),
+                            Err(problem) => problem.detail.unwrap_or(problem.said),
+                        }
+                    ))
+                }
+                _ => {}
+            }
+            // exact-wait: Platform reads its duties row every 5 seconds.
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+
+    /// The process id of the QEMU that runs the Bots' computer, while OpenBot runs here; Ok(None)
+    /// when this backend runs no OpenBot server, which is let go only once its Computer stopped
+    /// (`stop_all_but_postgres`). Err when it can't be asked.
+    pub(super) fn computer_pid(&self) -> Result<Option<u32>, String> {
+        match self.openbot.as_ref() {
+            Some(openbot) => openbot.computer_pid(),
+            None => Ok(None),
+        }
+    }
+
+    /**
+    For the move's second look: everything this backend runs stopped but its PostgreSQL, as `stop`
+    stops each part. The OpenBot server, its engine, files and Computer go first, the Computer's
+    writes counted as it ends; then the Recorder and the API. The answer is that count.
+    */
+    pub(super) fn stop_all_but_postgres(&mut self) -> Result<Result<u64, String>, Problem> {
+        let counted = match self.openbot.as_mut() {
+            Some(openbot) => {
+                let counted = openbot.stop_counting_writes()?;
+                self.openbot.take();
+                counted
+            }
+            None => Err("the Bots' computer wasn't running".to_owned()),
+        };
+        self.recorder.take();
+        self.api.lock().unwrap().stop().map_err(lifecycle)?;
+        Ok(counted)
+    }
+
+    /// A fresh `psql` on this backend's PostgreSQL, as its owner (`Postgres::psql`).
+    pub(super) fn psql(&self) -> Result<impl Fn() -> Command + Send + 'static, String> {
+        let psql = self
+            .runtime
+            .verified_resource(PSQL, true)
+            .map_err(|problem| problem.detail.unwrap_or(problem.said))?;
+        Ok(self.postgres.psql(&psql))
     }
 
     /**
@@ -729,6 +1028,39 @@ impl Intelligence {
                 .map_err(words)?;
             Ok(String::from_utf8_lossy(&output.stdout).into_owned())
         })
+    }
+
+    /**
+    What of skills a move to OpenBot Cloud leaves (`move_skills_left::skills_left`): Bot Admin by
+    the settings the server runs with (`OpenBot::setting`), in `organization`; its own database
+    asked, read only. Its removal deletes its whole folder. Err: either couldn't be read.
+    */
+    pub(super) fn openbot_skills_left(
+        &self,
+        organization: &str,
+    ) -> Result<openbot_desktop_lib::move_waiting::SkillsLeft, String> {
+        let words = |problem: Problem| problem.detail.unwrap_or(problem.said);
+        let setting = self
+            .openbot
+            .as_ref()
+            .map(|openbot| {
+                openbot.setting(openbot_desktop_lib::move_skills_left::BOT_ADMIN_ORGANIZATIONS)
+            })
+            .ok_or_else(|| "OpenBot isn't running".to_owned());
+        let psql = self.runtime.verified_resource(PSQL, true).map_err(words);
+        openbot_desktop_lib::move_skills_left::skills_left(
+            true,
+            setting,
+            organization,
+            &mut |sql| {
+                let psql = psql.as_ref().map_err(Clone::clone)?;
+                let output = self
+                    .postgres
+                    .admin_query(psql, OPENBOT_DATABASE, sql)
+                    .map_err(words)?;
+                Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+            },
+        )
     }
 
     /// The installation whose OpenBot server runs now, if one does.
@@ -1416,6 +1748,25 @@ impl Postgres {
 
     pub(super) fn owner(&self) -> &str {
         &self.user
+    }
+
+    /// A fresh `psql` as the owner, on this server's private socket, as `admin_query` runs it: the
+    /// caller names the database and the query.
+    pub(super) fn psql(&self, psql: &Path) -> impl Fn() -> Command + Send + 'static {
+        let (psql, socket, user) = (psql.to_owned(), self.socket.0.clone(), self.user.clone());
+        let admin = self.admin.clone();
+        move || {
+            let mut command = Command::new(&psql);
+            command
+                .env_clear()
+                .env("PGHOST", &socket)
+                .env("PGUSER", &user)
+                .arg("-w");
+            if let Some(password) = &admin {
+                command.env("PGPASSWORD", &**password);
+            }
+            command
+        }
     }
 
     pub(super) fn stop(&mut self) -> Result<(), Problem> {
@@ -2669,6 +3020,30 @@ mod app_api_native_tests {
             Some(&"self_hosted")
         );
         assert_eq!(set.get("INTELLIGENCE_NATIVE_SELF_CONTAINED"), Some(&"1"));
+    }
+
+    /// Platform listens on every address unless it is told otherwise, so Start tells it: the
+    /// loopback address, once, with and without the Recorder.
+    #[test]
+    fn platform_starts_on_the_loopback_address() {
+        for recorder in [false, true] {
+            let env = app_api_environment(
+                41234,
+                recorder,
+                Path::new("bun"),
+                Path::new("receipt-keys"),
+                Path::new("objects"),
+                "postgres://platform",
+            );
+            let given = |name: &str| -> Vec<OsString> {
+                env.iter()
+                    .filter(|(key, _)| key == name)
+                    .map(|(_, value)| value.clone())
+                    .collect()
+            };
+            assert_eq!(given("HOST"), ["127.0.0.1"], "recorder: {recorder}");
+            assert_eq!(given("PORT"), ["41234"], "recorder: {recorder}");
+        }
     }
 }
 

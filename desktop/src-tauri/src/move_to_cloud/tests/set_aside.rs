@@ -184,6 +184,12 @@ impl Source for Cut<'_> {
 }
 
 impl Here for EarlierOnEngine {
+    fn left_out_counts(&mut self) -> Option<Vec<crate::move_waiting::LeftOut>> {
+        Some(Vec::new())
+    }
+    fn skills_left_out(&mut self, _: &Verification) -> Option<crate::move_waiting::SkillsLeftOut> {
+        Some(Default::default())
+    }
     fn alone(&mut self) -> Result<bool, String> {
         Ok(true)
     }

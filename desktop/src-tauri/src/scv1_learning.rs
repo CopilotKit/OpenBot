@@ -24,6 +24,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
+use crate::move_waiting::SkillsLeftOut;
+
 /// The container OpenBot learns into for everyone when nothing else is set (server
 /// learning/ensure-container.ts `OPENBOT_CONTAINER`).
 pub const SHARED_CONTAINER: &str = "openbot";
@@ -238,10 +240,95 @@ pub fn add_learned_skills(scv1_root: &Path, rows: &mut Vec<Value>) -> Result<usi
     Ok(count)
 }
 
+/// The question of scv1's database for each person's own Learning container, and whose it is.
+pub const SPACES_QUERY: &str =
+    "select json_build_array(r.container_id, r.user_id)::text from learning_person_spaces r";
+
+/// The `SPACES_QUERY` answer: each container, and whose it is.
+pub fn spaces_of(answer: &str) -> Result<Vec<(String, String)>, String> {
+    answer
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            serde_json::from_str(line).map_err(|_| "whose a Learning space is can't be read".into())
+        })
+        .collect()
+}
+
+/**
+The learned skills in use that didn't come along: `not_read`, those the move never read
+(`platform_contents::Found::skills_not_read`), and those the check says weren't brought (`said`,
+`Verification::learned_skills`). None: not known, as when `said` lacks a part, or is missing while
+`sent` skills left.
+*/
+pub fn left_out(
+    not_read: Option<SkillsLeftOut>,
+    sent: u64,
+    said: Option<&Value>,
+) -> Option<SkillsLeftOut> {
+    let mut left = not_read?;
+    match said {
+        None if sent == 0 => {}
+        None => return None,
+        Some(said) => {
+            said.get("renamed")?.as_array()?;
+            for name in said.get("leftOutNames")?.as_array()? {
+                left.own.push(name.as_str()?.to_owned());
+            }
+            left.others += said.get("leftOutOthers")?.as_u64()?;
+        }
+    }
+    left.own.sort();
+    Some(left)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Write;
+
+    /**
+    The skills the check says weren't brought are left out beside those the move never read. An
+    answer that says nothing of them, or not all of it, is not known, unless none left.
+    */
+    #[test]
+    fn skills_the_check_says_werent_brought_are_left_out() {
+        let not_read = SkillsLeftOut {
+            own: vec!["Trip plans".to_owned()],
+            others: 1,
+        };
+        let said = json!({
+            "renamed": [{ "from": "Notes", "to": "Notes 2" }],
+            "leftOutNames": ["Budget"],
+            "leftOutOthers": 2,
+        });
+        let left = left_out(Some(not_read.clone()), 5, Some(&said));
+        println!("{left:?}");
+        assert!(
+            left == Some(SkillsLeftOut {
+                own: vec!["Budget".to_owned(), "Trip plans".to_owned()],
+                others: 3
+            })
+        );
+        assert!(left_out(None, 5, Some(&said)).is_none());
+        assert!(left_out(Some(not_read.clone()), 1, None).is_none());
+        assert!(left_out(Some(not_read.clone()), 0, None) == Some(not_read.clone()));
+        for part in ["renamed", "leftOutNames", "leftOutOthers"] {
+            let mut less = said.clone();
+            less.as_object_mut().unwrap().remove(part);
+            assert!(
+                left_out(Some(not_read.clone()), 5, Some(&less)).is_none(),
+                "{part}"
+            );
+        }
+        assert_eq!(
+            spaces_of("[\"space-ada\", \"ada\"]\n").unwrap(),
+            [("space-ada".to_owned(), "ada".to_owned())]
+        );
+        assert!(spaces_of("[\"space-ada\", null]\n").is_err());
+    }
+
     use std::net::TcpListener;
 
     fn root(env: &str) -> std::path::PathBuf {
@@ -382,11 +469,14 @@ mod tests {
                     expected: *found,
                     found: *found,
                     left_out: 0,
+                    no_longer_here: 0,
                 })
                 .collect(),
             notes: Vec::new(),
             reconnect: Vec::new(),
             carried: Vec::new(),
+            learned_skills: None,
+            accounted: Some(vec![Default::default()]),
             not_matching: Vec::new(),
             holds_routines: false,
         }
@@ -447,6 +537,23 @@ mod tests {
             ])
         )
         .is_empty());
+    }
+
+    /// Skills that left and that the check says weren't brought are answered for; one it says nothing
+    /// of is still missing.
+    #[test]
+    fn a_skill_the_check_says_nothing_of_is_missing_beside_those_left_out() {
+        let carried =
+            std::collections::HashMap::from([(crate::scv1_tables::LEARNED_SKILLS.to_owned(), 5)]);
+        let missing = |others: u64| {
+            let mut answer = verified(&[("rows:learned_skills", 3)]);
+            answer.learned_skills = Some(json!({
+                "renamed": [], "leftOutNames": ["Budget"], "leftOutOthers": others
+            }));
+            crate::scv1_tables::not_arrived(&carried, &answer)
+        };
+        assert_eq!(missing(1), Vec::<String>::new());
+        assert_eq!(missing(0), [crate::scv1_tables::LEARNED_SAID]);
     }
 
     #[test]

@@ -70,14 +70,33 @@ type Shell = "connected" | "local" | "movable" | "older";
 let asked: string[] = [];
 /** Every address the page asked the server. */
 let fetched: string[] = [];
+/** What `earlier_openbot` answers: the earlier OpenBot kept here, none, or a desktop app from before it. */
+let earlier: unknown = null;
+/** What `remove_earlier` refuses with, or null when it removes it all. */
+let removeRefusal: string | null = null;
+/** The arguments of each `remove_earlier`. */
+let removeArgs: unknown[] = [];
+/** What `remove_earlier` says once it removed it; then none is kept any more. */
+let removeSaid: string[] = [];
 const originalFetch = globalThis.fetch;
 
 function installShell(kind: Shell) {
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
     transformCallback: () => 0,
-    invoke: async (command: string) => {
+    invoke: async (command: string, args?: unknown) => {
       const name = command.replace("plugin:openbot-desktop|", "");
       asked.push(name);
+      if (name === "earlier_openbot") {
+        if (earlier === "older") throw `command ${command} not found`;
+        return earlier;
+      }
+      if (name === "remove_earlier") {
+        removeArgs.push(args);
+        if (removeRefusal) throw removeRefusal;
+        earlier = null;
+        return removeSaid;
+      }
+      if (name === "open_earlier" || name === "stop_earlier") return null;
       if (name === "connection") {
         if (kind === "older") throw "command connection not found";
         return kind === "connected"
@@ -107,6 +126,10 @@ beforeAll(() => {
 beforeEach(() => {
   asked = [];
   fetched = [];
+  earlier = null;
+  removeRefusal = null;
+  removeArgs = [];
+  removeSaid = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -288,6 +311,141 @@ test("Use this computer asks first, saying nothing here is lost, then asks the d
   );
   await waitFor(() => expect(asked).toContain("change_connection"));
   expect(asked).not.toContain("sign_out");
+});
+
+/** What the desktop app says of the earlier OpenBot kept on this computer after its move to OpenBot Cloud. */
+const EARLIER = {
+  said: "Your earlier OpenBot is still on this computer, with its routines off.",
+  warning:
+    "Routines are off. While this is open, Bots here can still answer messages from connected apps and carry on with tasks and follow-ups that are due, even if OpenBot Cloud has already done them. Open it only to look at or copy your files, then close it.",
+  question:
+    "Your files are in OpenBot Cloud. Before you choose Remove, open your important files there and check that each one is complete. This can't be undone.",
+  stopping: false,
+  problem: null as string | null,
+};
+
+const PARTLY_REMOVED = "Some parts of the earlier OpenBot couldn't be removed.";
+
+test("on OpenBot Cloud with the earlier OpenBot kept here, Settings says so, with the warning beside Open earlier OpenBot, which asks the desktop app", async () => {
+  earlier = EARLIER;
+  const view = renderComputer("connected");
+  await view.findByRole("heading", {
+    name: "Earlier OpenBot on this computer",
+  });
+  expect(view.getByText(EARLIER.said)).toBeTruthy();
+  // The warning is beside the button before it is pressed.
+  expect(view.getByText(EARLIER.warning)).toBeTruthy();
+  expect(asked).not.toContain("open_earlier");
+  fireEvent.click(view.getByRole("button", { name: "Open earlier OpenBot" }));
+  await waitFor(() => expect(asked).toContain("open_earlier"));
+  expect(asked).not.toContain("remove_earlier");
+});
+
+test("Remove earlier OpenBot asks the desktop app, which asks the person in its own dialog: the page asks nothing itself and sends no yes", async () => {
+  earlier = EARLIER;
+  const view = renderComputer("connected");
+  fireEvent.click(
+    await view.findByRole("button", { name: "Remove earlier OpenBot" }),
+  );
+  await waitFor(() => expect(asked).toContain("remove_earlier"));
+  // The question is the desktop app's own dialog, never the page's.
+  expect(view.queryByRole("dialog")).toBeNull();
+  expect(view.queryByText(EARLIER.question)).toBeNull();
+  expect(removeArgs).toEqual([undefined]);
+});
+
+test("a removal that leaves parts of the earlier OpenBot says so, and Remove stays on offer", async () => {
+  earlier = EARLIER;
+  removeRefusal = PARTLY_REMOVED;
+  const view = renderComputer("connected");
+  fireEvent.click(
+    await view.findByRole("button", { name: "Remove earlier OpenBot" }),
+  );
+  expect((await view.findByText(PARTLY_REMOVED)).getAttribute("role")).toBe(
+    "alert",
+  );
+  expect(
+    view.getByRole("button", { name: "Remove earlier OpenBot" }),
+  ).toBeTruthy();
+});
+
+test("what the desktop app says after it removed the earlier OpenBot stays on the page once the section has nothing more to offer", async () => {
+  const said =
+    "The earlier OpenBot was removed. Some of its data may remain in Docker.";
+  earlier = EARLIER;
+  removeSaid = [said];
+  const view = renderComputer("connected");
+  fireEvent.click(
+    await view.findByRole("button", { name: "Remove earlier OpenBot" }),
+  );
+  expect((await view.findByText(said)).getAttribute("role")).toBe("status");
+  await waitFor(() =>
+    expect(
+      view.queryByRole("button", { name: "Remove earlier OpenBot" }),
+    ).toBeNull(),
+  );
+});
+
+test("with nothing of the earlier OpenBot to open, Settings shows only what the desktop app says and Remove", async () => {
+  for (const said of [
+    "Kept: the software the earlier OpenBot ran on, because it holds storage that isn't the earlier OpenBot's: my-photos.",
+    "A machine named openbot is on this computer.",
+  ]) {
+    earlier = { ...EARLIER, said, openable: false };
+    const view = renderComputer("connected");
+    expect((await view.findByText(said)).textContent).toBe(said);
+    expect(
+      view.queryByRole("button", { name: "Open earlier OpenBot" }),
+    ).toBeNull();
+    expect(view.queryByText(EARLIER.warning)).toBeNull();
+    expect(
+      view.getByRole("button", { name: "Remove earlier OpenBot" }),
+    ).toBeTruthy();
+    cleanup();
+  }
+});
+
+test("while the earlier OpenBot is being stopped, Settings says so and offers neither Open nor Remove", async () => {
+  earlier = { ...EARLIER, stopping: true };
+  const view = renderComputer("connected");
+  expect(
+    (await view.findByText("Stopping your earlier OpenBot…")).textContent,
+  ).toBe("Stopping your earlier OpenBot…");
+  expect(
+    view.queryByRole("button", { name: "Open earlier OpenBot" }),
+  ).toBeNull();
+  expect(
+    view.queryByRole("button", { name: "Remove earlier OpenBot" }),
+  ).toBeNull();
+});
+
+test("an earlier OpenBot that didn't stop is said, with Try again, which asks the desktop app to stop it", async () => {
+  earlier = { ...EARLIER, problem: "Couldn't stop the earlier OpenBot." };
+  const view = renderComputer("connected");
+  expect(
+    (await view.findByText("Couldn't stop the earlier OpenBot.")).getAttribute(
+      "role",
+    ),
+  ).toBe("alert");
+  expect(
+    view.queryByRole("button", { name: "Open earlier OpenBot" }),
+  ).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(asked).toContain("stop_earlier"));
+});
+
+test("with no earlier OpenBot kept here, or a desktop app from before the section, Settings shows no such section", async () => {
+  for (const answer of [null, "older"] as const) {
+    earlier = answer;
+    asked = [];
+    const view = renderComputer("connected");
+    await view.findByRole("heading", { name: "Connection" });
+    await waitFor(() => expect(asked).toContain("earlier_openbot"));
+    expect(
+      view.queryByRole("heading", { name: "Earlier OpenBot on this computer" }),
+    ).toBeNull();
+    cleanup();
+  }
 });
 
 test("connected, the account menu's Sign out is the desktop app's, and the page is told it is leaving", async () => {
