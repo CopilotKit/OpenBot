@@ -23,6 +23,7 @@ describe("the new design's switch on the phone", () => {
         mainConversations: true,
         personalOrder: true,
         requests: true,
+        inbox: true,
       }),
     ).toEqual(REDESIGN_OFF);
   });
@@ -39,6 +40,7 @@ describe("the new design's switch on the phone", () => {
       mainConversations: false,
       personalOrder: false,
       requests: false,
+      inbox: false,
     });
     expect(
       redesignOffer({
@@ -47,12 +49,14 @@ describe("the new design's switch on the phone", () => {
         mainConversations: true,
         personalOrder: true,
         requests: true,
+        inbox: true,
       }),
     ).toEqual({
       on: true,
       mainConversations: true,
       personalOrder: true,
       requests: true,
+      inbox: true,
     });
   });
 });
