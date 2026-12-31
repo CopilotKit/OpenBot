@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { stepRequest } from "../src/lib/sidebar-layout/rail-order";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
@@ -277,8 +278,8 @@ describe.skipIf(!asked)("the Bot rail", () => {
         expect(
           near(await boxes(page, Object.keys(MEASURED.wide)), MEASURED.wide),
         ).toEqual([]);
-        expect(
-          await page
+        await expectSettled(() =>
+          page
             .getByRole("button", { name: "Collapse bot rail" })
             .getAttribute("aria-expanded"),
         ).toBe("true");
@@ -292,20 +293,20 @@ describe.skipIf(!asked)("the Bot rail", () => {
       try {
         await ready(page);
         const rail = page.getByRole("navigation", { name: "Bots" });
-        expect(
-          await rail
-            .getByRole("link", { name: "Home" })
-            .getAttribute("aria-current"),
+        await expectSettled(() =>
+          rail.getByRole("link", { name: "Home" }).getAttribute("aria-current"),
         ).toBe("page");
-        expect(await rail.locator("[aria-pressed]").count()).toBe(0);
+        await expectSettled(() => rail.locator("[aria-pressed]").count()).toBe(
+          0,
+        );
         // Signals: Juniper asks something, Ledger has unread.
-        expect(
-          await page
+        await expectSettled(() =>
+          page
             .locator('[data-bot-row="juniper"]')
             .getAttribute("aria-description"),
         ).toBeTruthy();
-        expect(
-          await page
+        await expectSettled(() =>
+          page
             .locator('[data-bot-row="ledger"]')
             .getAttribute("aria-description"),
         ).toBeTruthy();
@@ -317,12 +318,12 @@ describe.skipIf(!asked)("the Bot rail", () => {
               .querySelector('[data-bot-row="scout"]')
               ?.getAttribute("aria-current") === "page",
         );
-        expect(
-          await rail
-            .getByRole("link", { name: "Home" })
-            .getAttribute("aria-current"),
+        await expectSettled(() =>
+          rail.getByRole("link", { name: "Home" }).getAttribute("aria-current"),
         ).toBeNull();
-        expect(await rail.locator('[aria-current="page"]').count()).toBe(1);
+        await expectSettled(() =>
+          rail.locator('[aria-current="page"]').count(),
+        ).toBe(1);
       } finally {
         await page.close();
       }
@@ -369,8 +370,8 @@ describe.skipIf(!asked)("the Bot rail", () => {
               (document.activeElement as HTMLElement | null)?.dataset.botRow,
           ),
         ).toBe("atlas");
-        expect(
-          await page.locator("[data-shell-announcer]").textContent(),
+        await expectSettled(() =>
+          page.locator("[data-shell-announcer]").textContent(),
         ).toContain("Atlas");
       } finally {
         await page.close();
@@ -397,7 +398,9 @@ describe.skipIf(!asked)("the Bot rail", () => {
         await page.waitForTimeout(600);
         expect(await sent(page)).toEqual([]);
         expect(await order(page)).toEqual(IDS);
-        expect(await page.locator("[data-reordering]").count()).toBe(0);
+        await expectSettled(() =>
+          page.locator("[data-reordering]").count(),
+        ).toBe(0);
 
         // Carried past Ledger's middle and dropped: Atlas lands after Ledger.
         await page.mouse.move(x, y);

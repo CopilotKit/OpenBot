@@ -70,7 +70,7 @@
   margin: 2px 8px 0;
   padding-inline: 11px;
   gap: 14px;
-  font-size: 13px;
+  font-size: var(--text-13);
   font-weight: 530;
   letter-spacing: -0.014em;
   line-height: 18.46px;
@@ -193,7 +193,7 @@
 }
 
 .bot-rail .rail-bot .rail-label {
-  font-size: 13px;
+  font-size: var(--text-13);
   font-weight: 470;
   line-height: 19px;
   letter-spacing: -0.015em;
@@ -414,7 +414,7 @@
   height: 30px;
   padding: 0 7px;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--text-12);
   font-weight: 510;
   letter-spacing: -0.006em;
   line-height: 18px;
@@ -434,7 +434,7 @@
 .bot-rail .rail-group-toggle small {
   margin-inline-start: 1px;
   color: var(--rail-soft);
-  font-size: 11px;
+  font-size: var(--text-11);
   font-weight: 450;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
@@ -495,7 +495,7 @@
   height: 24px;
   padding: 0;
   color: var(--rail-soft);
-  font-size: 8px;
+  font-size: var(--text-8);
   font-weight: 700;
   letter-spacing: 0.025em;
   line-height: 9.5px;
@@ -598,7 +598,7 @@
 
 .bot-rail .rail-add .rail-label {
   color: inherit;
-  font-size: 13px;
+  font-size: var(--text-13);
   font-weight: 470;
   letter-spacing: -0.015em;
   white-space: nowrap;
@@ -672,7 +672,7 @@
   gap: 4px;
   border-radius: var(--rail-radius);
   color: var(--rail-soft);
-  font-size: 9px;
+  font-size: var(--text-9);
   font-weight: 610;
   letter-spacing: -0.015em;
   line-height: 11px;
@@ -683,7 +683,7 @@
 .redesign-shell[data-names-open] .bot-rail .rail-ungroup {
   flex-direction: row;
   gap: 7px;
-  font-size: 12px;
+  font-size: var(--text-12);
   font-weight: 520;
   line-height: inherit;
   text-transform: none;
@@ -735,7 +735,7 @@
   padding: 0 9px;
   gap: 12px;
   color: var(--rail-ink);
-  font-size: 13px;
+  font-size: var(--text-13);
   font-weight: 530;
   line-height: 18.46px;
   text-align: start;
@@ -753,7 +753,7 @@
   padding-left: 15px;
   gap: 18px;
   color: var(--rail-muted);
-  font-size: 13px;
+  font-size: var(--text-13);
   font-weight: 510;
   line-height: 18.46px;
 }
@@ -785,7 +785,7 @@
   box-shadow: inset 0 0 0 1px
     color-mix(in srgb, var(--rail-focus) 14%, transparent);
   color: var(--rail-ink);
-  font-size: 11px;
+  font-size: var(--text-11);
   font-style: normal;
   font-weight: 580;
   line-height: 1;
@@ -901,7 +901,7 @@
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--rail-ink) 10%, transparent);
   color: var(--rail-ink);
-  font-size: 11.5px;
+  font-size: var(--text-11\.5);
   font-weight: 570;
   line-height: 20px;
   text-align: center;
@@ -949,7 +949,7 @@
 .redesign-shell[data-names-open] .bot-rail .rail-group-toggle {
   padding-inline-start: 11px;
   gap: 11px;
-  font-size: 12px;
+  font-size: var(--text-12);
   font-weight: 550;
   letter-spacing: -0.005em;
 }
@@ -1095,7 +1095,7 @@
 }
 
 .redesign-shell[data-names-open] .bot-rail .rail-who small {
-  font-size: 12px;
+  font-size: var(--text-12);
   font-weight: 430;
   line-height: 16px;
   color: var(--rail-muted);
@@ -1150,8 +1150,8 @@
   }
 }
 
-@media (any-pointer: coarse) {
-  .bot-rail .rail-list .rail-orb {
+.bot-rail .rail-list .rail-orb {
+  @variant touch {
     pointer-events: auto;
     touch-action: none;
     -webkit-touch-callout: none;
@@ -1263,7 +1263,7 @@
   top: calc(50% + 1px);
   left: 50px;
   color: var(--rail-soft);
-  font-size: 11.5px;
+  font-size: var(--text-11\.5);
   font-weight: 500;
   line-height: 16px;
 }
@@ -1280,7 +1280,7 @@
     inset 0 0 0 1px var(--border),
     var(--elevation-glaze);
   color: var(--popover-foreground);
-  font-size: 12px;
+  font-size: var(--text-12);
   font-weight: 520;
   line-height: 18px;
   white-space: nowrap;
@@ -1377,7 +1377,7 @@
   max-width: 134px;
   overflow: hidden;
   color: var(--rail-soft);
-  font-size: 13px;
+  font-size: var(--text-13);
   font-weight: 470;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1534,10 +1534,10 @@
 }
 
 .rail-group-editor [data-slot="dialog-title"] {
-  font-size: 17px;
+  font-size: var(--text-17);
   letter-spacing: -0.028em;
   @variant phone {
-    font-size: 18px;
+    font-size: var(--text-18);
   }
 }
 
@@ -1556,7 +1556,7 @@
 .rail-group-field {
   display: grid;
   margin: 3px 0 0;
-  font-size: 13px;
+  font-size: var(--text-13);
   font-weight: 510;
 }
 
@@ -1567,7 +1567,7 @@
 .rail-group-error {
   margin-top: -6px;
   color: var(--destructive);
-  font-size: 12px;
+  font-size: var(--text-12);
 }
 
 .rail-group-members-title {
@@ -1575,14 +1575,14 @@
   align-items: center;
   justify-content: space-between;
   margin: 4px 0 -10px;
-  font-size: 12.5px;
+  font-size: var(--text-12\.5);
   font-weight: 530;
 }
 
 .rail-group-members-title > span + span,
 .rail-group-actions small {
   color: var(--soft);
-  font-size: 12px;
+  font-size: var(--text-12);
   font-weight: 430;
   letter-spacing: -0.005em;
 }
@@ -1607,7 +1607,7 @@
   gap: 10px;
   border-radius: var(--radius);
   cursor: pointer;
-  font-size: 13.5px;
+  font-size: var(--text-13\.5);
   font-weight: 470;
   letter-spacing: -0.012em;
   user-select: none;
@@ -1629,7 +1629,7 @@
   max-width: 38%;
   margin-left: auto;
   color: var(--soft);
-  font-size: 11.5px;
+  font-size: var(--text-11\.5);
 }
 
 .rail-group-choice bdi + [data-slot="checkbox"] {
@@ -1691,7 +1691,7 @@
   min-width: 0;
   max-width: 100%;
   color: var(--muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-12);
   font-weight: 490;
 }
 
