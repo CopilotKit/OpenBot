@@ -3,9 +3,11 @@
  */
 import type { LostBotItems } from "./lostBotItems";
 import type { TaskListCounts } from "./taskListCounts";
+import type { TaskListDay } from "./taskListDay";
 import type { TaskListEntry } from "./taskListEntry";
 
 export interface TaskListPage {
+  day?: TaskListDay;
   /** By rank. */
   entries: TaskListEntry[];
   counts: TaskListCounts;

@@ -110,6 +110,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether the server keeps a main chat per person and Bot (openMainConversation), with its subthreads (createSubthread, subthreadsOf on listConversations), who drives each (takeOverConversation, handBackConversation), work tags on messages, and unread decided by the server. Absent from a server older than it.",
       ),
+    inbox: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the server serves Inbox, the person's work list across their Bots: dismissing an entry from review (dismissTaskListEntry), what they finished or dismissed a page at a time however long ago (listTaskListHistory), and on the Tasks list the person's business day (`day`), what they saved for Later (`later`, counts.later) and each closed entry's day. Reading any of it never starts a run. Absent from a server older than it, which serves none of them.",
+      ),
     listEntryChanges: zod
       .boolean()
       .optional()
