@@ -199,13 +199,14 @@ work: the chat keeps its history and takes on the project's instructions and fil
 ## Working with other people
 
 A shared conversation holds people from your organization and the Bots they bring. Its Bots work for
-the conversation, not for any one person in it, so they can't use anyone's own accounts, memory or
-saved sign-ins. Ask one for something that is only yours ("check my inbox") and it says so and
-suggests a conversation of your own, unless your organization has Bot admin (your own connectors, below). Shared conversations are offered in some organizations only, as the
-person who runs your OpenBot chooses (the same organizations that get Bot admin), to everyone in
-them, and an admin can turn them off for the whole organization (below). If you don't see them,
-your organization doesn't have them yet, or it turned them off. Only people in your organization
-can be in one.
+the conversation, not for any one person in it, so they don't use anyone's memory or saved sign-ins.
+When you ask a Bot for something that is only yours ("check my inbox"), it uses your own connectors
+and shows the answer to you first (your own connectors, below). Everyone in your organization can
+start and join shared conversations. Your admin can turn them off for the whole organization
+(below), and the person who runs your OpenBot can turn them off for everyone on it. If you don't see
+them, one of the two turned them off. Only people in your organization can be in one: somebody from
+another organization can't be added, even if they use the same OpenBot. The personal edition has
+none.
 
 - **Starting one.** Press **New conversation** at the top of the conversation list and add people to
   **To:** as well as Bots, then send your first message. From a group, press the number of people at
@@ -232,8 +233,7 @@ can be in one.
   What it asks to do waits above the box too, on a card: choose **Allow once** or **Don't allow**,
   then press the button that says the same. A shared conversation offers no standing answer, so it
   asks each time.
-- **Your own connectors, where your organization has Bot admin.** There, a Bot in a shared conversation
-  can use your own connectors for you, such as your own inbox: ask "@Atlas check my inbox". It uses only
+- **Your own connectors.** A Bot in a shared conversation can use your own connectors for you, such as your own inbox: ask "@Atlas check my inbox". It uses only
   your own account, never the account of whoever started the conversation or owns the Bot, and
   whoever asks next gets their own. The answer shows to you first, with a lock and **only you can see
   this**; everyone else sees only that the Bot is checking your own connectors. Press **Share with the
@@ -279,7 +279,7 @@ can be in one.
 - **Turning it off.** Admins only. Press your picture at the bottom of the sidebar, choose
   **Settings**, switch to **Admin** at the top of the Settings sidebar, open **People**, and under
   **Working together** turn **Shared conversations** off or on. Off, nobody in your organization can
-  start or open one. On, everyone in your organization can, where your OpenBot offers them. You can also ask any Bot to turn
+  start or open one. On, everyone in your organization can. You can also ask any Bot to turn
   it off or on; it shows a card, and asks you every time.
 
 ### What a Bot shows only to you

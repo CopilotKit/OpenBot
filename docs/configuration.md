@@ -177,7 +177,8 @@ behind it: on xAI's row the engine calls the Responses API, stateless, as xAI as
 | `INTELLIGENCE_PLATFORM_TOKEN`, `INTELLIGENCE_PLATFORM_TOKEN_FILE` | unset | With `OPENBOT_ORGANIZATION_AUTHORITY=intelligence-platform`: the platform service token this deployment's Intelligence was given (its `CPKI_EI_PLATFORM_SERVICE_TOKEN_FILE`), given directly or in a file. Required there, and never logged. |
 | `INTELLIGENCE_PLATFORM_URL` | `INTELLIGENCE_API_URL` | With `OPENBOT_ORGANIZATION_AUTHORITY=intelligence-platform`: where Intelligence's platform routes are, when not at its API's address. |
 | `OPENBOT_OWN_ORGANIZATIONS` | `false` (one shared organization) | With `OPENBOT_ORGANIZATION_AUTHORITY=intelligence-platform`: `true` gives everybody an organization of their own at their first sign-in and puts nobody in `default` for signing in, as OpenBot Cloud does. Left `false`, everybody shares `default`. An OpenBot that gave everybody their own before and has it `false` now makes each of those people a member of `default` at its next start, once, and leaves them their own as an ordinary organization they own, with everything in it; somebody `default` had removed is not put back. Any value but `true` or `false` refuses to start. On Helm, `config.organizations.ownOrganizations`. |
-| `OPENBOT_TEST_ORGANIZATIONS` | unset (none) | The organizations, by id and separated by commas, whose members get new features before everybody else: today shared conversations and Bot admin, offered to the members of these organizations, in them, and to nobody else. An organization's admin can still turn shared conversations off for it. Unset, nobody is offered either. An entry that isn't an organization id, or a value that is set and names none, refuses to start. On Helm, `config.testOrganizations`, a list or a comma-separated string. |
+| `OPENBOT_TEST_ORGANIZATIONS` | unset (none) | The organizations, by id and separated by commas, whose members get new features before everybody else. Before OpenBot 1.5, that was Bot admin and shared conversations; from 1.5 every organization has both, so the list changes nothing for them. An entry that isn't an organization id, or a value that is set and names none, refuses to start. On Helm, `config.testOrganizations`, a list or a comma-separated string. |
+| `OPENBOT_SHARED_CONVERSATIONS` | `on` | Shared conversations on this whole OpenBot, for every organization on it. `off` takes them away from everyone at once; each organization's admin can also turn them off for their own organization. Anything but `on` or `off` refuses to start. On Helm, `config.sharedConversations: false`. |
 | `SMTP_HOST`          | unset (no email)                   | The mail server OpenBot sends email through. Today that is an invitation to an organization. Unset, OpenBot sends no email: the invited person sees the invitation in the app when they sign in with that address, and the inviter passes its link on. The email's link is on `OPENBOT_PUBLIC_URL` (or `BETTER_AUTH_URL`); with neither, no email is sent. When the mail server does not take a message, the invitation is still made and the inviter is told to pass the link on. With `SMTP_HOST` unset, none of the mail settings below is read. |
 | `MAIL_FROM`          | unset                              | The sender, such as `OpenBot <openbot@example.com>`. Required with `SMTP_HOST`: without it the server refuses to start. |
 | `SMTP_PORT`          | `587`, or `465` with `SMTP_SECURE=true` | The mail server's port. A value that is not a port number from 1 to 65535 refuses to start. |
@@ -241,10 +242,10 @@ ones it held on 1.1.2, refuses to start too and names them, since their Bots cou
 `intelligence-platform` keeps them.
 
 **`OPENBOT_SHARED_CONVERSATIONS_PEOPLE`**, a list of sign-in emails that were offered shared
-conversations, is no longer read: shared conversations follow `OPENBOT_TEST_ORGANIZATIONS`, as Bot
-admin does. An OpenBot that still sets it starts as before, says once at start that it is ignored,
-and offers nobody anything for being on it. Remove it, and name the organizations those people
-work in in `OPENBOT_TEST_ORGANIZATIONS` instead.
+conversations, is no longer read: shared conversations are offered to every member of each
+organization. An OpenBot that still sets it starts as before, says once at start that it is ignored,
+and offers nobody anything for being on it. Remove it. To take shared conversations away from
+everyone on the OpenBot, set `OPENBOT_SHARED_CONVERSATIONS=off`.
 
 The component catalogue has separate per-Bot grants. Its sortable data table (`showTable`),
 interactive form (`askForm`), and other compiled components and the ones an admin writes remain
