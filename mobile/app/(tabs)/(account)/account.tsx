@@ -7,6 +7,7 @@ import {
   AccountRow,
 } from "../../../src/account/account-list";
 import { AccountAppearance } from "../../../src/account/appearance-row";
+import { accountAccessOffered } from "../../../src/account-access/model";
 import { getAccountDeletion } from "../../../src/api/generated/people/people";
 import { authClient, serverUrl } from "../../../src/auth";
 import { offersBugReports } from "../../../src/bug-reports";
@@ -32,6 +33,7 @@ import {
   IconLogout,
   IconPlug,
   IconSettings,
+  IconShieldKey,
   IconSparkles,
   IconTrash,
   type TablerIcon,
@@ -158,6 +160,14 @@ export default function Account() {
         {/* Appearance, first in Preferences: Light, Dark or System, on this phone (src/account/appearance-row.tsx). */}
         <AccountAppearance />
         {YOU.map(redesignRow)}
+        {/* Account access: sessions, keys and saved logins, after Notifications, as the design places it. */}
+        {accountAccessOffered(redesign) ? (
+          <AccountRow
+            icon={IconShieldKey}
+            title="Account access"
+            onPress={() => router.push("/account-access")}
+          />
+        ) : null}
         {chiefOfStaff.data ? (
           <AccountRow
             icon={IconHierarchy2}

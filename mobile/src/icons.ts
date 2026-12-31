@@ -120,3 +120,7 @@ export { default as IconDownload } from "@tabler/icons-react-native/IconDownload
 export { default as IconExternalLink } from "@tabler/icons-react-native/IconExternalLink";
 export { default as IconFileZip } from "@tabler/icons-react-native/IconFileZip";
 export { default as IconNotes } from "@tabler/icons-react-native/IconNotes";
+// Account access (src/account-access): its row, a session's device, and opening OpenBot in the browser.
+export { default as IconDevices } from "@tabler/icons-react-native/IconDevices";
+export { default as IconExternalLink } from "@tabler/icons-react-native/IconExternalLink";
+export { default as IconShieldKey } from "@tabler/icons-react-native/IconShieldKey";

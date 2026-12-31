@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { View } from "react-native";
 import { Uniwind, useUniwind } from "uniwind";
 import { AppearanceHelpGallery } from "../src/account/appearance-help-gallery";
+import { AccountAccessGallery } from "../src/account-access/gallery";
 import type { CheckInItem } from "../src/api";
 import type {
   BotOrder,
@@ -1363,6 +1364,9 @@ export default function Gallery() {
         {/* Import, from Account in the new design (src/imports/gallery.tsx). */}
         <Part only={params.only} title="Import">
           <ImportGallery />
+        {/* Account access, new design (src/account-access/gallery.tsx). */}
+        <Part only={params.only} title="Account access">
+          <AccountAccessGallery />
         </Part>
       </ScrollScreen>
       <SearchBar

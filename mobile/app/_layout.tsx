@@ -298,6 +298,16 @@ function Layout() {
               options={{ title: "Browse connectors" }}
             />
             <Stack.Screen name="vault" options={{ title: "Vault" }} />
+            {/* Account access, from Account in the new design, and the two screens it opens. */}
+            <Stack.Screen
+              name="account-access"
+              options={{ title: "Account access" }}
+            />
+            <Stack.Screen
+              name="sessions"
+              options={{ title: "Where you're signed in" }}
+            />
+            <Stack.Screen name="api-keys" options={{ title: "API keys" }} />
             <Stack.Screen
               name="add-server"
               options={{
