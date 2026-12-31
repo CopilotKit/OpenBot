@@ -11,6 +11,7 @@ import {
   IconRobot,
   IconShieldCheck,
 } from "@/components/icons";
+import { finishAttributes } from "@/lib/finish";
 import { cn } from "@/lib/utils";
 import { AdminChangeCard, CardLabel, CardRows } from "./admin-card-parts";
 import { type ChangeView, changeViewOf } from "./admin-tool-results";
@@ -33,7 +34,14 @@ import { SettingsReadCard } from "./settings-read-card";
  * reload, and for a Bot connected over AG-UI as for a built-in one. Stacked for the chat column.
  */
 
-export type ArrangedBot = { id: string; name: string; pinned: boolean };
+export type ArrangedBot = {
+  id: string;
+  name: string;
+  pinned: boolean;
+  /** What the Bot's colour is drawn from: its orb's seed, and the finish it saved, if any. */
+  seed: string;
+  finish: string | null;
+};
 export type ArrangedGroup = {
   id: string;
   name: string;
@@ -66,6 +74,8 @@ function botOf(value: unknown): ArrangedBot | undefined {
     id,
     name: text(value.name) || "A Bot",
     pinned: value.pinned === true,
+    seed: text(value.avatarSeed) || id,
+    finish: text(value.finish) || null,
   };
 }
 
@@ -311,8 +321,10 @@ function BotRow({
       className={cn(
         "flex items-center gap-2.5 rounded-md px-2.5 py-2",
         inGroup && "pl-6",
-        changed && "bg-foreground/5",
+        // What moved is marked as the rail marks a selected Bot, in that Bot's colour.
+        changed && "bg-bot-selected",
       )}
+      {...finishAttributes(bot.seed, bot.finish)}
       data-bot={bot.id}
       data-changed={changed ? "" : undefined}
       data-pinned={bot.pinned ? "" : undefined}
@@ -339,7 +351,7 @@ function GroupRows({
   const marked = changed === group.id;
   return (
     <div
-      className={cn("rounded-md", marked && "bg-foreground/5")}
+      className={cn("rounded-md", marked && "bg-accent")}
       data-changed={marked ? "" : undefined}
       data-folded={group.folded ? "" : undefined}
       data-group={group.id}

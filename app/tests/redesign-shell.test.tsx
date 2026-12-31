@@ -230,20 +230,25 @@ describe.skipIf(!asked)("the new design's frame", () => {
           expect(await toggle(page).getAttribute("aria-label")).toBe("Hide subthreads");
 
           // Mod+B hides the list and keeps the Bot rail.
+          // The list's wrapper draws no box of its own, so it is its `hidden` that says.
+          const listHidden = () =>
+            page.locator("#shell-subthreads").evaluate((el) => (el as HTMLElement).hidden);
           await press(page, "Mod+b");
-          expect(await page.locator("#shell-subthreads").isHidden()).toBe(true);
+          expect(await listHidden()).toBe(true);
           expect(await page.locator("#shell-rails").evaluate((el) => getComputedStyle(el).display)).toBe("flex");
           expect(await toggle(page).getAttribute("aria-expanded")).toBe("false");
           expect(await toggle(page).getAttribute("aria-label")).toBe("Show subthreads");
           await press(page, "Mod+b");
-          expect(await page.locator("#shell-subthreads").isHidden()).toBe(false);
+          expect(await listHidden()).toBe(false);
 
           // Shift+Mod+B: focus mode hides both; again brings them back.
+          const railsDisplay = () =>
+            page.locator("#shell-rails").evaluate((el) => getComputedStyle(el).display);
           await press(page, "Shift+Mod+b");
-          expect(await page.locator("#shell-rails").isHidden()).toBe(true);
+          expect(await railsDisplay()).toBe("none");
           expect(await toggle(page).getAttribute("aria-label")).toBe("Exit focus mode");
           await press(page, "Shift+Mod+b");
-          expect(await page.locator("#shell-rails").isHidden()).toBe(false);
+          expect(await railsDisplay()).toBe("flex");
           expect(await toggle(page).getAttribute("aria-expanded")).toBe("true");
 
           // The panel beside the page.

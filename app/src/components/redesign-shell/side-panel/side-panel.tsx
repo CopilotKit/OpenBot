@@ -255,6 +255,7 @@ export function SidePanelProvider({ children }: { children: ReactNode }) {
 /** The panel itself: the last column of the frame on a wide window, a sheet over the page below. */
 export function SidePanelHost() {
   const host = useContext(HostContext);
+  const { small } = useShell();
   if (!host?.shown) return null;
   if (host.compact) {
     return (
@@ -264,10 +265,16 @@ export function SidePanelHost() {
           if (!open) host.close();
         }}
       >
+        {/*
+         * The primitive makes everything outside the sheet inert; aria-modal says so to screen
+         * readers that read the attribute rather than the inert page.
+         */}
         <SheetContent
           aria-describedby={undefined}
+          aria-modal
           className="side-panel"
           data-compact=""
+          data-phone={small ? "" : undefined}
           finalFocus={false}
           id={PANEL_ID}
           initialFocus={host.titleRef}
