@@ -213,7 +213,7 @@ describe.skipIf(!asked)("Read only for a connector", () => {
             window,
             "/admin/plugins/googlecalendar",
           );
-          const review = page.getByRole("button", {
+          const review = page.getByRole("link", {
             name: "Review read-only setting",
           });
           await review.waitFor();
@@ -238,7 +238,7 @@ describe.skipIf(!asked)("Read only for a connector", () => {
           await shoot(page, `review-on-open-${at}.png`);
 
           await page.getByRole("button", { name: "Turn on read-only" }).click();
-          const off = page.getByRole("button", {
+          const off = page.getByRole("link", {
             name: "Review turning off read-only",
           });
           await off.waitFor();

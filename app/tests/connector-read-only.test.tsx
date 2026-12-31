@@ -136,10 +136,12 @@ describe("Read only for a connector, from its admin page", () => {
     const { view, router } = draw(`/admin/plugins/${APP}`);
     const user = userEvent.setup({ document });
 
-    // Action permissions, above the actions: off, with the review to turn it on.
-    const open = await view.findByRole("button", {
+    // Action permissions, above the actions: off, with the review to turn it on. It goes to the
+    // review's own screen, so it is a link, not a button (announced as one, it said it acts here).
+    const open = await view.findByRole("link", {
       name: "Review read-only setting",
     });
+    expect(open.getAttribute("href")).toBe(`/admin/plugins/${APP}/read-only`);
     expect(
       view.container
         .querySelector("[data-read-only]")
@@ -197,7 +199,7 @@ describe("Read only for a connector, from its admin page", () => {
     );
 
     // Back on the connector: on, with the review to turn it off, and 28 actions blocked by it.
-    await view.findByRole("button", { name: "Review turning off read-only" });
+    await view.findByRole("link", { name: "Review turning off read-only" });
     expect(
       view.container
         .querySelector("[data-read-only]")
@@ -223,7 +225,10 @@ describe("Read only for a connector, from its admin page", () => {
     const { view, router } = draw(`/admin/plugins/${APP}/read-only`);
     const user = userEvent.setup({ document });
     await view.findByRole("button", { name: "Turn on read-only" });
-    await user.click(view.getByRole("button", { name: "Back" }));
+    // A link back to the connector, not a button.
+    const back = view.getByRole("link", { name: "Back" });
+    expect(back.getAttribute("href")).toBe(`/admin/plugins/${APP}`);
+    await user.click(back);
     await waitFor(() =>
       expect(router.state.location.pathname).toBe(`/admin/plugins/${APP}`),
     );
@@ -282,7 +287,7 @@ describe("Read only for a connector, from its admin page", () => {
     const { view, router } = draw(`/admin/plugins/${APP}`);
     const user = userEvent.setup({ document });
     await user.click(
-      await view.findByRole("button", { name: "Review turning off read-only" }),
+      await view.findByRole("link", { name: "Review turning off read-only" }),
     );
     await view.findByRole("button", { name: "Review 26 changes" });
     expect(reviews().map((one) => one.body)).toEqual([{ readOnly: false }]);
@@ -294,7 +299,7 @@ describe("Read only for a connector, from its admin page", () => {
     );
     expect(state.app.organizationReadOnly).toBe(false);
     expect(state.levels.GOOGLECALENDAR_CHANGE_01).toBe("blocked");
-    await view.findByRole("button", { name: "Review read-only setting" });
+    await view.findByRole("link", { name: "Review read-only setting" });
   });
 });
 

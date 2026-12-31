@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -52,20 +52,16 @@ export function ActionPermissionsSection({
             </ItemDescription>
           </ItemContent>
           <ItemActions className="flex-wrap justify-end">
-            <Button
-              render={
-                <Link
-                  params={{ key: appId }}
-                  to="/admin/plugins/$key/read-only"
-                />
-              }
-              size="sm"
-              variant="outline"
+            {/* A link that looks like a button: it goes to the review's own screen, so it is a link to assistive technology too. */}
+            <Link
+              className={buttonVariants({ size: "sm", variant: "outline" })}
+              params={{ key: appId }}
+              to="/admin/plugins/$key/read-only"
             >
               {readOnly
                 ? "Review turning off read-only"
                 : "Review read-only setting"}
-            </Button>
+            </Link>
           </ItemActions>
         </Item>
       </PageRows>

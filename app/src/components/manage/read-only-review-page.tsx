@@ -6,7 +6,7 @@ import {
   ReviewChanges,
   readOnlySentences,
 } from "@/components/manage/tool-permission-review";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { idempotencyKey } from "@/lib/api/request";
 import { appsQueryOptions } from "@/lib/apps/queries";
@@ -168,13 +168,13 @@ export function ReadOnlyReviewPage({ pluginKey: key }: { pluginKey: string }) {
         <PageCard
           footer={
             <>
-              <Button
-                render={<Link {...paths.plugin(key)} />}
-                size="lg"
-                variant="outline"
+              {/* Back goes to the connector's page without saving: a link that looks like a button. */}
+              <Link
+                {...paths.plugin(key)}
+                className={buttonVariants({ size: "lg", variant: "outline" })}
               >
                 Back
-              </Button>
+              </Link>
               {already ? null : (
                 <Button
                   disabled={apply.isPending || review.isFetching}
