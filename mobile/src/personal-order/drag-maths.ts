@@ -45,7 +45,7 @@ export const SETTLE_SPRING = {
   velocity: 550,
 } as const;
 
-export function settleDuration(distance: number, carried: boolean): number {
+export function railSettleDuration(distance: number, carried: boolean): number {
   "worklet";
   return carried ? 284 : clamp(220, 330, 220 + Math.abs(distance) * 0.5);
 }
@@ -64,7 +64,7 @@ export type RailSlot = Slot & {
   /** A Bot's id, or a group heading's id. */
   bot?: string;
   group?: string;
-  /** The section the row is in: a group's id, or "other" for the top level. */
+  /** The section the row is in: a group's id, or "other" for the top level (the web rail's name for it). */
   section: string;
 };
 
@@ -130,13 +130,14 @@ export function railLocate(
  * How far the list scrolls this frame while a row is held near its edge: 48px zones on a phone, faster the deeper in,
  * at least a whole point so a live drag never rounds to a stop. Negative scrolls up.
  */
-export function edgeScroll(
+export function railEdgeScroll(
   y: number,
   box: { top: number; bottom: number },
   dt: number,
+  phone = true,
 ): number {
   "worklet";
-  const edge = 48;
+  const edge = phone ? 48 : 32;
   const distance =
     y - box.top < edge
       ? Math.min(0, y - box.top - edge)
@@ -155,7 +156,7 @@ export function edgeScroll(
 /** Where a hit opens the gap: the index of the row the dragged one would go before, or -1 for no gap. */
 export function gapAt(hit: RailHit | undefined, count: number): number {
   "worklet";
-  if (!hit || hit.kind !== "sort") return -1;
+  if (hit?.kind !== "sort") return -1;
   if (hit.outside) return count;
   return hit.item.i + (hit.before ? 0 : 1);
 }
@@ -189,8 +190,7 @@ export function settleShift(
   if (gap < 0) return 0;
   if (gap > from + 1) {
     // Moving down: the rows between move up by the lifted row's height.
-    if (i === from)
-      return (slots[gap - 1] as Slot).bottom - start.h - start.y;
+    if (i === from) return (slots[gap - 1] as Slot).bottom - start.h - start.y;
     return i > from && i < gap ? -start.h : 0;
   }
   if (gap < from) {

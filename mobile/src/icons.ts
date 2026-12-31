@@ -47,6 +47,9 @@ export { default as IconFile } from "@tabler/icons-react-native/IconFile";
 export { default as IconFilePlus } from "@tabler/icons-react-native/IconFilePlus";
 export { default as IconFileText } from "@tabler/icons-react-native/IconFileText";
 export { default as IconFolder } from "@tabler/icons-react-native/IconFolder";
+// The Bots tab in the new design (src/personal-order): the grip, the chat button, New group.
+export { default as IconFolderPlus } from "@tabler/icons-react-native/IconFolderPlus";
+export { default as IconGripVertical } from "@tabler/icons-react-native/IconGripVertical";
 export { default as IconHandStop } from "@tabler/icons-react-native/IconHandStop";
 export { default as IconHierarchy2 } from "@tabler/icons-react-native/IconHierarchy2";
 export { default as IconHistory } from "@tabler/icons-react-native/IconHistory";
@@ -58,6 +61,7 @@ export { default as IconListCheck } from "@tabler/icons-react-native/IconListChe
 export { default as IconLock } from "@tabler/icons-react-native/IconLock";
 export { default as IconLogout } from "@tabler/icons-react-native/IconLogout";
 export { default as IconMail } from "@tabler/icons-react-native/IconMail";
+export { default as IconMessageCircle } from "@tabler/icons-react-native/IconMessageCircle";
 export { default as IconMessages } from "@tabler/icons-react-native/IconMessages";
 export { default as IconMicrophone } from "@tabler/icons-react-native/IconMicrophone";
 export { default as IconPencil } from "@tabler/icons-react-native/IconPencil";
@@ -91,7 +95,3 @@ export { default as IconUserPlus } from "@tabler/icons-react-native/IconUserPlus
 export { default as IconUsersGroup } from "@tabler/icons-react-native/IconUsersGroup";
 export { default as IconWorld } from "@tabler/icons-react-native/IconWorld";
 export { default as IconX } from "@tabler/icons-react-native/IconX";
-// The Bots tab in the new design (src/personal-order): the grip, the chat button, New group.
-export { default as IconFolderPlus } from "@tabler/icons-react-native/IconFolderPlus";
-export { default as IconGripVertical } from "@tabler/icons-react-native/IconGripVertical";
-export { default as IconMessageCircle } from "@tabler/icons-react-native/IconMessageCircle";

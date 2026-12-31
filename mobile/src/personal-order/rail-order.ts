@@ -98,7 +98,9 @@ export function shownBots(order: BotOrder, namesOpen: boolean): string[] {
 }
 
 /** A top-level place: a loose Bot or a group. */
-export type TopUnit = { kind: "bot"; id: string } | { kind: "group"; id: string };
+export type TopUnit =
+  | { kind: "bot"; id: string }
+  | { kind: "group"; id: string };
 
 export function topUnits(order: BotOrder): TopUnit[] {
   return order.entries.flatMap((e): TopUnit[] =>

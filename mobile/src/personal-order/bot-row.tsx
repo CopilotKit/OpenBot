@@ -1,8 +1,12 @@
-import type { ReactNode } from "react";
-import { Pressable, useColorScheme, View } from "react-native";
+import MenuView, {
+  type MenuAction,
+  type MenuComponentRef,
+} from "@expo/ui/community/menu";
+import { type ReactNode, useRef, useState } from "react";
+import type { ViewStyle } from "react-native";
+import { Platform, Pressable, useColorScheme, View } from "react-native";
 import Animated, { type AnimatedStyle } from "react-native-reanimated";
 import Svg, { Path } from "react-native-svg";
-import type { ViewStyle } from "react-native";
 import { finishOf, finishPaint } from "../bot-finish";
 import { BotOrb, Icon, Text } from "../components";
 import { IconGripVertical, IconMessageCircle, IconPin } from "../icons";
@@ -35,7 +39,13 @@ export function NeedsYouMark({ color }: { color: string }) {
   return (
     <View
       pointerEvents="none"
-      style={{ position: "absolute", width: 12, height: 12, right: -10, top: -9 }}
+      style={{
+        position: "absolute",
+        width: 12,
+        height: 12,
+        right: -10,
+        top: -9,
+      }}
     >
       <Svg width={12} height={12} viewBox="0 0 24 24">
         <Path
@@ -69,6 +79,7 @@ export function BotRow({
   hintsHidden,
   orbStyle,
   restStyle,
+  menu,
 }: {
   bot: RowBot;
   /** A request waits on the person: the line says so and the orb carries the mark. */
@@ -82,57 +93,101 @@ export function BotRow({
   hintsHidden?: boolean;
   orbStyle?: AnimatedStyle<ViewStyle>;
   restStyle?: AnimatedStyle<ViewStyle>;
+  /**
+   * The row's menu, opened by holding the row (iOS's context menu, Android's dropdown); each choice is also a
+   * screen reader action on the row.
+   */
+  menu?: { actions: MenuAction[]; onPick: (id: string) => void };
 }) {
   const scheme = useColorScheme();
+  const menuRef = useRef<MenuComponentRef>(null);
+  const [width, setWidth] = useState(0);
   const paint = finishPaint(finishOf(bot).finish, scheme);
   const line = needsYou ? "Needs your input" : bot.title?.trim() || "";
+  const choices = (menu?.actions ?? []).flatMap((action) =>
+    action.subactions?.length ? action.subactions : [action],
+  );
+  const body = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={[bot.name, line, pinned ? "Pinned" : ""]
+        .filter(Boolean)
+        .join(", ")}
+      accessibilityActions={choices
+        .filter((choice) => choice.id && !choice.attributes?.hidden)
+        .map((choice) => ({
+          name: choice.id as string,
+          label: choice.title,
+        }))}
+      onAccessibilityAction={(event) =>
+        menu?.onPick(event.nativeEvent.actionName)
+      }
+      // Android's dropdown opens from here: the row's own press would otherwise take the hold.
+      onLongPress={
+        menu && Platform.OS === "android"
+          ? () => menuRef.current?.show()
+          : undefined
+      }
+      onPress={onOpen}
+      className="shrink grow flex-row items-center rounded-[3px] active:bg-fill"
+      style={{
+        minHeight: ROW_MIN,
+        paddingVertical: 11,
+        paddingRight: 6,
+        gap: needsYou ? 16 : 14,
+      }}
+    >
+      <Animated.View style={[{ width: ORB, height: ORB }, orbStyle]}>
+        <BotOrb seed={bot.avatarSeed || bot.id} name={bot.name} size={ORB} />
+        {needsYou && !hintsHidden ? <NeedsYouMark color={paint.badge} /> : null}
+      </Animated.View>
+      <Animated.View
+        style={[{ flex: 1, minWidth: 0 }, restStyle]}
+        className="flex-row items-center gap-2"
+      >
+        <View className="min-w-0 flex-1">
+          <Text
+            numberOfLines={1}
+            className="font-semibold text-[16px] leading-[24px]"
+          >
+            {bot.name}
+          </Text>
+          {line ? (
+            <Text
+              numberOfLines={1}
+              tone="muted"
+              className="mt-[3px] text-[13px] leading-[18.2px]"
+            >
+              {line}
+            </Text>
+          ) : null}
+        </View>
+        {pinned ? <Icon icon={IconPin} size={15} color="accent-muted" /> : null}
+      </Animated.View>
+    </Pressable>
+  );
   return (
     <View className="flex-row items-center" style={{ minHeight: ROW_MIN }}>
       {grip ?? <View style={{ width: 16 }} />}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={[bot.name, line, pinned ? "Pinned" : ""]
-          .filter(Boolean)
-          .join(", ")}
-        onPress={onOpen}
-        className="flex-1 flex-row items-center rounded-[3px] active:bg-fill"
-        style={{
-          minHeight: ROW_MIN,
-          paddingVertical: 11,
-          paddingRight: 6,
-          gap: needsYou ? 16 : 14,
-        }}
-      >
-        <Animated.View style={[{ width: ORB, height: ORB }, orbStyle]}>
-          <BotOrb seed={bot.avatarSeed || bot.id} name={bot.name} size={ORB} />
-          {needsYou && !hintsHidden ? (
-            <NeedsYouMark color={paint.badge} />
-          ) : null}
-        </Animated.View>
-        <Animated.View
-          style={[{ flex: 1, minWidth: 0 }, restStyle]}
-          className="flex-row items-center gap-2"
+      {menu ? (
+        <View
+          className="flex-1"
+          onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
         >
-          <View className="min-w-0 flex-1">
-            <Text
-              numberOfLines={1}
-              className="font-semibold text-[16px] leading-[24px]"
-            >
-              {bot.name}
-            </Text>
-            {line ? (
-              <Text
-                numberOfLines={1}
-                tone="muted"
-                className="mt-[3px] text-[13px] leading-[18.2px]"
-              >
-                {line}
-              </Text>
-            ) : null}
-          </View>
-          {pinned ? <Icon icon={IconPin} size={15} color="accent-muted" /> : null}
-        </Animated.View>
-      </Pressable>
+          <MenuView
+            ref={menuRef}
+            title={bot.name}
+            actions={menu.actions}
+            shouldOpenOnLongPress
+            onPressAction={({ nativeEvent }) => menu.onPick(nativeEvent.event)}
+          >
+            {/* The menu sizes itself to what it holds, so the row says its own width. */}
+            <View style={width ? { width } : undefined}>{body}</View>
+          </MenuView>
+        </View>
+      ) : (
+        body
+      )}
       <Animated.View style={restStyle}>
         <Pressable
           accessibilityRole="button"

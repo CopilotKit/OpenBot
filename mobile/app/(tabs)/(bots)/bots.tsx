@@ -12,12 +12,21 @@ import {
 } from "../../../src/components";
 import { tabRoot } from "../../../src/header";
 import { IconPlus, IconRobot } from "../../../src/icons";
+import { RedesignedBots } from "../../../src/personal-order/bots-screen";
 import { queries } from "../../../src/queries";
 import { useLoad } from "../../../src/use-load";
 import { usePull } from "../../../src/use-pull";
+import { useRedesign } from "../../../src/use-redesign";
+
+/** Your Bots: in the new design where it is on for this person (src/personal-order), else as it has always been. */
+export default function Bots() {
+  const { data: session } = authClient.useSession();
+  const offer = useRedesign(Boolean(session));
+  return offer.on ? <RedesignedBots offer={offer} /> : <TodaysBots />;
+}
 
 /** Your Bots: every Bot this person can use, a row each, each opening its page. A new Bot is the + in the header. */
-export default function Bots() {
+function TodaysBots() {
   const { data: session } = authClient.useSession();
   const bots = useLoad(queries.bots(), Boolean(session));
   const pull = usePull(bots.refresh);

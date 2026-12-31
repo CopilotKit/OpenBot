@@ -64,15 +64,17 @@ function groupRefusal(error: unknown): GroupRefusal {
   return { message: said(error, "Couldn't save the group. Try again.") };
 }
 
+/** The order the tab shows now. */
+const current = () =>
+  queryClient.getQueryData<BotOrder>(BOT_ORDER_KEY) ?? { entries: [] };
+/** Show an order: the shown result of a change, the server's answer, or what was there before a refusal. */
+const draw = (order: BotOrder) =>
+  queryClient.setQueryData<BotOrder>(BOT_ORDER_KEY, readOrder(order));
+
 export function useOrderActions(nameOf: (botId: string) => string) {
   const [refusal, setRefusal] = useState<string | null>(null);
   // The newest change sent: only its answer is drawn.
   const latest = useRef(0);
-
-  const current = () =>
-    queryClient.getQueryData<BotOrder>(BOT_ORDER_KEY) ?? { entries: [] };
-  const draw = (order: BotOrder) =>
-    queryClient.setQueryData<BotOrder>(BOT_ORDER_KEY, readOrder(order));
 
   /**
    * Show `shown` at once, send the change, and draw the server's answer; on a refusal put back what was there. Resolves
@@ -121,7 +123,9 @@ export function useOrderActions(nameOf: (botId: string) => string) {
       if (!after) return;
       if (request.pinned !== undefined) readAgain([...KINDS.bots, "all"]);
       announce(
-        words ? words(before, after) : botMoveMessage(before, after, botId, nameOf),
+        words
+          ? words(before, after)
+          : botMoveMessage(before, after, botId, nameOf),
       );
     },
     [change, nameOf],
@@ -131,7 +135,9 @@ export function useOrderActions(nameOf: (botId: string) => string) {
   const pinBot = useCallback(
     (botId: string, request: PlaceBotInOrderRequest | null) =>
       placeBot(botId, request, () =>
-        request?.pinned ? `${nameOf(botId)} pinned` : `${nameOf(botId)} unpinned`,
+        request?.pinned
+          ? `${nameOf(botId)} pinned`
+          : `${nameOf(botId)} unpinned`,
       ),
     [placeBot, nameOf],
   );

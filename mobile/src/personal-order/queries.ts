@@ -20,7 +20,9 @@ export const OPEN_REQUESTS_KEY = [...KINDS.requests, "open", "byBot"] as const;
 export type OpenRequests = { asks: Map<string, number> };
 
 /** The ones that count for a Bot's mark: a request put off for later doesn't light it. */
-export function asksByBot(requests: readonly BotRequest[]): Map<string, number> {
+export function asksByBot(
+  requests: readonly BotRequest[],
+): Map<string, number> {
   const asks = new Map<string, number>();
   for (const request of requests) {
     if (request.later) continue;

@@ -16,6 +16,7 @@ import {
   organizationChoices,
   readDeployment,
 } from "./api";
+import { getApprovalMode } from "./api/generated/approvals/approvals";
 import {
   getBot,
   getBotActivity,
@@ -40,7 +41,6 @@ import {
   getConversation,
   listConversations,
 } from "./api/generated/conversations/conversations";
-import { getApprovalMode } from "./api/generated/approvals/approvals";
 import { listEventWakeUps } from "./api/generated/event-wake-ups/event-wake-ups";
 import type { ConversationSummary } from "./api/generated/model";
 import { getModelCatalogue } from "./api/generated/models/models";
