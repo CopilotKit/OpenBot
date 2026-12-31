@@ -4026,13 +4026,9 @@ impl moving::Here for Scv1Here {
         Ok(())
     }
 
-    /// What goes of its Skills, with the numbers. Its Recordings and tests of Bots are a line on the
-    /// move's screen (`say_left_out`), and nothing waits for them.
+    /// What goes with it, a line each: the removal waits for the person to confirm them.
     fn stays_in_platform(&mut self) -> Vec<String> {
-        self.found
-            .as_ref()
-            .map(|found| found.left_out_lines())
-            .unwrap_or_default()
+        self.found.as_ref().map(goes_with_it).unwrap_or_default()
     }
 
     /// Asked while it still runs, before it is stopped for the check, and kept for the removal.
@@ -5973,6 +5969,19 @@ fn left_out_screen(screen: &Mutex<LeftOutScreen>) -> std::sync::MutexGuard<'_, L
     screen
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// What of its Platform doesn't move and is deleted with it, for the person to confirm: its Skills
+/// with their numbers, and that there are Recordings or tests of Bots.
+fn goes_with_it(found: &openbot_desktop_lib::platform_contents::Found) -> Vec<String> {
+    let mut lines = found.left_out_lines();
+    if found.recordings() {
+        lines.push("Recordings in Platform".to_owned());
+    }
+    if found.bot_tests() {
+        lines.push("Tests of your Bots in Platform".to_owned());
+    }
+    lines
 }
 
 /// What the window is to show of what the move leaves out: each kind there is any of, with its
@@ -13516,6 +13525,96 @@ mod tests {
                 every_ending_row(name, shape, ran, check, confirmed, old_server);
             }
         }
+    }
+
+    /**
+    Recordings or tests of Bots in the earlier OpenBot's Platform don't move: the removal waits until
+    the person confirmed them, and removes nothing before. With neither it goes on by itself.
+    */
+    #[test]
+    fn recordings_and_bot_tests_are_removed_only_once_the_person_confirmed() {
+        use openbot_desktop_lib::{move_left_behind, platform_contents, scv1_tables};
+        // Of each: how often it was removed before a yes, and in all.
+        let mut removed = Vec::new();
+        for (name, tables) in [
+            ("a Recording", "cpki.trajectories=true\n"),
+            ("a Bot test", "cpki.project_eval_cases=true\n"),
+            (
+                "neither",
+                "cpki.trajectories=false\ncpki.project_eval_cases=false\n",
+            ),
+        ] {
+            let found = platform_contents::found(&mut |_, query| {
+                if query == scv1_tables::DATABASES_QUERY {
+                    Ok("platform\n".to_owned())
+                } else if query == platform_contents::TABLES_QUERY {
+                    Ok(tables.to_owned())
+                } else {
+                    Err("not asked here".to_owned())
+                }
+            })
+            .unwrap();
+            let staying = move_left_behind::with_platform(None, goes_with_it(&found));
+            let regular = FakeRegular::new(Some(true), true);
+            let (base, scv1, folder, _native) = move_with_delivery(&regular);
+            move_waiting::keep(
+                &folder,
+                &move_waiting::Waiting {
+                    into: move_waiting::MovedInto::Native,
+                    source: scv1,
+                    import_id: "imp_1".to_owned(),
+                    expected: vec![moving::Count {
+                        kind: "bots".to_owned(),
+                        count: 3,
+                    }],
+                    echoed: true,
+                    alone: true,
+                    waits: true,
+                    complete: true,
+                    notes: staying.clone().into_iter().collect(),
+                    stays_here: staying,
+                    left_out: Some(Vec::new()),
+                    accounted: Some(vec![Default::default()]),
+                    skills_left_out: Some(Default::default()),
+                    skills_not_read: Some(Default::default()),
+                    compared: Some(move_waiting::Compared::default()),
+                    paused_at: Some(1),
+                    quarantine: Some(platform_writers::QuarantineShown::Nothing),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let mut waited = Waited {
+                regular,
+                ran: Ok(false),
+                check: Ok(answered(true, false)),
+                confirmed: Ok(answered(true, false)),
+                sent_confirmed: 0,
+                removed: 0,
+                old_server: false,
+                released: false,
+                confirmed_matched: false,
+                events: Vec::new(),
+            };
+            let first = move_waiting::finish(&folder, &mut waited);
+            println!("{name}: {first:?}, removed {}", waited.removed);
+            let before_a_yes = waited.removed;
+            if let move_waiting::Finished::Ask(asked) = first {
+                move_waiting::confirm(&folder, &asked.key).unwrap();
+                let then = move_waiting::finish(&folder, &mut waited);
+                println!("{name}, confirmed: {then:?}, removed {}", waited.removed);
+            }
+            removed.push((name, before_a_yes, waited.removed));
+            let _ = std::fs::remove_dir_all(&base);
+        }
+        assert_eq!(
+            removed,
+            [
+                ("a Recording", 0, 1),
+                ("a Bot test", 0, 1),
+                ("neither", 1, 1)
+            ]
+        );
     }
 
     /// The row whose move ended at its removal, kept by the check before it (`stays`).
