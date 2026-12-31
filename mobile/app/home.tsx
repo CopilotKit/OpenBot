@@ -79,7 +79,7 @@ export default function Home() {
     finish: one.finish,
   }));
   const picked = choices.find((choice) => choice.id === bot?.id) ?? null;
-  const paint = bot ? finishPaint(finishOf(bot).finish, scheme) : null;
+  const paint = bot ? finishPaint(finishOf(bot)?.finish, scheme) : null;
   const none = Boolean(bots.data) && offered.length === 0;
 
   async function send() {

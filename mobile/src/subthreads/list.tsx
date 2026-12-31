@@ -342,7 +342,7 @@ export function SubthreadList({
   const paintOf = (row: ListRow): RowPaint | undefined => {
     const bot = row.botId ? byId.get(row.botId) : undefined;
     if (!bot) return undefined;
-    const paint = finishPaint(finishOf(bot).finish, scheme);
+    const paint = finishPaint(finishOf(bot)?.finish, scheme);
     return { badge: paint.badge, selected: paint.selected };
   };
 

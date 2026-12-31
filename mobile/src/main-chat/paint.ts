@@ -14,5 +14,5 @@ export function useChatPaint(
 ): ChatPaint | undefined {
   const scheme = useColorScheme();
   if (!bot) return undefined;
-  return finishPaint(finishOf(bot).finish, scheme);
+  return finishPaint(finishOf(bot)?.finish, scheme);
 }

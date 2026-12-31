@@ -30,7 +30,7 @@ export function DriverBar({
   const line = driverLine(state, byPerson ? (person ?? "Someone") : bot.name);
   const action = driverAction(state);
   if (!line || !action) return null;
-  const paint = finishPaint(finishOf(bot).finish, scheme).composer;
+  const paint = finishPaint(finishOf(bot)?.finish, scheme).composer;
   const strong = action.label === "Take over";
   return (
     <View

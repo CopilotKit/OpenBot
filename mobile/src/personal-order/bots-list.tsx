@@ -619,7 +619,7 @@ function ListRow({
   } = drag;
   const groupId = row.kind === "heading" ? row.group.id : "";
   const bot = row.kind === "bot" ? list.bots.get(row.botId) : undefined;
-  const color = bot ? finishPaint(finishOf(bot).finish, scheme).accent : "";
+  const color = bot ? finishPaint(finishOf(bot)?.finish, scheme).accent : "";
   const carried = row.kind === "heading";
   const grips = list.sortable && (row.kind === "bot" || list.groupsSortable);
 
