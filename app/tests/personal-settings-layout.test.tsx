@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
@@ -291,8 +292,8 @@ describe.skipIf(!asked)(
                     "Checks across Bots",
                   ]);
                   expect(titles).toContain("Progress");
-                  expect(
-                    await page
+                  await expectSettled(() =>
+                    page
                       .getByRole("link", { name: /^Morning brief/ })
                       .textContent(),
                   ).toContain("Weekdays · 8:00");
@@ -300,7 +301,7 @@ describe.skipIf(!asked)(
                 if (scene === "routing") {
                   // The switch: 34 by 20, one per channel this OpenBot carries (Teams isn't set up).
                   const switches = page.locator("[data-slot=switch]");
-                  expect(await switches.count()).toBe(3);
+                  await expectSettled(() => switches.count()).toBe(3);
                   const box = await switches.first().boundingBox();
                   expect([box?.width, box?.height]).toEqual([34, 20]);
                 }
@@ -309,11 +310,9 @@ describe.skipIf(!asked)(
                     name: "Approval mode",
                   });
                   const choices = group.getByRole("button");
-                  expect(await choices.count()).toBe(3);
-                  expect(
-                    await group
-                      .locator("button[aria-pressed=true]")
-                      .textContent(),
+                  await expectSettled(() => choices.count()).toBe(3);
+                  await expectSettled(() =>
+                    group.locator("button[aria-pressed=true]").textContent(),
                   ).toContain("Follow Northstar · Manual");
                 }
               } finally {

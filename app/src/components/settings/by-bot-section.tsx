@@ -39,7 +39,14 @@ export function ByBotSection({
             {index > 0 ? <Separator /> : null}
             <SettingsLinkRow
               link={link(bot)}
-              media={<BotOrb name={bot.name} seed={bot.avatarSeed} size={24} />}
+              media={
+                <BotOrb
+                  finish={bot.finish}
+                  name={bot.name}
+                  seed={bot.avatarSeed}
+                  size={24}
+                />
+              }
               title={bot.name}
               value={noun ? counted(held, noun) : held}
             />

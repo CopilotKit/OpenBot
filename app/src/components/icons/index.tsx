@@ -262,6 +262,19 @@ import {
   Archive01Icon,
   ArchiveRestoreIcon,
   GripVerticalIcon,
+  // The new design's Settings and Admin settings glyphs, as the design names them.
+  Activity01Icon,
+  BrainIcon,
+  Building01Icon,
+  CanvasIcon,
+  ChipIcon,
+  ColorsIcon,
+  Moon02Icon,
+  Shield01Icon,
+  ShieldKeyIcon,
+  SquareLock01Icon,
+  StickyNote01Icon,
+  UserAccountIcon,
 } from "@hugeicons/core-free-icons";
 // The glyphs only an artifact's cards draw (artifact-icons.tsx), kept apart from the app's own.
 import {
@@ -303,21 +316,6 @@ import {
   Timer01Icon,
   TrophyIcon,
   Wallet01Icon,
-} from "@hugeicons/core-free-icons";
-// The new design's Settings and Admin settings glyphs, as the design names them.
-import {
-  Activity01Icon,
-  BrainIcon,
-  Building01Icon,
-  CanvasIcon,
-  ChipIcon,
-  ColorsIcon,
-  Moon02Icon,
-  Shield01Icon,
-  ShieldKeyIcon,
-  SquareLock01Icon,
-  StickyNote01Icon,
-  UserAccountIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
