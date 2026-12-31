@@ -1,4 +1,3 @@
-import { formatTime } from "../src/shared-copy/tool-name";
 /**
  * Proactivity 2 on the phone: the Tasks tab lists what the web app's Tasks tab lists, in the same three parts with Now
  * first; a swiped-away item can be brought back until Undo goes and comes back if the hide fails; a Now push opens its
@@ -27,7 +26,7 @@ import {
   wakeWords,
   watchesLine,
 } from "../src/proactivity";
-import { zoneName } from "../src/shared-copy/tool-name";
+import { formatTime, zoneName } from "../src/shared-copy/tool-name";
 import {
   buildTaskList,
   needsYouCount,
@@ -231,7 +230,7 @@ describe("the Tasks tab lists what the web app's Tasks tab lists", () => {
     expect(needsYouCount({ ...list, counts: undefined })).toBe(4);
   });
 
-  test("Proactivity 2 is read through the generated client, and an OpenBot from before each part is not an error", () => {
+  test("Proactivity 2 is read through the generated client, and an OpenBot from before each part is not an error", async () => {
     const queries = source("src", "queries.ts");
     expect(queries).toContain("listTaskListEntries(ORGANIZATION_ID, ME");
     expect(queries).toContain("listEventWakeUps(ORGANIZATION_ID, checkInId)");
@@ -257,11 +256,13 @@ describe("the Tasks tab lists what the web app's Tasks tab lists", () => {
     for (const draft of ["proactivity-contracts.ts", "proactivity-reads.ts"])
       expect(existsSync(join(import.meta.dir, "..", "src", draft))).toBe(false);
     expect(source("src", "waiting-count.ts")).toContain("needsYouCount(");
-    const tabs = source("app", "(tabs)", "_layout.tsx");
-    expect(tabs).toContain(
-      "<NativeTabs.Trigger.Label hidden>Tasks</NativeTabs.Trigger.Label>",
-    );
-    expect(tabs).toContain('name="(notifications)"');
+    // Today's counting tab is Tasks, its name hidden under its icon, at the Notifications route (src/tabs-model.ts).
+    const { tabOf } = await import("../src/tabs-model");
+    const tasks = tabOf(false, "(notifications)");
+    expect(tasks.label).toBe("Tasks");
+    expect(tasks.labelShown).toBe(false);
+    expect(tasks.counts).toBe(true);
+    expect(source("app", "(tabs)", "_layout.tsx")).toContain("tabsOf(on).map(");
   });
 });
 

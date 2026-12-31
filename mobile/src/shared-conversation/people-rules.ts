@@ -24,7 +24,7 @@ export const DEACTIVATED = "Deactivated";
 export const UNNAMED_PERSON = "Unnamed member";
 /** What New chat says once To: holds people, so the conversation is shared. */
 export const SHARED_NOTE =
-  "Bots here work for the conversation, so they can't use anyone's personal accounts or memory. To ask one, start a message with @ and its name.";
+  "A Bot here uses only your own accounts when you ask it, and shows you what it finds first. It doesn't use anyone's memory. To ask one, start a message with @ and its name.";
 /**
  * People and no Bot in To:. The web app's words are "Add a Bot to To:, or start your message with @ and a Bot's name.":
  * its To: sits over a message box, and the Bots named in the first message start the conversation. The phone's sheet
