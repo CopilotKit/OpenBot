@@ -752,10 +752,7 @@ export function AddPicker({
       <SearchField value={typed} onChangeText={onType} placeholder="Search" />
       <Notice message={error} />
       <View className="flex-row items-center justify-between">
-        <Text
-          className="font-medium text-muted"
-          style={{ fontSize: 13 }}
-        >
+        <Text className="font-medium text-muted" style={{ fontSize: 13 }}>
           {selectedCount(picked.size)}
         </Text>
       </View>

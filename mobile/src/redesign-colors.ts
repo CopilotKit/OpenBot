@@ -40,6 +40,33 @@ const pick = (scheme: "light" | "dark"): RedesignColors =>
 const BY_SCHEME = { light: pick("light"), dark: pick("dark") } as const;
 
 /**
+ * The page's ground under the new design, as CSS variables over the scheme's: the design's phone pages are its
+ * `background` (white, and #171719 in dark), where the scheme's is a grey. Set once over the whole app
+ * (./redesign-ground.tsx), so every screen, its header and its tab bar, which draw with `bg-background` or read
+ * `--color-background`, take it with no change of their own. Both names, as the HeroUI theme reads one through the
+ * other. Empty where the new design is off: the scheme's own ground, today's app. Made once per scheme.
+ */
+const GROUND = {
+  off: {},
+  light: {
+    "--background": REDESIGN_PALETTE.light.background,
+    "--color-background": REDESIGN_PALETTE.light.background,
+  },
+  dark: {
+    "--background": REDESIGN_PALETTE.dark.background,
+    "--color-background": REDESIGN_PALETTE.dark.background,
+  },
+} as const;
+
+export function redesignGround(
+  on: boolean,
+  scheme: string | null | undefined,
+): Readonly<Record<string, string>> {
+  if (!on) return GROUND.off;
+  return scheme === "dark" ? GROUND.dark : GROUND.light;
+}
+
+/**
  * The new design's colours for the scheme in use, or null where the new design is off: there, a screen keeps the
  * scheme's classes and is today's app, unchanged. A scheme the phone doesn't say reads as light, as finishPaint does.
  */

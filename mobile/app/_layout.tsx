@@ -38,6 +38,7 @@ import { aboutShownConversation } from "../src/on-screen";
 import { whereDeps } from "../src/open-in-organization";
 import { OrbFlightProvider } from "../src/orb-flight";
 import { forgetEverything, queryClient } from "../src/query-client";
+import { RedesignGround } from "../src/redesign-ground";
 import { onSessionRefused } from "../src/session-refused";
 import { SetupGate, useSetupGate } from "../src/setup-gate";
 // Read and drawn as it loads, so the app's first frame is in the person's own Appearance.
@@ -467,7 +468,10 @@ export default function RootLayout() {
               <HeroUINativeProvider
                 config={{ devInfo: { stylingPrinciples: false } }}
               >
-                <SecuredLayout />
+                {/* The new design's white page, over every screen at once (../src/redesign-ground.tsx). */}
+                <RedesignGround>
+                  <SecuredLayout />
+                </RedesignGround>
               </HeroUINativeProvider>
             </KeyboardProvider>
           )}

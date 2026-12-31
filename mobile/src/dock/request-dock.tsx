@@ -37,7 +37,6 @@ import { ApiError, ORGANIZATION_ID } from "../api";
 import {
   getConversation,
   stopConversationRun,
-  takeOverConversation,
 } from "../api/generated/conversations/conversations";
 import type { BotRequest } from "../api/generated/model";
 import { stopTask } from "../api/generated/tasks/tasks";
@@ -63,10 +62,14 @@ import {
   IconStack2,
   IconX,
 } from "../icons";
-import { queries } from "../queries";
+import { takeOver as takeOverSubthread } from "../main-chat/api";
+import { offersTakeOver } from "../main-chat/driver";
+import { KINDS, queries } from "../queries";
+import { readAgain } from "../query-client";
 import { useLoad } from "../use-load";
 import { useRedesign } from "../use-redesign";
 import { useRedesignColors } from "../use-redesign-colors";
+import { replyDraftKey } from "./dock-memory";
 import {
   type DockAction,
   type DockItem,
@@ -74,8 +77,7 @@ import {
   dockReducer,
   EMPTY_DOCK,
 } from "./dock-order";
-import { replyDraftKey } from "./dock-memory";
-import { dockMemory, type DockReply, showDockReply } from "./dock-reply";
+import { type DockReply, dockMemory, showDockReply } from "./dock-reply";
 import { countNews, countWords, rowTitle } from "./dock-words";
 import {
   AccentIcon,
@@ -162,7 +164,30 @@ export function RequestDockShown({
     queries.openRequests(botId, isMain ? null : conversationId),
   );
   const bots = useLoad(queries.bots()).data;
+  // Who drives this conversation and, in a main chat, each of its subthreads: Take over is offered only beside a
+  // request raised in a subthread its Bot drives (offersTakeOver, the web app's rule). The conversation is the screen's
+  // own read of it, shared through the cache.
+  const here = useQuery(queries.conversation(conversationId)).data
+    ?.conversation;
+  const subthreads = useQuery({
+    ...queries.mainChatSubthreads(conversationId),
+    enabled: isMain,
+  });
   const requests = useMemo(() => open.data ?? [], [open.data]);
+  // A request from a subthread the list doesn't have yet (work handed out since it was read): read it again.
+  const unknownSubthread =
+    isMain &&
+    subthreads.isSuccess &&
+    requests.some(
+      (request) =>
+        request.conversationId &&
+        request.conversationId !== conversationId &&
+        !subthreads.data.some((row) => row.id === request.conversationId),
+    );
+  const refetchSubthreads = subthreads.refetch;
+  useEffect(() => {
+    if (unknownSubthread) void refetchSubthreads();
+  }, [unknownSubthread, refetchSubthreads]);
   const byId = useMemo(
     () => new Map(requests.map((request) => [request.id, request])),
     [requests],
@@ -395,18 +420,23 @@ export function RequestDockShown({
     </Pressable>
   );
 
+  /**
+   * Take the subthread the request was raised in over from its Bot, as its locked message box's Take over does (the
+   * same write, ../main-chat/api.ts), naming the run the server has now. From the main chat it then opens the
+   * subthread; inside it, the box unlocks where the person already is.
+   */
   const takeOver = async (request: BotRequest) => {
-    if (!request.conversationId) return;
+    const subthreadId = request.conversationId;
+    if (!subthreadId) return;
     setProblem(null);
     try {
       const { conversation: sub } = await getConversation(
         ORGANIZATION_ID,
-        request.conversationId,
+        subthreadId,
       );
-      await takeOverConversation(ORGANIZATION_ID, request.conversationId, {
-        expectedRun: sub.run ?? 0,
-      });
-      onOpenConversation(request);
+      await takeOverSubthread(subthreadId, sub.run ?? 0);
+      readAgain([...KINDS.conversations, "subthreads", conversationId]);
+      if (subthreadId !== conversationId) onOpenConversation(request);
     } catch (error) {
       setProblem(
         error instanceof ApiError && error.code === "DRIVER_CHANGED"
@@ -668,10 +698,13 @@ export function RequestDockShown({
     const inLater = laterIds.has(selected.id);
     const isStopping =
       selected.job?.state === "stopping" || stopping === selected.id;
-    const canTakeOver =
-      isMain &&
-      Boolean(selected.conversationId) &&
-      selected.conversationId !== conversationId;
+    const canTakeOver = here
+      ? offersTakeOver(
+          selected.conversationId,
+          here,
+          isMain ? (subthreads.data ?? []) : [],
+        )
+      : false;
     const fraction = paging
       ? paging.total > 1
         ? `${paging.position} / ${paging.total}`

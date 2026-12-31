@@ -1,16 +1,17 @@
 /**
- * The main chat's parts in the dev gallery (app/gallery.tsx), in the design's states: the heading of a main chat and of
- * a subthread, the line that says what Send will do, the unread line, the person's bubble in a Bot's finish, the driver
+ * The main chat's parts in the dev gallery (app/gallery.tsx), in the design's states: the bar of a main chat and of a
+ * subthread (the way back, the title at its start, the more menu), the line that says what Send will do, the unread line, the person's bubble in a Bot's finish, the driver
  * bar, and the new message box at rest, ready, tagged, locked and taken over.
  */
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { View } from "react-native";
 import { Composer } from "../components/composer";
 import { Text } from "../components/text";
+import { BackButton } from "../hiding-header";
 import { DriverBar } from "./driver-bar";
-import { BackToBot, MainChatTitle, SubthreadTitle } from "./heading";
+import { BackToBot, ChatMenu, MainChatTitle, SubthreadTitle } from "./heading";
 import { useChatPaint } from "./paint";
-import { ScopeLine, type ScopeBot } from "./scope-line";
+import { type ScopeBot, ScopeLine } from "./scope-line";
 import { SentBubble } from "./sent-bubble";
 import { UnreadLine } from "./unread-line";
 
@@ -23,6 +24,25 @@ const SALES: ScopeBot = { id: "sales", name: "Sales", seed: "sales" };
 const FINANCE: ScopeBot = { id: "finance", name: "Finance", seed: "finance" };
 const BOTS = new Map([RESEARCH, SALES, FINANCE].map((bot) => [bot.id, bot]));
 const none = () => {};
+
+/** The bar's row as the screen lays it out (../hiding-header.tsx `HidingHeader` with `leading` and `trailing`). */
+function Bar({
+  leading,
+  trailing,
+  children,
+}: {
+  leading: ReactNode;
+  trailing: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <View className="min-h-11 flex-row items-center gap-1">
+      {leading}
+      <View className="min-w-0 flex-1 flex-row items-center">{children}</View>
+      {trailing}
+    </View>
+  );
+}
 
 export function MainChatGallery() {
   const paint = useChatPaint({ id: RESEARCH.id, avatarSeed: RESEARCH.seed });
@@ -39,21 +59,56 @@ export function MainChatGallery() {
   return (
     <View className="gap-4">
       <Text variant="caption" tone="muted">
-        Heading: a main chat
+        Bar: a main chat, its more menu with Add people
       </Text>
-      <View className="items-center">
+      <Bar
+        leading={<BackButton onPress={none} />}
+        trailing={
+          <ChatMenu
+            kind="main"
+            botName={RESEARCH.name}
+            addPeople
+            onPress={none}
+          />
+        }
+      >
         <MainChatTitle bot={RESEARCH} onOpenSettings={none} />
-      </View>
+      </Bar>
       <Text variant="caption" tone="muted">
-        Heading: a subthread
+        Bar: a main chat, a long name
       </Text>
-      <View className="flex-row items-center">
-        <BackToBot botName={RESEARCH.name} onPress={none} />
-        <View className="flex-1 items-center">
-          <SubthreadTitle title="Signup PR review" />
-        </View>
-        <View className="size-11" />
-      </View>
+      <Bar
+        leading={<BackButton onPress={none} />}
+        trailing={
+          <ChatMenu
+            kind="main"
+            botName="Quarterly Growth Analyst"
+            addPeople={false}
+            onPress={none}
+          />
+        }
+      >
+        <MainChatTitle
+          bot={{ ...RESEARCH, name: "Quarterly Growth Analyst for Europe" }}
+          onOpenSettings={none}
+        />
+      </Bar>
+      <Text variant="caption" tone="muted">
+        Bar: a subthread, its title on two lines
+      </Text>
+      <Bar
+        leading={<BackToBot botName={RESEARCH.name} onPress={none} />}
+        trailing={
+          <ChatMenu
+            kind="subthread"
+            botName={RESEARCH.name}
+            addPeople
+            onPress={none}
+          />
+        }
+      >
+        <SubthreadTitle title="Enterprise pipeline impact of the signup changes" />
+      </Bar>
       <Text variant="caption" tone="muted">
         What Send will do
       </Text>
