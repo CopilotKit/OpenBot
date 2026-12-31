@@ -3,6 +3,7 @@ import type { ComponentType } from "react";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
   IconCircleCheck,
+  IconCrown,
   IconHandStop,
   IconMessagePlus,
   IconMessageQuestion,
@@ -14,8 +15,10 @@ import {
   IconUsers,
 } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
+import { Badge } from "@/components/ui/badge";
 import {
   Item,
+  ItemActions,
   ItemContent,
   ItemDescription,
   ItemMedia,
@@ -28,7 +31,8 @@ import { type SettingsToolCardProps, spokenName } from "./registry";
 
 /**
  * `manage_shared_conversation`: what a Bot does in a shared conversation for the person it acts as.
- * Start one, add or take out a person or a Bot, and, for the person who asked a Bot only, stop its
+ * Start one, add or take out a person (somebody who hasn't joined the organization yet as pending) or
+ * a Bot, make someone else the owner, and, for the person who asked a Bot only, stop its
  * reply, answer its question or allow or deny what it waits on. Each is the card every settings
  * change leaves: the server's summary, change rows and who it reaches, and once made, what is true
  * now, drawn as the conversation draws it (its people with their pictures, its Bots with their orbs,
@@ -38,7 +42,17 @@ import { type SettingsToolCardProps, spokenName } from "./registry";
  * reload, and for a Bot connected over AG-UI as for a built-in one. Stacked for the chat column.
  */
 
-type Person = { id: string; name: string; email: string };
+/**
+ * pending: added before they joined the organization, and joins when they first sign in.
+ * owner: the person who decides who is in it.
+ */
+type Person = {
+  id: string;
+  name: string;
+  email: string;
+  pending?: boolean;
+  owner?: boolean;
+};
 type Bot = { id: string; name: string };
 type Conversation = {
   id: string;
@@ -53,6 +67,8 @@ export type SharedConversationResult = {
   conversation?: Conversation;
   person?: Person;
   people?: Person[];
+  /** For make_owner: who owned it before. */
+  previousOwner?: Person;
   bot?: Bot;
   bots?: Bot[];
   stopped?: { messageId: string; botId: string; botName: string };
@@ -83,6 +99,8 @@ function personOf(value: unknown): Person | undefined {
     id: text(value.id) || text(value.email),
     name: text(value.name) || text(value.email),
     email: text(value.email),
+    ...(value.status === "pending" ? { pending: true } : {}),
+    ...(value.owner === true ? { owner: true } : {}),
   };
 }
 
@@ -113,6 +131,7 @@ export function sharedConversationResultOf(
   const people = listOf(output.people, personOf);
   const bots = listOf(output.bots, botOf);
   const person = personOf(output.person);
+  const previousOwner = personOf(output.previousOwner);
   const bot = botOf(output.bot);
   const change = changeViewOf(output);
   const stopped = isObject(output.stopped)
@@ -145,6 +164,7 @@ export function sharedConversationResultOf(
     ...(people ? { people } : {}),
     ...(bots ? { bots } : {}),
     ...(person ? { person } : {}),
+    ...(previousOwner ? { previousOwner } : {}),
     ...(bot ? { bot } : {}),
     ...(stopped ? { stopped } : {}),
     ...(question ? { question } : {}),
@@ -160,6 +180,7 @@ const ACTION_ICONS: Record<string, IconLike> = {
   start: IconMessagePlus,
   add_person: IconUserPlus,
   remove_person: IconUserMinus,
+  make_owner: IconCrown,
   add_bot: IconRobot,
   remove_bot: IconRobot,
   stop: IconPlayerStop,
@@ -198,6 +219,10 @@ export function askedTitle(args: Record<string, unknown>): string {
       return person
         ? `Take ${person} out of ${which}`
         : `Take someone out of ${which}`;
+    case "make_owner":
+      return person
+        ? `Make ${person} the owner of ${which}`
+        : `Make someone the owner of ${which}`;
     case "add_bot":
       return bot ? `Add ${bot} to ${which}` : `Add a Bot to ${which}`;
     case "remove_bot":
@@ -323,7 +348,12 @@ function AfterRows({
         ) : null}
       </div>
     );
-  if ((action === "add_person" || action === "remove_person") && result.people)
+  if (
+    (action === "add_person" ||
+      action === "remove_person" ||
+      action === "make_owner") &&
+    result.people
+  )
     return (
       <div>
         <CardLabel>Who's in it now</CardLabel>
@@ -436,9 +466,18 @@ function PeopleRows({
               <span className="truncate">{person.name}</span>
             </ItemTitle>
             <ItemDescription className="line-clamp-1 break-all">
-              {person.email}
+              {person.pending && person.name === person.email
+                ? "Joins when they sign in"
+                : person.email}
             </ItemDescription>
           </ItemContent>
+          {person.owner || person.pending ? (
+            <ItemActions>
+              <Badge variant="muted">
+                {person.owner ? "Owner" : "Pending"}
+              </Badge>
+            </ItemActions>
+          ) : null}
         </Item>
       )}
     </ListRows>
