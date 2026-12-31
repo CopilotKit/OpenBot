@@ -99,6 +99,7 @@ import {
 import { CONTROLS_ROW, MESSAGE_BOX_FRAME } from "./frame";
 import { keepLinesAsTyped } from "./line-breaks";
 import { type ComposerMenuRow, MessageOptions } from "./message-options";
+import { setOutgoingIn } from "./outgoing";
 import {
   attachesPaste,
   isPastedText,
@@ -124,6 +125,7 @@ import {
   wasHandedOn,
   writeSavedDraft,
 } from "./saved-draft";
+import { takeSendOnOpen } from "./send-on-open";
 import { type AgentOption, buildTriggers } from "./triggers";
 import { useUnansweredPress } from "./unanswered-press";
 import { useDictation } from "./use-dictation";
@@ -2124,6 +2126,24 @@ function MessageBox({
 
   const isBusy = pending || isSubmitting;
   /*
+   * What this conversation's box is still sending, for the rest of the screen (`outgoing.ts`): a Send
+   * not yet a message, and files still uploading. Hand back waits on both.
+   */
+  const uploadingCount = staged.filter(
+    (attachment) => attachment.status === "uploading",
+  ).length;
+  useEffect(() => {
+    if (channelId === undefined) return;
+    setOutgoingIn(channelId, {
+      sending: isSubmitting,
+      uploading: uploadingCount,
+    });
+  }, [channelId, isSubmitting, uploadingCount]);
+  useEffect(() => {
+    if (channelId === undefined) return;
+    return () => setOutgoingIn(channelId, { sending: false, uploading: 0 });
+  }, [channelId]);
+  /*
    * THE TRIGGERS ARE BUILT ONCE, AND READ THE ROSTER AND THE SKILLS AS THEY ARE WHEN SOMEBODY
    * SEARCHES.
    *
@@ -2464,6 +2484,30 @@ function MessageBox({
     sendDictatedDraft.current = false;
     void submitDraft(value);
   }, [value, submitDraft]);
+
+  /*
+   * WORDS A PRESS ASKED TO SEND AS THIS CONVERSATION OPENS ("Start task", `send-on-open.ts`). Taken
+   * once the box knows what it holds (its saved draft's files back), and taken as read, so a remount
+   * finds nothing. The words go in the box first, so a Send that doesn't go (a card needed, a send
+   * refused) leaves them there to send again. A box holding a draft keeps it: the words go ahead of
+   * it, unsent.
+   */
+  const boxReady = draftRestored || !savedKey || !canAttach;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: taken once the box is ready; what it holds is read then, not watched.
+  useEffect(() => {
+    if (channelId === undefined || !boxReady || disabled) return;
+    const words = takeSendOnOpen(channelId);
+    if (words === undefined) return;
+    const asked = [text(words)];
+    if (!isSegmentsEmpty(value) || staged.length > 0) {
+      setValue((current) =>
+        mergeAdjacentTextSegments([...asked, text(" "), ...current]),
+      );
+      return;
+    }
+    setValue(asked);
+    void submitDraft(asked);
+  }, [channelId, boxReady, disabled]);
 
   /**
    * SEND WHILE LIVE DICTATION LISTENS STOPS IT AND SENDS, IN ONE PRESS.

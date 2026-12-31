@@ -233,8 +233,9 @@ in it.
   anything the Bot asked you stays open until you answer it on its card.
 - **Hand back.** In a subthread you took over, the message box's **+** menu has **Hand back to** the
   Bot. Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
-  reports back in your chat. You can't hand back during a call, or while a message of yours is still
-  queued: send it or remove it first. Anything you typed and haven't sent stays in the message box.
+  reports back in your chat. You can't hand back during a call, while a message of yours is still
+  queued (send it or remove it first), or while a message is still sending or a file is still
+  uploading. Anything you typed and haven't sent stays in the message box.
 
 You can also ask a Bot: "take over the pricing subthread" or "hand it back to Ledger and tell it to
 send the draft". The Bot shows who drives the subthread now on a card.
