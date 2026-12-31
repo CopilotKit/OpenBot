@@ -16,7 +16,12 @@ import {
 } from "@testing-library/react";
 import { BotProfile } from "@/components/bot-profile/profile";
 import { openBotSettings } from "@/components/bot-settings/bot-settings-panel";
-import { DuplicateBotProvider } from "@/components/bot-settings/duplicate-bot";
+import {
+  DuplicateBotProvider,
+  type OpenDuplicate,
+  openDuplicateInMaker,
+} from "@/components/bot-settings/duplicate-bot";
+import { BotMakerHost } from "@/components/bots/bot-maker-host";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import {
   SidePanelHost,
@@ -24,8 +29,10 @@ import {
   useSidePanel,
 } from "@/components/redesign-shell/side-panel/side-panel";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { closeBotMaker } from "@/lib/bot-maker";
 import { queryClient } from "@/query-client";
 import {
+  BOTS_PATH,
   botOperationPath,
   botPath,
   botResponse,
@@ -55,6 +62,7 @@ beforeAll(() => {
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {
+  closeBotMaker();
   cleanup();
   queryClient.clear();
   globalThis.fetch = originalFetch;
@@ -126,6 +134,8 @@ function serving(
       current = { ...current, ...(sent.body as Partial<AgentProfile>) };
       return botResponse(current);
     }
+    if (path === BOTS_PATH && sent.method === "GET")
+      return Response.json({ bots: [current], nextCursor: null });
     if (path === botOperationPath(bot.id, "lifecycle"))
       return lifecycleResponse(lifecycleOf(bot.id));
     if (path === botOperationPath(bot.id, "pin")) {
@@ -149,13 +159,15 @@ function Opener({ botId }: { botId: string }) {
   );
 }
 
-function draw(botId: string, duplicate?: (botId: string) => void) {
+function draw(botId: string, duplicate?: OpenDuplicate) {
   const page = (
     <ShellProvider>
       <SidePanelProvider>
         <Opener botId={botId} />
         <SidePanelHost />
       </SidePanelProvider>
+      {/* New Bot, mounted once for the app as _app.tsx mounts it. */}
+      <BotMakerHost />
     </ShellProvider>
   );
   const root = createRootRoute({
@@ -297,10 +309,11 @@ test("choosing a finish saves it on this Bot alone, and a refusal puts the old o
   expect(refused).toHaveLength(1);
 });
 
-test("Setup opens in the panel, Duplicate Bot opens New Bot as a copy, and Back returns to Bot settings", async () => {
-  serving(BOT, []);
-  const copies: string[] = [];
-  const view = draw(BOT.id, (botId) => copies.push(botId));
+test("Setup opens in the panel, Back returns to Bot settings, and Duplicate Bot opens New Bot filled in as the copy", async () => {
+  const writes: SentRequest[] = [];
+  serving(BOT, writes);
+  // The frame's own way to duplicate (frame.tsx), with New Bot mounted as the app mounts it.
+  const view = draw(BOT.id, openDuplicateInMaker);
   const panel = await openPanel(view);
 
   fireEvent.click(within(panel).getByRole("button", { name: /Setup/ }));
@@ -311,19 +324,25 @@ test("Setup opens in the panel, Duplicate Bot opens New Bot as a copy, and Back 
       .getByRole("link", { name: /Edit setup/ })
       .getAttribute("href"),
   ).toBe("/bots/growth/setup");
-  fireEvent.click(within(setup).getByRole("button", { name: /Duplicate Bot/ }));
-  expect(copies).toEqual([BOT.id]);
 
   fireEvent.click(within(setup).getByRole("button", { name: "Back" }));
   const back = await view.findByRole("complementary", { name: "Bot settings" });
   // The Pin toggle comes back with its page.
   expect(within(back).getByRole("button", { name: "Pin Bot" })).toBeTruthy();
+
+  fireEvent.click(within(back).getByRole("button", { name: /Setup/ }));
+  const again = await view.findByRole("complementary", { name: "Setup" });
+  fireEvent.click(within(again).getByRole("button", { name: /Duplicate Bot/ }));
+  const name = (await view.findByLabelText("Name")) as HTMLInputElement;
+  await waitFor(() => expect(name.value).toBe("Growth Analyst copy"));
+  // Nothing is made until the person creates it in New Bot.
+  expect(writes.filter((write) => write.method !== "GET")).toEqual([]);
 });
 
 test("a Bot the person may not change shows its orb with no picker, and Setup offers no Duplicate", async () => {
   const theirs: AgentProfile = { ...BOT, canManage: false, mine: false };
   serving(theirs, []);
-  const view = draw(theirs.id, () => {});
+  const view = draw(theirs.id, openDuplicateInMaker);
   const panel = await openPanel(view);
   expect(
     within(panel).queryByRole("button", { name: /^Choose orb color/ }),
@@ -349,7 +368,7 @@ test("a Bot connected from outside OpenBot offers no Duplicate", async () => {
     keyFromOpenBot: false,
   };
   serving(connected, []);
-  const view = draw(connected.id, () => {});
+  const view = draw(connected.id, openDuplicateInMaker);
   const panel = await openPanel(view);
   fireEvent.click(within(panel).getByRole("button", { name: /Setup/ }));
   const setup = await view.findByRole("complementary", { name: "Setup" });

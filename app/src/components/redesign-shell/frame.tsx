@@ -1,5 +1,9 @@
 import { Outlet } from "@tanstack/react-router";
 import { useEffect } from "react";
+import {
+  DuplicateBotProvider,
+  openDuplicateInMaker,
+} from "@/components/bot-settings/duplicate-bot";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ItemDialog } from "@/components/items/item-page";
@@ -8,11 +12,6 @@ import { LicenceBanner } from "@/components/layout/licence-banner";
 import { PageArrival } from "@/components/layout/page-arrival";
 import { PlanBanner } from "@/components/layout/plan-banner";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
-import {
-  PhoneShell,
-  pinSwipeAction,
-  SwipeRow,
-} from "@/components/redesign-phone";
 import { SupportSessionBanner } from "@/components/layout/support-session-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { BillingBanner } from "@/components/licence/billing-bar";
@@ -20,6 +19,11 @@ import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
 import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
 import { MovedElsewhereBanner } from "@/components/moves/moved-elsewhere-banner";
 import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
+import {
+  PhoneShell,
+  pinSwipeAction,
+  SwipeRow,
+} from "@/components/redesign-phone";
 import { KeptStateProvider } from "@/lib/kept-state";
 import { BotRail } from "./bot-rail/bot-rail";
 import { RailsToggle, useShellHotkeys } from "./rails-toggle";
@@ -46,14 +50,16 @@ export function RedesignFrame() {
       delete root.dataset.redesign;
     };
   }, []);
-  // TODO(A6): wrap in DuplicateBotProvider open={(botId) => …} (duplicate-bot.tsx) once A6 is fused.
+  // Duplicate Bot, in Bot settings' Setup, opens New Bot as the copy.
   return (
     <KeptStateProvider>
-      <ShellProvider>
-        <SidePanelProvider>
-          <Shell />
-        </SidePanelProvider>
-      </ShellProvider>
+      <DuplicateBotProvider open={openDuplicateInMaker}>
+        <ShellProvider>
+          <SidePanelProvider>
+            <Shell />
+          </SidePanelProvider>
+        </ShellProvider>
+      </DuplicateBotProvider>
     </KeptStateProvider>
   );
 }
