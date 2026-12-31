@@ -5,6 +5,8 @@
 @import "prompt-area/tailwind.css";
 @import "@fontsource-variable/inter";
 @import "./theme.css";
+/* The new design, under data-redesign only; before a customer's theme and the skins, which win over it. */
+@import "./redesign.css";
 @import "./lib/generated/tenant-theme.css";
 @import "./skins/skins.css";
 /*
