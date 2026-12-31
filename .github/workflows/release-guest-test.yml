@@ -111,7 +111,9 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-            ruby python3 qemu-utils skopeo nftables iproute2 bpftool util-linux fdisk
+            ruby python3 qemu-utils skopeo nftables iproute2 linux-tools-generic util-linux fdisk
+          # Ubuntu 24.04 has bpftool in its kernel tools, and its own wrapper takes only the running kernel's.
+          sudo ln -sf "$(ls -d /usr/lib/linux-tools/*-generic | tail -n 1)/bpftool" /usr/local/sbin/bpftool
       - name: The server's images
         env:
           GH_TOKEN: ${{ github.token }}
