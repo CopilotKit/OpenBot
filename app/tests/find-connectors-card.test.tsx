@@ -8,6 +8,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
+import { isLookupCard } from "@/components/channels/lookup-cards";
 import { SettingsToolCall } from "@/components/settings-tools/settings-tool-card";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
@@ -254,4 +255,8 @@ test("while it searches, nothing is drawn but the search; with nothing found, it
       "The connectors directory isn't available on this OpenBot, so your Bot can't search it here.",
     ),
   ).toBeTruthy();
+});
+
+test("the matches stay in view: they are the answer to which app can do the job, not a step folded away", () => {
+  expect(isLookupCard(NAME, readResult(FOUND))).toBe(false);
 });
