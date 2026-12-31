@@ -438,6 +438,8 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
                     ),
                     // As the server writes it: the message this read names, or none.
                     lastReadMessageId: messageId ?? null,
+                    // Read is read: a later message that names nobody brings no old count back.
+                    unreadMentions: 0,
                   }
                 : row,
             ),

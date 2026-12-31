@@ -33,7 +33,7 @@ import {
   setChannelArchivedMutationOptions,
   setChannelPinnedMutationOptions,
 } from "@/lib/channels/mutations";
-import { isUnread } from "@/lib/channels/unread";
+import { isUnread, mentionCount } from "@/lib/channels/unread";
 import {
   failureToastType,
   loadFailure,
@@ -366,6 +366,7 @@ export function ScopedList({
         row={row}
         seed={seedOf(row)}
         unread={isUnread(row.channel, openId)}
+        mentions={mentionCount(row.channel, openId)}
         working={isWorking(row.channel, delegating)}
       />
     );

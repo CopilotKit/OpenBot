@@ -6,6 +6,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { countSaid } from "@/lib/channels/unread";
 import { ListIcon } from "./icons";
 import { type ListRow, rowFinish } from "./rows";
 
@@ -54,6 +55,7 @@ export const SubthreadRowView = memo(function SubthreadRowView({
   canMove,
   current,
   unread,
+  mentions = 0,
   working,
   draft,
   botName,
@@ -70,6 +72,8 @@ export const SubthreadRowView = memo(function SubthreadRowView({
   /** The open subthread. */
   current: boolean;
   unread: boolean;
+  /** How many messages @mentioned the person since they last read it, drawn as a count. */
+  mentions?: number;
   working: boolean;
   draft: boolean;
   /** Its Bot's name, said at Home where every Bot's subthreads are listed together. */
@@ -82,11 +86,12 @@ export const SubthreadRowView = memo(function SubthreadRowView({
 }) {
   const [menu, setMenu] = useState(false);
   const pinned = row.pinned;
-  const flag = draft && !pinned && !current && !unread;
+  const flag = draft && !pinned && !current && !unread && !mentions;
   const name = [
     row.title,
     botName ?? "",
     unread ? "Unread" : "",
+    mentions ? `${mentions} ${mentions === 1 ? "mention" : "mentions"}` : "",
     pinned ? "Pinned" : "",
     working ? "Working" : "",
     flag ? "Draft" : "",
@@ -157,14 +162,20 @@ export const SubthreadRowView = memo(function SubthreadRowView({
             <span className="typing-dot" />
           </span>
         ) : null}
-        {flag || unread ? (
+        {flag || unread || mentions ? (
           <span
             aria-hidden="true"
             className="row-flag"
             title={flag ? "Draft" : undefined}
           >
             {flag ? <ListIcon.draft /> : null}
-            {unread ? <span className="unread-dot" /> : null}
+            {mentions ? (
+              <span className="mention-count" data-mentions={mentions}>
+                {countSaid(mentions)}
+              </span>
+            ) : unread ? (
+              <span className="unread-dot" />
+            ) : null}
           </span>
         ) : null}
       </button>
