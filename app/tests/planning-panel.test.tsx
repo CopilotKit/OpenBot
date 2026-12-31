@@ -1,0 +1,390 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { Browser, Page } from "playwright-core";
+import { compile } from "tailwindcss";
+import { browserBuild } from "./browser-bundle";
+import { selectedEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { still } from "./page-still";
+// A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
+import { test } from "./renderer-crash";
+
+/**
+ * A Bot's plan in the side panel, in a real browser, on the real frame, against a stand-in server
+ * (planning-panel.fixture.tsx): its Tasks, Routines and Goals tabs, a routine's own view and Routines
+ * for all Bots, opened the way the conversation's heading opens them.
+ *
+ * - Layout, held to the design's measurements (geometry.js, scene `taskList`, desktop-light): a task's
+ *   row (`#work .pTask .wRow`) 13px in from the panel's edge, 60.3px tall with its title over its
+ *   line, 13.5px type, 10px padding and gap; the task (`#work .pTask`) 2px above it with 9px under.
+ * - What a press asks the server: Mark done resolves the task, a reply answers the question.
+ * - Tabs are one panel: switching adds no Back. A routine's view adds Back, which returns focus to
+ *   the row it was opened from.
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/planning-panel.test.tsx
+ *
+ * With OPENBOT_APP_SHOTS=<dir> it also saves each view, light and dark, desktop and phone.
+ */
+const engines = selectedEngines(process.env.OPENBOT_APP_ENGINES);
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+
+const APP = join(import.meta.dir, "..");
+const ORIGIN = "http://openbot.test";
+
+/** geometry.js, scene `taskList`, desktop-light. */
+const TASK_LIST = {
+  // #work 1071.4,68 345.6x640.8; #work .wRow 1084.4,212: 13px in from the panel's edge.
+  rowFromPanel: 1084.4 - 1071.4,
+  // #work .wRow 319.6 wide in a 345.6 panel: 13px in from each side.
+  rowInset: 345.6 - 319.6,
+  row: { h: 60.3, size: 13.5, weight: 400, pad: 10, gap: 10, radius: 3 },
+  // #work .pTask 1084.4,210 pad 2px 0 9px.
+  task: { padTop: 2, padBottom: 9, aboveRow: 212 - 210 },
+};
+
+async function bundle(): Promise<string> {
+  const built = await browserBuild({
+    entrypoints: [join(import.meta.dir, "planning-panel.fixture.tsx")],
+    target: "browser",
+    external: ["maplibre-gl"],
+    plugins: [
+      {
+        name: "no-marks",
+        setup(build) {
+          build.onResolve({ filter: /^@\/lib\/marks$/ }, () => ({
+            path: "marks",
+            namespace: "no-marks",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "no-marks" }, () => ({
+            contents: "export const markFor = () => null;",
+            loader: "js",
+          }));
+        },
+      },
+    ],
+    define: {
+      "process.env.NODE_ENV": JSON.stringify("production"),
+      "import.meta.env.DEV": "false",
+      "import.meta.env.PROD": "true",
+      "import.meta.env.MODE": JSON.stringify("production"),
+    },
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const script = built.outputs.find((output) => output.kind === "entry-point");
+  if (!script) throw new Error("bundle has no entry point");
+  return script.text();
+}
+
+function packageDir(name: string): string {
+  const dir = [
+    join(APP, "node_modules", name),
+    join(APP, "..", "node_modules", name),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package ${name}`);
+  return dir;
+}
+
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  const dir = packageDir(name);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const subpath = `.${id.slice(name.length)}`;
+  const entry = pkg.exports?.[subpath];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+async function stylesheet(classes: string[]): Promise<string> {
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  return compiler.build(classes);
+}
+
+let script: string;
+const browsers: Browser[] = [];
+const launched = new Map<string, Promise<Browser>>();
+
+beforeAll(async () => {
+  if (!asked) return;
+  script = await bundle();
+});
+
+afterAll(async () => {
+  await Promise.all(browsers.map((browser) => browser.close()));
+}, BROWSER_TEARDOWN_MS);
+
+/** Style the page for every class it has drawn so far. */
+async function style(page: Page) {
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await still(page);
+}
+
+type Engine = "chromium" | "webkit";
+type Theme = "light" | "dark";
+
+async function open(
+  engine: Engine,
+  theme: Theme,
+  viewport: { width: number; height: number },
+): Promise<Page> {
+  const playwright = await import("playwright-core");
+  let browser = launched.get(engine);
+  if (!browser) {
+    browser = (
+      engine === "chromium"
+        ? playwright.chromium.launch({ channel: "chromium" })
+        : playwright.webkit.launch()
+    ).then((one) => {
+      browsers.push(one);
+      return one;
+    });
+    launched.set(engine, browser);
+  }
+  const page = await (await browser).newPage({
+    viewport,
+    colorScheme: theme,
+    reducedMotion: "reduce",
+  });
+  page.on("pageerror", (error) => console.error(error));
+  await page.route(`${ORIGIN}/**`, (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/app.js")
+      return route.fulfill({ contentType: "text/javascript", body: script });
+    if (url.pathname.includes("."))
+      return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
+    });
+  });
+  await page.goto(`${ORIGIN}/`, { waitUntil: "domcontentloaded" });
+  await page.locator("#open-tasks").waitFor();
+  return page;
+}
+
+const DESKTOP = { width: 1440, height: 900 };
+const PHONE = { width: 390, height: 844 };
+
+async function measure(page: Page, selector: string) {
+  return page
+    .locator(selector)
+    .first()
+    .evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const css = getComputedStyle(element);
+      return {
+        x: box.x,
+        y: box.y,
+        w: box.width,
+        h: box.height,
+        size: Number.parseFloat(css.fontSize),
+        weight: Number(css.fontWeight),
+        padTop: Number.parseFloat(css.paddingTop),
+        padBottom: Number.parseFloat(css.paddingBottom),
+        padLeft: Number.parseFloat(css.paddingLeft),
+        gap: Number.parseFloat(css.columnGap),
+        radius: Number.parseFloat(css.borderTopLeftRadius),
+      };
+    });
+}
+
+const near = (actual: number, expected: number) =>
+  expect(Math.abs(actual - expected)).toBeLessThan(1);
+
+async function save(page: Page, name: string) {
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: join(shots, `${name}.png`) });
+}
+
+const sent = (page: Page) =>
+  page.evaluate(() => (window as unknown as { sent: string[] }).sent);
+
+describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
+  for (const engine of engines)
+    test(`Tasks: grouped rows at the design's measurements, Mark done and a reply sent, in ${engine}`, async () => {
+      const page = await open(engine, "light", DESKTOP);
+      try {
+        await page.locator("#open-tasks").click();
+        const panel = page.getByRole("complementary", {
+          name: "Growth Analyst",
+        });
+        await panel.waitFor();
+        const tasksTab = panel.getByRole("tab", { name: "Tasks" });
+        expect(await tasksTab.getAttribute("aria-selected")).toBe("true");
+        await panel.locator("#plan-entry-task\\:task_report").waitFor();
+        await style(page);
+
+        // Only what this Bot holds, in its groups: Sales's task is not here.
+        expect(await panel.locator("[data-entry]").count()).toBe(4);
+        expect(
+          await panel.locator("[data-entry='task:task_sales']").count(),
+        ).toBe(0);
+        expect(
+          await panel.getByRole("region", { name: "For review" }).count(),
+        ).toBe(1);
+        expect(
+          await panel.getByRole("region", { name: "In progress" }).count(),
+        ).toBe(1);
+        // Done is folded.
+        expect(
+          await panel.locator(".plan-past").evaluate((d) => (d as HTMLDetailsElement).open),
+        ).toBe(false);
+
+        const box = await measure(page, "#side-panel");
+        const row = await measure(page, "#plan-entry-task\\:task_report");
+        const task = await measure(page, "[data-entry='task:task_report']");
+        near(row.x - box.x, TASK_LIST.rowFromPanel);
+        near(box.w - row.w, TASK_LIST.rowInset);
+        near(row.h, TASK_LIST.row.h);
+        near(row.size, TASK_LIST.row.size);
+        expect(row.weight).toBe(TASK_LIST.row.weight);
+        near(row.padTop, TASK_LIST.row.pad);
+        near(row.padLeft, TASK_LIST.row.pad);
+        near(row.gap, TASK_LIST.row.gap);
+        near(row.radius, TASK_LIST.row.radius);
+        near(task.padTop, TASK_LIST.task.padTop);
+        near(task.padBottom, TASK_LIST.task.padBottom);
+        near(row.y - task.y, TASK_LIST.task.aboveRow);
+        await save(page, `tasks-desktop-light-${engine}`);
+
+        // Mark done resolves the task the row stands for.
+        await panel
+          .getByRole("button", { name: "Mark done: Weekly signup report" })
+          .click();
+        await expect
+          .poll(() => sent(page))
+          .toContainEqual(expect.stringMatching(/^POST \/tasks\/task_report\/resolve/));
+
+        // Answer, from the keyboard, opens a box with focus in it; Enter sends the reply.
+        const answer = panel.getByRole("button", {
+          name: "Answer: Which budget should the campaign use?",
+        });
+        await answer.focus();
+        await page.keyboard.press("Enter");
+        expect(await answer.getAttribute("aria-expanded")).toBe("true");
+        const box2 = panel.getByRole("textbox", {
+          name: "Reply to Which budget should the campaign use?",
+        });
+        await box2.waitFor();
+        expect(
+          await box2.evaluate((element) => element === document.activeElement),
+        ).toBe(true);
+        await page.keyboard.type("Use the Q1 budget.");
+        await page.keyboard.press("Enter");
+        await expect
+          .poll(() => sent(page))
+          .toContainEqual(
+            expect.stringMatching(/^POST \/people\/me\/questions\/q_budget.*Use the Q1 budget\./),
+          );
+      } finally {
+        await page.close();
+      }
+    });
+
+  for (const engine of engines)
+    test(`Routines and Goals: one panel, and a routine's view whose Back returns to its row, in ${engine}`, async () => {
+      const page = await open(engine, "light", DESKTOP);
+      try {
+        await page.locator("#open-tasks").click();
+        const panel = page.getByRole("complementary", {
+          name: "Growth Analyst",
+        });
+        await panel.waitFor();
+        await panel.getByRole("tab", { name: "Routines" }).click();
+        // Switching tabs is the same panel: nowhere to go back to.
+        expect(await page.getByRole("button", { name: "Back" }).count()).toBe(0);
+        const row = panel.locator("#plan-routine-rt_funnel");
+        await row.waitFor();
+        await style(page);
+        // A routine that runs a goal is the goal's schedule, not a row of its own; the goal is a row.
+        expect(await panel.locator("#plan-routine-rt_signups").count()).toBe(0);
+        expect(await panel.locator("#plan-goal-goal_signups").count()).toBe(1);
+        // Another Bot's routine is not on this Bot's tab.
+        expect(await panel.locator("#plan-routine-rt_pipeline").count()).toBe(0);
+        await save(page, `routines-tab-desktop-light-${engine}`);
+
+        await row.click();
+        const view = page.getByRole("complementary", { name: "Routine" });
+        await view.waitFor();
+        await view
+          .getByRole("heading", { name: "Weekly funnel report" })
+          .waitFor();
+        await style(page);
+        expect(
+          await view.getByRole("switch", { name: "Routine on" }).getAttribute("aria-checked"),
+        ).toBe("true");
+        await save(page, `routine-desktop-light-${engine}`);
+        await view.getByRole("button", { name: "Back" }).click();
+        await panel.locator("#plan-routine-rt_funnel").waitFor();
+        expect(await page.evaluate(() => document.activeElement?.id)).toBe(
+          "plan-routine-rt_funnel",
+        );
+
+        // The heading's Goals opens the same panel on its Goals tab.
+        await page.locator("#open-goals").click();
+        const goals = panel.getByRole("tab", { name: "Goals" });
+        await expect.poll(() => goals.getAttribute("aria-selected")).toBe("true");
+        await panel.locator("#plan-goal-goal_signups").waitFor();
+        await style(page);
+        await save(page, `goals-desktop-light-${engine}`);
+      } finally {
+        await page.close();
+      }
+    });
+
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const [size, viewport] of [
+        ["desktop", DESKTOP],
+        ["phone", PHONE],
+      ] as const)
+        test.skipIf(!shots)(`screenshots: ${size}, ${theme}, ${engine}`, async () => {
+          const page = await open(engine, theme, viewport);
+          try {
+            await page.locator("#open-tasks").click();
+            const panel = page.getByRole("complementary", {
+              name: "Growth Analyst",
+            });
+            await panel.locator("#plan-entry-task\\:task_report").waitFor();
+            await style(page);
+            await save(page, `tasks-${size}-${theme}-${engine}`);
+            await panel.getByRole("tab", { name: "Goals" }).click();
+            await panel.locator("#plan-goal-goal_signups").waitFor();
+            await style(page);
+            await save(page, `goals-${size}-${theme}-${engine}`);
+            await page.locator("#open-all").click({ force: true });
+            await page
+              .getByRole("complementary", { name: "Routines" })
+              .locator("#plan-all-growth")
+              .waitFor();
+            await style(page);
+            await save(page, `all-routines-${size}-${theme}-${engine}`);
+          } finally {
+            await page.close();
+          }
+        });
+});

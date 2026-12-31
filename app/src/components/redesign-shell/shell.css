@@ -9,6 +9,7 @@
 @import "./bot-rail/rail.css";
 @import "./subthread-list/list.css";
 @import "./side-panel/panel.css";
+@import "../planning/planning.css";
 
 :root[data-redesign] {
   --shell-rail: 66px;

@@ -1,0 +1,104 @@
+import { useMemo } from "react";
+import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
+import { type PlanTab, setPlanTab } from "@/lib/planning/plan-tab";
+import { AllRoutinesView } from "./all-routines-view";
+import { PlanPanel } from "./plan-panel";
+import { ProactivityView } from "./proactivity-view";
+import { RecordDetail } from "./record-detail";
+
+/*
+ * THE PLAN PANEL'S OPENERS, for whatever opens it: the conversation's heading (its Tasks, Routines and
+ * Goals buttons), a row inside the panel, a card in chat. Each opens a view of the side panel
+ * (`useSidePanel`), so Back inside the panel returns to where it was opened from.
+ *
+ * A Bot's three tabs are one panel (`plan`, the Bot's own): opening another tab of it shows that tab
+ * without adding a step to Back, as switching tabs inside it does.
+ */
+
+/** The panels this group opens, by name. */
+export const PLAN_PANEL = "plan";
+export const PLAN_RECORD_PANEL = "plan-record";
+export const ALL_ROUTINES_PANEL = "routines";
+export const PROACTIVITY_PANEL = "proactivity";
+
+/** The Bot a panel is for: its id, and its name for the panel's title. */
+export type PlanBot = { id: string; name: string };
+
+/** Where it was opened: the conversation it was opened in, or none. */
+export type PlanFrom = { chat?: string | null };
+
+export type PlanPanelOpeners = {
+  /** The Bot's panel on its Tasks tab. */
+  openTasks: (bot: PlanBot, from?: PlanFrom) => void;
+  /** The Bot's panel on its Routines tab. */
+  openRoutines: (bot: PlanBot, from?: PlanFrom) => void;
+  /** The Bot's panel on its Goals tab. */
+  openGoals: (bot: PlanBot, from?: PlanFrom) => void;
+  /** The Bot's panel on the tab given. */
+  openTab: (bot: PlanBot, tab: PlanTab, from?: PlanFrom) => void;
+  /** One routine's or goal's own view. */
+  openRecord: (
+    record: { kind: "routine" | "goal"; id: string; botId: string },
+    from?: PlanFrom,
+  ) => void;
+  /** Routines for all Bots: the sentence box and every Bot's routines and goals. */
+  openAllRoutines: (from?: PlanFrom) => void;
+  /** A Bot's Proactivity. */
+  openProactivity: (bot: PlanBot, from?: PlanFrom) => void;
+};
+
+/** The plan panel's openers. Inside the new design's frame only, as the side panel is. */
+export function usePlanPanel(): PlanPanelOpeners {
+  const panel = useSidePanel();
+  return useMemo(() => {
+    const openTab = (bot: PlanBot, tab: PlanTab, from: PlanFrom = {}) => {
+      setPlanTab(bot.id, tab);
+      const chat = from.chat ?? null;
+      panel.open(
+        { name: PLAN_PANEL, view: null, chat, bot: bot.id },
+        bot.name,
+        <PlanPanel bot={bot} chat={chat} key={bot.id} />,
+      );
+    };
+    return {
+      openTab,
+      openTasks: (bot, from) => openTab(bot, "tasks", from),
+      openRoutines: (bot, from) => openTab(bot, "routines", from),
+      openGoals: (bot, from) => openTab(bot, "goals", from),
+      openRecord: (record, from = {}) => {
+        const chat = from.chat ?? null;
+        panel.open(
+          {
+            name: PLAN_RECORD_PANEL,
+            view: { screen: record.kind, arg: record.id },
+            chat,
+            bot: record.botId,
+          },
+          record.kind === "goal" ? "Goal" : "Routine",
+          <RecordDetail
+            chat={chat}
+            id={record.id}
+            key={`${record.kind}:${record.id}`}
+            kind={record.kind}
+          />,
+        );
+      },
+      openAllRoutines: (from = {}) => {
+        const chat = from.chat ?? null;
+        panel.open(
+          { name: ALL_ROUTINES_PANEL, view: null, chat, bot: null },
+          "Routines",
+          <AllRoutinesView chat={chat} />,
+        );
+      },
+      openProactivity: (bot, from = {}) => {
+        const chat = from.chat ?? null;
+        panel.open(
+          { name: PROACTIVITY_PANEL, view: null, chat, bot: bot.id },
+          "Proactivity",
+          <ProactivityView botId={bot.id} chat={chat} key={bot.id} />,
+        );
+      },
+    };
+  }, [panel]);
+}

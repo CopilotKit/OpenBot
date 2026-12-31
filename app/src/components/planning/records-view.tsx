@@ -1,0 +1,273 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useBotLooking } from "@/components/bot-proactivity/use-bot-looking";
+import {
+  IconBell,
+  IconCircleCheck,
+  IconClock,
+  IconLayoutGrid,
+  IconLoader2,
+  IconPlayerPause,
+  IconPlus,
+  IconTarget,
+} from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import {
+  type BotLooking,
+  OFF_FOR_ALL_LABEL,
+  PAUSED_LABEL,
+} from "@/lib/bot-proactivity/looking";
+import { scheduleLine } from "@/lib/bot-proactivity/queries";
+import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
+import { loadFailure } from "@/lib/load-failure";
+import {
+  activeGoals,
+  type PlanRecord,
+  planRecords,
+  recordFact,
+  recordMark,
+  recordTitle,
+  recordWarns,
+} from "@/lib/planning/records";
+import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
+import { routinesQueryOptions } from "@/lib/routines/queries";
+import { type PlanBot, usePlanPanel } from "./openers";
+import {
+  AfterList,
+  PlanEmpty,
+  PlanLine,
+  PlanRowButton,
+  RowChevron,
+  RowWords,
+} from "./rows";
+
+/*
+ * A BOT'S ROUTINES AND GOALS TABS. Routines lists everything that runs for the Bot on its own,
+ * routines and goals together ("Schedules and goals"); Goals lists its goals, with how many are
+ * active. Each row says the one fact worth knowing first (`recordFact`) and opens its own view in
+ * the panel. After the list: the Bot's Proactivity, and Routines for all Bots.
+ *
+ * New routine and Set a goal open the one New routine screen, for this Bot: what the person writes
+ * there makes a routine or a goal.
+ */
+
+/** The person's routines and goals, as the panel's rows, for one Bot or every Bot. */
+export function usePlanRecords(botId?: string) {
+  const routines = useQuery(routinesQueryOptions());
+  const goals = useQuery(responsibilitiesQueryOptions());
+  const records = planRecords({
+    routines: routines.data?.routines ?? [],
+    goals: goals.data ?? [],
+    ...(botId === undefined ? {} : { botId }),
+  });
+  return {
+    records,
+    pending: routines.isPending || goals.isPending,
+    error: routines.error ?? goals.error,
+  };
+}
+
+const MARKS = {
+  running: IconLoader2,
+  done: IconCircleCheck,
+  paused: IconPlayerPause,
+  goal: IconTarget,
+  routine: IconClock,
+} as const;
+
+/** One routine's or goal's row: its mark, its title over its one fact, and a chevron to its view. */
+export function RecordRow({
+  record,
+  chat,
+  line,
+}: {
+  record: PlanRecord;
+  chat: string | null;
+  /** In place of its one fact: a goal's progress, where it has one. */
+  line?: string;
+}) {
+  const plan = usePlanPanel();
+  const mark = recordMark(record);
+  const Mark = MARKS[mark];
+  return (
+    <div
+      className="plan-record"
+      data-plan-kind={record.kind}
+      data-plan-warning={recordWarns(record) ? "" : undefined}
+    >
+      <PlanRowButton
+        id={`plan-${record.kind}-${record.id}`}
+        onClick={() =>
+          plan.openRecord(
+            { kind: record.kind, id: record.id, botId: record.botId },
+            { chat },
+          )
+        }
+      >
+        <Mark
+          aria-hidden
+          className={
+            mark === "running" ? "plan-row-icon animate-spin" : "plan-row-icon"
+          }
+        />
+        <RowWords
+          meta={line ?? recordFact(record)}
+          title={recordTitle(record)}
+        />
+        <RowChevron />
+      </PlanRowButton>
+    </div>
+  );
+}
+
+/** "Every 4 hours", "Off", "Paused": whether and how often the Bot looks on its own. */
+export function lookLine(looking: BotLooking | null | undefined): string {
+  if (!looking) return "";
+  switch (looking.state) {
+    case "off":
+      return "Off";
+    case "off-for-all":
+      return OFF_FOR_ALL_LABEL[looking.by];
+    case "paused":
+      return PAUSED_LABEL;
+    case "read-only":
+      return OFF_WHILE_READ_ONLY;
+    case "on":
+      return scheduleLine(looking.checks);
+  }
+}
+
+/** The rows after a Bot's routines or goals: its Proactivity, and every Bot's routines. */
+function PlanPointers({ bot, chat }: { bot: PlanBot; chat: string | null }) {
+  const plan = usePlanPanel();
+  const looking = useBotLooking(bot.id);
+  return (
+    <AfterList>
+      <PlanRowButton
+        id={`plan-proactivity-${bot.id}`}
+        onClick={() => plan.openProactivity(bot, { chat })}
+      >
+        <IconBell aria-hidden className="plan-row-icon" />
+        <RowWords meta={lookLine(looking) || undefined} title="Proactivity" />
+        <RowChevron />
+      </PlanRowButton>
+      <PlanRowButton
+        id={`plan-all-routines-${bot.id}`}
+        onClick={() => plan.openAllRoutines({ chat })}
+      >
+        <IconLayoutGrid aria-hidden className="plan-row-icon" />
+        <RowWords title="Routines for all Bots" />
+        <RowChevron />
+      </PlanRowButton>
+    </AfterList>
+  );
+}
+
+/** New routine or Set a goal: the New routine screen, for this Bot. */
+function AddButton({ botId, goal }: { botId: string; goal: boolean }) {
+  return (
+    <Button
+      className="plan-add"
+      render={<Link search={{ agentId: botId }} to="/routines/new" />}
+      size="sm"
+      variant="ghost"
+    >
+      <IconPlus aria-hidden />
+      {goal ? "Set a goal" : "New routine"}
+    </Button>
+  );
+}
+
+export function RoutinesTabView({
+  bot,
+  chat,
+}: {
+  bot: PlanBot;
+  chat: string | null;
+}) {
+  const { records, pending, error } = usePlanRecords(bot.id);
+  return (
+    <div data-plan-view="routines">
+      <PlanLine
+        action={<AddButton botId={bot.id} goal={false} />}
+        label="Schedules and goals"
+      />
+      <RecordsBody
+        chat={chat}
+        empty="Create a routine to give this Bot recurring work."
+        error={error}
+        pending={pending}
+        records={records}
+      />
+      <PlanPointers bot={bot} chat={chat} />
+    </div>
+  );
+}
+
+export function GoalsTabView({ bot, chat }: { bot: PlanBot; chat: string | null }) {
+  const { records, pending, error } = usePlanRecords(bot.id);
+  const goals = records.filter((record) => record.kind === "goal");
+  return (
+    <div data-plan-view="goals">
+      <div className="plan-line">
+        <span className="plan-tally">{activeGoals(goals)} active</span>
+        <AddButton botId={bot.id} goal />
+      </div>
+      <RecordsBody
+        chat={chat}
+        empty="Set a goal to track an outcome here."
+        error={error}
+        pending={pending}
+        progress
+        records={goals}
+      />
+      <PlanPointers bot={bot} chat={chat} />
+    </div>
+  );
+}
+
+function RecordsBody({
+  records,
+  pending,
+  error,
+  empty,
+  chat,
+  progress = false,
+}: {
+  records: PlanRecord[];
+  pending: boolean;
+  error: Error | null;
+  empty: string;
+  chat: string | null;
+  /** Show an active goal's progress, as the Bot last recorded it, in place of when it starts. */
+  progress?: boolean;
+}) {
+  if (error)
+    return (
+      <p className="plan-empty" role="alert">
+        {loadFailure(error, "Couldn't load these routines. Try again in a moment.")}
+      </p>
+    );
+  if (pending) return null;
+  if (records.length === 0) return <PlanEmpty>{empty}</PlanEmpty>;
+  return (
+    <>
+      {records.map((record) => (
+        <RecordRow
+          chat={chat}
+          key={`${record.kind}:${record.id}`}
+          line={
+            progress &&
+            record.kind === "goal" &&
+            recordMark(record) === "goal" &&
+            !recordWarns(record) &&
+            record.goal.progress.trim()
+              ? record.goal.progress.trim()
+              : undefined
+          }
+          record={record}
+        />
+      ))}
+    </>
+  );
+}
