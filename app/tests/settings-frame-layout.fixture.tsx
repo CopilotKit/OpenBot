@@ -59,14 +59,6 @@ import { queryClient } from "@/query-client";
 setCurrentOrganization("default");
 document.documentElement.dataset.redesign = "";
 
-/*
- * The Bot rail is drawn by the shell's own builder; until its rail lands here it is an empty stand-in,
- * so it takes the rail's measured 66px (the design's .botRail) for the columns beside it.
- */
-const rail = document.createElement("style");
-rail.textContent = ".redesign-shell .bot-rail { flex: none; width: 66px; }";
-document.head.append(rail);
-
 queryClient.setDefaultOptions({ queries: { retry: false } });
 queryClient.setQueryData(deploymentKeys.redesign("default"), true);
 queryClient.setQueryData(deploymentKeys.capabilities(), {

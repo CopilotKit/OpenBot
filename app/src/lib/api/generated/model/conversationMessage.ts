@@ -7,6 +7,7 @@ import type { ConversationMessageConsent } from "./conversationMessageConsent";
 import type { ConversationMessageRole } from "./conversationMessageRole";
 import type { ConversationStep } from "./conversationStep";
 import type { DrawnComponent } from "./drawnComponent";
+import type { MessageWork } from "./messageWork";
 import type { PrivateAnswer } from "./privateAnswer";
 import type { TurnOrigin } from "./turnOrigin";
 
@@ -16,6 +17,7 @@ import type { TurnOrigin } from "./turnOrigin";
 export interface ConversationMessage {
   /** The message's id. */
   id: string;
+  work?: MessageWork;
   /** Who it is from. tool and system are what a Bot's run recorded beside its reply, in a conversation that is not a group. In a shared conversation, system is also a change to who is in it (see event), with personId the person who made it, botId the Bot for a Bot added or taken out (else null), status completed, and text one plain sentence for an app that doesn't read event. */
   role: ConversationMessageRole;
   /**
@@ -56,7 +58,7 @@ export interface ConversationMessage {
    */
   components?: DrawnComponent[];
   /**
-   * In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. Each is an attachment of the conversation, read at its attachment address by anyone in it.
+   * In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a shared conversation, on a person's message, the files they sent with it. Each is an attachment of the conversation, read at its attachment address by anyone in it, and by nobody once they are no longer in it.
    * @maxItems 20
    */
   files?: Attachment[];

@@ -12,24 +12,19 @@
  */
 
 /*
- * THE DESIGN'S COLOURS NO TOKEN HOLDS YET, each named once: a selected row (also the settings
- * navigation's current page and the count beside Organization), a pale fill, a divider, a field's
- * edge, the switch's track when off, its thumb and the thumb's shadow, and the person's initials on
- * General (the focus colour, pale). When the tokens arrive, each
- * line here becomes `var(--the-token)` and nothing else changes.
+ * THE PAGE'S COLOURS: the design's tokens (redesign.css) for a selected row, also the navigation's
+ * current page and the count beside Organization (`--page-active`), a pale fill (`--page-pale`), a
+ * divider (`--page-line`), a field's edge (`--page-field`), the switch's thumb (`--switch-thumb`) and
+ * its shadow (`--elevation-thumb`). Two the tokens don't hold yet are named once here: the switch's
+ * track when off, and the person's initials on General (the focus colour, pale).
  */
 :root[data-redesign] {
-  --page-active: color-mix(in srgb, var(--foreground) 7.2%, transparent);
-  --page-pale: color-mix(in srgb, var(--foreground) 4.1%, var(--background));
-  --page-line: color-mix(in srgb, var(--foreground) 8.5%, transparent);
-  --page-field: color-mix(in srgb, var(--foreground) 18%, transparent);
   --switch-off: color-mix(
     in srgb,
     var(--muted-foreground) 64%,
     var(--background)
   );
-  --switch-thumb: white;
-  --switch-thumb-shadow: 0 1px 2px #0002;
+  --switch-thumb-shadow: var(--elevation-thumb);
   --profile-initials: color-mix(in srgb, var(--ring) 18%, var(--background));
 }
 
@@ -191,7 +186,10 @@
   margin-top: 30px;
 }
 
-.redesign-page [data-slot="page-section"] > div:first-child {
+/* The label's row (only a titled section has one: an untitled section starts with its rows). */
+.redesign-page
+  [data-slot="page-section"]
+  > div:first-child:has(> [data-slot="page-section-title"]) {
   min-height: 0;
   margin-bottom: 7px;
 }

@@ -63,6 +63,14 @@
 }
 
 /*
+ * Settings draws no rails toggle: its bar starts with Back ("‹ Home"), where the toggle would sit,
+ * as the design's Settings does on a desktop and a phone alike.
+ */
+.redesign-shell:has(.settings-nav) .shell-rails-toggle {
+  display: none;
+}
+
+/*
  * THE COUNT beside Organization, here and in General's list on a phone: invitations to this person
  * still waiting for an answer. A quiet round chip at the row's end; it goes once they are answered.
  */

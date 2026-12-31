@@ -15,11 +15,22 @@ import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
 import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
 import { MovedElsewhereBanner } from "@/components/moves/moved-elsewhere-banner";
 import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
+import {
+  PhoneShell,
+  pinSwipeAction,
+  SwipeRow,
+} from "@/components/redesign-phone";
 import { KeptStateProvider } from "@/lib/kept-state";
 import { BotRail } from "./bot-rail/bot-rail";
 import { RailsToggle, useShellHotkeys } from "./rails-toggle";
-import { ShellProvider, useShell } from "./shell-state";
-import { SidePanelHost, SidePanelProvider } from "./side-panel/side-panel";
+import { LIST_ID, RAILS_ID, ShellProvider, useShell } from "./shell-state";
+import { useOpenPhoneList } from "./side-panel/phone-list";
+import {
+  SidePanelHost,
+  SidePanelProvider,
+  useSidePanel,
+} from "./side-panel/side-panel";
+import type { WrapRow } from "./subthread-list/row";
 import { SubthreadList } from "./subthread-list/subthread-list";
 
 /**
@@ -28,12 +39,9 @@ import { SubthreadList } from "./subthread-list/subthread-list";
  * app keeps today's frame, untouched.
  */
 export function RedesignFrame({
-  foot,
   list,
 }: {
-  /** Under the page, at the foot of the screen: the phone's tab bar in Settings. */
-  foot?: ReactNode;
-  /** What sits beside the Bot rail in place of the subthreads: Settings' own navigation. */
+  /** What the second column holds in place of the subthread list: Settings' navigation. */
   list?: ReactNode;
 } = {}) {
   useEffect(() => {
@@ -43,32 +51,65 @@ export function RedesignFrame({
       delete root.dataset.redesign;
     };
   }, []);
+  // TODO(A6): wrap in DuplicateBotProvider open={(botId) => …} (duplicate-bot.tsx) once A6 is fused.
   return (
     <KeptStateProvider>
       <ShellProvider>
         <SidePanelProvider>
-          <Shell foot={foot} list={list} />
+          <Shell list={list} />
         </SidePanelProvider>
       </ShellProvider>
     </KeptStateProvider>
   );
 }
 
-function Shell({ foot, list }: { foot?: ReactNode; list?: ReactNode }) {
+/** A phone's subthread row: swipe left to pin or unpin it (redesign-phone's SwipeRow). */
+const swipeToPin: WrapRow = (row, { id, title, pinned, togglePin }) => (
+  <SwipeRow
+    enabled
+    end={pinSwipeAction({ title, pinned, onToggle: togglePin })}
+    kind="pin"
+    rowKey={id}
+  >
+    {row}
+  </SwipeRow>
+);
+
+function Shell({ list }: { list?: ReactNode }) {
   const shell = useShell();
+  const panel = useSidePanel();
+  const openPhoneList = useOpenPhoneList();
   useShellHotkeys();
   const overlay = shell.small && shell.railsOpen;
+  // A desktop keeps the Bot rail when the list is hidden; focus mode, and a small screen's closed
+  // rails, hide both.
+  const rails =
+    shell.focusMode || (shell.small && !shell.railsOpen)
+      ? "closed"
+      : shell.railsOpen
+        ? "open"
+        : "list-closed";
   return (
     <div
       className="redesign-shell"
       data-names-open={shell.namesOpen ? "" : undefined}
-      data-rails={shell.railsOpen && !shell.focusMode ? "open" : "closed"}
+      data-rails={rails}
       data-focus-mode={shell.focusMode ? "" : undefined}
       data-small={shell.small ? "" : undefined}
     >
-      <div className="shell-rails" data-overlay={overlay ? "" : undefined}>
+      <div
+        className="shell-rails"
+        data-overlay={overlay ? "" : undefined}
+        id={RAILS_ID}
+      >
         <BotRail />
-        {list ?? <SubthreadList />}
+        <div
+          className="shell-list"
+          hidden={rails === "list-closed"}
+          id={LIST_ID}
+        >
+          {list ?? <SubthreadList />}
+        </div>
       </div>
       {overlay ? (
         <button
@@ -102,9 +143,21 @@ function Shell({ foot, list }: { foot?: ReactNode; list?: ReactNode }) {
           <NeedsYouPanel />
           <ItemDialog />
         </div>
-        {foot}
       </div>
       <SidePanelHost />
+      {shell.small ? (
+        <PhoneShell
+          closeList={() => panel.close()}
+          listShown={
+            panel.current?.name === "chats" || panel.current?.name === "bots"
+              ? panel.current.name
+              : null
+          }
+          openList={(kind, options) =>
+            openPhoneList(kind, { ...options, wrapRow: swipeToPin })
+          }
+        />
+      ) : null}
     </div>
   );
 }

@@ -171,17 +171,15 @@ export default function BotSharingScreen() {
   const choices = visibilityChoices(context.organizationName);
   // "Everyone in Acme", as the visibility choice says it.
   const everyone = choices[1]?.label ?? "";
+  // Unknown while OpenBot's answer loads: the choice waits for it (`botChangesTaken`).
+  const partial = context.partialBotChanges;
   const setVisibility = (visibility: "private" | "public") => {
-    if (visibility === value.visibility) return;
+    if (visibility === value.visibility || partial === undefined) return;
     void action.run("visibility", async () => {
       await updateBot(
         ORGANIZATION_ID,
         botId,
-        botUpdate(
-          value,
-          { visibility },
-          context.offers?.partialBotChanges === true,
-        ),
+        botUpdate(value, { visibility }, partial),
       );
       await Promise.all([bot.refresh(), shared.refresh()]);
     });
@@ -403,7 +401,7 @@ export default function BotSharingScreen() {
             label="Who can see it"
             options={choices}
             value={value.visibility}
-            disabled={Boolean(action.busy)}
+            disabled={partial === undefined || Boolean(action.busy)}
             onChange={setVisibility}
           />
         ) : (

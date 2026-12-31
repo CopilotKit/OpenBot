@@ -250,8 +250,16 @@ describe.skipIf(!asked)("Settings in the new design", () => {
 
               // The navigation (.setNav): the list's 310px at 1440 beside the 66px rail; none on a phone.
               const nav = await look(page, "nav[aria-label=Settings]");
-              if (phone) expect(nav.display).toBe("none");
-              else {
+              if (phone) {
+                expect(nav.display).toBe("none");
+                // The phone's tab bar at the foot, Account current, and the page above it: the
+                // design's #settingsScroll is 714px tall on a 844px phone.
+                const account = page
+                  .getByRole("navigation", { name: "OpenBot" })
+                  .getByRole("button", { name: "Account" });
+                expect(await account.getAttribute("aria-current")).toBe("page");
+                expect(scroll.height).toBe(714);
+              } else {
                 expect([nav.x, nav.width]).toEqual([66, 310]);
                 // A 38px entry at 14px; the current one at 555.
                 const current = await look(
@@ -423,6 +431,25 @@ describe.skipIf(!asked)("Settings in the new design", () => {
             "[data-pref=profile] [data-slot=item-title]",
           );
           expect([name.size, name.weight]).toEqual(["16px", "575"]);
+          // The next section, 29px under the row (22px on a phone).
+          const below = await page.evaluate(() => {
+            const row = document.querySelector("[data-pref=profile]");
+            const next = row?.closest("[data-slot=page-section]")
+              ?.nextElementSibling;
+            if (!row || !next) return null;
+            const title = next.querySelector("[data-slot=page-section-title]");
+            return {
+              section: Math.round(
+                next.getBoundingClientRect().top -
+                  row.getBoundingClientRect().bottom,
+              ),
+              title: Math.round(
+                (title?.getBoundingClientRect().top ?? 0) -
+                  row.getBoundingClientRect().bottom,
+              ),
+            };
+          });
+          expect(below?.section).toBe(phone ? 22 : 29);
 
           // Help goes to Help.
           const help = page.locator("[data-slot=page-body] a[data-pref=help]");

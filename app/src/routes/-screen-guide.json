@@ -8,7 +8,7 @@
       "notAScreen": "The signed-in gate, which sends anybody not signed in to sign in."
     },
     "_authed/_app.tsx": {
-      "notAScreen": "The frame every page with the sidebar is drawn in."
+      "notAScreen": "The frame every page with the sidebar is drawn in: today's sidebar, or, where the new design is on, the Bot rail, the subthread list and the side panel (their jobs are in the sidebar topic of the screen guide)."
     },
     "_authed/_app/agents/index.tsx": {
       "oldAddress": true
