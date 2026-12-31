@@ -27,6 +27,8 @@ export interface Deployment {
   bugReports?: boolean;
   /** Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it. */
   runStop?: boolean;
+  /** Whether this server serves requests: what a person's Bots wait on them for as one record each, with an id and a version (listRequests, getRequest, answerRequest, deferRequest, bringBackRequest), and tells a socket opened with data-changed when they change (dataChanged with requests). Absent from a server older than it. */
+  requests?: boolean;
   /** Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId. */
   conversationBotChange?: boolean;
   /** Whether a person can arrange their own sidebar on the server, the same on every app they use: their Bot order and Bot groups (getBotOrder), the order of their pinned conversations (placePinnedConversation), archiving a conversation (archived on updateConversation), listConversations' archived and driver filters, and bringing back an entry they took off their Tasks list (restoreTaskListEntry). Absent from a server older than it, which serves none of them. */

@@ -1619,7 +1619,10 @@ components:
             (listDestinations, listDevices, listDeliveries). `memory`: what
             the person's Bots remember about them changed, a fact formed,
             changed or forgotten, or a memory source added, read or changed
-            (listMemories, listMemorySources). Which of these a server sends
+            (listMemories, listMemorySources). `requests`: a request that
+            waits on the person was raised, changed to a new version, put off
+            or brought back, or closed (listRequests, getRequest); named with
+            the Bot when it is one Bot's. Which of these a server sends
             is in its deployment answer (dataChanged in getDeployment).
           items:
             type: string
@@ -1635,6 +1638,7 @@ components:
               - grants
               - deliveries
               - memory
+              - requests
         organizationId:
           type: string
           description: >-
