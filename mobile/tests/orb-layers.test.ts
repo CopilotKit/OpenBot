@@ -6,7 +6,9 @@
  * FOUND IN THE REDESIGN: the phone's orb drew the web orb's gradients but no silk, so every Bot was
  * a plain gradient ball beside the design's swirled one, and its gallery drew a seed's eight palettes
  * with the new design off, five colours with teal twice. The test held the phone's numbers to the
- * web's (orb-palette.test.ts), never the drawing, so a layer the phone left out went unseen.
+ * web's (orb-palette.test.ts), never the drawing, so a layer the phone left out went unseen. Then the
+ * gallery still drew rows of old-palette orbs and a seventeenth finish under the sixteen, so the tests
+ * at the end hold every orb on the phone to the one finish drawing, with its Bot's saved finish.
  */
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
@@ -312,4 +314,93 @@ test("the gallery shows all 16 finishes, one each, as saved finishes", () => {
       (sample) => botFinish(sample.seed, sample.finish).chosen,
     ),
   ).toBe(true);
+});
+
+/** Every source file of the phone app: its screens and its code. */
+function phoneSources(): { path: string; text: string }[] {
+  const found: { path: string; text: string }[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(join(MOBILE, dir), {
+      withFileTypes: true,
+    })) {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) walk(path);
+      else if (/\.(tsx?|jsx?)$/.test(entry.name))
+        found.push({ path, text: readFileSync(join(MOBILE, path), "utf8") });
+    }
+  };
+  walk("app");
+  walk("src");
+  return found;
+}
+
+/**
+ * Where an orb may be drawn other than through BotOrb's finish drawing, and why. Nothing else may
+ * paint an orb: a second drawing is how the phone came to show old palettes beside the finishes.
+ */
+const OWN_DRAWINGS: Record<string, string> = {
+  "src/components/bot-orb.tsx": "the one Bot orb drawing",
+  "src/orb-palette.ts": "the palettes BotOrb draws with the new design off",
+  "src/launch.tsx": "OpenBot's own mark on the launch screen, not a Bot",
+  "app/home.tsx": "OpenBot's own mark beside its name on Home, not a Bot",
+};
+
+test("no phone screen draws an orb of its own: every Bot orb is BotOrb's finish drawing", () => {
+  const painters = phoneSources()
+    .filter(({ text }) =>
+      /RadialGradient|orbPalette\(|ORB_PALETTES|require\([^)]*(orb-silk|assets\/orb\.png)/.test(
+        text,
+      ),
+    )
+    .map(({ path }) => path)
+    .sort();
+  expect(painters).toEqual(Object.keys(OWN_DRAWINGS).sort());
+});
+
+test("every Bot orb on the phone is drawn with its Bot's saved finish", () => {
+  // A Bot orb with no finish to give: only where there is no Bot behind it.
+  const noBot: Record<string, string> = {
+    "src/onboarding/terms.tsx": "OpenBot's welcome, before there is any Bot",
+    "src/onboarding/flow.tsx": "OpenBot's welcome, before there is any Bot",
+  };
+  const orbs = phoneSources().flatMap(({ path, text }) =>
+    [...text.matchAll(/<BotOrb\b([^>]*?)\/>/gs)].map((match) => ({
+      path,
+      props: match[1] ?? "",
+    })),
+  );
+  expect(orbs.length).toBeGreaterThan(10);
+  const wrong = orbs
+    .filter(
+      ({ path, props }) =>
+        !/\bfinish=/.test(props) ||
+        (/\bfinish=\{null\}/.test(props) && !(path in noBot)),
+    )
+    .map(
+      ({ path, props }) => `${path}: <BotOrb${props.replace(/\s+/g, " ")}/>`,
+    );
+  expect(wrong).toEqual([]);
+});
+
+test("the gallery draws its Bot orbs in the new design: the sixteen finishes and nothing older", () => {
+  const gallery = readFileSync(join(MOBILE, "app/gallery.tsx"), "utf8");
+  const part = /title="Bot orbs">([\s\S]*?)<\/Part>/.exec(gallery)?.[1] ?? "";
+  const inside =
+    /<RedesignPreview offer=\{NEW_DESIGN\}>([\s\S]*)<\/RedesignPreview>/.exec(
+      part,
+    )?.[1] ?? "";
+  // Every orb in the part sits inside the new design's preview.
+  expect(inside.split("<BotOrb").length).toBeGreaterThan(1);
+  expect(part.split("<BotOrb").length).toBe(inside.split("<BotOrb").length);
+  // Each finish row gives the sixteen, one each, and no orb beyond them.
+  const rows = [
+    ...inside.matchAll(
+      /<View className="flex-row flex-wrap[^"]*">([\s\S]*?)<\/View>/g,
+    ),
+  ].map((row) => row[1] ?? "");
+  expect(rows.length).toBe(2);
+  for (const row of rows) {
+    expect(row.split("<BotOrb").length - 1).toBe(1);
+    expect(row).toContain("FINISH_SAMPLES.map");
+  }
 });

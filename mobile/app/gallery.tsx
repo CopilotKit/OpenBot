@@ -408,46 +408,22 @@ export default function Gallery() {
                       size={28}
                     />
                   ))}
+                </View>
+                {/* A Bot at work breathes; its finish stays its own. */}
+                <View className="flex-row items-center gap-3">
                   <BotOrb
-                    finish="gold"
-                    seed="research"
-                    name="Working"
+                    finish={FINISH_SAMPLES[0].finish}
+                    seed={FINISH_SAMPLES[0].seed}
+                    name={`${FINISH_SAMPLES[0].name}, working`}
                     size={28}
                     state="working"
                   />
+                  <Text variant="caption" tone="muted">
+                    Working
+                  </Text>
                 </View>
               </View>
             </RedesignPreview>
-            {/* Today's design: the palette a seed picks. */}
-            <View className="flex-row flex-wrap items-center gap-3">
-              {[
-                "a",
-                "b",
-                "c",
-                "d",
-                "e",
-                "f",
-                "g",
-                "h",
-                ...BOTS.map((b) => b.seed),
-              ].map((seed) => (
-                <BotOrb
-                  key={seed}
-                  finish={null}
-                  seed={seed}
-                  name={seed}
-                  size={36}
-                />
-              ))}
-              <BotOrb
-                finish={null}
-                seed="research"
-                name="Working"
-                size={36}
-                state="working"
-              />
-              <BotOrb finish={null} seed="openbot" name="OpenBot" size={72} />
-            </View>
           </View>
         </Part>
 
@@ -1013,7 +989,7 @@ export default function Gallery() {
               <Row
                 leading={
                   <BotOrb
-                    finish={null}
+                    finish="sky"
                     seed="research"
                     name="Research"
                     size={32}
@@ -1042,7 +1018,7 @@ export default function Gallery() {
             <RecipientChip
               leading={
                 <BotOrb
-                  finish={null}
+                  finish="sky"
                   seed="research"
                   name="Research"
                   size={20}
