@@ -544,6 +544,36 @@ fn inspect_local_volume(
     .then(|| volume["Labels"].clone()))
 }
 
+/// The kinds of per-Bot volume the supervisor makes, named `<namespace>-<kind>-<bot>`.
+pub const SUPERVISOR_VOLUME_KINDS: &[&str] = &["profile", "workspace"];
+
+/// The supervisor's per-Bot volumes in this installation, as `(kind, name)`, sorted: the ones
+/// `leftover_volumes` claims for the supervisor. None when it runs no supervisor.
+pub fn supervisor_volumes(
+    engine: &Address,
+    root: &Path,
+    secrets: &Secrets,
+) -> Result<Vec<(&'static str, String)>, Problem> {
+    let config = leftover_configuration(engine, root, secrets)?;
+    let Some(namespace) = supervisor_namespace(&config) else {
+        return Ok(Vec::new());
+    };
+    let mut found = Vec::new();
+    for name in volume_inventory(engine, root)? {
+        let Some(owned) = owned_supervisor_volume(engine, root, &namespace, &name)? else {
+            continue;
+        };
+        if let Some(kind) = SUPERVISOR_VOLUME_KINDS
+            .iter()
+            .find(|kind| owned.starts_with(&format!("{namespace}-{kind}-")))
+        {
+            found.push((*kind, owned));
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
 /// A Bot's profile or workspace volume, created by the supervisor in this namespace.
 /// Matches the supervisor names and `labelsFor` in the supervisor;
 /// all three labels are required, so an older or foreign volume is never claimed.
@@ -553,7 +583,7 @@ fn owned_supervisor_volume(
     namespace: &str,
     name: &str,
 ) -> Result<Option<String>, Problem> {
-    let Some(bot) = ["profile", "workspace"]
+    let Some(bot) = SUPERVISOR_VOLUME_KINDS
         .iter()
         .find_map(|kind| name.strip_prefix(&format!("{namespace}-{kind}-")))
         .filter(|bot| supervisor_identifier(bot))
@@ -1043,6 +1073,12 @@ const DESKTOP_TELEMETRY: &str = include_str!("../telemetry.compose.yml");
 const DESKTOP_TELEMETRY_DISABLED_FILE: &str = ".openbot-desktop-telemetry-disabled.yml";
 const DESKTOP_TELEMETRY_DISABLED: &str = include_str!("../telemetry-disabled.compose.yml");
 
+/// In Start's settings: OpenBot here starts with nothing that restarts it on its own, laid over its
+/// Compose files (`NO_RESTART_FILE`). Set while the earlier OpenBot kept after its move to OpenBot
+/// Cloud is open for a look, so only that look runs it.
+pub const NO_RESTART: &str = "OPENBOT_DESKTOP_NO_RESTART";
+const NO_RESTART_FILE: &str = ".openbot-no-restart.yml";
+
 /**
 The release's health-check timing for an engine that runs `start_interval`: checks at boot speed
 while a service starts, then once a minute (`docker-compose.healthchecks.yml`, beside the Compose
@@ -1261,7 +1297,13 @@ fn compose_start_command(
     let desktop_telemetry = uses_desktop_telemetry(root, secrets);
     // One `docker version` the first time per engine, cached after: see the function.
     let healthchecks = engine_runs_start_interval(engine);
-    if !macos_podman && harness_ports.is_none() && !desktop_telemetry && !healthchecks {
+    let no_restart = secrets.get(NO_RESTART).map(String::as_str) == Some("1");
+    if !macos_podman
+        && harness_ports.is_none()
+        && !desktop_telemetry
+        && !healthchecks
+        && !no_restart
+    {
         return Ok(command);
     }
 
@@ -1274,8 +1316,10 @@ fn compose_start_command(
     // Only the optional overlays need the probe here: telemetry, and the health-check timing,
     // without which the base file's own timing applies. An older Compose without the probe, or one
     // that fails it, starts OpenBot as before: neither ever blocks Start, opted out or not.
-    let optional_only =
-        (desktop_telemetry || healthchecks) && !macos_podman && harness_ports.is_none();
+    let optional_only = (desktop_telemetry || healthchecks)
+        && !macos_podman
+        && harness_ports.is_none()
+        && !no_restart;
     if optional_only
         && environment
             .as_ref()
@@ -1368,7 +1412,69 @@ fn compose_start_command(
             );
         }
     }
+    // Last of all, so no override brings a restart policy back. Never optional: unwritten, nothing
+    // starts.
+    if no_restart {
+        if let Some(contents) = no_restart_overlay(root, &files) {
+            append_compose_overlay(&mut command, root, NO_RESTART_FILE, &contents)?;
+        }
+    }
     Ok(command)
+}
+
+/// Every service of `files` under `root` with a restart policy, given none (`NO_RESTART`). None
+/// when no service has one.
+fn no_restart_overlay(root: &Path, files: &[String]) -> Option<String> {
+    let mut restarted: Vec<String> = Vec::new();
+    for text in files
+        .iter()
+        .filter_map(|file| std::fs::read_to_string(root.join(file)).ok())
+    {
+        let mut inside = false;
+        let mut service: Option<String> = None;
+        for line in text.lines() {
+            if line.trim().is_empty() || line.trim_start().starts_with('#') {
+                continue;
+            }
+            if !line.starts_with(' ') {
+                inside = line.trim_end() == "services:";
+                service = None;
+                continue;
+            }
+            if !inside {
+                continue;
+            }
+            if let Some(name) = line
+                .strip_prefix("  ")
+                .filter(|rest| !rest.starts_with(' '))
+                .and_then(|rest| rest.trim_end().strip_suffix(':'))
+            {
+                service = Some(name.to_owned());
+                continue;
+            }
+            let Some(policy) = line
+                .strip_prefix("    ")
+                .filter(|rest| !rest.starts_with(' '))
+                .and_then(|rest| rest.trim_end().strip_prefix("restart:"))
+            else {
+                continue;
+            };
+            let policy = policy.trim().trim_matches(|c| c == '"' || c == '\'');
+            if let Some(name) = service.as_ref().filter(|_| policy != "no") {
+                if !restarted.contains(name) {
+                    restarted.push(name.clone());
+                }
+            }
+        }
+    }
+    if restarted.is_empty() {
+        return None;
+    }
+    let mut overlay = String::from("services:\n");
+    for name in restarted {
+        overlay.push_str(&format!("  {name}:\n    restart: \"no\"\n"));
+    }
+    Some(overlay)
 }
 
 /// The services a Compose file defines: the keys one level under its top-level `services:`.
@@ -4930,6 +5036,15 @@ pub fn server_install_token(engine: &Address, root: &Path) -> Result<Option<Stri
     }
 }
 
+/// The value of `name` in the running `server` container's settings, None when it is absent, empty
+/// or no server runs. Only reads; never logged.
+pub fn server_setting(engine: &Address, root: &Path, name: &str) -> Result<Option<String>, String> {
+    match server_environment(engine, root)? {
+        Some(environment) => setting_in(&environment, name),
+        None => Ok(None),
+    }
+}
+
 /// `server_install_token` over a container's `{{json .Config.Env}}`.
 pub fn install_token_in(environment: &[u8]) -> Result<Option<String>, String> {
     setting_in(environment, crate::install_token::NAME)
@@ -6353,19 +6468,64 @@ pub fn carry_over_person_computers(
 /// `/profiles` on, read from its container, so whatever named them (an override file, a project
 /// name) is answered for.
 fn shared_computer_volumes(engine: &Address, root: &Path) -> Result<(String, String), String> {
+    let id = service_container(engine, root, "agent-computer")?;
+    container_volumes(engine, &id)
+}
+
+/// The id of the container Compose made for `service` of the installation, running or not.
+pub fn service_container(engine: &Address, root: &Path, service: &str) -> Result<String, String> {
     let listed = compose_command(engine, root, &Secrets::new())
-        .args(["ps", "--all", "--quiet", "agent-computer"])
+        .args(["ps", "--all", "--quiet", service])
         .output()
-        .map_err(|error| format!("could not find the shared computer: {error}"))?;
+        .map_err(|error| format!("could not find {service}: {error}"))?;
     if !listed.status.success() {
         return Err(command_said(&listed.stderr));
     }
-    let id = String::from_utf8_lossy(&listed.stdout)
+    String::from_utf8_lossy(&listed.stdout)
         .split_whitespace()
         .next()
         .map(str::to_string)
-        .ok_or("the shared computer has not been created")?;
-    container_volumes(engine, &id)
+        .ok_or_else(|| format!("{service} has not been created"))
+}
+
+/// The volume `service`'s container keeps `destination` on, read from the container, so whatever
+/// named it (an override file, a project name) is answered for.
+pub fn service_volume(
+    engine: &Address,
+    root: &Path,
+    service: &str,
+    destination: &str,
+) -> Result<String, String> {
+    let id = service_container(engine, root, service)?;
+    let inspected = engine
+        .command()
+        .args(["inspect", "--format", "{{json .Mounts}}", &id])
+        .output()
+        .map_err(|error| format!("could not read {service}'s volumes: {error}"))?;
+    if !inspected.status.success() {
+        return Err(command_said(&inspected.stderr));
+    }
+    let mounts: Vec<serde_json::Value> =
+        serde_json::from_slice(&inspected.stdout).map_err(|error| error.to_string())?;
+    mounts
+        .iter()
+        .find(|mount| mount["Destination"] == destination && mount["Type"] == "volume")
+        .and_then(|mount| mount["Name"].as_str())
+        .map(str::to_string)
+        .ok_or_else(|| format!("{service} keeps {destination} on no volume"))
+}
+
+/// Start again every container of the installation that is stopped, as Compose made it, never
+/// making one again. `stop_all_but_the_database` stops them.
+pub fn start_stopped(engine: &Address, root: &Path, secrets: &Secrets) -> Result<(), String> {
+    let output = compose_command(engine, root, secrets)
+        .arg("start")
+        .output()
+        .map_err(|error| format!("could not start OpenBot's services: {error}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(command_said(&output.stderr))
 }
 
 /// The volumes the container `id` keeps `/workspace` and `/profiles` on.
@@ -6726,10 +6886,13 @@ impl StoppedComputer {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
 
-    /// Every regular file in its two volumes, a path a line.
+    /// Every regular file in its two volumes, its size in bytes, a space and its path, each ended
+    /// by a NUL, which no name holds (`scv1_computer_files::outside`). `stat -c %s` and the shell's
+    /// `printf`, whose `\0` writes a NUL, as GNU and BusyBox both have them: not GNU find's
+    /// `-printf` or `stat --printf`, which BusyBox lacks.
     pub fn listing(&self) -> Result<String, String> {
         let output = self.read(
-            "exec find /workspace /profiles -type f",
+            r#"exec find /workspace /profiles -type f -exec sh -c 'for f do printf "%s %s\0" "$(stat -c %s -- "$f")" "$f"; done' sh {} +"#,
             &[],
             None,
             "could not list the shared computer's files",
@@ -11983,6 +12146,57 @@ fn main() {
         assert!(uses_desktop_telemetry(&root, &desktop));
         assert!(uses_desktop_telemetry(&root, &opted_out));
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /**
+    The earlier OpenBot kept after its move to OpenBot Cloud starts for a look with nothing that
+    restarts it on its own (`NO_RESTART`): every service of its Compose file with a restart policy
+    gets none, laid over last, so a restart of the computer or of Podman's machine never brings it
+    back. A service without one is left out of the overlay.
+    */
+    #[test]
+    fn a_kept_openbot_starts_with_nothing_restarting_it() {
+        if crate::test_support::isolated_process(
+            "stack::tests::a_kept_openbot_starts_with_nothing_restarting_it",
+        ) {
+            return;
+        }
+        let path = PathFixture::with_fake_engine("macos-podman-start");
+        let (root, _) = computer_stop_root(&path, "kept-no-restart", "{}");
+        std::fs::write(
+            root.join("docker-compose.yml"),
+            "services:\n  openbot:\n    image: a\n    restart: unless-stopped\n  migrate:\n    \
+             image: b\n    restart: \"no\"\n  db:\n    image: c\n    restart: always\n  \
+             once:\n    image: d\n",
+        )
+        .unwrap();
+        std::fs::write(root.join(".env"), "").unwrap();
+        let command = compose_start_command(
+            &Address::new(crate::engine::Engine::Docker, None),
+            &root,
+            &Secrets::from([(NO_RESTART.into(), "1".into())]),
+            "linux",
+        )
+        .unwrap();
+        let args: Vec<String> = command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        let overlay = std::fs::read_to_string(root.join(NO_RESTART_FILE)).ok();
+        println!("args {args:?}; overlay {overlay:?}");
+        assert_eq!(
+            args.get(1..3),
+            Some(&["-f".into(), "docker-compose.yml".into()][..])
+        );
+        assert_eq!(
+            args.last().map(String::as_str),
+            Some(NO_RESTART_FILE),
+            "started with its restart policies"
+        );
+        assert_eq!(
+            overlay.as_deref(),
+            Some("services:\n  openbot:\n    restart: \"no\"\n  db:\n    restart: \"no\"\n")
+        );
     }
 
     #[test]

@@ -67,6 +67,21 @@ pub fn installed_before(root: &Path) -> bool {
     root.join(FILE).is_file() || root.join(LAUNCH).is_file()
 }
 
+/// As `installed_before`, for a removal that must not count an installation gone unless it is:
+/// a record that can't be looked at (its folder unreadable, say) counts as still there. Only a
+/// record that isn't there, or a folder that isn't, counts as gone.
+pub fn installed_or_unknown(root: &Path) -> bool {
+    [FILE, LAUNCH]
+        .iter()
+        .any(|record| match std::fs::metadata(root.join(record)) {
+            Ok(found) => found.is_file(),
+            Err(error) => !matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ),
+        })
+}
+
 /// Passive resume intent. Runtime and credential validity are checked by the normal Start path.
 pub fn launch(root: &Path) -> Option<Launch> {
     let record: Launched = serde_json::from_slice(&std::fs::read(root.join(LAUNCH)).ok()?).ok()?;

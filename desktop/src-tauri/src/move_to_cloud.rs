@@ -22,6 +22,14 @@ computer exactly as it was; running the move again starts a new import, which Cl
 repeat (an import of the same OpenBot adds only what isn't there yet). A failure while removing,
 after the move was kept, is said in plain words (`Moved::left_behind`) and is not a failed move.
 
+A SOURCE THAT LOOKS AGAIN (`Here::look`, a `Look`) is held from packing until it is removed or put
+back, in one order: its clock off and its first look (`Look::packing`) before step 1; then, right
+before the first check, everything stopped but its database and its second look (`Look::again`),
+then its database stopped with the rest (`Here::stop`). Only "unchanged" goes on to the check; a
+change, or a store that can't be
+read, is `Failure::Changed`, naming what changed, with nothing kept or removed and the source put
+back (`Look::put_back`).
+
 An app connected with a key this OpenBot holds moves connected: the export always gets the
 import's key (`recipientKey`), the app's key travels sealed to it, and Cloud connects the app with
 it (`CarriedApp`, in `carried`). The model key travels only when the person brings it. An app the
@@ -320,8 +328,9 @@ pub struct Note {
     /// The kind it left out, where it left some out (`not_all_here` says why with it).
     #[serde(default)]
     pub kind: Option<String>,
-    /// How many of `kind` it left out.
-    #[serde(default)]
+    /// How many of `kind` it left out. None where it isn't sent; `COUNT_UNREAD` where it is sent
+    /// but isn't a whole number.
+    #[serde(default, deserialize_with = "count_if_read")]
     pub count: Option<u64>,
     /// What it left out, by path, up to ten.
     #[serde(default)]
@@ -335,6 +344,17 @@ pub struct Note {
     /// it. Kept as sent: one that can't be read names nothing (`record_at`).
     #[serde(default)]
     pub records: Option<serde_json::Value>,
+}
+
+/// A note's `count` sent as something that isn't a whole number: more than any note names
+/// (`unlisted`).
+pub const COUNT_UNREAD: u64 = u64::MAX;
+
+/// A note's `count` where it reads as a whole number, `COUNT_UNREAD` where it is sent as anything
+/// else, and None where it isn't sent.
+fn count_if_read<'de, D: serde::Deserializer<'de>>(sent: D) -> Result<Option<u64>, D::Error> {
+    let sent = <Option<serde_json::Value> as Deserialize>::deserialize(sent)?;
+    Ok(sent.map(|sent| sent.as_u64().unwrap_or(COUNT_UNREAD)))
 }
 
 impl Note {
@@ -376,6 +396,10 @@ pub const MOVE_NOTES_HEADER: &str = "OpenBot-Move-Notes";
 pub const MOVE_NOTES_BEFORE_REMOVE: &str = "before-remove";
 pub const MOVE_NOTES_CONFIRMED: &str = "confirmed";
 
+/// The header a check carries, as `1`, once a check of the same import matched: the app shows the
+/// person what is no longer here (`Accounted::no_longer_here`) before it removes anything.
+pub const MOVE_MATCHED_HEADER: &str = "OpenBot-Move-Matched";
+
 /// The most characters of a note's sentence, and of an item, that a person is shown
 /// (`plain_notes`).
 pub const NOTE_CHARS: usize = 600;
@@ -399,6 +423,77 @@ pub struct MoveNote {
     /// (`Note::record_at`). Empty when no item names one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub records: Vec<Option<NoteRecord>>,
+    /// The note is about more items than it names (`unlisted`): nothing is removed while it holds,
+    /// confirmed or not (`move_waiting::removal_allowed`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unlisted: bool,
+}
+
+/**
+The words of the sentences the server sends where what the earlier OpenBot holds is lost once it is
+removed: a value here kept over the earlier one, an item changed on the earlier OpenBot (and here),
+and items deleted with it (routines that couldn't come, Bots deleted here, learned skills no longer
+here, Bots changed on both sides whose version here is kept). "Nothing was deleted from your
+earlier OpenBot", which notes that lose nothing say, matches none of them.
+*/
+pub const LOST_PHRASES: &[&str] = &[
+    "It keeps what you set here",
+    "changed on the earlier OpenBot",
+    "deleted from your earlier OpenBot when you remove it",
+    "deleted when you remove it",
+];
+
+/// The server's count-only notes about something not brought here, by code or kind: with a count,
+/// they ask the person first (`act_first`), and never hold Remove.
+pub const NOT_BROUGHT_COUNTED: &[&str] = &[
+    "business-plan-feature-left-out",
+    "artifacts",
+    "model-key-kept-existing",
+    "model-keys",
+];
+
+/// Whether `note` counts something not brought here, with a count of 1 or more: one of
+/// `NOT_BROUGHT_COUNTED`, by its code or its kind, or a skipped item of any kind that names none
+/// (such as "3 skills couldn't be imported: its Bot didn't come along."). Those are deleted on
+/// Remove, and the person sees the whole sentence before they are.
+fn not_brought_counted(note: &Note) -> bool {
+    let kind = note.kind.as_deref().filter(|kind| !kind.is_empty());
+    note.count.is_some_and(|count| count >= 1)
+        && (NOT_BROUGHT_COUNTED.contains(&note.code.as_str())
+            || kind.is_some_and(|kind| NOT_BROUGHT_COUNTED.contains(&kind))
+            || (note.code == "item-skipped" && kind.is_some() && note.items.is_empty()))
+}
+
+/// Whether `note` is about what is lost once the earlier OpenBot is removed: an item changed on
+/// both sides, a setting this OpenBot didn't take, or one whose sentence says so (`LOST_PHRASES`).
+/// Any other note (phones to pair again, the learning choice, asked again) keeps what the server
+/// says of it.
+fn lost_on_remove(note: &Note) -> bool {
+    note.code == "regular-changed-both"
+        || (note.code == "item-skipped" && note.kind.as_deref() == Some("settings"))
+        || LOST_PHRASES
+            .iter()
+            .any(|phrase| note.message.contains(phrase))
+}
+
+/// An item that says how many more there are past the list (`and 12 more`): the list was cut.
+fn says_more(item: &str) -> bool {
+    item.strip_prefix("and ")
+        .and_then(|rest| rest.strip_suffix(" more"))
+        .is_some_and(|more| !more.is_empty() && more.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/**
+Whether `note`, one that loses something on removal (`lost_on_remove`), is about more items than it
+names: it sends no count, so how many it is about is unknown, or its count is more than its items
+(`COUNT_UNREAD` among them), or its last item says how many more there are (`says_more`).
+*/
+pub fn unlisted(note: &Note) -> bool {
+    lost_on_remove(note)
+        && (note
+            .count
+            .is_none_or(|count| count > note.items.len() as u64)
+            || note.items.last().is_some_and(|item| says_more(item)))
 }
 
 impl MoveNote {
@@ -415,9 +510,14 @@ impl MoveNote {
 /**
 Whether `note` asks the person to act in the earlier OpenBot before it is removed: its
 `actBeforeRemoval` is true, or a value that isn't true or false. A server that doesn't send it at
-all asks it of every note that names items.
+all asks it of every note that names items. A note about what is lost once it is removed
+(`lost_on_remove`), or a count-only one about something not brought here (`not_brought_counted`),
+asks it whatever the server says.
 */
 pub fn act_first(note: &Note, echoed: bool) -> bool {
+    if lost_on_remove(note) || not_brought_counted(note) {
+        return true;
+    }
     match &note.act_before_removal {
         Some(serde_json::Value::Bool(said)) => *said,
         Some(_) => true,
@@ -571,8 +671,13 @@ pub fn plain_notes(notes: &[Note], kept_kinds: &[String], echoed: bool) -> Vec<M
                     named => named,
                 })
                 .collect();
+            let first = act_first(note, echoed);
             MoveNote {
-                text: plain(&earlier_words(&note.message), NOTE_CHARS),
+                // A note to act on first is shown whole: what it names past its items is only there.
+                text: plain(
+                    &earlier_words(&note.message),
+                    if first { usize::MAX } else { NOTE_CHARS },
+                ),
                 items: note
                     .items
                     .iter()
@@ -585,8 +690,9 @@ pub fn plain_notes(notes: &[Note], kept_kinds: &[String], echoed: bool) -> Vec<M
                         plain(&earlier_words_after_name(&worded), ITEM_CHARS)
                     })
                     .collect(),
-                act_first: act_first(note, echoed),
+                act_first: first,
                 records,
+                unlisted: unlisted(note),
             }
         })
         .collect()
@@ -608,11 +714,40 @@ pub struct ToConfirm {
     /// The removal waits for the person's confirmation (`Waiting::person_needed`, not yet
     /// confirmed). False: the way on finishes the move without one.
     pub confirm_needed: bool,
+    /// What the move counted of what never reached the earlier OpenBot's database
+    /// (`Waiting::quarantine`). None where nothing was counted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quarantine: Option<crate::platform_writers::QuarantineShown>,
+    /// What of skills a move to OpenBot Cloud leaves (`Waiting::skills_left`). None: not said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skills_left: Option<crate::move_waiting::SkillsLeft>,
+    /// Finishing the move keeps the earlier OpenBot here, stopped, instead of removing it: set by
+    /// the move to OpenBot Cloud from the same check its finish keeps it by. False everywhere else.
+    pub source_stays: bool,
+    /// Of each kind, how many aren't here or aren't up to date (`Waiting::numbers`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub numbers: Vec<crate::move_waiting::Number>,
+    /// The learned Skills the move leaves out, for the screen (`Waiting::skills_left_out`). None:
+    /// not known, or every one came.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skills_left_out: Option<crate::move_waiting::SkillsLeftOut>,
+    /// The person may have the earlier OpenBot removed with those Skills (`Waiting::skills_choice`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub skills_choice: bool,
+    /// Why the earlier OpenBot stays whatever the person confirms: what the move leaves out isn't
+    /// known (`Waiting::stays_why`). Then no removal is offered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stays_why: Option<&'static str>,
+    /// The person may give the move up and start OpenBot here again (`Waiting::may_give_up`).
+    pub way_back: bool,
+    /// Why it can't be given up, where its check has no answer (`Waiting::no_way_back`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_way_back: Option<&'static str>,
 }
 
 /// A file this OpenBot left out for its size, kept on this computer and checked whole
 /// (`Here::set_aside`): its kind, and its path as the export named it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SetAside {
     pub kind: String,
     pub path: String,
@@ -666,6 +801,9 @@ pub struct VerifiedKind {
     pub found: u64,
     #[serde(default)]
     pub left_out: u64,
+    /// How many were here when the import ended and aren't now: they arrived.
+    #[serde(default, rename = "noLongerHere")]
+    pub no_longer_here: u64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -683,10 +821,26 @@ pub struct Verification {
     /// What doesn't match, item by item; empty when it matches, or from a server before it.
     #[serde(default, rename = "notMatching")]
     pub not_matching: Vec<NotMatching>,
+    /// What became of the learned Skills, kept as sent (`scv1_learning::left_out` reads it). None
+    /// from a server that doesn't say.
+    #[serde(default, rename = "learnedSkills")]
+    pub learned_skills: Option<serde_json::Value>,
+    /// What became of every item of every kind the export held (`move_waiting::Accounted`). None
+    /// from a server that doesn't say, or where it can't be read.
+    #[serde(default, deserialize_with = "accounted_if_read")]
+    pub accounted: Option<Vec<crate::move_waiting::Accounted>>,
     /// The answer carried `MOVE_NOTES_HEADER: before-remove`: this server holds the routines until
     /// the app sends `confirmed`, and let none go with this answer. Each answer says it for itself.
     #[serde(skip)]
     pub holds_routines: bool,
+}
+
+/// `Verification::accounted` where all of it reads, else None.
+fn accounted_if_read<'de, D: serde::Deserializer<'de>>(
+    sent: D,
+) -> Result<Option<Vec<crate::move_waiting::Accounted>>, D::Error> {
+    let sent = <Option<serde_json::Value> as Deserialize>::deserialize(sent)?;
+    Ok(sent.and_then(|sent| serde_json::from_value(sent).ok()))
 }
 
 /// An item the check says doesn't match: its kind, and its name when the person may see it.
@@ -801,6 +955,9 @@ pub trait Cloud {
     fn apply(&mut self, id: &str) -> Result<Import, String>;
     fn import(&mut self, id: &str) -> Result<Import, String>;
     fn verification(&mut self, id: &str) -> Result<Verification, NotChecked>;
+    /// A check of the import `id` matched before, as the move's record says: what the person
+    /// deleted here since doesn't make the next one a mismatch (`MOVE_MATCHED_HEADER`).
+    fn matched_before(&mut self, _id: &str) {}
     /// The check asked again once the person confirmed (`MOVE_NOTES_CONFIRMED`): only then does
     /// the server let go of what it holds for them.
     fn confirmed(&mut self, _id: &str) -> Result<Verification, NotChecked> {
@@ -808,6 +965,30 @@ pub trait Cloud {
             "this OpenBot can't be told the person confirmed".to_owned(),
         ))
     }
+}
+
+/**
+The source, held from packing until it is removed or put back, and looked at again before anything
+is removed. Each step is called at most once per move, in this order.
+*/
+pub trait Look {
+    /// A sentence for the person when this source can never be compared: the move ends before
+    /// anything is held or sent, and it stays on this computer as it is.
+    fn kept(&mut self) -> Option<String> {
+        None
+    }
+    /// Right before `createImport`: the clock off, then the first look. From here on nothing but
+    /// the move changes the source. An Err fails the move with nothing sent, and `put_back` follows.
+    fn packing(&mut self) -> Result<(), String>;
+    /// Right before the first check: everything stopped but the database, then the second look.
+    /// The database, which nothing uses then, stops right after it, with the rest (`Here::stop`).
+    /// Ok only when nothing changed since `packing`; Err names what did, or the store that couldn't
+    /// be read, in words the person reads.
+    fn again(&mut self) -> Result<(), String>;
+    /// After a failure once `packing` was called, when nothing holds the source stopped: the
+    /// source as it was before, running again, the clock on. Never once removal began. Some: what
+    /// the person reads when it couldn't be, because they have to act before it runs again.
+    fn put_back(&mut self) -> Option<String>;
 }
 
 /// Why the check, or `confirmed`, has no answer the move can go on with.
@@ -860,6 +1041,15 @@ pub trait Here {
     fn export_starting(&mut self) -> Result<(), String> {
         Ok(())
     }
+    /**
+    Right after `export_starting`: whether parts of a conversation never reached this OpenBot's
+    database, counted with its Platform's gateway gone (`platform_writers::shown_after_stop`), for
+    the move's record (`Waiting::quarantine`). None: nothing is counted here. Err: it couldn't be
+    counted, and the move ends with nothing sent.
+    */
+    fn quarantine(&mut self) -> Result<Option<crate::platform_writers::QuarantineShown>, String> {
+        Ok(None)
+    }
     /// What this OpenBot ran since `export_starting` (a Bot's run, a routine's), or None. A run
     /// can change what was exported without adding anything: it keeps this OpenBot.
     fn ran_since(&mut self) -> Result<Option<String>, String> {
@@ -899,6 +1089,20 @@ pub trait Here {
     fn stop(&mut self) -> Result<(), String> {
         Ok(())
     }
+    /**
+    What changed in this OpenBot since its export began, looked at as it was stopped for the check
+    (`stop`), with nothing of it running but its databases: Some(why), and the move ends as a
+    mismatch, with nothing removed. A look that couldn't be made or read says so here too. Asked
+    after every `stop`; None where nothing is looked at, or once it was.
+    */
+    fn changed_while_stopping(&mut self) -> Option<String> {
+        None
+    }
+    /// What of the source's local Platform stays with it, a line each (`Found::stays`), known once
+    /// the export started: named beside what else stays, for the person to confirm. None by default.
+    fn stays_in_platform(&mut self) -> Vec<String> {
+        Vec::new()
+    }
     /// An answer that can be read said the server let no routine go, and the move ends before
     /// anything goes: the record is taken off, and this OpenBot may run again as it did.
     fn nothing_released(&mut self) {}
@@ -912,9 +1116,10 @@ pub trait Here {
     fn tried_before(&self) -> bool {
         false
     }
-    /// A record of an earlier try of this move that isn't settled (`Waiting::unsettled`): the move
-    /// isn't made again over it, and `move_waiting::finish` goes on with that try instead. Err: the
-    /// record can't be read, which holds too.
+    /// A record of an earlier try of this move that isn't settled (`Waiting::unsettled`), or one
+    /// kept after its routines went (`Waiting::kept`): the move isn't made again over it, and
+    /// `move_waiting::finish` goes on with a try not settled instead. Err: the record can't be
+    /// read, which holds too.
     fn held(&mut self) -> Result<bool, String> {
         Ok(false)
     }
@@ -923,12 +1128,80 @@ pub trait Here {
     fn kept(&self) -> bool {
         false
     }
+    /// The move's record is cleared by this Here once its removal is on record as done, never by
+    /// `run`: a removal said done that left something keeps it for the next launch.
+    fn clears_record(&self) -> bool {
+        false
+    }
     /// Whether nobody but the person moving uses this OpenBot, asked of it at the start, while it
     /// runs: Ok(false) when someone else does, Err when that can't be read. Its answer is what the
     /// record keeps (`Waiting::alone`); nothing is asked of it once it is stopped.
     fn alone(&mut self) -> Result<bool, String> {
         Err("who uses this OpenBot isn't asked here".to_owned())
     }
+    /// The source's `Look`, when it looks again. None: no hold, no second look, and nothing said
+    /// to Cloud.
+    fn look(&mut self) -> Option<&mut dyn Look> {
+        None
+    }
+    /// Whether the source ran since the stop after its second look (`Look::again`), asked right
+    /// before `remove` as `move_waiting::finish` asks it (`Finish::ran_since_pause`). Err: that
+    /// can't be told. Asked only of a source that looks again, with its record kept.
+    fn ran_since_look(&mut self, _waiting: &Waiting) -> Result<bool, String> {
+        Err("whether it ran isn't asked here".to_owned())
+    }
+    /// Whether a source with no second look (`look`) is still asked `ran_since_look` before its
+    /// removal, and before its check before removal (`stays`), which may read through what that
+    /// look starts: one that ran since its last stop then ends the move, kept, with nothing of it
+    /// removed and no second comparison. No by default.
+    fn looks_before_removal(&self) -> bool {
+        false
+    }
+    /// What this OpenBot's last stop saw of it, for the move's record (`Waiting::regular_mark`):
+    /// a later finish's look compares it. None by default.
+    fn stop_mark(&self) -> Option<String> {
+        None
+    }
+    /// What was compared of this OpenBot as it was stopped for the check, for the record of a move
+    /// into native (`Waiting::compared`): asked once `changed_while_stopping` found nothing. None
+    /// when something it holds stays, or that couldn't be read. None by default.
+    fn compared(&mut self) -> Option<crate::move_waiting::Compared> {
+        None
+    }
+    /**
+    What of the person's in this OpenBot the export left out, by kind, with the numbers they were
+    shown before they confirmed, asked once the export is made, for the move's record
+    (`Waiting::left_out`). None: not known, and nothing of it is removed.
+    */
+    fn left_out_counts(&mut self) -> Option<Vec<crate::move_waiting::LeftOut>>;
+    /**
+    The learned Skills in use that didn't come along: those the move never read, and those the check
+    says weren't brought (`Verification::learned_skills`), so it is asked with the check's answer.
+    None: not known, and nothing of this OpenBot is removed. None by default.
+    */
+    fn skills_left_out(
+        &mut self,
+        _verification: &Verification,
+    ) -> Option<crate::move_waiting::SkillsLeftOut> {
+        None
+    }
+    /// The move came to an end, whatever it came to: what the look before the removal started is
+    /// turned off again, unless the removal took it. Nothing by default.
+    fn look_ended(&mut self) {}
+}
+
+/// Said when the look before the removal found the earlier OpenBot ran since its last stop, or
+/// couldn't tell: the move ends, failed, and it stays.
+pub const USED_MEANWHILE: &str =
+    "the earlier OpenBot may have been used in the meantime, so nothing of it was removed";
+
+/// The window's sentence for `USED_MEANWHILE`: the move ended there, and nothing else is wrong.
+pub const USED_MEANWHILE_SAID: &str = "Your earlier OpenBot may have been used in the meantime, \
+     so it stays on this computer and nothing of it was removed.";
+
+/// Whether `failure` is the move ended by a run found right before the removal (`USED_MEANWHILE`).
+pub fn used_meanwhile(failure: &Failure) -> bool {
+    matches!(failure, Failure::Failed { stage: Stage::Remove, detail } if detail == USED_MEANWHILE)
 }
 
 /// Said when someone else uses this OpenBot: nothing was copied, stopped or let go.
@@ -963,6 +1236,11 @@ pub const THIS_OPENBOT_FINISH_LATER: &str = "This OpenBot needs an update before
 pub const NOT_HELD: &str = "OpenBot Cloud isn't ready for this move yet. Nothing was moved, and \
      nothing was removed from this computer. Try again later.";
 
+/// Said when the source changed after it was packed, or couldn't be looked at again
+/// (`Failure::Changed`): what changed is shown below it.
+pub const CHANGED: &str = "Something changed in OpenBot on this computer during the move, so \
+     nothing was removed and OpenBot stays on this computer as it was. Try again.";
+
 /// `notes` with what stays on this computer last (`move_left_behind::stays`), where something does.
 pub fn with_staying(mut notes: Vec<MoveNote>, staying: &Option<MoveNote>) -> Vec<MoveNote> {
     notes.extend(staying.iter().cloned());
@@ -994,6 +1272,7 @@ pub fn move_notes(notes: &[Note], kept_kinds: &[String], echoed: bool) -> Vec<Mo
             items: Vec::new(),
             act_first: true,
             records: Vec::new(),
+            unlisted: false,
         });
     }
     said
@@ -1147,7 +1426,7 @@ pub fn not_all_here(
             .kinds
             .iter()
             .find(|kind| kind.kind == arrives.kind)
-            .map(|kind| kind.found)
+            .map(|kind| kind.found + kind.no_longer_here)
             .unwrap_or(0);
         if found < count.count
             && !kept_aside_for(arrives.kind, count.count - found, verification, aside)
@@ -1279,6 +1558,12 @@ pub enum Failure {
     ready for it yet: Try again goes on once it is, with nothing of this try in its way.
     */
     NotHeld,
+    /**
+    The source changed after it was packed, or a store of it couldn't be looked at again
+    (`Look::again`). Nothing was kept or removed, and the source was put back as it was. `what`
+    names the change.
+    */
+    Changed { what: String },
 }
 
 /**
@@ -1295,6 +1580,9 @@ pub fn reason_of(error: Option<&str>) -> Option<&str> {
 impl Failure {
     /// The sentence the setup window shows. Nothing was removed, which the window says too.
     pub fn said(&self) -> &str {
+        if used_meanwhile(self) {
+            return USED_MEANWHILE_SAID;
+        }
         match self {
             Failure::Stopped { said } | Failure::NotAllowed { said } => said,
             Failure::NotHeld => NOT_HELD,
@@ -1308,6 +1596,7 @@ impl Failure {
             } => "OpenBot couldn't send everything to OpenBot Cloud. Check your internet connection and try again.",
             Failure::Failed { .. } => "OpenBot Cloud couldn't add everything to your account. Try again in a moment.",
             Failure::Mismatch { .. } => "Some of your things didn't arrive in OpenBot Cloud, so OpenBot stays on this computer. Try again.",
+            Failure::Changed { .. } => CHANGED,
         }
     }
 
@@ -1319,6 +1608,7 @@ impl Failure {
             Failure::Mismatch { .. } => "move-mismatch",
             Failure::NotAllowed { .. } => "move-not-allowed",
             Failure::NotHeld => "move-not-held",
+            Failure::Changed { .. } => "move-changed",
         }
     }
 
@@ -1326,6 +1616,7 @@ impl Failure {
     pub fn detail(&self) -> &str {
         match self {
             Failure::Failed { detail, .. } | Failure::Mismatch { detail, .. } => detail,
+            Failure::Changed { what } => what,
             Failure::Stopped { said } | Failure::NotAllowed { said } => said,
             Failure::NotHeld => "OpenBot Cloud's import doesn't hold the move",
         }
@@ -1440,8 +1731,6 @@ pub fn run(
     asked: &Asked,
     progress: &mut dyn Progress,
 ) -> Result<Moved, Failure> {
-    let failed = |stage: Stage| move |detail: String| Failure::Failed { stage, detail };
-
     // An earlier try that isn't settled is finished, never written over: its record holds what
     // was sent and what may have gone, and a new import would lose it.
     match here.held() {
@@ -1475,9 +1764,62 @@ pub fn run(
         }
     }
 
+    // A source that looks again is held from here on: its clock off and its first look, before
+    // anything is asked of Cloud.
+    progress.running(Stage::Export, Some(0.0));
+    if let Some(said) = here.look().and_then(|look| look.kept()) {
+        log::warn!("[move] the source can't be compared; it stays as it is");
+        return Err(Failure::Stopped { said });
+    }
+    let held = match here.look().map(|look| (look.packing(), look)) {
+        None => false,
+        Some((Ok(()), _)) => true,
+        Some((Err(detail), look)) => {
+            log::warn!("[move] the source couldn't be held and looked at: {detail}");
+            if let Some(said) = look.put_back() {
+                return Err(Failure::Stopped { said });
+            }
+            return Err(Failure::Failed {
+                stage: Stage::Export,
+                detail,
+            });
+        }
+    };
+    let ran = moved_once_checked(local, cloud, here, asked, progress, held);
+    // Whatever the move came to, what its look before the removal started is off again.
+    here.look_ended();
+    // Put back as it was, unless the move's record keeps it stopped (`ends`): an answer that let
+    // its routines go, or one never read.
+    if ran.is_err() && held {
+        let kept_stopped = here.held().unwrap_or(true);
+        if !kept_stopped {
+            if let Some(said) = here.look().and_then(|look| look.put_back()) {
+                if let Err(failure) = &ran {
+                    log::warn!("[move] the move ended: {}", failure.detail());
+                }
+                return Err(Failure::Stopped { said });
+            }
+        }
+    }
+    ran
+}
+
+/**
+`run` from the import on: everything after the source is held (`looks`: by its `Look`, which looks
+again right before the first check).
+*/
+fn moved_once_checked(
+    local: &mut dyn Local,
+    cloud: &mut dyn Cloud,
+    here: &mut dyn Here,
+    asked: &Asked,
+    progress: &mut dyn Progress,
+    looks: bool,
+) -> Result<Moved, Failure> {
+    let failed = |stage: Stage| move |detail: String| Failure::Failed { stage, detail };
+
     // 1. The import on Cloud first: its key seals the keys in the export. Always given, so apps
     //    connected with a key move connected; the model key only when the person brings it.
-    progress.running(Stage::Export, Some(0.0));
     let import = cloud.create_import(asked.source_name)?;
     // OpenBot Cloud must hold what the move brings until the person confirms: otherwise the move
     // stops here, with nothing packed up, sent, stopped or removed.
@@ -1491,6 +1833,9 @@ pub fn run(
 
     // 2. The export here, until it is ready.
     here.export_starting().map_err(failed(Stage::Export))?;
+    // What never reached its database, counted before anything is exported: "unknown" ends the
+    // move here, and "some" makes its removal wait for the person (`Waiting::person_needed`).
+    let quarantine = here.quarantine().map_err(failed(Stage::Export))?;
     let started = local
         .create_export(recipient_key, asked.include_model_keys)
         .map_err(failed(Stage::Export))?;
@@ -1571,22 +1916,63 @@ pub fn run(
         Target::Cloud => crate::move_left_behind::stays(local.left_behind().as_deref()),
         Target::ThisComputer => None,
     };
+    let staying = crate::move_left_behind::with_platform(staying, here.stays_in_platform());
     // The record of this move (`move_waiting`), with the import's notes, kept before anything is
     // asked: what the check expects, and whether it came from a server that holds the routines.
     let mut record = here.record(&imported).map_err(failed(Stage::Verify))?;
+    let counted = here.left_out_counts();
+    let (skills_not_read, skills_sent) = skills_before_check(here);
     if let Some((_, waiting)) = record.as_mut() {
         // Asked at the start: nobody else uses it.
         waiting.alone = true;
+        waiting.left_out = counted.clone();
+        waiting.skills_not_read = skills_not_read.clone();
+        waiting.skills_sent = skills_sent;
         waiting.expected = export.counts.clone();
         waiting.echoed = echoed;
         waiting.kept_kinds = kept_kinds.clone();
         waiting.stays_here = staying.clone();
         waiting.notes = with_staying(move_notes(&imported.notes, &kept_kinds, echoed), &staying);
+        if quarantine.is_some() {
+            waiting.quarantine = quarantine;
+        }
     }
     // What is kept beside the record goes there first: an app that closes while the check is asked
     // finds both at its next launch.
     if let Some((dir, _)) = record.as_ref() {
         local.before_check(dir);
+    }
+    // A source that looks again is looked at once more, everything stopped but its database, then
+    // that stopped too: nothing of it runs from here to its removal. Only "unchanged" goes on. A
+    // change, or a store that can't be read, ends the move here, the source as it was.
+    if looks {
+        // Whether it ran after this is asked from here on (`Finish::ran_since_pause`): the second
+        // look stops it, and nothing of it may run between that and the removal.
+        if let Some((_, waiting)) = record.as_mut() {
+            waiting.paused_at = Some(crate::move_waiting::now_secs());
+        }
+        match here.look().map(|look| look.again()) {
+            Some(Ok(())) => {
+                log::info!("[move] the source is as it was packed");
+                if let Some((_, waiting)) = record.as_mut() {
+                    waiting.source_checked = true;
+                }
+            }
+            Some(Err(what)) => {
+                log::warn!("[move] the source isn't as it was packed: {what}");
+                return ends(here, &mut record, false, Failure::Changed { what });
+            }
+            None => {
+                return ends(
+                    here,
+                    &mut record,
+                    false,
+                    Failure::Changed {
+                        what: "OpenBot couldn't look at it again".to_owned(),
+                    },
+                )
+            }
+        }
     }
     // No answer, or one that can't be read: it stays stopped and whole, the record says the check
     // is asked, and the move is unfinished (`move_waiting::finish` asks again).
@@ -1625,20 +2011,89 @@ pub fn run(
     // 6. Kept, then removed. From here on the move has happened, whatever removing leaves. What
     //    holds something no move carries yet stays, and the result says why first.
     progress.running(Stage::Remove, None);
+    // A source with no second look of its own is looked at once more, before its check before
+    // removal reads it (`stays`: on a move into native, through OpenBot's own machine, which its
+    // stop left off and this look starts). What it found ends the move at once, before anything
+    // else is asked or stopped.
+    let ran_since_stop = (!looks && here.looks_before_removal()).then(|| {
+        let asked = record
+            .as_ref()
+            .map_or_else(Waiting::default, |(_, waiting)| waiting.clone());
+        here.ran_since_look(&asked).unwrap_or_else(|detail| {
+            log::warn!("[move] whether the earlier OpenBot ran can't be told: {detail}");
+            true
+        })
+    });
+    // One that ran since its last stop, or where that can't be told, ends the move here, right
+    // after the look, kept, with nothing of it removed and nothing more asked or stopped: what it
+    // did since may not be in what moved. Where its routines went already, that is on its record
+    // first (`checked_then_ran`, `ran_after_move`), so a Retry finishes the move without removing
+    // it, and it stays as kept for Settings to ask about; a record that can't take it leaves the
+    // move unfinished. Where nothing went, the move ends with nothing let go.
+    if ran_since_stop == Some(true) {
+        log::warn!(
+            "[move] the earlier OpenBot may have run after its stop; it stays (its routines went: {released})"
+        );
+        if released {
+            if let Some((dir, waiting)) = record.as_mut() {
+                waiting.checking = false;
+                waiting.released = true;
+                waiting.checked_then_ran = true;
+                waiting.ran_after_move = true;
+                crate::move_waiting::keep(dir, waiting).map_err(|error| {
+                    failed(Stage::Remove)(format!(
+                        "that the earlier OpenBot may have run isn't on record: {error}"
+                    ))
+                })?;
+            }
+        }
+        return ends(
+            here,
+            &mut record,
+            released,
+            failed(Stage::Remove)(USED_MEANWHILE.to_owned()),
+        );
+    }
     let stays = here.stays(&verification);
+    // On a move to OpenBot Cloud, only the removal is skipped: `confirmed` is sent as on every other,
+    // after the person's OK where one is needed, so the routines run there, and the record holds
+    // this OpenBot stopped. On a move into native, what keeps it also holds the routines back.
+    let stays_hold_routines = stays.is_some() && asked.target != Target::Cloud;
     let left_out = here.left_out();
     // The notes, kept on this computer before anything goes, and whether the person reads and
-    // confirms them first: on a Retry, and where a note asks them to act first.
+    // confirms them first (`Waiting::person_needed`).
     let notes = with_staying(
         move_notes(&verification.notes, &kept_kinds, echoed),
         &staying,
     );
+    // What a Here that keeps no record (only ever in tests) is held to: what this run was answered.
+    let mut unkept = Waiting {
+        alone: true,
+        notes: notes.clone(),
+        expected: export.counts.clone(),
+        left_out: counted,
+        quarantine,
+        skills_not_read,
+        skills_sent,
+        ..Waiting::default()
+    };
+    unkept.answered_with(&verification);
     let mut waits = None;
     if let Some((dir, waiting)) = record.as_mut() {
         waiting.checking = false;
         waiting.released = released;
+        // Every count is there and nothing stays: complete. Something stays, and it isn't, now or
+        // in a later finish.
+        waiting.complete = stays.is_none();
+        if waiting.into == crate::move_waiting::MovedInto::Native {
+            waiting.compared = stays.is_none().then(|| crate::move_waiting::Compared {
+                arrived: true,
+                ..waiting.compared.take().unwrap_or_default()
+            });
+        }
         waiting.notes = notes.clone();
-        waiting.waits = stays.is_none() && waiting.person_needed() && here.may_wait();
+        waiting.answered_with(&verification);
+        waiting.waits = !stays_hold_routines && waiting.person_needed() && here.may_wait();
         if waiting.waits {
             waiting
                 .paused_at
@@ -1652,7 +2107,7 @@ pub fn run(
             failed(Stage::Verify)(format!("the move's record couldn't be kept: {error}"))
         })?;
         waits = waiting.waits.then(|| waiting.key());
-    } else if stays.is_none() && notes.iter().any(|note| note.act_first) {
+    } else if !stays_hold_routines && unkept.person_needed() {
         // Nowhere to keep it: nothing that waits on the person is removed.
         return ends(
             here,
@@ -1666,10 +2121,9 @@ pub fn run(
     // removed. Routines that already went keep it stopped, on record.
     let person_needed = record
         .as_ref()
-        .map_or(notes.iter().any(|note| note.act_first), |(_, waiting)| {
-            waiting.person_needed()
-        });
-    if stays.is_none() && waits.is_none() && person_needed {
+        .map_or(&unkept, |(_, waiting)| waiting)
+        .person_needed();
+    if !stays_hold_routines && waits.is_none() && person_needed {
         log::info!("[move] the removal needs the person, and can't wait for them here");
         return ends(
             here,
@@ -1682,7 +2136,7 @@ pub fn run(
     }
     // Removed now: where the server holds the routines, they are let go first (`confirmed`),
     // asked with this OpenBot stopped, and only a match that can be read removes it.
-    if stays.is_none() && waits.is_none() && !released {
+    if !stays_hold_routines && waits.is_none() && !released {
         if let Some((dir, waiting)) = record.as_mut() {
             waiting.confirmed_sent = true;
             crate::move_waiting::keep(dir, waiting).map_err(|error| {
@@ -1692,16 +2146,20 @@ pub fn run(
         let confirmed = ask(here, &mut record, || cloud.confirmed(&import.id))?;
         // A `confirmed` that matches let the routines go, whatever its counts: on record first.
         released = confirmed.matches;
+        let short = short_of(&export.counts, &confirmed);
         if released {
+            unkept.answered_with(&confirmed);
             if let Some((dir, waiting)) = record.as_mut() {
                 waiting.checking = false;
                 waiting.released = true;
+                waiting.answered_with(&confirmed);
+                waiting.complete = stays.is_none() && short.is_none();
                 crate::move_waiting::keep(dir, waiting).map_err(|error| {
                     failed(Stage::Verify)(format!("the move's record couldn't be kept: {error}"))
                 })?;
             }
         }
-        if let Some(short) = short_of(&export.counts, &confirmed) {
+        if let Some(short) = short {
             let shown = short_shown(&export.counts, &confirmed)
                 .filter(|shown| *shown != short)
                 .map(|shown| format!("the check asked as confirmed: {shown}"));
@@ -1715,26 +2173,109 @@ pub fn run(
                 },
             );
         }
+        // Something this answer says and the first didn't: the person reads it before the removal.
+        let mut cant_wait = false;
+        if let Some((dir, waiting)) = record.as_mut() {
+            if released && stays.is_none() && waiting.person_needed() {
+                cant_wait = !here.may_wait();
+                waiting.waits = !cant_wait;
+                crate::move_waiting::keep(dir, waiting).map_err(|error| {
+                    failed(Stage::Verify)(format!("the move's record couldn't be kept: {error}"))
+                })?;
+                waits = waiting.waits.then(|| waiting.key());
+            }
+        }
+        if cant_wait {
+            return ends(
+                here,
+                &mut record,
+                released,
+                Failure::Stopped {
+                    said: CANT_WAIT.to_owned(),
+                },
+            );
+        }
+    }
+    // Kept after the routines went to OpenBot Cloud: settled (`Waiting::kept`), so no later start
+    // stops at the finish, and the record goes on holding it. Nothing is removed, so nothing waits
+    // on the person either.
+    if stays.is_some() && released && asked.target == Target::Cloud {
+        if let Some((dir, waiting)) = record.as_mut() {
+            crate::move_waiting::keep_settled(dir, waiting).map_err(|error| {
+                failed(Stage::Verify)(format!("the move's record couldn't be kept: {error}"))
+            })?;
+        }
+        waits = None;
     }
     // A removal that waits for the person keeps the app on this computer: it is put on Cloud only
     // once `finish` reads a match (`FinishHere::moved`).
+    let before = here.footprint();
+    let free_before = here.free_space();
     if waits.is_none() {
         here.moved().map_err(failed(Stage::Verify))?;
     }
-    let before = here.footprint();
-    let free_before = here.free_space();
     // The record as it is now decides (`move_waiting::removal_allowed`); a Here that keeps none
     // (only ever in tests) is held to the same rule by what this run asked and was answered.
     let now = record.as_ref().map_or_else(
         || Waiting {
-            alone: true,
             released,
-            notes: notes.clone(),
-            ..Waiting::default()
+            complete: stays.is_none(),
+            ..unkept.clone()
         },
         |(_, waiting)| waiting.clone(),
     );
-    let left_behind = if stays.is_some() || waits.is_some() {
+    // Asked once more right before the removal, as `move_waiting::finish` asks it: a source that
+    // looked again and ran since the stop after that look, or where that can't be told, is kept,
+    // stopped again, and its record goes on holding it (`keep_settled`). Nothing of it is removed.
+    let ran_after_look = looks
+        && stays.is_none()
+        && waits.is_none()
+        && record
+            .as_ref()
+            .is_some_and(|(_, waiting)| match here.ran_since_look(waiting) {
+                Ok(ran) => ran,
+                Err(detail) => {
+                    log::warn!("[move] whether the earlier OpenBot ran can't be told: {detail}");
+                    true
+                }
+            });
+    if ran_after_look {
+        log::warn!("[move] the earlier OpenBot may have run after its look; it stays, stopped");
+        if let Err(detail) = here.stop() {
+            log::warn!("[move] the earlier OpenBot couldn't be stopped: {detail}");
+        }
+        if let Some((dir, waiting)) = record.as_mut() {
+            // Conversations since the comparison may not be in OpenBot Cloud.
+            waiting.ran_after_move = true;
+            crate::move_waiting::keep_settled(dir, waiting).map_err(|error| {
+                failed(Stage::Remove)(format!("the move's record couldn't be kept: {error}"))
+            })?;
+        }
+    }
+    // Something personal may have been left out that the person wasn't told of, or learned Skills
+    // were: the routines went, so the earlier OpenBot is kept, stopped, and its record goes on
+    // holding it.
+    let untold = stays.is_none()
+        && waits.is_none()
+        && !ran_after_look
+        && now.complete
+        && !(now.all_known() && now.skills_allowed());
+    if untold {
+        log::warn!(
+            "[move] whether everything left out was told isn't known; the earlier OpenBot stays"
+        );
+        if let Some((dir, waiting)) = record.as_mut() {
+            crate::move_waiting::keep_settled(dir, waiting).map_err(|error| {
+                failed(Stage::Remove)(format!("the move's record couldn't be kept: {error}"))
+            })?;
+        }
+    }
+    let kept_said = if ran_after_look {
+        Some(crate::move_waiting::KEPT_AFTER_IT_RAN.to_owned())
+    } else {
+        untold.then(|| crate::move_waiting::kept_why(&now).to_owned())
+    };
+    let left_behind = if stays.is_some() || waits.is_some() || kept_said.is_some() {
         Vec::new()
     } else if crate::move_waiting::removal_allowed(&now) {
         here.remove()
@@ -1747,9 +2288,18 @@ pub fn run(
             failed(Stage::Remove)("the move's record doesn't let it be removed".to_owned()),
         );
     };
-    // Removed: the record is done with. Kept by its gate (`stays`), or kept by the removal after the
-    // routines went (`Here::kept`), it stays, stopped.
-    if stays.is_none() && waits.is_none() && !here.kept() {
+    // Removed with nothing left: the record is done with. Kept by its gate (`stays`), or kept by
+    // the removal after the routines went (`Here::kept`), it stays, stopped. On a move into native,
+    // a removal that left something, or a Here that clears it itself once the removal is on
+    // record as done (`Here::clears_record`), keeps it: the next launch finishes only the
+    // removal. A move to Cloud clears it, so the next launch opens Cloud.
+    let into_native = asked.target == Target::ThisComputer;
+    if stays.is_none()
+        && waits.is_none()
+        && kept_said.is_none()
+        && !here.kept()
+        && !(into_native && (!left_behind.is_empty() || here.clears_record()))
+    {
         if let Some((dir, _)) = &record {
             if let Err(error) = crate::move_waiting::clear(dir) {
                 log::warn!("[move] the move's record stayed after the removal: {error}");
@@ -1767,7 +2317,7 @@ pub fn run(
         verification.carried,
         imported.carried,
     );
-    let removed_bytes = if stays.is_some() || waits.is_some() {
+    let removed_bytes = if stays.is_some() || waits.is_some() || kept_said.is_some() {
         None
     } else {
         removed(before, after)
@@ -1777,8 +2327,9 @@ pub fn run(
         disk_gained_bytes: disk_gained(free_before, free_after),
         apps,
         carried,
-        notes: stays
+        notes: kept_said
             .into_iter()
+            .chain(stays)
             .chain(notes.iter().map(MoveNote::said))
             .chain(aside_said)
             .chain(left_out)
@@ -1786,28 +2337,56 @@ pub fn run(
         left_behind,
         connect_ai: None,
         account: None,
-        to_confirm: waits.map(|key| ToConfirm {
-            notes,
-            key,
-            released,
-            checked: true,
-            confirm_needed: true,
-        }),
+        to_confirm: waits
+            .and(record.as_ref())
+            .map(|(_, waiting)| waiting.to_confirm()),
     })
+}
+
+/// The learned Skills the move never read, and whether some left with it, both known before the check
+/// is asked: what is left out where the check says every one was brought, and whether an answer that
+/// says nothing of them leaves it not known (`Here::skills_left_out`).
+fn skills_before_check(here: &mut dyn Here) -> (Option<crate::move_waiting::SkillsLeftOut>, bool) {
+    let answer = |skills: serde_json::Value| Verification {
+        matches: true,
+        kinds: Vec::new(),
+        notes: Vec::new(),
+        reconnect: Vec::new(),
+        carried: Vec::new(),
+        not_matching: Vec::new(),
+        learned_skills: (!skills.is_null()).then_some(skills),
+        accounted: None,
+        holds_routines: true,
+    };
+    let all_brought = serde_json::json!({
+        "renamed": [], "leftOutNames": [], "leftOutOthers": 0
+    });
+    let not_read = here.skills_left_out(&answer(all_brought));
+    let sent = here
+        .skills_left_out(&answer(serde_json::Value::Null))
+        .is_none();
+    (not_read, sent)
 }
 
 /**
 The check, or `confirmed`, asked (`call`) with this OpenBot stopped first and the record saying it
 is asked (`Waiting::checking`). No answer, or one that can't be read: a failure, and the record
-keeps it stopped. Refused with a sentence for the person: the same, said with that sentence.
+keeps it stopped. Refused with a sentence for the person: the same, said with that sentence. What
+changed as it was stopped (`Here::changed_while_stopping`) ends the move as a mismatch before
+anything is asked.
 */
 fn ask(
     here: &mut dyn Here,
     record: &mut Option<(PathBuf, Waiting)>,
     call: impl FnOnce() -> Result<Verification, NotChecked>,
 ) -> Result<Verification, Failure> {
+    let mut compared = None;
     if let Some((dir, waiting)) = record.as_mut() {
         waiting.checking = true;
+        // Off the record until this stop is looked at too: closed before that, nothing says it
+        // passed.
+        compared = waiting.compared.take();
+        waiting.complete = false;
         crate::move_waiting::keep(dir, waiting).map_err(|error| Failure::Failed {
             stage: Stage::Verify,
             detail: format!("the move's record couldn't be kept: {error}"),
@@ -1817,15 +2396,46 @@ fn ask(
         stage: Stage::Verify,
         detail,
     })?;
-    // Whether it runs after this is asked from its first stop for a check on (`ran_since_pause`).
+    // What changed after the last look while it ran, or a look that couldn't be read: the move
+    // ends before the check is asked, so the server has let nothing go, and it may run again.
+    if let Some(detail) = here.changed_while_stopping() {
+        let mismatch = Failure::Mismatch {
+            detail,
+            shown: None,
+        };
+        let Err(failure) = ends(here, record, false, mismatch) else {
+            unreachable!("a move that ends is never moved");
+        };
+        return Err(failure);
+    }
+    // Whether it runs after this is asked from its first stop for a check on (`ran_since_pause`),
+    // or from the second look's stop where it looks again; and how this stop left its database
+    // (`stop_mark`).
     if let Some((dir, waiting)) = record.as_mut() {
-        if waiting.paused_at.is_none() {
-            waiting.paused_at = Some(crate::move_waiting::now_secs());
-            crate::move_waiting::keep(dir, waiting).map_err(|error| Failure::Failed {
-                stage: Stage::Verify,
-                detail: format!("the move's record couldn't be kept: {error}"),
-            })?;
+        waiting
+            .paused_at
+            .get_or_insert_with(crate::move_waiting::now_secs);
+        waiting.mark_stop();
+        if let Some(mark) = here.stop_mark() {
+            waiting.regular_mark = Some(mark);
         }
+        if waiting.into == crate::move_waiting::MovedInto::Native {
+            waiting.compared = compared.or_else(|| {
+                here.compared()
+                    .map(|compared| crate::move_waiting::Compared {
+                        kinds: here
+                            .kept_until_arrived()
+                            .iter()
+                            .map(|arrives| arrives.kind.to_owned())
+                            .collect(),
+                        ..compared
+                    })
+            });
+        }
+        crate::move_waiting::keep(dir, waiting).map_err(|error| Failure::Failed {
+            stage: Stage::Verify,
+            detail: format!("the move's record couldn't be kept: {error}"),
+        })?;
     }
     call().map_err(|not_checked| match not_checked {
         NotChecked::Refused(said) => Failure::Stopped { said },
@@ -1851,6 +2461,7 @@ fn ends(
         Some((dir, waiting)) if released => {
             waiting.checking = false;
             waiting.released = true;
+            waiting.complete = false;
             waiting.waits = false;
             if let Err(error) = crate::move_waiting::keep(dir, waiting) {
                 log::warn!("[move] the move's record couldn't be kept: {error}");
@@ -1945,7 +2556,7 @@ fn short(
             .iter()
             .filter(|kind| kind.kind.starts_with("rows:"))
         {
-            let there = kind.found + kind.left_out;
+            let there = kind.found + kind.left_out + kind.no_longer_here;
             if there < kind.expected {
                 short.push(format!("{}: {there} of {}", kind.kind, kind.expected));
             }
@@ -1956,7 +2567,7 @@ fn short(
             .kinds
             .iter()
             .find(|kind| kind.kind == count.kind)
-            .map(|kind| kind.found + kind.left_out)
+            .map(|kind| kind.found + kind.left_out + kind.no_longer_here)
             .unwrap_or(0);
         if there < count.count {
             short.push(format!("{}: {there} of {}", count.kind, count.count));
@@ -2258,6 +2869,9 @@ pub struct Api {
     /// For the native server on this computer: each request goes only while its port is the
     /// server Desktop started (`verified_by`). `None` sends to `base` as it is.
     peer: Option<crate::host_access::PeerCheck>,
+    /// The import a check matched for, here or before (`Cloud::matched_before`): each later check of
+    /// it says so (`MOVE_MATCHED_HEADER`).
+    matched: Option<String>,
 }
 
 /// Why a request has no whole answer. Each reason is for the log.
@@ -2452,6 +3066,7 @@ impl Api {
             credentials,
             client,
             peer: None,
+            matched: None,
         })
     }
 
@@ -2641,7 +3256,7 @@ impl Api {
         let key = idempotency_key();
         let keyed = matches!(method, reqwest::Method::POST | reqwest::Method::PUT);
         let path = self.in_organization(path);
-        let answered = self.answer_while(method, &path, None, wanted, &|request| {
+        let answered = self.answer_while(method, &path, None, true, wanted, &|request| {
             let mut request = request;
             if keyed {
                 request = request.header("Idempotency-Key", &key);
@@ -2668,6 +3283,18 @@ impl Api {
             .map_err(Unanswered::reason)
     }
 
+    /// `send`, but a 429 asking for more than a minute is the answer, never waited out: for
+    /// creating an import, which a server's limit for the day refuses for hours (`create_import`).
+    fn send_without_long_waits(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        build: &dyn Fn(reqwest::blocking::RequestBuilder) -> reqwest::blocking::RequestBuilder,
+    ) -> Result<Answered, String> {
+        self.answer_while(method, path, None, false, &|| true, build)
+            .map_err(Unanswered::reason)
+    }
+
     /**
     `send`, telling apart credentials with nothing to send, a request that was never sent, and one
     that was sent but whose answer was lost.
@@ -2686,15 +3313,17 @@ impl Api {
         deadline: Option<Instant>,
         build: &dyn Fn(reqwest::blocking::RequestBuilder) -> reqwest::blocking::RequestBuilder,
     ) -> Result<Answered, Unanswered> {
-        self.answer_while(method, path, deadline, &|| true, build)
+        self.answer_while(method, path, deadline, true, &|| true, build)
     }
 
-    /// `answer`, with every attempt sent only while `wanted` says yes.
+    /// `answer`, with every attempt sent only while `wanted` says yes. Without `long_waits`, a 429
+    /// asking for more than a minute is the answer at once.
     fn answer_while(
         &self,
         method: reqwest::Method,
         path: &str,
         deadline: Option<Instant>,
+        long_waits: bool,
         wanted: &dyn Fn() -> bool,
         build: &dyn Fn(reqwest::blocking::RequestBuilder) -> reqwest::blocking::RequestBuilder,
     ) -> Result<Answered, Unanswered> {
@@ -2764,7 +3393,10 @@ impl Api {
                 header = self.credentials.after_refused_by(&header.1, deadline)?;
                 continue;
             }
-            if status == 429 && throttled < 5 {
+            if status == 429
+                && throttled < 5
+                && (long_waits || retry_after.is_none_or(|seconds| seconds <= 60))
+            {
                 // Never sooner than Cloud asked, and spread up to half as long again at random, so
                 // the computers it held back together do not all come back at the same moment.
                 let floor = Duration::from_secs(retry_after.unwrap_or(5).min(60));
@@ -3183,6 +3815,10 @@ pub trait FinishHere {
     fn moved(&mut self, waiting: &Waiting) -> Result<(), String>;
     /// Removed as the move removes it.
     fn remove(&mut self, waiting: &Waiting) -> Result<Vec<String>, String>;
+    /// Why `remove` kept it after the routines went, in one sentence, or None.
+    fn kept(&self) -> Option<String> {
+        None
+    }
     /// The last check didn't match and nothing went (`Finished::NothingReleased`): a failed move
     /// on record, so Settings and the next launch offer it again. The app stays on this computer.
     fn failed(&mut self) -> Result<(), String>;
@@ -3193,7 +3829,11 @@ fn ended(
     finished: crate::move_waiting::Finished,
     here: &mut dyn FinishHere,
 ) -> crate::move_waiting::Finished {
-    if finished == crate::move_waiting::Finished::NothingReleased {
+    if matches!(
+        finished,
+        crate::move_waiting::Finished::NothingReleased
+            | crate::move_waiting::Finished::RanAfterCheck
+    ) {
         match here.failed() {
             Ok(()) => log::info!("[move] a failed move is on record"),
             Err(error) => log::warn!("[move] could not keep the failed move on record: {error}"),
@@ -3254,6 +3894,9 @@ impl crate::move_waiting::Finish for CloudParts<'_> {
             .cloud
             .as_mut()
             .ok_or_else(|| "the app isn't signed in to OpenBot Cloud".to_owned())?;
+        if waiting.matched {
+            cloud.matched_before(&waiting.import_id);
+        }
         if confirmed {
             Cloud::confirmed(cloud, &waiting.import_id)
         } else {
@@ -3263,6 +3906,9 @@ impl crate::move_waiting::Finish for CloudParts<'_> {
     fn remove(&mut self, waiting: &Waiting) -> Result<Vec<String>, String> {
         self.here.moved(waiting)?;
         self.here.remove(waiting)
+    }
+    fn kept(&self) -> Option<String> {
+        self.here.kept()
     }
 }
 
@@ -3305,12 +3951,14 @@ pub fn finish_into_cloud<E>(
     };
     // The person reads and confirms first, as `finish` asks it: nothing is signed in to or sent
     // until they have. A check without a settled answer, or a `confirmed` sent, is asked again first.
-    if !waiting.confirmed_sent
+    if (!waiting.confirmed_sent || waiting.released)
         && !waiting.checking
         && waiting.person_needed()
         && !waiting.is_confirmed()
     {
-        return Ok(crate::move_waiting::Finished::Ask(waiting.to_confirm()));
+        return Ok(crate::move_waiting::Finished::Ask(Box::new(
+            waiting.to_confirm(),
+        )));
     }
     let (Some(address), Some(organization)) =
         (waiting.address.clone(), waiting.organization.clone())
@@ -3424,8 +4072,9 @@ impl Cloud for Api {
         };
         let path = self.in_organization("/imports");
         let key = idempotency_key();
+        // A limit for the day refuses for hours: said at once, never asked again within the move.
         let answered = self
-            .send(reqwest::Method::POST, &path, &|request| {
+            .send_without_long_waits(reqwest::Method::POST, &path, &|request| {
                 request
                     .header("Idempotency-Key", &key)
                     .header(MOVE_NOTES_HEADER, MOVE_NOTES_BEFORE_REMOVE)
@@ -3436,8 +4085,9 @@ impl Cloud for Api {
                 detail,
             })?;
         // The organization doesn't let the person use Bots (MOVE_NOT_ALLOWED), or they can't
-        // reach it as they signed in: Cloud's own sentence is what they read.
-        if answered.status == 403 {
+        // reach it as they signed in, or no more imports are taken for now (429, RATE_LIMITED):
+        // Cloud's own sentence is what they read, with Retry.
+        if matches!(answered.status, 403 | 429) {
             if let (_, Some(said)) = problem_code_and_detail(&answered.body) {
                 log::warn!("{}", refusal(&reqwest::Method::POST, &path, &answered));
                 return Err(Failure::Stopped { said });
@@ -3496,6 +4146,10 @@ impl Cloud for Api {
         )
     }
 
+    fn matched_before(&mut self, id: &str) {
+        self.matched = Some(id.to_owned());
+    }
+
     fn verification(&mut self, id: &str) -> Result<Verification, NotChecked> {
         self.checked(id, MOVE_NOTES_BEFORE_REMOVE)
     }
@@ -3510,7 +4164,7 @@ impl Api {
     /// back (`Import::holds_routines`).
     fn import_answered(&self, method: reqwest::Method, path: &str) -> Result<Import, String> {
         let (mut import, echoed): (Import, _) = self
-            .move_notes_answered(method, path, MOVE_NOTES_BEFORE_REMOVE)
+            .move_notes_answered(method, path, MOVE_NOTES_BEFORE_REMOVE, false)
             .map_err(String::from)?;
         import.holds_routines = echoed.as_deref() == Some(MOVE_NOTES_BEFORE_REMOVE);
         Ok(import)
@@ -3524,11 +4178,17 @@ impl Api {
         method: reqwest::Method,
         path: &str,
         notes: &str,
+        matched: bool,
     ) -> Result<(T, Option<String>), NotChecked> {
         let key = idempotency_key();
         let keyed = with_key_and_body(&method, &key, None);
         let answered = self.send(method.clone(), path, &|request| {
-            keyed(request).header(MOVE_NOTES_HEADER, notes)
+            let request = keyed(request).header(MOVE_NOTES_HEADER, notes);
+            if matched {
+                request.header(MOVE_MATCHED_HEADER, "1")
+            } else {
+                request
+            }
         })?;
         if answered.status == 403 {
             let said = problem_code_and_detail(&answered.body)
@@ -3545,14 +4205,19 @@ impl Api {
     }
 
     /// The import's check, asked with `MOVE_NOTES_HEADER` as `notes`: it holds the routines only
-    /// where the server sent back `before-remove` (`Verification::holds_routines`).
-    fn checked(&self, id: &str, notes: &str) -> Result<Verification, NotChecked> {
+    /// where the server sent back `before-remove` (`Verification::holds_routines`). Once one matched
+    /// for this import, each later one says so (`MOVE_MATCHED_HEADER`).
+    fn checked(&mut self, id: &str, notes: &str) -> Result<Verification, NotChecked> {
         let (mut verification, echoed): (Verification, _) = self.move_notes_answered(
             reqwest::Method::GET,
             &self.in_organization(&format!("/imports/{id}/verification")),
             notes,
+            self.matched.as_deref() == Some(id),
         )?;
         verification.holds_routines = echoed.as_deref() == Some(MOVE_NOTES_BEFORE_REMOVE);
+        if verification.matches {
+            self.matched = Some(id.to_owned());
+        }
         Ok(verification)
     }
 }

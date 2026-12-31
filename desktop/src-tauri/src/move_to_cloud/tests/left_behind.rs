@@ -222,9 +222,19 @@ impl Cloud for ServerWithoutLeftBehind {
 struct NativeHere {
     dir: PathBuf,
     removed: bool,
+    /// What `Here::left_out_counts` answers.
+    left_out: Option<Vec<move_waiting::LeftOut>>,
+    /// Where it moves.
+    into: crate::move_waiting::MovedInto,
 }
 
 impl Here for NativeHere {
+    fn left_out_counts(&mut self) -> Option<Vec<crate::move_waiting::LeftOut>> {
+        self.left_out.clone()
+    }
+    fn skills_left_out(&mut self, _: &Verification) -> Option<crate::move_waiting::SkillsLeftOut> {
+        Some(Default::default())
+    }
     fn alone(&mut self) -> Result<bool, String> {
         Ok(true)
     }
@@ -242,8 +252,8 @@ impl Here for NativeHere {
         Ok(Some((
             self.dir.clone(),
             Waiting {
-                into: crate::move_waiting::MovedInto::Cloud,
-                source: PathBuf::from("/Users/ada/OpenBot"),
+                into: self.into,
+                source: self.dir.join("earlier"),
                 import_id: import.id.clone(),
                 ..Waiting::default()
             },
@@ -316,9 +326,12 @@ fn what_cloud_doesnt_take_is_named_and_nothing_goes_until_the_person_confirms() 
             inner: MemoryCloud::default(),
             echoes,
         };
+        // The fact a removal needs, which no real move to OpenBot Cloud has yet, set by the test.
         let mut here = NativeHere {
             dir: dir.clone(),
             removed: false,
+            left_out: Some(Vec::new()),
+            into: crate::move_waiting::MovedInto::Cloud,
         };
         let moved = run(
             &mut local,
@@ -388,6 +401,110 @@ fn what_cloud_doesnt_take_is_named_and_nothing_goes_until_the_person_confirms() 
 }
 
 /**
+Every count arrived and nobody has to confirm, but whether the export left out something personal
+that the person wasn't told of isn't known: the routines go, and the earlier OpenBot stays, stopped,
+held by its record, on a move into this computer and to OpenBot Cloud, in the move itself and in a
+later try, whose record says `confirmed` was sent and answered. The same where a number is there
+that the person wasn't shown, or was shown differently. Nothing left out, or shown as it is: removed.
+*/
+#[test]
+fn what_was_left_out_untold_keeps_the_earlier_openbot() {
+    use crate::move_waiting::{Compared, MovedInto};
+    let mut seen = Vec::new();
+    for (into, target) in [
+        (MovedInto::Cloud, Target::Cloud),
+        (MovedInto::Native, Target::ThisComputer),
+    ] {
+        let skills = |count, shown| {
+            Some(vec![move_waiting::LeftOut {
+                kind: move_waiting::LeftOutKind::SkillsWaiting,
+                count,
+                shown,
+            }])
+        };
+        for (told, left_out) in [
+            (true, Some(Vec::new())),
+            (true, skills(3, Some(3))),
+            (false, None),
+            (false, skills(3, None)),
+            (false, skills(3, Some(2))),
+        ] {
+            let dir = record_dir(&format!("left-out-{into:?}-{told}"));
+            std::fs::create_dir_all(dir.join("earlier")).unwrap();
+            let mut local = WithLeftBehind::new(native_export(), |_: &str| {
+                Ok(move_left_behind::SPECS
+                    .iter()
+                    .map(|spec| LeftBehind {
+                        table: spec.table.to_owned(),
+                        rows: Some(0),
+                    })
+                    .collect())
+            });
+            let mut cloud = ServerWithoutLeftBehind {
+                inner: MemoryCloud::default(),
+                echoes: true,
+            };
+            let mut here = NativeHere {
+                dir: dir.clone(),
+                removed: false,
+                left_out: left_out.clone(),
+                into,
+            };
+            let asked = Asked { target, ..asked() };
+            let moved = run(
+                &mut local,
+                &mut cloud,
+                &mut here,
+                &asked,
+                &mut Steps::default(),
+            )
+            .unwrap();
+            let held = move_waiting::read(&dir)
+                .unwrap()
+                .is_some_and(|waiting| waiting.kept && waiting.released);
+            let said = moved
+                .notes
+                .first()
+                .is_some_and(|note| note == move_waiting::KEPT_NOT_COMPLETE);
+
+            // A later try over a record that says all of it but that.
+            let waiting = Waiting {
+                into,
+                source: dir.join("earlier"),
+                import_id: "imp_1".to_owned(),
+                alone: true,
+                confirmed_sent: true,
+                released: true,
+                complete: true,
+                left_out: left_out.clone(),
+                echoed: true,
+                skills_not_read: Some(Default::default()),
+                compared: Some(Compared::default()),
+                ..Waiting::default()
+            };
+            move_waiting::keep(&dir, &waiting).unwrap();
+            let mut finish = FinishOn {
+                cloud: &mut cloud,
+                removed: false,
+            };
+            let finished = move_waiting::finish(&dir, &mut finish);
+            let kept = matches!(&finished, Finished::Kept { why, .. }
+                if why == move_waiting::KEPT_NOT_COMPLETE);
+            println!(
+                "{into:?}, {left_out:?}: move removed {}, held {held}, said {said}; later try {finished:?}, removed {}",
+                here.removed, finish.removed
+            );
+            seen.push((told, here.removed, held, said, finish.removed, kept));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+    let told = (true, true, false, false, true, false);
+    let untold = (false, false, true, true, false, true);
+    let each = [told, told, untold, untold, untold];
+    assert_eq!(seen, [each, each].concat());
+}
+
+/**
 OpenBot Cloud whose `createImport` answer doesn't say it holds what the move brings (`hold`):
 the move stops there. Nothing is packed up or sent, and nothing here is stopped or removed.
 */
@@ -411,6 +528,8 @@ fn a_cloud_that_doesnt_hold_the_move_stops_it_before_anything_is_packed() {
     let mut here = NativeHere {
         dir: dir.clone(),
         removed: false,
+        left_out: Some(Vec::new()),
+        into: crate::move_waiting::MovedInto::Cloud,
     };
     let ran = run(
         &mut local,
