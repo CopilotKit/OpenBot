@@ -1,0 +1,64 @@
+/*
+ * The new design's frame: the Bot rail, the subthread list, the page and the side panel. Drawn only
+ * while <html data-redesign> is set (the server offers the new design), so today's app is untouched.
+ *
+ * Sizes are the design's measured ones. Colors come from the shadcn tokens the design system
+ * defines; the new design's own tokens replace the `--shell-*` stand-ins below when they land.
+ */
+
+@import "./bot-rail/rail.css";
+@import "./subthread-list/list.css";
+@import "./side-panel/panel.css";
+
+:root[data-redesign] {
+  --shell-rail: 66px;
+  --shell-rail-wide: 248px;
+  --shell-list: clamp(256px, 25vw - 50px, 320px);
+  --shell-bar: 56px;
+  --shell-panel: 403px;
+  --shell-ease: cubic-bezier(0.21, 0.79, 0.26, 1);
+}
+
+.redesign-shell {
+  display: flex;
+  height: 100svh;
+  overflow: hidden;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.redesign-shell .shell-rails {
+  display: flex;
+  flex: none;
+  min-height: 0;
+}
+
+.redesign-shell[data-rails="closed"] .shell-rails {
+  display: none;
+}
+
+.redesign-shell .shell-main {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* A small screen: the rails open over the page, with a scrim behind them. */
+.redesign-shell[data-small] .shell-rails[data-overlay] {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 40;
+  box-shadow: var(--shadow-lg);
+}
+
+.redesign-shell .shell-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  background: color-mix(in srgb, var(--foreground) 24%, transparent);
+  border: 0;
+}

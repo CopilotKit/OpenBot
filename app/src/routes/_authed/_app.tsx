@@ -15,6 +15,8 @@ import { PlanBanner } from "@/components/layout/plan-banner";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { SupportSessionBanner } from "@/components/layout/support-session-banner";
+import { RedesignFrame } from "@/components/redesign-shell/frame";
+import { useRedesign } from "@/lib/deployment/queries";
 import { BillingBanner } from "@/components/licence/billing-bar";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
@@ -55,8 +57,12 @@ function RouteComponent() {
     select: (state) => isBotAdminPath(state.location.pathname),
   });
   const role = useQuery(currentUserQueryOptions()).data?.role;
+  const redesign = useRedesign();
   // The organization-admin view supplies its own settings frame.
   if (botAdmin && isOrganizationAdmin(role)) return <Outlet />;
+
+  // The new design, only where the server offers it; today's frame everywhere else.
+  if (redesign) return <RedesignFrame />;
 
   if (Frame) {
     return (
