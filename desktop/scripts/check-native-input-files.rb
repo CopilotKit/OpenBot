@@ -14,7 +14,8 @@
 #
 # A program Bun compiled holds all of Bun, and Bun has some of these texts itself. A text counts as
 # Bun's own only when the official Bun of the same version and platform holds the same bytes with the
-# same 64 bytes on each side. Two texts of public libraries pass too (LIBRARY_HOST and LIBRARY_KEYS).
+# same 64 bytes on each side. A few texts of public libraries pass too (LIBRARY_HOST, LIBRARY_KEYS and
+# BROWSER_PROGRAM).
 #
 # The log is public: it gets each rule's name and how many files broke it, never a path or a text, and
 # how often each exception for a public library was used.
@@ -46,7 +47,7 @@ module NativeInputFiles
     PUBLIC_PACKAGES = %w[@copilotkit/shared @copilotkit/phoenix-channels].freeze
     CONTEXT = 64
 
-    # Texts of public libraries that two rules would refuse; report() counts each use.
+    # Texts of public libraries that a rule would refuse; report() counts each use.
     # The cloud metadata host name @better-auth/core refuses requests to. It passes as a whole name
     # only, and only while the version the server's bun.lock pins has it in this file.
     LIBRARY = "@better-auth/core".freeze
@@ -58,6 +59,14 @@ module NativeInputFiles
     LIBRARY_KEYS = {
         "computer-vm/bin/libgnutls-30.dll" => "c23b58ed59f07452f40c27db4f29168586b56db63ec66ac3da105a541b2885c1",
     }.freeze
+
+    # playwright-core's own texts in the Computer's program, the only file they pass in, and only while
+    # the version agent-computer/bun.lock pins has them in these files: a source path that is one of
+    # its paths, whole, and the expression it reads other pages' source map addresses with.
+    BROWSER_PROGRAM = "openbot/bin/openbot-computer".freeze
+    BROWSER_FILES = %w[package/lib/coreBundle.js package/lib/utilsBundle.js].freeze
+    MAP_EXPRESSION = %q{/(?:\/\/[@#][\s]*sourceMappingURL=([^\s'"]+)[\s]*$)|} \
+        '(?:\/\*[@#][\s]*sourceMappingURL=([^\s*\'"]+)[\s]*(?:\*\/)[\s]*$)/mg'.b.freeze
 
     SOURCE_NAME = /(?<!\.d)\.(?:[mc]?ts|tsx|exs?|eex|heex)\z/
     TEST_NAME = %r{\.(?:spec|test)\.[^/]+\z}
@@ -86,12 +95,12 @@ module NativeInputFiles
         !OTHERS.include?(name.delete_suffix(".exe"))
     end
 
-    # Whether `bytes` hold `pattern` somewhere the unmodified Bun does not.
-    def outside_bun?(bytes, pattern, bun)
+    # Whether `bytes` hold `pattern` somewhere the unmodified Bun does not, and `library` does not know.
+    def outside_bun?(bytes, pattern, bun, library = nil)
         from = 0
         while (match = pattern.match(bytes, from))
             start = [match.begin(0) - CONTEXT, 0].max
-            return true unless bun.include?(bytes.byteslice(start, match.end(0) + CONTEXT - start))
+            return true unless bun.include?(bytes.byteslice(start, match.end(0) + CONTEXT - start)) || library&.call(match)
 
             from = match.end(0)
         end
@@ -116,20 +125,36 @@ module NativeInputFiles
         true
     end
 
-    # The rules a file of ours breaks. `bun` is the unmodified Bun's bytes.
-    def own_rules(name, bytes, bun)
+    # Whether a hit in the Computer's program is playwright-core's own text (above).
+    def browser_text?(bytes, match, browser)
+        return browser.scan(SOURCE_PATH).include?(match[0]) unless match[0] == "sourceMappingURL="
+        return false unless browser.include?(MAP_EXPRESSION)
+
+        MAP_EXPRESSION.enum_for(:scan, match[0]).any? do
+            start = match.begin(0) - Regexp.last_match.begin(0)
+            start >= 0 && bytes.byteslice(start, MAP_EXPRESSION.bytesize) == MAP_EXPRESSION
+        end
+    end
+
+    # The rules a file of ours breaks. `bun` is the unmodified Bun's bytes, `browser` BROWSER_FILES' text.
+    def own_rules(name, bytes, bun, browser = "", allowed = Hash.new(0))
+        library = lambda do |match|
+            next false unless name == BROWSER_PROGRAM && browser_text?(bytes, match, browser.b)
+
+            allowed["playwright-core's own #{match[0] == 'sourceMappingURL=' ? 'source map expression' : 'source paths'}"] += 1
+        end
         rules = []
-        rules << "a source map" if name.end_with?(".map") || outside_bun?(bytes, SOURCE_MAP, bun)
+        rules << "a source map" if name.end_with?(".map") || outside_bun?(bytes, SOURCE_MAP, bun, library)
         rules << "a source file" if SOURCE_NAME.match?(name) || outside_bun?(bytes, SOURCE_IN_PROGRAM, bun)
-        rules << "a source path" if !name.end_with?(".md") && outside_bun?(bytes, SOURCE_PATH, bun)
+        rules << "a source path" if !name.end_with?(".md") && outside_bun?(bytes, SOURCE_PATH, bun, library)
         rules << "a test file" if TEST_NAME.match?(name)
         rules
     end
 
     # Checks the tar. `buns` has the unmodified Bun's path for intelligence and openbot, `library` the
-    # text of LIBRARY_FILE. Returns the number of files, the number of ours in each folder, how many
-    # files broke each rule, and how often each exception was used.
-    def check(tar, repository:, commit:, buns:, library: "", keys: LIBRARY_KEYS)
+    # text of LIBRARY_FILE, `browser` that of BROWSER_FILES. Returns the number of files, the number of
+    # ours in each folder, how many files broke each rule, and how often each exception was used.
+    def check(tar, repository:, commit:, buns:, library: "", browser: "", keys: LIBRARY_KEYS)
         raise ArgumentError, "no server repository" if repository.to_s.empty?
         raise ArgumentError, "no server commit" unless /\A[0-9a-f]{40}\z/.match?(commit.to_s)
 
@@ -160,7 +185,7 @@ module NativeInputFiles
                 if ours?(name)
                     folder = name[%r{\A[^/]+}]
                     ours[folder] += 1
-                    rules += own_rules(name, bytes, bun.fetch(folder))
+                    rules += own_rules(name, bytes, bun.fetch(folder), browser, allowed)
                 end
                 rules.each { |rule| broken[rule] += 1 }
             end
@@ -178,20 +203,23 @@ module NativeInputFiles
         lines + result[:broken].sort.map { |rule, count| "::error::Refused: #{rule} (#{count})" }
     end
 
-    # LIBRARY_FILE of the @better-auth/core version that bun.lock pins at `commit` in the clone
-    # `server`, from npm's package once its sha512 is the lock's.
-    def fetch_library(server, commit, cache)
-        lock, status = Open3.capture2("git", "-C", server, "show", "#{commit}:bun.lock")
-        raise "the server's bun.lock can't be read" unless status.success?
-        pins = lock.scan(/^\s*"#{LIBRARY}": \["#{LIBRARY}@(\d+\.\d+\.\d+)".*"(sha512-[A-Za-z0-9+\/=]+)"\],?$/).uniq
-        raise "the server's bun.lock pins no single #{LIBRARY}" unless pins.size == 1
+    # The text of `files` in the npm package `name`, at the version and sha512 that `lock` (a bun.lock)
+    # pins at `commit` in the clone `server`.
+    def fetch_library(server, commit, cache, lock, name, files)
+        text, status = Open3.capture2("git", "-C", server, "show", "#{commit}:#{lock}")
+        raise "the server's #{lock} can't be read" unless status.success?
+        pins = text.scan(/^\s*"#{name}": \["#{name}@(\d+\.\d+\.\d+)".*"(sha512-[A-Za-z0-9+\/=]+)"\],?$/).uniq
+        raise "the server's #{lock} pins no single #{name}" unless pins.size == 1
 
         version, integrity = pins.first
-        archive = File.join(cache, "better-auth-core-#{version}.tgz")
-        NativeBuildPins.fetch_locked("https://registry.npmjs.org/#{LIBRARY}/-/core-#{version}.tgz", integrity, archive)
-        text, status = Open3.capture2("tar", "-xzOf", archive, LIBRARY_FILE)
-        raise "#{LIBRARY} #{version} has no #{LIBRARY_FILE}" unless status.success?
-        text
+        base = "#{File.basename(name)}-#{version}.tgz"
+        archive = File.join(cache, "#{name.tr('@/', '--')}-#{version}.tgz")
+        NativeBuildPins.fetch_locked("https://registry.npmjs.org/#{name}/-/#{base}", integrity, archive)
+        files.map do |file|
+            part, status = Open3.capture2("tar", "-xzOf", archive, file, binmode: true)
+            raise "#{name} #{version} has no #{file}" unless status.success?
+            part
+        end.join("\n")
     end
 
     def fetch_buns(target, cache)
@@ -213,7 +241,10 @@ if $PROGRAM_NAME == __FILE__
     begin
         result = NativeInputFiles.check(tar, repository: ENV.fetch("SERVER_REPOSITORY"), commit: ENV.fetch("SERVER_COMMIT"),
             buns: NativeInputFiles.fetch_buns(target, cache),
-            library: NativeInputFiles.fetch_library(server, ENV.fetch("SERVER_COMMIT"), cache))
+            library: NativeInputFiles.fetch_library(server, ENV.fetch("SERVER_COMMIT"), cache, "bun.lock",
+                NativeInputFiles::LIBRARY, [NativeInputFiles::LIBRARY_FILE]),
+            browser: NativeInputFiles.fetch_library(server, ENV.fetch("SERVER_COMMIT"), cache, "agent-computer/bun.lock",
+                "playwright-core", NativeInputFiles::BROWSER_FILES))
     rescue StandardError => error
         # Its message can hold a path.
         abort "::error::The input could not be checked (#{error.class})"
