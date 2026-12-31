@@ -1,5 +1,5 @@
-import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import type { Attachment } from "@copilotkit/react-core/v2";
+import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import type { SentFile } from "@/lib/computers/sent-file";
 
 /**
@@ -28,7 +28,8 @@ export function sentFilesOf(attachments: readonly Attachment[]): SentFile[] {
             ? source.mimeType
             : "application/octet-stream",
         sizeBytes:
-          typeof attachment.size === "number" && Number.isFinite(attachment.size)
+          typeof attachment.size === "number" &&
+          Number.isFinite(attachment.size)
             ? attachment.size
             : 0,
         url: storedAttachmentUrl(id),

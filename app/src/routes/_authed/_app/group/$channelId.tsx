@@ -30,13 +30,14 @@ import {
   detailFitsBeside,
 } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
+import { SharedHeading } from "@/components/shared-chat/shared-heading";
 import type { ConversationAudience } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
-import { useSharedConversations } from "@/lib/deployment/queries";
+import { useRedesign, useSharedConversations } from "@/lib/deployment/queries";
 import { groupQueryOptions } from "@/lib/groups";
 import { useOpensFromHere } from "@/lib/history-trail";
 import { loadFirstScreen } from "@/lib/route-data";
@@ -189,6 +190,7 @@ function GroupBody({
   /** The person's own thread in it. */
   threadId: string | undefined;
 }) {
+  const redesign = useRedesign();
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div
@@ -196,10 +198,16 @@ function GroupBody({
         data-slot="conversation-header"
       >
         <SidebarToggle />
-        <ChannelAvatar participantIds={agentIds} size={24} />
-        <span className="min-w-0 truncate font-medium text-sm">
-          {name ?? "Group"}
-        </span>
+        {redesign ? (
+          <SharedHeading name={name ?? "Group"} />
+        ) : (
+          <>
+            <ChannelAvatar participantIds={agentIds} size={24} />
+            <span className="min-w-0 truncate font-medium text-sm">
+              {name ?? "Group"}
+            </span>
+          </>
+        )}
         {audience ? (
           <GroupPrivacy
             audience={audience}

@@ -26,7 +26,8 @@ export function GroupStart({
         >
           {bots.slice(0, 3).map((bot, index) => (
             <span
-              className="inline-flex rounded-full shadow-[0_0_0_2px_var(--background)] not-first:-ms-1.5"
+              // The page's colour round each orb, where it overlaps the one before.
+              className="inline-flex rounded-full ring-2 ring-background not-first:-ms-1.5"
               key={bot.id}
               style={{ zIndex: index === 0 ? 2 : 1 }}
             >
@@ -35,7 +36,7 @@ export function GroupStart({
           ))}
         </span>
       ) : null}
-      <p className="m-0 text-[15px]">{children}</p>
+      <p className="m-0 text-15">{children}</p>
     </div>
   );
 }

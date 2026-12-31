@@ -406,7 +406,7 @@ export const IconArrowUpRight = defineIcon(
   ArrowUpRight01Icon,
 );
 export const IconAt = defineIcon("at", AtIcon);
-export const IconBan =defineIcon("ban", UnavailableIcon);
+export const IconBan = defineIcon("ban", UnavailableIcon);
 export const IconBell = defineIcon("bell", Notification01Icon);
 export const IconBellRinging = defineIcon("bell-ringing", Notification03Icon);
 export const IconBolt = defineIcon("bolt", FlashIcon);

@@ -41,7 +41,7 @@ export function MessageFile({
         trigger={
           <button
             aria-label={`View ${file.name}`}
-            className="flex min-w-0 flex-1 items-center justify-start gap-[9px] rounded-md px-[7px] py-[5px] text-left text-[13px]/[1.4] hover:bg-accent phone:min-h-11"
+            className="flex min-w-0 flex-1 items-center justify-start gap-[9px] rounded-md px-[7px] py-[5px] text-left text-13 leading-[1.4] hover:bg-accent tap:min-h-11"
             type="button"
           />
         }
@@ -49,14 +49,14 @@ export function MessageFile({
         <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 wrap-anywhere">
           <b className="block font-[540]">{file.name}</b>
-          <small className="block text-[12px] font-[430] text-muted-foreground">
+          <small className="block text-12 font-[430] text-muted-foreground">
             {fileSize(file.sizeBytes)}
           </small>
         </span>
       </FileViewer>
       <a
         aria-label={`Download ${file.name}`}
-        className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground phone:size-11"
+        className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground tap:size-11"
         download={file.name}
         href={address}
         title={`Download ${file.name}`}

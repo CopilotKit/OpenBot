@@ -26,7 +26,7 @@ export function PersonFace({
     <span
       aria-hidden="true"
       className={cn(
-        "inline-flex size-[25px] flex-none items-center justify-center rounded-full bg-accent text-[10px] font-[550] tracking-normal text-muted-foreground",
+        "inline-flex size-[25px] flex-none items-center justify-center rounded-full bg-accent text-10 font-[550] tracking-normal text-muted-foreground",
         className,
       )}
       data-slot="person-face"
