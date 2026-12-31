@@ -1,6 +1,6 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { inBackground } from "@/lib/in-background";
-import { optimistically } from "@/lib/optimistic";
+import { drawAnswer, optimistically } from "@/lib/optimistic";
 import {
   type DesktopAppUpdate,
   type DesktopAppUpdateCheck,
@@ -29,8 +29,8 @@ export function setUsageDataMutationOptions(queryClient: QueryClient) {
       // The answer is the setting as it stands: nothing to read again.
       refresh: [],
     }),
-    onSuccess: (usageData) =>
-      queryClient.setQueryData(desktopKeys.usageData, usageData),
+    onSuccess: (usageData, _share, kept) =>
+      drawAnswer(queryClient, desktopKeys.usageData, usageData, kept),
   });
 }
 

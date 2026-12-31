@@ -68,6 +68,18 @@ export interface ConversationSummary {
   /** Whether the caller pinned it. */
   pinned: boolean;
   /**
+   * Where the caller put it among their pins, which are one list across every Bot in the organization: a sort key compared as bytes, the smaller first. A new pin goes at the end, and future activity never moves a pin; placePinnedConversation moves one. Null when it isn't pinned, and for a pin made before pins had an order, which goes after the ones that have one, newest first. Absent from a server that predates it.
+   * @maxLength 200
+   * @nullable
+   */
+  pinRank?: string | null;
+  /**
+   * When the caller archived it, or null when they haven't. An archived conversation is out of their sidebar and counts as nothing unread there until they unarchive it. Absent from a server that predates it. An app reads null and absence alike: as not archived.
+   * @nullable
+   */
+  archivedAt?: string | null;
+  driver?: ConversationDriver;
+  /**
    * When the caller last had it open. Null for never.
    * @nullable
    */
@@ -93,7 +105,6 @@ export interface ConversationSummary {
   access?: ConversationMemberAccess;
   main?: ConversationMain;
   originConversationId?: ConversationOrigin;
-  driver?: ConversationDriver;
   tookOver?: ConversationTookOver;
   run?: ConversationRunNumber;
   unread?: ConversationUnread;

@@ -188,7 +188,9 @@ organization's owner, otherwise its first admin). A Bot only they used stays the
 with them if they are restored.
 
 **Duplicating and moving a Bot.** A copy made with **Duplicate** is yours alone: you own it, it's
-private, and it's shared with nobody, whoever the original was shared with. When you move your
+private, and it's shared with nobody, whoever the original was shared with. It runs at the same
+address, but it never brings the original's key: if the agent there checks one, add it on the copy's
+**Setup** page, under **Key**. When you move your
 OpenBot to another organization, each Bot is shared again with the people it was shared with who are
 members there, if Bot Admin is on there. Teams, and anyone who isn't a member there, aren't carried:
 the import names each Bot that came without someone, so you can share it again from its **Sharing**

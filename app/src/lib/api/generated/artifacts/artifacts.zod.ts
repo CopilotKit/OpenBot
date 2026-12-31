@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search and kinds that made it.
+ * Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. botId narrows it to one Bot's artifacts, as that Bot's Artifacts page lists them, the caller's pins first. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search, kinds and botId that made it.
  * @summary List artifacts
  */
 export const listArtifactsPathOrganizationIdMin = 1;
@@ -22,6 +22,9 @@ export const listArtifactsQuerySearchMax = 200;
 
 export const listArtifactsQuerySearchRegExp = new RegExp("^[^\\x00]*$");
 export const listArtifactsQueryKindMax = 20;
+
+export const listArtifactsQueryBotIdMin = 1;
+export const listArtifactsQueryBotIdMax = 200;
 
 export const listArtifactsQueryLimitDefault = 50;
 export const listArtifactsQueryLimitMin = 1;
@@ -56,6 +59,14 @@ export const ListArtifactsQueryParams = zod.object({
     .max(listArtifactsQueryKindMax)
     .optional()
     .describe("Only artifacts of these kinds. Every kind when absent."),
+  botId: zod
+    .string()
+    .min(listArtifactsQueryBotIdMin)
+    .max(listArtifactsQueryBotIdMax)
+    .optional()
+    .describe(
+      "Only the artifacts made in one of the caller's own conversations that this Bot takes part in (its main chat, its subthreads and the group ones), among those the caller can open, with the ones the caller pinned first, then the most recently changed. A Bot the caller has no conversations with answers an empty page. A client sends it only where getDeployment says listFilters: a server older than it doesn't read it and lists every artifact.",
+    ),
   limit: zod
     .int()
     .min(listArtifactsQueryLimitMin)
@@ -72,6 +83,8 @@ export const ListArtifactsQueryParams = zod.object({
       "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
     ),
 });
+
+export const listArtifactsResponseArtifactsItemSourceOneMessageIdMax = 500;
 
 export const listArtifactsResponseNextCursorMax = 4096;
 
@@ -122,6 +135,15 @@ export const ListArtifactsResponse = zod.object({
                     .describe(
                       "The Bot's turn (its run) that made it, when known.",
                     ),
+                  messageId: zod
+                    .string()
+                    .max(
+                      listArtifactsResponseArtifactsItemSourceOneMessageIdMax,
+                    )
+                    .nullish()
+                    .describe(
+                      "The message in that conversation that made it, as the conversation's messages name it: the Bot's message that called the tool, or the reply a person made an artifact of. An app opens the conversation at it for Show in conversation. Null when it isn't known (an artifact made before servers kept it, or not from a message). Absent from a server older than it, which an app reads as null.",
+                    ),
                 })
                 .describe("Where an artifact was made."),
               zod.null(),
@@ -152,7 +174,9 @@ export const ListArtifactsResponse = zod.object({
           "One artifact, as a list shows it. The can fields are the server's verdicts about the caller.",
         ),
     )
-    .describe("Most recently changed first."),
+    .describe(
+      "Most recently changed first; with botId, the caller's pins first, then the most recently changed.",
+    ),
   nextCursor: zod
     .string()
     .max(listArtifactsResponseNextCursorMax)
@@ -212,6 +236,12 @@ export const createArtifactBodySourceTurnIdMax = 200;
 export const createArtifactBodySourceTurnIdRegExp = new RegExp(
   "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
 );
+export const createArtifactBodySourceMessageIdMin = 1;
+export const createArtifactBodySourceMessageIdMax = 500;
+
+export const createArtifactBodySourceMessageIdRegExp = new RegExp(
+  "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
+);
 
 export const CreateArtifactBody = zod.object({
   title: zod
@@ -251,9 +281,20 @@ export const CreateArtifactBody = zod.object({
         .regex(createArtifactBodySourceTurnIdRegExp)
         .optional()
         .describe("The Bot's turn (its run) in that conversation."),
+      messageId: zod
+        .string()
+        .min(createArtifactBodySourceMessageIdMin)
+        .max(createArtifactBodySourceMessageIdMax)
+        .regex(createArtifactBodySourceMessageIdRegExp)
+        .optional()
+        .describe(
+          "The message in that conversation it was made from, such as the reply a person made an artifact of, as the conversation's messages name it. Kept as sent, for Show in conversation. A client sends it only where getDeployment says listFilters: a server older than it refuses it with 400.",
+        ),
     })
     .optional(),
 });
+
+export const createArtifactResponseArtifactOneSourceOneMessageIdMax = 500;
 
 export const createArtifactResponseArtifactTwoCurrentVersionMin = 1;
 
@@ -320,6 +361,13 @@ export const CreateArtifactResponse = zod
                   .nullable()
                   .describe(
                     "The Bot's turn (its run) that made it, when known.",
+                  ),
+                messageId: zod
+                  .string()
+                  .max(createArtifactResponseArtifactOneSourceOneMessageIdMax)
+                  .nullish()
+                  .describe(
+                    "The message in that conversation that made it, as the conversation's messages name it: the Bot's message that called the tool, or the reply a person made an artifact of. An app opens the conversation at it for Show in conversation. Null when it isn't known (an artifact made before servers kept it, or not from a message). Absent from a server older than it, which an app reads as null.",
                   ),
               })
               .describe("Where an artifact was made."),
@@ -515,6 +563,8 @@ export const GetArtifactParams = zod.object({
     ),
 });
 
+export const getArtifactResponseArtifactOneSourceOneMessageIdMax = 500;
+
 export const getArtifactResponseArtifactTwoCurrentVersionMin = 1;
 
 export const getArtifactResponseArtifactTwoContentUrlMax = 4096;
@@ -556,6 +606,13 @@ export const GetArtifactResponse = zod.object({
                 .string()
                 .nullable()
                 .describe("The Bot's turn (its run) that made it, when known."),
+              messageId: zod
+                .string()
+                .max(getArtifactResponseArtifactOneSourceOneMessageIdMax)
+                .nullish()
+                .describe(
+                  "The message in that conversation that made it, as the conversation's messages name it: the Bot's message that called the tool, or the reply a person made an artifact of. An app opens the conversation at it for Show in conversation. Null when it isn't known (an artifact made before servers kept it, or not from a message). Absent from a server older than it, which an app reads as null.",
+                ),
             })
             .describe("Where an artifact was made."),
           zod.null(),
@@ -667,6 +724,8 @@ export const UpdateArtifactBody = zod.object({
     .describe("Pin it for the caller, or unpin it."),
 });
 
+export const updateArtifactResponseArtifactOneSourceOneMessageIdMax = 500;
+
 export const updateArtifactResponseArtifactTwoCurrentVersionMin = 1;
 
 export const updateArtifactResponseArtifactTwoContentUrlMax = 4096;
@@ -708,6 +767,13 @@ export const UpdateArtifactResponse = zod.object({
                 .string()
                 .nullable()
                 .describe("The Bot's turn (its run) that made it, when known."),
+              messageId: zod
+                .string()
+                .max(updateArtifactResponseArtifactOneSourceOneMessageIdMax)
+                .nullish()
+                .describe(
+                  "The message in that conversation that made it, as the conversation's messages name it: the Bot's message that called the tool, or the reply a person made an artifact of. An app opens the conversation at it for Show in conversation. Null when it isn't known (an artifact made before servers kept it, or not from a message). Absent from a server older than it, which an app reads as null.",
+                ),
             })
             .describe("Where an artifact was made."),
           zod.null(),
@@ -1095,6 +1161,8 @@ export const SaveArtifactContentBody = zod.object({
     .describe("What changed in this version, in a few words."),
 });
 
+export const saveArtifactContentResponseArtifactOneSourceOneMessageIdMax = 500;
+
 export const saveArtifactContentResponseArtifactTwoCurrentVersionMin = 1;
 
 export const saveArtifactContentResponseArtifactTwoContentUrlMax = 4096;
@@ -1160,6 +1228,15 @@ export const SaveArtifactContentResponse = zod
                   .nullable()
                   .describe(
                     "The Bot's turn (its run) that made it, when known.",
+                  ),
+                messageId: zod
+                  .string()
+                  .max(
+                    saveArtifactContentResponseArtifactOneSourceOneMessageIdMax,
+                  )
+                  .nullish()
+                  .describe(
+                    "The message in that conversation that made it, as the conversation's messages name it: the Bot's message that called the tool, or the reply a person made an artifact of. An app opens the conversation at it for Show in conversation. Null when it isn't known (an artifact made before servers kept it, or not from a message). Absent from a server older than it, which an app reads as null.",
                   ),
               })
               .describe("Where an artifact was made."),
@@ -1432,6 +1509,8 @@ export const ApplyArtifactEditsBody = zod.object({
     .describe("What changed in this version, in a few words."),
 });
 
+export const applyArtifactEditsResponseArtifactOneSourceOneMessageIdMax = 500;
+
 export const applyArtifactEditsResponseArtifactTwoCurrentVersionMin = 1;
 
 export const applyArtifactEditsResponseArtifactTwoContentUrlMax = 4096;
@@ -1497,6 +1576,15 @@ export const ApplyArtifactEditsResponse = zod
                   .nullable()
                   .describe(
                     "The Bot's turn (its run) that made it, when known.",
+                  ),
+                messageId: zod
+                  .string()
+                  .max(
+                    applyArtifactEditsResponseArtifactOneSourceOneMessageIdMax,
+                  )
+                  .nullish()
+                  .describe(
+                    "The message in that conversation that made it, as the conversation's messages name it: the Bot's message that called the tool, or the reply a person made an artifact of. An app opens the conversation at it for Show in conversation. Null when it isn't known (an artifact made before servers kept it, or not from a message). Absent from a server older than it, which an app reads as null.",
                   ),
               })
               .describe("Where an artifact was made."),
@@ -1762,6 +1850,8 @@ export const ApplyArtifactPatchBody = zod.object({
     .describe("What changed in this version, in a few words."),
 });
 
+export const applyArtifactPatchResponseArtifactOneSourceOneMessageIdMax = 500;
+
 export const applyArtifactPatchResponseArtifactTwoCurrentVersionMin = 1;
 
 export const applyArtifactPatchResponseArtifactTwoContentUrlMax = 4096;
@@ -1827,6 +1917,15 @@ export const ApplyArtifactPatchResponse = zod
                   .nullable()
                   .describe(
                     "The Bot's turn (its run) that made it, when known.",
+                  ),
+                messageId: zod
+                  .string()
+                  .max(
+                    applyArtifactPatchResponseArtifactOneSourceOneMessageIdMax,
+                  )
+                  .nullish()
+                  .describe(
+                    "The message in that conversation that made it, as the conversation's messages name it: the Bot's message that called the tool, or the reply a person made an artifact of. An app opens the conversation at it for Show in conversation. Null when it isn't known (an artifact made before servers kept it, or not from a message). Absent from a server older than it, which an app reads as null.",
                   ),
               })
               .describe("Where an artifact was made."),
@@ -2449,6 +2548,8 @@ export const RestoreArtifactVersionBody = zod.object({
     .describe("What changed in this version, in a few words."),
 });
 
+export const restoreArtifactVersionResponseArtifactOneSourceOneMessageIdMax = 500;
+
 export const restoreArtifactVersionResponseArtifactTwoCurrentVersionMin = 1;
 
 export const restoreArtifactVersionResponseArtifactTwoContentUrlMax = 4096;
@@ -2514,6 +2615,15 @@ export const RestoreArtifactVersionResponse = zod
                   .nullable()
                   .describe(
                     "The Bot's turn (its run) that made it, when known.",
+                  ),
+                messageId: zod
+                  .string()
+                  .max(
+                    restoreArtifactVersionResponseArtifactOneSourceOneMessageIdMax,
+                  )
+                  .nullish()
+                  .describe(
+                    "The message in that conversation that made it, as the conversation's messages name it: the Bot's message that called the tool, or the reply a person made an artifact of. An app opens the conversation at it for Show in conversation. Null when it isn't known (an artifact made before servers kept it, or not from a message). Absent from a server older than it, which an app reads as null.",
                   ),
               })
               .describe("Where an artifact was made."),
@@ -2865,6 +2975,8 @@ export const DuplicateArtifactBody = zod.object({
     .describe("The version to copy. The current one when absent."),
 });
 
+export const duplicateArtifactResponseArtifactOneSourceOneMessageIdMax = 500;
+
 export const duplicateArtifactResponseArtifactTwoCurrentVersionMin = 1;
 
 export const duplicateArtifactResponseArtifactTwoContentUrlMax = 4096;
@@ -2930,6 +3042,15 @@ export const DuplicateArtifactResponse = zod
                   .nullable()
                   .describe(
                     "The Bot's turn (its run) that made it, when known.",
+                  ),
+                messageId: zod
+                  .string()
+                  .max(
+                    duplicateArtifactResponseArtifactOneSourceOneMessageIdMax,
+                  )
+                  .nullish()
+                  .describe(
+                    "The message in that conversation that made it, as the conversation's messages name it: the Bot's message that called the tool, or the reply a person made an artifact of. An app opens the conversation at it for Show in conversation. Null when it isn't known (an artifact made before servers kept it, or not from a message). Absent from a server older than it, which an app reads as null.",
                   ),
               })
               .describe("Where an artifact was made."),
