@@ -135,6 +135,37 @@ and nothing changes until you allow it. Deleting a conversation and adding someo
 you every time, and a routine or another Bot's hand-off can't do either. Moving a conversation to
 another Bot is its own card ("move this conversation to Scout").
 
+### Order your pinned conversations
+
+Your pinned conversations are one list across all your Bots, in the order you choose. A conversation
+you pin goes to the end of it, and new messages never move a pin. Drag a pin to where you want it.
+You can keep up to 50 pinned conversations in an organization; unpin one to pin another. You can
+ask a Bot too: "move the Northwind invoices conversation to the top of my pins".
+
+### Archive a conversation
+
+Archiving takes a conversation out of your list, for you alone, and its unread messages stop
+counting. Nothing stops: a routine that posts there keeps posting, a task keeps running, and a
+question in it still waits for you. New messages don't bring it back. A pinned conversation keeps its
+pin and its place. Find it again in search, under **Archived**, and unarchive it there. You can also
+ask a Bot: "archive this conversation" or "unarchive the launch plan".
+
+## Arrange your Bots
+
+Your Bots are in the order you choose, on every device you use: the web app, OpenBot Desktop and
+OpenBot Mobile. Drag a Bot to move it. Pinned Bots stay at the top. A Bot you haven't placed yet,
+such as one you just made or one someone just shared with you, shows above the ones you placed,
+newest first, until you move it.
+
+Put Bots that belong together in a group: drag one Bot onto another, then name the group. A group
+name is up to 48 characters, and each of your groups has its own name. You can have up to 50 groups.
+Rename, fold or move a group from its menu. Removing a group deletes no Bot: its Bots go back where
+the group was. A group with no Bots left in it goes away on its own.
+
+Groups and the order are yours alone. Nobody else's list changes, and nobody gains or loses access to
+a Bot. You can also ask a Bot: "move Ledger to the top", "put Scout and Atlas in a group called
+Research", "fold Research" or "remove the Research group". It shows each change on a card first.
+
 ## Your chat with a Bot, and its subthreads
 
 Where your organization has the new design, each Bot has one chat with you: **Chat with** the Bot.

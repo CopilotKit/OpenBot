@@ -248,6 +248,10 @@
       "class": "exported",
       "said": "your Bot folders"
     },
+    "bot_groups": {
+      "class": "exported",
+      "said": "your Bot groups"
+    },
     "bot_instructions_files": {
       "class": "exported",
       "said": "your Bots' instructions"
