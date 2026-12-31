@@ -108,3 +108,8 @@ export { default as IconFilter } from "@tabler/icons-react-native/IconFilter";
 export { default as IconGripVertical } from "@tabler/icons-react-native/IconGripVertical";
 // Inbox (src/inbox): a row's kind, and its review button.
 export { default as IconInbox } from "@tabler/icons-react-native/IconInbox";
+// Account in the new design (src/account): Appearance, Help, and Help's rows.
+export { default as IconColorFilter } from "@tabler/icons-react-native/IconColorFilter";
+export { default as IconDeviceDesktopDown } from "@tabler/icons-react-native/IconDeviceDesktopDown";
+export { default as IconHelpCircle } from "@tabler/icons-react-native/IconHelpCircle";
+export { default as IconMessageQuestion } from "@tabler/icons-react-native/IconMessageQuestion";

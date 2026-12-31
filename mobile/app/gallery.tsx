@@ -3,6 +3,7 @@ import { Button } from "heroui-native/button";
 import { type ReactNode, useEffect, useState } from "react";
 import { View } from "react-native";
 import { Uniwind, useUniwind } from "uniwind";
+import { AppearanceHelpGallery } from "../src/account/appearance-help-gallery";
 import type { CheckInItem } from "../src/api";
 import type {
   BotOrder,
@@ -1357,6 +1358,8 @@ export default function Gallery() {
         <Part only={params.only} title="Inbox">
           <InboxGallery />
         </Part>
+
+        <AppearanceHelpGallery only={params.only} Part={Part} />
       </ScrollScreen>
       <SearchBar
         value={query}
