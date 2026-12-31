@@ -1979,6 +1979,8 @@ components:
         avatarSeed:
           type: string
           description: The seed its avatar is drawn from.
+        finish:
+          $ref: '#/components/schemas/BotFinish'
         visibility:
           $ref: '#/components/schemas/BotVisibility'
         hidden:
@@ -2295,6 +2297,42 @@ components:
           type: string
           writeOnly: true
           description: The header's value.
+    BotFinish:
+      type: string
+      description: >-
+        The finish the Bot is drawn in, by its name, as somebody who may change
+        the Bot chose it: one of BotFinishName's names, or a name a newer
+        release added. Absent when nobody chose one, and from a server older
+        than this field: the Bot is then drawn from its avatarSeed, as before.
+        A client draws a name it doesn't know as if none were chosen, and
+        never sends it back or writes another over it unless a person picks
+        one. Never part of avatarSeed, which stays the same.
+      example: cobalt
+    BotFinishName:
+      type: string
+      enum:
+        - ruby
+        - red
+        - orange
+        - yellow
+        - citron
+        - mint
+        - teal
+        - sky
+        - cobalt
+        - lilac
+        - pink
+        - white
+        - silver
+        - gold
+        - bronze
+        - black
+      description: >-
+        A finish to draw the Bot in, by its name. The names a person reads are,
+        in this order: Ruby, Coral, Tangerine, Sun, Citron, Jade, Lagoon,
+        Azure, Cobalt, Violet, Orchid, Marble, Silver, Gold, Bronze and Onyx.
+        Choosing one changes this Bot only. Absent leaves the finish as it
+        is. A later release may add names.
     BotName:
       type: string
       minLength: 1
@@ -2403,6 +2441,10 @@ components:
           description: >-
             The Bot's default model and thinking level, checked as updateBot
             checks it. Omit, or send null, for the deployment default.
+        finish:
+          $ref: '#/components/schemas/BotFinishName'
+          description: >-
+            The finish it is drawn in. Omit to draw it from its avatarSeed.
         harness:
           type: string
           description: >-
@@ -2471,6 +2513,12 @@ components:
           description: >-
             A model from the connected provider and its thinking level. Null resets
             to the deployment default. Omit to keep the current setting.
+        finish:
+          $ref: '#/components/schemas/BotFinishName'
+          description: >-
+            The finish it is drawn in from now on, for everybody who sees it.
+            Only somebody who may change the Bot may set it, as with its name.
+            Omit to keep the current finish.
     BotConnectionTestRequest:
       type: object
       additionalProperties: false
