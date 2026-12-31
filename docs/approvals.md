@@ -171,6 +171,52 @@ On the audit trail, a decision made this way says so: **Allowed by auto mode**, 
 mode**, **Always allowed for this action**, **Blocked for this action**, **Asked a person first:
 set to always ask**, or **Allowed: approvals were skipped**.
 
+## Read only for a connector
+
+In the team edition an admin can make a connector read-only for everyone's Bots. Open **Admin →
+Connectors**, choose the connector, and find **Action permissions** above its actions. It says who
+the settings are for, **Everyone's Bots**, and whether **Read only** is on or off.
+
+1. Press **Review read-only setting**. A page shows what turning it on would do, worked out from
+   every action the connector offers and what is set now. For example: "26 more actions will be
+   blocked. 2 are already blocked. 22 read permissions stay as they are." Nothing is saved yet.
+2. Press **Review 26 changes** to see every action that gets stricter, with its setting before and
+   after.
+3. Press **Turn on read-only** to save it, or **Back** to leave without saving.
+
+While it is on, every action that isn't confirmed to only read is blocked for every Bot in the
+organization: built-in and connected Bots, routines, and Bots made later. That includes actions the
+connector adds later and actions OpenBot can't tell are reads. A read can still ask first or be
+blocked by its own setting. Read only never connects an account or gives a Bot access to anything.
+
+Read only is kept apart from each action's own setting. On the connector's page, a blocked action
+says **Blocked by Read only**, and its select still shows its own setting. Turning read-only off
+brings every action's own setting back, including actions an admin blocked one by one.
+
+To turn it off, press **Review turning off read-only** on the same row. The review says which
+actions become available again, which ask first, and which stay blocked by their own setting, and
+that new actions follow the usual defaults again. Press **Turn off read-only** to save it.
+
+If something changed after the review was worked out, such as another admin changing an action or
+the connector listing new ones, nothing is saved. The review is worked out again, and the page asks
+you to look at it before you save. If OpenBot couldn't read the connector's actions, the page says
+so and offers **Retry**. It never shows a connector with nothing to change.
+
+Read only covers this connector's actions only. A Bot can still visit the service's website in its
+browser, or reach it through another connector.
+
+Members see it on their own list of the connector's actions, under **Connectors** in the sidebar: an
+action blocked by Read only shows **Blocked**, greyed out, with **Set by your admin**. Its info button
+says why: an admin made the connector read-only for everyone's Bots.
+
+An admin can also ask a Bot: "Make Google Calendar read-only for everyone's Bots." The Bot uses
+`manage_approval_rules` (`set_read_only`), which shows the same review on one approval card: the
+summary first, then **Review 26 changes**, closed until you open it. **Allow once** saves
+everything at once, and **Deny** changes nothing. To change several actions together, such as
+blocking every deleting action, the Bot uses `set_tool_permissions`, again on one card. Neither
+runs in a routine.
+See [Using OpenBot, "Review a Bot's change in one card"](using-openbot.md#review-a-bots-change-in-one-card).
+
 ## The move rule
 
 Some Bots carry a rule marked as the move rule. Its row says: "This Bot asks before every change and
