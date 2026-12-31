@@ -975,6 +975,20 @@ pub(crate) async fn scv1_move_run(
         Ok(Some(waiting)) if waiting.into == move_waiting::MovedInto::Native && waiting.source == scv1
     );
     if journal.next() == Next::Move || (!journal.removal_begun && !on_record) {
+        let (asking, asked_in, asked_from, native_in) =
+            (app.clone(), folder.clone(), scv1.clone(), native.clone());
+        tauri::async_runtime::spawn_blocking(move || {
+            refused_unless_own_platform(
+                &asked_in,
+                &asked_from,
+                &native_in,
+                &mut ThisRegular { app: asking },
+            )
+        })
+        .await
+        .map_err(|error| {
+            Problem::with("OpenBot couldn't do that. Try again.", error.to_string())
+        })??;
         // A try after an earlier one is a Retry, on record before anything of this one starts: its
         // removal waits for the person.
         let retry = journal.tried;
@@ -1169,6 +1183,35 @@ impl Drop for UnderWay {
         }) {
             log::warn!("[scv1 move] the move's end isn't on record: {error}");
         }
+    }
+}
+
+/**
+Before the move changes anything of the earlier OpenBot in `scv1`, on a first try and on every one after:
+refused unless its local Platform is OpenBot's alone (`desktop_move::platform_not_own`), so the move never
+stops what something else uses. What an earlier try stopped and never put back is put back first, as a
+launch puts it back (`put_back_at_launch`), as no later step of this move will.
+*/
+fn refused_unless_own_platform(
+    folder: &Path,
+    scv1: &Path,
+    native: &Path,
+    here: &mut dyn RegularHere,
+) -> Result<(), Problem> {
+    let Some(said) = crate::desktop_move::platform_not_own(scv1) else {
+        return Ok(());
+    };
+    log::info!("[scv1 move] its Platform isn't known to be OpenBot's alone, so nothing moved");
+    let refused = Problem::plain(said);
+    if !put_back_due(folder, scv1) {
+        return Err(refused);
+    }
+    Journal::change(folder, |journal| journal.under_way = false).map_err(journal_problem)?;
+    take_back_delivery(folder, native);
+    let export_left = here.export_left(scv1);
+    match put_back_at_launch(folder, scv1, here, export_left) {
+        AtLaunch::PutBack(Some(added)) => Err(with_sentence(refused, &added)),
+        _ => Err(refused),
     }
 }
 
@@ -8916,6 +8959,113 @@ mod tests {
         );
         assert!(as_before, "exactly as before the first try");
         assert!(!held, "nothing held on record any more");
+    }
+
+    /**
+    The move into this OpenBot, first asked whose the Platform is, then holding it still as
+    `Scv1Here::export_starting` does. Shared, or not told: refused, with no writer stopped and nothing
+    done or put on record; what an earlier try had stopped runs again. OpenBot's alone: it is held,
+    after an earlier try too, and with its engine asleep as it is asked.
+    */
+    #[cfg(unix)]
+    #[test]
+    fn a_move_into_this_openbot_stops_only_a_platform_that_is_openbots_alone() {
+        use crate::desktop_move::platform_owner_tests::{Computer, STACK};
+        use local_eval_state::Ownership;
+        if crate::test_support::isolated_process(
+            "desktop_scv1_move::tests::a_move_into_this_openbot_stops_only_a_platform_that_is_openbots_alone",
+        ) {
+            return;
+        }
+        let computer = Computer::new("native-platform-owner");
+        let mut ended = Vec::new();
+        for (case, ownership, cli_answers) in [
+            ("shared", Ownership::Shared, true),
+            ("not told", Ownership::Created, false),
+            ("OpenBot's alone", Ownership::Created, true),
+            ("OpenBot's alone, engine asleep", Ownership::Created, true),
+        ] {
+            for tried in [false, true] {
+                let (base, scv1, folder) = regular_folders();
+                computer.platform(&scv1, ownership, cli_answers);
+                let mut regular = FakeRegular::new(Some(true), false);
+                if tried {
+                    // Killed while it held the Platform still: the move is run again.
+                    record_regular_before(&folder, &scv1, &mut regular.clone()).unwrap();
+                    Journal::update(&folder, &scv1, |journal| journal.under_way = true).unwrap();
+                    let frozen = Arc::new(Mutex::new(FrozenCluster::frozen()));
+                    regular.cluster = Some(frozen);
+                    regular.done.lock().unwrap().clear();
+                    std::fs::write(
+                        scv1.join(platform_writers::RECORD),
+                        serde_json::to_vec_pretty(&FrozenCluster::record_before()).unwrap(),
+                    )
+                    .unwrap();
+                }
+                computer.asleep(case.ends_with("asleep"));
+                let asked = refused_unless_own_platform(
+                    &folder,
+                    &scv1,
+                    &base.join("native"),
+                    &mut regular.clone(),
+                );
+                let left = platform_writers::writers_stopped(&scv1);
+                let journal = Journal::read(&folder);
+                // Awake from here on (`scv1_ready`).
+                computer.asleep(false);
+                if asked.is_ok() {
+                    // An earlier try's hold is put back before it is held again (`scv1_ready`).
+                    let _ = std::fs::remove_file(scv1.join(platform_writers::RECORD));
+                    let engine = computer.engine();
+                    let held = openbot_desktop_lib::move_look::platform_held(
+                        &scv1,
+                        &mut platform_writers::K3d {
+                            engine: &engine,
+                            stack: STACK,
+                        },
+                        &mut None,
+                        1,
+                        &mut || {},
+                    );
+                    println!(
+                        "native, {case}, tried {tried}: held {:?}",
+                        held.map(|held| held.changed)
+                    );
+                }
+                let said = asked.err().map(|problem| problem.said);
+                let scaled = computer.scaled();
+                let done = regular.done();
+                println!(
+                    "native, {case}, tried {tried}: said {said:?}, writers changed {scaled:?}, still \
+                     stopped by the earlier try {left}, under way {}, done {done:?}",
+                    journal.under_way
+                );
+                let _ = std::fs::remove_dir_all(&base);
+                ended.push((case, tried, said, scaled, left, journal.under_way, done));
+            }
+        }
+        for (case, tried, said, scaled, left, under_way, done) in ended {
+            if case.starts_with("OpenBot's alone") {
+                assert_eq!(said, None, "{case}, tried {tried}");
+                assert_eq!(scaled, ["deployment/cpki-app-frontend --replicas=0"]);
+                assert_eq!((left, under_way), (tried, tried), "the earlier try goes on");
+                assert!(done.is_empty(), "{done:?}");
+                continue;
+            }
+            assert!(
+                scaled.is_empty(),
+                "{case}, tried {tried}: stopped {scaled:?}"
+            );
+            let said = said.expect("refused");
+            assert!(said.ends_with("hasn't moved anything."), "{said}");
+            assert_eq!(
+                said.contains("also used by something else"),
+                case == "shared"
+            );
+            assert!(!left && !under_way, "{case}, tried {tried}: left stopped");
+            assert_eq!(done.contains(&"platform started"), tried, "{done:?}");
+            assert!(tried || done.is_empty(), "{done:?}");
+        }
     }
 
     /**

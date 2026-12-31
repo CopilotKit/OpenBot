@@ -5607,6 +5607,33 @@ fn native_skills_left<R: tauri::Runtime>(
     })
 }
 
+/// Said when the local Platform is another app's too, so a move never holds it still.
+const PLATFORM_SHARED: &str = "Your earlier OpenBot's Platform is also used by something else, so \
+     OpenBot left it alone and hasn't moved anything.";
+/// Said when it can't be told whether the local Platform is OpenBot's alone.
+const PLATFORM_OWNER_UNKNOWN: &str =
+    "OpenBot couldn't confirm that nothing else uses your earlier \
+     OpenBot's Platform, so it left it alone and hasn't moved anything.";
+
+/**
+Why no move of the OpenBot at `root` may stop anything of its local Platform, for the person: it isn't
+OpenBot's alone, or that can't be told (`local_eval::own_stack`). Asked before a move changes anything
+(`RegularSource::kept`, `desktop_scv1_move::refused_unless_own_platform`). None: it is OpenBot's alone,
+or none is on record, which each move refuses itself.
+*/
+pub(crate) fn platform_not_own(root: &Path) -> Option<&'static str> {
+    match openbot_desktop_lib::local_eval::own_stack(root) {
+        Ok(Some(_)) => None,
+        Ok(None) => {
+            openbot_desktop_lib::local_eval_state::read(root, None).map(|_| PLATFORM_SHARED)
+        }
+        Err(detail) => {
+            log::warn!("[move] whose the local Platform is can't be told: {detail}");
+            Some(PLATFORM_OWNER_UNKNOWN)
+        }
+    }
+}
+
 /// Regular's local Platform, which keeps its conversations' history, when it is on this computer.
 fn local_platform(root: &Path) -> Option<openbot_desktop_lib::local_eval_state::State> {
     openbot_desktop_lib::local_eval_state::read(root, None).filter(|state| state.connected)
@@ -5740,6 +5767,9 @@ impl<R: tauri::Runtime> move_look::Source for RegularSource<R> {
     fn kept(&mut self, reader: &move_look::Reader) -> Option<String> {
         if local_platform(&self.root).is_none() {
             return Some(move_look::PLATFORM_ELSEWHERE.to_owned());
+        }
+        if let Some(said) = platform_not_own(&self.root) {
+            return Some(said.to_owned());
         }
         self.per_bot_volumes_kept(reader)
             .then(|| move_look::PER_BOT_VOLUMES.to_owned())
@@ -6651,6 +6681,178 @@ mod installation_report_tests {
             .unwrap();
         assert!(fresh < counted && counted < sign_in);
         assert!(!signed_in[..fresh].contains("report_installation"));
+    }
+}
+
+/// A local Platform that isn't OpenBot's alone, and both moves of the OpenBot that uses it.
+#[cfg(all(test, unix))]
+pub(crate) mod platform_owner_tests {
+    use super::*;
+    use openbot_desktop_lib::engine::{Address, Engine};
+    use openbot_desktop_lib::local_eval::StackId;
+    use openbot_desktop_lib::local_eval_state::{self, Ownership};
+    use openbot_desktop_lib::move_to_cloud::Look;
+    use sha2::Digest;
+    use std::os::unix::fs::PermissionsExt;
+
+    pub(crate) const STACK: &str = "local-abc123";
+
+    /// The engine as the moves ask it: the Platform's cluster runs one of its writers, its web
+    /// app, and each `kubectl scale` is kept in `scaled`. Compose knows no supervisor. Asleep, it
+    /// answers nothing.
+    const DOCKER: &str = r#"#!/bin/sh
+here="$(dirname "$0")"
+[ -e "$here/asleep" ] && exit 1
+case "$*" in
+    *" scale "*)
+        for last in "$@"; do :; done
+        echo "$*" >> "$here/scaled"
+        echo "${last#--replicas=}" > "$here/replicas" ;;
+    *"get deployments,"*)
+        printf 'Deployment/cpki-app-frontend\t%s\t\t\t\t\t\n' "$(cat "$here/replicas")" ;;
+    *pg_database*) echo cpki ;;
+    *to_regnamespace*) echo cpki.threads=false ;;
+    *"config --format json"*) echo '{}' ;;
+esac
+"#;
+
+    /// Puts the stand-in engine and the CLI's own list of stacks in place of this process's, so
+    /// only a test alone in its process calls it (`isolated_process`).
+    pub(crate) struct Computer(PathBuf);
+
+    impl Computer {
+        pub(crate) fn new(label: &str) -> Self {
+            let bin = crate::test_support::temp_root(label);
+            std::fs::create_dir_all(&bin).unwrap();
+            let computer = Computer(bin);
+            computer.program("docker", DOCKER);
+            let path = std::env::var("PATH").unwrap_or_default();
+            std::env::set_var("PATH", format!("{}:{path}", computer.0.display()));
+            computer
+        }
+
+        fn program(&self, name: &str, text: &str) -> PathBuf {
+            let file = self.0.join(name);
+            std::fs::write(&file, text).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            file
+        }
+
+        /// The Platform runs, recorded in `root` as `ownership`; the CLI answers `local list`, or
+        /// fails.
+        pub(crate) fn platform(&self, root: &Path, ownership: Ownership, cli_answers: bool) {
+            std::fs::create_dir_all(root).unwrap();
+            std::fs::write(self.0.join("replicas"), "1\n").unwrap();
+            let _ = std::fs::remove_file(self.0.join("scaled"));
+            let list = r#"{"version":1,"command":"local list","status":"completed","stacks":[],"nextAction":null,"error":null,"diagnostics":[]}"#;
+            let cli = self.program(
+                "copilotkit",
+                &if cli_answers {
+                    format!("#!/bin/sh\necho '{list}'\n")
+                } else {
+                    "#!/bin/sh\nexit 1\n".to_owned()
+                },
+            );
+            let digest: String = sha2::Sha256::digest(std::fs::read(&cli).unwrap())
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_PROGRAM", &cli);
+            std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_PROGRAM_SHA256", &digest);
+            let stack = StackId::parse(STACK).unwrap();
+            local_eval_state::begin(root, &stack, ownership, &digest).unwrap();
+            local_eval_state::mark_connected(root, &stack).unwrap();
+        }
+
+        /// The engine the Platform runs on, asleep or awake.
+        pub(crate) fn asleep(&self, asleep: bool) {
+            let file = self.0.join("asleep");
+            if asleep {
+                std::fs::write(file, "").unwrap();
+            } else {
+                let _ = std::fs::remove_file(file);
+            }
+            openbot_desktop_lib::local_eval::use_engine(&self.engine());
+        }
+
+        pub(crate) fn engine(&self) -> Address {
+            Address::new(Engine::Docker, None)
+        }
+
+        /// Every change of how many of a writer run, in order.
+        pub(crate) fn scaled(&self) -> Vec<String> {
+            std::fs::read_to_string(self.0.join("scaled"))
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|line| line.split_once(" scale ").map(|(_, what)| what.to_owned()))
+                .collect()
+        }
+    }
+
+    impl Drop for Computer {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// The move to OpenBot Cloud as `moving::run` holds its source: asked what keeps it, then,
+    /// with nothing, held and looked at.
+    #[test]
+    fn a_move_to_cloud_stops_only_a_platform_that_is_openbots_alone() {
+        if crate::test_support::isolated_process(
+            "desktop_move::platform_owner_tests::a_move_to_cloud_stops_only_a_platform_that_is_openbots_alone",
+        ) {
+            return;
+        }
+        let computer = Computer::new("cloud-platform-owner");
+        let app = tauri::test::mock_builder()
+            .manage(Shell::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let mut ended = Vec::new();
+        for (case, ownership, cli_answers) in [
+            ("shared", Ownership::Shared, true),
+            ("not told", Ownership::Created, false),
+            ("OpenBot's alone", Ownership::Created, true),
+        ] {
+            let root = crate::test_support::temp_root("cloud-platform-owner-root");
+            computer.platform(&root, ownership, cli_answers);
+            std::fs::write(root.join(".env"), "").unwrap();
+            let engine = computer.engine();
+            let mut look = move_look::SourceLook::new(
+                RegularSource {
+                    app: app.handle().clone(),
+                    root: root.clone(),
+                    address: engine.clone(),
+                    held: HeldPlatformCell::default(),
+                    turn: None,
+                },
+                move_look::Reader {
+                    engine: Box::new(move || engine.command()),
+                    image: "none".into(),
+                    name_prefix: "openbot-move-look".into(),
+                    database_limit: LOOK_DATABASE_WITHIN,
+                    volume_limit: LOOK_VOLUME_WITHIN,
+                },
+            );
+            let kept = look.kept();
+            if kept.is_none() {
+                // Past its Platform there is no server here to make again.
+                let held = look.packing();
+                println!("cloud, {case}: held {held:?}");
+            }
+            let scaled = computer.scaled();
+            println!("cloud, {case}: kept {kept:?}, writers changed {scaled:?}");
+            let _ = std::fs::remove_dir_all(&root);
+            ended.push((kept, scaled));
+        }
+        let stopped = vec!["deployment/cpki-app-frontend --replicas=0".to_owned()];
+        assert_eq!(ended[0], (Some(PLATFORM_SHARED.to_owned()), Vec::new()));
+        assert_eq!(
+            ended[1],
+            (Some(PLATFORM_OWNER_UNKNOWN.to_owned()), Vec::new())
+        );
+        assert_eq!(ended[2], (None, stopped));
     }
 }
 
