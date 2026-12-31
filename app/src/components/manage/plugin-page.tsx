@@ -1884,13 +1884,15 @@ export function PluginPage({
       ) : null}
 
       {/*
-       * Read only for everyone's Bots, above the actions it governs. Only in the team edition, where
-       * Admin sets things for everybody, and only from a server that says whether it is on.
+       * Read only and a switch per kind of action for everyone's Bots, above the actions they govern.
+       * Only in the team edition, where Admin sets things for everybody, and only from a server that
+       * says whether it is on.
        */}
       {!personal && server && server.organizationReadOnly !== undefined ? (
         <ActionPermissionsSection
           appId={key}
           readOnly={server.organizationReadOnly}
+          scope="organization"
         />
       ) : null}
 

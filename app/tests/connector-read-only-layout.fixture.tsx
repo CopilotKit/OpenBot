@@ -9,6 +9,8 @@ import {
   useParams,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
+import { PageShell } from "@/components/layout/page-shell";
+import { ActionPermissionsSection } from "@/components/manage/action-permissions-section";
 import { PluginPage } from "@/components/manage/plugin-page";
 import { ReadOnlyReviewPage } from "@/components/manage/read-only-review-page";
 import { Toaster } from "@/components/ui/toast";
@@ -26,7 +28,10 @@ import { googleCalendar } from "./tool-permissions-api";
  *
  * - `/admin/plugins/googlecalendar` the connector's page, with Action permissions.
  * - `/admin/plugins/googlecalendar/read-only` the review.
+ * - `/mine/googlecalendar` the switches a member's own connector page draws, for their Bots, as a
+ *   member.
  *
+ * Its changes are sorted into kinds as the server sorts them: three deletes, two shares, 23 others.
  * `?theme=dark` draws it dark; `?readOnly=on` starts with the connector read-only.
  */
 setCurrentOrganization("default");
@@ -38,13 +43,24 @@ if (params.get("theme") === "dark") {
 }
 const state = googleCalendar();
 if (params.get("readOnly") === "on") state.app.organizationReadOnly = true;
+for (const tool of state.app.tools ?? []) {
+  const at = Number(tool.name.slice(-2));
+  tool.group = !tool.name.includes("CHANGE")
+    ? "read"
+    : at <= 3
+      ? "deleting"
+      : at <= 5
+        ? "sharing"
+        : "other_change";
+}
+const member = location.pathname.startsWith("/mine/");
 (window as unknown as { readOnlyState: typeof state }).readOnlyState = state;
 
 window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
   connectorPageAnswer(
     state,
     new Request(new URL(String(input), location.origin), init),
-    "admin",
+    member ? "member" : "admin",
   )) as typeof fetch;
 
 /** The connector's key, from whichever of the two addresses is open. */
@@ -74,9 +90,20 @@ const review = createRoute({
     return <ReadOnlyReviewPage pluginKey={useKeyParam()} />;
   },
 });
+const mine = createRoute({
+  getParentRoute: () => root,
+  path: "/mine/$key",
+  component: function Mine() {
+    return (
+      <PageShell title="Google Calendar">
+        <ActionPermissionsSection appId={useKeyParam()} scope="mine" />
+      </PageShell>
+    );
+  },
+});
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: root.addChildren([page, review]),
+  routeTree: root.addChildren([page, review, mine]),
 });
 
 const container = document.getElementById("root");

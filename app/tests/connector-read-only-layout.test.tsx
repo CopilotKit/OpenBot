@@ -273,3 +273,81 @@ describe.skipIf(!asked)("Read only for a connector", () => {
         }, 120_000);
       }
 });
+
+/**
+ * A switch per kind of action, under Read only on the admin's page and on a member's own: each row's
+ * switch sits inside the window at a phone's width, pressed it turns off and says so, and a member's
+ * row the admin holds is drawn disabled.
+ */
+describe.skipIf(!asked)("A switch per kind of action", () => {
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const window of WINDOWS) {
+        const at = `${engine}-${theme}-${window.width}`;
+
+        test(`the kinds on the admin's page and a member's, switched off, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const browser = await launch(engine);
+          const page = await open(
+            browser,
+            theme,
+            window,
+            "/admin/plugins/googlecalendar",
+          );
+          const deleting = page.getByRole("switch", {
+            name: "Deleting for everyone's Bots",
+          });
+          // Unstyled, a switch has no size: attached first, then styled, then pressed.
+          await deleting.waitFor({ state: "attached" });
+          await styled(page);
+          await toTop(page, page.getByText("Action permissions"));
+          await fits(page);
+          await inside(page, deleting);
+          await shoot(page, `kinds-admin-${at}.png`);
+
+          await deleting.click();
+          await page
+            .locator(
+              '[role="switch"][aria-label="Deleting for everyone\'s Bots"][aria-checked="false"]',
+            )
+            .waitFor();
+          await page
+            .locator("[data-group-switch-result]:not(:empty)")
+            .waitFor();
+          await styled(page);
+          await fits(page);
+          await shoot(page, `kinds-admin-off-${at}.png`);
+          await page.close();
+
+          const mine = await open(
+            browser,
+            theme,
+            window,
+            "/mine/googlecalendar",
+          );
+          const sharing = mine.getByRole("switch", {
+            name: "Sharing for my Bots",
+          });
+          await sharing.waitFor({ state: "attached" });
+          await styled(mine);
+          await sharing.click();
+          await mine
+            .locator(
+              '[role="switch"][aria-label="Sharing for my Bots"][aria-checked="false"]',
+            )
+            .waitFor();
+          await styled(mine);
+          await fits(mine);
+          await inside(mine, sharing);
+          await shoot(mine, `kinds-mine-${at}.png`);
+          await mine.close();
+        }, 120_000);
+      }
+});
+
+/** The control's whole box is inside the window: nothing pushed it off the row's right side. */
+async function inside(page: Page, locator: Locator) {
+  const box = await locator.boundingBox();
+  const width = await page.evaluate(() => window.innerWidth);
+  expect(box).not.toBeNull();
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
+}

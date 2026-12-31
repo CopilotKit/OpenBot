@@ -2,9 +2,15 @@ import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import {
   applyOrganizationToolPermissions,
   applyToolPermissions,
+  reviewOrganizationToolPermissions,
+  reviewToolPermissions,
 } from "@/lib/api/generated/approval-rules/approval-rules";
-import type { App } from "@/lib/api/generated/model";
-import { organizationId } from "@/lib/api/request";
+import type {
+  App,
+  OrganizationToolPermissionChange,
+  ToolPermissionChange,
+} from "@/lib/api/generated/model";
+import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { teamToolPermissionKeys, toolPermissionKeys } from "@/lib/approvals";
 import { appKeys } from "@/lib/apps/queries";
 import { inBackground } from "@/lib/in-background";
@@ -13,8 +19,10 @@ import {
   type OrganizationProposal,
   type PersonalProposal,
   type ToolPermissionSave,
+  type ToolPermissionScope,
   toolPermissionReviewKeys,
 } from "./queries";
+import type { GroupChange } from "./groups";
 
 const FALLBACK = "Couldn't save these permissions. Nothing was changed.";
 
@@ -100,6 +108,84 @@ export const applyToolPermissionsMutationOptions = (queryClient: QueryClient) =>
         { "Idempotency-Key": variables.idempotencyKey },
         { fallback: FALLBACK },
       ),
+    onSuccess: (saved) => afterSave(queryClient, saved),
+    onError: (error) => afterRefusal(queryClient, error),
+  });
+
+/** One kind of action switched on or off: the changes its switch sends, at one scope. */
+export type SwitchGroupVariables = {
+  scope: ToolPermissionScope;
+  appId: string;
+  changes: GroupChange[];
+};
+
+/** Review the changes, then save exactly that review with its token. */
+async function reviewThenApply({
+  scope,
+  appId,
+  changes,
+}: SwitchGroupVariables): Promise<ToolPermissionSave> {
+  const reviewFallback = {
+    fallback: "Couldn't work out what this would change.",
+  };
+  if (scope === "organization") {
+    const proposal = {
+      changes: changes as OrganizationToolPermissionChange[],
+    };
+    const review = await reviewOrganizationToolPermissions(
+      organizationId(),
+      appId,
+      proposal,
+      { "Idempotency-Key": idempotencyKey() },
+      reviewFallback,
+    );
+    return applyOrganizationToolPermissions(
+      organizationId(),
+      appId,
+      { ...proposal, reviewToken: review.reviewToken },
+      { "Idempotency-Key": idempotencyKey() },
+      { fallback: FALLBACK },
+    );
+  }
+  const proposal = { changes: changes as ToolPermissionChange[] };
+  const review = await reviewToolPermissions(
+    organizationId(),
+    "me",
+    appId,
+    proposal,
+    { "Idempotency-Key": idempotencyKey() },
+    reviewFallback,
+  );
+  return applyToolPermissions(
+    organizationId(),
+    "me",
+    appId,
+    { ...proposal, reviewToken: review.reviewToken },
+    { "Idempotency-Key": idempotencyKey() },
+    { fallback: FALLBACK },
+  );
+}
+
+/**
+ * A kind of action's switch on a connector's page: Off blocks every action of the kind, On puts each
+ * back to its default, at the page's scope. The person acts for themselves, so there is no card to
+ * press: the same review the card would show is worked out, then saved with its token at once.
+ *
+ * When something changed between the two (REVIEW_OUTDATED, nothing saved), it reviews once more and
+ * saves that. A second refusal is the answer, shown under the switches.
+ */
+export const switchActionGroupMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationFn: async (
+      variables: SwitchGroupVariables,
+    ): Promise<ToolPermissionSave> => {
+      try {
+        return await reviewThenApply(variables);
+      } catch (error) {
+        if (!isReviewOutdated(error)) throw error;
+        return reviewThenApply(variables);
+      }
+    },
     onSuccess: (saved) => afterSave(queryClient, saved),
     onError: (error) => afterRefusal(queryClient, error),
   });

@@ -37,6 +37,10 @@ export async function connectorPageAnswer(
   };
   const inbox = {
     preferences: { mode: null },
+    toolPermissions: Object.entries(state.mine).map(([name, level]) => ({
+      toolRef: `${state.app.id}/${name}`,
+      level,
+    })),
     teamToolPermissions: Object.entries(state.levels).map(([name, level]) => ({
       toolRef: `${state.app.id}/${name}`,
       level,

@@ -2,8 +2,12 @@ import { HttpResponse, http } from "msw";
 import {
   ApplyOrganizationToolPermissionsBody,
   ApplyOrganizationToolPermissionsResponse,
+  ApplyToolPermissionsBody,
+  ApplyToolPermissionsResponse,
   ReviewOrganizationToolPermissionsBody,
   ReviewOrganizationToolPermissionsResponse,
+  ReviewToolPermissionsBody,
+  ReviewToolPermissionsResponse,
 } from "@/lib/api/generated/approval-rules/approval-rules.zod";
 import type {
   ToolPermissionsResult,
@@ -27,10 +31,19 @@ export type ToolPermissionsServer = {
   app: TodayServer & { organizationReadOnly: boolean };
   /** The levels an admin set for everybody, by action name. Anything missing is members_choose. */
   levels: Record<string, string>;
+  /** The signed-in person's own levels, by action name. Anything missing is needs_approval. */
+  mine: Record<string, string>;
   /** When set, the review answers this instead, once per entry: the catalog couldn't be read. */
   catalogUnavailable: number;
   /** Every request these handlers answered, in order. */
-  sent: { op: "review" | "apply"; body: unknown; key: string | null }[];
+  sent: {
+    op: "review" | "apply";
+    scope?: "mine";
+    body: unknown;
+    key: string | null;
+  }[];
+  /** Called once after the next review is answered: something changing before the save. */
+  afterReview?: () => void;
   /** Saves already answered, by Idempotency-Key. */
   answered: Map<string, unknown>;
   operations: number;
@@ -38,6 +51,8 @@ export type ToolPermissionsServer = {
 
 const PATH =
   "*/api/v2/organizations/:organizationId/tool-permissions/:appId/:op";
+const MINE_PATH =
+  "*/api/v2/organizations/:organizationId/people/:personId/tool-permissions/:appId/:op";
 
 function problem(status: number, code: string, detail: string) {
   return HttpResponse.json(
@@ -66,9 +81,11 @@ function levelOf(level: string, readOnly: boolean, read: boolean) {
 }
 
 const STRICTNESS: Record<string, number> = {
-  members_choose: 0,
-  always_ask: 1,
-  blocked: 2,
+  always_allow: 0,
+  needs_approval: 1,
+  members_choose: 1,
+  always_ask: 2,
+  blocked: 3,
 };
 
 /** What a proposal would do, worked out as the server does, from what is set now. */
@@ -132,9 +149,154 @@ export function reviewOf(
   };
 }
 
-/** The two handlers, answering for `state` and recording what they were sent. */
+/**
+ * What a person's proposal for their own Bots would do, as the server works it out
+ * (`reviewToolPermissions` at scope mine): an action Read only or an admin's Blocked holds is locked,
+ * and naming one is refused; under an admin's Always ask only a stricter level is taken.
+ */
+export function reviewMineOf(
+  state: ToolPermissionsServer,
+  proposal: { changes?: { toolName: string; level: string }[] },
+): ToolPermissionsReview | { refused: string } {
+  const readOnly = state.app.organizationReadOnly;
+  const changed = new Map(
+    (proposal.changes ?? []).map((change) => [change.toolName, change.level]),
+  );
+  if (changed.size === 0) return { refused: "Choose at least one change." };
+  const effectiveOf = (own: string, everybody: string | undefined) =>
+    everybody === "blocked"
+      ? "blocked"
+      : everybody === "always_ask" && own !== "blocked"
+        ? "always_ask"
+        : own;
+  const rows: ToolPermissionsReviewRow[] = [];
+  for (const tool of state.app.tools ?? []) {
+    const group = actionGroupOf(tool);
+    const blocked = readOnly && group !== "read";
+    const everybody = state.levels[tool.name];
+    const stored = state.mine[tool.name] ?? "needs_approval";
+    const wanted = changed.get(tool.name);
+    const locked = blocked
+      ? {
+          reason: `Your admin made ${state.app.title} read-only for everyone in the organization.`,
+        }
+      : everybody === "blocked"
+        ? {
+            reason: "Your admin blocked this for everyone in the organization.",
+          }
+        : null;
+    if (wanted !== undefined && locked)
+      return { refused: `You can't change ${tool.name}.` };
+    if (
+      wanted !== undefined &&
+      everybody === "always_ask" &&
+      (STRICTNESS[wanted] ?? 0) < (STRICTNESS.always_ask ?? 0)
+    )
+      return { refused: `You can only block ${tool.name}.` };
+    const after = wanted ?? stored;
+    const was = {
+      stored,
+      effective: blocked ? "blocked" : effectiveOf(stored, everybody),
+      blockedByReadOnly: blocked,
+    };
+    const will = {
+      stored: after,
+      effective: blocked ? "blocked" : effectiveOf(after, everybody),
+      blockedByReadOnly: blocked,
+    };
+    const delta =
+      (STRICTNESS[will.effective] ?? 0) - (STRICTNESS[was.effective] ?? 0);
+    rows.push({
+      toolName: tool.name,
+      ref: `${state.app.id}/${tool.name}`,
+      description: tool.description ?? "",
+      group,
+      before: was,
+      after: will,
+      transition: delta > 0 ? "tightens" : delta < 0 ? "loosens" : "unchanged",
+      locked,
+    } as ToolPermissionsReviewRow);
+  }
+  const reads = rows.filter((row) => row.group === "read").length;
+  const willChange = rows.filter(
+    (row) => row.transition !== "unchanged",
+  ).length;
+  return {
+    appId: state.app.id,
+    appName: state.app.title,
+    scope: "mine",
+    readOnly: null,
+    totals: {
+      actions: rows.length,
+      reads,
+      changes: rows.length - reads,
+      willChange,
+      alreadyBlocked: rows.filter(
+        (row) => row.group !== "read" && row.before.effective === "blocked",
+      ).length,
+      unchanged: rows.length - willChange,
+    },
+    loosens: rows.some((row) => row.transition === "loosens"),
+    rows,
+    reviewToken: `mine:${JSON.stringify([proposal, readOnly, state.levels, state.mine])}`,
+  } as ToolPermissionsReview;
+}
+
+function afterReview(state: ToolPermissionsServer) {
+  const then = state.afterReview;
+  state.afterReview = undefined;
+  then?.();
+}
+
+/** The handlers, answering for `state` and recording what they were sent. */
 export function toolPermissionsHandlers(state: ToolPermissionsServer) {
   return [
+    http.post(MINE_PATH, async ({ request, params }) => {
+      if (params.appId !== state.app.id || params.personId !== "me")
+        return HttpResponse.json({ detail: "No such app." }, { status: 404 });
+      const key = request.headers.get("idempotency-key");
+      const raw = await request.json();
+      if (params.op === "review") {
+        state.sent.push({ op: "review", scope: "mine", body: raw, key });
+        const review = reviewMineOf(
+          state,
+          ReviewToolPermissionsBody.parse(raw),
+        );
+        if ("refused" in review)
+          return problem(400, "INVALID_TOOL_PERMISSIONS", review.refused);
+        const answer = ReviewToolPermissionsResponse.parse(review);
+        afterReview(state);
+        return HttpResponse.json(answer);
+      }
+      if (params.op !== "apply")
+        return HttpResponse.json({ detail: "Not here." }, { status: 404 });
+      state.sent.push({ op: "apply", scope: "mine", body: raw, key });
+      if (!key)
+        return HttpResponse.json({ detail: "Key needed." }, { status: 400 });
+      const again = state.answered.get(key);
+      if (again) return HttpResponse.json(again);
+      const { reviewToken, ...proposal } = ApplyToolPermissionsBody.parse(raw);
+      const review = reviewMineOf(state, proposal);
+      if ("refused" in review)
+        return problem(400, "INVALID_TOOL_PERMISSIONS", review.refused);
+      if (review.reviewToken !== reviewToken)
+        return problem(
+          409,
+          "REVIEW_OUTDATED",
+          `${state.app.title}'s permissions changed since you reviewed them. Nothing was saved. Review the changes again.`,
+        );
+      for (const change of proposal.changes ?? [])
+        if (change.level === "needs_approval")
+          delete state.mine[change.toolName];
+        else state.mine[change.toolName] = change.level;
+      state.operations += 1;
+      const answer = ApplyToolPermissionsResponse.parse({
+        operationId: `op_${state.operations}`,
+        review,
+      });
+      state.answered.set(key, answer);
+      return HttpResponse.json(answer);
+    }),
     http.post(PATH, async ({ request, params }) => {
       if (params.appId !== state.app.id)
         return HttpResponse.json({ detail: "No such app." }, { status: 404 });
@@ -151,11 +313,11 @@ export function toolPermissionsHandlers(state: ToolPermissionsServer) {
             `Couldn't load ${state.app.title}'s actions, so nothing was changed. Try again in a moment.`,
           );
         }
-        return HttpResponse.json(
-          ReviewOrganizationToolPermissionsResponse.parse(
-            reviewOf(state, body),
-          ),
+        const answer = ReviewOrganizationToolPermissionsResponse.parse(
+          reviewOf(state, body),
         );
+        afterReview(state);
+        return HttpResponse.json(answer);
       }
       if (params.op !== "apply")
         return HttpResponse.json({ detail: "Not here." }, { status: 404 });
@@ -231,6 +393,7 @@ export function googleCalendar(): ToolPermissionsServer {
       GOOGLECALENDAR_CHANGE_01: "blocked",
       GOOGLECALENDAR_CHANGE_02: "blocked",
     },
+    mine: {},
     catalogUnavailable: 0,
     sent: [],
     answered: new Map(),

@@ -217,6 +217,41 @@ blocking every deleting action, the Bot uses `set_tool_permissions`, again on on
 runs in a routine.
 See [Using OpenBot, "Review a Bot's change in one card"](using-openbot.md#review-a-bots-change-in-one-card).
 
+## Turn a kind of action on or off
+
+Under **Action permissions** on a connector's page, each kind of action the connector has gets a row
+with a switch: **Reads**, **Deleting**, **Sending**, **Sharing**, **Publishing**, **Payments**,
+**Sign-in details**, **Security settings** and **Other changes**. A connector with no action of a
+kind has no row for it. Each row says how many actions it covers. OpenBot sorts actions into kinds
+from what the connector says about each one, the same way Read only and the Bot's changes do, never
+from an action's name on screen. It can miss a case: an action it can't place is an Other change.
+
+- **Off** blocks every action of that kind.
+- **On** puts every action of that kind back to its default.
+
+Where only some of a kind are blocked, the row says **Some blocked** with how many, and the switch
+stays on. Press it once to block them all, and again to put them all back.
+
+The switch saves at once, through the same review as a Bot's change, without a card: you are making
+the change yourself. Under the rows, a line says what changed, such as "Deleting is off for
+everyone's Bots. 3 actions blocked." If something changed between the review and the save, OpenBot
+works the review out again once and saves that. Each action's own select under **Tools** stays for
+anything finer.
+
+| Where | Applies to | Off | On |
+| --- | --- | --- | --- |
+| **Admin → Connectors**, then the connector | Everyone's Bots | Blocked for everybody | **Members choose** |
+| **Connectors** in the sidebar, then the connector | Your Bots | Blocked for your Bots | **Needs approval**, or **Always ask** where an admin set that |
+
+A row can't be switched, and says why, when something above it holds every one of its actions: Read
+only (**Blocked by Read only**), an admin who blocked them for everybody (**Set by your admin**), or an
+admin who turned off personal rules. Where only some are held, the row says how many, and the switch
+changes the rest. Reads always stay switchable under Read only.
+
+A Bot can do the same for you: "Turn off sharing for Google Calendar", or "Turn deleting back on for
+everyone's Bots". It uses `manage_approval_rules` (`set_tool_permissions` with a `group`), and asks
+on one card first.
+
 ## The move rule
 
 Some Bots carry a rule marked as the move rule. Its row says: "This Bot asks before every change and

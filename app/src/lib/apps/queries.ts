@@ -35,6 +35,9 @@ export const appKeys = {
   /** One app's actions a page at a time, for one search. */
   tools: (appId: string, search: string) =>
     ["plugins", "apps", "tools", appId, { search }] as const,
+  /** Every one of an app's actions at once, read page after page: its own key, a list, not pages. */
+  everyTool: (appId: string) =>
+    ["plugins", "apps", "every-tool", appId] as const,
 };
 
 /** One page of an app's actions, where the next starts, and how many match across every page. */
@@ -79,6 +82,28 @@ export function appToolsQueryOptions(appId: string, search = "") {
 
 /** The most a page holds, so a whole list takes as few requests as it can. */
 const PAGE = 100;
+
+/**
+ * Every one of an app's actions, read from listAppTools page after page until the last: for a screen
+ * that works something out from all of them at once (the kinds of action on a connector's page, and
+ * how many of each), so an action past any page counts. A page that fails fails the read: a part of
+ * the catalog is never shown as all of it.
+ */
+export function everyAppToolQueryOptions(appId: string) {
+  return queryOptions({
+    queryKey: appKeys.everyTool(appId),
+    queryFn: ({ signal }): Promise<AppTool[]> =>
+      everyPage(async (cursor) => {
+        const page = await listAppTools(
+          organizationId(),
+          appId,
+          { limit: PAGE, ...(cursor ? { cursor } : {}) },
+          { signal, fallback: "Couldn't load this connector's actions." },
+        );
+        return { items: page.tools, nextCursor: page.nextCursor };
+      }),
+  });
+}
 
 /**
  * How apps are set up on this OpenBot: whether the directory is available and which service it

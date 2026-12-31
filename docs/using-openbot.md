@@ -173,6 +173,14 @@ conversation keeps what happened, so it reads the same when you come back to it.
 For what Read only does and who it covers, see
 [Approvals, "Read only for a connector"](approvals.md#read-only-for-a-connector).
 
+You can also turn a whole kind of action on or off yourself, without a card. On a connector's page,
+under **Action permissions**, each kind (**Reads**, **Deleting**, **Sending**, **Sharing** and so on)
+has a switch. Off blocks every action of that kind; On puts them back to their default. An admin
+sets them for everyone's Bots in **Admin → Connectors**, and you set them for your own Bots under
+**Connectors** in the sidebar. Ask a Bot, "Turn off sharing for Google Calendar", and it asks on one
+card first. See
+[Approvals, "Turn a kind of action on or off"](approvals.md#turn-a-kind-of-action-on-or-off).
+
 ## When a question says "Not answered"
 
 A Bot can put a question in the conversation: something to approve, a choice, a form, or a Bot or

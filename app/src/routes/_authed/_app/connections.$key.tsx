@@ -23,6 +23,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { ActionPermissionsSection } from "@/components/manage/action-permissions-section";
 import { AddedServerRows } from "@/components/manage/added-server-rows";
 import { AppToolRows } from "@/components/manage/app-tool-rows";
 import { OrganizationAppSwitch } from "@/components/manage/organization-app-switch";
@@ -1171,15 +1172,24 @@ function YourActions({
 }) {
   if (!server || server.tools.length === 0) return null;
   return (
-    <PageSection title="Actions">
-      <AppToolRows
-        appId={appId}
-        appName={server.title}
-        levelsFor="me"
-        listed={[]}
-        personal={false}
-      />
-    </PageSection>
+    <>
+      {/*
+       * A switch per kind of action for the person's own Bots, above the actions. Only from a server
+       * that says whether the connector is read-only: an older one has no review to save through.
+       */}
+      {server.organizationReadOnly !== undefined ? (
+        <ActionPermissionsSection appId={appId} scope="mine" />
+      ) : null}
+      <PageSection title="Actions">
+        <AppToolRows
+          appId={appId}
+          appName={server.title}
+          levelsFor="me"
+          listed={[]}
+          personal={false}
+        />
+      </PageSection>
+    </>
   );
 }
 
