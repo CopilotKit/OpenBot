@@ -1,9 +1,4 @@
-import {
-  type ComponentProps,
-  type ComponentType,
-  useLayoutEffect,
-  useRef,
-} from "react";
+import { useLayoutEffect, useRef } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import {
   IconArrowUpRight,
@@ -15,20 +10,13 @@ import {
 import { firstWordsFor } from "@/lib/bot-maker";
 import { finishAttributes } from "@/lib/finish";
 
-/*
- * BotOrb takes the finish to draw from the new design's orbs (A1); this reads the prop until that
- * lands everywhere, as the finish picker does.
- */
-const Orb = BotOrb as ComponentType<
-  ComponentProps<typeof BotOrb> & { finish?: string | null }
->;
-
 /** What a Bot's first view needs to know of it. A connected agent has all of it too. */
 export type GreetedBot = {
   id: string;
   name: string;
   avatarSeed: string;
-  finish?: string | null;
+  /** The finish the Bot saved: pass the Bot's own, `null` only when it has none saved. */
+  finish: string | null | undefined;
   roleDescription: string;
 };
 
@@ -84,7 +72,7 @@ export function FirstGreeting({
       {...finishAttributes(bot.avatarSeed, bot.finish)}
     >
       <span className="first-greeting-orb" ref={orb}>
-        <Orb
+        <BotOrb
           finish={bot.finish}
           name={bot.name}
           seed={bot.avatarSeed}

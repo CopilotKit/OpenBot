@@ -9,8 +9,6 @@ import {
 import { type FinishName, finishNamed } from "@openbot/tokens/finishes";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  type ComponentProps,
-  type ComponentType,
   type FormEvent,
   type ReactNode,
   useEffect,
@@ -104,11 +102,6 @@ import { queryClient } from "@/query-client";
  * closes on About, and About closes the dialog. A sub-screen returns focus to the row that opened it,
  * and closing returns it to what opened the dialog (else the + that makes a Bot).
  */
-
-/** BotOrb takes the finish to draw from the new design's orbs (A1); read here until that lands. */
-const Orb = BotOrb as ComponentType<
-  ComponentProps<typeof BotOrb> & { finish?: string | null }
->;
 
 type Screen =
   | "about"
@@ -907,7 +900,7 @@ function MakerFlow({
             detail={one.summary}
             key={one.id}
             leading={
-              <Orb
+              <BotOrb
                 finish={one.finish}
                 name={one.name}
                 seed={`template:${one.id}`}
