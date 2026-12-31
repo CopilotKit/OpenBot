@@ -27,7 +27,6 @@ import {
   lastRunLine,
   nextLookLine,
   notUsefulRequest,
-  ON_CHIEF_OF_STAFF_SCHEDULE,
   offersFeedback,
   offLine,
   originWords,
@@ -236,8 +235,12 @@ describe("the Chief of Staff's schedule", () => {
     ).toContain("CHIEF_OF_STAFF_DEFAULT_WORDS");
     const page = web("src", "components", "chief-of-staff", "page-frame.tsx");
     expect(page).toContain(`"${WHAT_IT_DOES}"`);
-    expect(web("src", "lib", "routines", "merged.ts")).toContain(
-      ON_CHIEF_OF_STAFF_SCHEDULE,
+    // Whose schedule a Bot looks on is said from the one source both apps read, in either design.
+    expect(web("src", "lib", "inbox", "design-words.ts")).toContain(
+      "@openbot/shared/inbox-words",
+    );
+    expect(web("src", "lib", "inbox", "old-design-words.ts")).toContain(
+      "@openbot/shared/old-design-words",
     );
   });
 
@@ -308,7 +311,8 @@ describe("the Chief of Staff's schedule", () => {
     expect(screen).not.toMatch(/setUpChiefOfStaff\([^)]*intervalMinutes/);
     // A covered Bot's Proactivity says whose schedule it looks on, with the way to change it.
     const proactivity = source("app", "bot-proactivity.tsx");
-    expect(proactivity).toContain("ON_CHIEF_OF_STAFF_SCHEDULE");
+    expect(proactivity).toContain("checksWords(useRedesign(signedIn).on)");
+    expect(proactivity).toContain("title={words.onSchedule}");
     expect(proactivity).toContain('router.push("/chief-of-staff")');
   });
 });

@@ -18,6 +18,7 @@
  * Imports nothing that needs a phone, so the tests read it.
  */
 import type { TaskListEntry, TaskListPage } from "./api/generated/model";
+import { OLD_INBOX_WORDS } from "./shared-copy/old-design-words";
 import { WAITS_ON_YOU } from "./tasks";
 
 /** Which part of the list an entry is in. */
@@ -282,12 +283,15 @@ export function needsYouCount(list: TaskList): number {
     : list.needs_you.length;
 }
 
-/** The tab's name, and the parts' headings, as the web app's Tasks tab says them. */
+/**
+ * The tab's name, and the parts' headings, as the web app's Tasks tab says them. The Tasks tab is the old design's
+ * (app/approvals.tsx draws the Inbox in the new one), so its headings are the old design's words.
+ */
 export const TASKS_TITLE = "Tasks";
 export const SECTION_TITLES: Record<TaskSection, string> = {
-  needs_you: "Needs you",
-  being_handled: "Being handled",
-  done: "Done",
+  needs_you: OLD_INBOX_WORDS.needsYou,
+  being_handled: OLD_INBOX_WORDS.beingHandled,
+  done: OLD_INBOX_WORDS.done,
 };
 
 /** A part's heading with how many are in it: "Needs you · 3". */

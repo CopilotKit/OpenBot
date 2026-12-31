@@ -1,4 +1,3 @@
-import { formatTime } from "../src/shared-copy/tool-name";
 /**
  * Proactivity 2 on the phone: the Tasks tab lists what the web app's Tasks tab lists, in the same three parts with Now
  * first; a swiped-away item can be brought back until Undo goes and comes back if the hide fails; a Now push opens its
@@ -27,7 +26,9 @@ import {
   wakeWords,
   watchesLine,
 } from "../src/proactivity";
-import { zoneName } from "../src/shared-copy/tool-name";
+import { checksWords } from "../src/shared-copy/inbox-words";
+import { formatTime, zoneName } from "../src/shared-copy/tool-name";
+import { tabsOf } from "../src/tabs-model";
 import {
   buildTaskList,
   needsYouCount,
@@ -257,11 +258,14 @@ describe("the Tasks tab lists what the web app's Tasks tab lists", () => {
     for (const draft of ["proactivity-contracts.ts", "proactivity-reads.ts"])
       expect(existsSync(join(import.meta.dir, "..", "src", draft))).toBe(false);
     expect(source("src", "waiting-count.ts")).toContain("needsYouCount(");
-    const tabs = source("app", "(tabs)", "_layout.tsx");
-    expect(tabs).toContain(
-      "<NativeTabs.Trigger.Label hidden>Tasks</NativeTabs.Trigger.Label>",
+    // The tabs are drawn from src/tabs-model.ts: in today's design the counting tab is Tasks, an icon with no word
+    // under it, in the (notifications) route group.
+    expect(source("app", "(tabs)", "_layout.tsx")).toContain("tabsOf(on)");
+    const tasksTab = tabsOf(false).find(
+      (tab) => tab.route === "(notifications)",
     );
-    expect(tabs).toContain('name="(notifications)"');
+    expect(tasksTab?.label).toBe("Tasks");
+    expect(tasksTab?.labelShown).toBe(false);
   });
 });
 
@@ -600,11 +604,14 @@ describe("a Bot's Proactivity at a phone's size", () => {
   });
 
   test("says its status and what it watches in plain words", () => {
-    expect(proactiveLine(false, false, 60)).toBe(
+    expect(proactiveLine(false, false, 60, checksWords(true))).toBe(
       "Off. It doesn't look until you turn it on.",
     );
-    expect(proactiveLine(true, true)).toBe(
+    expect(proactiveLine(true, true, undefined, checksWords(false))).toBe(
       "Looks on your Chief of Staff's schedule and tells you when something needs you.",
+    );
+    expect(proactiveLine(true, true, undefined, checksWords(true))).toBe(
+      "Looks on your checks across Bots' schedule and tells you when something needs your attention.",
     );
     expect(watchesLine({ subject: " ", focus: "" })).toEqual({
       title: "Everything it can read",

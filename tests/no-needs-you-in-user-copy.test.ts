@@ -17,7 +17,9 @@ setDefaultTimeout(15_000);
  * label, aria-label and title attributes, and a short string that is a label on its own. Not read:
  * comments, code names (`needsYou`, `needs_you`, `being_handled`, which the API keeps), tests, and
  * the files of the old design below, which render only while the redesign switch is off and go
- * with it. OpenBot Mobile has its own list (mobile/).
+ * with it. OpenBot Mobile is read the same way (mobile/src, mobile/app), with its own old-design files listed
+ * below, and its words come from the same place as the web app's (shared/inbox-words.ts, copied into
+ * mobile/src/shared-copy/).
  *
  * The same holds for the Chief of Staff's schedule: what the Chief of Staff did across the Bots is
  * Checks across Bots, so a Bot that reports to them looks "on your checks across Bots' schedule"
@@ -43,6 +45,10 @@ const DOCS_LABEL =
 export const OLD_DESIGN: Record<string, string> = {
   "app/src/lib/inbox/old-design-words.ts":
     "the old words a shared card shows only while the switch is off (usePlaceWords)",
+  "shared/old-design-words.ts":
+    "the old words both apps show only while the switch is off, the one source of them",
+  "mobile/src/shared-copy/old-design-words.ts":
+    "the phone's copy of shared/old-design-words.ts, written by scripts/generate-mobile-shared.ts",
   "app/src/components/app-sidebar/chief-of-staff-row.tsx":
     "the old sidebar's Needs you and Chief of Staff rows (app-sidebar's conversations panel); the new design's rail has Inbox",
   "app/src/components/chief-of-staff/tasks-tab.tsx":
@@ -60,6 +66,9 @@ export const OLD_DESIGN_FOLDERS: Record<string, string> = {
 const oldDesign = (path: string) =>
   path in OLD_DESIGN ||
   Object.keys(OLD_DESIGN_FOLDERS).some((folder) => path.startsWith(folder));
+
+/** Where the words a person reads are written: the web app, the shared copy and the phone. */
+const SOURCE_ROOTS = ["app/src", "shared", "mobile/src", "mobile/app"];
 
 function* files(directory: string, pattern: RegExp): Generator<string> {
   for (const name of readdirSync(directory)) {
@@ -154,8 +163,8 @@ export function docsSayingOldWords(path: string, text: string): string[] {
     );
 }
 
-test("no label a person reads in the docs, the web app or the shared copy says Needs you or Being handled", () => {
-  const source = ["app/src", "shared"].flatMap((root) =>
+test("no label a person reads in the docs, the web app, the phone or the shared copy says Needs you or Being handled", () => {
+  const source = SOURCE_ROOTS.flatMap((root) =>
     [...files(join(REPO, root), /\.tsx?$/)]
       .filter((path) => !oldDesign(relative(REPO, path)))
       .flatMap((path) => sayingOldWords(path, readFileSync(path, "utf8"))),
@@ -166,8 +175,8 @@ test("no label a person reads in the docs, the web app or the shared copy says N
   expect([...docs, ...source]).toEqual([]);
 });
 
-test("no string the web app, the shared copy or the docs show says the Chief of Staff's schedule", () => {
-  const source = ["app/src", "shared"].flatMap((root) =>
+test("no string the web app, the phone, the shared copy or the docs show says the Chief of Staff's schedule", () => {
+  const source = SOURCE_ROOTS.flatMap((root) =>
     [...files(join(REPO, root), /\.tsx?$/)]
       .filter((path) => !oldDesign(relative(REPO, path)))
       .flatMap((path) => sayingOldSchedule(path, readFileSync(path, "utf8"))),

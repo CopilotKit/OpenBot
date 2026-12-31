@@ -23,6 +23,7 @@ import type {
   ProactivityLook,
   ProactivityWake,
 } from "./api/generated/model";
+import type { ChecksWords } from "./shared-copy/inbox-words";
 import {
   activityLookRun,
   CHIEF_OF_STAFF_DEFAULT,
@@ -204,16 +205,25 @@ export function itemConversationToOpen(
 
 /** Where a covered Bot's items go: the two a person can pick. A route the server names that this app doesn't know is "other". */
 export type Route = "reports" | "direct";
-export const ROUTES: readonly { value: Route; label: string }[] = [
-  { value: "reports", label: "Reports to Chief of Staff" },
-  { value: "direct", label: "Reaches me directly" },
-];
+/** The two, in the words of the design that is on (`checksWords`, ./shared-copy/inbox-words.ts). */
+export function routes(
+  words: Pick<ChecksWords, "reportsTo">,
+): readonly { value: Route; label: string }[] {
+  return [
+    { value: "reports", label: words.reportsTo },
+    { value: "direct", label: "Reaches me directly" },
+  ];
+}
 export function routeOf(route: string): Route | "other" {
   return route === "reports" || route === "direct" ? route : "other";
 }
-export function routeLabel(route: string): string {
+export function routeLabel(
+  route: string,
+  words: Pick<ChecksWords, "reportsTo">,
+): string {
   return (
-    ROUTES.find((each) => each.value === route)?.label ?? "Set on the web app"
+    routes(words).find((each) => each.value === route)?.label ??
+    "Set on the web app"
   );
 }
 
@@ -339,9 +349,6 @@ export function coversLine(covered: number, intervalMinutes?: number): string {
     : `${covers} Looks ${scheduleLabel(intervalMinutes).toLowerCase()}.`;
 }
 
-/** What a Bot's proactivity says while it looks on the person's Chief of Staff's schedule. */
-export const ON_CHIEF_OF_STAFF_SCHEDULE = "On your Chief of Staff's schedule";
-
 /**
  * Whether a Bot's proactivity looks on the Chief of Staff's schedule: any of its check-ins that says it
  * follows it. A server from before sends no `followsChiefOfStaff`, which is its own schedule.
@@ -359,17 +366,18 @@ export const NEW_BOTS_JOIN = "New Bots you start using join switched on.";
 
 /**
  * A Bot's Proactivity switch, said in the present tense as the web app's tab says it: how often it looks while it is
- * on, on the Chief of Staff's schedule or its own.
+ * on, on the schedule of the checks across Bots (`words`, the design's) or its own.
  */
 export function proactiveLine(
   on: boolean,
   follows: boolean,
-  intervalMinutes?: number,
+  intervalMinutes: number | undefined,
+  words: Pick<ChecksWords, "looksOnSchedule">,
 ): string {
   if (!on) return "Off. It doesn't look until you turn it on.";
-  const when = follows
-    ? "on your Chief of Staff's schedule"
-    : intervalMinutes === undefined
+  if (follows) return words.looksOnSchedule;
+  const when =
+    intervalMinutes === undefined
       ? "on its schedule"
       : scheduleLabel(intervalMinutes).toLowerCase();
   return `Looks ${when} and tells you when something needs you.`;

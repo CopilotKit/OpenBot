@@ -7,6 +7,7 @@
  */
 import type { BotActivity, BotActivityItem, Task } from "./api/generated/model";
 import { stoppedLabel } from "./routines";
+import { INBOX_WORDS, type ListWords } from "./shared-copy/inbox-words";
 
 export type ActivityGroupId =
   | "needs_you"
@@ -22,7 +23,7 @@ export const ACTIVITY_GROUPS: readonly {
   id: ActivityGroupId;
   title: string;
 }[] = [
-  { id: "needs_you", title: "Needs you" },
+  { id: "needs_you", title: INBOX_WORDS.review },
   { id: "working", title: "Working" },
   { id: "scheduled", title: "Scheduled" },
   { id: "done", title: "Done" },
@@ -134,13 +135,17 @@ const at = (entry: ActivityEntry) =>
  * listed once, as the task. Newest first in each group, scheduled runs soonest first, and Recurring keeps
  * routines, then the goals that run only when asked.
  */
-export function groupActivity({
-  activity,
-  tasks,
-}: {
-  activity: BotActivity;
-  tasks: readonly Task[];
-}): ActivityGroup[] {
+export function groupActivity(
+  {
+    activity,
+    tasks,
+  }: {
+    activity: BotActivity;
+    tasks: readonly Task[];
+  },
+  /** The design's words: needs_you's heading is For review in the new design, Needs you in the old. */
+  words: Pick<ListWords, "review">,
+): ActivityGroup[] {
   const groups: Record<ActivityGroupId, ActivityEntry[]> = {
     needs_you: [],
     working: [],
@@ -203,16 +208,20 @@ export function groupActivity({
 
   return ACTIVITY_GROUPS.map(({ id, title }) => ({
     id,
-    title,
+    title: id === "needs_you" ? words.review : title,
     entries: groups[id],
   })).filter((group) => group.entries.length > 0);
 }
 
-/** An item's second line: its kind, where it stands (or that it needs you), when, and its detail. */
-export function itemLine(item: BotActivityItem, when: string): string {
+/** An item's second line: its kind, where it stands (or that it needs the person, in the design's words), when, and its detail. */
+export function itemLine(
+  item: BotActivityItem,
+  when: string,
+  words: Pick<ListWords, "input">,
+): string {
   return [
     kindLabel(item.kind),
-    item.needsYou ? "needs you" : item.status,
+    item.needsYou ? words.input.toLowerCase() : item.status,
     when,
     item.detail,
   ]

@@ -78,12 +78,14 @@ import { openConversationWith } from "../src/open-conversation";
 import { followsChiefOfStaff, proactiveLine } from "../src/proactivity";
 import { queries } from "../src/queries";
 import { routineLines } from "../src/routines";
+import { checksWords, listWords } from "../src/shared-copy/inbox-words";
 import { useAction } from "../src/use-action";
 import { useBotActivity } from "../src/use-bot-activity";
 import { useBotContext } from "../src/use-bot-context";
 import { useLoad } from "../src/use-load";
 import { useNewestPages } from "../src/use-newest-pages";
 import { usePull } from "../src/use-pull";
+import { useRedesign } from "../src/use-redesign";
 import { dayHeading, timeOfDay } from "../src/when";
 
 type Showing = "conversations" | "settings";
@@ -121,6 +123,10 @@ export default function BotScreen() {
   );
   const activity = useBotActivity(botId, signedIn);
   const context = useBotContext(signedIn);
+  // Where things stand, whose schedule it looks on: in the words of the design that is on.
+  const newDesign = useRedesign(signedIn).on;
+  const list = listWords(newDesign);
+  const checks = checksWords(newDesign);
   const published = useLoad(
     queries.botPublication(botId),
     signedIn && !context.personal,
@@ -166,7 +172,10 @@ export default function BotScreen() {
   // Said only where somebody else has a Bots list of their own.
   const onlyYours = context.personal ? "" : " Only your list changes.";
   const doing = activity.data
-    ? activitySummary(activity.data.activity, groupActivity(activity.data))
+    ? activitySummary(
+        activity.data.activity,
+        groupActivity(activity.data, list),
+      )
     : undefined;
 
   async function setPaused(next: boolean) {
@@ -419,7 +428,7 @@ export default function BotScreen() {
           ) : (
             <View className="gap-6">
               {found?.length ? (
-                <Section title="Needs you">
+                <Section title={list.review}>
                   <Rows iconless>
                     {found.map((item) => (
                       <ItemRow
@@ -519,6 +528,7 @@ export default function BotScreen() {
                                 proactiveChecks.data.find(
                                   (check) => check.botId === botId,
                                 )?.intervalMinutes,
+                                checks,
                               )
                             : "What it watches, when it looks, and what it raised"
                       }

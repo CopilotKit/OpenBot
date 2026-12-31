@@ -10,8 +10,8 @@ import { MenuRow } from "./menu-row";
 import {
   coversLine,
   offLine,
-  ROUTES,
   routeLabel,
+  routes,
   SCHEDULE_REACHES,
   SCHEDULES,
   scheduleLabel,
@@ -19,6 +19,7 @@ import {
   WHAT_IT_IS,
 } from "./proactivity";
 import { queries } from "./queries";
+import { checksWords } from "./shared-copy/inbox-words";
 import {
   deviceTimeZone,
   deviceZoneDiffers,
@@ -26,6 +27,7 @@ import {
   zoneName,
 } from "./shared-copy/tool-name";
 import { useLoad } from "./use-load";
+import { useRedesign } from "./use-redesign";
 
 /**
  * What the Chief of Staff's screens share: the row that opens it, the notice that says proactivity is off, and the
@@ -244,6 +246,7 @@ export function CoverageRows({
   onRoute: (bot: ChiefOfStaffCoveredBot, route: "reports" | "direct") => void;
 }) {
   const seeds = useLoad(queries.bots()).data;
+  const words = checksWords(useRedesign().on);
   return (
     <Rows>
       {bots.flatMap((bot) => {
@@ -266,13 +269,13 @@ export function CoverageRows({
                 <MenuRow
                   key={`${bot.botId}:route`}
                   icon={IconRoute}
-                  title={routeLabel(shown.route)}
+                  title={routeLabel(shown.route, words)}
                   description={`Where what ${bot.name} raises goes`}
                   menuTitle={`Where ${bot.name} reports`}
                   disabled={disabled}
                   groups={[
                     {
-                      choices: ROUTES.map((route) => ({
+                      choices: routes(words).map((route) => ({
                         id: route.value,
                         title: route.label,
                         on: route.value === shown.route,
