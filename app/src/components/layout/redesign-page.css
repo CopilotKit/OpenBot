@@ -99,7 +99,8 @@
 }
 
 /* A page with an action: the title gives the action room at its right. */
-.redesign-page [data-slot="settings-bar"]:has([data-slot="page-action"])
+.redesign-page
+  [data-slot="settings-bar"]:has([data-slot="page-action"])
   [data-slot="page-heading"] {
   grid-column: 1 / 2;
   margin-inline-end: 12px;
@@ -219,16 +220,16 @@
   border-radius: var(--radius);
 }
 
-.redesign-page a[data-slot="item"]:hover,
-.redesign-page button[data-slot="item"]:hover,
-.redesign-page [data-slot="item"]:has(> a:only-child):hover {
-  background: var(--accent);
-}
-
 .redesign-page [data-slot="item"]:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
   box-shadow: none;
+}
+
+.redesign-page a[data-slot="item"]:hover,
+.redesign-page button[data-slot="item"]:hover,
+.redesign-page [data-slot="item"]:has(> a:only-child):hover {
+  background: var(--accent);
 }
 
 .redesign-page [data-slot="item-content"] {
@@ -374,32 +375,13 @@
   }
 }
 
-/* BUTTONS: the design's 36px button, 13px, in a page's body. */
-.redesign-page [data-slot="page-body"] [data-slot="button"][data-button-size="default"],
-.redesign-page [data-slot="page-action"] [data-slot="button"][data-button-size="default"],
-.redesign-page [data-slot="page-action"] [data-slot="button"][data-button-size="lg"] {
-  height: auto;
-  min-height: 36px;
-  padding: 7px 14px;
-  gap: 7px;
-  font-size: 13px;
-  font-weight: 540;
-  border-radius: var(--radius);
-}
-
-.redesign-page [data-slot="page-body"] [data-slot="button"][data-button-size="default"] svg,
-.redesign-page [data-slot="page-action"] [data-slot="button"] svg {
-  width: 16px;
-  height: 16px;
-}
-
 /* THE SEARCH FIELD at the top of a list (Admin settings, a group's own). */
 .redesign-page [data-slot="page-search"] {
   position: relative;
   margin: 4px 0 6px;
 }
 
-.redesign-page [data-slot="page-search"] svg {
+.redesign-page [data-slot="page-search"] > svg.icon {
   position: absolute;
   top: 13px;
   left: 12px;
@@ -427,6 +409,37 @@
 
 .redesign-page [data-slot="page-search"] input:focus-visible {
   box-shadow: 0 0 0 2px var(--ring);
+}
+
+/* BUTTONS: the design's 36px button, 13px, in a page's body. */
+.redesign-page
+  [data-slot="page-body"]
+  [data-slot="button"][data-button-size="default"],
+.redesign-page
+  [data-slot="page-action"]
+  [data-slot="button"][data-button-size="default"],
+.redesign-page
+  [data-slot="page-action"]
+  [data-slot="button"][data-button-size="lg"] {
+  height: auto;
+  min-height: 36px;
+  padding: 7px 14px;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 540;
+  border-radius: var(--radius);
+}
+
+.redesign-page
+  [data-slot="page-body"]
+  [data-slot="button"][data-button-size="default"]
+  svg,
+.redesign-page
+  [data-slot="page-action"]
+  [data-slot="button"][data-button-size]
+  svg {
+  width: 16px;
+  height: 16px;
 }
 
 /* A PHONE: one row of bar (Back, the title, the search), 44px targets, a 20px title. */
@@ -479,7 +492,8 @@
   }
 
   .redesign-page [data-slot="page-heading"],
-  .redesign-page [data-slot="settings-bar"]:has([data-slot="page-action"])
+  .redesign-page
+    [data-slot="settings-bar"]:has([data-slot="page-action"])
     [data-slot="page-heading"] {
     grid-area: 1 / 2;
     justify-content: center;
@@ -538,7 +552,11 @@
   padding: 3px;
   border: 0;
   border-radius: var(--radius-switch);
-  background: color-mix(in srgb, var(--muted-foreground) 64%, var(--background));
+  background: color-mix(
+    in srgb,
+    var(--muted-foreground) 64%,
+    var(--background)
+  );
   position: relative;
   transition: background-color 0.17s ease-out;
 }
@@ -547,7 +565,8 @@
   background: var(--enabled);
 }
 
-:root[data-redesign]:not([data-skin]) [data-slot="switch"][data-checked]::after {
+:root[data-redesign]:not([data-skin])
+  [data-slot="switch"][data-checked]::after {
   content: "";
   position: absolute;
   left: 5px;

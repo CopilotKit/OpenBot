@@ -12,7 +12,7 @@ import { useConversationBackLabel } from "@/lib/channels/conversation-name";
 import { appPageBeforeSettings, goBackToApp } from "@/lib/history-trail";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
-import { type ShellWidth, PageIntro } from "./page-parts";
+import { PageIntro, type ShellWidth } from "./page-parts";
 import { type BackButton, PageBackLink } from "./page-shell";
 
 /**
@@ -58,7 +58,8 @@ export function RedesignPage({
   const pathname = page ?? "";
   const settings = inSettings(pathname);
   const exists = (path: string) => routeExists(router, path);
-  const parent = backButton ?? (settings ? settingsParent(pathname) : undefined);
+  const parent =
+    backButton ?? (settings ? settingsParent(pathname) : undefined);
   const leave = useLeaveSettings(settings && !parent);
   const isGeneral = pathname === "/settings" || pathname === "/settings/";
   const sectionPage =
@@ -73,11 +74,7 @@ export function RedesignPage({
   }, [page]);
 
   return (
-    <div
-      className="redesign-page"
-      data-slot="page-shell"
-      data-width={width}
-    >
+    <div className="redesign-page" data-slot="page-shell" data-width={width}>
       <div data-slot="settings-bar">
         {parent ? (
           <PageBackLink back={parent} className="settings-back" />

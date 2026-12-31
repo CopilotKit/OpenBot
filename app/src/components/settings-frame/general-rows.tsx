@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
 import {
+  type Icon,
   IconAdjustments,
   IconAnalytics,
   IconBell,
@@ -9,7 +10,6 @@ import {
   IconChevronRight,
   IconCreditCard,
   IconDownload,
-  type Icon,
   IconInbox,
   IconOrganization,
   IconPlug,
@@ -21,16 +21,15 @@ import {
 import { PageRows, PageSection } from "@/components/layout/page-parts";
 import { routeExists } from "@/components/layout/redesign-page";
 import { ThemeRow } from "@/components/settings/theme-row";
-import {
-  Item,
-  ItemContent,
-  ItemMedia,
-  ItemTitle,
-} from "@/components/ui/item";
+import { Item, ItemContent, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { useCurrentOrganizationName } from "@/lib/organizations/queries";
-import { SETTINGS_SECTIONS, type SettingsSection, sectionAddress } from "./places";
+import {
+  SETTINGS_SECTIONS,
+  type SettingsSection,
+  sectionAddress,
+} from "./places";
 
 type Row = {
   key: string;
@@ -104,7 +103,12 @@ export function GeneralRows() {
       icon: IconUserAccount,
       to: ["/bots"],
     },
-    { key: "artifacts", title: "Artifacts", icon: IconCanvas, to: ["/artifacts"] },
+    {
+      key: "artifacts",
+      title: "Artifacts",
+      icon: IconCanvas,
+      to: ["/artifacts"],
+    },
     { key: "inbox", title: "Inbox", icon: IconInbox, to: ["/inbox"] },
   ];
 
@@ -145,7 +149,9 @@ export function GeneralRows() {
   const bots = draw(yourBots);
   return (
     <>
-      <PageSection title="Preferences">{draw(preferences, <ThemeRow />)}</PageSection>
+      <PageSection title="Preferences">
+        {draw(preferences, <ThemeRow />)}
+      </PageSection>
       {bots ? (
         <PageSection className="hidden phone:block" title="Your Bots">
           {bots}

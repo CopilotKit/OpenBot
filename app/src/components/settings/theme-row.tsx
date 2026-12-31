@@ -9,7 +9,6 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Segmented } from "@/components/ui/segmented";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import {
   Select,
   SelectContent,
@@ -17,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { THEME_PREFERENCES, type ThemePreference } from "@/lib/theme";
 
 const THEME_NAMES: Record<ThemePreference, string> = {

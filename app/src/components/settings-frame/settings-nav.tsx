@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import {
+  type Icon,
   IconAdjustments,
   IconAnalytics,
   IconBell,
   IconCreditCard,
-  type Icon,
   IconOrganization,
   IconPlug,
   IconShield,

@@ -16,13 +16,13 @@ import {
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
-import { ClosePage, RedesignPage } from "./redesign-page";
 import {
   PageColumn,
   PageHeader,
   type ShellWidth,
   WIDE_COLUMN,
 } from "./page-parts";
+import { ClosePage, RedesignPage } from "./redesign-page";
 import { SidebarToggle, useSidebarToggleVisible } from "./sidebar-toggle";
 
 /**

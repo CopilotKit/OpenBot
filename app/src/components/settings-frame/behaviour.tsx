@@ -75,7 +75,8 @@ export function SettingsBehaviour() {
       const target = event.target as HTMLElement | null;
       if (
         target instanceof HTMLInputElement &&
-        (target.type === "search" || target.closest('[data-slot="page-search"]'))
+        (target.type === "search" ||
+          target.closest('[data-slot="page-search"]'))
       ) {
         if (target.value !== "") return clearField(target, event);
       } else if (

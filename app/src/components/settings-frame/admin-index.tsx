@@ -6,12 +6,7 @@ import type {
 } from "@/components/admin/admin-sections";
 import { IconChevronRight, IconSearch } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-parts";
-import {
-  Item,
-  ItemContent,
-  ItemMedia,
-  ItemTitle,
-} from "@/components/ui/item";
+import { Item, ItemContent, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { useKeptFilter } from "./behaviour";
 import { ADMIN_SYNONYMS, matchesSearch } from "./places";
@@ -133,8 +128,9 @@ export function AdminSettingsIndex({
           No matching settings.
         </p>
       ) : null}
-      {shown.map((group) => {
-        const rows = (
+      {shown.map((group) => (
+        // The everyday pages lead with no label, as the design has them.
+        <PageSection key={group.title ?? ""} title={group.title ?? undefined}>
           <PageRows>
             {group.items.map(({ item }, index) => (
               <Fragment key={item.title}>
@@ -155,17 +151,8 @@ export function AdminSettingsIndex({
               </Fragment>
             ))}
           </PageRows>
-        );
-        return group.title ? (
-          <PageSection key={group.title} title={group.title}>
-            {rows}
-          </PageSection>
-        ) : (
-          <section data-slot="page-section" key="first">
-            {rows}
-          </section>
-        );
-      })}
+        </PageSection>
+      ))}
     </>
   );
 }
