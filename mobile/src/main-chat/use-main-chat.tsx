@@ -152,11 +152,13 @@ export function useMainChat(input: MainChatInput): MainChat {
             .filter(
               (message) => message.role === "person" || message.role === "bot",
             )
-            .map((message) => ({
-              id: message.id,
-              from: message.role === "person" ? "person" : "bot",
-              tag: tags.get(message.id) ?? null,
-            }))
+            .map(
+              (message): WorkEntry => ({
+                id: message.id,
+                from: message.role === "person" ? "person" : "bot",
+                tag: tags.get(message.id) ?? null,
+              }),
+            )
             .reverse()
         : [],
     [on, input.messages, tags],

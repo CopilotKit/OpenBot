@@ -1,4 +1,4 @@
-import MenuView from "@expo/ui/community/menu";
+import MenuView, { type MenuAction } from "@expo/ui/community/menu";
 import { type ReactNode, useState } from "react";
 import {
   ActivityIndicator,
@@ -78,7 +78,7 @@ export type ComposerMenuRow = {
   id: string;
   title: string;
   /** An SF Symbol on iOS. */
-  image?: string;
+  image?: MenuAction["image"];
   onPress: () => void;
 };
 
@@ -410,18 +410,20 @@ function NewComposer({
     (bot) => !tagged.some((one) => one.id === bot.id),
   );
   // The + menu: attaching, then what this chat adds (Hand back).
-  const plus = [
+  const plus: MenuAction[] = [
     ...(onAttach
-      ? [
+      ? ([
           { id: "photos", title: "Photo Library", image: "photo" },
           { id: "files", title: "Files", image: "folder" },
-        ]
+        ] as const)
       : []),
-    ...(menu ?? []).map((row) => ({
-      id: `row:${row.id}`,
-      title: row.title,
-      ...(row.image ? { image: row.image } : {}),
-    })),
+    ...(menu ?? []).map(
+      (row): MenuAction => ({
+        id: `row:${row.id}`,
+        title: row.title,
+        ...(row.image ? { image: row.image } : {}),
+      }),
+    ),
   ];
   const ready = canSend;
   const sendFill = paint
