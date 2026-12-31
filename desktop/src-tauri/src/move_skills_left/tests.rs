@@ -615,3 +615,101 @@ fn a_bot_admin_setting_or_skill_files_that_cant_be_read_end_the_move() {
     assert!(unread_setting.is_err(), "a failed setting read as off");
     assert!(unread_files.is_err(), "a failed query read as empty");
 }
+
+/// Regular's tables the default apps are in: all three switched on once, and one not there any more,
+/// beside an app the person added.
+const DEFAULT_APPS_THERE: &str = "
+    create table agents (id text primary key, name text not null);
+    create table agent_profiles (agent_id text primary key, owner_user_id text, deleted_at timestamptz);
+    create table enterprise_settings (key text primary key, value jsonb not null);
+    create table mcp_servers (id text primary key);
+    insert into agents values ('bot_1', 'Errands'), ('a_starter', 'Starter'),
+        ('personal-assistant', 'Personal Assistant');
+    insert into agent_profiles values ('bot_1', 'ada', null), ('a_starter', null, null),
+        ('personal-assistant', null, null);
+    insert into enterprise_settings values ('personal_default_apps',
+        '{\"value\": [\"exa\", \"firecrawl\", \"parallel\"]}');
+    insert into mcp_servers values ('exa'), ('firecrawl'), ('notion');
+";
+
+/**
+A move into native from Regular: a default app the server there switched on once and that isn't there
+any more goes as one row that says it is off, on the person's Assistant, or on another Bot of theirs
+where the export doesn't carry it. One that is there, or was never switched on, says nothing. An
+export with no Bot to say it on, and a list that can't be read, end the move with its own sentence.
+*/
+#[test]
+fn a_default_app_switched_off_goes_as_off_into_native() {
+    let Some(regular) = Scratch::start() else {
+        return;
+    };
+    regular.ask(DEFAULT_APPS_THERE).unwrap();
+    let bot = |id: &str| json!({"t": "row", "table": "agents", "row": {"id": id}});
+    let moved = |bots: &[&str]| {
+        let export: Vec<Value> = bots.iter().map(|id| bot(id)).collect();
+        let mut local = WithRegularRows::new(Regular::exporting(&export), |person: &str| {
+            apps_off(person, &mut |sql| regular.ask(sql))
+        });
+        let rows = grants_in(&mut local);
+        let left = local.left().lock().unwrap().clone();
+        println!("in the bundle: {rows:?}; named: {left:?}");
+        (rows, left)
+    };
+    let off = |app: &str, bot: &str| {
+        json!({"t": "row", "table": "plugin_grants",
+            "row": {"kind": "app-off", "ref": app, "agentId": bot}})
+    };
+    let set = |sql: &str| regular.ask(sql).unwrap();
+    let all = ["a_starter", "bot_1", "personal-assistant"];
+    let nothing = (Vec::<Value>::new(), Vec::<String>::new());
+
+    // All three switched on once, two there: exactly the third.
+    assert_eq!(
+        moved(&all),
+        (vec![off("parallel", "personal-assistant")], vec![])
+    );
+    // The Assistant, which has no owner, not in the export: on a Bot of the person's own, then on
+    // another with no owner. None of them there: the move ends.
+    assert_eq!(
+        moved(&["a_starter", "bot_1"]),
+        (vec![off("parallel", "bot_1")], vec![])
+    );
+    assert_eq!(
+        moved(&["a_starter"]),
+        (vec![off("parallel", "a_starter")], vec![])
+    );
+    let mut nobody = WithRegularRows::new(Regular::exporting(&[bot("bobs")]), |person: &str| {
+        apps_off(person, &mut |sql| regular.ask(sql))
+    });
+    let ended = nobody.export("e").map(|_| ()).unwrap_err();
+    assert_eq!(skills_refusal(&ended), Some(APPS_NOT_READ), "{ended}");
+
+    // All there.
+    set("insert into mcp_servers values ('parallel')");
+    assert_eq!(moved(&all), nothing);
+    // Not there, and never switched on: not in the list, or no list at all.
+    set(
+        "delete from mcp_servers where id = 'parallel'; update enterprise_settings \
+         set value = '{\"value\": [\"exa\", \"firecrawl\"]}'",
+    );
+    assert_eq!(moved(&all), nothing);
+    set("delete from enterprise_settings");
+    assert_eq!(moved(&all), nothing);
+
+    // Never read as "none is off".
+    for odd in ["{}", "{\"value\": \"parallel\"}", "{\"value\": [1]}", "[]"] {
+        set(&format!(
+            "delete from enterprise_settings; insert into enterprise_settings values \
+             ('personal_default_apps', '{odd}')"
+        ));
+        let read = apps_off("ada", &mut |sql| regular.ask(sql));
+        assert!(read.is_err(), "{odd}: {read:?}");
+    }
+    let mut unread = WithRegularRows::new(Regular::exporting(&[bot("bot_1")]), |person: &str| {
+        apps_off(person, &mut |_| Err("psql: connection refused".into()))
+    });
+    assert!(
+        unread.export("e").is_err(),
+        "a failed query read as none off"
+    );
+}

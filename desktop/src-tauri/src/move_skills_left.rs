@@ -262,6 +262,60 @@ pub fn shipped_skills(
     Ok(records)
 }
 
+/// The kind of a `GRANTS` row that says one of `DEFAULT_APPS` is switched off, for every Bot. Only a
+/// move into native on this computer writes it, as `SKILL_OFF`.
+pub const APP_OFF: &str = "app-off";
+
+/// The apps every OpenBot switches on by itself, once.
+const DEFAULT_APPS: [&str; 3] = ["exa", "firecrawl", "parallel"];
+
+/// What `apps_off` asks for.
+#[derive(serde::Deserialize)]
+struct AppsThere {
+    bots: Vec<String>,
+    given: Vec<String>,
+    there: Vec<String>,
+}
+
+/**
+The default apps the person switched off, as the bundle's `row` records of `GRANTS`, for a move into
+native, which switches each on by itself. Off is one the server wrote down as switched on once
+(`personal_default_apps`, in the first organization, whose names are stored as they are) and that isn't
+there any more; one it never wrote down says nothing. The row names a Bot, so `OF_BOT` has those it may
+name, the person's Assistant first: the first the export carries is taken as the record goes in the
+bundle. A database that can't be asked, or a list that can't be read, is the error, and nothing moves.
+*/
+pub fn apps_off(
+    person: &str,
+    ask: &mut dyn FnMut(&str) -> Result<String, String>,
+) -> Result<Vec<Value>, String> {
+    if !plain_person(person) {
+        return Err("the export names its person oddly".to_owned());
+    }
+    let answer = ask(&format!(
+        "select json_build_object('bots', coalesce((select json_agg(a.id order by \
+         a.id <> 'personal-assistant', p.owner_user_id is null, a.id) from agents a join \
+         agent_profiles p on p.agent_id = a.id where p.deleted_at is null and \
+         (p.owner_user_id = {} or p.owner_user_id is null)), '[]'::json), 'given', case when \
+         exists (select 1 from enterprise_settings where key = 'personal_default_apps') then \
+         (select value->'value' from enterprise_settings where key = 'personal_default_apps') \
+         else '[]'::jsonb end, 'there', coalesce((select json_agg(id) from mcp_servers), \
+         '[]'::json))::text",
+        literal(person)
+    ))?;
+    let apps: AppsThere = serde_json::from_str(answer.trim())
+        .map_err(|_| "its database answered the default apps oddly".to_owned())?;
+    let has = |list: &[String], app: &str| list.iter().any(|it| it == app);
+    Ok(DEFAULT_APPS
+        .into_iter()
+        .filter(|app| has(&apps.given, app) && !has(&apps.there, app))
+        .map(|app| {
+            json!({ "t": "row", "table": GRANTS, OF_BOT: apps.bots,
+                "row": { "kind": APP_OFF, "ref": app } })
+        })
+        .collect())
+}
+
 /// The line for a Bot whose skills nobody decided on: it comes with those on record and no others.
 pub fn skills_unknown_of(bot: &str) -> String {
     format!("Which of OpenBot's Skills \"{bot}\" uses. Check its Skills after the move")
@@ -285,9 +339,13 @@ pub const FILES_NOT_READ: &str = "OpenBot couldn't read the files of your Skills
 pub const GRANTS_NOT_READ: &str = "OpenBot couldn't read which Skills your Bots have. Nothing was \
      deleted. Select Retry to try again.";
 
-/// Which of the two ended the move, when one did.
+/// The same, for the default apps that are switched off.
+pub const APPS_NOT_READ: &str = "OpenBot couldn't read which web search apps you switched off. \
+     Nothing was deleted. Select Retry to try again.";
+
+/// Which of them ended the move, when one did.
 pub fn skills_refusal(error: &str) -> Option<&'static str> {
-    [FILES_NOT_READ, GRANTS_NOT_READ]
+    [FILES_NOT_READ, GRANTS_NOT_READ, APPS_NOT_READ]
         .into_iter()
         .find(|said| error.contains(said))
 }

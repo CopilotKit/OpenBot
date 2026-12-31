@@ -62,6 +62,8 @@ export type ToConfirm = {
     /** How many aren't known to be the person's own. */
     others: number;
   };
+  /** Of those Skills, the ones this OpenBot didn't take: a finished line for each, with why. */
+  skillsNotTaken?: string[];
   /** The person may have the earlier OpenBot removed with the Skills left out. */
   skillsChoice?: boolean;
   /** Why the earlier OpenBot stays, as a finished sentence. It wins over `skillsChoice`. */
@@ -515,6 +517,7 @@ export function MoveConfirm({
   const settled = checked && !unlisted;
   const staysWhy = settled ? toConfirm.staysWhy : undefined;
   const skills = settled ? toConfirm.skillsLeftOut : undefined;
+  const notTaken = toConfirm.skillsNotTaken ?? [];
   const numbers = settled ? (toConfirm.numbers ?? []) : [];
   const skillsChoice =
     !!skills &&
@@ -754,6 +757,10 @@ export function MoveConfirm({
             aria-label={SKILLS_LISTED}
             className="remove-without-items"
           >
+            {notTaken.map((line, at) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: two Skills may share a name.
+              <li key={`not-taken-${at}`}>{line}</li>
+            ))}
             {skills.own.map((name, at) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: two Skills may share a name.
               <li key={at}>{name || "A Skill without a name"}</li>
@@ -761,7 +768,7 @@ export function MoveConfirm({
             {skills.others > 0 && (
               <li>
                 {skills.others}
-                {skills.own.length > 0 ? " more" : ""}
+                {skills.own.length + notTaken.length > 0 ? " more" : ""}
                 {skills.others === 1 ? " Skill" : " Skills"}, not named here
               </li>
             )}
