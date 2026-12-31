@@ -67,11 +67,7 @@ export function HelpList({
           >
             {version}
           </Text>
-          <Text
-            tone="muted"
-            selectable
-            className="text-[13px] leading-[19px]"
-          >
+          <Text tone="muted" selectable className="text-[13px] leading-[19px]">
             {`Signed in to ${server}`}
           </Text>
         </View>

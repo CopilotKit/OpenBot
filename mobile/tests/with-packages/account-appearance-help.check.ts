@@ -149,6 +149,24 @@ mock.module("../../src/components", () => ({
   SettingRow: listed,
   Text: nothing,
 }));
+// Each glyph Account and its Appearance row draw (Tabler's draw with react-native-svg, which needs a phone).
+mock.module("../../src/icons", () => ({
+  IconBell: nothing,
+  IconBook: nothing,
+  IconBrain: nothing,
+  IconBug: nothing,
+  IconBuilding: nothing,
+  IconChecks: nothing,
+  IconClock: nothing,
+  IconColorFilter: nothing,
+  IconHelpCircle: nothing,
+  IconHierarchy2: nothing,
+  IconLogout: nothing,
+  IconPlug: nothing,
+  IconSettings: nothing,
+  IconSparkles: nothing,
+  IconTrash: nothing,
+}));
 mock.module("../../src/account/account-list", () => ({
   AccountHeading: nothing,
   AccountPerson: nothing,
@@ -160,9 +178,7 @@ const { setSignedInPerson } = await import("../../src/api");
 const { queryClient } = await import("../../src/query-client");
 const { useAppearanceOffered } = await import("../../src/use-appearance");
 const { APPEARANCE_KEY } = await import("../../src/appearance");
-const { default: Account } = await import(
-  "../../app/(tabs)/(account)/account"
-);
+const { default: Account } = await import("../../app/(tabs)/(account)/account");
 
 // Nothing on the screen draws an element, so React asks this of the page and nothing more.
 const page = {

@@ -46,7 +46,16 @@ function phone() {
 }
 
 test("a kept choice reads as the web app reads its kept theme, and is dark when the web app's would be", () => {
-  const kept = [null, undefined, "", "light", "dark", "system", "Dark", "sepia"];
+  const kept = [
+    null,
+    undefined,
+    "",
+    "light",
+    "dark",
+    "system",
+    "Dark",
+    "sepia",
+  ];
   for (const value of kept)
     expect(parseKeptAppearance(value)).toBe(parseStoredTheme(value ?? null));
   for (const choice of THEME_PREFERENCES)

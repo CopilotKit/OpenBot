@@ -42,7 +42,11 @@ export function AppearanceRow({
         >
           Appearance
         </Text>
-        <Text tone="muted" numberOfLines={1} className="text-[13px] leading-[19px]">
+        <Text
+          tone="muted"
+          numberOfLines={1}
+          className="text-[13px] leading-[19px]"
+        >
           On this device
         </Text>
       </View>
@@ -52,7 +56,8 @@ export function AppearanceRow({
         selectedIndex={index}
         appearance={theme === "dark" ? "dark" : "light"}
         onChange={(event) => {
-          const next = APPEARANCE_CHOICES[event.nativeEvent.selectedSegmentIndex];
+          const next =
+            APPEARANCE_CHOICES[event.nativeEvent.selectedSegmentIndex];
           if (next) onChange(next.value);
         }}
         style={{ width: CHOICES_WIDTH }}
