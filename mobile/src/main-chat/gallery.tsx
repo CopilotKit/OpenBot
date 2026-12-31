@@ -14,13 +14,25 @@ import { ScopeLine, type ScopeBot } from "./scope-line";
 import { SentBubble } from "./sent-bubble";
 import { UnreadLine } from "./unread-line";
 
+// Sample Bots with no Bot record behind them, so no saved finish.
 const RESEARCH: ScopeBot = {
   id: "research",
   name: "Research",
   seed: "research",
+  finish: null,
 };
-const SALES: ScopeBot = { id: "sales", name: "Sales", seed: "sales" };
-const FINANCE: ScopeBot = { id: "finance", name: "Finance", seed: "finance" };
+const SALES: ScopeBot = {
+  id: "sales",
+  name: "Sales",
+  seed: "sales",
+  finish: null,
+};
+const FINANCE: ScopeBot = {
+  id: "finance",
+  name: "Finance",
+  seed: "finance",
+  finish: null,
+};
 const BOTS = new Map([RESEARCH, SALES, FINANCE].map((bot) => [bot.id, bot]));
 const none = () => {};
 

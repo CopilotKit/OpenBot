@@ -76,6 +76,7 @@ export default function Home() {
     id: one.id,
     name: one.name,
     seed: one.avatarSeed || one.id,
+    finish: one.finish ?? null,
   }));
   const picked = choices.find((choice) => choice.id === bot?.id) ?? null;
   const paint = bot ? finishPaint(finishOf(bot).finish, scheme) : null;

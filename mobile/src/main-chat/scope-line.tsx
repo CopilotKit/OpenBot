@@ -3,7 +3,13 @@ import { BotOrb } from "../components/bot-orb";
 import { Text } from "../components/text";
 import { type SendScope, sendScopeWords } from "./send-scope";
 
-export type ScopeBot = { id: string; name: string; seed: string };
+/** A Bot the line names: its orb is drawn from its seed and saved finish. */
+export type ScopeBot = {
+  id: string;
+  name: string;
+  seed: string;
+  finish: string | null;
+};
 
 /**
  * The line at the top of the message box that says what Send will do with the Bots tagged in it: start a subthread
@@ -33,7 +39,12 @@ export function ScopeLine({
             const bot = bots.get(id);
             return bot ? (
               <View key={id} className={index > 0 ? "-ml-1" : undefined}>
-                <BotOrb seed={bot.seed} name={bot.name} size={16} />
+                <BotOrb
+                  seed={bot.seed}
+                  finish={bot.finish}
+                  name={bot.name}
+                  size={16}
+                />
               </View>
             ) : null;
           })}

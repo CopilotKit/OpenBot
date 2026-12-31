@@ -225,7 +225,12 @@ export function useMainChat(input: MainChatInput): MainChat {
 
   const named = (id: string): ScopeBot => {
     const bot = bots?.find((one) => one.id === id);
-    return { id, name: bot?.name ?? "Bot", seed: bot?.avatarSeed || id };
+    return {
+      id,
+      name: bot?.name ?? "Bot",
+      seed: bot?.avatarSeed || id,
+      finish: bot?.finish ?? null,
+    };
   };
   const lead = named(place.lead);
   const chat = drivenChat(conversation);

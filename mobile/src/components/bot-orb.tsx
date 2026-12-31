@@ -1,5 +1,10 @@
 import { useEffect, useId } from "react";
-import { useColorScheme, View } from "react-native";
+import {
+  Image,
+  type ImageSourcePropType,
+  useColorScheme,
+  View,
+} from "react-native";
 import Animated, {
   cancelAnimation,
   Easing,
@@ -18,21 +23,59 @@ import Svg, {
   Rect,
   Stop,
 } from "react-native-svg";
-import { finishLighting, type LightingLayer } from "../finish-lighting";
 import type { Finish } from "../finishes";
 import {
+  type OrbFill,
+  type OrbSilkSet,
+  type OrbSilkSize,
+  orbLayers,
+} from "../orb-layers";
+import {
   botFinish,
-  fadeToWhiteStops,
-  hexRgb,
-  ORB_FOOT_BOX,
-  ORB_GRADIENTS,
-  ORB_RIM_STOPS,
   ORB_SHEEN,
   type OrbPalette,
   orbPalette,
   type Rgb,
 } from "../orb-palette";
 import { useRedesign } from "../use-redesign";
+
+/**
+ * The designers' picture of silk folds at each size the web keeps it at, and a material's grey
+ * silk: the web app's own files (shared/orb-silk), copied into the app's assets
+ * (mobile/tests/orb-layers.test.ts holds them byte for byte).
+ */
+const SILK: Record<OrbSilkSet, Record<OrbSilkSize, ImageSourcePropType>> = {
+  colour: {
+    24: require("../../assets/orb-silk/24.webp"),
+    32: require("../../assets/orb-silk/32.webp"),
+    48: require("../../assets/orb-silk/48.webp"),
+    64: require("../../assets/orb-silk/64.webp"),
+    96: require("../../assets/orb-silk/96.webp"),
+    128: require("../../assets/orb-silk/128.webp"),
+    192: require("../../assets/orb-silk/192.webp"),
+    256: require("../../assets/orb-silk/256.webp"),
+  },
+  "metal-96": {
+    24: require("../../assets/orb-silk/metal-96/24.webp"),
+    32: require("../../assets/orb-silk/metal-96/32.webp"),
+    48: require("../../assets/orb-silk/metal-96/48.webp"),
+    64: require("../../assets/orb-silk/metal-96/64.webp"),
+    96: require("../../assets/orb-silk/metal-96/96.webp"),
+    128: require("../../assets/orb-silk/metal-96/128.webp"),
+    192: require("../../assets/orb-silk/metal-96/192.webp"),
+    256: require("../../assets/orb-silk/metal-96/256.webp"),
+  },
+  "metal-118": {
+    24: require("../../assets/orb-silk/metal-118/24.webp"),
+    32: require("../../assets/orb-silk/metal-118/32.webp"),
+    48: require("../../assets/orb-silk/metal-118/48.webp"),
+    64: require("../../assets/orb-silk/metal-118/64.webp"),
+    96: require("../../assets/orb-silk/metal-118/96.webp"),
+    128: require("../../assets/orb-silk/metal-118/128.webp"),
+    192: require("../../assets/orb-silk/metal-118/192.webp"),
+    256: require("../../assets/orb-silk/metal-118/256.webp"),
+  },
+};
 
 /**
  * Where each mesh color sits, in % of the orb: the 3×3 grid it was read off, as the web app's orb
@@ -55,10 +98,11 @@ const PAINT_ORDER = [1, 3, 5, 7, 0, 2, 6, 8];
 const rgb = ([r, g, b]: Rgb) => `rgb(${r},${g},${b})`;
 
 /**
- * A Bot drawn as its orb, in the palette its seed picks (`orbPalette`, the web app's), so a Bot is
- * the same color here as in the desktop's sidebar. The sphere is the web app's orb at 40px and
- * under, which has no folds: its colors as a soft mesh, a shade at the foot, a shine at the top
- * right and a frosted rim, with a hairline ring.
+ * A Bot drawn as its orb. In the new design, in its finish (`botFinish`: the one it saved, else its
+ * seed's), drawn as the web app draws it, silk folds and all, so a Bot looks the same on every
+ * device. Otherwise today's orb: the palette its seed picks (`orbPalette`, the web app's), its colors
+ * as a soft mesh, a shade at the foot, a shine at the top right and a frosted rim, with a hairline
+ * ring.
  *
  * A Bot that is working breathes. Nothing moves when the phone asks for less motion.
  */
@@ -111,7 +155,13 @@ export function BotOrb({
       style={[{ width: size, height: size }, working ? animated : undefined]}
     >
       {drawn ? (
-        <FinishSphere finish={drawn.finish} dark={dark} id={id} size={size} />
+        <FinishSphere
+          finish={drawn.finish}
+          tilt={drawn.tilt}
+          dark={dark}
+          id={id}
+          size={size}
+        />
       ) : (
         <TodaySphere colors={colors} id={id} size={size} />
       )}
@@ -119,112 +169,124 @@ export function BotOrb({
   );
 }
 
+/** Gradient layers over the orb's 100-unit box, clipped to its circle. */
+function Fills({
+  fills,
+  id,
+  size,
+}: {
+  fills: readonly OrbFill[];
+  id: string;
+  size: number;
+}) {
+  return (
+    <Svg
+      width={size}
+      height={size}
+      viewBox="0 0 100 100"
+      style={{ position: "absolute", top: 0, left: 0 }}
+    >
+      <Defs>
+        <ClipPath id={`${id}c`}>
+          <Circle cx="50" cy="50" r="50" />
+        </ClipPath>
+        {fills.map((fill) => (
+          <RadialGradient
+            key={fill.part}
+            id={`${id}${fill.part}`}
+            {...(fill.transform
+              ? {
+                  cx: "0.5",
+                  cy: "0.5",
+                  r: "0.5",
+                  gradientTransform: fill.transform,
+                }
+              : {})}
+          >
+            {fill.stops.map((stop) => (
+              <Stop
+                key={stop.offset}
+                offset={stop.offset}
+                stopColor={stop.color}
+                stopOpacity={stop.opacity}
+              />
+            ))}
+          </RadialGradient>
+        ))}
+      </Defs>
+      <G clipPath={`url(#${id}c)`}>
+        {fills.map((fill) => (
+          <Rect
+            key={fill.part}
+            width={fill.box?.width ?? 100}
+            height={fill.box?.height ?? 100}
+            transform={fill.box?.transform}
+            fill={`url(#${id}${fill.part})`}
+            opacity={fill.opacity}
+          />
+        ))}
+      </G>
+    </Svg>
+  );
+}
+
 /**
- * The orb in its finish, as the web app's draws it (app/src/components/agents/bot-orb.tsx), layer for
- * layer: a sweep of the finish's two colors with a bright spot at the top left and a white light
- * from the right, a pale rim and a light at the foot, in the paint for light or dark. A material
- * (Marble and the metals) adds its lighting: a broad reflection, a glint and a lit edge. The web
- * orb's silk folds aren't drawn: this one, like today's, is drawn without them.
+ * The orb in its finish, as the web app draws it (app/src/components/agents/bot-orb.tsx), layer for
+ * layer (`orbLayers`): a sweep of the finish's two colors with a bright spot at the top left and a
+ * white light from the right; over them, the designers' picture of silk folds in soft light, turned
+ * by the Bot's tilt, so the folds take the Bot's colors; then a pale rim and a light at the foot, in
+ * the paint for light or dark. A material (Marble and the metals) adds its lighting: a broad
+ * reflection under its silk, which is grey, and a glint and a lit edge over the glow.
+ *
+ * The web blends the silk inside one SVG. React Native's SVG has no blend modes, so the silk is a
+ * picture of its own, blended with React Native's `mixBlendMode` into the core beneath it, inside a
+ * circle that keeps it from the screen behind; the glow is drawn over both.
  */
 function FinishSphere({
   finish,
+  tilt,
   dark,
   id,
   size,
 }: {
   finish: Finish;
+  tilt: number;
   dark: boolean;
   id: string;
   size: number;
 }) {
-  const paint = dark ? finish.dark : finish.light;
-  const { from, to, hot, rim, glow, light } = paint.sphere;
-  const lighting = finishLighting(finish, paint);
-  const url = (part: string) => `url(#${id}${part})`;
-  const fill = (part: string, opacity?: number) => (
-    <Rect width="100" height="100" fill={url(part)} opacity={opacity} />
-  );
-  const layer = (part: string, place: LightingLayer) => (
-    <RadialGradient
-      id={`${id}${part}`}
-      {...(place.transform
-        ? { cx: "0.5", cy: "0.5", r: "0.5", gradientTransform: place.transform }
-        : {})}
-    >
-      {place.stops.map((stop) => (
-        <Stop
-          key={stop.offset}
-          offset={stop.offset}
-          stopColor={stop.color}
-          stopOpacity={stop.opacity}
-        />
-      ))}
-    </RadialGradient>
-  );
-  const at = (part: keyof typeof ORB_GRADIENTS) => ({
-    cx: "0.5",
-    cy: "0.5",
-    r: "0.5",
-    gradientTransform: ORB_GRADIENTS[part],
-  });
+  const { core, silk, glow } = orbLayers(finish, dark, tilt, size);
+  const box = {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    width: size,
+    height: size,
+  } as const;
   return (
-    <Svg width={size} height={size} viewBox="0 0 100 100">
-      <Defs>
-        <ClipPath id={`${id}c`}>
-          <Circle cx="50" cy="50" r="50" />
-        </ClipPath>
-        <RadialGradient id={`${id}s`} {...at("sweep")}>
-          <Stop offset="0" stopColor={from} />
-          <Stop offset="1" stopColor={to} />
-        </RadialGradient>
-        <RadialGradient id={`${id}h`} {...at("hot")}>
-          {fadeToWhiteStops(hexRgb(hot)).map((stop) => (
-            <Stop
-              key={stop.offset}
-              offset={stop.offset}
-              stopColor={stop.color}
-              stopOpacity={stop.opacity}
-            />
-          ))}
-        </RadialGradient>
-        <RadialGradient id={`${id}l`} {...at("light")}>
-          <Stop offset="0" stopColor={ORB_SHEEN} stopOpacity={light} />
-          <Stop offset="1" stopColor={ORB_SHEEN} stopOpacity="0" />
-        </RadialGradient>
-        <RadialGradient id={`${id}r`} {...at("rim")}>
-          {ORB_RIM_STOPS.map((stop) => (
-            <Stop
-              key={stop.offset}
-              offset={stop.offset}
-              stopColor={rim}
-              stopOpacity={stop.opacity}
-            />
-          ))}
-        </RadialGradient>
-        <RadialGradient id={`${id}f`} {...at("foot")}>
-          <Stop offset="0" stopColor={glow} />
-          <Stop offset="1" stopColor={glow} stopOpacity="0" />
-        </RadialGradient>
-        {lighting && layer("sweep", lighting.sweep)}
-        {lighting && layer("glint", lighting.glint)}
-        {lighting && layer("bevel", lighting.bevel)}
-      </Defs>
-      <G clipPath={url("c")}>
-        {fill("s")}
-        {fill("h")}
-        {fill("l")}
-        {lighting && fill("sweep", lighting.sweep.opacity)}
-        {fill("r")}
-        <Rect
-          width={ORB_FOOT_BOX.width}
-          height={ORB_FOOT_BOX.height}
-          transform={ORB_FOOT_BOX.transform}
-          fill={url("f")}
+    <View style={{ width: size, height: size }}>
+      {/* The core. Isolated in its circle, so the silk blends with the core alone, never the page. */}
+      <View
+        style={[
+          box,
+          { borderRadius: size / 2, overflow: "hidden", isolation: "isolate" },
+        ]}
+      >
+        <Fills fills={core} id={`${id}k`} size={size} />
+        <Image
+          source={SILK[silk.set][silk.size]}
+          resizeMode="cover"
+          style={[
+            box,
+            {
+              mixBlendMode: "soft-light",
+              transform: [{ rotate: `${silk.tilt}deg` }],
+            },
+          ]}
         />
-        {lighting && fill("glint", lighting.glint.opacity)}
-        {lighting && fill("bevel", lighting.bevel.opacity)}
-      </G>
-    </Svg>
+      </View>
+      <Fills fills={glow} id={`${id}g`} size={size} />
+    </View>
   );
 }
 

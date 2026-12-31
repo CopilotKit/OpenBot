@@ -63,7 +63,12 @@ export type ComposerStop = {
 };
 
 /** A Bot that can be tagged in the message box, by its orb and name. */
-export type TaggableBot = { id: string; name: string; seed: string };
+export type TaggableBot = {
+  id: string;
+  name: string;
+  seed: string;
+  finish: string | null;
+};
 
 /**
  * Tagging Bots in the message box (the new design's main chat and subthreads): a tag button beside attach lists the
@@ -471,7 +476,12 @@ function NewComposer({
                   key={`tag:${bot.id}`}
                   className="max-w-52 flex-row items-center gap-1.5 rounded-full bg-fill py-1 pr-1 pl-1.5"
                 >
-                  <BotOrb seed={bot.seed} name={bot.name} size={18} />
+                  <BotOrb
+                    seed={bot.seed}
+                    finish={bot.finish}
+                    name={bot.name}
+                    size={18}
+                  />
                   <Text numberOfLines={1} className="shrink text-sm">
                     {bot.name}
                   </Text>

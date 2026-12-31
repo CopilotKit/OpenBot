@@ -4,7 +4,12 @@ import { Icon } from "../components/icon";
 import { Text } from "../components/text";
 import { IconArrowLeft, IconChevronDown } from "../icons";
 
-type HeadedBot = { id: string; name: string; seed: string };
+type HeadedBot = {
+  id: string;
+  name: string;
+  seed: string;
+  finish: string | null;
+};
 
 /**
  * The middle of a Bot's main chat's bar, in the new design: the Bot's 21px orb and its name in 16px with a small
@@ -30,7 +35,7 @@ export function MainChatTitle({
         onPress={onOpenSettings}
         className="min-h-11 max-w-64 flex-row items-center gap-2 px-[5px] active:opacity-60"
       >
-        <BotOrb seed={bot.seed} name={bot.name} size={21} />
+        <BotOrb seed={bot.seed} finish={bot.finish} name={bot.name} size={21} />
         <Text
           numberOfLines={1}
           className="shrink font-semibold text-[16px] tracking-[-0.35px]"

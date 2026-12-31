@@ -270,7 +270,8 @@ export function RequestDockShown({
     (request: BotRequest | null | undefined): FinishPaint => {
       const asker = request?.askingBotId || request?.botId || botId;
       const bot = bots?.find((one) => one.id === asker);
-      const finish = bot ? finishOf(bot) : botFinish(asker);
+      // A Bot not in the list (gone, or not yet loaded) has no record here, so no saved finish.
+      const finish = bot ? finishOf(bot) : botFinish(asker, null);
       return finishPaint(finish.finish, scheme);
     },
     [bots, botId, scheme],

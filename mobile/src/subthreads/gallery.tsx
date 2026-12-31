@@ -48,7 +48,8 @@ const noop: RowActions = {
  */
 export function SubthreadsGallery() {
   const scheme = useColorScheme();
-  const paint = finishPaint(botFinish("growth").finish, scheme);
+  // A sample Bot with no Bot record behind it, so no saved finish.
+  const paint = finishPaint(botFinish("growth", null).finish, scheme);
   const tint = { badge: paint.badge, selected: paint.selected };
   const [filter, setFilter] = useState<DriverFilter>("you");
   const [folded, setFolded] = useState(false);

@@ -6,8 +6,13 @@ import type { FinishPaint } from "../finishes";
 import { sendPaint } from "../home";
 import { IconArrowUp, IconChevronDown } from "../icons";
 
-/** A Bot Home can send to: its id, its name, and the seed its orb is drawn from. */
-export type HomeChoice = { id: string; name: string; seed: string };
+/** A Bot Home can send to: its id, its name, and the seed and saved finish its orb is drawn from. */
+export type HomeChoice = {
+  id: string;
+  name: string;
+  seed: string;
+  finish: string | null;
+};
 
 /**
  * Home's message box: what the person writes, the Bot it goes to, and Send, on the message box's own opaque face (the
@@ -101,7 +106,9 @@ function Recipient({
 }) {
   const pill = (
     <View className="h-11 min-w-0 shrink flex-row items-center gap-[9px] rounded-full pr-[13px] pl-2.5">
-      {picked ? <BotOrb seed={picked.seed} name="" size={22} /> : null}
+      {picked ? (
+        <BotOrb seed={picked.seed} finish={picked.finish} name="" size={22} />
+      ) : null}
       <Text
         numberOfLines={1}
         className="shrink font-medium text-[15px] leading-5"
