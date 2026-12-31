@@ -36,17 +36,21 @@ const RESOLVERS: Record<string, string> = {
   "app/src/lib/orb-palette.ts": "the seed-to-palette table itself",
   "mobile/src/orb-palette.ts":
     "the phone's mirror of the palette table and of botFinish",
-  "mobile/src/finishes.ts":
-    "names a finish by its name (finishNamed), the phone's copy of the tokens",
   "app/src/components/agents/bot-orb.tsx":
     "the orb drawing: with the redesign off it paints its seed's look, as before finishes; on, it calls botFinish with the finish it is handed",
   "mobile/src/components/bot-orb.tsx":
     "the phone's orb drawing, the same two ways as the web app's",
 };
 
-/** A call that turns a seed (or a name worked out from one) into a colour. */
+/** A call that turns a seed into a colour. */
 const SEED_TO_COLOUR =
-  /\b(?:orbLook|orbPalette|orbIndex|paletteIndex|seedHash|finishNamed)\s*\(|\bORB_PALETTES\s*\[\s*(?!\d+\s*\])/g;
+  /\b(?:orbLook|orbPalette|orbIndex|paletteIndex|seedHash)\s*\(|\bORB_PALETTES\s*\[\s*(?!\d+\s*\])/g;
+
+/**
+ * A finish named from what a seed gives. `finishNamed(picked)` names one somebody chose, which is
+ * the point; fed a seed, it is a seed turned into a colour by another road.
+ */
+const FROM_A_SEED = /seed|orbLook|orbPalette/i;
 
 /** The source with its comments taken out, and every string and template emptied. */
 function code(source: string): string {
@@ -111,9 +115,15 @@ function argumentCount(args: string): number {
 function seedOnly(source: string, file = ""): string[] {
   const text = code(source);
   const found: string[] = [];
-  if (!(file in RESOLVERS))
+  if (!(file in RESOLVERS)) {
     for (const match of text.matchAll(SEED_TO_COLOUR))
       found.push(`turns a seed into a colour: ${match[0].trim()}`);
+    for (const match of text.matchAll(/\bfinishNamed\s*\(/g)) {
+      const args = balanced(text, match.index + match[0].length, ")");
+      if (args !== null && FROM_A_SEED.test(args))
+        found.push(`names a finish from a seed: finishNamed(${args.trim()})`);
+    }
+  }
   for (const match of text.matchAll(/\b(botFinish|finishAttributes)\s*\(/g)) {
     const before = text.slice(Math.max(0, match.index - 9), match.index);
     if (/function\s*$/.test(before)) continue;
@@ -121,6 +131,10 @@ function seedOnly(source: string, file = ""): string[] {
     if (args !== null && argumentCount(args) < 2)
       found.push(`${match[1]}(${args.trim()}) without the saved finish`);
   }
+  // A wrapper that hands the resolver a saved finish it may be called without opens the hole again.
+  if (/\b(?:botFinish|finishAttributes)\s*\(/.test(text))
+    for (const match of text.matchAll(/\b(saved\w*)\s*\?\s*:/g))
+      found.push(`takes the saved finish as optional: ${match[1]}?`);
   for (const match of text.matchAll(/<(BotOrb|AbstractAvatar)(?=[\s/>])/g)) {
     const props = balanced(text, match.index + match[0].length, ">") ?? "";
     if (!/(?:^|\s)finish\s*=/.test(props) && !/\{\s*\.\.\./.test(props))
@@ -154,6 +168,9 @@ describe("the rule", () => {
       "const look = orbLook(bot.avatarSeed);",
       "const colors = orbPalette(seed);",
       "const finish = finishNamed(orbLook(seed).name);",
+      "const finish = finishNamed(bot.avatarSeed);",
+      // A wrapper that makes the saved finish optional again.
+      "function rowFinish(seed: string, saved?: string | null) {\n  return finishAttributes(seed, saved);\n}",
       "const p = ORB_PALETTES[index];",
       "const drawn = botFinish(seed);",
       "const drawn = botFinish(bot.avatarSeed ?? bot.id);",
@@ -177,6 +194,7 @@ describe("the rule", () => {
       "const a = <BotOrb\n  seed={s}\n  finish={null}\n  name={n}\n  state={on ? 'working' : 'idle'}\n/>;",
       "const a = <AbstractAvatar {...bot} size={20} />;",
       "const p = ORB_PALETTES[0].mesh;",
+      "const drawn = finishNamed(picked ?? value);",
       "export function botFinish(seed: string, saved: string | null | undefined) {}",
       "const a = <BotOrbs bots={bots} />;",
     ])

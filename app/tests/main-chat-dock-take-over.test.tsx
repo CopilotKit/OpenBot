@@ -194,6 +194,8 @@ function MainChatDock() {
     conversationId: MAIN,
     botId: LEDGER,
     botName: "Ledger",
+    // Ledger has no finish of its own here: drawn in its seed's.
+    savedFinishOf: () => null,
     active: true,
     onReplyMessage: async () => undefined,
   });

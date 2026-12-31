@@ -5093,7 +5093,7 @@ export function ChannelChat({
             <ConversationView
               // The Bot's colour for the new design's Send, quick replies and caret (lib/finish.ts);
               // a main chat or subthread names its own below.
-              finish={botFinish(botSeed).finish.name}
+              finish={botFinish(botSeed, botFinishName).finish.name}
               {...mainChatProps(mainChat)}
               // Remounted per conversation, so opening one puts the caret in its composer once.
               autoFocus

@@ -552,10 +552,15 @@ function BotRow({
         id={`rail-bot-${botId}`}
         onClick={() => onOpen(botId)}
         type="button"
-        {...finishAttributes(profile?.avatarSeed ?? botId)}
+        {...finishAttributes(profile?.avatarSeed ?? botId, profile?.finish)}
       >
         <span aria-hidden="true" className="rail-orb">
-          <BotOrb name={name} seed={profile?.avatarSeed ?? botId} size={28} />
+          <BotOrb
+            finish={profile?.finish}
+            name={name}
+            seed={profile?.avatarSeed ?? botId}
+            size={28}
+          />
           {signal === "input" ? (
             <span className="rail-notice">
               <IconMessageQuestion />
