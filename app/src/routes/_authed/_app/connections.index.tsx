@@ -40,7 +40,10 @@ import {
   linkedNotice,
   visibleLinkedNotice,
 } from "@/components/settings/linked-notice";
-import { SettingsLinkRow } from "@/components/settings/settings-link-row";
+import {
+  counted,
+  SettingsLinkRow,
+} from "@/components/settings/settings-link-row";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -92,6 +95,7 @@ import {
 import { directoryProvider } from "@/lib/plugins/provider-vocabulary";
 import {
   connectionsQueryOptions,
+  type PluginConnection,
   personalConnections,
 } from "@/lib/plugins/queries";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
@@ -734,7 +738,11 @@ function RouteComponent() {
           </div>
         ) : matching.length > 0 ? (
           drawn ? (
-            <ConnectionRows connectApp={connectApp} rows={matching} />
+            <ConnectionRows
+              connectApp={connectApp}
+              mine={personalConnections(connections.data?.connections ?? [])}
+              rows={matching}
+            />
           ) : (
             <ConnectionGrid rows={matching} connectApp={connectApp} />
           )
@@ -895,11 +903,17 @@ function ConnectionGrid({
 function ConnectionRows({
   rows,
   connectApp,
+  mine,
 }: {
   rows: ConnectionRow[];
   connectApp: ReturnType<typeof useConnectApp>;
+  /** The person's own connections: who each account is, and the Bots that can use it. */
+  mine: PluginConnection[];
 }) {
   const appPage = useOpenAppPage();
+  const own = new Map(
+    mine.map((connection) => [connection.serverId, connection]),
+  );
   return (
     <PageRows>
       {rows.map((row, index) => {
@@ -917,6 +931,11 @@ function ConnectionRows({
             : undefined;
         const pending =
           connectApp.pending === row.key || appPage.opening === row.key;
+        // Who the account is and how many Bots use it, only where the server says (design: email, "3 Bots").
+        const connection =
+          row.state === "connected" ? own.get(row.key) : undefined;
+        const account = connection?.accountName ?? null;
+        const bots = connection?.botIds?.length;
         return (
           <React.Fragment key={row.key}>
             {index > 0 ? <Separator /> : null}
@@ -950,11 +969,16 @@ function ConnectionRows({
                 <ItemDescription>
                   {pending
                     ? PENDING_LABEL[row.action ?? "connect"]
-                    : connectionWords(row)}
+                    : (account ?? connectionWords(row))}
                 </ItemDescription>
               </ItemContent>
               {!onPress && !row.requested ? (
                 <ItemActions>
+                  {bots === undefined ? null : (
+                    <span data-slot="item-value">
+                      {counted(bots, "Bot", "Bots")}
+                    </span>
+                  )}
                   <IconChevronRight className="icon-chevron-right size-4 text-muted-foreground" />
                 </ItemActions>
               ) : null}
