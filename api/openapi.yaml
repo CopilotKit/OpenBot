@@ -4223,7 +4223,7 @@ paths:
         - Conversations
       operationId: listConversations
       summary: List conversations
-      description: 'Return one page of the caller''s conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. archived and driver narrow the page in the same order, with q, botId or neither; left out, every conversation is listed as before, archived ones included. Pins keep this order too: pinRank says the order the caller put their pins in. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the caller''s conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order; where getDeployment says listFilters, q and botId go together, for a search of one Bot''s conversations. unread, needsInput, pinned and shared narrow the page the same way, with q, botId or neither, where getDeployment says listFilters; order title-first puts the conversations whose own name holds q first. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. archived and driver narrow the page in the same order, with q, botId or neither; left out, every conversation is listed as before, archived ones included. Pins keep this order too: pinRank says the order the caller put their pins in. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -4248,7 +4248,14 @@ paths:
             default: all
         - name: botId
           in: query
-          description: Only the conversations this Bot takes part in, one-Bot and group alike. A Bot the caller has no conversations with answers an empty page. Cannot be combined with q.
+          description: Only the conversations this Bot takes part in, one-Bot and group alike. A Bot the caller has no conversations with answers an empty page. Goes with q, for a search of this Bot's conversations, only where getDeployment says listFilters; a server older than it refuses the two together with 400.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: subthreadsOf
+          in: query
+          description: 'Only the subthreads of this main chat (openMainConversation): the ones the caller started from it and the work its Bot handed out from it, most recently used first, including those the list leaves out otherwise. A conversation that is not the caller''s main chat answers an empty page. Cannot be combined with q or botId. A client sends it only where getDeployment says mainConversations.'
           schema:
             type: string
             minLength: 1
@@ -4263,6 +4270,35 @@ paths:
           description: Only the conversations a person drives (person) or a Bot drives (bot), as each one's driver says. Absent, both. A client sends it only where getDeployment says personalOrder.
           schema:
             $ref: '#/components/schemas/ConversationDriverFilter'
+        - name: unread
+          in: query
+          description: 'true for only the conversations with something new to the caller, false for only the ones without: a message from a Bot or another person since they last read it, as the server decides unread for the caller''s sidebar, where a Bot saying it took work on or how far it got never counts. Absent, both. A client sends it only where getDeployment says listFilters.'
+          schema:
+            type: boolean
+        - name: needsInput
+          in: query
+          description: 'true for only the conversations where something waits on the caller: a request listRequests lists open for them there (a question, an approval, a run paused at its limit) that they haven''t put off with Later. false for only the ones where nothing does. Absent, both. A client sends it only where getDeployment says listFilters.'
+          schema:
+            type: boolean
+        - name: pinned
+          in: query
+          description: true for only the conversations the caller pinned, false for only the ones they didn't. Absent, both. A client sends it only where getDeployment says listFilters.
+          schema:
+            type: boolean
+        - name: shared
+          in: query
+          description: 'true for only the conversations the caller has with somebody else besides one Bot: another person (a shared or group conversation with people) or more than one Bot. false for only their conversations with one Bot and nobody else. Absent, both. A client sends it only where getDeployment says listFilters.'
+          schema:
+            type: boolean
+        - name: order
+          in: query
+          description: 'How a search page is ordered. recent, the default and what a server older than it always does: pinned first, then the most recently used. title-first, read only with q: the conversations whose own name (what they are called, as summary says) holds q come first, then the rest, each part the most recently used first, pins not leading. A cursor belongs to the order that made it. A client sends title-first only where getDeployment says listFilters.'
+          schema:
+            type: string
+            enum:
+              - recent
+              - title-first
+            default: recent
         - $ref: '#/components/parameters/ConversationLimit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -4501,7 +4537,7 @@ paths:
         - Conversations
       operationId: deleteConversation
       summary: Delete a conversation
-      description: Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that.
+      description: 'Remove the conversation from the caller''s list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Only a conversation nobody else is in is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes. A client whose first message''s outcome is unknown (the connection dropped) reads the conversation''s messages for its own message id before it discards anything, and sends discardFailedStart when it does.'
       security:
         - webSession: []
         - appOAuth:
@@ -4511,7 +4547,7 @@ paths:
         - $ref: '#/components/parameters/IdempotencyKey'
         - name: discardFailedStart
           in: query
-          description: true when the conversation is one whose first message failed to send, so it is removed only if nothing was ever said in it.
+          description: true when the conversation is one whose first message failed to send, so it is removed only if nothing was ever said in it and no Bot started on it. Otherwise 409 CONVERSATION_HAS_MESSAGES.
           schema:
             type: boolean
             default: false
@@ -4580,6 +4616,235 @@ paths:
           $ref: '#/components/responses/ConversationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/main-conversation:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    post:
+      tags:
+        - Conversations
+      operationId: openMainConversation
+      summary: Open the caller's main chat with a Bot
+      description: 'Return the caller''s one main chat with this Bot, starting it on first use. Each person has one main chat per Bot: private to them, with that Bot alone, and never a task''s or a shared conversation. Opening it again, from any app or tab or at the same moment, returns the same conversation, with created false. The first time, it is the conversation the caller already talks to this Bot alone in, when they have one, so what was said there stays; otherwise a new one. Work the Bot hands out from it, and subthreads the caller starts from it (createSubthread), name it as their originConversationId. A main chat the caller deletes is no longer their main chat: the next call starts another. A client opens it only where getDeployment says mainConversations.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The caller's main chat with the Bot.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MainConversation'
+              examples:
+                example:
+                  $ref: '#/components/examples/MainConversationExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/subthreads:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      tags:
+        - Conversations
+      operationId: createSubthread
+      summary: Start a subthread from a main chat
+      description: 'Start a subthread from the caller''s main chat with a Bot: a conversation of its own with that Bot, and any other Bots named in botIds, that the caller drives (driver person). Its originConversationId is the main chat. A subthread is listed with listConversations and subthreadsOf. Work the Bot hands out from the main chat is a subthread too, which the Bot drives (driver bot). A conversation that is not the caller''s main chat is refused with 409 NOT_A_MAIN_CONVERSATION. A retry with the same Idempotency-Key returns the first subthread.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSubthreadRequest'
+      responses:
+        '201':
+          description: The new subthread.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationResponse'
+              examples:
+                subthread:
+                  value:
+                    conversation:
+                      id: channel_7d1c
+                      name: Research Assistant
+                      botIds:
+                        - research-assistant
+                      threadId: thread_8e2b
+                      active: true
+                      lastMessageAt: null
+                      originConversationId: channel_3b8e
+                      driver: person
+                      tookOver: false
+                      run: 0
+                      unread: false
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/SubthreadConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/take-over:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      tags:
+        - Conversations
+      operationId: takeOverConversation
+      summary: Take over a subthread from its Bot
+      description: 'Make the caller the driver of a subthread the Bot drives. Give the run the caller last read on it as expectedRun: when it has moved on since (another tab or person took it over, the Bot was handed it back), the change is refused with 409 DRIVER_CHANGED and nothing changes, so two takeovers never both win. On success the run goes up by one and tookOver is true; the Bot''s turn under way there is stopped, keeping what it already did, and anything it reports from that turn afterwards is not said. Taking over never answers anything: an approval or a question the Bot asked stays open, as it was, and is answered only on its own card. The Bot''s computer is neither taken nor given back. A subthread the caller already drives is answered as it stands. A conversation that is not a subthread (a main chat, or one with no originConversationId) is refused with 409 NOT_A_SUBTHREAD.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TakeOverConversationRequest'
+      responses:
+        '200':
+          description: Who drives the subthread now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationDriverChange'
+              examples:
+                tookOver:
+                  value:
+                    conversationId: channel_7d1c
+                    driver: person
+                    tookOver: true
+                    run: 3
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/DriverConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/hand-back:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      tags:
+        - Conversations
+      operationId: handBackConversation
+      summary: Hand a subthread back to its Bot
+      description: 'Give a subthread the caller took over back to its Bot. Give the run the caller last read on it as expectedRun: one that has moved on since is refused with 409 DRIVER_CHANGED. Only a subthread that was taken over can be handed back (409 NOT_TAKEN_OVER otherwise). It is refused with 409 HAND_BACK_BLOCKED while a message the caller sent there is still waiting for the Bot''s next step (sendMidTurnMessage): send or take it back first. A call with the Bot runs in the caller''s app, which keeps it from handing back during one. On success the Bot drives, the run goes up by one, and the Bot reports back in the main chat. note, when given, is said in the subthread as the caller''s message, and the Bot carries on from it; without one it carries on with what is there. Nothing the Bot is waiting on the caller for (an approval, a question) is answered by handing back: the Bot carries on once it is. The Bot''s computer is neither taken nor given back.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandBackConversationRequest'
+      responses:
+        '200':
+          description: Who drives the subthread now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationDriverChange'
+              examples:
+                handedBack:
+                  value:
+                    conversationId: channel_7d1c
+                    driver: bot
+                    tookOver: false
+                    run: 4
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/DriverConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -5388,7 +5653,7 @@ paths:
         - Conversations
       operationId: sendConversationMessage
       summary: Send a message for the server to answer
-      description: Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is for the people in it, and no Bot answers it. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
+      description: 'Send the caller''s message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. The message''s id is the caller''s own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held. Where getDeployment says sharedConversationAttachments, a message in a shared conversation carries files too, the ones attachmentIds names, or without it the files held for the next message as above. They are kept on the message for everyone in the conversation to read (its files, and listConversationFiles), and go to every Bot the message names as the sender''s files. Whoever is no longer in the conversation can''t read them, at any address.'
       security:
         - webSession: []
         - appOAuth:
@@ -21676,7 +21941,7 @@ paths:
         - Bots
       operationId: duplicateBot
       summary: Duplicate a Bot
-      description: Make a private copy of a Bot the caller can see, owned by the caller, with its address and its key. The copy keeps a computer of its own only when the caller may give it one. Needs the caller's Bots switch.
+      description: 'Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original''s key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot''s auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller''s Bots switch.'
       security:
         - webSession: []
         - appOAuth:
@@ -33000,7 +33265,7 @@ paths:
         - Artifacts
       operationId: listArtifacts
       summary: List artifacts
-      description: 'Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search and kinds that made it.'
+      description: 'Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. botId narrows it to one Bot''s artifacts, as that Bot''s Artifacts page lists them, the caller''s pins first. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search, kinds and botId that made it.'
       security:
         - webSession: []
         - appOAuth:
@@ -33029,6 +33294,13 @@ paths:
             maxItems: 20
             items:
               $ref: '#/components/schemas/ArtifactKind'
+        - name: botId
+          in: query
+          description: 'Only the artifacts made in one of the caller''s own conversations that this Bot takes part in (its main chat, its subthreads and the group ones), among those the caller can open, with the ones the caller pinned first, then the most recently changed. A Bot the caller has no conversations with answers an empty page. A client sends it only where getDeployment says listFilters: a server older than it doesn''t read it and lists every artifact.'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -45005,12 +45277,18 @@ components:
         conversationBotChange:
           type: boolean
           description: Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId.
+        mainConversations:
+          type: boolean
+          description: Whether the server keeps a main chat per person and Bot (openMainConversation), with its subthreads (createSubthread, subthreadsOf on listConversations), who drives each (takeOverConversation, handBackConversation), work tags on messages, and unread decided by the server. Absent from a server older than it.
         personalOrder:
           type: boolean
           description: 'Whether a person can arrange their own sidebar on the server, the same on every app they use: their Bot order and Bot groups (getBotOrder), the order of their pinned conversations (placePinnedConversation), archiving a conversation (archived on updateConversation), listConversations'' archived and driver filters, and bringing back an entry they took off their Tasks list (restoreTaskListEntry). Absent from a server older than it, which serves none of them.'
         inbox:
           type: boolean
           description: 'Whether the server serves Inbox, the person''s work list across their Bots: dismissing an entry from review (dismissTaskListEntry), what they finished or dismissed a page at a time however long ago (listTaskListHistory), and on the Tasks list the person''s business day (`day`), what they saved for Later (`later`, counts.later) and each closed entry''s day. Reading any of it never starts a run. Absent from a server older than it, which serves none of them.'
+        listFilters:
+          type: boolean
+          description: 'Whether search and lists can be narrowed on the server: listConversations takes q and botId together, the unread, needsInput, pinned and shared filters and order title-first, and listArtifacts takes botId, a Bot''s own artifacts, with each artifact''s source naming the message that made it. Absent from a server older than it, which refuses q with botId and lists every artifact for botId.'
         listEntryChanges:
           type: boolean
           description: 'Whether a list can be changed an entry at a time, every entry not named kept as it is stored: updateTeamModels, updateAppTeamGrants, updateSkillTeamGrants, updateModelAllowlist, updateMcpAllowlist, and routingChanges on updateNotificationSettings. Absent from a server older than it, where an app sends the whole list as it last read it.'
@@ -45162,6 +45440,9 @@ components:
         attachmentsSentWithMessage:
           type: boolean
           description: Whether the files a person holds for their next message in a conversation (uploaded with uploadConversationAttachment, or in parts, with no uploadGroup) go to the Bots with the message sendConversationMessage sends there. Absent or false, as from an older OpenBot, sendConversationMessage sends the text alone and the files stay where they are, so an app that sends messages with it doesn't offer attaching files.
+        sharedConversationAttachments:
+          type: boolean
+          description: 'Whether a person''s message in a shared conversation carries files (sendConversationMessage''s attachmentIds, or the files held for the next message): kept on the message for everyone in it, listed in its files, and sent to the Bots it names as the sender''s files. Absent or false, as from an older OpenBot, such a message is sent as its text alone, attachmentIds is refused, and an app offers no attaching in a shared conversation.'
         conversationFiles:
           type: boolean
           description: 'Whether listConversationFiles answers: one list of a conversation''s files (what people attached and what Bots sent), the artifacts made in it, the links said in it and the websites its Bots read. Absent or false, as from an older OpenBot, an app doesn''t offer the conversation''s Files and links panel.'
@@ -47701,6 +47982,22 @@ components:
         - read
         - read_reply
       description: 'What a person in a shared conversation may do there: read (read only: reads every message live, can''t post, reply, add anyone or answer a Bot) or read_reply. Present only where getDeployment says botAdmin. A value the app doesn''t know reads as read only.'
+    ConversationMain:
+      type: boolean
+      description: Present and true for the caller's main chat with its Bot (openMainConversation). Absent otherwise, and from a server that predates main chats.
+    ConversationOrigin:
+      type: string
+      description: 'For a subthread: the main chat it was started from, or that its Bot handed the work out from. Absent for a conversation that is no subthread.'
+    ConversationTookOver:
+      type: boolean
+      description: 'For a subthread: true while the caller has taken it over from its Bot (takeOverConversation), so it can be handed back (handBackConversation). A subthread the caller started themselves is driven by them without being taken over.'
+    ConversationRunNumber:
+      type: integer
+      minimum: 0
+      description: 'For a subthread: which run of drivers it is in. It goes up by one on every take over and every hand back, and never down. Give it back as expectedRun to change who drives it, so a change made since is never overwritten. Whatever the Bot says from a run that has ended (it was taken over or handed back since) is not said.'
+    ConversationUnread:
+      type: boolean
+      description: 'Whether something in it is new to the caller, as the server decides it: a message from a Bot or another person since they last read it. A Bot saying it took a piece of work on, or how far it has got, is never new, so it doesn''t make a conversation unread; its result, a question for the caller, or a failure does. Absent from a server that predates it, where an app decides from lastMessageAt and lastReadAt as before.'
     ConversationSummary:
       type: object
       description: A conversation as the caller's list shows it.
@@ -47765,6 +48062,11 @@ components:
             - string
             - 'null'
           description: The Bot that said it, or null when a person did.
+        lastMessagePersonId:
+          type:
+            - string
+            - 'null'
+          description: 'The person who said the last thing in it, when that is somebody other than the caller: another person in a shared conversation. Null when a Bot said it, when the caller did (from any device), for a notice, and when the server can''t say. Absent from a server that predates it. The conversation is unread while a Bot or another person said the last thing after the caller''s lastReadAt; an app that reads null and absence alike keeps the rule from before this field, where only a Bot''s message is unread.'
         lastMessageIsNotice:
           type: boolean
           description: 'True when lastMessage is a notice and not a message in the conversation: a routine that failed, a step that was skipped, work waiting for an answer. The conversation''s messages hold no message that says it, so an app doesn''t look for one. Absent when it is a message, and when the server can''t say, which includes a server that predates this field. An app reads absence and false alike: as a message.'
@@ -47833,6 +48135,16 @@ components:
           $ref: '#/components/schemas/ConversationAudience'
         access:
           $ref: '#/components/schemas/ConversationMemberAccess'
+        main:
+          $ref: '#/components/schemas/ConversationMain'
+        originConversationId:
+          $ref: '#/components/schemas/ConversationOrigin'
+        tookOver:
+          $ref: '#/components/schemas/ConversationTookOver'
+        run:
+          $ref: '#/components/schemas/ConversationRunNumber'
+        unread:
+          $ref: '#/components/schemas/ConversationUnread'
     ConversationPage:
       type: object
       required:
@@ -47950,14 +48262,24 @@ components:
           $ref: '#/components/schemas/ConversationAudience'
         access:
           $ref: '#/components/schemas/ConversationMemberAccess'
+        main:
+          $ref: '#/components/schemas/ConversationMain'
+        originConversationId:
+          $ref: '#/components/schemas/ConversationOrigin'
+        driver:
+          $ref: '#/components/schemas/ConversationDriver'
+        tookOver:
+          $ref: '#/components/schemas/ConversationTookOver'
+        run:
+          $ref: '#/components/schemas/ConversationRunNumber'
+        unread:
+          $ref: '#/components/schemas/ConversationUnread'
         archivedAt:
           type:
             - string
             - 'null'
           format: date-time
           description: 'When the caller archived it, or null when they haven''t. Absent from a server that predates it. An app reads null and absence alike: as not archived.'
-        driver:
-          $ref: '#/components/schemas/ConversationDriver'
     FirstRunStart:
       type: object
       required:
@@ -48112,6 +48434,77 @@ components:
           minLength: 1
           maxLength: 500
           description: The newest message the caller has on screen in the conversation, by the id its transcript gives it. The caller's list gives it back as lastReadMessageId until their next read.
+    MainConversation:
+      type: object
+      required:
+        - conversation
+        - created
+      properties:
+        conversation:
+          $ref: '#/components/schemas/Conversation'
+        created:
+          type: boolean
+          description: True when this call started it, false when it was there already.
+    CreateSubthreadRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        botIds:
+          type: array
+          description: Other Bots to bring into the subthread beside the main chat's own Bot, each once. The main chat's Bot is always in it.
+          maxItems: 19
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: What the subthread is called, until its Bot names it.
+    TakeOverConversationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedRun
+      properties:
+        expectedRun:
+          type: integer
+          minimum: 0
+          description: The subthread's run as the caller last read it.
+    ConversationDriverChange:
+      type: object
+      description: Who drives a subthread, after a take over or a hand back.
+      required:
+        - conversationId
+        - driver
+        - tookOver
+        - run
+      properties:
+        conversationId:
+          type: string
+        driver:
+          $ref: '#/components/schemas/ConversationDriver'
+        tookOver:
+          $ref: '#/components/schemas/ConversationTookOver'
+        run:
+          $ref: '#/components/schemas/ConversationRunNumber'
+    HandBackConversationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedRun
+      properties:
+        expectedRun:
+          type: integer
+          minimum: 0
+          description: The subthread's run as the caller last read it.
+        note:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: What the caller tells the Bot as they hand it back, said in the subthread as their message.
     ConversationActivity:
       type: object
       additionalProperties: false
@@ -48615,6 +49008,38 @@ components:
             - share
             - keep
           description: share shows the answer to everyone in the conversation, and the conversation's Bots read it from then on; keep keeps it to the asker.
+    MessageWork:
+      type: object
+      description: 'Which piece of work a message is part of and what it says about it, for a message that is part of one: the Bot taking a job on (acknowledgement), saying how far it has got (progress), what it came to (result), or a question for the person (request). Absent from a message that is part of no job. Read from what the Bot did, never from its words.'
+      required:
+        - kind
+      properties:
+        kind:
+          type: string
+          x-extensible-enum:
+            - acknowledgement
+            - progress
+            - result
+            - request
+          description: What the message says about the work. acknowledgement and progress never make a conversation unread. Read a value you don't know as a plain message.
+        taskId:
+          type: string
+          description: The job it belongs to (a Task's id), when it names one. Absent on a combined result, which names its jobs in taskIds.
+        taskIds:
+          type: array
+          description: 'On a combined result: every job that started from the same message of the person''s, in the order they started. When one message starts several jobs, the server holds their results and says them in one result once all of them have finished or failed (failed true when any did). A lone job''s result names it in taskId, as before.'
+          minItems: 2
+          items:
+            type: string
+        conversationId:
+          type: string
+          description: The subthread the job is worked in, when it has one.
+        requestId:
+          type: string
+          description: 'For request: the request the person answers on its own card (an approval or a question). For a message that answers one, the request it answers.'
+        failed:
+          type: boolean
+          description: Present and true on a result saying the job failed or was stopped; on a combined result, that one of its jobs did.
     DrawnComponent:
       type: object
       description: One gallery component a Bot drew in a message.
@@ -48823,6 +49248,8 @@ components:
         id:
           type: string
           description: The message's id.
+        work:
+          $ref: '#/components/schemas/MessageWork'
         role:
           type: string
           enum:
@@ -48893,7 +49320,7 @@ components:
         files:
           type: array
           maxItems: 20
-          description: In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. Each is an attachment of the conversation, read at its attachment address by anyone in it.
+          description: In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a shared conversation, on a person's message, the files they sent with it. Each is an attachment of the conversation, read at its attachment address by anyone in it, and by nobody once they are no longer in it.
           items:
             $ref: '#/components/schemas/Attachment'
         origin:
@@ -48961,7 +49388,7 @@ components:
           description: The one Bot to answer. Needed in a conversation that is not a group; in a group, leave it out for every Bot or the ones the message names. In a shared conversation, send botIds instead.
         botIds:
           type: array
-          description: In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it. Not read in any other conversation.
+          description: 'In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it, unless its sender is the only person in the conversation and it has one Bot: then that Bot answers. Not read in any other conversation.'
           minItems: 1
           maxItems: 20
           uniqueItems: true
@@ -48980,6 +49407,15 @@ components:
             minLength: 1
             maxLength: 256
             pattern: \S
+        attachmentIds:
+          type: array
+          description: 'In a shared conversation, where getDeployment says sharedConversationAttachments, the files this message carries, in the order given: each the caller''s own, uploaded to this conversation (uploadConversationAttachment, or an upload in parts, with any uploadGroup or none) and not yet sent with a message. A file that isn''t one of those is refused with 400 and nothing is sent. The same id sent again with the same files is the same message. Without it, the files the caller holds for their next message there go with it, as attachmentsSentWithMessage says. Refused with 400 in any other conversation, where the files held for the next message go with it instead.'
+          minItems: 1
+          maxItems: 8
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
     SentConversationMessage:
       type: object
       required:
@@ -48990,7 +49426,7 @@ components:
           description: The message's id.
         queued:
           type: boolean
-          description: True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when the message named no Bot, so no Bot answers it.
+          description: 'True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when no Bot answers it: it named no Bot, and the conversation is not one person''s alone with one Bot.'
     RefusedTurnMessage:
       type: object
       description: The message a refused turn was for.
@@ -68415,6 +68851,12 @@ components:
             - string
             - 'null'
           description: The Bot's turn (its run) that made it, when known.
+        messageId:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+          description: 'The message in that conversation that made it, as the conversation''s messages name it: the Bot''s message that called the tool, or the reply a person made an artifact of. An app opens the conversation at it for Show in conversation. Null when it isn''t known (an artifact made before servers kept it, or not from a message). Absent from a server older than it, which an app reads as null.'
     ArtifactSummary:
       type: object
       description: One artifact, as a list shows it. The can fields are the server's verdicts about the caller.
@@ -68477,7 +68919,7 @@ components:
       properties:
         artifacts:
           type: array
-          description: Most recently changed first.
+          description: Most recently changed first; with botId, the caller's pins first, then the most recently changed.
           items:
             $ref: '#/components/schemas/ArtifactSummary'
         nextCursor:
@@ -68520,6 +68962,12 @@ components:
           maxLength: 200
           pattern: ^[^\x00]*[^\s\x00][^\x00]*$
           description: The Bot's turn (its run) in that conversation.
+        messageId:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: 'The message in that conversation it was made from, such as the reply a person made an artifact of, as the conversation''s messages name it. Kept as sent, for Show in conversation. A client sends it only where getDeployment says listFilters: a server older than it refuses it with 400.'
     CreateArtifactRequest:
       type: object
       additionalProperties: false
@@ -72590,79 +73038,6 @@ components:
           type: string
           format: date-time
           description: When it said so.
-    TaskListPausedRunReason:
-      type: string
-      x-extensible-enum:
-        - step_limit
-        - cost_limit
-      description: 'Which limit the run reached: its step limit, or its spending (input token) limit. A client that doesn''t know a reason reads it as a limit.'
-    TaskListPausedRunVerdict:
-      type: string
-      x-extensible-enum:
-        - progressing
-        - found
-        - looping
-      description: 'How the run was going, as OpenBot''s check of its steps found it: still getting somewhere, done enough to use (`found` holds what it found), or going round in circles (`repeated` says what it kept doing). The entry''s title is the heading for it. A client that doesn''t know one reads it as progressing.'
-    TaskListPausedRunHostKind:
-      type: string
-      x-extensible-enum:
-        - check-in
-        - routine
-        - goal
-        - task
-        - turn
-      description: 'What the run was: a scheduled or event-woken check (a Chief of Staff''s look among them), a routine, a goal, a task, or a turn of a conversation nobody was watching.'
-    TaskListPausedRunHost:
-      type: object
-      description: What the paused run was doing it for.
-      required:
-        - kind
-        - title
-      properties:
-        kind:
-          $ref: '#/components/schemas/TaskListPausedRunHostKind'
-        title:
-          type:
-            - string
-            - 'null'
-          description: The check's focus, the routine's or the goal's title, or the task's; null when it has none.
-    TaskListPausedRun:
-      type: object
-      description: A run nobody was watching that paused at its limit and waits on the person to say whether it goes on (answerPausedRun).
-      required:
-        - id
-        - reason
-        - verdict
-        - steps
-        - host
-      properties:
-        id:
-          type: string
-          pattern: ^[0-9a-f]{32}$
-          description: The paused run's id, for answerPausedRun.
-        reason:
-          $ref: '#/components/schemas/TaskListPausedRunReason'
-        verdict:
-          $ref: '#/components/schemas/TaskListPausedRunVerdict'
-        steps:
-          type: integer
-          minimum: 0
-          description: The steps it took since it was started or last kept going.
-        host:
-          $ref: '#/components/schemas/TaskListPausedRunHost'
-        summary:
-          type: string
-          description: 'How far it got, in one line for the person, as its card in a conversation says it. Absent from a server that predates it: read the entry''s `detail`.'
-        found:
-          type:
-            - string
-            - 'null'
-          description: What it found, in markdown, when the verdict is found; null otherwise. Absent from a server that predates it.
-        repeated:
-          type:
-            - string
-            - 'null'
-          description: What it kept doing, when the verdict is looping; null otherwise. Absent from a server that predates it.
     TaskListLater:
       type: object
       description: The person saved this for Later (deferRequest) at the version it has now. A new version brings it back by itself.
@@ -77625,7 +78000,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     ConversationConflict:
-      description: 'The conversation cannot take this: it comes with OpenBot and cannot be deleted, it is no longer active, or the call was already saved in another conversation. Or the Idempotency-Key was already used for a different request.'
+      description: 'The conversation cannot take this: it comes with OpenBot and cannot be deleted, it is no longer active, or the call was already saved in another conversation. Or a failed start is discarded once a message is in it (CONVERSATION_HAS_MESSAGES). Or the Idempotency-Key was already used for a different request.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -77634,6 +78009,17 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
           examples:
+            hasMessages:
+              value:
+                type: https://open.bot/errors/conversation-has-messages
+                title: The conversation has messages.
+                status: 409
+                detail: Your message reached this conversation, so it wasn't deleted.
+                code: CONVERSATION_HAS_MESSAGES
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
             builtIn:
               value:
                 type: https://open.bot/errors/conflict
@@ -77693,8 +78079,61 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    SubthreadConflict:
+      description: 'A subthread can''t be started here: the conversation is not the caller''s main chat (NOT_A_MAIN_CONVERSATION). Or the Idempotency-Key was already used for a different request.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notMain:
+              value:
+                type: https://open.bot/errors/not-a-main-conversation
+                title: The conversation is not a main chat.
+                status: 409
+                detail: Subthreads start from your main chat with a Bot.
+                code: NOT_A_MAIN_CONVERSATION
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    DriverConflict:
+      description: 'Who drives the subthread can''t change this way. DRIVER_CHANGED: its run is no longer expectedRun, because somebody changed it since the caller read it; read it again and decide. NOT_A_SUBTHREAD: the conversation is a main chat or no subthread. NOT_TAKEN_OVER: hand back only a subthread that was taken over. HAND_BACK_BLOCKED: a message is still waiting for the Bot''s next step. Or the Idempotency-Key was already used for a different request. getConversation reads the subthread''s run as it is now.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            changed:
+              value:
+                type: https://open.bot/errors/driver-changed
+                title: The subthread changed hands.
+                status: 409
+                detail: Somebody else changed who drives this subthread. Have a look and try again.
+                code: DRIVER_CHANGED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            queued:
+              value:
+                type: https://open.bot/errors/hand-back-blocked
+                title: The subthread can't be handed back yet.
+                status: 409
+                detail: Send or remove queued messages before handing back this subthread.
+                code: HAND_BACK_BLOCKED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     SharedConversationRefused:
-      description: 'Shared conversations aren''t offered to the caller: this OpenBot''s configuration doesn''t name them, or their organization switched shared conversations off (SHARED_CONVERSATIONS_OFF). Or only the person who asked the Bot may stop its turn, answer its question, decide its approval, or share or keep its private answer (CONVERSATION_ONLY_ASKER). Or the caller is in it read only, where getDeployment says botAdmin, and may read it but not post, reply, add anyone or answer a Bot there (CONVERSATION_READ_ONLY). Or the organization doesn''t have Bot admin, for an operation only Bot admin serves (BOT_ADMIN_OFF). Or the caller holds no role here, or may not do this (PERMISSION_DENIED), as Forbidden says.'
+      description: 'Shared conversations aren''t offered to the caller: they aren''t out for the caller''s organization yet, this OpenBot''s operator turned them off (OPENBOT_SHARED_CONVERSATIONS=off), it is the personal edition, or the organization switched them off (SHARED_CONVERSATIONS_OFF). Or only the person who asked the Bot may stop its turn, answer its question, decide its approval, or share or keep its private answer (CONVERSATION_ONLY_ASKER). Or the caller is in it read only, where getDeployment says botAdmin, and may read it but not post, reply, add anyone or answer a Bot there (CONVERSATION_READ_ONLY). Or the organization doesn''t have Bot admin, for an operation only Bot admin serves (BOT_ADMIN_OFF). Or the caller holds no role here, or may not do this (PERMISSION_DENIED), as Forbidden says.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -88034,6 +88473,7 @@ components:
         attachmentUploadsInParts: true
         attachmentsReadWhole: true
         attachmentsSentWithMessage: true
+        sharedConversationAttachments: true
         api:
           - v2
         minimumClients:
@@ -88674,6 +89114,20 @@ components:
       value:
         summary: Quarterly forecast
         pinned: true
+    MainConversationExample:
+      summary: The caller's main chat with a Bot, already there.
+      value:
+        conversation:
+          id: channel_3b8e
+          name: Research Assistant
+          botIds:
+            - research-assistant
+          threadId: thread_5c1a
+          active: true
+          lastMessageAt: '2026-12-31T09:12:44.000Z'
+          main: true
+          unread: false
+        created: false
     ConversationMemberPageExample:
       summary: A group of two Bots and one person.
       value:
