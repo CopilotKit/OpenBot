@@ -35,6 +35,8 @@ export interface Deployment {
   mainConversations?: boolean;
   /** Whether a person can arrange their own sidebar on the server, the same on every app they use: their Bot order and Bot groups (getBotOrder), the order of their pinned conversations (placePinnedConversation), archiving a conversation (archived on updateConversation), listConversations' archived and driver filters, and bringing back an entry they took off their Tasks list (restoreTaskListEntry). Absent from a server older than it, which serves none of them. */
   personalOrder?: boolean;
+  /** Whether the server serves Inbox, the person's work list across their Bots: dismissing an entry from review (dismissTaskListEntry), what they finished or dismissed a page at a time however long ago (listTaskListHistory), and on the Tasks list the person's business day (`day`), what they saved for Later (`later`, counts.later) and each closed entry's day. Reading any of it never starts a run. Absent from a server older than it, which serves none of them. */
+  inbox?: boolean;
   /** Whether a list can be changed an entry at a time, every entry not named kept as it is stored: updateTeamModels, updateAppTeamGrants, updateSkillTeamGrants, updateModelAllowlist, updateMcpAllowlist, and routingChanges on updateNotificationSettings. Absent from a server older than it, where an app sends the whole list as it last read it. */
   listEntryChanges?: boolean;
   /** Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them. */
@@ -122,6 +124,8 @@ export interface Deployment {
   attachmentsReadWhole?: boolean;
   /** Whether the files a person holds for their next message in a conversation (uploaded with uploadConversationAttachment, or in parts, with no uploadGroup) go to the Bots with the message sendConversationMessage sends there. Absent or false, as from an older OpenBot, sendConversationMessage sends the text alone and the files stay where they are, so an app that sends messages with it doesn't offer attaching files. */
   attachmentsSentWithMessage?: boolean;
+  /** Whether a person's message in a shared conversation carries files (sendConversationMessage's attachmentIds, or the files held for the next message): kept on the message for everyone in it, listed in its files, and sent to the Bots it names as the sender's files. Absent or false, as from an older OpenBot, such a message is sent as its text alone, attachmentIds is refused, and an app offers no attaching in a shared conversation. */
+  sharedConversationAttachments?: boolean;
   /** Whether listConversationFiles answers: one list of a conversation's files (what people attached and what Bots sent), the artifacts made in it, the links said in it and the websites its Bots read. Absent or false, as from an older OpenBot, an app doesn't offer the conversation's Files and links panel. */
   conversationFiles?: boolean;
   /** Whether the organization has instructions every Bot in it gets (getOrganizationInstructions, updateOrganizationInstructions): an administrator writes them, and every member can read them. Absent or false, as from an older OpenBot, those operations answer 404 and an app shows no such screen. */
