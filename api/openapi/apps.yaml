@@ -237,10 +237,11 @@ paths:
         entraScope or hostToken keeps the one the server has, and null takes
         it away. On a server already at the id, an absent title or url keeps
         the one it has too, so a change sends only what changes (where the
-        deployment says partialAppChanges); adding one needs both. visibility
-        says who a server added at a new id is for, set in the same write
-        that adds it, so it is never for anybody wider in between (where the
-        deployment says replaceAppVisibility). Recorded on the audit trail.
+        deployment says partialAppChanges); adding one needs both. A server
+        added at a new id is for whoever `visibility` names from the same
+        write that adds it, so it is never for anybody wider in between
+        (where the deployment says replaceAppVisibility). Recorded on the
+        audit trail.
         Answers the server, whether it was added or replaced. Only an
         administrator may.
       security:
