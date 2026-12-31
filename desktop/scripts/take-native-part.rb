@@ -4,9 +4,10 @@
 #
 # From the environment: GH_TOKEN, PART_REPOSITORY (OWNER/NAME), PART_RUN, PART_COMMIT and TARGET.
 #
-# The run must be a green run of main started by hand. Its part artifacts must hold exactly one
-# part.json, for TARGET and PART_COMMIT, beside its part.tar.zst; the Intelligence part's also
-# exactly one .sha256, which names TARGET and matches both. Anything else is refused.
+# The run must be a green run of main started by hand; the server part's also of BACKEND_WORKFLOW and
+# at PART_COMMIT, by GitHub's own record. Its part artifacts must hold exactly one part.json, for
+# TARGET and PART_COMMIT, beside its part.tar.zst; the Intelligence part's also exactly one .sha256,
+# which names TARGET and matches both. Anything else is refused.
 #
 # The log is public and the run may not be: no artifact's name, no file's path and none of GitHub's
 # answers is printed. scripts/gh.sh makes the calls.
@@ -18,6 +19,7 @@ require "open3"
 require "tmpdir"
 
 GH = File.expand_path("../../scripts/gh.sh", __dir__)
+BACKEND_WORKFLOW = ".github/workflows/native-backend-part.yml"
 
 def github(path)
     output, _error, status = Open3.capture3("bash", GH, "api", path, binmode: true)
@@ -37,6 +39,10 @@ refuse("there is something at its destination") if File.exist?(out)
 record = JSON.parse(github("repos/#{repository}/actions/runs/#{run}"))
 refuse("its run is not a green run of main started by hand") unless
     record.values_at("event", "head_branch", "conclusion") == %w[workflow_dispatch main success]
+if PART == "backend"
+    refuse("its run is not of the server part's workflow") unless record["path"] == BACKEND_WORKFLOW
+    refuse("its run is not at the commit asked for") unless record["head_sha"] == commit
+end
 artifacts = JSON.parse(github("repos/#{repository}/actions/runs/#{run}/artifacts?per_page=100")).fetch("artifacts")
 artifacts = artifacts.select { |artifact| artifact.fetch("name").include?("-part-") }
 
