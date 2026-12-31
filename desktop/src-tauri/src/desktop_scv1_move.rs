@@ -3556,7 +3556,7 @@ fn computer_kinds(
     };
     let left = scv1_computer_files::outside(&listing, separate, &carried);
     log::info!(
-        "[scv1 move] on the earlier OpenBot's computer and not moved: {} workspace files, {} browser files, {} changed after they were copied, file links {:?}",
+        "[scv1 move] on the earlier OpenBot's computer and not moved: {} workspace files, {} browser files, {} different from their copies, file links {:?}",
         left.workspace,
         left.profiles,
         left.changed.len(),

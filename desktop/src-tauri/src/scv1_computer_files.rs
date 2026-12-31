@@ -297,17 +297,18 @@ impl Outside {
 /// The most files a line or a list for the person names by path; past it, how many more.
 pub const FILES_NAMED: usize = 10;
 
-/// What the person confirms for the files at `paths`, which changed after they were copied
-/// (`Outside::changed`), a line each: the first ten by path, then how many more.
+/// What the person confirms for the files at `paths`, whose copies have other content
+/// (`Outside::changed`), a line each: the first ten by path, then how many more. True of a file
+/// that changed after it was copied and of one whose copy was cut short.
 pub fn changed_said(paths: &[String]) -> Vec<String> {
     let mut lines: Vec<String> = paths
         .iter()
         .take(FILES_NAMED)
-        .map(|path| format!("The newest version of {path}, which changed after it was copied"))
+        .map(|path| format!("The newest version of {path}. The copy here is different."))
         .collect();
     if paths.len() > FILES_NAMED {
         lines.push(format!(
-            "The newest version of more files that changed after they were copied: {}",
+            "The newest version of more files whose copies here are different: {}",
             paths.len() - FILES_NAMED
         ));
     }

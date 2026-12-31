@@ -1089,8 +1089,8 @@ don't stop it.
 
 Some things don't move into OpenBot on this computer: recordings and tests of your Bots in Platform,
 things you made directly in the local Platform, the folders of the **Org library** and your Bots'
-places in them, tasks of Bots you deleted, and the newest version of a file on a Bot's computer that
-changed after the move copied it. When there are any, the screen lists them, and your
+places in them, tasks of Bots you deleted, and the newest version of a file on a Bot's computer when
+the copy the move made is different. When there are any, the screen lists them, and your
 earlier OpenBot is removed only after you confirm. Copy what you want to keep first. When there are
 none, the move goes on by itself.
 
