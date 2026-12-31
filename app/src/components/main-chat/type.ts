@@ -4,8 +4,7 @@
  */
 
 /** `#pageHeading`: 15px at 610 on a 1.5 line; 16px on a 1.3 line on a phone. */
-export const HEADING_TYPE =
-  "text-heading font-[610] phone:text-heading-phone";
+export const HEADING_TYPE = "text-heading font-[610] phone:text-heading-phone";
 
 /** `#botDetails`, the main chat's Bot name: the heading's 610; 16px at 590 on a phone. */
 export const BOT_DETAILS_TYPE =
