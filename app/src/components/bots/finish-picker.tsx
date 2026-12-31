@@ -11,7 +11,6 @@ import {
   type ComponentType,
   type KeyboardEvent,
   type Ref,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -136,7 +135,9 @@ export function FinishPicker({
   const [focused, setFocused] = useState<FinishName | null>(null);
   const label = finishNamed(shown ?? focused ?? value)?.label ?? "";
 
-  // Opening: the chosen swatch takes focus, the palette comes into view and arrives.
+  // Opening: the chosen swatch takes focus, the palette comes into view and arrives. Once per
+  // opening: the palette is mounted to open it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per opening, see above
   useLayoutEffect(() => {
     const element = area.current;
     if (!element) return;
@@ -152,14 +153,7 @@ export function FinishPicker({
       { duration: 0.165, ease: EASE_OUT },
     );
     return () => motion.stop();
-    // Once per opening: the palette is mounted to open it.
-    // biome-ignore lint/correctness/useExhaustiveDependencies: see above
   }, []);
-
-  // A new choice keeps the tab stop on it.
-  useEffect(() => {
-    if (!area.current?.contains(document.activeElement)) setFocused(null);
-  }, [value]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape") {
@@ -208,6 +202,7 @@ export function FinishPicker({
 
   const tabStop = focused ?? value;
   return (
+    // biome-ignore lint/a11y/useSemanticElements: a group of toggle buttons that save at once, not fields of a form.
     <div
       aria-label="Orb color"
       className={cn("finish-palette", className)}

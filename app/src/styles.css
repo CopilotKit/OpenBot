@@ -18,8 +18,9 @@
 @import "./bot-markdown.css";
 /* The new design's frame; draws nothing unless <html data-redesign> is set. */
 @import "./components/redesign-shell/shell.css";
-/* The finish picker and Bot settings in the side panel, in the new design. */
+/* The new design's finish picker (New Bot and Bot settings). */
 @import "./components/bots/finish-picker.css";
+/* Bot settings in the new design's side panel. */
 @import "./components/bot-settings/bot-settings.css";
 
 /*
