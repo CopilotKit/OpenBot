@@ -120,6 +120,9 @@ const TITLES: Record<Screen, string> = {
   resources: "Connectors & computer",
 };
 
+/** The model list's row for following OpenBot's default model: a model choice, not an organization. */
+const FOLLOW_DEFAULT_MODEL = "default";
+
 /** How the Bot runs: on OpenBot with its default or a chosen model, or as an agent somebody runs. */
 type Hosting =
   | { kind: "default" }
@@ -921,13 +924,14 @@ function MakerFlow({
     const groups = makerGroups(catalogue);
     const chosen =
       hosting.kind === "default"
-        ? "default"
+        ? FOLLOW_DEFAULT_MODEL
         : hosting.kind === "model"
           ? hosting.key
           : "";
     const pickModel = (value: string) => {
       hostingFrom.current = "set";
-      if (value === "default") return setHosting({ kind: "default" });
+      if (value === FOLLOW_DEFAULT_MODEL)
+        return setHosting({ kind: "default" });
       for (const group of groups) {
         const row = group.models.find((model) => model.key === value);
         if (row) setHosting({ kind: "model", ...row });
@@ -945,11 +949,11 @@ function MakerFlow({
             detail="Follow the default model."
             leading={<IconAiMagic aria-hidden />}
             onPick={() => {
-              pickModel("default");
+              pickModel(FOLLOW_DEFAULT_MODEL);
               go("about");
             }}
             title="OpenBot's default"
-            value="default"
+            value={FOLLOW_DEFAULT_MODEL}
           />
         ) : null}
         {copyFrom ? null : (
