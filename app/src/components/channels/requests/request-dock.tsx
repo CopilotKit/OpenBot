@@ -523,8 +523,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             )}
             <span>{inLater ? "Bring back" : "Later"}</span>
           </button>
-          {options.onTakeOver &&
-          (options.canTakeOver?.(selected) ?? true) ? (
+          {options.onTakeOver && (options.canTakeOver?.(selected) ?? true) ? (
             <button
               aria-label="Take over"
               className="rd-take-over"

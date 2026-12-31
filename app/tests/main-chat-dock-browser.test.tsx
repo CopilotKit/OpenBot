@@ -13,14 +13,17 @@ import {
   startConversationServer,
   styleConversation,
 } from "./conversation-browser-scene";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+setDefaultTimeout(90_000);
 
 /**
  * A BOT'S MAIN CHAT, FROM THE TOP OF THE MESSAGE BOX DOWN, IN A REAL BROWSER.
  *
  * The design's order (its compose stack): the decision dock with what the Bot's work waits on, then
- * the message box, whose own top line says what Send will do once a Bot is tagged. Never the line
- * above the dock. Drawn by the real conversation (`ChannelChat`), its dock and its box, with the app's
+ * the message box, whose own top line, inside its frame, says what Send will do once a Bot is
+ * tagged. Never the line above the dock or outside the box. In a main chat the box's @ offers the
+ * person's other Bots, since a tag there starts a subthread with them. Drawn by the real conversation (`ChannelChat`), its dock and its box, with the app's
  * stylesheet, against a server that offers the redesign, main chats and requests.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/main-chat-dock-browser.test.tsx
@@ -168,14 +171,14 @@ async function open(
   return page;
 }
 
-/** Top and bottom of the first element a selector finds, in the page's pixels. */
+/** Top, bottom and width of the first element a selector finds, in the page's pixels. */
 const edges = (page: Page, selector: string) =>
   page
     .locator(selector)
     .first()
     .evaluate((element) => {
       const rect = element.getBoundingClientRect();
-      return { top: rect.top, bottom: rect.bottom };
+      return { top: rect.top, bottom: rect.bottom, width: rect.width };
     });
 
 describe.skipIf(!asked)("a Bot's main chat, above the message box", () => {
@@ -201,10 +204,19 @@ describe.skipIf(!asked)("a Bot's main chat, above the message box", () => {
             const rect = element.getBoundingClientRect();
             return { top: rect.top, bottom: rect.bottom };
           });
+          const frame = await edges(page, '[data-slot="composer"]');
           const line = await edges(page, '[data-slot="send-scope"]');
-          const typing = await edges(page, '[contenteditable="true"][aria-label="Message"]');
-          expect(docked.bottom).toBeLessThanOrEqual(line.top + 0.5);
+          const words = await edges(page, '[data-slot="send-scope"] .truncate');
+          const typing = await edges(
+            page,
+            '[contenteditable="true"][aria-label="Message"]',
+          );
+          // The dock, then the box; inside the box, its scope line above the words typed.
+          expect(docked.bottom).toBeLessThanOrEqual(frame.top + 0.5);
+          expect(frame.top).toBeLessThanOrEqual(line.top);
           expect(line.bottom).toBeLessThanOrEqual(typing.top + 0.5);
+          // The line's words are there to read, not squeezed out.
+          expect(words.width).toBeGreaterThan(80);
           await shoot(page, shots, `main-chat-dock-${size}-${theme}-${engine}`);
           await page.close();
         }

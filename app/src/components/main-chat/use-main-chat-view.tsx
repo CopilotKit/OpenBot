@@ -26,6 +26,7 @@ import { useTakeOver } from "@/lib/main-chat/mutations";
 import { useOpenedUnread } from "@/lib/channels/mark-read";
 import {
   type ChatPlace,
+  canTag,
   type SendScope,
   sendScope,
 } from "@/lib/main-chat/send-scope";
@@ -75,6 +76,8 @@ export type MainChatView = {
   divider?: { at: string; label: DividerLabel };
   onFollowing?: (following: boolean) => void;
   aboveComposer?: ReactNode;
+  /** The box's own top line: what Send will do with the tagged Bots. */
+  composerHeader?: ReactNode;
   inPlaceOfComposer?: ReactNode;
   /** Whether the message box may tag several Bots. */
   severalAgents?: boolean;
@@ -86,6 +89,11 @@ export type MainChatView = {
   onTaggedChange?: (agentIds: readonly string[]) => void;
   /** What Send will do with the tagged Bots (`useMainChatSend`), or null for an ordinary message. */
   scope?: SendScope | null;
+  /**
+   * Which Bots the box's @ offers (`canTag`): any of the person's Bots, not only the conversation's,
+   * since a tag here starts a subthread or adds a Bot. Absent: the conversation's own, as today.
+   */
+  taggable?: (botId: string) => boolean;
   /** The finish of the chat's Bot, set on the whole conversation (`finishAttributes`). */
   finish?: string;
   /** The transcript's name: "Chat with {Bot}" or "Subthread, {title}". */
@@ -118,8 +126,9 @@ export function scopeBots(
 export function mainChatProps({
   scope: _readBySend,
   onSent: _calledOnSend,
+  taggable: _readByThePicker,
   ...props
-}: MainChatView): Omit<MainChatView, "scope" | "onSent"> {
+}: MainChatView): Omit<MainChatView, "scope" | "onSent" | "taggable"> {
   return props;
 }
 
@@ -138,8 +147,7 @@ export function chatPlaceOf(channel: AgentChannel): ChatPlace | null {
  *
  * Off (today's app, `useMainChats` false, or a conversation that is neither) it adds nothing. On, it
  * gives the conversation's screen what to leave out of the transcript (`shownWork`), where the unread
- * line goes (`nextDivider`), what sits above the message box under the dock (the line that says what
- * Send will do), and in a subthread its Bot drives, the bar with Take over in place of the box.
+ * line goes (`nextDivider`), the message box's own top line (the line that says what Send will do), and in a subthread its Bot drives, the bar with Take over in place of the box.
  */
 export function useMainChatView(input: MainChatViewInput): MainChatView {
   const on = useMainChats();
@@ -274,6 +282,7 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
     severalAgents: true,
     onTaggedChange: setTagged,
     scope,
+    taggable: (botId) => canTag(place, botId),
     aboveComposer: (
       <MainChatStack announcement={announcement}>
         {/* A take over the server refused, in its words: who drives it now is read again meanwhile. */}
@@ -282,7 +291,6 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
             {failureSaid(takeOver.error)}
           </p>
         ) : null}
-        {scope ? <SendScopeLine bots={input.bots} scope={scope} /> : null}
         {canHandBack(chat) ? (
           <HandBackDialog
             botName={lead.name}
@@ -301,6 +309,12 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
         ) : null}
       </MainChatStack>
     ),
+    // The design's `#scopeDraft`: the box's own top line, inside its frame.
+    ...(scope
+      ? {
+          composerHeader: <SendScopeLine bots={input.bots} scope={scope} />,
+        }
+      : {}),
     ...(composerLocked(chat)
       ? {
           inPlaceOfComposer: (

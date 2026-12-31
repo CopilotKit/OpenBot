@@ -5095,7 +5095,14 @@ export function ChannelChat({
                     }
                   : undefined
               }
-              agents={toAgentOptions(agentProfiles, channel.agentIds)}
+              agents={toAgentOptions(
+                agentProfiles,
+                mainChat.taggable
+                  ? agentProfiles
+                      ?.map((profile) => profile.id)
+                      .filter(mainChat.taggable)
+                  : channel.agentIds,
+              )}
               channelId={channel.id}
               // What waits as queued goes once the conversation is free (`askFreeFirst`).
               freeToSend={freeToSend}

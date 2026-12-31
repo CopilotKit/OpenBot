@@ -141,7 +141,11 @@ describe("who drives a subthread", () => {
   test("the dock offers Take over only beside work in a subthread its Bot drives", () => {
     const mainChat = { id: "main", originConversationId: null };
     const driven = { id: "s1", originConversationId: "main", driver: "bot" };
-    const takenOver = { id: "s2", originConversationId: "main", driver: "person" };
+    const takenOver = {
+      id: "s2",
+      originConversationId: "main",
+      driver: "person",
+    };
     const listed = [driven, takenOver];
     // From the main chat: its subthreads' requests, as read.
     expect(offersTakeOver("s1", mainChat, listed)).toBe(true);

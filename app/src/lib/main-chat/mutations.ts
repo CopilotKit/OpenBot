@@ -258,7 +258,10 @@ export function useTakeOverWork() {
         conversationId,
         expectedRun: channel.run ?? 0,
       });
-      await navigate({ params: { channelId: conversationId }, to: "/channel/$channelId" });
+      await navigate({
+        params: { channelId: conversationId },
+        to: "/channel/$channelId",
+      });
     },
     pending: mutation.isPending,
     error: mutation.error,

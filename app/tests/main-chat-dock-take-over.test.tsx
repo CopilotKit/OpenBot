@@ -88,7 +88,13 @@ const request = (id: string, conversationId: string, subject: string) => {
     toolCallId: null,
     responseSchema: null,
     source: { kind: "question", id },
-    job: { taskId: null, runId: null, title: subject, state: "running", canStop: false },
+    job: {
+      taskId: null,
+      runId: null,
+      title: subject,
+      state: "running",
+      canStop: false,
+    },
     later: null,
     receipt: null,
   };
@@ -139,7 +145,11 @@ beforeAll(() => {
         };
         asked.push({ path: url.pathname, body });
         if (body.expectedRun !== run)
-          return problem(409, "Someone else changed who drives this subthread.", "DRIVER_CHANGED");
+          return problem(
+            409,
+            "Someone else changed who drives this subthread.",
+            "DRIVER_CHANGED",
+          );
         run += 1;
         return NativeResponse.json({
           conversationId: DRIVEN,
@@ -208,7 +218,11 @@ function draw() {
   } satisfies DeploymentCapabilities);
   const root = createRootRoute({ component: Outlet });
   const routeTree = root.addChildren([
-    createRoute({ getParentRoute: () => root, path: "/", component: MainChatDock }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/",
+      component: MainChatDock,
+    }),
     createRoute({
       getParentRoute: () => root,
       path: "/channel/$channelId",
