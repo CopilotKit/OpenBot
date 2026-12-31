@@ -44,6 +44,7 @@ import {
   removeGroupBotMutationOptions,
   removeGroupMemberMutationOptions,
   sharedFailureSaid,
+  sharedRowOffers,
 } from "@/lib/groups";
 import { failureSaid } from "@/lib/load-failure";
 import { personName } from "@/lib/organizations/words";
@@ -310,7 +311,9 @@ function SharedPeople({ channelId }: { channelId: string }) {
           {people.map((person, index) => {
             const self = person.userId === me?.id;
             const joining = adding.has(person.userId);
-            const removable = !joining && (self ? !person.creator : iCreated);
+            // The server's rule, the new design's and the phone's too (shared/people-actions.ts).
+            const offers = sharedRowOffers(person, people, me?.id);
+            const removable = !joining && (self ? offers.leave : offers.remove);
             return (
               <Fragment key={person.userId}>
                 {index > 0 ? <Separator /> : null}

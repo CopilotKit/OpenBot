@@ -291,7 +291,8 @@ none.
     **People in this conversation** beside it: **People**, with you first, then **Bots**. Press
     **Add someone**, tick people (type a name or an email address to find them), and press **Add**.
     Press **Add a Bot**, tick your Bots, and press **Add**. The owner sees **Make owner** beside
-    everyone who has signed in: press it, then **Make owner**, and they own it, so you can leave.
+    everyone who has signed in and can post there, not beside someone who can only read it: press
+    it, then **Make owner**, and they own it, so you can leave.
     **Remove**, **Leave** and **Make owner** each ask you first, and **Cancel** changes nothing.
 - **The owner.** The person who started a conversation owns it until they make someone else the
   owner: with **Make owner** in the new design, or by asking a Bot in it to make that person the

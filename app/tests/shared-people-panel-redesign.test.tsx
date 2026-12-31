@@ -55,6 +55,7 @@ type Person = {
   name: string;
   creator: boolean;
   status?: string;
+  access?: string;
 };
 const PRIYA: Person = {
   userId: "priya",
@@ -356,6 +357,57 @@ test("the owner can't leave while others are in it, and is told to make someone 
   expect(leave.hasAttribute("disabled")).toBe(true);
   fireEvent.click(leave);
   expect(memberWrites()).toEqual([]);
+});
+
+test("nothing the server would refuse is offered: no Make owner beside someone who only reads or hasn't signed in, and the owner alone may leave", async () => {
+  const reader: Person = {
+    userId: "rita",
+    email: "rita@example.test",
+    name: "Rita",
+    creator: false,
+    access: "read",
+  };
+  const replier: Person = { ...MARCUS, access: "read_reply" };
+  const pending: Person = {
+    userId: "pending_new",
+    email: INVITED,
+    name: INVITED,
+    creator: false,
+    status: "pending",
+  };
+  let view = await openPanel(PRIYA, [PRIYA, replier, reader, pending]);
+  const makeOwner = (id: string) =>
+    within(rowOf(id) as HTMLElement).queryByRole("button", {
+      name: "Make owner",
+    });
+  // The server makes an owner only of somebody in it who can post there.
+  expect(makeOwner("marcus")).not.toBeNull();
+  expect(makeOwner("rita")).toBeNull();
+  expect(makeOwner("pending_new")).toBeNull();
+  // The owner takes anybody else out, whoever they are.
+  for (const name of ["Marcus", "Rita", INVITED])
+    expect(view.getByRole("button", { name: `Remove ${name}` })).not.toBeNull();
+  cleanup();
+  queryClient.clear();
+  // Alone in it, the owner may leave, and nothing stands in the way.
+  view = await openPanel(PRIYA, [PRIYA]);
+  fireEvent.click(
+    view.getByRole("button", { name: "Leave this conversation" }),
+  );
+  const leave = await dialog().findByRole("button", { name: "Leave" });
+  expect(dialog().queryByRole("alert")).toBeNull();
+  expect(leave.hasAttribute("disabled")).toBe(false);
+  cleanup();
+  queryClient.clear();
+  // Somebody who only reads sees no Remove and no Make owner, only their own Leave.
+  view = await openPanel(reader, [PRIYA, reader]);
+  expect(
+    view.queryByRole("button", { name: /^Remove (Priya|Rita)$/ }),
+  ).toBeNull();
+  expect(view.queryByRole("button", { name: "Make owner" })).toBeNull();
+  expect(
+    view.getByRole("button", { name: "Leave this conversation" }),
+  ).not.toBeNull();
 });
 
 test("Make owner asks, hands it over, and the panel shows the new owner", async () => {
