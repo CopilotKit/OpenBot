@@ -216,6 +216,24 @@ export async function organizationAddress(rest: string): Promise<string> {
   );
 }
 
+/** Where a picture only the signed-in person may read is, and what its request carries, for an `Image`. */
+export type SignedInSource = { uri: string; headers: Record<string, string> };
+
+/** A generated address (`get…Url`) as an `Image` loads it: signed in and in the person's organization, as a call is. */
+export async function signedInSource(url: string): Promise<SignedInSource> {
+  const token = await authClient.getAccessToken();
+  const address = await inOrganization(url, token);
+  const organization = await organizationFor(address, token);
+  return {
+    uri: `${serverUrl}${address}`,
+    headers: {
+      ...clientHeaders(),
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(organization ? { [ORGANIZATION_HEADER]: organization } : {}),
+    },
+  };
+}
+
 /**
  * What the deployment offers (how people sign in, which apps it serves), read in the organization the person works in
  * while they hold a live session (`signedIn`, the session the sign-in client reports), and in `default` otherwise.
