@@ -14,6 +14,7 @@
  */
 // The glyphs only an artifact's cards draw (artifact-icons.tsx), kept apart from the app's own.
 import {
+  Activity01Icon,
   Add01Icon,
   AiBrain01Icon,
   AiGenerativeIcon,
@@ -52,10 +53,12 @@ import {
   BirthdayCakeIcon,
   BookOpen01Icon,
   BotIcon,
+  BrainIcon,
   Briefcase01Icon,
   BrowserIcon,
   BubbleChatIcon,
   Bug01Icon,
+  Building01Icon,
   Building03Icon,
   Building06Icon,
   BulbIcon,
@@ -64,6 +67,7 @@ import {
   CallIcon,
   Camera01Icon,
   Cancel01Icon,
+  CanvasIcon,
   Car01Icon,
   ChartDownIcon,
   ChartHistogramIcon,
@@ -73,6 +77,7 @@ import {
   CheckmarkBadge01Icon,
   CheckmarkCircle02Icon,
   CheckmarkSquare02Icon,
+  ChipIcon,
   CircleDashedIcon,
   ClipboardIcon,
   Clock01Icon,
@@ -83,6 +88,7 @@ import {
   CloudServerIcon,
   CloudUploadIcon,
   CoinsDollarIcon,
+  ColorsIcon,
   CompassIcon,
   ComputerArrowDownIcon,
   ComputerIcon,
@@ -117,6 +123,7 @@ import {
   FileBracesIcon,
   FileRemoveIcon,
   FileScriptIcon,
+  FileSpreadsheetIcon,
   Files01Icon,
   FileValidationIcon,
   FilterIcon,
@@ -193,6 +200,8 @@ import {
   MicrosoftTeamsIcon,
   Minimize01Icon,
   MinusSignCircleIcon,
+  MinusSignIcon,
+  Moon02Icon,
   MoreHorizontalIcon,
   Mortarboard02Icon,
   MusicNote01Icon,
@@ -250,7 +259,10 @@ import {
   Settings01Icon,
   ShapesIcon,
   Share08Icon,
+  ShieldCheckIcon,
   ShoppingCart01Icon,
+  Shield01Icon,
+  ShieldKeyIcon,
   SidebarLeftIcon,
   SlackIcon,
   SlidersHorizontalIcon,
@@ -259,9 +271,11 @@ import {
   Sorting05Icon,
   SourceCodeIcon,
   SparklesIcon,
+  SquareLock01Icon,
   SquareLock02Icon,
   SquareUnlock02Icon,
   StarIcon,
+  StickyNote01Icon,
   StopCircleIcon,
   StopIcon,
   Store01Icon,
@@ -284,6 +298,7 @@ import {
   UnavailableIcon,
   UnfoldMoreIcon,
   UnplugIcon,
+  UserAccountIcon,
   UserAdd01Icon,
   UserCheck01Icon,
   UserCircle02Icon,
@@ -534,6 +549,10 @@ export const IconFileCheck = defineIcon("file-check", FileValidationIcon);
 export const IconFileOff = defineIcon("file-off", FileRemoveIcon);
 export const IconFilePlus = defineIcon("file-plus", FileAddIcon);
 export const IconFiles = defineIcon("files", Files01Icon);
+export const IconFileSpreadsheet = defineIcon(
+  "file-spreadsheet",
+  FileSpreadsheetIcon,
+);
 export const IconFileText = defineIcon("file-text", File02Icon);
 export const IconFileTypeCsv = defineIcon("file-type-csv", Csv01Icon);
 export const IconFileTypeDocx = defineIcon("file-type-docx", Doc01Icon);
@@ -749,6 +768,14 @@ export const IconWorldOff = defineIcon("world-off", GlobeOffIcon);
 export const IconX = defineIcon("x", Cancel01Icon);
 export const IconZoomQuestion = defineIcon("zoom-question", SearchList02Icon);
 
+// The new design's Bot settings, and its Settings rows, draw these glyphs by the design's own names.
+export const IconActivity = defineIcon("activity", Activity01Icon);
+export const IconCanvas = defineIcon("canvas", CanvasIcon);
+export const IconMemory = defineIcon("memory", BrainIcon);
+export const IconMinus = defineIcon("minus", MinusSignIcon);
+export const IconShieldTick = defineIcon("shield-tick", ShieldCheckIcon);
+export const IconUserAccount = defineIcon("user-account", UserAccountIcon);
+
 /* The icons only an artifact's cards draw (artifacts/kinds/artifact-icons.tsx). */
 export const IconAnalytics = defineIcon("analytics", Analytics01Icon);
 export const IconAward = defineIcon("award", Award01Icon);
@@ -791,6 +818,22 @@ export const IconTrendingUp = defineIcon("trending-up", ChartUpIcon);
 export const IconTrophy = defineIcon("trophy", TrophyIcon);
 export const IconTruck = defineIcon("truck", DeliveryTruck01Icon);
 export const IconWallet = defineIcon("wallet", Wallet01Icon);
+
+// The new design's Settings and Admin settings rows (with Activity, Canvas and User account above).
+export const IconMagic = defineIcon("magic", AiMagicIcon);
+export const IconOrganization = defineIcon("organization", Building01Icon);
+export const IconChip = defineIcon("chip", ChipIcon);
+export const IconColors = defineIcon("colors", ColorsIcon);
+export const IconMoon = defineIcon("moon", Moon02Icon);
+export const IconShield = defineIcon("shield", Shield01Icon);
+export const IconShieldKey = defineIcon("shield-key", ShieldKeyIcon);
+/*
+ * The glyphs the new design's Settings rows draw where today's set has none of the same shape:
+ * AI providers, Memory and Vault on Every Bot and Account access.
+ */
+export const IconModels = defineIcon("models", BrainIcon);
+export const IconSquareLock = defineIcon("square-lock", SquareLock01Icon);
+export const IconStickyNote = defineIcon("sticky-note", StickyNote01Icon);
 
 /** The glyphs the new design's list draws, from the app's icon set, by the design's own names. */
 export const ListIcon = {

@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect } from "react";
 import { useRedesign } from "@/lib/deployment/queries";
 import { usePhoneViewport } from "@/lib/phone/phone-viewport";
+import { cn } from "@/lib/utils";
 
 /**
  * The two columns every conversation is drawn in, one Bot or several: the transcript's, and the
@@ -37,7 +38,14 @@ export const transcriptColumn = "mx-auto w-full max-w-3xl px-4";
  * typing in it on a phone on its side makes the box one line, and is how the box is rescued when the
  * keyboard leaves it no room.
  */
-export function ComposerColumn({ children }: { children: ReactNode }) {
+export function ComposerColumn({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  /** A screen's own width for the column, such as the new design's shared conversation. */
+  className?: string;
+}) {
   // Under the new design, the phone's keyboard states on <html>, and the notice when the box is lost.
   const phone = usePhoneViewport(useRedesign());
   const { notice, dismiss } = phone;
@@ -49,7 +57,10 @@ export function ComposerColumn({ children }: { children: ReactNode }) {
   }, [notice, dismiss]);
   return (
     <div
-      className="mx-auto w-full max-w-[calc(var(--container-3xl)+2rem)] shrink-0 px-4 pb-4"
+      className={cn(
+        "mx-auto w-full max-w-[calc(var(--container-3xl)+2rem)] shrink-0 px-4 pb-4",
+        className,
+      )}
       data-phone-composer=""
       data-slot="composer-column"
     >

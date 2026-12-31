@@ -83,7 +83,7 @@ test("the lines say what Bots do here, then the apps in two columns", async () =
   await view.findByText(
     "Your Bots can run routines, learn from past work and watch your connected accounts for updates.",
   );
-  await view.findByRole("heading", { name: "Connect your accounts" });
+  await view.findByRole("heading", { name: "Connect your apps" });
   const apps = await grid(view);
   expect(apps.className).toContain("sm:grid-cols-2");
   expect(

@@ -31,7 +31,7 @@ import {
   searchable,
   searchText,
 } from "../../../src/conversation-search";
-import { TabHeading, tabRoot } from "../../../src/header";
+import { TabHeading, useTabRoot } from "../../../src/header";
 import { useTopRoom } from "../../../src/hiding-header";
 import { homeView } from "../../../src/home-view";
 import {
@@ -56,12 +56,14 @@ import {
   onRenewed,
   renewOnce,
 } from "../../../src/renewal";
-import { unseen } from "../../../src/shared-copy/unread";
+import { mentionsUnread, unseen } from "../../../src/shared-copy/unread";
 import { useLoad } from "../../../src/use-load";
 import { useLoadPages } from "../../../src/use-load-pages";
 import { useNewestPages } from "../../../src/use-newest-pages";
 import { usePull } from "../../../src/use-pull";
+import { useRedesign } from "../../../src/use-redesign";
 import { useSettled } from "../../../src/use-settled";
+import { SubthreadList } from "../../../src/subthreads/list";
 import { shortWhen } from "../../../src/when";
 import { WIDE } from "../../../src/wide";
 import { Conversation } from "../../conversation";
@@ -121,8 +123,24 @@ export default function Conversations() {
     companySignIn.data,
   );
   const working = Boolean(session) && view === "working";
+  // The new design's Subthreads list (src/subthreads), where the server offers it; else the Chats list as it was.
+  const redesign = useRedesign(Boolean(session));
+  // The tab's bar: its title, New chat, and in the new design Home at its start (src/header.tsx).
+  const bar = useTabRoot("(conversations)", [
+    {
+      label: redesign.on ? "New subthread" : "New chat",
+      sf: "square.and.pencil",
+      icon: IconEdit,
+      onPress: () => router.push("/new-conversation"),
+    },
+  ]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [firstSubthread, setFirstSubthread] = useState<string | null>(null);
   // The newest 100, and 100 more with each Older chats. A chat's activity reads the newest 100 again, never the rest.
-  const conversations = useNewestPages(queries.conversationPages(), working);
+  const conversations = useNewestPages(
+    queries.conversationPages(),
+    working && !redesign.on,
+  );
   /*
    * A search asks the server, which searches the whole history (names and recent messages), a page at a time, once
    * the typing settles. One character isn't searched: it matches nearly everything.
@@ -132,7 +150,7 @@ export default function Conversations() {
   const settled = searchText(settledQuery) === searchText(query);
   const search = useLoadPages(
     queries.conversationSearch(settledQuery),
-    working && searchable(settledQuery),
+    working && !redesign.on && searchable(settledQuery),
   );
   // The Bots, for each conversation's orb and names.
   const bots = useLoad(queries.bots(), working);
@@ -176,7 +194,8 @@ export default function Conversations() {
     [conversations.data],
   );
   // Beside the list, the conversation picked, or else the first in the Chats list. New chat starts its conversation there too.
-  const open = picked ?? chats?.[0]?.id ?? null;
+  const open =
+    picked ?? (redesign.on ? firstSubthread : chats?.[0]?.id) ?? null;
   const { readNewest } = conversations;
   useEffect(
     () =>
@@ -308,9 +327,68 @@ export default function Conversations() {
   const problem =
     error ||
     organizations.error ||
-    (searching ? search.error : conversations.error) ||
+    (redesign.on
+      ? undefined
+      : searching
+        ? search.error
+        : conversations.error) ||
     undefined;
-  const list = (
+  const notices =
+    problem || renewal || push.again ? (
+      <View>
+        {problem || renewal ? (
+          <View className="gap-2 px-4 pt-2 pb-2">
+            <Notice message={problem} />
+            {renewal ? (
+              <Notice
+                tone="warning"
+                message="Your sign-in needs renewing before you can do that."
+                action={
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    isDisabled={busy}
+                    className="self-start"
+                    onPress={() => {
+                      void act(async () => {
+                        await renewOnce(() => renewHostedSignIn(renewal));
+                        setRenewal(null);
+                        // Everything a read was refused meanwhile; refused again, it offers this again.
+                        readAllAgain();
+                      });
+                    }}
+                  >
+                    Sign in again
+                  </Button>
+                }
+              />
+            ) : null}
+          </View>
+        ) : null}
+        {push.again ? (
+          <PushRow title="Turn notifications on again" push={push} />
+        ) : null}
+      </View>
+    ) : undefined;
+  const list = redesign.on ? (
+    <SubthreadList
+      offer={redesign}
+      working={working}
+      wide={wide}
+      open={open}
+      onOpen={(channelId) =>
+        wide
+          ? setPicked(channelId)
+          : router.push({ pathname: "/conversation", params: { channelId } })
+      }
+      onFirst={setFirstSubthread}
+      query={settledQuery}
+      searchOpen={searchOpen || searching}
+      setError={setError}
+      notices={notices}
+      refreshOrganizations={organizations.refresh}
+    />
+  ) : (
     <ScreenList
       className="flex-1"
       data={listed}
@@ -322,44 +400,7 @@ export default function Conversations() {
       refreshControl={
         <Refresh refreshing={pull.refreshing} onRefresh={pull.onRefresh} />
       }
-      ListHeaderComponent={
-        problem || renewal || push.again ? (
-          <View>
-            {problem || renewal ? (
-              <View className="gap-2 px-4 pt-2 pb-2">
-                <Notice message={problem} />
-                {renewal ? (
-                  <Notice
-                    tone="warning"
-                    message="Your sign-in needs renewing before you can do that."
-                    action={
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        isDisabled={busy}
-                        className="self-start"
-                        onPress={() => {
-                          void act(async () => {
-                            await renewOnce(() => renewHostedSignIn(renewal));
-                            setRenewal(null);
-                            // Everything a read was refused meanwhile; refused again, it offers this again.
-                            readAllAgain();
-                          });
-                        }}
-                      >
-                        Sign in again
-                      </Button>
-                    }
-                  />
-                ) : null}
-              </View>
-            ) : null}
-            {push.again ? (
-              <PushRow title="Turn notifications on again" push={push} />
-            ) : null}
-          </View>
-        ) : undefined
-      }
+      ListHeaderComponent={notices}
       renderItem={({ item }) => {
         const withBots = item.botIds.map((id) => {
           const bot = byId.get(id);
@@ -367,6 +408,7 @@ export default function Conversations() {
             id,
             name: bot?.name ?? "Bot",
             seed: bot?.avatarSeed ?? id,
+            finish: bot?.finish,
           };
         });
         // The one rule every app keeps (shared-copy/unread.ts); the conversation open beside the list never is.
@@ -378,6 +420,7 @@ export default function Conversations() {
             lastMessage={item.lastMessage ?? item.summary}
             when={shortWhen(item.lastMessageAt ?? item.createdAt)}
             unread={unread}
+            mentions={wide && item.id === open ? 0 : mentionsUnread(item)}
             working={Boolean(item.busy) || item.work.length > 0}
             selected={wide && item.id === open}
             pinned={item.pinned}
@@ -492,10 +535,10 @@ export default function Conversations() {
             style={{ paddingTop: top }}
           >
             <View className="flex-row items-center justify-between gap-2 px-4 pt-2 pb-3">
-              <TabHeading title="Chats" />
+              <TabHeading title={redesign.on ? "Subthreads" : "Chats"} />
               <IconButton
                 icon={IconEdit}
-                label="New chat"
+                label={redesign.on ? "New subthread" : "New chat"}
                 onPress={() => router.push("/new-conversation")}
               />
             </View>
@@ -503,7 +546,7 @@ export default function Conversations() {
               <SearchField
                 value={query}
                 onChangeText={setQuery}
-                placeholder="Search chats"
+                placeholder={redesign.on ? "Search subthreads" : "Search chats"}
               />
             </View>
             {list}
@@ -524,24 +567,25 @@ export default function Conversations() {
           // Search is a button in the header beside New chat, each platform's own: on iOS 26 the bar's search
           // button, which opens the field in place; on Android the toolbar's search icon.
           headerSearchBarOptions: {
-            placeholder: "Search chats",
+            placeholder: redesign.on ? "Search subthreads" : "Search chats",
             // Android draws its search icon and field in its own gray, which a dark page hides: the text color here.
             headerIconColor: foreground,
             textColor: foreground,
             hintTextColor: muted,
             placement: "integratedButton",
             onChangeText: (event) => setQuery(event.nativeEvent.text),
-            onCancelButtonPress: () => setQuery(""),
-            onClose: () => setQuery(""),
-          },
-          ...tabRoot("Chats", [
-            {
-              label: "New chat",
-              sf: "square.and.pencil",
-              icon: IconEdit,
-              onPress: () => router.push("/new-conversation"),
+            // Open, even empty, the search offers Archived (src/subthreads/list.tsx).
+            onFocus: () => setSearchOpen(true),
+            onCancelButtonPress: () => {
+              setQuery("");
+              setSearchOpen(false);
             },
-          ]),
+            onClose: () => {
+              setQuery("");
+              setSearchOpen(false);
+            },
+          },
+          ...bar,
         }}
       />
       {list}

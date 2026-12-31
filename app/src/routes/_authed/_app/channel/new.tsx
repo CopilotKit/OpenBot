@@ -1,4 +1,8 @@
 import type { Message } from "@ag-ui/core";
+import {
+  SHARED_NOTE,
+  startedFromLine,
+} from "@openbot/shared/new-conversation-words";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -605,20 +609,16 @@ function NewConversation({ composition }: { composition: string }) {
           className="border-b border-border px-4 py-2 text-muted-foreground text-xs"
           data-slot="started-from"
         >
-          A new shared conversation with the people and Bots from{" "}
-          {startedFrom.name}.{" "}
-          {startedFrom.group ? "That group" : "That conversation"} stays as it
-          is, and nothing said there is copied.
-          {leftOut > 0
-            ? ` ${leftOut === 1 ? "One of its Bots isn't" : `${leftOut} of its Bots aren't`} yours to share, so ${leftOut === 1 ? "it's" : "they're"} left out.`
-            : ""}
+          {startedFromLine({
+            name: startedFrom.name,
+            group: startedFrom.group,
+            leftOut,
+          })}
         </p>
       ) : null}
       {shared ? (
         <p className="border-b border-border px-4 py-2 text-muted-foreground text-xs">
-          A Bot here uses only your own accounts when you ask it, and shows you
-          what it finds first. It doesn't use anyone's memory. To ask one, start
-          a message with @ and its name.
+          {SHARED_NOTE}
         </p>
       ) : null}
       <NewBotSheet

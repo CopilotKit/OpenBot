@@ -60,6 +60,7 @@ export const SubthreadRowView = memo(function SubthreadRowView({
   draft,
   botName,
   seed,
+  finish,
   archive,
   actions,
 }: {
@@ -80,6 +81,8 @@ export const SubthreadRowView = memo(function SubthreadRowView({
   botName: string | undefined;
   /** Its Bot's seed, for the Bot's finish: its open fill and unread dot. */
   seed: string | undefined;
+  /** Its Bot's saved finish, which wins over its seed's. */
+  finish: string | null | undefined;
   /** Whether archive is offered (the server keeps the person's own order). */
   archive: boolean;
   actions: RowActions;
@@ -128,7 +131,7 @@ export const SubthreadRowView = memo(function SubthreadRowView({
       data-chat-key={row.id}
       data-group={group}
       data-pinned={pinned ? "" : undefined}
-      {...rowFinish(seed)}
+      {...rowFinish(seed, finish)}
     >
       {canMove ? (
         <span aria-hidden="true" className="pin-grip" title="Drag to reorder">

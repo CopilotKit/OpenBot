@@ -268,6 +268,7 @@ function BotRow({
             >
               {/* The bold rim, open or closed, while one of its conversations is unread. */}
               <BotOrb
+                finish={bot.finish}
                 name={bot.name}
                 seed={bot.avatarSeed}
                 size={24}

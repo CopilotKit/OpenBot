@@ -66,6 +66,7 @@ function unreadFactsOf(
     | "lastMessagePersonId"
     | "lastMessageAt"
     | "lastReadAt"
+    | "unreadMentions"
   >,
 ) {
   return {
@@ -73,7 +74,24 @@ function unreadFactsOf(
     lastReadAt: channel.lastReadAt ?? null,
     lastMessageBotId: channel.lastMessageAgentId ?? null,
     lastMessagePersonId: channel.lastMessagePersonId ?? null,
+    ...(channel.unreadMentions === undefined
+      ? {}
+      : { unreadMentions: channel.unreadMentions }),
   };
+}
+
+/**
+ * The count a conversation's row draws: how many messages @mentioned this member since they last
+ * read it (`mentionsUnread`, the rule every app keeps). Any other unread message only makes the row
+ * bold. None for the conversation on screen, which is never unread.
+ */
+export function mentionCount(
+  channel: ChannelSummary,
+  openChannelId: string | undefined,
+): number {
+  return channel.id === openChannelId
+    ? 0
+    : mentionsUnread(unreadFactsOf(channel));
 }
 
 /** Unseen activity somewhere you are not looking. The open conversation is never unread. */
@@ -82,22 +100,6 @@ export function isUnread(
   openChannelId: string | undefined,
 ): boolean {
   return channel.id !== openChannelId && hasUnseenActivity(channel);
-}
-
-/**
- * The count a conversation's row draws: how many messages @mentioned the person since they last read
- * it (`mentionsUnread`, the rule every app keeps). None on the open conversation, which is never
- * unread.
- */
-export function mentionCount(
-  channel: ChannelSummary,
-  openChannelId: string | undefined,
-): number {
-  if (channel.id === openChannelId) return 0;
-  return mentionsUnread({
-    ...unreadFactsOf(channel),
-    unreadMentions: channel.unreadMentions,
-  });
 }
 
 /** A count as a pill says it: 99+ past 99. */

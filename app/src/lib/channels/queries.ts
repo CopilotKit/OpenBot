@@ -92,9 +92,17 @@ export type AgentChannel = {
    * the person). Absent reads as the person.
    */
   driver?: string;
+  /**
+   * In a shared conversation: the member who drives it, its owner until somebody takes it over.
+   * Absent from any other conversation, and from a server that predates it.
+   */
+  driverPersonId?: string;
   /** Present and true on a subthread the person took over from its Bot. */
   tookOver?: boolean;
-  /** The subthread's run, which take over and hand back name so an older read can't win. */
+  /**
+   * The run of a subthread or a shared conversation, which take over and hand back name so an older
+   * read can't win.
+   */
   run?: number;
 };
 
@@ -149,6 +157,12 @@ export type ChannelSummary = AgentChannel & {
    */
   lastMessagePersonId?: string | null;
   /**
+   * How many messages @mentioned this member since they last read it, as the server counts it: the
+   * one count a conversation's row draws (`mentionCount`). Absent from a server that predates it,
+   * read as none.
+   */
+  unreadMentions?: number;
+  /**
    * True when the last message is a notice ("This routine failed"), which the conversation's history
    * never holds. Absent for a message, and from a server that can't say, which reads as a message.
    */
@@ -165,12 +179,6 @@ export type ChannelSummary = AgentChannel & {
   pinned: boolean;
   /** ISO-8601 when this member last had the channel open, or null for never. The caller's, only. */
   lastReadAt: string | null;
-  /**
-   * How many messages @mentioned this member since they last read it, as the server counts it: the
-   * only count a conversation's row draws (`mentionCount`). Absent from a server that predates it,
-   * which reads as none.
-   */
-  unreadMentions?: number;
   /**
    * The newest message this member had on screen at that read: where they left off, which a
    * conversation with something new opens after (`opening-place.ts`). Null when the read named no

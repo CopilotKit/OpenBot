@@ -258,7 +258,7 @@ function PhoneBotRow({
       data-folded={folded ? "" : undefined}
       data-section={section ?? "other"}
       id={phoneRowId(botId)}
-      {...finishAttributes(seed)}
+      {...finishAttributes(seed, profile?.finish)}
     >
       {arrangeable ? (
         <button
@@ -289,7 +289,7 @@ function PhoneBotRow({
           aria-hidden="true"
           className="rail-orb relative isolate inline-block size-[34px] flex-none leading-none"
         >
-          <BotOrb name={name} seed={seed} size={34} />
+          <BotOrb finish={profile?.finish} name={name} seed={seed} size={34} />
           {signal === "input" ? (
             <span className="rail-notice pointer-events-none absolute -top-[9px] -right-2.5 grid size-3 place-items-center text-bot-signal [&_svg]:size-full">
               <IconMessageQuestion />
@@ -352,10 +352,15 @@ function HiddenBots({ onOpen }: { onOpen: (botId: string) => void }) {
             className="flex min-h-12 min-w-0 flex-1 items-center justify-start gap-3 rounded-md px-2.5 py-[11px] text-left text-15 text-foreground"
             onClick={() => onOpen(bot.id)}
             type="button"
-            {...finishAttributes(bot.avatarSeed)}
+            {...finishAttributes(bot.avatarSeed, bot.finish)}
           >
             <span aria-hidden="true" className="flex-none leading-none">
-              <BotOrb name={bot.name} seed={bot.avatarSeed} size={24} />
+              <BotOrb
+                finish={bot.finish}
+                name={bot.name}
+                seed={bot.avatarSeed}
+                size={24}
+              />
             </span>
             <b
               className="block min-w-0 flex-1 truncate font-[510] leading-[1.5]"

@@ -942,6 +942,10 @@
       "class": "history",
       "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."
     },
+    "shared_conversation_drivers": {
+      "class": "history",
+      "why": "A team feature: which member drives each shared conversation, and its run. The move runs only when the earlier OpenBot has one person, and the personal edition has no team."
+    },
     "shared_conversation_presence": {
       "class": "history",
       "why": "Runtime state of the running server: locks, presence, queues or caches, made again as this OpenBot runs."

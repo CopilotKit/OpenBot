@@ -1,8 +1,8 @@
-import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   type ComponentProps,
+  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -10,18 +10,34 @@ import {
   useState,
 } from "react";
 import {
-  ConversationApprovals,
-  SkipApprovalsLine,
-} from "@/components/approvals/skip-approvals";
-import {
   ANSWER_PROMPT,
   QuestionNotice,
   questionUsesComposer,
   type WaitingQuestion,
 } from "@/components/approvals/question-notice";
+import {
+  ConversationApprovals,
+  SkipApprovalsLine,
+} from "@/components/approvals/skip-approvals";
 import { ReadOnlyComposerLine } from "@/components/bot-admin/sharing/read-only";
 import { SharedWaits } from "@/components/channels/shared-waits";
 import { IconLock } from "@/components/icons";
+import {
+  AnsweringLine,
+  DrivingLine,
+  otherDriver,
+  turnDrivenByOther,
+} from "@/components/shared-chat/answering-line";
+import {
+  SHARED_COMPOSER_COLUMN,
+  SHARED_TRANSCRIPT_COLUMN,
+} from "@/components/shared-chat/columns";
+import { GroupStart } from "@/components/shared-chat/group-start";
+import {
+  PersonMessage,
+  personMessageSpacing,
+  SentMessage,
+} from "@/components/shared-chat/person-message";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -48,6 +64,7 @@ import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { refreshConversationFiles } from "@/lib/channels/conversation-files";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useOpenedUnread } from "@/lib/channels/mark-read";
+import { channelQueryOptions } from "@/lib/channels/queries";
 import {
   type ChatPlace,
   findChatPlace,
@@ -55,6 +72,12 @@ import {
   useShowInChat,
 } from "@/lib/channels/show-in-chat";
 import { ClientError } from "@/lib/client";
+import {
+  useAttachmentLimits,
+  useRedesign,
+  useSharedConversationAttachments,
+} from "@/lib/deployment/queries";
+import { finishAttributes } from "@/lib/finish";
 import {
   awaitingFirstReply,
   type GroupMessage,
@@ -69,8 +92,10 @@ import {
   sharePrivateAnswerMutationOptions,
   stopTurnMutationOptions,
 } from "@/lib/groups";
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import type { RunReply } from "@/lib/live/run-reply";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { useTakeOver } from "@/lib/main-chat/mutations";
 import {
   BotMarkdown,
   markdownComponents,
@@ -79,13 +104,15 @@ import {
 } from "@/lib/markdown";
 import { newId } from "@/lib/new-id";
 import { DELETED_USER, isDeletedUser } from "@/lib/people/deleted-user";
+import { sentFilesOf } from "@/lib/shared-conversations/sent-files";
+import { labelledLines } from "@/lib/shared-conversations/speakers";
 import type { MembershipEvent } from "@/lib/shared-conversations/wire";
 import { cn } from "@/lib/utils";
 import { AccessLost } from "./access-lost";
 import { ChannelAvatar } from "./avatar";
-import { ConnectAppCard } from "./connect-app-card";
 import { RestoringTranscript } from "./chat-transcript";
 import { Composer, type ComposerDraft, toAgentOptions } from "./composer";
+import { ConnectAppCard } from "./connect-app-card";
 import { ComposerColumn, transcriptColumn } from "./conversation-columns";
 import { PictureFileCard } from "./generated-image-card";
 import { firstUnreadLine, openOnRow, rowIn } from "./opening-place";
@@ -97,6 +124,29 @@ import { typingLine, useSayTyping, useWhoIsTyping } from "./use-typing";
 
 /** A conversation that is not shared follows no run. */
 const NO_LINES: readonly GroupMessage[] = [];
+const NO_LABELS: ReadonlySet<string> = new Set();
+
+/** Why a shared conversation's box takes no files, on a server that doesn't take them in one. */
+export const SHARED_NO_FILES =
+  "Files can't be sent in a shared conversation here yet.";
+
+/** The line after this one is the same person's next message, carrying no name of its own. */
+function continuesRun(
+  lines: readonly GroupMessage[],
+  index: number,
+  labelled: ReadonlySet<string>,
+): boolean {
+  const line = lines[index];
+  const next = lines[index + 1];
+  return (
+    line !== undefined &&
+    next !== undefined &&
+    !next.event &&
+    next.agentId === null &&
+    next.ownerUserId === line.ownerUserId &&
+    !labelled.has(next.id)
+  );
+}
 
 /**
  * One conversation with several Bots, read from the server's shared transcript.
@@ -121,12 +171,18 @@ export function GroupChat({
   channelId,
   threadId,
   shared = false,
+  contextLine,
 }: {
   channelId: string;
   /** The person's own thread in it, which their approvals name. Undefined while it is read. */
   threadId?: string;
   /** A shared conversation offered to this person: its Bots work for it, its turns stream live. */
   shared?: boolean;
+  /**
+   * In the new design, the line at the top of a shared conversation's transcript saying who is in
+   * it ("3 people · 2 Bots"), drawn by the people part. Nothing is drawn without it.
+   */
+  contextLine?: ReactNode;
 }) {
   const queryClient = useQueryClient();
   // The lines followed live: the transcript is not read every second and a half for their words.
@@ -142,7 +198,36 @@ export function GroupChat({
   const send = useMutation(
     sendGroupMessageMutationOptions(queryClient, channelId),
   );
+  /*
+   * THE NEW DESIGN, for a shared conversation only: its people's messages headed with their faces,
+   * the reader's own in the sent bubble, the design's columns, Mention someone, and which Bot is
+   * answering whom. A plain group, and everything with the switch off, stays as it is.
+   */
+  const newLook = useRedesign() && shared;
+  /*
+   * A PERSON'S FILES GO WITH THEIR MESSAGE only where the server says it takes them; elsewhere the
+   * box says why it takes none, rather than offering what the send would drop.
+   */
+  const takesFiles = useSharedConversationAttachments() && newLook;
+  const attachmentLimits = useAttachmentLimits();
+  const agents = useQuery(agentListQueryOptions()).data;
+  const seedOf = (botId: string) =>
+    agents?.find((bot) => bot.id === botId)?.avatarSeed || botId;
+  // The finish the Bot saved; null for a Bot the person can't list, drawn in the finish named like its seed.
+  const finishOf = (botId: string) =>
+    agents?.find((bot) => bot.id === botId)?.finish ?? null;
   const bots = group.data?.bots ?? [];
+  /*
+   * THE CONVERSATION'S COLOUR, in the new design: its first Bot's finish, the one that Bot saved, as a
+   * group subthread takes its lead Bot's. Your own messages and everything else that takes a Bot's
+   * colour (`bot-message` and the rest) read it from here. A Bot the person can't list has no record,
+   * so its finish is the one named like its seed.
+   */
+  const lead = bots[0];
+  const conversationFinish =
+    newLook && lead
+      ? finishAttributes(seedOf(lead.id), finishOf(lead.id))
+      : undefined;
   /*
    * READ ONLY, from its Bot's sharing (Bot Admin): this person reads along live but may not post,
    * reply, add anyone or answer a Bot, so a plain line takes the box's place.
@@ -166,19 +251,20 @@ export function GroupChat({
    * In a shared conversation `@` lists its Bots and its people together, as Slack's and Teams' do:
    * naming a Bot asks it, naming a person tells them (the server notifies them).
    */
+  const otherPeople = (group.data?.people ?? [])
+    .filter((person) => person.userId !== me?.id)
+    .map((person) => ({
+      id: person.userId,
+      name: person.name || person.email,
+      description: person.name ? person.email : undefined,
+      avatarSeed: person.userId,
+      person: { email: person.email },
+    }));
+  // The new design's mention list names the people first, then the Bots.
   const mentionable = shared
-    ? [
-        ...toAgentOptions(bots),
-        ...(group.data?.people ?? [])
-          .filter((person) => person.userId !== me?.id)
-          .map((person) => ({
-            id: person.userId,
-            name: person.name || person.email,
-            description: person.name ? person.email : undefined,
-            avatarSeed: person.userId,
-            person: { email: person.email },
-          })),
-      ]
+    ? newLook
+      ? [...otherPeople, ...toAgentOptions(bots)]
+      : [...toAgentOptions(bots), ...otherPeople]
     : toAgentOptions(bots);
   /*
    * THE MESSAGE BEING SENT IS DRAWN AT ONCE, with "Thinking" under it: the send writes it into the
@@ -202,6 +288,7 @@ export function GroupChat({
             text: sending.text,
             status: "completed",
             createdAt: new Date().toISOString(),
+            ...(sending.files?.length ? { files: sending.files } : {}),
           },
         ]
       : read;
@@ -220,6 +307,11 @@ export function GroupChat({
     shared && !gone ? read : NO_LINES,
   );
   streamed.current = live.streamed;
+  /*
+   * TAKEN OUT WHILE A REPLY STREAMS: the server closes the reply's socket (4404) or refuses a new
+   * join (404), and the streams say so (`live.gone`) before the transcript's next read does.
+   */
+  const lostAccess = gone || live.gone === true;
   // Who else is typing, and saying so as the person types: a shared conversation only.
   const sayTyping = useSayTyping(channelId);
   const typing = typingLine(useWhoIsTyping(channelId, me?.id));
@@ -239,6 +331,34 @@ export function GroupChat({
       (sending.agentIds !== undefined && sending.agentIds.length > 0));
   // Membership lines, back-to-back ones by the same person merged into one, as Slack merges joins.
   const membership = membershipRuns(messages);
+  /** Who sent a person's line, as the reader sees them named. */
+  const personName = (ownerUserId: string) =>
+    ownerUserId === me?.id
+      ? "You"
+      : // A message whose sender deleted their account stays, with no sender: a deleted user's.
+        !ownerUserId || isDeletedUser(ownerUserId)
+        ? DELETED_USER
+        : // Only the people still in it are named: someone taken out is no longer the reader's to see.
+          people.get(ownerUserId) || "Someone who left";
+  // In the new design, the people's lines headed with their name: the first of each run of theirs.
+  const speakerLabels = newLook ? labelledLines(messages, me?.id) : NO_LABELS;
+  // The turn someone else is driving now, if any: said above the box in the new design.
+  const drivenTurn = newLook ? turnDrivenByOther(read, me?.id) : undefined;
+  /*
+   * WHO DRIVES IT, in the new design: the member the server names (`driverPersonId`), its owner until
+   * somebody takes it over. Another person driving is said above the box, with Take over for anyone
+   * who can post. Taken over from another tab or by another person, the live event moves it at once.
+   */
+  const conversation = useQuery({
+    ...channelQueryOptions(channelId),
+    enabled: newLook,
+  }).data;
+  const driverId = newLook
+    ? otherDriver(conversation?.driverPersonId, me?.id)
+    : undefined;
+  const takeOver = useTakeOver(channelId);
+  // Someone besides the reader is in it: the box is a message to the group.
+  const othersHere = otherPeople.length > 0;
   const working = read.some(
     (message) => message.status === "running" || message.status === "queued",
   );
@@ -471,7 +591,7 @@ export function GroupChat({
     );
   // Only when nothing ever loaded: a refetch that fails keeps the conversation on screen, unless gone.
   // A shared conversation the person no longer has says so, with the way back (access-lost.tsx).
-  if (shared && gone) return <AccessLost />;
+  if (shared && lostAccess) return <AccessLost />;
   if (group.data === undefined || gone)
     return (
       <div
@@ -509,13 +629,14 @@ export function GroupChat({
         key={question.id}
         avatarSeed={asker?.avatarSeed || (askerId ?? question.id)}
         botName={(askerId && names.get(askerId)) || asker?.name || "A Bot"}
+        finish={asker?.finish}
         onAnswered={(text) => answerTo(text, question)}
         question={question}
       />
     ) : undefined;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col" {...conversationFinish}>
       {/*
        * The message scroller a conversation with one Bot is drawn in (`MessageScroller`): its
        * scrollbar, and its hold on the reader's place as older lines go in above. It follows nothing
@@ -563,12 +684,32 @@ export function GroupChat({
               className={cn(
                 "gap-5 py-6",
                 olderCursor !== null && "pt-5",
-                transcriptColumn,
+                newLook ? SHARED_TRANSCRIPT_COLUMN : transcriptColumn,
               )}
               data-transcript-column
               ref={linesRef}
             >
-              {messages.length === 0 && olderCursor === null ? (
+              {/*
+               * Who is in it ("3 people · 2 Bots"), at the top of the transcript in the new design:
+               * the people part's line, passed in by the screen.
+               */}
+              {newLook && contextLine ? (
+                <div data-slot="shared-context-line">{contextLine}</div>
+              ) : null}
+              {newLook && messages.length === 0 && olderCursor === null ? (
+                <GroupStart
+                  bots={bots.map((bot) => ({
+                    id: bot.id,
+                    name: bot.name,
+                    seed: seedOf(bot.id),
+                    finish: finishOf(bot.id),
+                  }))}
+                >
+                  {aloneWithOneBot
+                    ? `Say something to ${bots[0]?.name}. Once someone else is here, start with @ and its name to ask it.`
+                    : "Use @ to ask a Bot in this group."}
+                </GroupStart>
+              ) : messages.length === 0 && olderCursor === null ? (
                 <p className="text-sm text-muted-foreground">
                   {/* In a shared conversation a Bot answers only when named, as in Slack and Teams. */}
                   {aloneWithOneBot
@@ -578,8 +719,45 @@ export function GroupChat({
                       : `Say something to ${bots.map((bot) => bot.name).join(" and ")}. Every Bot answers in turn; start with @Name to ask just one.`}
                 </p>
               ) : null}
-              {messages.map((message) =>
-                message.event ? (
+              {messages.map((message, index) =>
+                newLook &&
+                !message.event &&
+                message.agentId === null &&
+                !(
+                  message.private &&
+                  message.private.state !== "shared" &&
+                  message.ownerUserId !== me?.id
+                ) ? (
+                  /*
+                   * A person's message in the new design: the reader's own in the sent bubble,
+                   * anyone else's under their face and name, once per run of their messages. An
+                   * answer kept private to someone else stays the line saying so, below.
+                   */
+                  message.ownerUserId === me?.id ? (
+                    <MessageScrollerItem
+                      key={message.id}
+                      messageId={message.id}
+                    >
+                      <SentMessage files={message.files} text={message.text} />
+                    </MessageScrollerItem>
+                  ) : (
+                    <MessageScrollerItem
+                      className={personMessageSpacing(
+                        speakerLabels.has(message.id),
+                        continuesRun(messages, index, speakerLabels),
+                      )}
+                      key={message.id}
+                      messageId={message.id}
+                    >
+                      <PersonMessage
+                        files={message.files}
+                        labelled={speakerLabels.has(message.id)}
+                        name={personName(message.ownerUserId)}
+                        text={message.text}
+                      />
+                    </MessageScrollerItem>
+                  )
+                ) : message.event ? (
                   shared && membership.heads.has(message.id) ? (
                     <MessageScrollerItem
                       key={message.id}
@@ -636,15 +814,7 @@ export function GroupChat({
                           message.agentId
                             ? (names.get(message.agentId) ??
                               "A Bot no longer here")
-                            : message.ownerUserId === me?.id
-                              ? "You"
-                              : // A message whose sender deleted their account stays, with no sender: a deleted user's.
-                                !message.ownerUserId ||
-                                  isDeletedUser(message.ownerUserId)
-                                ? DELETED_USER
-                                : // Only the people still in it are named: someone taken out is no longer the reader's to see.
-                                  people.get(message.ownerUserId) ||
-                                  "Someone who left"
+                            : personName(message.ownerUserId)
                         }
                         answeredBy={
                           message.answeredBy
@@ -678,7 +848,7 @@ export function GroupChat({
         </MessageScroller>
       </MessageScrollerProvider>
       {/* The same column and the same compact composer as a conversation with one Bot. */}
-      <ComposerColumn>
+      <ComposerColumn className={newLook ? SHARED_COMPOSER_COLUMN : undefined}>
         {send.error && !readOnly ? (
           <p className="pb-2 text-sm text-destructive" role="alert">
             {shared ? sharedFailureSaid(send.error) : failureSaid(send.error)}
@@ -728,6 +898,44 @@ export function GroupChat({
             {typing}
           </p>
         ) : null}
+        {/* WHO DRIVES IT, when it isn't the reader: "{Person} is driving", and Take over. */}
+        {driverId ? (
+          <div className="mb-1.5">
+            <DrivingLine
+              error={takeOver.error?.message}
+              onTakeOver={
+                readOnly || !takeOver.ready
+                  ? undefined
+                  : () => {
+                      takeOver.takeOver().catch(() => {
+                        // Said on the line, from the mutation's error.
+                      });
+                    }
+              }
+              pending={takeOver.pending}
+              person={{ id: driverId, name: personName(driverId) }}
+            />
+          </div>
+        ) : null}
+        {/*
+         * WHOSE TURN IT IS, while a Bot works for someone else: "{Bot} is answering {Person}", in the
+         * subthread driver bar's look. Only the one who asked stops or answers it.
+         */}
+        {newLook && drivenTurn?.agentId ? (
+          <div className="mb-1.5">
+            <AnsweringLine
+              bot={{
+                name: names.get(drivenTurn.agentId) ?? "A Bot",
+                seed: seedOf(drivenTurn.agentId),
+                finish: finishOf(drivenTurn.agentId),
+              }}
+              person={{
+                id: askerOf(drivenTurn),
+                name: personName(askerOf(drivenTurn)),
+              }}
+            />
+          </div>
+        ) : null}
         {readOnly ? (
           <ReadOnlyComposerLine className="relative mt-auto w-full" />
         ) : (
@@ -763,13 +971,32 @@ export function GroupChat({
             {...(question ? ANSWER_PROMPT : {})}
             severalAgents={shared}
             {...(shared ? { onTyping: sayTyping } : {})}
+            {...(newLook
+              ? {
+                  mentionButton: true,
+                  ...(othersHere && !question
+                    ? { placeholder: "Message the group" }
+                    : {}),
+                  /*
+                   * Files where the server takes them in a shared conversation, uploaded as a
+                   * conversation with one Bot uploads them; elsewhere the box says why not.
+                   */
+                  ...(takesFiles
+                    ? { channelId, attachmentLimits }
+                    : { noFilesReason: SHARED_NO_FILES }),
+                }
+              : {})}
             onSubmit={async (draft) => {
               if (!draft.text) return;
               if (question && acceptsAnswer(draft)) {
                 await answerTo(draft.text, question);
                 return;
               }
-              await send.mutateAsync(sendInputOf(shared, newId(), draft));
+              const files = takesFiles ? sentFilesOf(draft.attachments) : [];
+              await send.mutateAsync({
+                ...sendInputOf(shared, newId(), draft),
+                ...(files.length ? { files } : {}),
+              });
             }}
           />
         )}
@@ -879,6 +1106,16 @@ export function membershipSaid(
     case "started_from":
       return first.actorId
         ? `${actor} started this conversation from another one. Nothing said there is copied here.`
+        : first.text;
+    // "Ada made Grace the owner", "You made Grace the owner", "Ada made you the owner".
+    case "owner_changed":
+      return knows(first) && first.personId
+        ? `${actor} made ${person(first.personId, false)} the owner`
+        : first.text;
+    // "Ada took over this conversation", "You took over this conversation".
+    case "took_over":
+      return knows(first) && first.actorId
+        ? `${actor} took over this conversation`
         : first.text;
     default:
       return first.text;

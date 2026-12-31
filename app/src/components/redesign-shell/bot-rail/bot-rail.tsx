@@ -12,6 +12,7 @@ import {
   ListIcon,
 } from "@/components/icons";
 import { finishAttributes } from "@/lib/finish";
+import { useInboxCount } from "@/lib/inbox/queries";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
 import { railSignalLabel, topUnits } from "@/lib/sidebar-layout/rail-order";
 import type { BotGroup } from "@/lib/sidebar-layout/types";
@@ -42,6 +43,9 @@ export function BotRail() {
   const ungroupRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   const { order, arrangeable } = model;
+  // Inbox's badge is the number its For review tab shows, so the two always agree; the Bots' asks
+  // stand in only until the list has been read.
+  const forReview = useInboxCount() ?? model.forReview;
   const namesOpen = shell.namesOpen;
   const arrange = useRailArrange({
     model,
@@ -51,8 +55,13 @@ export function BotRail() {
     ungroup: ungroupRef,
   });
 
+  // Inbox is current on its list and on a finding's page under it.
   const destination =
-    pathname === "/" ? "home" : pathname === "/approvals" ? "inbox" : null;
+    pathname === "/"
+      ? "home"
+      : pathname === "/inbox" || pathname.startsWith("/inbox/")
+        ? "inbox"
+        : null;
   const selectedBot = useOpenBot();
 
   const unfoldAndShow = (group: BotGroup) => {
@@ -68,9 +77,7 @@ export function BotRail() {
   const sortableGroups = arrangeable && units.length > 1;
   const hintsOn =
     !namesOpen && !shell.small && !arrange.carrying && !arrange.quiet;
-  const inboxTitle = model.forReview
-    ? `Inbox · ${model.forReview} for review`
-    : "Inbox";
+  const inboxTitle = forReview ? `Inbox · ${forReview} for review` : "Inbox";
 
   return (
     <nav
@@ -100,15 +107,13 @@ export function BotRail() {
             aria-label="Inbox"
             className="rail-destination"
             id="railInbox"
-            to="/approvals"
+            to="/inbox"
           >
             <span aria-hidden="true" className="rail-icon">
               <IconInbox />
             </span>
             <span className="rail-label">Inbox</span>
-            {model.forReview ? (
-              <b aria-hidden="true">{model.forReview}</b>
-            ) : null}
+            {forReview ? <b aria-hidden="true">{forReview}</b> : null}
           </Link>
         </RailHint>
         {/* biome-ignore lint/a11y/noStaticElementInteractions: keys and the context menu reach the rows inside */}
@@ -251,10 +256,15 @@ function BotRow({
         id={`rail-bot-${botId}`}
         onClick={() => onOpen(botId)}
         type="button"
-        {...finishAttributes(profile?.avatarSeed ?? botId)}
+        {...finishAttributes(profile?.avatarSeed ?? botId, profile?.finish)}
       >
         <span aria-hidden="true" className="rail-orb">
-          <BotOrb name={name} seed={profile?.avatarSeed ?? botId} size={28} />
+          <BotOrb
+            finish={profile?.finish}
+            name={name}
+            seed={profile?.avatarSeed ?? botId}
+            size={28}
+          />
           {signal === "input" ? (
             <span className="rail-notice">
               <IconMessageQuestion />

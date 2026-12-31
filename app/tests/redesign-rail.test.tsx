@@ -312,6 +312,7 @@ describe.skipIf(!asked)("the Bot rail", () => {
         ).toBeTruthy();
         // A Bot opens to its main chat with you.
         await rail.getByRole("button", { name: "Scout" }).click();
+        // Its main chat, the one conversation with it from every app.
         await page.waitForURL(`${ORIGIN}/channel/main-scout`);
         await page.waitForFunction(
           () =>

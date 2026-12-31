@@ -131,6 +131,15 @@ export function useTypeToFocus(enabled: boolean, take: Take) {
 }
 
 /**
+ * Hands `character` to the message box the page's typing goes to, as a key pressed outside it would:
+ * the box takes the caret and writes it. For a control that starts something in the box, as "Work
+ * with another Bot" starts an `@`. False when there is no box, or it can't take it now.
+ */
+export function writeInMessageBox(character: string): boolean {
+  return boxes.at(-1)?.(character) ?? false;
+}
+
+/**
  * Writes `character` at the caret of the focused editable element, as a keystroke writes it: an
  * `input` event the element reads, which Undo takes back. False where the browser wouldn't.
  */

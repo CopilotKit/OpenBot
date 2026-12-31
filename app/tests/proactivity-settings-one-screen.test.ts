@@ -56,6 +56,28 @@ export const PROACTIVITY_SETTINGS: Record<string, string> = {
 };
 
 /*
+ * ONE SCREEN FOR EACH PERSON, WHERE THE NEW DESIGN MOVES A SETTING. With the new design on, the Chief
+ * of Staff's settings are under Settings → Notifications (Checks across Bots, Morning brief, and the
+ * switch for all Bots on Notifications itself), and each of its old screens sends to the new one
+ * before drawing anything (chief-of-staff-old-addresses, checks-across-bots tests). With it off, the
+ * new screens send to the old ones. So each person reaches each setting on exactly one screen either
+ * way: the one listed above, or the one listed here.
+ */
+export const REDESIGN_MOVES_TO: Record<string, string> = {
+  proactivity: "_authed/settings/notifications.tsx",
+  "chief-of-staff-coverage": "_authed/settings/notifications_.checks_.bots.tsx",
+  "morning-brief": "_authed/settings/notifications_.brief.tsx",
+  "chief-of-staff-schedule":
+    "_authed/settings/notifications_.checks_.frequency.tsx",
+  "chief-of-staff-instructions":
+    "_authed/settings/notifications_.checks_.instructions.tsx",
+  "chief-of-staff-pause": "_authed/settings/notifications_.checks.tsx",
+  "chief-of-staff-bot": "_authed/settings/notifications_.checks.tsx",
+  "chief-of-staff-apps":
+    "_authed/settings/notifications_.checks_.connections.tsx",
+};
+
+/*
  * ONE SCREEN FOR EACH PERSON, WHERE BOT ADMIN TAKES A BOT'S PAGE OVER. In Bot admin, whoever sets a
  * Bot up has its pages as tabs there: the Bot's own page sends them to its tab (`openInBotAdmin`,
  * lib/bot-admin/redirect.ts), and everybody else keeps the page. So a setting listed on such a page
@@ -201,11 +223,19 @@ test("every proactivity setting is on exactly one screen, the one listed for it"
   const listed = Object.fromEntries(
     Object.entries(PROACTIVITY_SETTINGS).map(([id, route]) => {
       const takenOver = BOT_ADMIN_TAKES_OVER[route];
-      return [id, takenOver ? [route, takenOver.tab].sort() : [route]];
+      const moved = REDESIGN_MOVES_TO[id];
+      return [
+        id,
+        [
+          route,
+          ...(takenOver ? [takenOver.tab] : []),
+          ...(moved ? [moved] : []),
+        ].sort(),
+      ];
     }),
   );
-  // One screen each, the listed one (and its Bot admin tab, for whoever it sends there), and
-  // nothing marked that isn't listed.
+  // One screen each, the listed one (and its Bot admin tab, for whoever it sends there, and the new
+  // design's screen, which the old one sends to with it on), and nothing marked that isn't listed.
   expect(found).toEqual(listed);
 });
 
@@ -248,7 +278,8 @@ test("the walk sees a setting a route pulls in through another file", () => {
   );
   const files = [...reachable(settings)].map((file) => relative(SRC, file));
   expect(files).toContain("components/settings/check-ins.tsx");
-  // Notifications only says whether it is on, through a hook with no control in it.
+  // Today's Notifications only says whether it is on, through a hook with no control in it; the new
+  // design's has its own switch (REDESIGN_MOVES_TO), never today's.
   const notifications = join(ROUTES, "_authed/settings/notifications.tsx");
   expect(
     [...reachable(notifications)].map((file) => relative(SRC, file)),

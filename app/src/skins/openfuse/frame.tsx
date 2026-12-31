@@ -201,6 +201,7 @@ export function OpenFuseFrame({ children }: { children: ReactNode }) {
                 <span className="mt-1 mb-1 flex size-11 items-center justify-center min-[900px]:size-[52px] [&>[role=img]]:size-full! [&_svg]:size-full">
                   {bot ? (
                     <AbstractAvatar
+                      finish={bot.finish}
                       name={bot.name}
                       seed={bot.avatarSeed}
                       size={52}
