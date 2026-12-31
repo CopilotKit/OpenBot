@@ -807,8 +807,7 @@ paths:
         Bot hands out from it, and subthreads the caller starts from it
         (createSubthread), name it as their originConversationId. A main chat
         the caller deletes is no longer their main chat: the next call starts
-        another. A client opens it only where getDeployment says
-        mainConversations.
+        another.
       security:
         - webSession: []
         - appOAuth:
@@ -1007,8 +1006,7 @@ paths:
         over can be handed back (409 NOT_TAKEN_OVER otherwise). It is refused
         with 409 HAND_BACK_BLOCKED while a message the caller sent there is
         still waiting for the Bot's next step (sendMidTurnMessage): send or
-        take it back first. A call with the Bot runs in the caller's app, which
-        keeps it from handing back during one. On success the Bot drives, the
+        take it back first. On success the Bot drives, the
         run goes up by one, and the Bot reports back in the main chat. note,
         when given, is said in the subthread as the caller's message, and the
         Bot carries on from it; without one it carries on with what is there.
@@ -1135,8 +1133,7 @@ paths:
         answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND
         for a Bot the caller can't use, and 409 with CONFLICT for a group
         conversation, a task's own conversation, or one a Bot is still
-        answering in. A client offers it only where getDeployment says
-        conversationBotChange, and archived only where it says personalOrder.
+        answering in.
       security:
         - webSession: []
         - appOAuth:
@@ -1196,10 +1193,7 @@ paths:
         removes a conversation whose first message never reached its Bot, and
         only that: once a message is in it, or a Bot has started on it, the
         request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing
-        changes. A client whose first message's outcome is unknown (the
-        connection dropped) reads the conversation's messages for its own
-        message id before it discards anything, and sends discardFailedStart
-        when it does.
+        changes.
       security:
         - webSession: []
         - appOAuth:
