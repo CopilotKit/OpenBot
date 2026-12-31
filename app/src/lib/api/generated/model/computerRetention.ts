@@ -31,7 +31,7 @@ export interface ComputerRetention {
    */
   removedAt: string | null;
   /**
-   * When there is no computer but saved copies of an earlier one are left, as after a reset: when those copies are deleted if no Bot uses the computer first. Null when there is a computer, whose copies go with it at removesAt, and when no copies are due to be deleted. Absent from a server that doesn't say.
+   * When there is no computer but saved copies of an earlier one are left, as after a reset: the day those copies are deleted if nothing uses the computer first, named once that day is near. Null before then, when there is a computer, whose copies go with it at removesAt, and when no day is set. Null does not say that the copies stay. Absent from a server that doesn't say.
    * @nullable
    */
   removesSavedCopiesAt?: string | null;
