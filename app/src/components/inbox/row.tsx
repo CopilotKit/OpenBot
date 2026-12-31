@@ -29,6 +29,12 @@ import { usePhone } from "./use-phone";
 
 /** What a phone's swipe row is handed: the row's own actions, kept here with their mutations. */
 export type InboxSwipeActions = {
+  /** The row's lasting identity, across renders of the list. */
+  key: string;
+  /** What the row is, for its actions' names ("Dismiss from review · …"). */
+  title: string;
+  /** The row's own button's word: Review, Answer or Open. */
+  label: string;
   /** Open the row: Review or Answer in place, or go where it is worked on. */
   review: () => void;
   /** Take it off For review, where it can be (findings and questions). */
@@ -97,6 +103,7 @@ export function InboxRow({
       {bot ? (
         <span aria-hidden="true" className="inbox-orb">
           <BotOrb
+            finish={bot.finish ?? null}
             name={bot.name}
             seed={bot.avatarSeed ?? bot.id}
             size={orbSize}
@@ -196,7 +203,7 @@ export function InboxRow({
 
   const row = (
     <article
-      {...(bot ? finishAttributes(bot.avatarSeed ?? bot.id) : {})}
+      {...(bot ? finishAttributes(bot.avatarSeed ?? bot.id, bot.finish) : {})}
       aria-label={entry.title}
       className="inbox-row"
       data-entry-key={entry.id}
@@ -261,6 +268,9 @@ export function InboxRow({
 
   if (!frame) return row;
   return frame(row, {
+    key: entry.id,
+    title: entry.title,
+    label: action.label,
     review: () => onToggle(false),
     ...(onDismiss ? { dismiss: onDismiss } : {}),
   });

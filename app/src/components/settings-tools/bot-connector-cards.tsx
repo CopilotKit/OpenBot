@@ -10,6 +10,7 @@ import {
   countsInWords,
 } from "@/lib/bot-connectors/queries";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
+import { type CardBot, cardBotOf, listedBot } from "./card-bot";
 import type { SettingsToolCardProps } from "./registry";
 import {
   type SettingsChange,
@@ -34,7 +35,13 @@ import { AskedList } from "./update-my-settings-card";
  */
 
 type Output = {
-  bot?: { id?: unknown; name?: unknown };
+  /** The Bot, with its seed and saved finish (null: none chosen) where the server sends them. */
+  bot?: {
+    id?: unknown;
+    name?: unknown;
+    avatarSeed?: unknown;
+    finish?: unknown;
+  };
   connector?: unknown;
   change?: unknown;
 };
@@ -78,10 +85,11 @@ export function connectorChangeOf(
   return settingsChangeOf((output as Output).change ?? output);
 }
 
-function botOf(output: Record<string, unknown> | null) {
+/** The Bot the answer names, with its seed and saved finish where the server sends them. */
+function botOf(output: Record<string, unknown> | null): CardBot | null {
   const bot = (output as Output | null)?.bot;
   return bot && typeof bot.id === "string" && typeof bot.name === "string"
-    ? { id: bot.id, name: bot.name }
+    ? (cardBotOf(bot) ?? null)
     : null;
 }
 
@@ -212,10 +220,16 @@ function useBotTitle(
   const roster = useQuery(agentListQueryOptions());
   const declared = useDeclaredBotId();
   const answered = botOf(output);
+  const named = botNamed(roster.data, args.bot, declared);
+  // Before the answer, the Bot the call names, as the person's list has it.
+  const listed = named
+    ? (roster.data?.find((bot) => bot.id === args.bot) ??
+      roster.data?.find((bot) => bot.name === named))
+    : undefined;
   return {
     answered,
-    title:
-      answered?.name ?? botNamed(roster.data, args.bot, declared) ?? "This Bot",
+    bot: answered ?? (listed ? listedBot(listed) : null),
+    title: answered?.name ?? named ?? "This Bot",
   };
 }
 
@@ -256,7 +270,7 @@ export function SetBotConnectorLevelsCard({
   state,
   reason,
 }: SettingsToolCardProps) {
-  const { answered, title } = useBotTitle(output, args);
+  const { answered, bot, title } = useBotTitle(output, args);
   const connector = connectorOf(output);
   const change = connectorChangeOf(output);
   const app = connector?.title ?? appAsked(args);
@@ -265,6 +279,7 @@ export function SetBotConnectorLevelsCard({
   const asked = levelsAsked(args, appKey);
   return (
     <SettingsChangeCard
+      bot={bot}
       // The frame says the summary; the rows are this card's own, drawn as the tab draws levels.
       change={change ? { summary: change.summary } : null}
       icon={IconPlug}
@@ -291,7 +306,7 @@ export function AddBotConnectorCard({
   state,
   reason,
 }: SettingsToolCardProps) {
-  const { answered, title } = useBotTitle(output, args);
+  const { answered, bot, title } = useBotTitle(output, args);
   const connector = connectorOf(output);
   const change = connectorChangeOf(output);
   const app = connector?.title ?? appAsked(args);
@@ -299,6 +314,7 @@ export function AddBotConnectorCard({
     connector?.appId ?? (typeof args.app === "string" ? args.app : "");
   return (
     <SettingsChangeCard
+      bot={bot}
       change={change ? { summary: change.summary } : null}
       icon={IconPlug}
       state={state}

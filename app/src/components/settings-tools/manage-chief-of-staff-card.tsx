@@ -1,10 +1,8 @@
 import { diffLines } from "diff";
 import type { ReactNode } from "react";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import {
   coverageLine,
   routeOf,
-  useBotSeeds,
 } from "@/components/chief-of-staff/coverage-rows";
 import { HeldWhy } from "@/components/chief-of-staff/held-why";
 import { lookWhen } from "@/components/chief-of-staff/page-frame";
@@ -45,6 +43,7 @@ import { relativeTime } from "@/lib/relative-time";
 import { intervalLabel } from "@/lib/routines/merged";
 import { usePersonClock } from "@/lib/schedule-clock";
 import { cn } from "@/lib/utils";
+import { CardBotOrb } from "./card-bot";
 import { OwnRow, OwnSection } from "./own-rows";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
 import { openScreen, ScreenLinks } from "./screen-link";
@@ -81,6 +80,9 @@ type Route = "reports" | "direct";
 type CoveredBot = {
   botId: string;
   name: string;
+  /** Its seed and saved finish (null: none chosen); absent from a server from before them. */
+  avatarSeed?: string;
+  finish?: string | null;
   owned: boolean;
   lastUsedAt: string | null;
   covered: boolean;
@@ -94,6 +96,9 @@ type ClosedItem = {
   id: string;
   botId: string;
   botName: string;
+  /** Its Bot's seed and saved finish (null: none chosen); absent from a server from before them. */
+  botAvatarSeed?: string;
+  botFinish?: string | null;
   title: string;
   detail?: string;
   sourceApp?: string | null;
@@ -133,6 +138,9 @@ export type ChiefOfStaffOutput = {
   chiefOfStaff?: {
     botId: string;
     name: string;
+    /** Its seed and saved finish (null: none chosen); absent from a server from before them. */
+    avatarSeed?: string;
+    finish?: string | null;
     conversationId: string;
     lastRun: LastCheckIn | null;
     nextSweepAt: string | null;
@@ -296,18 +304,31 @@ function OffNotice({ off }: { off: ChiefOfStaffOutput["off"] }) {
   );
 }
 
-/** A Bot's avatar, as it looks in the sidebar and on the Chief of Staff's page. */
+/**
+ * A Bot's orb, as it looks in the sidebar and on the Chief of Staff's page: in its saved finish, from
+ * the result, or from the person's Bots list for a result an older server saved (`CardBotOrb`).
+ */
 function BotAvatar({
   botId,
   name,
-  seeds,
+  avatarSeed,
+  finish,
 }: {
   botId: string;
   name: string;
-  seeds: Map<string, string> | undefined;
+  avatarSeed?: string | undefined;
+  finish?: string | null | undefined;
 }) {
   return (
-    <AbstractAvatar name={name} seed={seeds?.get(botId) || botId} size={28} />
+    <CardBotOrb
+      bot={{
+        id: botId,
+        name,
+        ...(avatarSeed ? { avatarSeed } : {}),
+        ...(finish !== undefined ? { finish } : {}),
+      }}
+      size={28}
+    />
   );
 }
 
@@ -370,11 +391,9 @@ function CosRow({
 function CoverageSection({
   bots,
   title,
-  seeds,
 }: {
   bots: readonly CoveredBot[];
   title: string;
-  seeds: Map<string, string> | undefined;
 }) {
   return (
     <OwnSection
@@ -393,7 +412,12 @@ function CoverageSection({
             id={bot.botId}
             key={bot.botId}
             media={
-              <BotAvatar botId={bot.botId} name={bot.name} seeds={seeds} />
+              <BotAvatar
+                avatarSeed={bot.avatarSeed}
+                botId={bot.botId}
+                finish={bot.finish}
+                name={bot.name}
+              />
             }
             title={bot.name}
           />
@@ -419,7 +443,6 @@ function StatusCard({
   state: SettingsToolCardProps["state"];
   reason?: string;
 }) {
-  const seeds = useBotSeeds();
   const clock = usePersonClock();
   const readOnly = useReadOnly();
   const chief = output.chiefOfStaff;
@@ -478,9 +501,10 @@ function StatusCard({
             ) : (
               <span className="flex items-center gap-2">
                 <BotAvatar
+                  avatarSeed={chief.avatarSeed}
                   botId={chief.botId}
+                  finish={chief.finish}
                   name={chief.name}
-                  seeds={seeds}
                 />
                 <span className="min-w-0 [overflow-wrap:anywhere]">
                   {chief.name}
@@ -508,7 +532,6 @@ function StatusCard({
       ) : null}
       <CoverageSection
         bots={bots}
-        seeds={seeds}
         title={chief ? "Bots it covers" : "Bots it would cover"}
       />
       {output.apps ? <AppsSection apps={output.apps} /> : null}
@@ -569,7 +592,6 @@ function ClosedCard({
   state: SettingsToolCardProps["state"];
   reason?: string;
 }) {
-  const seeds = useBotSeeds();
   const items = output.closed ?? [];
   return (
     <SettingsReadCard
@@ -608,9 +630,10 @@ function ClosedCard({
               key={item.id}
               media={
                 <BotAvatar
+                  avatarSeed={item.botAvatarSeed}
                   botId={item.botId}
+                  finish={item.botFinish}
                   name={item.botName}
-                  seeds={seeds}
                 />
               }
               title={item.title}

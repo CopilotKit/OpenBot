@@ -1,5 +1,4 @@
 import { Link } from "@tanstack/react-router";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { IconBook } from "@/components/icons";
 import {
   Item,
@@ -9,6 +8,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { CardRows } from "./admin-card-parts";
+import { CardBotOrb } from "./card-bot";
 import type { SettingsToolCardProps } from "./registry";
 import { SettingsReadCard } from "./settings-read-card";
 import {
@@ -79,7 +79,7 @@ function Avatars({ bots }: { bots: readonly BotShown[] }) {
     <span aria-hidden className="flex -space-x-1.5">
       {bots.slice(0, 4).map((bot) => (
         <span className="rounded-full ring-2 ring-muted" key={bot.id}>
-          <AbstractAvatar name={bot.name} seed={bot.avatarSeed} size={18} />
+          <CardBotOrb bot={bot} size={18} />
         </span>
       ))}
     </span>

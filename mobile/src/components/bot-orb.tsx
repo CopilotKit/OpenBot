@@ -32,7 +32,7 @@ import {
   orbPalette,
   type Rgb,
 } from "../orb-palette";
-import { useRedesign } from "../redesign";
+import { useRedesign } from "../use-redesign";
 
 /**
  * Where each mesh color sits, in % of the orb: the 3×3 grid it was read off, as the web app's orb
@@ -70,14 +70,17 @@ export function BotOrb({
   state = "idle",
 }: {
   seed: string;
-  /** The finish the Bot saved, if any: a name this app may not know, drawn as its seed's then. */
-  finish?: string | null;
+  /**
+   * The finish the Bot saved (null: none, or no Bot record yet): a name this app may not know, drawn
+   * as its seed's then. Always passed, so no place draws a Bot from its seed alone.
+   */
+  finish: string | null | undefined;
   name: string;
   size?: number;
   state?: "idle" | "working";
 }) {
   const colors = orbPalette(seed);
-  const redesign = useRedesign();
+  const redesign = useRedesign().on;
   const dark = useColorScheme() === "dark";
   const drawn = redesign ? botFinish(seed, finish) : undefined;
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");

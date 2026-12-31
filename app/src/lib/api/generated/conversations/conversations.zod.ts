@@ -390,6 +390,12 @@ export const ListConversationsResponse = zod.object({
           .describe(
             "Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task's own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
           ),
+        driverPersonId: zod
+          .string()
+          .optional()
+          .describe(
+            "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
+          ),
         lastReadAt: zod.iso
           .datetime({ offset: true })
           .nullable()
@@ -824,6 +830,12 @@ export const CreateConversationResponse = zod.object({
         .describe(
           "Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task's own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
         ),
+      driverPersonId: zod
+        .string()
+        .optional()
+        .describe(
+          "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
+        ),
       tookOver: zod
         .boolean()
         .optional()
@@ -1134,6 +1146,12 @@ export const GetConversationResponse = zod.object({
         .optional()
         .describe(
           "Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task's own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
+        ),
+      driverPersonId: zod
+        .string()
+        .optional()
+        .describe(
+          "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
         ),
       tookOver: zod
         .boolean()
@@ -1590,6 +1608,12 @@ export const OpenMainConversationResponse = zod.object({
         .describe(
           "Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task's own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
         ),
+      driverPersonId: zod
+        .string()
+        .optional()
+        .describe(
+          "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
+        ),
       tookOver: zod
         .boolean()
         .optional()
@@ -1850,6 +1874,12 @@ export const CreateSubthreadResponse = zod.object({
         .describe(
           "Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task's own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
         ),
+      driverPersonId: zod
+        .string()
+        .optional()
+        .describe(
+          "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
+        ),
       tookOver: zod
         .boolean()
         .optional()
@@ -1880,8 +1910,8 @@ export const CreateSubthreadResponse = zod.object({
 });
 
 /**
- * Make the caller the driver of a subthread the Bot drives. Give the run the caller last read on it as expectedRun: when it has moved on since (another tab or person took it over, the Bot was handed it back), the change is refused with 409 DRIVER_CHANGED and nothing changes, so two takeovers never both win. On success the run goes up by one and tookOver is true; the Bot's turn under way there is stopped, keeping what it already did, and anything it reports from that turn afterwards is not said. Taking over never answers anything: an approval or a question the Bot asked stays open, as it was, and is answered only on its own card. The Bot's computer is neither taken nor given back. A subthread the caller already drives is answered as it stands. A conversation that is not a subthread (a main chat, or one with no originConversationId) is refused with 409 NOT_A_SUBTHREAD.
- * @summary Take over a subthread from its Bot
+ * Make the caller the driver of a subthread the Bot drives. Give the run the caller last read on it as expectedRun: when it has moved on since (another tab or person took it over, the Bot was handed it back), the change is refused with 409 DRIVER_CHANGED and nothing changes, so two takeovers never both win. On success the run goes up by one and tookOver is true; the Bot's turn under way there is stopped, keeping what it already did, and anything it reports from that turn afterwards is not said. Taking over never answers anything: an approval or a question the Bot asked stays open, as it was, and is answered only on its own card. The Bot's computer is neither taken nor given back. A subthread the caller already drives is answered as it stands. A conversation that is not a subthread (a main chat, or one with no originConversationId) is refused with 409 NOT_A_SUBTHREAD, unless it is a shared conversation. A shared conversation is taken over the same way, on the same run: any member who can post takes it over from the person driving it (one person drives it at a time: its owner, until somebody takes it over). On success driverPersonId is the caller, driver is person and the run goes up by one; tookOver stays false, as there is nothing to hand back. A member who can only read it is refused with 403 CONVERSATION_READ_ONLY, and somebody who isn't in it with 404. Taking over a shared conversation changes who drives it and nothing else: every member still writes in it, a Bot's turn under way is not stopped, and only the person who asked a Bot can stop its turn, answer its question or decide its approval, whoever drives. Everybody in it is told on the conversation events channel, and sees a line saying who took it over (ConversationMembershipEvent took_over).
+ * @summary Take over a subthread or a shared conversation
  */
 export const takeOverConversationPathOrganizationIdMin = 1;
 
@@ -1935,6 +1965,12 @@ export const TakeOverConversationResponse = zod
       .describe(
         "Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task's own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
       ),
+    driverPersonId: zod
+      .string()
+      .optional()
+      .describe(
+        "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
+      ),
     tookOver: zod
       .boolean()
       .describe(
@@ -1947,10 +1983,12 @@ export const TakeOverConversationResponse = zod
         "For a subthread: which run of drivers it is in. It goes up by one on every take over and every hand back, and never down. Give it back as expectedRun to change who drives it, so a change made since is never overwritten. Whatever the Bot says from a run that has ended (it was taken over or handed back since) is not said.",
       ),
   })
-  .describe("Who drives a subthread, after a take over or a hand back.");
+  .describe(
+    "Who drives a subthread or a shared conversation, after a take over or a hand back.",
+  );
 
 /**
- * Give a subthread the caller took over back to its Bot. Give the run the caller last read on it as expectedRun: one that has moved on since is refused with 409 DRIVER_CHANGED. Only a subthread that was taken over can be handed back (409 NOT_TAKEN_OVER otherwise). It is refused with 409 HAND_BACK_BLOCKED while a message the caller sent there is still waiting for the Bot's next step (sendMidTurnMessage): send or take it back first. A call with the Bot runs in the caller's app, which keeps it from handing back during one. On success the Bot drives, the run goes up by one, and the Bot reports back in the main chat. note, when given, is said in the subthread as the caller's message, and the Bot carries on from it; without one it carries on with what is there. Nothing the Bot is waiting on the caller for (an approval, a question) is answered by handing back: the Bot carries on once it is. The Bot's computer is neither taken nor given back.
+ * Give a subthread the caller took over back to its Bot. Give the run the caller last read on it as expectedRun: one that has moved on since is refused with 409 DRIVER_CHANGED. Only a subthread that was taken over can be handed back (409 NOT_TAKEN_OVER otherwise). It is refused with 409 HAND_BACK_BLOCKED while a message the caller sent there is still waiting for the Bot's next step (sendMidTurnMessage): send or take it back first. A call with the Bot runs in the caller's app, which keeps it from handing back during one. On success the Bot drives, the run goes up by one, and the Bot reports back in the main chat. note, when given, is said in the subthread as the caller's message, and the Bot carries on from it; without one it carries on with what is there. Nothing the Bot is waiting on the caller for (an approval, a question) is answered by handing back: the Bot carries on once it is. The Bot's computer is neither taken nor given back. A shared conversation taken over by a member is not handed back (409 NOT_TAKEN_OVER): another member takes it over in turn.
  * @summary Hand a subthread back to its Bot
  */
 export const handBackConversationPathOrganizationIdMin = 1;
@@ -2016,6 +2054,12 @@ export const HandBackConversationResponse = zod
       .describe(
         "Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task's own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn't know alike: as person.",
       ),
+    driverPersonId: zod
+      .string()
+      .optional()
+      .describe(
+        "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
+      ),
     tookOver: zod
       .boolean()
       .describe(
@@ -2028,7 +2072,9 @@ export const HandBackConversationResponse = zod
         "For a subthread: which run of drivers it is in. It goes up by one on every take over and every hand back, and never down. Give it back as expectedRun to change who drives it, so a change made since is never overwritten. Whatever the Bot says from a run that has ended (it was taken over or handed back since) is not said.",
       ),
   })
-  .describe("Who drives a subthread, after a take over or a hand back.");
+  .describe(
+    "Who drives a subthread or a shared conversation, after a take over or a hand back.",
+  );
 
 /**
  * Tell the server what was just said in the conversation, by the person or by a Bot, so the caller's list shows it and orders by it. A time in the future is read as now.
@@ -2249,7 +2295,7 @@ export const ListConversationMembersResponse = zod.object({
 });
 
 /**
- * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots, and only from a caller shared conversations are offered to (sharedConversations in getDeployment): anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. A person they aren't offered to can't be added to one: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, and nobody is added. In a shared conversation, somebody the organization lets in who hasn't signed in to it yet (a pending invitation to the organization) is added as pending: they are listed with status pending, count toward the conversation's people, see nothing of it, and join it when they first sign in to the organization. An address that isn't a member of the organization, or invited to it, is answered exactly as an address nobody has: 400 VALIDATION_ERROR. A shared conversation holds at most 50 people, pending ones included: one more is refused with 409 CONVERSATION_PEOPLE_LIMIT, and nobody is added. Adding somebody to a group conversation adds them to the group, exactly as before: a group is never made shared in place. To bring a group's people and Bots into a shared conversation, start a new one with createConversation, naming them, with startedFrom naming the group; the group stays as it was.
+ * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots, and only from a caller shared conversations are offered to (sharedConversations in getDeployment): anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. In a shared conversation, somebody the organization lets in who hasn't signed in to it yet (a pending invitation to the organization) is added as pending: they are listed with status pending, count toward the conversation's people, see nothing of it, and join it when they first sign in to the organization. An address that isn't a member of the organization, or invited to it, is answered exactly as an address nobody has: 400 VALIDATION_ERROR. A shared conversation holds at most 50 people, pending ones included: one more is refused with 409 CONVERSATION_PEOPLE_LIMIT, and nobody is added. Adding somebody to a group conversation adds them to the group, exactly as before: a group is never made shared in place. To bring a group's people and Bots into a shared conversation, start a new one with createConversation, naming them, with startedFrom naming the group; the group stays as it was.
  * @summary Add a person to a group conversation
  */
 export const addConversationMemberPathOrganizationIdMin = 1;
@@ -3754,7 +3800,7 @@ export const SharePrivateAnswerResponse = zod
         action: zod
           .string()
           .describe(
-            "added, actorId added personId; removed, actorId took personId out; left, actorId left; bot_added and bot_removed, actorId added or took out botId; started_from, the conversation was started from startedFrom; joined, actorId joined a conversation its Bot shares with them (joinSharedConversation); owner_changed, actorId made personId the owner (setConversationOwner). A pending person who joins at their first sign-in arrives as added, by whoever added them. A client reads an action it doesn't know by the line's text.",
+            "added, actorId added personId; removed, actorId took personId out; left, actorId left; bot_added and bot_removed, actorId added or took out botId; started_from, the conversation was started from startedFrom; joined, actorId joined a conversation its Bot shares with them (joinSharedConversation); owner_changed, actorId made personId the owner (setConversationOwner); took_over, actorId took the conversation over (takeOverConversation). A pending person who joins at their first sign-in arrives as added, by whoever added them. A client reads an action it doesn't know by the line's text.",
           ),
         actorId: zod.string().describe("The person who made the change."),
         personId: zod
@@ -4229,7 +4275,7 @@ export const ListConversationMessagesResponse = zod.object({
             action: zod
               .string()
               .describe(
-                "added, actorId added personId; removed, actorId took personId out; left, actorId left; bot_added and bot_removed, actorId added or took out botId; started_from, the conversation was started from startedFrom; joined, actorId joined a conversation its Bot shares with them (joinSharedConversation); owner_changed, actorId made personId the owner (setConversationOwner). A pending person who joins at their first sign-in arrives as added, by whoever added them. A client reads an action it doesn't know by the line's text.",
+                "added, actorId added personId; removed, actorId took personId out; left, actorId left; bot_added and bot_removed, actorId added or took out botId; started_from, the conversation was started from startedFrom; joined, actorId joined a conversation its Bot shares with them (joinSharedConversation); owner_changed, actorId made personId the owner (setConversationOwner); took_over, actorId took the conversation over (takeOverConversation). A pending person who joins at their first sign-in arrives as added, by whoever added them. A client reads an action it doesn't know by the line's text.",
               ),
             actorId: zod.string().describe("The person who made the change."),
             personId: zod
@@ -4491,7 +4537,7 @@ export const SendConversationMessageResponse = zod.object({
   queued: zod
     .boolean()
     .describe(
-      "True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when no Bot answers it: it named no Bot, and the conversation is not one person's alone with one Bot.",
+      "True when the message is waiting for its answer. False in a shared conversation when no Bot answers it: it named no Bot, and the conversation is not one person's alone with one Bot. The same message sent again is answered exactly as its first send was, id and queued alike.",
     ),
 });
 

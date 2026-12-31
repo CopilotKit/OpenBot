@@ -54,7 +54,8 @@ Where OpenBot shows its new design, New Bot is one small window rather than a si
   server first).
 - **Connectors & computer** lists the accounts you've connected, each with a switch. **Every switch
   starts off**: turn on only what this Bot should use. A connector left off is refused to the Bot, so
-  it stays off later too. Where your organization offers it, **Isolated computer** gives the Bot a
+  it stays off later too. A connector you connect after that goes to all your Bots, new ones
+  included. Where your organization offers it, **Isolated computer** gives the Bot a
   computer of its own, at extra cost.
 - **Private** or **Organization** (bottom left) says who can use the Bot.
 - **Create Bot** makes it and opens it, ready for your first message. Escape goes back one screen, and

@@ -34,7 +34,7 @@ import {
   setChannelArchivedMutationOptions,
   setChannelPinnedMutationOptions,
 } from "@/lib/channels/mutations";
-import { isUnread } from "@/lib/channels/unread";
+import { isUnread, mentionCount } from "@/lib/channels/unread";
 import {
   failureToastType,
   loadFailure,
@@ -351,6 +351,7 @@ export function ScopedList({
   const botName = (row: ListRow) =>
     home ? (botOf(row)?.name ?? row.channel.name) : undefined;
   const seedOf = (row: ListRow) => botOf(row)?.avatarSeed || row.botId;
+  const finishOf = (row: ListRow) => botOf(row)?.finish;
 
   const rowFor = (row: ListRow, group: Group, index: number) => {
     const view = (
@@ -366,6 +367,8 @@ export function ScopedList({
         pins={pinned.length}
         row={row}
         seed={seedOf(row)}
+        finish={finishOf(row)}
+        mentions={mentionCount(row.channel, openId)}
         unread={isUnread(row.channel, openId)}
         working={isWorking(row.channel, delegating)}
       />
@@ -396,6 +399,7 @@ export function ScopedList({
           botId: scope.botId,
           name: bot?.name ?? "",
           seed: bot?.avatarSeed || scope.botId,
+          finish: bot?.finish,
           openDetails: () => {
             void navigate({
               to: "/bots/$agentId",
@@ -573,18 +577,21 @@ function BotHeader({
   botId,
   name,
   seed,
+  finish,
   openMain,
   openDetails,
 }: {
   botId: string;
   name: string;
   seed: string;
+  /** The Bot's saved finish, which wins over its seed's. */
+  finish: string | null | undefined;
   openMain: () => void;
   openDetails: () => void;
 }) {
   const current = useMainChatOpen(botId);
   return (
-    <div className="returnRow" id="returnRow" {...rowFinish(seed)}>
+    <div className="returnRow" id="returnRow" {...rowFinish(seed, finish)}>
       <button
         aria-current={current ? "page" : undefined}
         className="botChat"
@@ -593,7 +600,7 @@ function BotHeader({
         type="button"
       >
         <span aria-hidden="true" className="orbSlot" id="currentOrb">
-          <BotOrb name={name} seed={seed} size={24} />
+          <BotOrb finish={finish} name={name} seed={seed} size={24} />
         </span>
         <span className="botChatTitle">
           <span className="chatWith">Chat with </span>
@@ -623,6 +630,7 @@ function PhoneBotTools({
   botId,
   name,
   seed,
+  finish,
   openMain,
   openDetails,
   startSubthread,
@@ -631,6 +639,8 @@ function PhoneBotTools({
   botId: string;
   name: string;
   seed: string;
+  /** The Bot's saved finish, which wins over its seed's. */
+  finish: string | null | undefined;
   openMain: () => void;
   openDetails: () => void;
   startSubthread: () => void;
@@ -638,7 +648,7 @@ function PhoneBotTools({
 }) {
   const current = useMainChatOpen(botId);
   return (
-    <div className="chatSpot" data-nav-bot={botId} {...rowFinish(seed)}>
+    <div className="chatSpot" data-nav-bot={botId} {...rowFinish(seed, finish)}>
       <div className="botHeader">
         <button
           aria-current={current ? "page" : undefined}
@@ -648,7 +658,7 @@ function PhoneBotTools({
           type="button"
         >
           <span aria-hidden="true" className="orbSlot">
-            <BotOrb name={name} seed={seed} size={24} />
+            <BotOrb finish={finish} name={name} seed={seed} size={24} />
           </span>
           <span className="botChatTitle">
             <span className="chatWith">Chat with </span>

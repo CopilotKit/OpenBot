@@ -1,5 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { InboxPage } from "@/components/inbox/inbox-page";
+import { useInboxSwipeFrame } from "@/components/inbox/swipe-frame";
 import { redesignQueryOptions } from "@/lib/deployment/queries";
 import { type InboxTab, parseTab } from "@/lib/inbox/model";
 import { inboxCountQueryOptions } from "@/lib/inbox/queries";
@@ -42,5 +43,13 @@ export const Route = createFileRoute("/_authed/_app/inbox")({
 
 function InboxRoute() {
   const { tab, entry } = Route.useSearch();
-  return <InboxPage tab={tab ?? "review"} {...(entry ? { entry } : {})} />;
+  // On a phone each row is in the phone's swipe row.
+  const frame = useInboxSwipeFrame();
+  return (
+    <InboxPage
+      tab={tab ?? "review"}
+      {...(entry ? { entry } : {})}
+      {...(frame ? { frame } : {})}
+    />
+  );
 }

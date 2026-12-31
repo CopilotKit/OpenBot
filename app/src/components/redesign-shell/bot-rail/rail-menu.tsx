@@ -1,15 +1,5 @@
-import { useRef } from "react";
-import {
-  IconArrowDown,
-  IconArrowUp,
-  IconFolder,
-  IconFolders,
-  IconPencil,
-  IconPin,
-  IconPinnedOff,
-  IconPlus,
-  IconTrash,
-} from "@/components/icons";
+import { type RefObject, useRef } from "react";
+import { IconPencil, IconTrash, ListIcon } from "@/components/icons";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -61,6 +51,7 @@ export function RailMenu({
   model,
   namesOpen,
   phone,
+  list,
   actions,
   onClose,
 }: {
@@ -68,6 +59,8 @@ export function RailMenu({
   model: RailModel;
   namesOpen: boolean;
   phone: boolean;
+  /** The list the menu's rows are in, where focus goes back to a row drawn again. */
+  list: RefObject<HTMLElement | null>;
   actions: RailMenuActions;
   onClose: () => void;
 }) {
@@ -92,7 +85,9 @@ export function RailMenu({
       <DropdownMenuContent
         align="start"
         className="rail-menu w-max min-w-44"
-        finalFocus={() => (shown?.row.isConnected ? shown.row : rowFor(shown))}
+        finalFocus={() =>
+          shown?.row.isConnected ? shown.row : rowFor(list.current, shown)
+        }
         side="right"
         sideOffset={4}
       >
@@ -112,19 +107,26 @@ export function RailMenu({
   );
 }
 
-/** The row's top, from the rail's own top, where the menu lines up. */
+/** The row's top, from the top of the list's frame (the rail, or the phone's list), where the menu lines up. */
 function offsetIn(row: HTMLElement): number {
-  const rail = row.closest(".bot-rail")?.getBoundingClientRect();
+  const rail = row.closest("[data-rail-menu-frame]")?.getBoundingClientRect();
   return Math.round(row.getBoundingClientRect().top - (rail?.top ?? 0));
 }
 
-function rowFor(menu: RailMenuFor | null): HTMLElement | null {
-  if (!menu) return null;
-  return document.querySelector<HTMLElement>(
-    menu.kind === "bot"
-      ? `[data-bot-row="${CSS.escape(menu.id)}"]`
-      : `[data-group="${CSS.escape(menu.id)}"] button`,
+/** The row drawn again for a menu's row: the Bot's grip where it has one, else the row itself. */
+function rowFor(
+  list: HTMLElement | null,
+  menu: RailMenuFor | null,
+): HTMLElement | null {
+  if (!menu || !list) return null;
+  if (menu.kind === "group")
+    return list.querySelector<HTMLElement>(
+      `[data-group="${CSS.escape(menu.id)}"] button`,
+    );
+  const row = list.querySelector<HTMLElement>(
+    `[data-bot-row="${CSS.escape(menu.id)}"]`,
   );
+  return row?.querySelector<HTMLElement>("[data-grip]") ?? row;
 }
 
 function BotItems({
@@ -152,7 +154,7 @@ function BotItems({
     <>
       {up ? (
         <DropdownMenuItem onClick={() => actions.stepBot(botId, -1)}>
-          <IconArrowUp />
+          <ListIcon.up />
           Move up
           {phone ? null : (
             <DropdownMenuShortcut>{`${alt} ↑`}</DropdownMenuShortcut>
@@ -161,7 +163,7 @@ function BotItems({
       ) : null}
       {down ? (
         <DropdownMenuItem onClick={() => actions.stepBot(botId, 1)}>
-          <IconArrowDown />
+          <ListIcon.down />
           Move down
           {phone ? null : (
             <DropdownMenuShortcut>{`${alt} ↓`}</DropdownMenuShortcut>
@@ -169,14 +171,14 @@ function BotItems({
         </DropdownMenuItem>
       ) : null}
       <DropdownMenuItem onClick={() => actions.pin(botId, !pinned)}>
-        {pinned ? <IconPinnedOff /> : <IconPin />}
+        <ListIcon.pin />
         {pinned ? "Unpin Bot" : "Pin Bot"}
       </DropdownMenuItem>
       {arrangeable ? <DropdownMenuSeparator /> : null}
       {arrangeable && all.length > 0 ? (
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>
-            <IconFolder />
+            <ListIcon.group />
             Move to group
             {current ? (
               <DropdownMenuShortcut>{current.name}</DropdownMenuShortcut>
@@ -196,20 +198,20 @@ function BotItems({
             ))}
             {current ? (
               <DropdownMenuItem onClick={() => actions.moveTo(botId, null)}>
-                <IconFolders />
+                <ListIcon.leaveGroup />
                 Remove from group
               </DropdownMenuItem>
             ) : null}
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => actions.newGroup(botId)}>
-              <IconPlus />
+              <ListIcon.newGroup />
               New group
             </DropdownMenuItem>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
       ) : arrangeable ? (
         <DropdownMenuItem onClick={() => actions.newGroup(botId)}>
-          <IconPlus />
+          <ListIcon.newGroup />
           New group
         </DropdownMenuItem>
       ) : null}
@@ -243,13 +245,13 @@ function GroupItems({
       </DropdownMenuItem>
       {up ? (
         <DropdownMenuItem onClick={() => actions.stepGroup(groupId, -1)}>
-          <IconArrowUp />
+          <ListIcon.up />
           Move up
         </DropdownMenuItem>
       ) : null}
       {down ? (
         <DropdownMenuItem onClick={() => actions.stepGroup(groupId, 1)}>
-          <IconArrowDown />
+          <ListIcon.down />
           Move down
         </DropdownMenuItem>
       ) : null}

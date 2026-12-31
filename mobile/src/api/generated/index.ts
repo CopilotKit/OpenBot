@@ -23,6 +23,7 @@ export * from "./people/people";
 export * from "./personal-order/personal-order";
 export * from "./proactivity-activity/proactivity-activity";
 export * from "./reactions/reactions";
+export * from "./requests/requests";
 export * from "./routines/routines";
 export * from "./saved-logins/saved-logins";
 export * from "./shared-use/shared-use";

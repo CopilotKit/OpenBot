@@ -19,6 +19,14 @@ export function useBotSeeds() {
   }).data;
 }
 
+/** The finish somebody chose for each Bot, by id, from the same list: drawn with its seed. */
+export function useBotFinishes() {
+  return useQuery({
+    ...agentListQueryOptions(),
+    select: (list) => new Map(list.map((bot) => [bot.id, bot.finish])),
+  }).data;
+}
+
 /** Each Bot's name, by id, from the person's list of Bots: for a Bot the coverage list doesn't hold. */
 export function useBotNames() {
   return useQuery({

@@ -87,6 +87,22 @@ with **Open conversation** beside it for the conversation it ran in. A goal's pa
 **Runs**. Or ask any of your Bots "how did
 my morning routine go?"; it reads the same runs with `list_routines`.
 
+## See how far a goal has got
+
+Open **Routines** in the main menu and choose the goal. Where the goal has a number to reach (a
+count, an amount, a percentage), it shows where it stands against its target, such as "4,400 of 5,000
+signups" or "14.2% · Target 16%", with a bar that fills as it gets closer. Otherwise it shows the
+Bot's latest result in words.
+
+The number comes from the Bot working on the goal. Each run records its result with
+`report_goal_progress`, and when the goal has a number it also gives `measure`: where it stands now
+(`current`), the number that meets the goal (`target`, above zero) and the unit (`unit`, such as `%`
+or `signups`, or none). A run that reports only words keeps the last number. The API carries it as the
+goal's `measure` (`current`, `target`, `unit`), or null for a goal with no number, beside `progress`,
+the result in words, which older apps go on reading. Every Bot can report it, built in or connected
+over AG-UI, because the goal's tools are the same for all of them. Ask any of your Bots "how close is
+my signups goal?"; it reads the same number with `list_goals`.
+
 ## What each run starts from
 
 Each run of a routine picks up where the last one left off. Its Bot is sent the conversation the

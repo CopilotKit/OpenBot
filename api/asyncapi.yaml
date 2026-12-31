@@ -1536,6 +1536,27 @@ components:
             When work was read, in UTC to the microsecond and of fixed width,
             so two compare as text. Messages can arrive out of order: keep the
             list with the latest stamp.
+        driver:
+          type: string
+          x-extensible-enum:
+            - person
+            - bot
+          description: >-
+            Who drives the shared conversation now, sent to everybody in it
+            when somebody takes it over (takeOverConversation), with run and,
+            when a person drives it, driverPersonId, as the conversation reads
+            them. Absent on any other message.
+        driverPersonId:
+          type: string
+          description: >-
+            The member who drives the shared conversation now. Present only
+            beside driver person.
+        run:
+          type: integer
+          minimum: 0
+          description: >-
+            The conversation's run after the change, beside driver. Runs only go
+            up: keep the message with the higher run.
     ConversationWork:
       type: object
       description: Something a conversation is waiting on.

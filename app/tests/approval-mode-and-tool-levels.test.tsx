@@ -283,6 +283,66 @@ describe("Approval mode in Settings → Approvals", () => {
   });
 });
 
+/*
+ * The new design draws Approval mode as one row per choice, the chosen one pressed (its Settings
+ * page, scene approvals). Same saving, same rule: Default sends null so a later default reaches them.
+ */
+describe("Approval mode in the new design", () => {
+  beforeEach(() => document.documentElement.setAttribute("data-redesign", ""));
+  afterEach(() => document.documentElement.removeAttribute("data-redesign"));
+
+  const pressed = (view: ReturnType<typeof draw>) =>
+    within(view.getByRole("group", { name: "Approval mode" }))
+      .getAllByRole("button")
+      .filter((row) => row.getAttribute("aria-pressed") === "true")
+      .map((row) => row.textContent);
+
+  test("a person following the default picks Auto, then goes back to the default", async () => {
+    inbox = { preferences: { mode: null }, team: { defaultMode: "manual" } };
+    const view = draw(() => <ApprovalSettings />);
+    const user = userEvent.setup({ document });
+    const group = await view.findByRole("group", { name: "Approval mode" });
+    expect(within(group).getAllByRole("button")).toHaveLength(3);
+    await waitFor(() =>
+      expect(pressed(view)).toEqual([expect.stringContaining("Default")]),
+    );
+    expect(pressed(view)[0]).toContain("· Manual");
+    // The old picker is gone, so the choice is on one control only.
+    expect(view.queryByRole("combobox", { name: "Approval mode" })).toBeNull();
+
+    await user.click(within(group).getByRole("button", { name: /^Auto/ }));
+    await waitFor(() =>
+      expect(
+        writes("/people/me/approval-preferences").map((one) => one.body),
+      ).toEqual([{ mode: "auto" }]),
+    );
+    await waitFor(() =>
+      expect(pressed(view)).toEqual([expect.stringContaining("Auto")]),
+    );
+
+    await user.click(within(group).getByRole("button", { name: /^Default/ }));
+    await waitFor(() =>
+      expect(
+        writes("/people/me/approval-preferences").map((one) => one.body),
+      ).toEqual([{ mode: "auto" }, { mode: null }]),
+    );
+  });
+
+  test("where an admin turned Auto off, one Manual row says so and can't be pressed", async () => {
+    inbox = {
+      preferences: { mode: "auto" },
+      team: { defaultMode: "auto", autoModeAvailable: false },
+    };
+    const view = draw(() => <ApprovalSettings />);
+    const group = await view.findByRole("group", { name: "Approval mode" });
+    const rows = within(group).getAllByRole("button");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.textContent).toContain("Your admin turned off Auto.");
+    expect(rows[0]?.getAttribute("aria-pressed")).toBe("true");
+    expect(rows[0]?.hasAttribute("disabled")).toBe(true);
+  });
+});
+
 describe("each action's level in an app's Tools", () => {
   const send = toolName(APP, "crm_send_digest");
   const list = toolName(APP, "crm_list_deals");

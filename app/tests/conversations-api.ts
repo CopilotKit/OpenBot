@@ -156,6 +156,8 @@ export type GroupFixture = {
     creator: boolean;
     /** Bot Admin: `read` for someone who may only read it, as the server lists them. */
     access?: string;
+    /** A shared conversation's person: `pending` when added before they signed in. */
+    status?: string;
   }[];
   /** Oldest first, as the transcript reads. */
   messages: readonly {
@@ -187,6 +189,7 @@ export function membersOf(group: Pick<GroupFixture, "bots" | "people">) {
       email: person.email,
       creator: person.creator,
       ...(person.access === undefined ? {} : { access: person.access }),
+      ...(person.status === undefined ? {} : { status: person.status }),
     })),
   ];
 }

@@ -1,6 +1,7 @@
-import { IconRobot } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
+import { IconRobot } from "@/components/icons";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { type CardBot, cardBotOf, listedBot } from "./card-bot";
 import {
   FinishChange,
   finishChangeOf,
@@ -26,21 +27,13 @@ import { AskedList } from "./update-my-settings-card";
  * the approval card while it waits and on this card once it ran, with the other fields' rows below.
  */
 
-type BotOutput = {
-  bot?: { id?: unknown; name?: unknown; avatarSeed?: unknown };
-};
-
-/** The Bot the answer names, as `{ id, name }`, or nothing when it names none. */
-function botOf(output: Record<string, unknown> | null) {
-  const bot = (output as BotOutput | null)?.bot;
-  return bot && typeof bot.id === "string" && typeof bot.name === "string"
-    ? {
-        id: bot.id,
-        name: bot.name,
-        ...(typeof bot.avatarSeed === "string"
-          ? { avatarSeed: bot.avatarSeed }
-          : {}),
-      }
+/** The Bot the answer names, with its seed and saved finish, or nothing when it names none. */
+function botOf(output: Record<string, unknown> | null): CardBot | null {
+  const bot = output?.bot;
+  return bot &&
+    typeof bot === "object" &&
+    typeof (bot as { id?: unknown }).id === "string"
+    ? (cardBotOf(bot) ?? null)
     : null;
 }
 
@@ -70,8 +63,10 @@ export function UpdateMyBotCard({
           args,
           answered?.avatarSeed ?? listed?.avatarSeed,
         );
+  const bot = answered ?? (listed ? listedBot(listed) : null);
   return (
     <SettingsChangeCard
+      bot={bot}
       change={change && finish ? withoutFinishRow(change) : change}
       icon={IconRobot}
       state={state}

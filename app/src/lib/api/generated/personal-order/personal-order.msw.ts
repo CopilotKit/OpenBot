@@ -21,14 +21,6 @@ export const getGetBotOrderResponseMock = (): BotOrder => ({
       bot: { botId: "general-assistant", pinned: true, placed: true },
     },
     {
-      kind: "bot",
-      bot: {
-        botId: "agent_5e1f0a7c-3b2d-4c9e-8f6a-1d2c3b4a5e6f",
-        pinned: false,
-        placed: false,
-      },
-    },
-    {
       kind: "group",
       group: {
         id: "bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr",
@@ -48,6 +40,14 @@ export const getGetBotOrderResponseMock = (): BotOrder => ({
         ],
         createdAt: "2026-12-31T10:01:15.000Z",
         updatedAt: "2026-12-31T10:01:15.000Z",
+      },
+    },
+    {
+      kind: "bot",
+      bot: {
+        botId: "agent_5e1f0a7c-3b2d-4c9e-8f6a-1d2c3b4a5e6f",
+        pinned: false,
+        placed: false,
       },
     },
   ],
@@ -60,14 +60,6 @@ export const getPlaceBotInOrderResponseMock = (): BotOrder => ({
       bot: { botId: "general-assistant", pinned: true, placed: true },
     },
     {
-      kind: "bot",
-      bot: {
-        botId: "agent_5e1f0a7c-3b2d-4c9e-8f6a-1d2c3b4a5e6f",
-        pinned: false,
-        placed: false,
-      },
-    },
-    {
       kind: "group",
       group: {
         id: "bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr",
@@ -87,6 +79,14 @@ export const getPlaceBotInOrderResponseMock = (): BotOrder => ({
         ],
         createdAt: "2026-12-31T10:01:15.000Z",
         updatedAt: "2026-12-31T10:01:15.000Z",
+      },
+    },
+    {
+      kind: "bot",
+      bot: {
+        botId: "agent_5e1f0a7c-3b2d-4c9e-8f6a-1d2c3b4a5e6f",
+        pinned: false,
+        placed: false,
       },
     },
   ],
@@ -195,14 +195,6 @@ export const getDeleteBotGroupResponseMock = (): BotOrder => ({
       bot: { botId: "general-assistant", pinned: true, placed: true },
     },
     {
-      kind: "bot",
-      bot: {
-        botId: "agent_5e1f0a7c-3b2d-4c9e-8f6a-1d2c3b4a5e6f",
-        pinned: false,
-        placed: false,
-      },
-    },
-    {
       kind: "group",
       group: {
         id: "bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr",
@@ -222,6 +214,14 @@ export const getDeleteBotGroupResponseMock = (): BotOrder => ({
         ],
         createdAt: "2026-12-31T10:01:15.000Z",
         updatedAt: "2026-12-31T10:01:15.000Z",
+      },
+    },
+    {
+      kind: "bot",
+      bot: {
+        botId: "agent_5e1f0a7c-3b2d-4c9e-8f6a-1d2c3b4a5e6f",
+        pinned: false,
+        placed: false,
       },
     },
   ],

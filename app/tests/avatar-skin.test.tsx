@@ -44,7 +44,7 @@ function renderAs(look: BotLook, avatar: ReactNode) {
 
 const avatars = {
   "a Bot's avatar": () => (
-    <AbstractAvatar name="Knowledge" seed="knowledge" size={32} />
+    <AbstractAvatar finish={null} name="Knowledge" seed="knowledge" size={32} />
   ),
   "a conversation's avatar": () => (
     <ChannelAvatar participantIds={["knowledge"]} size={32} />
@@ -92,7 +92,10 @@ test("a conversation's orb is drawn from the Bot's seed, as its own avatar is", 
   const color = (view: ReturnType<typeof render>) =>
     view.container.querySelector<HTMLElement>(".bot-orb")?.dataset.palette;
   const own = color(
-    renderAs("orb", <AbstractAvatar name="Copy" seed="knowledge" size={32} />),
+    renderAs(
+      "orb",
+      <AbstractAvatar finish={null} name="Copy" seed="knowledge" size={32} />,
+    ),
   );
   cleanup();
   const inSidebar = color(

@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return the caller's own sidebar order of the Bots they can see, top to bottom: the Bots and groups at the top level, and inside each group its Bots. It holds every Bot listBots lists for the caller (their own, the ones shared with them, the ones assigned to them and the ones that come with OpenBot), and none they hid. Within the top level and within each group, pinned Bots come first (a Bot an administrator assigned to the caller counts as pinned), then the Bots they haven't placed yet by newest activity, then the placed Bots and the groups by the place the caller gave them. A group with no Bot the caller can see is left out. One answer, never paged.
+ * Return the caller's own sidebar order of the Bots they can see, top to bottom: the Bots and groups at the top level, and inside each group its Bots. It holds every Bot listBots lists for the caller (their own, the ones shared with them, the ones assigned to them and the ones that come with OpenBot), and none they hid. Within the top level and within each group, pinned Bots come first (a Bot an administrator assigned to the caller counts as pinned), then the placed Bots and the groups by the place the caller gave them, then the Bots they haven't placed yet by newest activity. A group with no Bot the caller can see is left out. One answer, never paged.
  * @summary Read the caller's Bot order
  */
 export const getBotOrderPathOrganizationIdMin = 1;
@@ -42,7 +42,7 @@ export const GetBotOrderResponse = zod
                 placed: zod
                   .boolean()
                   .describe(
-                    "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits by its newest activity.",
+                    "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits after the placed ones by its newest activity, so a Bot just made or just shared shows where the caller will see it.",
                   ),
               })
               .optional()
@@ -71,7 +71,7 @@ export const GetBotOrderResponse = zod
                         placed: zod
                           .boolean()
                           .describe(
-                            "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits by its newest activity.",
+                            "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits after the placed ones by its newest activity, so a Bot just made or just shared shows where the caller will see it.",
                           ),
                       })
                       .describe("One Bot in the caller's order."),
@@ -231,7 +231,7 @@ export const PlaceBotInOrderResponse = zod
                 placed: zod
                   .boolean()
                   .describe(
-                    "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits by its newest activity.",
+                    "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits after the placed ones by its newest activity, so a Bot just made or just shared shows where the caller will see it.",
                   ),
               })
               .optional()
@@ -260,7 +260,7 @@ export const PlaceBotInOrderResponse = zod
                         placed: zod
                           .boolean()
                           .describe(
-                            "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits by its newest activity.",
+                            "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits after the placed ones by its newest activity, so a Bot just made or just shared shows where the caller will see it.",
                           ),
                       })
                       .describe("One Bot in the caller's order."),
@@ -421,7 +421,7 @@ export const CreateBotGroupResponse = zod.object({
               placed: zod
                 .boolean()
                 .describe(
-                  "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits by its newest activity.",
+                  "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits after the placed ones by its newest activity, so a Bot just made or just shared shows where the caller will see it.",
                 ),
             })
             .describe("One Bot in the caller's order."),
@@ -461,7 +461,7 @@ export const CreateBotGroupResponse = zod.object({
                   placed: zod
                     .boolean()
                     .describe(
-                      "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits by its newest activity.",
+                      "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits after the placed ones by its newest activity, so a Bot just made or just shared shows where the caller will see it.",
                     ),
                 })
                 .optional()
@@ -490,7 +490,7 @@ export const CreateBotGroupResponse = zod.object({
                           placed: zod
                             .boolean()
                             .describe(
-                              "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits by its newest activity.",
+                              "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits after the placed ones by its newest activity, so a Bot just made or just shared shows where the caller will see it.",
                             ),
                         })
                         .describe("One Bot in the caller's order."),
@@ -655,7 +655,7 @@ export const UpdateBotGroupResponse = zod.object({
               placed: zod
                 .boolean()
                 .describe(
-                  "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits by its newest activity.",
+                  "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits after the placed ones by its newest activity, so a Bot just made or just shared shows where the caller will see it.",
                 ),
             })
             .describe("One Bot in the caller's order."),
@@ -695,7 +695,7 @@ export const UpdateBotGroupResponse = zod.object({
                   placed: zod
                     .boolean()
                     .describe(
-                      "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits by its newest activity.",
+                      "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits after the placed ones by its newest activity, so a Bot just made or just shared shows where the caller will see it.",
                     ),
                 })
                 .optional()
@@ -724,7 +724,7 @@ export const UpdateBotGroupResponse = zod.object({
                           placed: zod
                             .boolean()
                             .describe(
-                              "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits by its newest activity.",
+                              "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits after the placed ones by its newest activity, so a Bot just made or just shared shows where the caller will see it.",
                             ),
                         })
                         .describe("One Bot in the caller's order."),
@@ -818,7 +818,7 @@ export const DeleteBotGroupResponse = zod
                 placed: zod
                   .boolean()
                   .describe(
-                    "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits by its newest activity.",
+                    "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits after the placed ones by its newest activity, so a Bot just made or just shared shows where the caller will see it.",
                   ),
               })
               .optional()
@@ -847,7 +847,7 @@ export const DeleteBotGroupResponse = zod
                         placed: zod
                           .boolean()
                           .describe(
-                            "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits by its newest activity.",
+                            "Whether the caller gave it a place. False for a Bot nobody placed yet, which sits after the placed ones by its newest activity, so a Bot just made or just shared shows where the caller will see it.",
                           ),
                       })
                       .describe("One Bot in the caller's order."),
