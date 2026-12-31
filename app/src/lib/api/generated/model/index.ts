@@ -2624,6 +2624,7 @@ export * from "./taskListPausedRunHost";
 export * from "./taskListPausedRunHostKind";
 export * from "./taskListPausedRunReason";
 export * from "./taskListPausedRunVerdict";
+export * from "./taskListResult";
 export * from "./taskListSpeed";
 export * from "./taskListState";
 export * from "./taskListStateFilter";
