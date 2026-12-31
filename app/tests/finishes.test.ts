@@ -105,3 +105,15 @@ test("the page paints every finish, light and dark, only under the new design", 
     }
   }
 });
+
+test("every name the new design adds means something outside it too", () => {
+  const css = readFileSync(
+    resolve(import.meta.dir, "../src/redesign.css"),
+    "utf8",
+  );
+  const outside = css.slice(css.indexOf(":root {"), css.indexOf("}"));
+  const missing = Object.keys(ADDED).filter(
+    (name) => !outside.includes(`  --${name}:`),
+  );
+  expect(missing).toEqual([]);
+});

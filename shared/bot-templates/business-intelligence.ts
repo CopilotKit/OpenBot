@@ -41,12 +41,12 @@ const EXPLAIN_FIGURE_INSTRUCTIONS = `Explain how a figure in this conversation w
 export const BUSINESS_INTELLIGENCE_TEMPLATE: BotTemplate = {
   id: "business-intelligence",
   name: "Business Intelligence",
-  summary:
-    "Answers questions about your business data with figures, charts and tables, and shows where each number came from.",
+  summary: "Find the numbers behind a change in a metric.",
   description:
     "Ask about your business in plain words and get the number, what changed and why. It reads your data connector without changing anything, works out every figure in a query, and draws the answer as a headline figure, a chart and a table beside the conversation. Each answer names its source, dates and filters, so anyone can check it.",
   category: "Analytics",
   icon: "IconChartBar",
+  finish: "sky",
   needs: "Give it the connector that holds your data.",
   // The questions its evaluation asks (examples/business-intelligence/eval/cases.ts), in general words.
   examples: [

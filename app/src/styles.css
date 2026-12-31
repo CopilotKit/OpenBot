@@ -7,6 +7,8 @@
 @import "./theme.css";
 /* The new design, under data-redesign only; before a customer's theme and the skins, which win over it. */
 @import "./redesign.css";
+/* The new design's message box and its glass, under data-redesign only (components/message-box). */
+@import "./components/message-box/message-box.css";
 @import "./lib/generated/tenant-theme.css";
 @import "./skins/skins.css";
 /*
@@ -16,10 +18,16 @@
  */
 @import "./typeset.css";
 @import "./bot-markdown.css";
+/* The new design's frame; draws nothing unless <html data-redesign> is set. */
+@import "./components/redesign-shell/shell.css";
 /* The new design's decision dock above the message box, drawn only where it is offered. */
 @import "./components/channels/requests/request-dock.css";
 /* The new design on a phone: tab bar, sheets, swipe rows, keyboard states; nothing elsewhere. */
 @import "./components/redesign-phone/phone.css";
+/* The new design's finish picker (New Bot and Bot settings). */
+@import "./components/bots/finish-picker.css";
+/* The new design's New Bot dialog and a new Bot's first greeting. */
+@import "./components/bots/bot-maker.css";
 
 /*
  * Streamdown draws a Bot's prose, and Tailwind only ships classes it can see used. Its markup lives

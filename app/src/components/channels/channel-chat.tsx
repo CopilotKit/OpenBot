@@ -58,6 +58,7 @@ import { StillWorkingError } from "@/components/channels/composer/queue";
 import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
+import { useDockTakeOver } from "@/components/main-chat/use-dock-take-over";
 import { useMainChatSend } from "@/components/main-chat/use-main-chat-send";
 import {
   mainChatProps,
@@ -267,6 +268,7 @@ import {
   useConnectionLost,
   useReconnected,
 } from "@/lib/desktop/connection-lost";
+import { botFinish } from "@/lib/finish";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { conversationModelQueryOptions } from "@/lib/models/queries";
@@ -4708,7 +4710,10 @@ export function ChannelChat({
    * person for, answered there by its id and nowhere else. Then a message sent here is always a
    * message: "yes" typed in the box never answers a question or allows an action.
    */
+  // A main chat lists its subthreads' requests too, and offers Take over beside a Bot-driven one's.
+  const dockTakeOver = useDockTakeOver(channel);
   const requestDock = useRequestDock({
+    ...dockTakeOver,
     conversationId: channel.id,
     botId: runtimeAgentId,
     botName,
@@ -5086,6 +5091,9 @@ export function ChannelChat({
             value={requestDock.on || cardsElsewhere}
           >
             <ConversationView
+              // The Bot's colour for the new design's Send, quick replies and caret (lib/finish.ts);
+              // a main chat or subthread names its own below.
+              finish={botFinish(botSeed).finish.name}
               {...mainChatProps(mainChat)}
               // Remounted per conversation, so opening one puts the caret in its composer once.
               autoFocus
@@ -5099,7 +5107,14 @@ export function ChannelChat({
                     }
                   : undefined
               }
-              agents={toAgentOptions(agentProfiles, channel.agentIds)}
+              agents={toAgentOptions(
+                agentProfiles,
+                mainChat.taggable
+                  ? agentProfiles
+                      ?.map((profile) => profile.id)
+                      .filter(mainChat.taggable)
+                  : channel.agentIds,
+              )}
               channelId={channel.id}
               // What waits as queued goes once the conversation is free (`askFreeFirst`).
               freeToSend={freeToSend}

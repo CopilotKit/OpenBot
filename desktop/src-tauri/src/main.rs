@@ -95,6 +95,7 @@ mod native_vnext;
 mod notice;
 mod outside_links;
 mod page_menu;
+mod reduce_transparency;
 mod window_size;
 mod zoom;
 
@@ -20330,6 +20331,9 @@ fn main() {
             // The title bar row moves the window from the moment OpenBot's page starts, not once it
             // finished loading: until its scripts arrive the page is blank under the overlay title
             // bar, and nothing else there moves the window (`OVERLAY_TITLE_BAR_PAGE`).
+            // The Mac's Reduce transparency, which WKWebView never tells the page, as the page
+            // starts and again once it has loaded (`reduce_transparency`).
+            reduce_transparency::page_loaded(window, page);
             if matches!(page, WindowPage::OwnedApp | WindowPage::LocalApp) {
                 allow_app_page(window.app_handle(), payload.url());
                 if cfg!(target_os = "macos") && page == WindowPage::OwnedApp {
@@ -20511,6 +20515,8 @@ fn main() {
             app.on_menu_event(|app, event| chose(app, event.id().as_ref()));
             #[cfg(target_os = "macos")]
             macos_quit::install(app.handle());
+            #[cfg(target_os = "macos")]
+            reduce_transparency::watch(app.handle());
             if let Some(address) = desktop_test_app_url() {
                 show_test_app(app.handle(), &address);
             }
@@ -22038,7 +22044,9 @@ mod tests {
         assert!(!save.contains(&call), "{save}");
         assert!(main.contains("\"logs\" => save_troubleshooting_logs_from_menu(app.clone()),"));
 
-        // And no other source file in the shell reveals a file or reaches NSWorkspace.
+        // And no other source file in the shell reveals a file or reaches NSWorkspace. One reads
+        // the Mac's Reduce transparency from it, and watches its notification center for changes
+        // (`reduce_transparency`): that file, for those two only, and never to reveal or open.
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut files = vec![dir];
         while let Some(path) = files.pop() {
@@ -22048,7 +22056,31 @@ mod tests {
                 && path.file_name().is_some_and(|name| name != "main.rs")
             {
                 let source = std::fs::read_to_string(&path).unwrap();
-                for found in ["reveal_item", "reveal_items", "NSWorkspace"] {
+                let mut forbidden = vec!["reveal_item", "reveal_items"];
+                if path
+                    .file_name()
+                    .is_some_and(|name| name == "reduce_transparency.rs")
+                {
+                    let workspace = "NSWorkspace::sharedWorkspace()";
+                    assert_eq!(source.matches(workspace).count(), 2, "{}", path.display());
+                    assert_eq!(
+                        source
+                            .matches(&format!("{workspace}.notificationCenter()"))
+                            .count()
+                            + source
+                                .matches(&format!(
+                                    "{workspace}.accessibilityDisplayShouldReduceTransparency()"
+                                ))
+                                .count(),
+                        2,
+                        "{}",
+                        path.display()
+                    );
+                    forbidden.extend(["openURL", "selectFile", "activateFileViewer", "openApp"]);
+                } else {
+                    forbidden.push("NSWorkspace");
+                }
+                for found in forbidden {
                     assert!(!source.contains(found), "{found} in {}", path.display());
                 }
             }

@@ -8,9 +8,11 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { useRedesign } from "@/lib/deployment/queries";
 import {
   formatHotkey,
   HOTKEYS,
+  type Hotkey,
   hotkeyAriaShortcuts,
   hotkeyCombos,
   isHotkeyAvailable,
@@ -25,7 +27,10 @@ import {
  * are not rebindable, and a row with nothing to click says so by having nothing to click.
  */
 export function KeyboardShortcutRows() {
-  const hotkeys = HOTKEYS.filter(isHotkeyAvailable);
+  const redesign = useRedesign();
+  const hotkeys = (HOTKEYS as readonly Hotkey[]).filter(
+    (hotkey) => isHotkeyAvailable(hotkey) && (!hotkey.redesignOnly || redesign),
+  );
   return (
     <PageRows>
       {hotkeys.map((hotkey, index) => (
