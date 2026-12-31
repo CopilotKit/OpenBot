@@ -1574,6 +1574,17 @@ You can also ask your Bot, for example "How many tokens have I used this month?"
 card in the conversation with its own Export CSV. Only an admin's Bot can read the organization's
 usage, and a Bot shows usage only in a conversation of your own, never one other people read.
 
+## Choose the colour a Bot is drawn in
+
+Each Bot has a finish: the colour or metal its orb and its conversation are drawn in. Ask any of
+your Bots, for example "Draw yourself in Cobalt" or "Make Scout gold". You see the Bot's orb before
+and after on a card and approve it; then everybody who sees the Bot sees the new finish. There are
+sixteen: Ruby, Coral, Tangerine, Sun, Citron, Jade, Lagoon, Azure, Cobalt, Violet, Orchid, Marble,
+Silver, Gold, Bronze and Onyx. A Bot nobody chose one for keeps its own colour.
+
+You need to be the Bot's owner, or an admin for a Bot everyone can use, as for renaming it.
+[More about finishes](coworkers.md#a-bots-finish).
+
 ## Give every Bot in the organization the same instructions
 
 In the team edition an admin can write instructions every Bot in the organization follows, in every
