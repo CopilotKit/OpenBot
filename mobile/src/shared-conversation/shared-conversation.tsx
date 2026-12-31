@@ -16,11 +16,13 @@
  *   else reads whom it waits on.
  * - Taken out, or deleted, live or on opening it again: it says so in place.
  */
+import { useQuery } from "@tanstack/react-query";
 import * as Crypto from "expo-crypto";
 import * as Notifications from "expo-notifications";
 import { router, Stack, useFocusEffect } from "expo-router";
 import { Button } from "heroui-native/button";
 import {
+  createContext,
   memo,
   useCallback,
   useContext,
@@ -47,6 +49,7 @@ import {
   respondToConversationQuestion,
   sendConversationMessage,
   stopConversationTurn,
+  takeOverConversation,
 } from "../api/generated/conversations/conversations";
 import type {
   Conversation,
@@ -54,12 +57,13 @@ import type {
   ConversationWait,
 } from "../api/generated/model";
 import { ApprovalLines } from "../approval-lines";
-import { readConversation } from "../conversation-read";
 import {
   approvalCard,
   approvalTitle,
   sharedApprovalChoices,
 } from "../approval-words";
+import type { FinishedBot } from "../bot-finish";
+import { useChatFiles } from "../chat-extras";
 import {
   AccessLost,
   BotOrb,
@@ -74,6 +78,7 @@ import {
   Screen,
   Text,
 } from "../components";
+import { readConversation } from "../conversation-read";
 import {
   askedIn,
   DrawnContext,
@@ -81,6 +86,7 @@ import {
   type DrawnSetting,
   readReportAs,
 } from "../gallery";
+import { sendWaitsOn } from "../held-files";
 import {
   HidingHeader,
   useHeaderHeight,
@@ -93,14 +99,30 @@ import { readAgain } from "../query-client";
 import { readToolName } from "../shared-copy/tool-name";
 import { StepCard } from "../step-card";
 import { useLoad } from "../use-load";
+import { useRedesign } from "../use-redesign";
 import { READING, sideRoom } from "../wide";
+import {
+  afterTakeOver,
+  canType,
+  type DriverState,
+  drivenState,
+} from "./driver";
+import { DriverBar } from "./driver-bar";
+import { BotFace, PersonFace } from "./faces";
 import { lineDraws } from "./line-draws";
+import { takeMention } from "./mention-request";
+import { MessageFiles } from "./message-files";
 import { noteSharedRefusal } from "./offered";
 import { type RunReply, shownText } from "./run-reply";
 import {
-  goneFor,
+  attachmentIdsOf,
+  filesOn,
+  sharedAttachingOffered,
+} from "./shared-files";
+import {
   SHARED_PAGE,
   sharedKeys,
+  useAccessLost,
   useSayTyping,
   useSharedLines,
   useSharedMembers,
@@ -138,8 +160,62 @@ const SideSafe = withUniwind(SafeAreaView);
 /** Someone the transcript names who is no longer in the people read. */
 const SOMEONE_WHO_LEFT = "Someone who left";
 
-type Bot = { id: string; name: string; seed: string };
+type Bot = {
+  id: string;
+  name: string;
+  seed: string;
+  /** Its finish (the new design's orb colour); null where the server names none. */
+  finish?: FinishedBot["finish"];
+};
 type Pick = { kind: "bot" | "person"; id: string; name: string };
+
+/**
+ * The new design is on for this person (useRedesign): faces are drawn its way, a person's circle and a Bot's orb in
+ * its finish. Off, everything is drawn as before.
+ */
+const NewDesign = createContext(false);
+
+/** A Bot's face: its orb in its finish in the new design, its seed orb before. */
+function BotMark({
+  bot,
+  id,
+  name,
+  size,
+  working = false,
+}: {
+  bot: Bot | undefined;
+  id: string;
+  name: string;
+  size: number;
+  working?: boolean;
+}) {
+  if (useContext(NewDesign))
+    return (
+      <BotFace
+        bot={{
+          id,
+          name,
+          avatarSeed: bot?.seed ?? id,
+          finish: bot?.finish ?? null,
+        }}
+        size={size}
+      />
+    );
+  return (
+    <BotOrb
+      seed={bot?.seed ?? id}
+      name={name}
+      size={size}
+      state={working ? "working" : "idle"}
+    />
+  );
+}
+
+/** A person's face: the new design's circle, or the avatar before. */
+function PersonMark({ name, size }: { name: string; size: number }) {
+  if (useContext(NewDesign)) return <PersonFace name={name} size={size} />;
+  return <PersonAvatar name={name} size={size} />;
+}
 
 /** A failure in the person's words: a shared refusal by its code, else the server's own. */
 function said(error: unknown, fallback: string): string {
@@ -193,21 +269,50 @@ export function SharedConversation({
     error: boolean;
   }>({ lines: [], cursor: undefined, reading: false, error: false });
   const [stopping, setStopping] = useState<string | null>(null);
+  // The new design (useRedesign): faces its way, who drives and Take over, and files where the server takes them.
+  const redesign = useRedesign(Boolean(me)).on;
+  const deployment = useLoad(queries.deployment(), Boolean(me)).data;
+  const attaching = redesign && sharedAttachingOffered(deployment);
+  const chatFiles = useChatFiles(channelId);
+  // Take over pressed, or its answer: null while the conversation's own reading stands.
+  const [taking, setTaking] = useState<DriverState | null>(null);
 
   const [streamed, setStreamed] = useState<ReadonlySet<string>>(new Set());
   const lines = useSharedLines(channelId, true, streamed);
-  const conversationRead = useLoad(queries.conversation(channelId));
-  const gone =
-    goneFor(lines.error) ||
-    (goneFor(conversationRead.error) && !conversationRead.pending);
-  const newest = lines.data?.messages;
+  // Read with its error as the server gave it, so a 404 is seen as one (useLoad keeps only the message).
+  const conversationQuery = useQuery(queries.conversation(channelId));
+  const conversationRead = {
+    data: conversationQuery.data,
+    error: conversationQuery.error,
+    pending: conversationQuery.isFetching,
+    refresh: conversationQuery.refetch,
+  };
+  // Taken out, or deleted: told on the socket or refused on a read, it lets go at once (./access.ts).
+  const gone = useAccessLost(channelId, {
+    linesError: lines.error,
+    linesReadAt: lines.dataUpdatedAt,
+    conversationError: conversationRead.error,
+    conversationPending: conversationRead.pending,
+  });
+  const newest = gone ? undefined : lines.data?.messages;
   const read = useMemo(() => {
     if (gone || !newest) return NO_LINES;
     if (!older.lines.length) return newest;
     const held = new Set(newest.map((line) => line.id));
     return [...newest, ...older.lines.filter((line) => !held.has(line.id))];
   }, [gone, newest, older.lines]);
-  const live = useSharedTurnStreams(channelId, newest ?? NO_LINES);
+  // Nothing of it stays in memory either: the earlier pages read go too.
+  useEffect(() => {
+    if (gone)
+      setOlder({ lines: [], cursor: undefined, reading: false, error: false });
+  }, [gone]);
+  // Lost mid-reply, every live follow closes: the gateway would go on sending it otherwise.
+  const live = useSharedTurnStreams(
+    channelId,
+    newest ?? NO_LINES,
+    undefined,
+    gone,
+  );
   const firstCursor = lines.data?.nextCursor;
   const loadOlder = async () => {
     const cursor = older.cursor === undefined ? firstCursor : older.cursor;
@@ -258,6 +363,7 @@ export function SharedConversation({
         id,
         name: member?.name?.trim() || held?.name || "Bot",
         seed: held?.avatarSeed || id,
+        finish: held?.finish ?? null,
       };
     });
   }, [members, botsHeld, conversation.botIds]);
@@ -322,6 +428,22 @@ export function SharedConversation({
       };
     }, [channelId, refetchLines]),
   );
+  // Back from the People sheet with someone to mention ("Mention in conversation"): the message starts with them.
+  useFocusEffect(
+    useCallback(() => {
+      const pick = takeMention(channelId);
+      if (!pick) return;
+      setText((now) =>
+        withMention(
+          `${now}${now && !now.endsWith(" ") ? " " : ""}@`,
+          pick.name,
+        ),
+      );
+      setPicked((now) =>
+        now.some((held) => held.id === pick.id) ? now : [...now, pick],
+      );
+    }, [channelId]),
+  );
   const newestId = read[0]?.id;
   useEffect(() => {
     if (inFront && newestId && !gone)
@@ -352,6 +474,44 @@ export function SharedConversation({
 
   const settle = () =>
     readAgain(sharedKeys.lines(channelId), sharedKeys.waits(channelId));
+
+  // Who drives a shared subthread (./driver.ts): the newest reading of the conversation, unless Take over was pressed.
+  const current = conversationRead.data?.conversation ?? conversation;
+  const readAt = conversationQuery.dataUpdatedAt;
+  useEffect(() => {
+    // A new reading of who drives settles what Take over left.
+    if (readAt) setTaking(null);
+  }, [readAt]);
+  // S6 seam: pass `driverPersonId` here once the generated Conversation carries it.
+  const driving: DriverState = redesign
+    ? (taking ?? drivenState(current, { me }))
+    : "free";
+  const driverBot = bots[0];
+
+  async function takeOver() {
+    setTaking("taking");
+    setError("");
+    try {
+      const change = await takeOverConversation(ORGANIZATION_ID, channelId, {
+        expectedRun: current.run ?? 0,
+      });
+      setTaking(afterTakeOver({ kind: "taken", driver: change.driver }));
+      void conversationRead.refresh();
+    } catch (failure) {
+      // Somebody else first, or no clear answer: it says so until the person presses Refresh.
+      setTaking(
+        afterTakeOver(
+          failure instanceof ApiError
+            ? { kind: "refused", code: failure.code }
+            : { kind: "lost" },
+        ),
+      );
+    }
+  }
+  function readWhoDrives() {
+    setTaking(null);
+    void conversationRead.refresh();
+  }
 
   async function stop(line: ConversationMessage) {
     setStopping(line.id);
@@ -390,6 +550,14 @@ export function SharedConversation({
   async function send() {
     const words = text.trim();
     if (!words || sending) return;
+    if (!canType(driving)) return;
+    // A file still on its way isn't held yet: the message waits for it (../held-files.ts).
+    const waitingOn = attaching ? sendWaitsOn(chatFiles.files) : null;
+    if (waitingOn) {
+      setError(waitingOn);
+      return;
+    }
+    const attachmentIds = attaching ? attachmentIdsOf(chatFiles.files) : [];
     const named = namedIn(text, picked);
     setError("");
     setText("");
@@ -412,8 +580,9 @@ export function SharedConversation({
         await sendConversationMessage(
           ORGANIZATION_ID,
           channelId,
-          sharedSendBody(id, words, named),
+          sharedSendBody(id, words, named, attachmentIds),
         );
+        if (attachmentIds.length) chatFiles.sent();
       }
       await lines.refetch();
     } catch (failure) {
@@ -502,181 +671,207 @@ export function SharedConversation({
     ]);
   const empty = lines.isSuccess && shown.length === 0;
   return (
-    <Screen>
-      <SideSafe
-        edges={inPane ? [] : ["left", "right"]}
-        mode="margin"
-        className="flex-1"
-      >
-        {inPane ? null : (
-          <Stack.Screen options={{ title, headerShown: false }} />
-        )}
-        <Animated.View
-          style={aboveKeyboard}
+    <NewDesign.Provider value={redesign}>
+      <Screen>
+        <SideSafe
+          edges={inPane ? [] : ["left", "right"]}
+          mode="margin"
           className="flex-1"
-          onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
         >
-          <View className="flex-1">
-            <DrawnContext.Provider value={drawnSetting}>
-              <FlatList
-                className="flex-1"
-                inverted
-                data={shown}
-                keyExtractor={(line) => line.id}
-                renderItem={renderItem}
-                {...hiding.scroll}
-                keyboardDismissMode="interactive"
-                keyboardShouldPersistTaps="handled"
-                style={side ? { paddingHorizontal: side } : undefined}
-                contentContainerClassName="grow justify-end gap-5 px-4 py-5"
-                // The bottom of an inverted list: "Thinking" while a send that owes a reply waits for its Bot.
-                ListHeaderComponent={
-                  sending?.owes && !working ? (
-                    <Text variant="caption" tone="muted">
-                      Thinking
-                    </Text>
-                  ) : undefined
-                }
-                // The top: room for the header, and the older lines are read once the person scrolls near it.
-                ListFooterComponent={
-                  <View>
-                    <View style={{ height: headerHeight }} />
-                    {older.error ? (
-                      <Notice message="Couldn't load earlier messages." />
-                    ) : null}
-                  </View>
-                }
-                onEndReached={() => void loadOlder()}
-                onEndReachedThreshold={0.5}
-              />
-            </DrawnContext.Provider>
-            {empty ? (
-              <View
-                pointerEvents="none"
-                className="absolute inset-0 items-center justify-center gap-4 px-10"
-                style={{ paddingTop: headerHeight }}
-              >
-                <Faces
-                  bots={bots}
-                  people={[...people].map(([id, name]) => ({ id, name }))}
-                  size={56}
-                />
-                <Text variant="title" className="text-center">
-                  {title}
-                </Text>
-                <Text tone="muted" className="text-center">
-                  {emptyLine(alone, bots[0]?.name)}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-          <KeyboardBar className="px-3 pt-1">
-            <View
-              className="gap-2"
-              style={
-                side
-                  ? { width: "100%", maxWidth: READING, alignSelf: "center" }
-                  : undefined
-              }
-            >
-              <Notice
-                message={
-                  error ||
-                  (lines.error instanceof Error ? lines.error.message : "") ||
-                  undefined
-                }
-              />
-              <Waits
-                waits={waits}
-                me={me}
-                names={names}
-                onDecide={(id, decision) => void decide(id, decision)}
-              />
-              {typing ? (
-                <Text
-                  variant="caption"
-                  tone="muted"
-                  accessibilityLiveRegion="polite"
-                  className="px-2"
-                >
-                  {typing}
-                </Text>
-              ) : null}
-              {choices.length ? (
-                <MentionList
-                  choices={choices}
-                  bots={bots}
-                  onPick={(one) => {
-                    setText(withMention(text, one.name));
-                    setPicked((now) =>
-                      now.some((held) => held.id === one.id)
-                        ? now
-                        : [...now, one],
-                    );
-                  }}
-                />
-              ) : null}
-              <Composer
-                value={text}
-                onChangeText={(next) => {
-                  setText(next);
-                  if (next.trim()) sayTyping();
-                }}
-                onSend={() => void send()}
-                placeholder={
-                  myQuestion
-                    ? "Answer the question, or start with @ to ask someone else"
-                    : alone && bots[0]
-                      ? `Message ${bots[0].name}`
-                      : "Message everyone, or @ a Bot"
-                }
-                disabled={!conversation.active}
-                sending={Boolean(sending)}
-              />
-            </View>
-          </KeyboardBar>
-        </Animated.View>
-        <HidingHeader shown={hiding.shown} back={Boolean(back)}>
-          <SharedHeading
-            title={title}
-            bots={bots}
-            working={working}
-            onPress={() =>
-              router.push({
-                pathname: "/conversation-people",
-                params: { channelId },
-              })
-            }
-          />
-        </HidingHeader>
-        {here.length ? (
-          <View
-            pointerEvents="none"
-            className="absolute right-4"
-            style={{ top: headerHeight - 36 }}
-            accessible
-            accessibilityLabel={`Here now: ${listSaid(here.map((one) => one.name))}`}
+          {inPane ? null : (
+            <Stack.Screen options={{ title, headerShown: false }} />
+          )}
+          <Animated.View
+            style={aboveKeyboard}
+            className="flex-1"
+            onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
           >
-            <View className="flex-row">
-              {here.slice(0, 3).map((one, index) => (
+            <View className="flex-1">
+              <DrawnContext.Provider value={drawnSetting}>
+                <FlatList
+                  className="flex-1"
+                  inverted
+                  data={shown}
+                  keyExtractor={(line) => line.id}
+                  renderItem={renderItem}
+                  {...hiding.scroll}
+                  keyboardDismissMode="interactive"
+                  keyboardShouldPersistTaps="handled"
+                  style={side ? { paddingHorizontal: side } : undefined}
+                  contentContainerClassName="grow justify-end gap-5 px-4 py-5"
+                  // The bottom of an inverted list: "Thinking" while a send that owes a reply waits for its Bot.
+                  ListHeaderComponent={
+                    sending?.owes && !working ? (
+                      <Text variant="caption" tone="muted">
+                        Thinking
+                      </Text>
+                    ) : undefined
+                  }
+                  // The top: room for the header, and the older lines are read once the person scrolls near it.
+                  ListFooterComponent={
+                    <View>
+                      <View style={{ height: headerHeight }} />
+                      {older.error ? (
+                        <Notice message="Couldn't load earlier messages." />
+                      ) : null}
+                    </View>
+                  }
+                  onEndReached={() => void loadOlder()}
+                  onEndReachedThreshold={0.5}
+                />
+              </DrawnContext.Provider>
+              {empty ? (
                 <View
-                  key={one.personId}
-                  className={index > 0 ? "-ml-2" : undefined}
+                  pointerEvents="none"
+                  className="absolute inset-0 items-center justify-center gap-4 px-10"
+                  style={{ paddingTop: headerHeight }}
                 >
-                  <PersonAvatar name={one.name} size={24} />
+                  <Faces
+                    bots={bots}
+                    people={[...people].map(([id, name]) => ({ id, name }))}
+                    size={56}
+                  />
+                  <Text variant="title" className="text-center">
+                    {title}
+                  </Text>
+                  <Text tone="muted" className="text-center">
+                    {emptyLine(alone, bots[0]?.name)}
+                  </Text>
                 </View>
-              ))}
+              ) : null}
             </View>
-          </View>
-        ) : null}
-      </SideSafe>
-    </Screen>
+            <KeyboardBar className="px-3 pt-1">
+              <View
+                className="gap-2"
+                style={
+                  side
+                    ? { width: "100%", maxWidth: READING, alignSelf: "center" }
+                    : undefined
+                }
+              >
+                <Notice
+                  message={
+                    error ||
+                    (attaching ? chatFiles.error : "") ||
+                    (lines.error instanceof Error ? lines.error.message : "") ||
+                    undefined
+                  }
+                />
+                <Waits
+                  waits={waits}
+                  me={me}
+                  names={names}
+                  onDecide={(id, decision) => void decide(id, decision)}
+                />
+                {typing ? (
+                  <Text
+                    variant="caption"
+                    tone="muted"
+                    accessibilityLiveRegion="polite"
+                    className="px-2"
+                  >
+                    {typing}
+                  </Text>
+                ) : null}
+                {choices.length ? (
+                  <MentionList
+                    choices={choices}
+                    bots={bots}
+                    onPick={(one) => {
+                      setText(withMention(text, one.name));
+                      setPicked((now) =>
+                        now.some((held) => held.id === one.id)
+                          ? now
+                          : [...now, one],
+                      );
+                    }}
+                  />
+                ) : null}
+                {driving !== "free" && driverBot ? (
+                  // While someone else drives, the bar stands in for the box; it never answers an approval.
+                  <DriverBar
+                    state={driving}
+                    bot={{
+                      id: driverBot.id,
+                      name: driverBot.name,
+                      avatarSeed: driverBot.seed,
+                      finish: driverBot.finish ?? null,
+                    }}
+                    onTakeOver={() => void takeOver()}
+                    onRefresh={readWhoDrives}
+                  />
+                ) : (
+                  <Composer
+                    value={text}
+                    onChangeText={(next) => {
+                      setText(next);
+                      if (next.trim()) sayTyping();
+                    }}
+                    onSend={() => void send()}
+                    placeholder={
+                      myQuestion
+                        ? "Answer the question, or start with @ to ask someone else"
+                        : alone && bots[0]
+                          ? `Message ${bots[0].name}`
+                          : "Message everyone, or @ a Bot"
+                    }
+                    onAttach={
+                      attaching
+                        ? (from) => void chatFiles.attach(from)
+                        : undefined
+                    }
+                    files={attaching ? chatFiles.files : undefined}
+                    onRemoveFile={attaching ? chatFiles.remove : undefined}
+                    disabled={!conversation.active}
+                    sending={Boolean(sending)}
+                  />
+                )}
+              </View>
+            </KeyboardBar>
+          </Animated.View>
+          <HidingHeader shown={hiding.shown} back={Boolean(back)}>
+            <SharedHeading
+              title={title}
+              bots={bots}
+              working={working}
+              onPress={() =>
+                router.push({
+                  pathname: "/conversation-people",
+                  params: { channelId },
+                })
+              }
+            />
+          </HidingHeader>
+          {here.length ? (
+            <View
+              pointerEvents="none"
+              className="absolute right-4"
+              style={{ top: headerHeight - 36 }}
+              accessible
+              accessibilityLabel={`Here now: ${listSaid(here.map((one) => one.name))}`}
+            >
+              <View className="flex-row">
+                {here.slice(0, 3).map((one, index) => (
+                  <View
+                    key={one.personId}
+                    className={index > 0 ? "-ml-2" : undefined}
+                  >
+                    <PersonMark name={one.name} size={24} />
+                  </View>
+                ))}
+              </View>
+            </View>
+          ) : null}
+        </SideSafe>
+      </Screen>
+    </NewDesign.Provider>
   );
 }
 
 const NO_LINES: ConversationMessage[] = [];
 const NO_WAITS: ConversationWait[] = [];
 const NO_IDS: ReadonlySet<string> = new Set();
+const NO_FILES: ReturnType<typeof filesOn> = [];
 const NO_ANSWERS: DrawnSetting["answers"] = new Map();
 
 /** The Bots' orbs and the people's faces, overlapping, as the header and an empty conversation show who is in it. */
@@ -694,7 +889,7 @@ export function Faces({
     <View className="flex-row">
       {bots.slice(0, 3).map((bot, index) => (
         <View key={bot.id} style={index > 0 ? overlap : undefined}>
-          <BotOrb seed={bot.seed} name={bot.name} size={size} />
+          <BotMark bot={bot} id={bot.id} name={bot.name} size={size} />
         </View>
       ))}
       {people.slice(0, 3).map((person, index) => (
@@ -702,7 +897,7 @@ export function Faces({
           key={person.id}
           style={bots.length || index > 0 ? overlap : undefined}
         >
-          <PersonAvatar name={person.name} size={size} />
+          <PersonMark name={person.name} size={size} />
         </View>
       ))}
     </View>
@@ -733,11 +928,12 @@ export function SharedHeading({
       <View className="flex-row">
         {bots.slice(0, 4).map((bot, index) => (
           <View key={bot.id} className={index > 0 ? "-ml-2" : undefined}>
-            <BotOrb
-              seed={bot.seed}
+            <BotMark
+              bot={bot}
+              id={bot.id}
               name={bot.name}
               size={22}
-              state={working && index === 0 ? "working" : "idle"}
+              working={working && index === 0}
             />
           </View>
         ))}
@@ -783,15 +979,28 @@ export const PersonLine = memo(function PersonLine({
   line: ConversationMessage;
   names: Names;
 }) {
+  // The files sent with it, for everyone in it (S6); none on a server from before.
+  const files = useContext(NewDesign) ? filesOn(line) : NO_FILES;
   if (line.personId === names.me)
-    return <Message from="person" text={line.text} />;
+    return files.length ? (
+      <View className="items-end" style={{ gap: 5 }}>
+        <MessageFiles files={files} />
+        <Message from="person" text={line.text} />
+      </View>
+    ) : (
+      <Message from="person" text={line.text} />
+    );
   const name =
     (line.personId && names.people.get(line.personId)) || SOMEONE_WHO_LEFT;
   return (
     <View className="flex-row items-start gap-2">
-      <PersonAvatar name={name} size={24} />
-      <View className="min-w-0 flex-1">
+      <PersonMark name={name} size={24} />
+      <View
+        className="min-w-0 flex-1"
+        style={files.length ? { gap: 5 } : undefined}
+      >
         <Message from="person" text={line.text} sender={name} />
+        <MessageFiles files={files} />
       </View>
     </View>
   );
@@ -884,11 +1093,12 @@ export const BotLine = memo(function BotLine({
   return (
     <View className="gap-1.5 self-stretch">
       <View className="flex-row items-center gap-2">
-        <BotOrb
-          seed={bot?.seed ?? line.botId ?? ""}
+        <BotMark
+          bot={bot}
+          id={line.botId ?? ""}
           name={name}
           size={20}
-          state={running ? "working" : "idle"}
+          working={running}
         />
         <Text
           variant="caption"
@@ -1067,9 +1277,9 @@ export function MentionList({
             className="flex-row items-center gap-3 px-3 py-2.5 active:bg-fill"
           >
             {one.kind === "bot" ? (
-              <BotOrb seed={bot?.seed ?? one.id} name={one.name} size={24} />
+              <BotMark bot={bot} id={one.id} name={one.name} size={24} />
             ) : (
-              <PersonAvatar name={one.name} size={24} />
+              <PersonMark name={one.name} size={24} />
             )}
             <Text numberOfLines={1} className="min-w-0 flex-1">
               {one.name}
