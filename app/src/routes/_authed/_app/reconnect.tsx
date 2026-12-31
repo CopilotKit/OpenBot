@@ -306,6 +306,13 @@ function MovedAppRow({
 }) {
   const summary = movedAppSummary(app);
   const note = movedAppNote(app, mayAdd, notAdded, admins, refused);
+  // Once, as Reconnect is drawn for a link that opened the list for this app.
+  const focusReady = React.useCallback(
+    (node: HTMLElement | null) => {
+      if (ready && node) node.focus();
+    },
+    [ready],
+  );
   return (
     <Item data-moved-app={app.appId} size="sm">
       <RowMark>
@@ -344,7 +351,8 @@ function MovedAppRow({
               </Button>
             ) : app.cloudId !== null || mayAdd ? (
               <Button
-                autoFocus={ready}
+                // A link, so `autoFocus` (which React gives only a button or a field) won't do.
+                ref={focusReady}
                 /*
                  * The press goes on in router state (`CONNECT_PRESSED`): `/reconnect/<appId>` adds
                  * the app and starts its connect only for it, never for a link to the same address.
