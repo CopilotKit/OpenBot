@@ -943,8 +943,8 @@ page tells everyone. It's the same on an OpenBot your company runs itself and pa
 Owners and admins press **Update card** in the warning. Everyone else is told to ask an admin. The warning
 goes away by itself once the payment goes through.
 
-**Before a card expires** on OpenBot Cloud, owners and admins see a notice with the day and **Update
-card**. Close it with its **×** and it stays closed for the rest of the day, for you only.
+**Before a card expires,** owners and admins see a notice with the day and **Update card**. Close it with
+its **×** and it stays closed for the rest of the day, for you only.
 
 ### While OpenBot is read-only
 
