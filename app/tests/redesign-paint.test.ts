@@ -7,7 +7,10 @@ import { compile } from "tailwindcss";
 import { buttonVariants } from "@/components/ui/button";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+// Each test starts a browser: 30 s, the least a browser test is given.
+setDefaultTimeout(30_000);
 
 /**
  * The new design is drawn only where the server offers it, and exactly (docs/design-system.md, "The
@@ -80,7 +83,16 @@ async function stylesheet(classes: string[]): Promise<string> {
 const PLAIN = buttonVariants();
 const ALLOW = buttonVariants({ variant: "bot" });
 const CHOICE = buttonVariants({ variant: "choice" });
-const COMPOSER = "rounded-composer h-12 w-64 bg-composer-face";
+const COMPOSER =
+  "rounded-composer phone:rounded-composer-phone h-12 w-64 bg-composer-face";
+const SIGNAL = "text-bot-signal";
+
+/**
+ * The Bot's colour as text, as the design writes it, for the browser to work out itself: Coral's badge
+ * with its lightness held at most 0.455 in light and at least 0.79 in dark.
+ */
+const designSignal = (theme: Theme) =>
+  `oklch(from ${finishNamed("red")?.[theme].badge} ${theme === "light" ? "min(l, .455)" : "max(l, .79)"} c h)`;
 
 function page(theme: Theme, mode: Mode): string {
   const marks = [
@@ -89,7 +101,7 @@ function page(theme: Theme, mode: Mode): string {
   ].join(" ");
   return `<!doctype html><html lang="en" class="${theme}" ${marks}><head><meta charset="utf-8"></head><body>
 <button data-probe="plain" class="${PLAIN}">Save</button>
-<div data-finish="red"><button data-probe="coral" class="${ALLOW}">Allow once</button> <button class="${CHOICE}">Yes, book it</button></div>
+<div data-finish="red"><button data-probe="coral" class="${ALLOW}">Allow once</button> <button class="${CHOICE}">Yes, book it</button> <span data-probe="signal" class="${SIGNAL}">Review</span> <span data-probe="design-signal" style="color: ${designSignal(theme)}">Review</span></div>
 <div data-finish="gold"><button data-probe="gold" class="${ALLOW}">Allow once</button></div>
 <div data-probe="composer" class="${COMPOSER}"></div>
 </body></html>`;
@@ -97,7 +109,7 @@ function page(theme: Theme, mode: Mode): string {
 
 const css = asked
   ? await stylesheet(
-      [PLAIN, ALLOW, CHOICE, COMPOSER].flatMap((classes) =>
+      [PLAIN, ALLOW, CHOICE, COMPOSER, SIGNAL].flatMap((classes) =>
         classes.split(/\s+/),
       ),
     )
@@ -120,7 +132,7 @@ async function open(
         await playwright.chromium.launch({ channel: "chromium" })
       : await playwright.webkit.launch();
   browsers.push(browser);
-  const tab = await browser.newPage({ viewport: { width: 600, height: 400 } });
+  const tab = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   await tab.route(`${ORIGIN}/**`, (route) =>
     route.fulfill({ contentType: "text/html", body: page(theme, mode) }),
   );
@@ -160,6 +172,8 @@ async function computed(tab: Page) {
       coral: hex(probe("coral").backgroundColor),
       gold: hex(probe("gold").backgroundColor),
       plainFill: hex(probe("plain").backgroundColor),
+      signal: hex(probe("signal").color),
+      designSignal: hex(probe("design-signal").color),
     };
   });
 }
@@ -172,13 +186,38 @@ describe.skipIf(!asked)("the new design, as the browser draws it", () => {
       test(`${engine}, ${theme}: under the switch`, async () => {
         const tab = await open(engine, theme, "redesign");
         const seen = await computed(tab);
-        expect(seen).toEqual({
+        const { designSignal, ...rest } = seen;
+        expect(rest).toEqual({
           canvas: theme === "light" ? "#ffffff" : "#171719",
           corner: "3px",
           composer: "28px",
           coral: lower(finishNamed("red")?.[theme].textFill) as string,
           gold: lower(finishNamed("gold")?.[theme].textFill) as string,
           plainFill: theme === "light" ? "#101116" : "#f2f2f4",
+          // The Bot's colour as text is the design's own clamp of its badge, as this browser works it out.
+          signal: designSignal,
+        });
+      });
+
+      // The phone layout: a narrow window, and a short wide one (a phone on its side).
+      test(`${engine}, ${theme}: phone: holds in a narrow window and a short wide one, not a wide one`, async () => {
+        const tab = await open(engine, theme, "redesign");
+        const corners: Record<string, string> = {};
+        for (const [name, size] of [
+          ["wide", { width: 1200, height: 800 }],
+          ["narrow", { width: 820, height: 800 }],
+          ["short", { width: 950, height: 500 }],
+          ["just wider", { width: 951, height: 500 }],
+        ] as const) {
+          await tab.setViewportSize(size);
+          await still(tab);
+          corners[name] = (await computed(tab)).composer;
+        }
+        expect(corners).toEqual({
+          wide: "28px",
+          narrow: "26px",
+          short: "26px",
+          "just wider": "28px",
         });
       });
 
