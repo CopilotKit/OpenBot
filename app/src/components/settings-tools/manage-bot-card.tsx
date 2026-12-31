@@ -1,5 +1,4 @@
 import type { ComponentType } from "react";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { BotOrb } from "@/components/agents/bot-orb";
 import {
   IconArrowsExchange,
@@ -45,6 +44,7 @@ import {
   placedSkillsOf,
   templateOf,
 } from "./bot-tool-results";
+import { CardBotOrb } from "./card-bot";
 import {
   HandedWorkRow,
   restoredCaption,
@@ -244,12 +244,8 @@ function HandoffRow({
         <CardRows>
           <Item size="sm">
             <ItemMedia>
-              <AbstractAvatar
-                finish={to.finish}
-                name={to.name}
-                seed={to.avatarSeed}
-                size={28}
-              />
+              <CardBotOrb bot={to} size={28} />
+
             </ItemMedia>
             <ItemContent className="min-w-0">
               <ItemTitle>{to.name}</ItemTitle>
@@ -328,7 +324,7 @@ function Done({ result }: { result: ManageBotResult }) {
           <Item size="sm">
             <ItemMedia>
               {/* In the new design the copy is drawn as its orb, in the finish it kept. */}
-              {redesign ? (
+              {redesign && result.copy.avatarSeed !== undefined ? (
                 <BotOrb
                   finish={result.copy.finish}
                   name={result.copy.name}
@@ -336,12 +332,7 @@ function Done({ result }: { result: ManageBotResult }) {
                   size={28}
                 />
               ) : (
-                <AbstractAvatar
-                  finish={result.copy.finish}
-                  name={result.copy.name}
-                  seed={result.copy.avatarSeed}
-                  size={28}
-                />
+                <CardBotOrb bot={result.copy} size={28} />
               )}
             </ItemMedia>
             <ItemContent className="min-w-0">
