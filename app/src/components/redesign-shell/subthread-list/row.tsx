@@ -54,6 +54,7 @@ export const SubthreadRowView = memo(function SubthreadRowView({
   canMove,
   current,
   unread,
+  mentions,
   working,
   draft,
   botName,
@@ -71,6 +72,8 @@ export const SubthreadRowView = memo(function SubthreadRowView({
   /** The open subthread. */
   current: boolean;
   unread: boolean;
+  /** How many messages mentioned the person since they read it: the row's one count. */
+  mentions: number;
   working: boolean;
   draft: boolean;
   /** Its Bot's name, said at Home where every Bot's subthreads are listed together. */
@@ -85,11 +88,14 @@ export const SubthreadRowView = memo(function SubthreadRowView({
 }) {
   const [menu, setMenu] = useState(false);
   const pinned = row.pinned;
-  const flag = draft && !pinned && !current && !unread;
+  const flag = draft && !pinned && !current && !unread && mentions === 0;
   const name = [
     row.title,
     botName ?? "",
     unread ? "Unread" : "",
+    mentions > 0
+      ? `${mentions} ${mentions === 1 ? "mention" : "mentions"}`
+      : "",
     pinned ? "Pinned" : "",
     working ? "Working" : "",
     flag ? "Draft" : "",
@@ -160,14 +166,21 @@ export const SubthreadRowView = memo(function SubthreadRowView({
             <span className="typing-dot" />
           </span>
         ) : null}
-        {flag || unread ? (
+        {flag || unread || mentions > 0 ? (
           <span
             aria-hidden="true"
             className="row-flag"
             title={flag ? "Draft" : undefined}
           >
             {flag ? <ListIcon.draft /> : null}
-            {unread ? <span className="unread-dot" /> : null}
+            {/* A mention's count stands in the unread dot's place: only a mention gets a count. */}
+            {mentions > 0 ? (
+              <span className="mention-count" data-count={mentions}>
+                {mentions}
+              </span>
+            ) : unread ? (
+              <span className="unread-dot" />
+            ) : null}
           </span>
         ) : null}
       </button>
