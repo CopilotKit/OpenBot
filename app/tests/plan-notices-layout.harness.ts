@@ -29,6 +29,14 @@ export const THEMES = ["light", "dark"] as const;
 export const ADD_CARD =
   "/api/auth/hosted/checkout?organizationId=Jq3xT9mLw2Vb8RnC5sYd0fKe";
 
+/** Every reason the server gives for no payment page opening. */
+const NO_PAGE = [
+  "contact-sales",
+  "unavailable",
+  "refused",
+  "admins-only",
+] as const;
+
 export type State = {
   name: string;
   plan: string;
@@ -40,7 +48,7 @@ export type State = {
   /** A card that can be saved before one is needed (the fixture's `billing`). */
   billing?: "none" | "saved" | "address" | "ending" | "declined";
   /** Why no payment page opened, as the server marks the address the person comes back to. */
-  cameBack?: "contact-sales" | "unavailable";
+  cameBack?: (typeof NO_PAGE)[number];
 };
 /** The plan naming people: a member told who to ask, and an admin told who waits. */
 export const PEOPLE_STATES: State[] = [
@@ -79,9 +87,7 @@ export const ENDING: State = {
   billing: "ending",
 };
 /** Sent back from the payment page, with the bar over the page and on the settings without it. */
-export const SENT_BACK: [Scene, State][] = (
-  ["contact-sales", "unavailable"] as const
-).flatMap((cameBack) => [
+export const SENT_BACK: [Scene, State][] = NO_PAGE.flatMap((cameBack) => [
   [
     "shell",
     {
