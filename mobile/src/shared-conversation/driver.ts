@@ -28,17 +28,36 @@ export const DRIVER_CHANGED = "DRIVER_CHANGED";
  * Where the bar is, the handoff's "Take over a subthread" states the phone draws:
  * - `free`: a person drives (or the server says nothing): the normal message box, no bar;
  * - `bot`: its Bot drives: the box locked, "{Bot} is driving" and Take over;
+ * - `person`: another person in it drives (S6 `driverPersonId`): "{Name} is driving" and Take over;
  * - `taking`: Take over pressed, waiting for the server: still locked;
  * - `someoneElse`: the server refused because somebody else changed it first: "Someone else is driving", and Refresh;
  * - `checking`: an unclear answer (the reply was lost): locked until the conversation is read again.
  */
-export type DriverState = "free" | "bot" | "taking" | "someoneElse" | "checking";
+export type DriverState =
+  | "free"
+  | "bot"
+  | "person"
+  | "taking"
+  | "someoneElse"
+  | "checking";
 
-/** The state as the conversation reads now, before anything is pressed. */
+/**
+ * The state as the conversation reads now, before anything is pressed.
+ *
+ * S6 SEAM: `driverPersonId` (who of the people drives a shared subthread) is coming to Conversation. Until a server
+ * sends it, a person-driven shared subthread is open to everyone in it, as today; once it does, anybody but that
+ * person reads "Someone else is driving". Pass it from the conversation once the generated client has it.
+ */
 export function drivenState(
   conversation: Pick<Conversation, "driver">,
+  who: { me: string | undefined; driverPersonId?: string | null } = {
+    me: undefined,
+  },
 ): DriverState {
-  return driverOf(conversation.driver) === "bot" ? "bot" : "free";
+  if (driverOf(conversation.driver) === "bot") return "bot";
+  if (who.driverPersonId && who.me && who.driverPersonId !== who.me)
+    return "person";
+  return "free";
 }
 
 /** What a take over's answer leaves: the server's reading, somebody else first, or not known until read again. */
@@ -63,14 +82,16 @@ export function canType(state: DriverState): boolean {
 /** The bar's words, the web app's and the handoff's: null where there is no bar. */
 export function driverLine(
   state: DriverState,
-  bot: string,
+  /** Who drives: the Bot's name, or the person's. */
+  driver: string,
 ): { lead: string | null; rest: string } | null {
   switch (state) {
     case "free":
       return null;
     case "bot":
+    case "person":
     case "taking":
-      return { lead: bot, rest: " is driving" };
+      return { lead: driver, rest: " is driving" };
     case "someoneElse":
       return { lead: null, rest: "Someone else is driving" };
     case "checking":
@@ -82,7 +103,8 @@ export function driverLine(
 export function driverAction(
   state: DriverState,
 ): { label: "Take over" | "Refresh"; busy: boolean } | null {
-  if (state === "bot") return { label: "Take over", busy: false };
+  if (state === "bot" || state === "person")
+    return { label: "Take over", busy: false };
   if (state === "taking") return { label: "Take over", busy: true };
   if (state === "someoneElse" || state === "checking")
     return { label: "Refresh", busy: false };

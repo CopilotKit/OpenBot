@@ -171,16 +171,26 @@ export function sharedSendBody(
   id: string,
   text: string,
   named: Named,
+  /**
+   * The files it carries, in the order attached: sent only where the server takes them
+   * (getDeployment's sharedConversationAttachments), at most {@link MAX_FILES}.
+   */
+  attachmentIds: readonly string[] = [],
 ): SendConversationMessageRequest {
   const botIds = [...new Set(named.botIds)].slice(0, MAX_MENTIONS);
   const mentions = [...new Set(named.personIds)].slice(0, MAX_MENTIONS);
+  const files = [...new Set(attachmentIds)].slice(0, MAX_FILES);
   return {
     id,
     text,
     ...(botIds.length ? { botIds } : { botId: null }),
     ...(mentions.length ? { mentions } : {}),
+    ...(files.length ? { attachmentIds: files } : {}),
   };
 }
+
+/** The most files one message carries, as the API takes them. */
+export const MAX_FILES = 8;
 
 /**
  * A shared conversation alone with one Bot: the person and that Bot, nobody else. There the server answers whatever

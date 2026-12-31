@@ -1,7 +1,7 @@
 import { Pressable, useColorScheme, View } from "react-native";
 import { finishOf, finishPaint, type FinishedBot } from "../bot-finish";
 import { Text } from "../components";
-import { BotFace } from "./faces";
+import { BotFace, PersonFace } from "./faces";
 import { type DriverState, driverAction, driverLine } from "./driver";
 
 /**
@@ -14,16 +14,20 @@ import { type DriverState, driverAction, driverLine } from "./driver";
 export function DriverBar({
   state,
   bot,
+  person,
   onTakeOver,
   onRefresh,
 }: {
   state: DriverState;
   bot: FinishedBot & { name: string };
+  /** Who of the people drives, in the `person` state (S6 `driverPersonId`). */
+  person?: string;
   onTakeOver: () => void;
   onRefresh: () => void;
 }) {
   const scheme = useColorScheme();
-  const line = driverLine(state, bot.name);
+  const byPerson = state === "person";
+  const line = driverLine(state, byPerson ? (person ?? "Someone") : bot.name);
   const action = driverAction(state);
   if (!line || !action) return null;
   const paint = finishPaint(finishOf(bot).finish, scheme).composer;
@@ -38,7 +42,13 @@ export function DriverBar({
         className="min-w-0 flex-1 flex-row items-center"
         style={{ gap: 8, minHeight: 44 }}
       >
-        {line.lead ? <BotFace bot={bot} size={24} /> : null}
+        {line.lead ? (
+          byPerson ? (
+            <PersonFace name={line.lead} size={24} />
+          ) : (
+            <BotFace bot={bot} size={24} />
+          )
+        ) : null}
         <Text
           numberOfLines={2}
           tone="muted"

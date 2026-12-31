@@ -102,6 +102,18 @@ import {
   type MembershipEvent,
   typingLine,
 } from "../src/shared-conversation/words";
+// The new design's shared conversation (M7).
+import { DriverBar } from "../src/shared-conversation/driver-bar";
+import {
+  BotFace,
+  FacePile,
+  PersonFace,
+} from "../src/shared-conversation/faces";
+import { MessageFiles } from "../src/shared-conversation/message-files";
+import {
+  AddPicker,
+  PeopleSheetView,
+} from "../src/shared-conversation/people-sheet";
 
 const BOTS = [
   { id: "research", name: "Research", seed: "research" },
@@ -954,6 +966,116 @@ export default function Gallery() {
 
         <Part only={params.only} title="Shared access lost">
           <AccessLost onBack={() => {}} />
+        </Part>
+
+        {/* The new design's shared conversation (M7): faces, who drives, the People sheet and its add sheet. */}
+        <Part only={params.only} title="Shared, new design">
+          <View className="gap-5">
+            <View className="flex-row items-center gap-3">
+              <PersonFace name="Ada Lovelace" />
+              <BotFace bot={{ id: "research", name: "Research" }} />
+              <FacePile
+                bots={[
+                  { id: "research", name: "Research" },
+                  { id: "analyst", name: "Analyst", finish: "mint" },
+                ]}
+                people={[
+                  { id: "ada", name: "Ada Lovelace" },
+                  { id: "grace", name: "Grace Hopper" },
+                ]}
+              />
+            </View>
+            {(["bot", "person", "taking", "someoneElse", "checking"] as const).map(
+              (state) => (
+                <DriverBar
+                  key={state}
+                  state={state}
+                  bot={{ id: "research", name: "Research" }}
+                  person="Grace Hopper"
+                  onTakeOver={() => {}}
+                  onRefresh={() => {}}
+                />
+              ),
+            )}
+            <MessageFiles
+              files={[
+                { id: "f1", name: "Q4 pipeline.csv", size: "48 KB" },
+                { id: "f2", name: "Board deck.pdf", size: "2.4 MB" },
+              ]}
+            />
+            <PeopleSheetView
+              people={[
+                {
+                  id: "me",
+                  title: "You",
+                  face: "Ada Lovelace",
+                  line: "Started this conversation",
+                  action: "Leave",
+                  busy: false,
+                  onAction: () => {},
+                },
+                {
+                  id: "grace",
+                  title: "Grace Hopper",
+                  face: "Grace Hopper",
+                  action: "Remove",
+                  busy: false,
+                  onAction: () => {},
+                  onPress: () => {},
+                },
+                {
+                  id: "linus",
+                  title: "linus@example.com",
+                  face: "linus@example.com",
+                  line: "Hasn't signed in yet",
+                  action: "Remove",
+                  busy: false,
+                  onAction: () => {},
+                },
+              ]}
+              bots={[
+                {
+                  bot: { id: "research", name: "Research" },
+                  busy: false,
+                  onPress: () => {},
+                  onRemove: () => {},
+                },
+                {
+                  bot: { id: "analyst", name: "Analyst" },
+                  busy: false,
+                  onPress: () => {},
+                },
+              ]}
+              onAddSomeone={() => {}}
+              onAddBot={() => {}}
+            />
+            <AddPicker
+              title="Add someone"
+              copy="New members can see the whole conversation."
+              typed=""
+              onType={() => {}}
+              choices={[
+                {
+                  id: "grace",
+                  title: "Grace Hopper",
+                  line: "grace@example.com",
+                  why: null,
+                  face: <PersonFace name="Grace Hopper" />,
+                },
+                {
+                  id: "linus",
+                  title: "Linus Torvalds",
+                  line: "linus@example.com",
+                  why: "In this conversation",
+                  face: <PersonFace name="Linus Torvalds" />,
+                },
+              ]}
+              picked={new Set(["grace"])}
+              onToggle={() => {}}
+              onCancel={() => {}}
+              onAdd={() => {}}
+            />
+          </View>
         </Part>
 
         <Part only={params.only} title="Shared lines">

@@ -18,6 +18,8 @@ import {
 } from "../src/components";
 import { queries } from "../src/queries";
 import { useSharedOffered } from "../src/shared-conversation/offered";
+import { RedesignedPeople } from "../src/shared-conversation/people-sheet";
+import { useRedesign } from "../src/use-redesign";
 import {
   addBot,
   addPerson,
@@ -58,6 +60,18 @@ const LEAD = 32;
  * first, as Teams and WhatsApp do.
  */
 export default function ConversationPeople() {
+  const { channelId = "" } = useLocalSearchParams<{ channelId: string }>();
+  const { data: session, isPending } = authClient.useSession();
+  const redesign = useRedesign(Boolean(session));
+  if (!session && !isPending) return <Redirect href="/" />;
+  // The new design's People sheet (../src/shared-conversation/people-sheet.tsx); off, today's, unchanged.
+  if (redesign.on)
+    return <RedesignedPeople channelId={channelId} me={session?.user.id} />;
+  return <TodayPeople />;
+}
+
+/** Today's People sheet, kept as it was while the new design is off. */
+function TodayPeople() {
   const { channelId = "" } = useLocalSearchParams<{ channelId: string }>();
   const { data: session, isPending } = authClient.useSession();
   const signedIn = Boolean(session && channelId);
