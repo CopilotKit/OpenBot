@@ -4,14 +4,19 @@ import { useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { authClient, serverUrl, signIn } from "../src/auth";
+import { builtForUrl, chosenUrl } from "../src/chosen-server";
 import { Notice, Text } from "../src/components";
 import { LaunchOrb, LaunchReveal } from "../src/launch";
+import { CLOUD } from "../src/server-address";
 
 /**
  * Sign in: OpenBot's orb, a welcome, and one Sign in button. Opening the app signed out, the launch splash's orb
  * glides into this one and the rest rises in after it (../src/launch.tsx). It opens this OpenBot's own sign-in
  * page in the system browser (../src/oauth.ts), which offers every way in it has, OpenBot Cloud's
  * included.
+ *
+ * Under it, the way to a company's own OpenBot (./own-openbot.tsx). Signing in to the OpenBot the app was built for
+ * asks nothing about it.
  */
 export default function SignIn() {
   const insets = useSafeAreaInsets();
@@ -60,7 +65,9 @@ export default function SignIn() {
             <Text tone="muted" className="text-center">
               {isPending
                 ? "Checking your session…"
-                : "Sign in with your OpenBot account to pick up where you left off."}
+                : chosenUrl
+                  ? "Sign in to your company's OpenBot to pick up where you left off."
+                  : "Sign in with your OpenBot account to pick up where you left off."}
             </Text>
           </LaunchReveal>
         </View>
@@ -69,6 +76,15 @@ export default function SignIn() {
         <Notice message={error} />
         <Button isDisabled={busy || isPending} onPress={() => void start()}>
           Sign in
+        </Button>
+        <Button
+          variant="ghost"
+          isDisabled={busy || isPending}
+          onPress={() => router.push("/own-openbot")}
+        >
+          {!chosenUrl && builtForUrl === CLOUD
+            ? "Use your company's OpenBot"
+            : "Use a different OpenBot"}
         </Button>
       </LaunchReveal>
       <LaunchReveal order={3}>

@@ -386,6 +386,15 @@ function Layout() {
           <Stack.Screen name="gallery" options={{ title: "Components" }} />
           <Stack.Protected guard={!signedIn} redirectTo="/">
             <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+            {/* Which OpenBot to sign in to, opened from there. */}
+            <Stack.Screen
+              name="own-openbot"
+              options={{
+                title: "Your company's OpenBot",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
+              }}
+            />
           </Stack.Protected>
         </Stack>
       </OrbFlightProvider>
@@ -397,7 +406,11 @@ function Layout() {
       {deletion.deleting ? null : <SetupGate gate={setup} />}
       {/* An account being deleted: only the page that says so, over everything but an update. */}
       <DeletionGate gate={deletion} />
-      <VersionGate verdict={verdict} onRetry={() => void check()} />
+      <VersionGate
+        verdict={verdict}
+        signedIn={signedIn}
+        onRetry={() => void check()}
+      />
       <AwayCover cover={away.cover} onRetry={away.retry} />
     </View>
   );

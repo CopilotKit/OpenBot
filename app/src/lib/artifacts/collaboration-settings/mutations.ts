@@ -2,7 +2,7 @@ import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import type { UpdateArtifactCollaborationSettingRequest } from "@/lib/api/generated/model";
 import { updateArtifactCollaborationSetting } from "@/lib/api/generated/organization-settings/organization-settings";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
-import { optimistically } from "@/lib/optimistic";
+import { drawAnswer, optimistically } from "@/lib/optimistic";
 import { type CollaborationSetting, collaborationSettingKeys } from "./queries";
 
 export type CollaborationSettingInput =
@@ -35,7 +35,7 @@ export function updateCollaborationSettingMutationOptions(
         apply: (setting, change) => ({ ...setting, ...change }),
       },
     ),
-    onSuccess: (saved) =>
-      queryClient.setQueryData(collaborationSettingKeys.all, saved),
+    onSuccess: (saved, _change, kept) =>
+      drawAnswer(queryClient, collaborationSettingKeys.all, saved, kept),
   });
 }

@@ -1,6 +1,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { WEIGHTS } from "@openbot/tokens/redesign";
 import { compile } from "tailwindcss";
 import { badgeVariants } from "../src/components/ui/badge";
 import { classes, offences, type Rule } from "./ui-look-rules";
@@ -116,11 +117,21 @@ describe("the primitives keep the look", () => {
     expect(corners).toEqual(["rounded-md"]);
   });
 
-  test("a button's label is semibold", () => {
+  // The new design's variants (`bot`, `choice`) carry the design's own weight, one of its list.
+  test("a button's label is semibold, or one of the new design's weights", () => {
     const weights = classes(source("button.tsx")).filter((name) =>
       /(^|:)font-(?!mono|sans|serif)/.test(name),
     );
-    expect(weights).toEqual(["font-semibold"]);
+    expect(weights[0]).toBe("font-semibold");
+    const known = new Set<number>(WEIGHTS);
+    for (const weight of weights.slice(1))
+      expect({
+        weight,
+        known: known.has(Number(/^font-\[(\d+)\]$/.exec(weight)?.[1])),
+      }).toEqual({
+        weight,
+        known: true,
+      });
   });
 
   test("a button's keyboard focus is a solid ring in --ring, whatever the variant", () => {

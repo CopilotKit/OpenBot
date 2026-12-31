@@ -10,6 +10,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, View } from "react-native";
 import { useCSSVariable } from "uniwind";
 import { serverUrl } from "./auth";
+import { moveToBuiltForServer } from "./change-server";
+import { builtForName, chosenUrl } from "./chosen-server";
 import {
   APP_UPDATE_SENTENCE,
   onUpdateRequired,
@@ -101,9 +103,12 @@ export function useVersionVerdict(signedIn: boolean, sessionPending = false) {
 
 export function VersionGate({
   verdict,
+  signedIn,
   onRetry,
 }: {
   verdict: VersionVerdict | "checking";
+  /** Signed out, the OpenBot is still the person's to change: this covers the sign-in screen, where they would. */
+  signedIn: boolean;
   onRetry: () => void;
 }) {
   const muted = useCSSVariable("--color-muted") as string | undefined;
@@ -135,6 +140,15 @@ export function VersionGate({
           <Button className="mt-2 self-start" onPress={onRetry}>
             Try again
           </Button>
+          {chosenUrl && !signedIn ? (
+            <Button
+              variant="ghost"
+              className="self-start"
+              onPress={() => void moveToBuiltForServer()}
+            >
+              {`Use ${builtForName}`}
+            </Button>
+          ) : null}
         </View>
       )}
     </View>

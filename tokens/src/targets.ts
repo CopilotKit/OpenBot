@@ -27,4 +27,9 @@ export const WHOLE_FILES = [
   // The page a Bot builds as an artifact, which runs in a sandboxed frame with none of the app's
   // stylesheets. The artifacts kit (app/scripts/build-artifacts-kit.ts) hands it to every page.
   "app/src/lib/artifacts/tokens.css",
+  // The new design's surfaces, corners, type, glass and the 16 finishes' roles (redesign.ts).
+  "app/src/redesign.css",
+  // The 16 finishes for OpenBot Mobile, which can't import this package, so every Bot keeps one
+  // colour on every device.
+  "mobile/src/finishes.ts",
 ] as const;
