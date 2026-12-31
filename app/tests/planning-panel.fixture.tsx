@@ -195,6 +195,26 @@ const GOALS = [
     updatedAt: ago(60),
     completedAt: null,
   },
+  {
+    // As an older server sends a goal: no `measure`, only the Bot's words.
+    id: "goal_posts",
+    botId: BOT.id,
+    conversationId: "conv_goal_posts",
+    threadId: "thr_goal_posts",
+    title: "Publish four launch posts",
+    instruction: "Draft and publish four posts for the launch.",
+    successCriteria: "Four posts published.",
+    status: "active",
+    progress: "Two of four posts drafted",
+    lastResult: null,
+    running: false,
+    subscriptions: [],
+    recurring: false,
+    endsWhenMet: true,
+    createdAt: ago(20_000),
+    updatedAt: ago(120),
+    completedAt: null,
+  },
 ];
 
 function problem(status: number, code: string): Response {

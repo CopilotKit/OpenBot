@@ -1,3 +1,4 @@
+import type { GoalMeasure } from "@/lib/api/generated/model";
 import type { ResponsibilityRecord } from "@/lib/responsibilities";
 import type { RoutineRecord } from "@/lib/routines/queries";
 import { scheduleWords, WAITING_STATUS } from "@/lib/routines/words";
@@ -104,22 +105,13 @@ export function recordWarns(record: PlanRecord): boolean {
  * goal without it, or with numbers that can't be drawn, has no measure: its row says its words and
  * draws no bar.
  */
-export type GoalMeasure = {
-  current: number;
-  target: number;
-  unit: string | null;
-};
-
 export function goalMeasure(goal: ResponsibilityRecord): GoalMeasure | null {
-  // Read as unknown: an older server leaves it out, and the app must not trust its shape blindly.
-  const sent: unknown = (goal as { measure?: unknown }).measure;
-  if (!sent || typeof sent !== "object") return null;
-  const { current, target, unit } = sent as Record<string, unknown>;
-  if (typeof current !== "number" || !Number.isFinite(current)) return null;
-  if (typeof target !== "number" || !Number.isFinite(target) || target <= 0)
-    return null;
-  const named = typeof unit === "string" && unit.trim() ? unit.trim() : null;
-  return { current, target, unit: named };
+  const sent = goal.measure;
+  if (!sent) return null;
+  const { current, target, unit } = sent;
+  if (!Number.isFinite(current)) return null;
+  if (!Number.isFinite(target) || target <= 0) return null;
+  return { current, target, unit: unit?.trim() || null };
 }
 
 /** How full its bar is, 0 to 100. */

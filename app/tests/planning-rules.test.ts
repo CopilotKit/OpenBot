@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import type { Goal, Routine, TaskListEntry } from "@/lib/api/generated/model";
+import type {
+  Goal,
+  GoalMeasure,
+  Routine,
+  TaskListEntry,
+} from "@/lib/api/generated/model";
 import { botTaskGroups, rowAnswer } from "@/lib/planning/bot-tasks";
 import {
   activeGoals,
@@ -193,8 +198,10 @@ test("a routine's or a goal's row says the first fact worth knowing", () => {
 });
 
 test("a goal draws its numbers and a bar only when the server sends them and it is active", () => {
-  const withMeasure = (measure: unknown, over: Partial<Goal> = {}) =>
-    ({ ...goal({ id: "g", ...over }), measure }) as Goal;
+  const withMeasure = (
+    measure: GoalMeasure | null,
+    over: Partial<Goal> = {},
+  ): Goal => goal({ id: "g", ...over, measure });
   const row = (one: Goal) => {
     const [first] = planRecords({ routines: [], goals: [one] });
     if (!first) throw new Error("no row");
@@ -203,6 +210,8 @@ test("a goal draws its numbers and a bar only when the server sends them and it 
   // An older server sends no measure: no bar, and the row keeps its words.
   expect(goalMeasure(goal({ id: "g" }))).toBeNull();
   expect(showsMeasure(row(goal({ id: "g" })))).toBeNull();
+  // A newer server whose Bot recorded no number says so: no bar either.
+  expect(showsMeasure(row(withMeasure(null)))).toBeNull();
   // A count, with the Bot's unit, and how full its bar is.
   const count = goalMeasure(
     withMeasure({ current: 4400, target: 5000, unit: "signups" }),
@@ -228,7 +237,9 @@ test("a goal draws its numbers and a bar only when the server sends them and it 
   expect(
     goalMeasure(withMeasure({ current: 1, target: 0, unit: null })),
   ).toBeNull();
-  expect(goalMeasure(withMeasure({ current: "1", target: 5 }))).toBeNull();
+  expect(
+    goalMeasure(withMeasure({ current: Number.NaN, target: 5, unit: null })),
+  ).toBeNull();
   // Only an active goal with nothing else to say draws its bar.
   const numbers = { current: 1, target: 2, unit: null };
   expect(showsMeasure(row(withMeasure(numbers)))).not.toBeNull();

@@ -435,6 +435,14 @@ describe.skipIf(!asked)("a Bot's plan in the side panel", () => {
         ).toBe("88");
         const goalRow = await measure(page, "#plan-goal-goal_signups");
         near(goalRow.h, GOALS_ROW_H);
+        // A goal an older server sends without numbers keeps the Bot's words and draws no bar.
+        const wordsOnly = panel.locator("#plan-goal-goal_posts");
+        await wordsOnly.waitFor();
+        await expectSettled(() => wordsOnly.textContent()).toContain(
+          "Two of four posts drafted",
+        );
+        // at once: the row is drawn whole, its bar or none with it
+        expect(await wordsOnly.locator(".plan-meter").count()).toBe(0);
         await save(page, `goals-desktop-light-${engine}`);
       } finally {
         await page.close();
