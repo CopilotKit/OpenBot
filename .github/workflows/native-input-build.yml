@@ -4,6 +4,9 @@ name: Native input build
 # native-guest-inputs.tar. native-part-publish.yml builds a runtime from it once
 # desktop/native-runtime-inputs.json names it. Started by hand, from main.
 #
+# The artifacts and the log are public. check-native-input-files.rb checks every file of the input
+# right before the upload, and the build's own output goes through run-with-public-log.rb.
+#
 # - Mac: takes the Intelligence and server parts, and builds the rest
 #   (desktop/scripts/build-native-mac-input.rb).
 # - Windows: `pgvector` builds pgvector on Windows; `windows` archives the three sources and builds
@@ -73,12 +76,19 @@ jobs:
           NATIVE_INPUT_INTELLIGENCE_CONTAINS: ${{ secrets.NATIVE_INPUT_INTELLIGENCE_CONTAINS != '' }}
       - &commits
         name: The commits are full commits
+        env:
+          CONTAINS: ${{ secrets.NATIVE_INPUT_INTELLIGENCE_CONTAINS }}
         run: |
           for name in intelligence_commit server_commit; do
             commit="$(jq -r --arg name "$name" '.inputs[$name]' "$GITHUB_EVENT_PATH")"
             [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::$name must be 40 lowercase hex" >&2; exit 1; }
             echo "::add-mask::$commit"
             echo "::add-mask::${commit:0:12}"
+          done
+          [ -z "$CONTAINS" ] || echo "::add-mask::${CONTAINS:0:12}"
+          for name in intelligence_run_id server_run_id; do
+            run="$(jq -r --arg name "$name" '.inputs[$name] // ""' "$GITHUB_EVENT_PATH")"
+            [ -z "$run" ] || echo "::add-mask::$run"
           done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
@@ -167,49 +177,23 @@ jobs:
           take intelligence "$INTELLIGENCE_REPOSITORY" "$INTELLIGENCE_COMMIT"
           take server "$SERVER_REPOSITORY" "$SERVER_COMMIT"
           git -C "$RUNNER_TEMP/intelligence" checkout --quiet --detach "$INTELLIGENCE_COMMIT"
-      - name: The part runs passed
+      # Each from a green run of main started by hand, with one part.json for this target and commit.
+      - name: The Intelligence part
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
-          INTELLIGENCE_REPOSITORY: ${{ secrets.NATIVE_INPUT_INTELLIGENCE_REPOSITORY }}
-          SERVER_REPOSITORY: ${{ secrets.NATIVE_INPUT_SERVER_REPOSITORY }}
-          INTELLIGENCE_RUN: ${{ inputs.intelligence_run_id }}
-          SERVER_RUN: ${{ inputs.server_run_id }}
-        run: |
-          green() {
-            [[ "$2" =~ ^[0-9]+$ ]] || { echo "::error::A Mac input needs both part runs' ids" >&2; exit 1; }
-            run="$(bash scripts/gh.sh api "repos/$GITHUB_REPOSITORY_OWNER/$1/actions/runs/$2" \
-              --jq '"\(.event) \(.head_branch) \(.conclusion)"')"
-            [ "$run" = "workflow_dispatch main success" ] ||
-              { echo "::error::Run $2 is not a green run of main started by hand: $run" >&2; exit 1; }
-          }
-          green "$INTELLIGENCE_REPOSITORY" "$INTELLIGENCE_RUN"
-          green "$SERVER_REPOSITORY" "$SERVER_RUN"
-      - name: The Intelligence part
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: "*-part-*"
-          merge-multiple: true
-          path: ${{ runner.temp }}/intelligence-part
-          repository: ${{ github.repository_owner }}/${{ secrets.NATIVE_INPUT_INTELLIGENCE_REPOSITORY }}
-          run-id: ${{ inputs.intelligence_run_id }}
-          github-token: ${{ steps.token.outputs.token }}
+          PART_REPOSITORY: ${{ github.repository_owner }}/${{ secrets.NATIVE_INPUT_INTELLIGENCE_REPOSITORY }}
+          PART_RUN: ${{ inputs.intelligence_run_id }}
+          PART_COMMIT: ${{ inputs.intelligence_commit }}
+          TARGET: ${{ inputs.target }}
+        run: ruby desktop/scripts/take-native-part.rb intelligence "$RUNNER_TEMP/intelligence-part"
       - name: The server part
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: "*-part-*"
-          merge-multiple: true
-          path: ${{ runner.temp }}/server-part
-          repository: ${{ github.repository_owner }}/${{ secrets.NATIVE_INPUT_SERVER_REPOSITORY }}
-          run-id: ${{ inputs.server_run_id }}
-          github-token: ${{ steps.token.outputs.token }}
-      - name: The parts are the ones asked for
         env:
-          INTELLIGENCE_COMMIT: ${{ inputs.intelligence_commit }}
-          SERVER_COMMIT: ${{ inputs.server_commit }}
-        run: |
-          (cd "$RUNNER_TEMP/intelligence-part" && tail -n +2 ./*.sha256 | shasum -a 256 --check --strict)
-          [ "$(jq -r .commit "$RUNNER_TEMP/intelligence-part/part.json")" = "$INTELLIGENCE_COMMIT" ]
-          [ "$(jq -r .commit "$RUNNER_TEMP/server-part/part.json")" = "$SERVER_COMMIT" ]
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          PART_REPOSITORY: ${{ github.repository_owner }}/${{ secrets.NATIVE_INPUT_SERVER_REPOSITORY }}
+          PART_RUN: ${{ inputs.server_run_id }}
+          PART_COMMIT: ${{ inputs.server_commit }}
+          TARGET: ${{ inputs.target }}
+        run: ruby desktop/scripts/take-native-part.rb backend "$RUNNER_TEMP/server-part"
       # The network carrier (desktop/scripts/native_egress_build.rb).
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -224,18 +208,28 @@ jobs:
         env:
           CONTAINS: ${{ secrets.NATIVE_INPUT_INTELLIGENCE_CONTAINS }}
         run: |
-          ruby desktop/scripts/build-native-mac-input.rb \
+          ruby desktop/scripts/run-with-public-log.rb ruby desktop/scripts/build-native-mac-input.rb \
             --intelligence-part "$RUNNER_TEMP/intelligence-part" --intelligence "$RUNNER_TEMP/intelligence" \
             --intelligence-contains "$CONTAINS" \
             --backend-part "$RUNNER_TEMP/server-part" --backend-repo "$RUNNER_TEMP/server" \
             --cache "$RUNNER_TEMP/input-cache" --out "$RUNNER_TEMP/input"
+      # The artifact is public: a file that breaks a rule stops the job before the upload.
+      - &check-files
+        name: Every file of the input may be published
+        env:
+          TARGET: ${{ inputs.target }}
+          SERVER_REPOSITORY: ${{ secrets.NATIVE_INPUT_SERVER_REPOSITORY }}
+          SERVER_COMMIT: ${{ inputs.server_commit }}
+        run: |
+          ruby desktop/scripts/check-native-input-files.rb "$TARGET" "$RUNNER_TEMP/input/native-guest-inputs.tar" \
+            "$RUNNER_TEMP/input-cache"
       - &upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-guest-inputs-${{ inputs.target }}
           path: ${{ runner.temp }}/input/native-guest-inputs.tar
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 14
           compression-level: 0
 
   pgvector:
@@ -282,7 +276,7 @@ jobs:
           name: native-windows-pgvector
           path: ${{ runner.temp }}/pgvector
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14
       # After the upload, so a new record, or two files that differ, can be read from the artifact.
       - name: Both builds are the same, and the committed record's
         shell: ruby {0}
@@ -360,6 +354,7 @@ jobs:
             --intelligence-contains "$CONTAINS" --out "$RUNNER_TEMP/sources"
       - name: Build the input
         run: |
-          ruby desktop/scripts/build-native-windows-input.rb --sources "$RUNNER_TEMP/sources" \
-            --pgvector "$RUNNER_TEMP/pgvector/one" --cache "$RUNNER_TEMP/input-cache" --out "$RUNNER_TEMP/input"
+          ruby desktop/scripts/run-with-public-log.rb ruby desktop/scripts/build-native-windows-input.rb \
+            --sources "$RUNNER_TEMP/sources" --pgvector "$RUNNER_TEMP/pgvector/one" --cache "$RUNNER_TEMP/input-cache" --out "$RUNNER_TEMP/input"
+      - *check-files
       - *upload

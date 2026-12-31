@@ -53,14 +53,14 @@ Dir.mktmpdir("native-input-files-test-") do |root|
     mapped = program.call("mapped", "--sourcemap=inline")
 
     clean = File.join(root, "clean-tree")
-    { "intelligence/bin/api" => compiled, "openbot/bin/app.mjs" => "console.log(1)",
+    { "intelligence/bin/api" => "program", "openbot/bin/app.mjs" => "console.log(1)",
       "openbot/docs/guide.md" => "In `// src/app.ts` you write:\n", "database/share/readme" => "text",
       "openbot/engine/node_modules/other/index.js" => "//# sourceMappingURL=index.js.map" }.each do |name, content|
         path = File.join(clean, name)
         FileUtils.mkdir_p(File.dirname(path))
-        content.is_a?(Hash) ? FileUtils.cp(content.fetch(:file), path) : File.write(path, content)
+        File.write(path, content)
     end
-    passed = result(root, clean)
+    passed = result(root, clean, { "intelligence/bin/api" => compiled })
     check("a clean input with a compiled program passes", passed[:broken].empty? && passed[:files] == 5, passed)
 
     {

@@ -881,6 +881,75 @@ describe("a runtime's input is the one committed, built green by its workflow on
   });
 });
 
+/** Native input build's artifacts and log are public: read from the workflow. */
+describe("the native input build shows and uploads only what it checked", () => {
+  const build = (
+    Bun.YAML.parse(
+      readFileSync(
+        join(root, ".github/workflows/native-input-build.yml"),
+        "utf8",
+      ),
+    ) as { jobs: Record<string, { steps: (Step & { uses?: string })[] }> }
+  ).jobs;
+  const stepsOf = (job: string) => build[job]?.steps ?? [];
+
+  test("both inputs' files are checked right before the upload, which a failed check stops", () => {
+    for (const job of ["mac", "windows"]) {
+      const steps = stepsOf(job);
+      const uploads = steps.filter((step) =>
+        step.uses?.startsWith("actions/upload-artifact@"),
+      );
+      expect(uploads.length, job).toBe(1);
+      const upload = steps.at(-1);
+      const check = steps.at(-2);
+      expect(uploads[0], job).toBe(upload as Step);
+      expect(check?.run, job).toContain(
+        "ruby desktop/scripts/check-native-input-files.rb",
+      );
+      // The very file that is uploaded.
+      expect(check?.run, job).toContain(
+        "$RUNNER_TEMP/input/native-guest-inputs.tar",
+      );
+      expect(upload?.with?.path, job).toBe(
+        "${{ runner.temp }}/input/native-guest-inputs.tar",
+      );
+      for (const step of [check, upload]) {
+        expect(step?.if, job).toBeUndefined();
+        expect(step?.["continue-on-error"], job).toBeUndefined();
+      }
+    }
+  });
+
+  test("every artifact is kept for 14 days", () => {
+    const kept = Object.values(build)
+      .flatMap((job) => job.steps)
+      .filter((step) => step.uses?.startsWith("actions/upload-artifact@"))
+      .map((step) => step.with?.["retention-days"]);
+    expect(kept).toEqual([14, 14, 14]);
+  });
+
+  test("the parts come through take-native-part.rb, and the builds' output through run-with-public-log.rb", () => {
+    const mac = stepsOf("mac");
+    expect(
+      mac.filter((step) => step.uses?.startsWith("actions/download-artifact@")),
+    ).toEqual([]);
+    for (const part of ["intelligence", "backend"])
+      expect(
+        mac.some((step) =>
+          step.run?.includes(
+            `ruby desktop/scripts/take-native-part.rb ${part} `,
+          ),
+        ),
+        part,
+      ).toBe(true);
+    for (const job of ["mac", "windows"])
+      expect(
+        stepsOf(job).find((step) => step.name === "Build the input")?.run,
+        job,
+      ).toStartWith("ruby desktop/scripts/run-with-public-log.rb ruby ");
+  });
+});
+
 describe("a Windows runtime is signed before its manifest is written", () => {
   const runOf = (job: string, name: string) =>
     jobs[job]?.steps?.find((step) => step.name === name)?.run ?? "";
@@ -3059,7 +3128,7 @@ describe("the desktop feed takes only a release build of the version it offers",
  * The runtime build's and the publish check's own Ruby tests, run here so CI runs them: the runtime
  * carries the web app and artifacts kit built from the release commit, and publish-native-part.rb
  * refuses one whose app commit or tree digests are missing or wrong (Mac and Windows targets).
- * They need only Ruby, git, tar and zstd. publish-native-part.test.rb and
+ * They need only Ruby, Bun, git, tar, gzip, zip, unzip and zstd. publish-native-part.test.rb and
  * check-native-parts-release.test.rb also need qemu-img (and WEBrick), which this runner lacks.
  */
 describe("the native runtime's app commit checks", () => {
@@ -3067,6 +3136,9 @@ describe("the native runtime's app commit checks", () => {
     "desktop/scripts/native-app-commit.test.rb",
     "desktop/scripts/build-native-runtime.test.rb",
     "desktop/scripts/build-native-mac-input.test.rb",
+    "desktop/scripts/take-native-part.test.rb",
+    "desktop/scripts/check-native-input-files.test.rb",
+    "desktop/scripts/run-with-public-log.test.rb",
     "desktop/scripts/check-mac-input-carrier.test.rb",
     "desktop/native-vnext/guest-image/check-recipe-sum.test.rb",
     "desktop/native-vnext/guest-image/check-release-pin.test.rb",
