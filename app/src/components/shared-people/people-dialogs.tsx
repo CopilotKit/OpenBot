@@ -25,14 +25,79 @@ import {
   peopleSearchQueryOptions,
   peopleSearchText,
 } from "@/lib/teams/queries";
+import {
+  DIALOG,
+  DIALOG_ALERT,
+  DIALOG_BUTTON,
+  DIALOG_FOOTER,
+  DIALOG_HEADER,
+  DIALOG_NOTE,
+  DIALOG_TEXT,
+  DIALOG_TITLE,
+  PICK,
+  PICK_BOX,
+  PICK_NOTE,
+  PICK_TEXT,
+  PICKER,
+} from "./people-look";
 import { PersonFace } from "./person-face";
 
 /**
  * The new design's form dialogs for who is in a shared conversation: a confirmation before anybody
  * is taken out, leaves or is made the owner, and the pickers that add people and Bots. Each is the
- * app's Dialog, drawn in the design's form-dialog measures (people.css), its title a question, then
- * one sentence of what follows, then Cancel and the action.
+ * app's Dialog in the design's form-dialog measures: its title a question or a task, one sentence of
+ * what follows, then Cancel and the action.
  */
+function FormDialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  children,
+  action,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: ReactNode;
+  description: ReactNode;
+  children?: ReactNode;
+  /** The action's button, beside Cancel. */
+  action: ReactNode;
+}) {
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogContent className={DIALOG} showCloseButton={false}>
+        <DialogHeader className={DIALOG_HEADER}>
+          <DialogTitle className={DIALOG_TITLE}>{title}</DialogTitle>
+        </DialogHeader>
+        <DialogDescription className={DIALOG_TEXT}>
+          {description}
+        </DialogDescription>
+        {children}
+        <DialogFooter className={DIALOG_FOOTER}>
+          <Button
+            className={DIALOG_BUTTON}
+            onClick={() => onOpenChange(false)}
+            size="sm"
+            variant="ghost"
+          >
+            Cancel
+          </Button>
+          {action}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** What went wrong, or why it can't be done now, in the dialog. */
+function Alert({ children }: { children: ReactNode }) {
+  return children ? (
+    <p className={DIALOG_ALERT} role="alert">
+      {children}
+    </p>
+  ) : null;
+}
 
 /** A question asked before something that can't be taken back from here. */
 export function ConfirmDialog({
@@ -63,32 +128,25 @@ export function ConfirmDialog({
   onConfirm: () => void;
 }) {
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="people-dialog" showCloseButton={false}>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-        </DialogHeader>
-        <DialogDescription>{description}</DialogDescription>
-        {refusal || error ? (
-          <p className="people-note text-destructive text-sm" role="alert">
-            {refusal ?? error}
-          </p>
-        ) : null}
-        <DialogFooter>
-          <Button onClick={() => onOpenChange(false)} size="sm" variant="ghost">
-            Cancel
-          </Button>
-          <Button
-            disabled={pending || Boolean(refusal)}
-            onClick={onConfirm}
-            size="sm"
-            variant={destructive ? "destructive" : "default"}
-          >
-            {action}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <FormDialog
+      action={
+        <Button
+          className={DIALOG_BUTTON}
+          disabled={pending || Boolean(refusal)}
+          onClick={onConfirm}
+          size="sm"
+          variant={destructive ? "destructive" : "default"}
+        >
+          {action}
+        </Button>
+      }
+      description={description}
+      onOpenChange={onOpenChange}
+      open={open}
+      title={title}
+    >
+      <Alert>{refusal ?? error}</Alert>
+    </FormDialog>
   );
 }
 
@@ -161,96 +219,88 @@ export function AddPeopleDialog({
     name: person.name ?? null,
   });
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="people-dialog" showCloseButton={false}>
-        <DialogHeader>
-          <DialogTitle>Add someone</DialogTitle>
-        </DialogHeader>
-        <DialogDescription>
-          New members can see the whole conversation.
-        </DialogDescription>
-        <DialogBody>
-          <Input
-            aria-label="Find someone"
-            autoComplete="off"
-            onChange={(event) => setTyped(event.target.value)}
-            placeholder="Name or email address"
-            type="search"
-            value={typed}
-          />
-          {/* biome-ignore lint/a11y/useSemanticElements: a group of tickboxes with one name, as a fieldset would be, without its legend's box. */}
-          <div aria-label="People" className="people-picker" role="group">
-            {people.map((person) => {
-              const why = person.email.trim() ? null : "Hasn't signed in yet";
-              const label = personName(person);
-              return (
-                <PickerRow
-                  checked={chosen.has(person.id)}
-                  disabled={why !== null}
-                  face={<PersonFace label={label} />}
-                  key={person.id}
-                  label={label}
-                  note={why}
-                  onChange={(on) => toggle(asked(person), on)}
-                />
-              );
-            })}
-            {byAddress ? (
+    <FormDialog
+      action={
+        <Button
+          aria-describedby={full ? `${id}-full` : undefined}
+          className={DIALOG_BUTTON}
+          disabled={chosen.size === 0 || full || pending}
+          onClick={() => onAdd([...chosen.values()])}
+          size="sm"
+        >
+          Add
+        </Button>
+      }
+      description="New members can see the whole conversation."
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Add someone"
+    >
+      <DialogBody>
+        <Input
+          aria-label="Find someone"
+          autoComplete="off"
+          className="tap:min-h-11"
+          onChange={(event) => setTyped(event.target.value)}
+          placeholder="Name or email address"
+          type="search"
+          value={typed}
+        />
+        {/* biome-ignore lint/a11y/useSemanticElements: a group of tickboxes with one name, as a fieldset would be, without its legend's box. */}
+        <div aria-label="People" className={PICKER} role="group">
+          {people.map((person) => {
+            const why = person.email.trim() ? null : "Hasn't signed in yet";
+            const label = personName(person);
+            return (
               <PickerRow
-                checked={chosen.has(address)}
-                face={<PersonFace label={address} />}
-                label={address}
-                note="Added by email address"
-                onChange={(on) =>
-                  toggle({ userId: address, email: address, name: null }, on)
-                }
+                checked={chosen.has(person.id)}
+                disabled={why !== null}
+                face={<PersonFace label={label} />}
+                key={person.id}
+                label={label}
+                note={why}
+                onChange={(on) => toggle(asked(person), on)}
               />
-            ) : null}
-            {/* Anybody ticked and no longer among those found stays ticked, and listed. */}
-            {[...chosen.values()]
-              .filter(
-                (person) =>
-                  person.userId !== address &&
-                  !people.some((one) => one.id === person.userId),
-              )
-              .map((person) => (
-                <PickerRow
-                  checked
-                  face={<PersonFace label={personName(person)} />}
-                  key={person.userId}
-                  label={personName(person)}
-                  onChange={(on) => toggle(person, on)}
-                />
-              ))}
-          </div>
-          {full ? (
-            <p className="people-note" id={`${id}-full`} role="status">
-              {room > 0
-                ? `There's room for ${room} more. A conversation holds at most ${SHARED_PEOPLE_MAX} people.`
-                : `A conversation holds at most ${SHARED_PEOPLE_MAX} people.`}
-            </p>
+            );
+          })}
+          {byAddress ? (
+            <PickerRow
+              checked={chosen.has(address)}
+              face={<PersonFace label={address} />}
+              label={address}
+              note="Added by email address"
+              onChange={(on) =>
+                toggle({ userId: address, email: address, name: null }, on)
+              }
+            />
           ) : null}
-          {error ? (
-            <p className="people-note text-destructive text-sm" role="alert">
-              {error}
-            </p>
-          ) : null}
-        </DialogBody>
-        <DialogFooter>
-          <Button onClick={() => onOpenChange(false)} size="sm" variant="ghost">
-            Cancel
-          </Button>
-          <Button
-            aria-describedby={full ? `${id}-full` : undefined}
-            disabled={chosen.size === 0 || full || pending}
-            onClick={() => onAdd([...chosen.values()])}
-            size="sm"
-          >
-            Add
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          {/* Anybody ticked and no longer among those found stays ticked, and listed. */}
+          {[...chosen.values()]
+            .filter(
+              (person) =>
+                person.userId !== address &&
+                !people.some((one) => one.id === person.userId),
+            )
+            .map((person) => (
+              <PickerRow
+                checked
+                face={<PersonFace label={personName(person)} />}
+                key={person.userId}
+                label={personName(person)}
+                onChange={(on) => toggle(person, on)}
+              />
+            ))}
+        </div>
+        {full ? (
+          <p className={DIALOG_NOTE} id={`${id}-full`} role="status">
+            {room > 0
+              ? `There's room for ${room} more. A conversation holds at most ${SHARED_PEOPLE_MAX} people.`
+              : `A conversation holds at most ${SHARED_PEOPLE_MAX} people.`}
+          </p>
+        ) : null}
+        <Alert>{error}</Alert>
+      </DialogBody>
+    </FormDialog>
   );
 }
 
@@ -281,66 +331,57 @@ export function AddBotDialog({
   const picked = bots.filter((bot) => chosen.has(bot.id));
   const outside = picked.filter((bot) => bot.endpoint);
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="people-dialog" showCloseButton={false}>
-        <DialogHeader>
-          <DialogTitle>Add a Bot</DialogTitle>
-        </DialogHeader>
-        <DialogDescription>
-          Everyone in this conversation can ask this Bot.
-        </DialogDescription>
-        <DialogBody>
-          {/* biome-ignore lint/a11y/useSemanticElements: a group of tickboxes with one name, as a fieldset would be, without its legend's box. */}
-          <div aria-label="Bots" className="people-picker" role="group">
-            {bots.map((bot) => (
-              <PickerRow
-                checked={chosen.has(bot.id)}
-                face={
-                  <BotOrb
-                    name={bot.name}
-                    seed={bot.avatarSeed ?? bot.id}
-                    size={24}
-                  />
-                }
-                key={bot.id}
-                label={bot.name}
-                onChange={(on) =>
-                  setChosen((now) => {
-                    const next = new Set(now);
-                    if (on) next.add(bot.id);
-                    else next.delete(bot.id);
-                    return next;
-                  })
-                }
-              />
-            ))}
-          </div>
-          {outside.map((bot) => (
-            <p className="people-note" key={bot.id}>
-              {bot.name} is connected from outside OpenBot, so what is said to
-              it here is sent there too.
-            </p>
+    <FormDialog
+      action={
+        <Button
+          className={DIALOG_BUTTON}
+          disabled={picked.length === 0 || pending}
+          onClick={() => onAdd(picked)}
+          size="sm"
+        >
+          Add
+        </Button>
+      }
+      description="Everyone in this conversation can ask this Bot."
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Add a Bot"
+    >
+      <DialogBody>
+        {/* biome-ignore lint/a11y/useSemanticElements: a group of tickboxes with one name, as a fieldset would be, without its legend's box. */}
+        <div aria-label="Bots" className={PICKER} role="group">
+          {bots.map((bot) => (
+            <PickerRow
+              checked={chosen.has(bot.id)}
+              face={
+                <BotOrb
+                  name={bot.name}
+                  seed={bot.avatarSeed ?? bot.id}
+                  size={24}
+                />
+              }
+              key={bot.id}
+              label={bot.name}
+              onChange={(on) =>
+                setChosen((now) => {
+                  const next = new Set(now);
+                  if (on) next.add(bot.id);
+                  else next.delete(bot.id);
+                  return next;
+                })
+              }
+            />
           ))}
-          {error ? (
-            <p className="people-note text-destructive text-sm" role="alert">
-              {error}
-            </p>
-          ) : null}
-        </DialogBody>
-        <DialogFooter>
-          <Button onClick={() => onOpenChange(false)} size="sm" variant="ghost">
-            Cancel
-          </Button>
-          <Button
-            disabled={picked.length === 0 || pending}
-            onClick={() => onAdd(picked)}
-            size="sm"
-          >
-            Add
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </div>
+        {outside.map((bot) => (
+          <p className={DIALOG_NOTE} key={bot.id}>
+            {bot.name} is connected from outside OpenBot, so what is said to it
+            here is sent there too.
+          </p>
+        ))}
+        <Alert>{error}</Alert>
+      </DialogBody>
+    </FormDialog>
   );
 }
 
@@ -362,15 +403,16 @@ function PickerRow({
 }) {
   return (
     // biome-ignore lint/a11y/noLabelWithoutControl: the tickbox inside it is its control.
-    <label>
+    <label className={PICK}>
       {face}
-      <span>
+      <span className={PICK_TEXT}>
         {label}
-        {note ? <small>{note}</small> : null}
+        {note ? <small className={PICK_NOTE}>{note}</small> : null}
       </span>
       <Checkbox
         aria-label={note ? `${label}, ${note.toLowerCase()}` : label}
         checked={checked}
+        className={PICK_BOX}
         disabled={disabled}
         onCheckedChange={(next) => onChange(next === true)}
       />

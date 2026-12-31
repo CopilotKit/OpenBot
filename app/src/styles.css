@@ -7,8 +7,6 @@
 @import "./theme.css";
 /* The new design, under data-redesign only; before a customer's theme and the skins, which win over it. */
 @import "./redesign.css";
-/* Who is in a shared conversation, in the new design: under data-redesign only. */
-@import "./components/shared-people/people.css";
 @import "./lib/generated/tenant-theme.css";
 @import "./skins/skins.css";
 /*

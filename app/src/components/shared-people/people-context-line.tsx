@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { IconUsersGroup } from "@/components/icons";
 import { groupQueryOptions } from "@/lib/groups";
+import { CONTEXT_BUTTON, CONTEXT_LINE } from "./people-look";
 
 /** "1 person", "3 people"; "1 Bot", "2 Bots". */
 export function peopleAndBotsSaid(people: number, bots: number): string {
@@ -30,9 +31,10 @@ export function PeopleContextLine({
   });
   if (!group.data) return null;
   return (
-    <div className="people-context-line" data-slot="people-context-line">
+    <div className={CONTEXT_LINE} data-slot="people-context-line">
       <button
         aria-expanded={expanded}
+        className={CONTEXT_BUTTON}
         onClick={onOpen}
         type="button"
       >

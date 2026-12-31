@@ -1,4 +1,4 @@
-import { cn } from "@/lib/utils";
+import { FACE } from "./people-look";
 
 /**
  * A person, as the new design draws people in a shared conversation: up to two initials of the name
@@ -7,18 +7,12 @@ import { cn } from "@/lib/utils";
  */
 export function PersonFace({
   label,
-  className,
 }: {
   /** What the row calls them: their name, their address, or "You". */
   label: string;
-  className?: string;
 }) {
   return (
-    <span
-      aria-hidden="true"
-      className={cn("person-face", className)}
-      data-slot="person-face"
-    >
+    <span aria-hidden="true" className={FACE} data-slot="person-face">
       {initialsOfLabel(label)}
     </span>
   );

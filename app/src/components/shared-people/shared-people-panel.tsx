@@ -29,6 +29,26 @@ import {
 import { personName } from "@/lib/organizations/words";
 import { queryClient } from "@/query-client";
 import { AddBotDialog, AddPeopleDialog, ConfirmDialog } from "./people-dialogs";
+import {
+  ACT,
+  COPY,
+  FIRST_SUBHEAD,
+  GLYPH,
+  LEAVE,
+  LIST,
+  MEMBER,
+  MEMBER_WITH_ROW,
+  NAME,
+  NOTE,
+  ROW,
+  ROW_BOT,
+  ROW_LABEL,
+  ROW_NOTE,
+  ROW_TEXT,
+  SMALL,
+  SUBHEAD,
+  WHO,
+} from "./people-look";
 import { PersonFace } from "./person-face";
 
 /** What the panel is asking about, one question at a time. */
@@ -134,33 +154,28 @@ export function SharedPeoplePanel({
   const nameOf = (person: GroupPerson) => personName(person);
 
   return (
-    <div
-      className="people-panel"
-      data-slot="shared-people"
-      data-conversation={channelId}
-    >
-      <p className="people-copy">
+    <div data-slot="shared-people" data-conversation={channelId}>
+      <p className={COPY}>
         Everyone here can see the whole conversation. Mention a Bot with @ to
         ask it a question.
       </p>
-      <h3 className="people-subhead">People</h3>
-      <ul aria-label="People" className="people-list">
+      <h3 className={FIRST_SUBHEAD}>People</h3>
+      <ul aria-label="People" className={LIST}>
         {self ? (
           <li
-            className="people-member"
+            className={MEMBER}
             data-owner={iOwn ? "" : undefined}
             data-person-id={self.userId}
           >
             <PersonFace label="You" />
-            <span className="people-who">
-              <b>You</b>
-              {iOwn ? <small>Owner</small> : null}
+            <span className={WHO}>
+              <b className={NAME}>You</b>
+              {iOwn ? <small className={SMALL}>Owner</small> : null}
             </span>
             {botAdmin && readOnlyMember(self) ? <ReadOnlyTag /> : null}
             <button
               aria-label="Leave this conversation"
-              className="people-act"
-              data-leave=""
+              className={LEAVE}
               disabled={removing.has(self.userId)}
               onClick={() => ask({ kind: "leave" })}
               type="button"
@@ -173,25 +188,25 @@ export function SharedPeoplePanel({
           const pending = person.status === "pending";
           return (
             <li
-              className="people-member"
+              className={MEMBER}
               data-owner={person.creator ? "" : undefined}
               data-pending={pending ? "" : undefined}
               data-person-id={person.userId}
               key={person.userId}
             >
               <PersonFace label={nameOf(person)} />
-              <span className="people-who">
-                <b>{nameOf(person)}</b>
+              <span className={WHO}>
+                <b className={NAME}>{nameOf(person)}</b>
                 {person.creator ? (
-                  <small>Owner</small>
+                  <small className={SMALL}>Owner</small>
                 ) : pending ? (
-                  <small>Hasn't signed in yet</small>
+                  <small className={SMALL}>Hasn't signed in yet</small>
                 ) : null}
               </span>
               {botAdmin && readOnlyMember(person) ? <ReadOnlyTag /> : null}
               {iOwn && !pending ? (
                 <button
-                  className="people-act"
+                  className={ACT}
                   onClick={() => ask({ kind: "owner", person })}
                   type="button"
                 >
@@ -202,7 +217,7 @@ export function SharedPeoplePanel({
               {iOwn ? (
                 <button
                   aria-label={`Remove ${nameOf(person)}`}
-                  className="people-glyph"
+                  className={GLYPH}
                   disabled={removing.has(person.userId)}
                   onClick={() => ask({ kind: "remove", person })}
                   title={`Remove ${nameOf(person)}`}
@@ -219,52 +234,56 @@ export function SharedPeoplePanel({
         <>
           <button
             aria-describedby={full ? fullId : undefined}
-            className="people-row"
+            className={ROW}
             disabled={full}
             onClick={() => ask({ kind: "add-people" })}
             type="button"
           >
             <IconUserPlus aria-hidden />
-            <span>
-              <b>Add someone</b>
+            <span className={ROW_TEXT}>
+              <b className={ROW_LABEL}>Add someone</b>
             </span>
           </button>
           {full ? (
-            <p className="people-note" id={fullId}>
+            <p className={NOTE} id={fullId}>
               This conversation has {SHARED_PEOPLE_MAX} people, the most it can
               hold.
             </p>
           ) : null}
         </>
       )}
-      <h3 className="people-subhead">Bots</h3>
-      <ul aria-label="Bots" className="people-list">
+      <h3 className={SUBHEAD}>Bots</h3>
+      <ul aria-label="Bots" className={LIST}>
         {bots.map((bot) => (
-          <li className="people-member" data-bot-id={bot.id} key={bot.id}>
+          <li
+            className={onMention ? MEMBER_WITH_ROW : MEMBER}
+            data-bot-id={bot.id}
+            key={bot.id}
+          >
             {onMention ? (
               <button
-                className="people-row"
+                className={ROW}
                 onClick={() => onMention(bot)}
                 type="button"
               >
                 <BotOrb name={bot.name} seed={seedOf(bot.id)} size={24} />
-                <span>
-                  <b>{bot.name}</b>
-                  <em>Mention in conversation</em>
+                <span className={ROW_TEXT}>
+                  <b className={ROW_BOT}>{bot.name}</b>
+                  <em className={ROW_NOTE}>Mention in conversation</em>
                 </span>
               </button>
             ) : (
               <>
                 <BotOrb name={bot.name} seed={seedOf(bot.id)} size={24} />
-                <span className="people-who">
-                  <b>{bot.name}</b>
+                <span className={WHO}>
+                  <b className={NAME}>{bot.name}</b>
                 </span>
               </>
             )}
             {mayRemoveBot(bot.id) ? (
               <button
                 aria-label={`Remove ${bot.name}`}
-                className="people-glyph"
+                className={GLYPH}
                 disabled={removeBot.isPending}
                 onClick={() => ask({ kind: "remove-bot", bot })}
                 title={`Remove ${bot.name}`}
@@ -278,18 +297,18 @@ export function SharedPeoplePanel({
       </ul>
       {iReadOnly || invitable.length === 0 ? null : (
         <button
-          className="people-row"
+          className={ROW}
           onClick={() => ask({ kind: "add-bot" })}
           type="button"
         >
           <IconPlus aria-hidden />
-          <span>
-            <b>Add a Bot</b>
+          <span className={ROW_TEXT}>
+            <b className={ROW_LABEL}>Add a Bot</b>
           </span>
         </button>
       )}
       {said ? (
-        <p className="people-note" role="status">
+        <p className={NOTE} role="status">
           {said}
         </p>
       ) : null}
