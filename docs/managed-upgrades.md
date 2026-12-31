@@ -1,14 +1,16 @@
 # CopilotKit management on Kubernetes
 
 A self-hosted team install of OpenBot on Kubernetes connects to CopilotKit's management service by
-default. This page says when that happens, what is sent to CopilotKit, how to turn it off (a
-[trial license](#on-a-trial-license) always reports), and how to let CopilotKit run your upgrades,
-which is a separate step you take on purpose. It applies to the charts published from the release after v1.1.2; earlier charts install no agent.
+default. This page says when that happens, what a trial and an annual license share with CopilotKit, how
+to turn it off (a [trial license](#on-a-trial-license) always reports, and the [monthly
+plan](#turning-it-off) stays connected), and how to let CopilotKit run your upgrades, which is a
+separate step you take on purpose. It applies to the charts published from the release after v1.1.2;
+earlier charts install no agent.
 
 ## On a trial license
 
 A trial license always reports to CopilotKit, from the first start until it ends. Whoever takes the
-trial agrees to that before the key is issued. A paid license keeps every choice on this page.
+trial agrees to that before the key is issued. An annual license keeps every choice on this page.
 
 **What a trial shares with CopilotKit:**
 
@@ -37,7 +39,7 @@ carry anything a person wrote, and only what they chose to send. A self-hosted i
 name or email address, apart from the contact email in the license key, and an admin's own when they
 ask for more time.
 
-**What a paid license shares with CopilotKit** is less, and all of it can be turned off:
+**What an annual license shares with CopilotKit** is less, and all of it can be turned off:
 
 - **Connection:** the license key itself (it names the organization and a contact email), the
   install's host name and address.
@@ -49,7 +51,7 @@ ask for more time.
 - **Results of commands** CopilotKit sends (a restart, a support bundle, which stays in your cluster).
 - **Bug reports** and **requests for more time**, only when a person sends one, as on a trial.
 
-Usage counts, token counts and health metrics are sent on a paid license only if you also install the
+Usage counts, token counts and health metrics are sent on an annual license only if you also install the
 separate agent for managed upgrades ([below](#letting-copilotkit-run-your-upgrades)). What is never
 sent is the same as on a trial.
 
@@ -140,10 +142,11 @@ so it never connects. It is treated like a blocked network: OpenBot starts and k
 CopilotKit sees only that no install is reporting for that trial. Only a setting that is switched off
 (`OPENBOT_BUG_REPORTS=off`, `OPENBOT_PRODUCT_ANALYTICS_ENABLED=false`) keeps it from starting.
 
-When the trial becomes a paid license, a connected OpenBot gets the new key by itself, and shows its
-end date without a restart. What it shares changes only when OpenBot next starts: until then Admin →
-Managed updates says **Shared until OpenBot restarts**. Restart OpenBot once (or put the new key in by
-hand, and restart) and every setting above is yours, and Disconnect is back in Admin.
+When the trial becomes a paid license, a connected OpenBot gets the new key by itself, and shows its end
+date without a restart. What it shares changes only when OpenBot next starts: until then, on an annual
+license, Admin → Managed updates says **Shared until OpenBot restarts**. Restart OpenBot once (or put
+the new key in by hand, and restart) and every setting above is yours, and Disconnect is back in Admin.
+The monthly plan stays connected.
 
 ## When it connects
 
@@ -180,7 +183,7 @@ It never connects:
   that isn't a team license: the service refuses it, nothing connects, and OpenBot stops asking
   until it restarts;
 - once you opt out with `management.enabled=false`, or an admin presses Disconnect (see
-  [Turning it off](#turning-it-off)), on any license but a trial.
+  [Turning it off](#turning-it-off)), on any license but a trial or the monthly plan.
 
 Once enrolled, the agent collects a one-time token from the server's internal port, proving who it
 is with a projected service account token. It makes its own key, gets its certificate, and keeps
@@ -209,7 +212,7 @@ over mutual TLS. Its fields are fixed in [`shared/management-contract.ts`](../sh
 
 Beside those, its headers say what this version of the agent is able to do: which signed commands it
 can read, and that it can report usage. The last is sent on every license and says nothing about your
-install; whether usage is sent depends on the license, as this page says. Once upgrades are set up,
+install; whether usage is sent depends on the license. Once upgrades are set up,
 they also name the release manifest it already holds and the agent chart it runs from.
 
 **Command results.** The service can send two commands to the default agent: restart a workload,
@@ -241,14 +244,13 @@ heartbeat and over the same connection:
   counts, refused sign-ins, and the readiness and restarts of OpenBot's pods, each named by the random
   id Kubernetes gave it.
 
-No person is named, by name, address or id. The server makes the report, and only when the license it
-started on is a trial: on any other license the default agent sends its heartbeat alone, and a trial
-that becomes a paid license stops reporting as soon as OpenBot starts on the new key. The day's counts
-are worked out once an hour, so the first ones can come up to an hour after OpenBot starts; health
-comes with the first heartbeats. When CopilotKit can't be reached, OpenBot runs as it did and nothing
-is stored up. The next report carries today's and yesterday's counts whole, so an outage that ends by
-the end of the next day (UTC) loses none of them; the days a longer one missed go with the next
-OpenBot release you install.
+No person is named, by name, address or id. The server makes the report. On an annual license the
+default agent sends its heartbeat alone, and a trial that becomes one stops reporting as soon as OpenBot
+starts on the new key. The day's counts are worked out once an hour, so the first ones can come up to an
+hour after OpenBot starts; health comes with the first heartbeats. When CopilotKit can't be reached,
+OpenBot runs as it did and nothing is stored up. The next report carries today's and yesterday's counts
+whole, so an outage that ends by the end of the next day (UTC) loses none of them; the days a longer one
+missed go with the next OpenBot release you install.
 
 **Metrics on any license, once upgrades are set up.** The `openbot-agent` release you install to set
 up upgrades (below) also runs an OpenTelemetry Collector that sends the health metrics on its
@@ -257,8 +259,8 @@ and readiness, and CPU and memory. Any other metric is dropped, and any label th
 person, an organization or a tenant is removed before it leaves. No logs or traces are read or sent.
 `otel.enabled=false` on that release turns it off.
 
-The day's usage and token counts go with those metrics, the same ones as on a trial. On any license
-but a trial, `config.productAnalytics=false` turns them off.
+The day's usage and token counts go with those metrics, the same ones as on a trial. On an annual
+license, `config.productAnalytics=false` turns them off.
 
 ### Events from CopilotKit's runtime
 
@@ -307,6 +309,12 @@ waits, until you set upgrades up.
 
 Not on a trial license, which [always reports](#on-a-trial-license).
 
+Nor on the [monthly plan](using-openbot.md#when-your-company-pays-for-openbot-by-the-month), which
+renews its license over this connection. Managed updates has no Stop or Disconnect there, and Helm
+refuses `management.enabled=false` and says what to set. If you keep the license in a Secret of your
+own, Helm doesn't check it, so the new server refuses to start and says the same in its log and in
+`kubectl describe pod`. An annual license can turn it off.
+
 **With Helm.** This installs no agent, removes the internal port's network policy peer for it, and
 tells the server not to enroll (`OPENBOT_MANAGEMENT_ENABLED=false`):
 
@@ -337,7 +345,7 @@ upgrade, until an admin presses Connect. The agent's pod stays until you also op
 Only admins of the organization `default` see this screen, and only on a team install you run
 yourself in a cluster the chart set up. Elsewhere it says **Not available here**. On a trial license
 it also shows **Required on a trial**, with what is and is never shared, and offers no Stop, Cancel
-or Disconnect. When that trial has become a paid license, it says **Shared until OpenBot restarts**
+or Disconnect. When that trial has become an annual license, it says **Shared until OpenBot restarts**
 instead, until you restart OpenBot. It shows one of these states:
 
 | State | What it means | What you can do |
