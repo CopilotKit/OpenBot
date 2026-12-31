@@ -1,4 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
+import { IconCopy } from "@/components/icons";
+import { copyText } from "@/components/settings/linked-accounts";
 import {
   ApprovalDetails,
   QuestionAnswers,
@@ -9,6 +12,7 @@ import { PausedRunAnswer } from "@/components/tasks-list/paused-run-answer";
 import { PlaceLink } from "@/components/tasks-list/place-link";
 import type { TaskListEntry } from "@/lib/api/generated/model";
 import { inBackground } from "@/lib/in-background";
+import { type EntryResult, resultToCopy } from "@/lib/inbox/model";
 import { failureSaid } from "@/lib/load-failure";
 import {
   resolveTaskMutationOptions,
@@ -125,6 +129,37 @@ function WaitBody({ entry }: { entry: TaskListEntry }) {
   );
 }
 
+/**
+ * Copy, on a finished result: its text on the clipboard, the button saying Copied once it is, and a
+ * line saying so when the browser refused, so the person can select it themselves. Copying changes
+ * nothing on the list: it is still for review until Mark done.
+ */
+function CopyResult({ result }: { result: EntryResult }) {
+  const [copied, setCopied] = useState<boolean | null>(null);
+  const what = result.label ? `Copy ${result.label}` : "Copy";
+  return (
+    <>
+      <button
+        aria-label={what}
+        className="inbox-act"
+        data-copy-result=""
+        onClick={async () =>
+          setCopied(await copyText(result.text, navigator.clipboard))
+        }
+        type="button"
+      >
+        <IconCopy aria-hidden="true" />
+        <span aria-live="polite">{copied ? "Copied" : what}</span>
+      </button>
+      {copied === false ? (
+        <span className="inbox-answer-error" role="alert">
+          Couldn't copy. Select it and copy it yourself.
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 function TaskBody({ entry }: { entry: TaskListEntry }) {
   const resolve = useMutation({
     ...resolveTaskMutationOptions(queryClient),
@@ -139,6 +174,7 @@ function TaskBody({ entry }: { entry: TaskListEntry }) {
   const error = resolve.error ?? keep.error ?? retry.error;
   const isTask = entry.kind === "task";
   const summary = entry.looksDone?.note || entry.detail;
+  const copy = resultToCopy(entry);
   // The row's title is right above, so what opens starts with what the Bot says (as the design's
   // review does), and that takes the keyboard's focus. With nothing said, a heading for a screen
   // reader takes it instead.
@@ -154,6 +190,7 @@ function TaskBody({ entry }: { entry: TaskListEntry }) {
         </h3>
       )}
       <div className="inbox-answer-actions">
+        {copy ? <CopyResult result={copy} /> : null}
         {isTask && entry.ask === "retry" ? (
           <button
             className="inbox-act"

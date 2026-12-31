@@ -237,6 +237,22 @@ export function nextFocus(
   return null;
 }
 
+/**
+ * A finished task's result, as its server sends it for Copy: the text itself, and a short word for
+ * what it is ("correction", "agenda"), or null for a plain Copy. A server that sends none (any from
+ * before it) gives no Copy button.
+ */
+export type EntryResult = { text: string; label: string | null };
+
+/** What Copy puts on the clipboard for this row, or null when there is nothing to copy. */
+export function resultToCopy(
+  entry: TaskListEntry & { result?: EntryResult | null },
+): EntryResult | null {
+  const result = entry.result;
+  if (entry.kind !== "task" || !result?.text?.trim()) return null;
+  return { text: result.text, label: result.label?.trim() || null };
+}
+
 /** How long the Dismissed bar stays: 6.5 s, started again whenever it is hovered or focused at its end. */
 export const UNDO_MS = 6_500;
 

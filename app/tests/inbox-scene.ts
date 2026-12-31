@@ -90,6 +90,9 @@ export const FINDING: CheckInItem = {
 export const RESULT_ENTRY = "task:fix_link";
 export const RESULT_NOTE =
   "The new link works. The 2 PM email is unchanged. Replace /pricing-preview with /pricing, keep the campaign tags and send a test to Marketing.";
+/** What Copy puts on the clipboard for it: the correction itself. */
+export const RESULT_TEXT =
+  "Replace /pricing-preview with /pricing, keep the campaign tags and send a test to Marketing.";
 
 function entry(
   given: Partial<TaskListEntry> & { id: string; title: string },
@@ -222,23 +225,27 @@ export function needsYou(scene: Scene): TaskListEntry[] {
           "10:51",
           1,
         )
-      : entry(
-          {
-            id: RESULT_ENTRY,
-            title: FINDING.title,
-            detail: "Correction ready",
-            ask: "review",
-            taskId: "fix_link",
-            conversationId: "conv_fix_link",
-            looksDone: {
-              botId: BOT.campaign.id,
-              note: RESULT_NOTE,
-              at: at("10:58"),
+      : Object.assign(
+          entry(
+            {
+              id: RESULT_ENTRY,
+              title: FINDING.title,
+              detail: "Correction ready",
+              ask: "review",
+              taskId: "fix_link",
+              conversationId: "conv_fix_link",
+              looksDone: {
+                botId: BOT.campaign.id,
+                note: RESULT_NOTE,
+                at: at("10:58"),
+              },
             },
-          },
-          "campaign",
-          "10:58",
-          1,
+            "campaign",
+            "10:58",
+            1,
+          ),
+          // The result itself, for Copy (S4's `result`).
+          { result: { text: RESULT_TEXT, label: "correction" } },
         );
   return [first, ...TODAYS(2)];
 }
