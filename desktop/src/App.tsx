@@ -15,6 +15,7 @@ import { handover, leaveFor } from "./handover";
 import { currentChoice, DEFAULT_HARNESS, type HarnessChoice } from "./harness";
 import { isHttpEndpointUrl } from "./http-endpoint-url";
 import {
+  type DataKept,
   firstRunRows,
   LocalIntelligence,
   type LocalStartable,
@@ -35,6 +36,13 @@ import {
   updateRoomShort,
 } from "./localReadiness";
 import {
+  MoveConfirm,
+  moveEnded,
+  moveWaitingNow,
+  NO_MOVE_WAITING,
+  type ToConfirm,
+} from "./MoveConfirm";
+import {
   askMoveOffer,
   type MoveHere,
   MoveNotices,
@@ -42,13 +50,6 @@ import {
   MoveToCloud,
   moveOffered,
 } from "./MoveToCloud";
-import {
-  MoveConfirm,
-  moveEnded,
-  moveWaitingNow,
-  NO_MOVE_WAITING,
-  type ToConfirm,
-} from "./MoveConfirm";
 import { NativeEvaluationAccount } from "./NativeEvaluationAccount";
 import { NativeStartSteps, nativeStartBegins } from "./NativePartProgress";
 import { REGULAR } from "./nativeBuild";
@@ -120,6 +121,8 @@ type AlreadyConfigured = {
   /** Reported only for an installation with a local Intelligence stack recorded. */
   launch?: { harness: HarnessChoice | null } | null;
   installation?: { harness: HarnessChoice | null } | null;
+  /** The last update stopped before it was done, and the next Start finishes it. */
+  interruptedUpdate?: boolean;
   nativeMacFreshSetup?: boolean;
   autoStart?: boolean;
   /** The local evaluation's checkpoint, when this installation has one. */
@@ -1090,6 +1093,18 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     answer: Promise<ReleaseMove | null>;
   } | null>(null);
   const [releaseDue, setReleaseDue] = useState(false);
+  // An update an earlier run didn't finish, which this Start finishes, and what the shell found of
+  // the person's data once the version before it was back (`update:data-kept`).
+  const [interruptedUpdate, setInterruptedUpdate] = useState(false);
+  const [dataKept, setDataKept] = useState<DataKept | null>(null);
+  useEffect(() => {
+    const stop = listen<DataKept>("update:data-kept", (event) =>
+      setDataKept(event.payload),
+    );
+    return () => {
+      stop.then((unlisten) => unlisten());
+    };
+  }, []);
   useEffect(() => {
     const at = root.trim();
     if (!local.running || local.at !== "wait" || !at) return;
@@ -1282,6 +1297,11 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
             // A native build starts what it set up through its own Start (`startNative`).
             if (!REGULAR) setNativeAccountRoot(found);
             if (configured.launch) savedLaunch.current = key;
+            // Said from the first screen, before the Start that finishes it asks (`upgrade_due`).
+            if (configured.launch && configured.interruptedUpdate) {
+              setInterruptedUpdate(true);
+              setReleaseDue(true);
+            }
             setStep(resumedModel && !changeAiConnection ? "connect" : "model");
           }
         }
@@ -1602,6 +1622,8 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
       } else {
         await invoke("start_stack", startWith);
       }
+      // Finished, or given up with its own notice: a later Start is not about it.
+      if (!due || outcome?.notice) setInterruptedUpdate(false);
       const returnedTo = savedLaunch.current === installationKey;
       const noticed = Boolean(outcome?.notice || intelligence.notice);
       // Not settled when it hands over: Starting stays on screen as it was, its last row running.
@@ -2828,6 +2850,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
             handOff={handOff}
             open={steps}
             releaseDue={releaseDue}
+            interrupted={interruptedUpdate ? { dataKept } : null}
             room={
               roomShort
                 ? {

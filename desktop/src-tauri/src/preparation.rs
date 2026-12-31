@@ -73,6 +73,13 @@ pub fn launch(root: &Path) -> Option<Launch> {
     (prepared_digest(root).as_deref() == Some(&record.preparation)).then_some(record.launch)
 }
 
+/// The launch record in `folder` as it was written, whatever install it was made for.
+pub fn launched(folder: &Path) -> Option<Launch> {
+    let record: Launched =
+        serde_json::from_slice(&std::fs::read(folder.join(LAUNCH)).ok()?).ok()?;
+    Some(record.launch)
+}
+
 /// Completed installation is independent of sign-in and runtime state. This passive checkpoint
 /// only selects the recovery screen; Start still verifies the assets and selected engine.
 pub fn installation(root: &Path) -> Option<Launch> {
