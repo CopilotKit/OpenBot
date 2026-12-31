@@ -4,11 +4,11 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { CONVERSATION_CALLS } from "./settings-tool-cards-conversations.calls";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * `manage_conversation`'s card holds its layout in a conversation, and reads as the conversation
@@ -141,6 +141,16 @@ const SCREENS: Screen[] = [
     name: "conversations-group",
     path: "/conversation/conversations-group",
     ready: "Who's in it now",
+  },
+  {
+    name: "conversations-archive",
+    path: "/conversation/conversations-archive",
+    ready: "Your pins now",
+  },
+  {
+    name: "conversations-driver",
+    path: "/conversation/conversations-driver",
+    ready: "Who drives it now",
   },
 ];
 

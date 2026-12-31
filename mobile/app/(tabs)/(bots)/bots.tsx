@@ -1,7 +1,7 @@
 import { router, Stack } from "expo-router";
 import { View } from "react-native";
 import { authClient } from "../../../src/auth";
-import { orderBots } from "../../../src/bot-order";
+import { inPersonalOrder } from "../../../src/bot-order";
 import {
   BotTile,
   EmptyState,
@@ -20,9 +20,20 @@ import { usePull } from "../../../src/use-pull";
 export default function Bots() {
   const { data: session } = authClient.useSession();
   const bots = useLoad(queries.bots(), Boolean(session));
-  const pull = usePull(bots.refresh);
-  // Pinned first, then the newest made or talked to, so a Bot just made is at the top.
-  const listed = orderBots((bots.data ?? []).filter((bot) => !bot.hidden));
+  const deployment = useLoad(queries.deployment(), Boolean(session));
+  // The order the person arranged on any device, where this OpenBot keeps one.
+  const order = useLoad(
+    queries.botOrder(),
+    Boolean(session) && deployment.data?.personalOrder === true,
+  );
+  const pull = usePull(async () => {
+    await Promise.all([bots.refresh(), order.refresh()]);
+  });
+  // The person's own order; else pinned first, then the newest made or talked to.
+  const listed = inPersonalOrder(
+    (bots.data ?? []).filter((bot) => !bot.hidden),
+    order.data,
+  );
   return (
     <Screen>
       <Stack.Screen

@@ -56,6 +56,7 @@ import {
   invalidatePlugins,
   setPluginGrantMutationOptions,
 } from "@/lib/plugins/mutations";
+import { NARROWEST_SHARED_APPROVAL, sendWhenLoaded } from "@/lib/audience";
 import type { PluginTool } from "@/lib/plugins/queries";
 import {
   approvalNamesNobody,
@@ -167,11 +168,9 @@ export function PluginBotPage({
   const [pendingGrant, setPendingGrant] = useState<{ ref: string } | null>(
     null,
   );
-  const [approval, setApproval] = useState<SharedUseApproval>({
-    audience: "team",
-    outsideInput: false,
-    members: [],
-  });
+  const [approval, setApproval] = useState<SharedUseApproval>(
+    NARROWEST_SHARED_APPROVAL,
+  );
   const [grantingShared, setGrantingShared] = useState(false);
   const appTitle =
     catalogue.data?.find((item) => item.key === key)?.title ??
@@ -337,6 +336,14 @@ export function PluginBotPage({
    * routes a switch flipped mid-load to the dialog: see the comment on `onCheckedChange` below.
    */
   const sharedApp = exposure.data?.apps.find((app) => app.serverId === key);
+  /*
+   * Whether the Bot holds an approval for this shared account, and the audience it needs, not read
+   * yet: the switches and Save wait for them (lib/audience.ts). A switch flipped then asked with a
+   * guess, everyone who can use the Bot, where the Bot may need only its owner, or need no asking.
+   */
+  const sharedLoading = shared && exposure.isPending;
+  /** What the consent starts at: what the Bot's sharing needs, or its owner alone where unreadable. */
+  const neededApproval = sharedApp?.needed ?? NARROWEST_SHARED_APPROVAL;
 
   /*
    * The confirm button on the shared-grant dialog: the one write a switched-on Switch is still
@@ -412,12 +419,13 @@ export function PluginBotPage({
                   <Switch
                     aria-label={`Let ${botName} call ${label}`}
                     checked={held(tool)}
-                    disabled={
+                    {...sendWhenLoaded(
+                      sharedLoading,
                       granting !== null ||
-                      pendingGrant?.ref === tool.ref ||
-                      (setGrant.isPending &&
-                        setGrant.variables?.ref === tool.ref)
-                    }
+                        pendingGrant?.ref === tool.ref ||
+                        (setGrant.isPending &&
+                          setGrant.variables?.ref === tool.ref),
+                    )}
                     onCheckedChange={(next) => {
                       setError(null);
                       /*
@@ -425,19 +433,12 @@ export function PluginBotPage({
                        * consent for what that account can do, not just for this row — and that consent
                        * is asked for once per app, not once per action. Already held for this app (an
                        * approval `exposure` already carries) takes the switch straight through below; not
-                       * yet held — including while `exposure` is still loading, which is exactly when a
-                       * stale "no approval yet" must not be trusted as the final answer — stops here and
-                       * asks first.
+                       * yet held stops here and asks first. Not flipped at all while `exposure` is
+                       * still loading (`sharedLoading`); where it failed, it asks, starting narrowest.
                        */
                       if (next && shared && !sharedApp?.approval) {
                         setPendingGrant({ ref: tool.ref });
-                        setApproval(
-                          sharedApp?.needed ?? {
-                            audience: "team",
-                            outsideInput: false,
-                            members: [],
-                          },
-                        );
+                        setApproval(neededApproval);
                         return;
                       }
                       setGrant.mutate({
@@ -496,14 +497,9 @@ export function PluginBotPage({
               appKey={key}
               appTitle={appTitle}
               botName={botName}
+              sharedLoading={sharedLoading}
               sharedNeeded={
-                shared && !sharedApp?.approval
-                  ? (sharedApp?.needed ?? {
-                      audience: "team",
-                      outsideInput: false,
-                      members: [],
-                    })
-                  : null
+                shared && !sharedApp?.approval ? neededApproval : null
               }
             />
           )}

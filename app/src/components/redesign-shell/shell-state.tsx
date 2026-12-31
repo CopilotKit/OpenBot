@@ -28,10 +28,13 @@ export type ShellState = {
   /** Whether the Bot rail shows names (248px) or orbs only (66px). Remembered on this device. */
   namesOpen: boolean;
   setNamesOpen: (open: boolean) => void;
-  /** Whether the rails are shown; Mod+B toggles them. On a small screen they open over the page. */
+  /**
+   * Mod+B. On a desktop: whether the subthread list is shown (the Bot rail always is, outside focus
+   * mode). On a small screen: whether both rails are open over the page.
+   */
   railsOpen: boolean;
   setRailsOpen: (open: boolean) => void;
-  /** Focus mode hides both rails and the side panel on a desktop (Shift+Mod+B). */
+  /** Focus mode hides both rails, on a desktop only (Shift+Mod+B). Entering it closes the side panel. */
   focusMode: boolean;
   setFocusMode: (on: boolean) => void;
   /** A small screen: the rails are an overlay with a scrim there. */
@@ -44,9 +47,16 @@ const ShellContext = createContext<ShellState | null>(null);
 
 export function useShell(): ShellState {
   const shell = useContext(ShellContext);
-  if (!shell) throw new Error("useShell is used inside the new design's frame only.");
+  if (!shell)
+    throw new Error("useShell is used inside the new design's frame only.");
   return shell;
 }
+
+/** The rails toggle: where focus goes when the control that opened something is gone. */
+export const RAILS_TOGGLE_ID = "shell-rails-toggle";
+/** Both rails, and the subthread list on its own: what the rails toggle controls. */
+export const RAILS_ID = "shell-rails";
+export const LIST_ID = "shell-subthreads";
 
 /** The phone layout, the same test as the `phone:` variant: one definition, in the tokens. */
 export const SMALL_SCREEN = PHONE;
@@ -68,7 +78,9 @@ export function useMedia(query: string): boolean {
 /** Which list the URL is in: a Bot's chat or one of its conversations shows that Bot's list. */
 function useScopeFromUrl(): ShellScope {
   const location = useRouterState({ select: (state) => state.location });
-  const channelId = /^\/(?:channel|group)\/([^/]+)/.exec(location.pathname)?.[1];
+  const channelId = /^\/(?:channel|group)\/([^/]+)/.exec(
+    location.pathname,
+  )?.[1];
   const channel = useQuery({
     ...channelQueryOptions(channelId ?? ""),
     enabled: channelId !== undefined && channelId !== "new",
@@ -88,7 +100,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const fromUrl = useScopeFromUrl();
   // Keep the last Bot's list while a page that names no Bot is open, as the rail's selection does.
   const last = useRef(fromUrl);
-  if (fromUrl.kind === "bot" || last.current.kind === "home") last.current = fromUrl;
+  if (fromUrl.kind === "bot" || last.current.kind === "home")
+    last.current = fromUrl;
   const scope = fromUrl.kind === "bot" ? fromUrl : last.current;
   const [namesOpen, setNamesOpen] = useDevicePreference(
     "names-open",
@@ -121,7 +134,12 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   return (
     <ShellContext.Provider value={state}>
       {children}
-      <div aria-live="polite" aria-atomic="true" className="sr-only" data-shell-announcer="">
+      <div
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+        data-shell-announcer=""
+      >
         {said}
       </div>
     </ShellContext.Provider>

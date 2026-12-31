@@ -148,8 +148,11 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   value, and one meaning.
 - **The new design adds its own, in `tokens/src/redesign.ts`:** `soft`, `rail`, `enabled` (a switch
   that is on), the glass (`glass-base`, `glass-light`, `glass-edge`, `draft-edge`,
-  `composer-face`, `float-tint`, `float-rim`, `saturation`), the shadows `shadow-glaze`,
-  `shadow-draft`, `shadow-dialog`, `shadow-desk` and `shadow-dock`, the type steps `text-body`,
+  `composer-face`, `float-tint`, `float-rim`, `saturation`), a settings page's fills (`page-active`
+  for the chosen row, `page-pale`, `page-line` between rows, `page-field` for a field's edge), a
+  switch's thumb (`switch-thumb`), the dimming behind the side panel and the search menu
+  (`backdrop`), the shadows `shadow-glaze`, `shadow-draft`, `shadow-dialog`, `shadow-desk`,
+  `shadow-dock` and `shadow-thumb`, the type steps `text-body`,
   `text-conversation`, `text-bubble` and `text-input`, the curved corners (below) and a finish's
   roles ([Bot finishes](#bot-finishes)). Each has a light and a dark value where it is a color, and
   outside the new design each reads the scheme's token that means the same, so a stock shadcn theme
@@ -185,6 +188,10 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   by its size, `text-13` or `text-12.5` (`SIZES` in `tokens/src/redesign.ts`), with the line
   height and tracking written beside it (`leading-[1.25] tracking-[-0.012em]`). Never
   `text-[13px]`.
+- **`cn()` knows every name.** It resolves clashing classes, and it learns the theme's text sizes,
+  corners and shadows from the token source (`THEME_NAMES` in `app/src/lib/utils.ts`), so
+  `text-13` beside a text colour keeps both. A name added to `theme.css` by hand goes in that
+  list too; `app/tests/cn-theme-names.test.ts` fails on any it doesn't know.
 - **The curved corners are named.** The message box is `rounded-composer` (28px; 26px on a phone,
   `rounded-composer-phone`), at Home `rounded-composer-home` (25px; 24px on a phone), a bubble
   `rounded-bubble` (24px; 22px), the request dock's top `rounded-dock` (24px; 21px when narrow), a

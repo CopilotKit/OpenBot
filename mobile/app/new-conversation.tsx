@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { authClient } from "../src/auth";
-import { orderBots } from "../src/bot-order";
+import { inPersonalOrder } from "../src/bot-order";
 import {
   BotOrb,
   EmptyState,
@@ -76,8 +76,16 @@ export default function NewConversation() {
   // People in To:, only where shared conversations are offered.
   const [people, setPeople] = useState<ToPerson[]>([]);
   const [typed, setTyped] = useState("");
-  // In the Bots tab's order, so a Bot just made is the first offered.
-  const listed = orderBots((bots.data ?? []).filter((bot) => !bot.hidden));
+  const deployment = useLoad(queries.deployment(), Boolean(session));
+  const order = useLoad(
+    queries.botOrder(),
+    Boolean(session) && deployment.data?.personalOrder === true,
+  );
+  // In the Bots tab's order: the person's own, or a Bot just made first.
+  const listed = inPersonalOrder(
+    (bots.data ?? []).filter((bot) => !bot.hidden),
+    order.data,
+  );
   const choosing = offered && grouping;
   const found = usePeopleSearch(typed, {
     enabled: choosing && morePeople(people),
