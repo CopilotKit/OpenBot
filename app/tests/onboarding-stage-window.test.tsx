@@ -36,6 +36,9 @@ beforeAll(() => GlobalRegistrator.register({ width: 1000, height: 800 }));
 afterEach(() => {
   cleanup();
   delete document.documentElement.dataset.desktopTitlebar;
+  // The script runs once per page; each test is a page of its own.
+  delete (window as { __openbotOverlayTitleBar?: boolean })
+    .__openbotOverlayTitleBar;
 });
 afterAll(async () => {
   await new Promise((resolve) => setTimeout(resolve, 50));
