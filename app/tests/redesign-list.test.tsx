@@ -284,7 +284,9 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
               // Measured from the list's own left edge: the design draws it at 66, after the Bot rail.
               const list = await box(page, "#chatListRail");
               expect(list.width).toBe(310);
-              const at = (one: { x: number }) => ({
+              const at = <Placed extends { x: number }>(
+                one: Placed,
+              ): Placed => ({
                 ...one,
                 x: one.x - list.x,
               });
