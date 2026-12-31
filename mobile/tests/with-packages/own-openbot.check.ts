@@ -9,7 +9,14 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isCertificateFailure, typedServer } from "../../src/server-address";
+import { readMetadata } from "../../src/oauth";
+import {
+  CLOUD,
+  findServer,
+  isCertificateFailure,
+  ownMetadata,
+  typedServer,
+} from "../../src/server-address";
 
 type Seen = { path: string; body: string; authorization: string | null };
 type Options = {
@@ -25,6 +32,8 @@ function openBot(name: string, options: Options = {}) {
   const seen: Seen[] = [];
   /** Where it says tokens are exchanged. Its own address, unless a test moves it. */
   let tokensAt = "";
+  /** Where it says people sign in. Its own address, unless a test moves it. */
+  let signInAt = "";
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -47,7 +56,7 @@ function openBot(name: string, options: Options = {}) {
         case "/.well-known/oauth-authorization-server/api/auth":
           if (options.noMetadata) break;
           return Response.json({
-            authorization_endpoint: `${origin}/api/auth/oauth2/authorize`,
+            authorization_endpoint: `${signInAt || origin}/api/auth/oauth2/authorize`,
             token_endpoint: `${tokensAt || origin}/api/auth/oauth2/token`,
             revocation_endpoint: `${tokensAt || origin}/api/auth/oauth2/revoke`,
             scopes_supported: ["offline_access", "openbot"],
@@ -81,6 +90,9 @@ function openBot(name: string, options: Options = {}) {
     seen,
     moveTokensTo: (to: string) => {
       tokensAt = to;
+    },
+    moveSignInTo: (to: string) => {
+      signInAt = to;
     },
     stop: () => server.stop(true),
   };
@@ -134,6 +146,7 @@ beforeEach(() => {
   cloud.seen.length = 0;
   company.seen.length = 0;
   company.moveTokensTo("");
+  company.moveSignInTo("");
 });
 
 test("nobody who chooses nothing notices: the app opens on the OpenBot it was built for, and keeps its sign-in where it always has", async () => {
@@ -210,6 +223,114 @@ test("a chosen OpenBot that later names another address for its tokens is not se
   const again = await start("sign-in");
   expect(again.error).toBeTruthy();
   expect(elsewhere.seen).toEqual([]);
+});
+
+test("an OpenBot whose sign-in page is at another address can't be chosen, nor signed in to once chosen, and nothing is asked there", async () => {
+  const elsewhere = openBot("elsewhere");
+  others.push(elsewhere);
+  company.moveSignInTo(elsewhere.origin);
+  const refused = await start("connect", company.origin);
+  expect(refused.error ?? "").toMatch(/ask whoever runs it to update/i);
+  expect(refused.asked).toEqual([]);
+  expect(held()).toEqual({});
+
+  company.moveSignInTo("");
+  await start("connect", company.origin);
+  company.moveSignInTo(elsewhere.origin);
+  const signedIn = await start("sign-in");
+  expect(signedIn.serverUrl).toBe(company.origin);
+  expect(signedIn.error).toBeTruthy();
+  expect(signedIn.asked).toEqual([]);
+  expect(elsewhere.seen).toEqual([]);
+});
+
+/** The metadata of an OpenBot at `origin` that names `signIn` and `signOut` for the browser, as the app holds it. */
+const heldTo = (origin: string, signIn: string, signOut?: string) =>
+  ownMetadata(
+    readMetadata(
+      {
+        authorization_endpoint: `${signIn}/api/auth/oauth2/authorize`,
+        token_endpoint: `${origin}/api/auth/oauth2/token`,
+        ...(signOut
+          ? { end_session_endpoint: `${signOut}/api/auth/end-session` }
+          : {}),
+        scopes_supported: ["offline_access", "openbot"],
+        code_challenge_methods_supported: ["S256"],
+      },
+      true,
+    ),
+    origin,
+  );
+
+test("a page for the browser is on the chosen OpenBot or a sibling name of it, as OpenBot Desktop holds it", () => {
+  const api = "https://api.openbot.example";
+  for (const [origin, page] of [
+    [api, api],
+    [api, "https://my.openbot.example"],
+    [api, "https://MY.OpenBot.Example:443"],
+    ["https://openbot.example", "https://openbot.example"],
+    ["https://api.openbot.example:8443", "https://my.openbot.example:8443"],
+    ["http://127.0.0.1:3001", "http://127.0.0.1:3001"],
+  ] as const) {
+    const own = heldTo(origin, page, page);
+    expect(own?.authorizationEndpoint).toStartWith(page);
+    expect(own?.endSessionEndpoint).toStartWith(page);
+  }
+  for (const [origin, page] of [
+    [api, "https://elsewhere.example"],
+    [api, "https://my.elsewhere.example"],
+    // The parent itself, and a name further down.
+    [api, "https://openbot.example"],
+    [api, "https://a.my.openbot.example"],
+    [api, "http://my.openbot.example"],
+    [api, "http://api.openbot.example"],
+    [api, "https://my.openbot.example:8443"],
+    // A parent with no dot in it is nobody's own.
+    ["https://openbot.example", "https://other.example"],
+    // An IP address has no parent.
+    ["https://10.1.2.3", "https://11.1.2.3"],
+    ["https://[2001:db8::1]", "https://[2001:db8::2]"],
+  ] as const) {
+    expect(heldTo(origin, page)).toBeNull();
+    // A sign-out page there is left out, and the OpenBot is still one to sign in to.
+    const own = heldTo(origin, origin, page);
+    expect(own?.authorizationEndpoint).toStartWith(origin);
+    expect(own).not.toHaveProperty("endSessionEndpoint");
+  }
+});
+
+test("OpenBot Cloud is found with its sign-in page on either of its names", async () => {
+  const real = globalThis.fetch;
+  try {
+    for (const page of ["https://my.open.bot", CLOUD]) {
+      const asked: string[] = [];
+      globalThis.fetch = (async (address: string) => {
+        const url = new URL(address);
+        asked.push(`${url.origin}${url.pathname}`);
+        if (url.pathname === "/deployment")
+          return Response.json({ edition: "team", api: ["v2"] });
+        if (url.pathname.startsWith("/.well-known/"))
+          return Response.json({
+            authorization_endpoint: `${page}/authorize`,
+            token_endpoint: `${CLOUD}/token`,
+            scopes_supported: ["offline_access", "openbot"],
+            code_challenge_methods_supported: ["S256"],
+          });
+        return Response.json({ url: `${page}/sign` });
+      }) as unknown as typeof fetch;
+      const found = await findServer(CLOUD, {
+        deploymentPath: "/deployment",
+        development: false,
+        release: undefined,
+        headers: {},
+        offline: async () => false,
+      });
+      expect(found).toBe(CLOUD);
+      expect(asked.at(-1)).toBe(`${page}/authorize`);
+    }
+  } finally {
+    globalThis.fetch = real;
+  }
 });
 
 test("an address whose OpenBot answers apps elsewhere leads there, once, and that one is checked", async () => {
