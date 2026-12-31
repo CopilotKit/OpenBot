@@ -101,7 +101,12 @@ const NEVER = () => false;
 /** The Bots the person can tag, by id, from the Bot list the screen already reads. */
 export function scopeBots(
   profiles:
-    | readonly { id: string; name: string; avatarSeed?: string | null }[]
+    | readonly {
+        id: string;
+        name: string;
+        avatarSeed?: string | null;
+        finish?: string | null;
+      }[]
     | undefined,
 ): ReadonlyMap<string, ScopeBot> {
   return new Map(
@@ -111,6 +116,7 @@ export function scopeBots(
         id: profile.id,
         name: profile.name,
         seed: profile.avatarSeed ?? profile.id,
+        finish: profile.finish ?? null,
       },
     ]),
   );
@@ -263,8 +269,8 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
   };
 
   return {
-    // The Bot's saved finish joins its seed once the Bot carries one.
-    finish: finishAttributes(lead.seed)["data-finish"],
+    // The finish somebody chose for the Bot, else its seed's.
+    finish: finishAttributes(lead.seed, lead.finish)["data-finish"],
     transcriptLabel:
       place.kind === "main" ? `Chat with ${lead.name}` : `Subthread, ${title}`,
     hiddenMessages: hidden,

@@ -93,6 +93,8 @@ export type RequestDockOptions = {
   botName: string;
   /** A Bot's avatar seed, which picks its finish until it has one of its own; else its id. */
   seedOf?: (botId: string) => string | undefined;
+  /** The finish somebody chose for a Bot, which wins over its seed's; null or absent: none chosen. */
+  savedFinishOf?: (botId: string) => string | null | undefined;
   /** Whether the conversation can take answers: a deleted Bot's can't. */
   active: boolean;
   /**
@@ -589,7 +591,10 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   /** The finish of the Bot that asks (else the conversation's Bot): its colour on what it asks. */
   const finishOf = (request: BotRequest | null | undefined) => {
     const asker = request?.askingBotId ?? request?.botId ?? botId;
-    return finishAttributes(options.seedOf?.(asker) ?? asker);
+    return finishAttributes(
+      options.seedOf?.(asker) ?? asker,
+      options.savedFinishOf?.(asker),
+    );
   };
 
   const row = (id: string) => {
