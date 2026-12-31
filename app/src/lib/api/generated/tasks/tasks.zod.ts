@@ -1452,6 +1452,12 @@ export const ListTaskListEntriesResponse = zod.object({
                     .describe(
                       "What its orb is drawn from, or null for its id.",
                     ),
+                  finish: zod
+                    .string()
+                    .optional()
+                    .describe(
+                      "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+                    ),
                   role: zod
                     .string()
                     .describe(
@@ -1844,6 +1850,12 @@ export const KeepTaskOpenResponse = zod
               .string()
               .nullish()
               .describe("What its orb is drawn from, or null for its id."),
+            finish: zod
+              .string()
+              .optional()
+              .describe(
+                "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+              ),
             role: zod
               .string()
               .describe(
@@ -2474,6 +2486,12 @@ export const GetMorningBriefResponse = zod
                       .describe(
                         "What its orb is drawn from, or null for its id.",
                       ),
+                    finish: zod
+                      .string()
+                      .optional()
+                      .describe(
+                        "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+                      ),
                     role: zod
                       .string()
                       .describe(
@@ -2549,6 +2567,12 @@ export const GetMorningBriefResponse = zod
                               .nullish()
                               .describe(
                                 "What its orb is drawn from, or null for its id.",
+                              ),
+                            finish: zod
+                              .string()
+                              .optional()
+                              .describe(
+                                "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
                               ),
                             role: zod
                               .string()
@@ -2810,6 +2834,12 @@ export const GetMorningBriefResponse = zod
                       .describe(
                         "What its orb is drawn from, or null for its id.",
                       ),
+                    finish: zod
+                      .string()
+                      .optional()
+                      .describe(
+                        "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+                      ),
                     role: zod
                       .string()
                       .describe(
@@ -2887,6 +2917,12 @@ export const GetMorningBriefResponse = zod
                               .nullish()
                               .describe(
                                 "What its orb is drawn from, or null for its id.",
+                              ),
+                            finish: zod
+                              .string()
+                              .optional()
+                              .describe(
+                                "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
                               ),
                             role: zod
                               .string()
@@ -3248,6 +3284,12 @@ export const RestoreTaskListEntryResponse = zod
               .string()
               .nullish()
               .describe("What its orb is drawn from, or null for its id."),
+            finish: zod
+              .string()
+              .optional()
+              .describe(
+                "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+              ),
             role: zod
               .string()
               .describe(
@@ -3589,6 +3631,12 @@ export const ListTaskListHistoryResponse = zod.object({
                     .nullish()
                     .describe(
                       "What its orb is drawn from, or null for its id.",
+                    ),
+                  finish: zod
+                    .string()
+                    .optional()
+                    .describe(
+                      "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
                     ),
                   role: zod
                     .string()
@@ -3951,6 +3999,12 @@ export const DismissTaskListEntryResponse = zod
               .string()
               .nullish()
               .describe("What its orb is drawn from, or null for its id."),
+            finish: zod
+              .string()
+              .optional()
+              .describe(
+                "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+              ),
             role: zod
               .string()
               .describe(
