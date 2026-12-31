@@ -1694,9 +1694,9 @@ The chart values:
 
 | Value (`openbot.` prefix on the bundle) | Default | Meaning |
 | --- | --- | --- |
-| `management.enabled` | `true` | Installs the management agent, and the server connects the install by itself with its license. `false` opts out: no agent, no network policy peer for it, and the server never connects on its own. A [trial license](managed-upgrades.md#on-a-trial-license) needs `true`. |
+| `management.enabled` | `true` | Installs the management agent, and the server connects the install by itself with its license. `false` opts out: no agent, no network policy peer for it, and the server never connects on its own. A [trial license](managed-upgrades.md#on-a-trial-license) needs `true`, and so does the [monthly plan](using-openbot.md#when-your-company-pays-for-openbot-by-the-month). |
 | `management.agent.enabled` | unset (follows `management.enabled`) | `false` keeps management on with the agent left out of this release, for the `openbot-agent` release, which runs upgrades, to take over. |
-| `server.managementEnrollment.enabled` | `true` | Shows Admin → Managed updates to admins of `default` and turns on the server's internal port, where the agent collects its one-time token. `management.enabled` needs it. `false` (with `management.enabled=false`) hides the screen. A trial license needs `true`. |
+| `server.managementEnrollment.enabled` | `true` | Shows Admin → Managed updates to admins of `default` and turns on the server's internal port, where the agent collects its one-time token. `management.enabled` needs it. `false` (with `management.enabled=false`) hides the screen. A trial license needs `true`, and so does the monthly plan. |
 | `server.managementEnrollment.tokenReview` | `false` | Checks the agent's service account token with the TokenReview API, for a cluster that removed the default service account issuer discovery binding. Grants the server's service account `system:auth-delegator`. |
 
 The chart sets the server's environment from them. You don't set these by hand:

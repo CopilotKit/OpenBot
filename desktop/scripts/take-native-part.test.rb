@@ -1,7 +1,8 @@
 # take-native-part.rb, run as the script itself through scripts/gh.sh, with a `gh` that answers from
 # files as GitHub's API does. A run with one part for the target is taken; two targets, another
-# target, none, another commit and a run that is not green are refused. No output, passing or
-# refused, holds an artifact's name, the repository or the commit.
+# target, none, another commit and a run that is not green are refused. So is either part when its run
+# is of another workflow, commit, branch or event, or doesn't say. No output, passing or refused,
+# holds an artifact's name, the repository or the commit.
 #
 #   ruby desktop/scripts/take-native-part.test.rb   (needs bash, zip and unzip)
 require "digest"
@@ -32,7 +33,13 @@ def built(target, commit: COMMIT, sums: true)
     artifacts
 end
 
-def take(root, artifacts, part: "intelligence", conclusion: "success")
+# What GitHub says of a good run of each part's workflow.
+RUNS = %w[intelligence backend].to_h do |part|
+    [part, { "event" => "workflow_dispatch", "head_branch" => "main", "conclusion" => "success", "head_sha" => COMMIT,
+             "path" => ".github/workflows/native-#{part}-part.yml" }.freeze]
+end.freeze
+
+def take(root, artifacts, part: "intelligence", record: RUNS.fetch(part))
     dir = Dir.mktmpdir("run-", root)
     answers = FileUtils.mkdir_p(File.join(dir, "answers")).first
     listed = artifacts.each_with_index.map do |(name, files), id|
@@ -43,7 +50,7 @@ def take(root, artifacts, part: "intelligence", conclusion: "success")
         File.rename("#{zip}.zip", zip)
         { "id" => id, "name" => name, "digest" => "sha256:#{Digest::SHA256.file(zip).hexdigest}" }
     end
-    File.write(File.join(answers, "run"), JSON.generate("event" => "workflow_dispatch", "head_branch" => "main", "conclusion" => conclusion))
+    File.write(File.join(answers, "run"), JSON.generate(record))
     File.write(File.join(answers, "artifacts"), JSON.generate("artifacts" => listed))
     gh = File.join(dir, "gh")
     File.write(gh, <<~SH)
@@ -82,8 +89,21 @@ Dir.mktmpdir("take-native-part-") do |root|
         ok, output, files = take(root, artifacts)
         check(name, !ok && output.include?(words) && files.empty?, output)
     end
-    ok, output, = take(root, built(MAC), conclusion: "failure")
+    ok, output, = take(root, built(MAC), record: RUNS["intelligence"].merge("conclusion" => "failure"))
     check("a run that is not green is refused", !ok && output.include?("not a green run"), output)
+    RUNS.each do |part, run|
+        {
+            "head_sha" => ["d" * 40, "not at the commit asked for"],
+            "path" => [RUNS.except(part).values.first["path"], "its run is not of the"],
+            "head_branch" => ["other", "not a green run of main started by hand"],
+            "event" => ["push", "not a green run of main started by hand"],
+        }.each do |field, (other, words)|
+            { "another #{field}" => run.merge(field => other), "no #{field}" => run.except(field) }.each do |what, record|
+                ok, output, files = take(root, built(MAC, sums: part == "intelligence"), part: part, record: record)
+                check("the #{part} part is refused when its run has #{what}", !ok && output.include?(words) && files.empty?, output)
+            end
+        end
+    end
     ok, output, = take(root, built(MAC)) { |env| env.merge("PART_RUN" => "8") }
     check("a run GitHub does not have is refused", !ok && output.include?("did not answer"), output)
 end

@@ -12,9 +12,9 @@
 > turned off: see [what a trial shares](managed-upgrades.md#on-a-trial-license). A trial connects
 > with nobody approving it.
 >
-> With a paid license, to turn it off, set `management.enabled=false` on the `openbot` chart
+> With an annual license, to turn it off, set `management.enabled=false` on the `openbot` chart
 > (`openbot.management.enabled=false` on `openbot-bundle`), or press Disconnect on Admin → Managed
-> updates. [CopilotKit management on Kubernetes](managed-upgrades.md) lists what is sent.
+> updates. [CopilotKit management on Kubernetes](managed-upgrades.md) says more.
 
 > **An OpenBot your company runs checks GitHub for a newer release.** Once a day the server reads
 > the newest release of the repository it was built from, and that release's signed security floor,

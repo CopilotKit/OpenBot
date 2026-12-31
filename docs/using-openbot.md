@@ -933,7 +933,7 @@ before it changes anything, every time.
 ## When a payment doesn't go through
 
 On OpenBot Cloud, Bots keep running for 14 days after a payment fails, and a warning at the top of the
-page tells everyone.
+page tells everyone. It's the same on an OpenBot your company runs itself and pays for by the month.
 
 - **For the first 7 days** you can close the warning. Until you do, it stays on every page and on every
   device. Once closed, it comes back when you next sign in, and once a day while you stay signed in.
@@ -948,16 +948,18 @@ its **×** and it stays closed for the rest of the day, for you only.
 
 ### While OpenBot is read-only
 
-OpenBot is read-only after a failed payment that nobody put right in time. A bar on every page says so.
+OpenBot is read-only after a failed payment that nobody put right in time. An OpenBot your company runs
+itself is read-only too after a trial that ended with no card, and once a cancelled plan's paid time has
+run out. A bar on every page says which.
 
 - **What still works:** you can sign in and out, and read, search, download and export everything. Admins
   can still remove people and delete things. Nothing was deleted.
 - **What's off:** whatever starts a Bot. You can't send a message, run a task, a routine, a goal or a
   check-in, start a voice call, or invite people. Press one of those and OpenBot says why and what to do.
   Routines and check-ins don't run on their schedule either.
-- **To turn it on again,** an owner or an admin presses **Update your card** in the bar and pays. OpenBot
-  opens again by itself, usually within a minute or two, on every page people have open. If it doesn't,
-  press **Check again**.
+- **To turn it on again,** an owner or an admin presses the button in the bar (**Add a card**, **Update
+  your card** or **Start the plan again**) and pays. OpenBot opens again by itself, usually within a
+  minute or two, on every page people have open. If it doesn't, press **Check again**.
 
 ## Move around
 
@@ -1149,7 +1151,8 @@ the newer image. Before the first Start has downloaded an image, these checks do
 
 An OpenBot your company runs itself works under a license with an end date, a trial or a paid one.
 Only its admins are told about it. OpenBot Cloud has no license to renew, and OpenBot Desktop renews
-its own (below).
+its own (below). Paying by the month with a card works differently:
+[When your company pays for OpenBot by the month](#when-your-company-pays-for-openbot-by-the-month).
 
 **See when it ends.** Open **Admin settings**, then **License**. It says whether you're on a trial or
 a paid license, the day it ends and how many days are left. A bar at the top of OpenBot says the same:
@@ -1170,10 +1173,18 @@ this OpenBot is connected to CopilotKit, a renewed license or more time on a tri
 usually within the hour. The new end date shows on the License page with no restart, and there's no key
 to put in. An OpenBot that isn't connected keeps the key it has: put the new one in by hand, as below.
 
-**What happens at the end.** If no renewal came, OpenBot and its Bots keep working, but OpenBot won't
-start again after its next restart until a new key is in. So put one in before then. Nothing is lost
-if you're late. Need more time, or want to buy? Email
-[sales@copilotkit.ai](mailto:sales@copilotkit.ai) for a new key.
+**What happens at the end.** It depends on how your company pays:
+
+- **On the monthly plan**, an admin adds a card on the License page, and there's no key to put in while
+  OpenBot is connected. If the trial ends with no card, OpenBot is read-only: people can sign in and read
+  everything, but no Bot runs until an admin pays. Nothing is deleted. The same happens when a failed
+  payment isn't put right in time, or the plan is cancelled and its paid time runs out. See
+  [When your company pays for OpenBot by the month](#when-your-company-pays-for-openbot-by-the-month).
+- **On any other license**, if no renewal came, OpenBot and its Bots keep working, but OpenBot won't
+  start again after its next restart until a new key is in. So put one in before then. Nothing is lost
+  if you're late. Where the License page has **Add a card**, that's how you buy. Otherwise, need more
+  time, or want to buy? Email
+  [sales@copilotkit.ai](mailto:sales@copilotkit.ai) for a new key.
 
 **Ask for more time.** Press **Ask for more time** in the bar or on the License page, add a message if
 you want to, and press **Send request**. It sends your name and email address to OpenBot by
@@ -1186,7 +1197,8 @@ sent, OpenBot says who to write to instead.
 1. Get the key with `npx --yes copilotkit@latest license --print`, or from
    [the license key page](https://dashboard.operations.copilotkit.ai/openbot/license) in your browser,
    or use the key you were sent. Once the license has ended, neither has a new key for you until you
-   have more time or a new plan: email [sales@copilotkit.ai](mailto:sales@copilotkit.ai).
+   have more time or a new plan. Where the License page has **Add a card**, press that first. Otherwise,
+   email [sales@copilotkit.ai](mailto:sales@copilotkit.ai).
 2. Replace `licenseToken` in `~/openbot-secrets.yaml` with it. It takes only the key, the part after
    `COPILOTKIT_LICENSE_TOKEN=`.
 3. Upgrade OpenBot with the same values files you installed it with, keeping the version you run now,
@@ -1220,6 +1232,66 @@ our license". The request asks you first, with exactly what is sent. A Bot can't
 who isn't an admin, and says so. It does both only in
 [a conversation of your own](how-openbot-works.md#what-a-bot-shows-only-to-you), never one other people
 read.
+
+## When your company pays for OpenBot by the month
+
+An OpenBot your company runs itself can be on a monthly plan, paid by card. **Admin settings**, then
+**License**, says **Trial** or **Monthly plan** where it is. The license then renews by itself through
+managed updates, so there's no key to put in while OpenBot is connected.
+
+**Who counts.** A person is active in a month when they start at least one Bot run that gets an answer, from an OpenBot app or a chat app such as Slack or Microsoft Teams. Each person counts once a month on each server. Signing in, runs that fail, runs started through the API, routines that run on their schedule and other work Bots start by themselves, guests and Bots don't count.
+
+**What it costs.** You pay for the people who were active in the month, plus any model fee. The billing
+page has the prices before you add a card, and this month so far and your invoices once you pay. An admin
+opens it from **Admin settings**, then **License**. **More than 100 people?** Write to
+[sales@copilotkit.ai](mailto:sales@copilotkit.ai) to agree a price. Nobody is blocked
+in the meantime.
+
+**During the trial.** Admins see a bar at the top with the day the trial ends and the days left. Press
+**Add a card** there or on the License page: the billing page opens in your browser. Adding a card
+doesn't end the trial early. The License page then says **Your card is on file** and the day you're
+charged from, and the bar goes away. **Ask for more time** is there too.
+
+**When a payment fails.** Bots keep running for 14 days, and everybody who uses OpenBot sees a warning. It
+and the License page say the day Bots stop if nothing changes. See
+[When a payment doesn't go through](#when-a-payment-doesnt-go-through).
+
+**When OpenBot is read-only.** If the trial ends with no card, a failed payment isn't put right in time, or
+the plan is cancelled and its paid time runs out, no Bot runs until an admin pays, and everything can still
+be read. See [While OpenBot is read-only](#while-openbot-is-read-only). OpenBot asks about the payment as
+soon as the admin comes back from the billing page. If somebody paid somewhere else, press **Check again**.
+After a trial, an admin can also press **Ask for more time**.
+
+**If you cancel.** On the License page an admin presses **Open billing**, then **Cancel plan** on the
+billing page. OpenBot works to the end of the time you paid for. Until then the License page says
+the day your plan ends, with **Keep your plan**.
+
+**If OpenBot isn't connected.** The license renews through managed updates, so an OpenBot on the monthly
+plan has to be connected. While the trial runs, the button is **Open managed updates**: connect it there
+first, then add a card. Once the trial has ended, or OpenBot is read-only, the card comes first:
+
+1. Press **Add a card** (or **Update your card**, or **Start the plan again**) and pay on the billing
+   page.
+2. Come back to OpenBot. Once it has heard of the payment, Bots run again, and it takes you to **Admin
+   settings**, then **Managed updates**.
+3. Press **Connect**, then approve the code. An admin of the organization your license belongs to does this
+   once. OpenBot gets its new key by itself, with no restart.
+
+Until it's connected, admins see a bar at the top with **Connect**.
+Closing it hides it for the rest of the day, for you only. Once you're on the monthly plan, managed updates
+stay connected.
+
+If you can't connect that way, put in a new key. An older trial that has ended needs one too, and its
+License page says so. Create the key on
+[your OpenBot license page](https://dashboard.operations.copilotkit.ai/openbot/license), where it's shown
+once, then follow steps 2 and 3 of **Put in a new key**, under
+[When your company's OpenBot license ends](#when-your-companys-openbot-license-ends). After OpenBot has
+restarted, approve the code under **Managed updates**.
+
+**Ask your Bot.** An admin can ask any Bot "how long is left on our trial?" or "why does OpenBot say a
+payment failed?". It answers about your license only in
+[a conversation of your own](how-openbot-works.md#what-a-bot-shows-only-to-you). A Bot can't
+pay, or add or change a card: it tells you where to do it yourself.
 
 ## When OpenBot Desktop's license can't renew
 
@@ -1440,7 +1512,9 @@ number of days before ("+18% vs the 30 days before"):
   events that reached it but didn't meet their condition ("4 skipped by their condition").
 - **Estimated spend**: what its runs cost at each model's list price, and the model most of it went
   to ("Mostly Claude Sonnet 5.5"). It is an estimate: what a provider bills can differ, and a model
-  with no known price adds nothing.
+  with no known price adds nothing to it. If your company
+  [pays for OpenBot by the month](#when-your-company-pays-for-openbot-by-the-month), OpenBot's own
+  bill uses Claude Opus list prices where a model has no known price.
 
 Under them, a bar for each day's conversations, and **Most active**: the five people who had the
 most conversations with it. Days are UTC. Bot Admin home shows the same for every Bot together over
