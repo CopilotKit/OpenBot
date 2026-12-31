@@ -66,8 +66,8 @@ export type MainChatViewInput = {
   isAnswered?: (requestId: string) => boolean;
   /** Whether a request shows in the dock: its question doesn't count as unread. */
   inDock?: (requestId: string) => boolean;
-  /** Scrolls the waiting card into view, for the driver bar's Review button. */
-  onReview?: () => void;
+  /** Brings the waiting request forward where it is decided, for the driver bar's Review button. */
+  onReview?: (requestId: string) => void;
 };
 
 export type MainChatView = {
@@ -342,7 +342,14 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
               bot={lead}
               computerStep={input.computerStep === true}
               onTakeOver={takeOverNow}
-              {...(input.onReview ? { onReview: input.onReview } : {})}
+              {...(input.onReview &&
+              waiting.kind !== "none" &&
+              waiting.requestId
+                ? {
+                    onReview: () =>
+                      waiting.requestId && input.onReview?.(waiting.requestId),
+                  }
+                : {})}
               pending={takeOver.pending}
               waiting={waiting}
             />
