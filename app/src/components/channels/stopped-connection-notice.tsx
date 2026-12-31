@@ -244,8 +244,9 @@ function drawn(
  * (refusal-of.ts), and says the row's line. Cursor's own-key failure is one notice the same way: a
  * title, a line and the provider's message.
  *
- * CHECK AGAIN, for the marks a provider's own answer or silence made (`CHECKED_AGAIN`): one real model call with the connection's key (checkAiConnection, or
- * checkPersonalAiConnection for a person's own). Checking says so on its button; still broken draws
+ * CHECK AGAIN, for the marks a provider's own answer or silence made (`CHECKED_AGAIN`): one real
+ * model call with the connection's key (checkAiConnection, or checkPersonalAiConnection for a
+ * person's own). Checking says so on its button; still broken draws
  * the new sentence, which may differ, under the new problem's title; working again says so and reads
  * the conversation's model choice and refused turns again. Leading assistants never retry these by
  * themselves and say what to fix: Claude Code's "Credit balance too low · Add funds" and "Invalid API
@@ -341,8 +342,9 @@ export function StoppedConnectionNotice({
       (sameTrouble && SAID_BY_OPENBOT.has(slot?.kind ?? "")));
   /*
    * The card takes the place of the row above it when the server's sentence is the row's own, or both
-   * are the same trouble: the refusal is this card. Once taken it keeps the place while it is drawn, through a check that
-   * answers a new sentence or says it works again, since the row's words are no longer true then.
+   * are the same trouble: the refusal is this card. Once taken it keeps the place while it is drawn,
+   * through a check that answers a new sentence or says it works again, since the row's words are no
+   * longer true then.
    */
   const matches =
     slot !== null &&
@@ -415,7 +417,9 @@ export function StoppedConnectionNotice({
     takes || !said.includes(problem.detail) || answer !== undefined;
   // The row's own line while nothing newer is known: it has the provider's words.
   const line =
-    takes && sameTrouble && answer === undefined ? slot?.line : problem.detail;
+    takes && slot && sameTrouble && answer === undefined
+      ? slot.line
+      : problem.detail;
   // What the row offered for the turn itself, kept while the card stands in its place.
   const ways = takes ? slot?.ways : null;
   return (
