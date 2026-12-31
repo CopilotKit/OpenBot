@@ -1,6 +1,9 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+
+// These fixtures start Bun subprocesses. Keep the repository minimum for process tests.
+setDefaultTimeout(15_000);
 
 const root = resolve(import.meta.dir, "..");
 const preload = join(root, "tests/support/browser-guest-preload.ts");

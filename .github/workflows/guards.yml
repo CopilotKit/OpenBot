@@ -151,6 +151,9 @@ jobs:
           bin: bin
       - name: The packages
         run: timeout 5m bun install --frozen-lockfile --ignore-scripts
+      - name: Desktop packages for the desktop-only guard
+        working-directory: desktop
+        run: timeout 5m bun install --frozen-lockfile --ignore-scripts
       # The tests set aside, read once for this run's one job as ci.yml's `changes` reads them, and
       # written where the guards' run reads them (scripts/flaky-tests.ts). A read that fails sets
       # nothing aside, with a warning, and never fails the job. The step that runs the guards holds
