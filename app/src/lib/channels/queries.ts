@@ -126,6 +126,13 @@ export type ChannelSummary = AgentChannel & {
   lastMessage: string | null;
   lastMessageAgentId: string | null;
   /**
+   * The person who said the last message, when that is somebody other than this member: another
+   * person in a shared conversation, which makes it unread (`hasUnseenActivity`). Null for a Bot's
+   * message, this member's own, or a notice; absent from a server that predates it. Both read as no
+   * other person.
+   */
+  lastMessagePersonId?: string | null;
+  /**
    * True when the last message is a notice ("This routine failed"), which the conversation's history
    * never holds. Absent for a message, and from a server that can't say, which reads as a message.
    */
