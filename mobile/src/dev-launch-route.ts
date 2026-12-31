@@ -7,7 +7,7 @@
  *
  * Development builds only, on iOS only: a store build never reads it.
  */
-import { router, useRootNavigationState } from "expo-router";
+import { router, usePathname, useRootNavigationState } from "expo-router";
 import { useEffect, useRef } from "react";
 import { Platform, Settings } from "react-native";
 import { DEV_ROUTE_ARGUMENT, devRouteFrom } from "./dev-route";
@@ -18,14 +18,20 @@ function launchedAt(): string | null {
   return devRouteFrom(Settings.get(DEV_ROUTE_ARGUMENT));
 }
 
-/** Opens the path the build was launched at, once, when the screens are ready. Nothing in a store build. */
+/**
+ * Opens the path the build was launched at, once, when the screens are ready. The app's own first move (a signed-out
+ * start goes to sign-in) lands first, so the path opens over the first screen after the root one: pushed any sooner,
+ * the sign-in redirect replaced it. The checks run signed out, against a server address nothing answers.
+ */
 export function useDevLaunchRoute(ready: boolean) {
   const navigation = useRootNavigationState();
+  const pathname = usePathname();
   const opened = useRef(false);
   useEffect(() => {
-    if (opened.current || !ready || !navigation?.key) return;
+    if (opened.current || !ready || !navigation?.key || pathname === "/")
+      return;
     opened.current = true;
     const path = launchedAt();
     if (path) router.push(path as never);
-  }, [ready, navigation?.key]);
+  }, [ready, navigation?.key, pathname]);
 }
