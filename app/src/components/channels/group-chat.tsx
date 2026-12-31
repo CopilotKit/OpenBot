@@ -880,6 +880,11 @@ export function membershipSaid(
       return first.actorId
         ? `${actor} started this conversation from another one. Nothing said there is copied here.`
         : first.text;
+    // "Ada made Grace the owner", "You made Grace the owner", "Ada made you the owner".
+    case "owner_changed":
+      return knows(first) && first.personId
+        ? `${actor} made ${person(first.personId, false)} the owner`
+        : first.text;
     default:
       return first.text;
   }

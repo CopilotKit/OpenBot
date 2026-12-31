@@ -1,0 +1,445 @@
+/*
+ * Who is in a shared conversation, in the new design: the people panel, its confirmations and its
+ * pickers, the faces of people, and the "N people · M Bots" line at the top of the transcript.
+ * Drawn only under <html data-redesign>.
+ *
+ * Sizes, gaps and type are the design's measured values (.groupMember, .personFace, .groupPicker,
+ * .contextLine and the form dialog); colours, corners and shadows are the new design's tokens only.
+ * Phone sizes follow the design's small-screen rules, under the one phone condition the `phone:`
+ * variant uses.
+ */
+
+/* ---------- A person's face: their initials in a 25px circle ---------- */
+
+:root[data-redesign] .person-face {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-weight: 550;
+  letter-spacing: 0;
+  line-height: 1;
+}
+
+/* ---------- The panel ---------- */
+
+:root[data-redesign] .people-panel {
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+}
+
+:root[data-redesign] .people-panel .people-copy {
+  margin: 8px 10px 14px;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .people-panel .people-subhead {
+  margin: 24px 0 5px;
+  padding: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 530;
+  letter-spacing: 0;
+}
+
+:root[data-redesign] .people-panel .people-subhead:first-child {
+  margin-top: 9px;
+}
+
+:root[data-redesign] .people-panel .people-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One person or Bot: face, name and small line, then what may be done to them. */
+:root[data-redesign] .people-member {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 50px;
+  padding: 5px 6px 5px 10px;
+  font-size: 14px;
+}
+
+:root[data-redesign] .people-member + .people-member {
+  border-top: 1px solid var(--border);
+}
+
+:root[data-redesign] .people-member:has(> .people-row) {
+  padding: 0 6px 0 0;
+}
+
+:root[data-redesign] .people-member > .people-who {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+:root[data-redesign] .people-member b {
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 555;
+}
+
+:root[data-redesign] .people-member small {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+/* A row that does something: Add someone, Add a Bot, and a Bot to mention. */
+:root[data-redesign] .people-row {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 11px 10px;
+  border-radius: var(--radius-md);
+  color: var(--foreground);
+  font-size: 13.5px;
+  text-align: left;
+}
+
+:root[data-redesign] .people-row:hover:not(:disabled) {
+  background: var(--accent);
+}
+
+:root[data-redesign] .people-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+:root[data-redesign] .people-row:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+:root[data-redesign] .people-row > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .people-row > span {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+
+:root[data-redesign] .people-row b,
+:root[data-redesign] .people-row em {
+  display: block;
+  overflow: hidden;
+  font-weight: 510;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-redesign] .people-member .people-row b {
+  font-size: 14px;
+  font-weight: 550;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+:root[data-redesign] .people-row em {
+  margin-top: 2px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 420;
+}
+
+/* Leave and Make owner: the design's bordered action. Leave is drawn in the alert colour. */
+:root[data-redesign] .people-act {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 510;
+}
+
+:root[data-redesign] .people-act:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+:root[data-redesign] .people-act[data-leave] {
+  color: var(--destructive);
+}
+
+:root[data-redesign] .people-act:focus-visible,
+:root[data-redesign] .people-glyph:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+/* Remove: the quiet 32px icon button. */
+:root[data-redesign] .people-glyph {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .people-glyph svg {
+  width: 16px;
+  height: 16px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root[data-redesign] .people-glyph:hover {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+}
+
+:root[data-redesign] .people-glyph:disabled,
+:root[data-redesign] .people-act:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* A line under the list: who was just added, why Add is off, or what went wrong. */
+:root[data-redesign] .people-panel .people-note {
+  margin: 4px 10px 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+:root[data-redesign] .people-panel .people-note[role="alert"] {
+  color: var(--destructive);
+}
+
+/* ---------- The form dialogs: Remove, Leave, Make owner, Add someone and Add a Bot ---------- */
+
+:root[data-redesign] .people-dialog {
+  width: min(430px, calc(100% - 2rem));
+  max-width: 430px;
+  gap: 0;
+  padding: 0 21px 20px;
+  box-shadow: var(--shadow-dialog);
+}
+
+:root[data-redesign] .people-dialog [data-slot="dialog-header"] {
+  justify-content: center;
+  min-height: 56px;
+  gap: 0;
+}
+
+:root[data-redesign] .people-dialog [data-slot="dialog-title"] {
+  font-size: 15px;
+  font-weight: 610;
+  letter-spacing: -0.035em;
+}
+
+:root[data-redesign] .people-dialog [data-slot="dialog-description"] {
+  margin: 4px 0 12px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+:root[data-redesign] .people-dialog [data-slot="dialog-footer"] {
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+/* The picker: a face, a name and a tickbox in each row. */
+:root[data-redesign] .people-picker {
+  max-height: min(48dvh, 365px);
+  margin: 10px -7px 14px;
+  padding-bottom: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+:root[data-redesign] .people-picker h3 {
+  margin: 10px 0 1px;
+  padding: 8px 10px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 530;
+}
+
+:root[data-redesign] .people-picker label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 5px 10px;
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+:root[data-redesign] .people-picker label:has([data-checked]),
+:root[data-redesign] .people-picker label:hover {
+  background: var(--accent);
+}
+
+:root[data-redesign] .people-picker label:has([data-disabled]) {
+  cursor: not-allowed;
+  background: none;
+}
+
+:root[data-redesign] .people-picker label > span:not(.person-face) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+:root[data-redesign] .people-picker label small {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+:root[data-redesign] .people-picker [data-slot="checkbox"] {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-left: auto;
+}
+
+:root[data-redesign] .people-dialog .people-note {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+:root[data-redesign] .people-dialog .people-note[role="alert"] {
+  color: var(--destructive);
+}
+
+@media (max-height: 620px) {
+  :root[data-redesign] .people-picker {
+    max-height: clamp(120px, 78dvh - 230px, 320px);
+  }
+}
+
+/* ---------- "N people · M Bots" at the top of a shared transcript ---------- */
+
+:root[data-redesign] .people-context-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: -10px 0 20px;
+}
+
+:root[data-redesign] .people-context-line button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px;
+  border: none;
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 450;
+  line-height: 17px;
+}
+
+:root[data-redesign] .people-context-line button:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+:root[data-redesign] .people-context-line button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+:root[data-redesign] .people-context-line svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---------- A phone: every control 44px, and the type a step larger ---------- */
+
+@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+  :root[data-redesign] .people-member button,
+  :root[data-redesign] .people-panel .people-row,
+  :root[data-redesign] .people-context-line button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  :root[data-redesign] .people-glyph {
+    width: 44px;
+    height: 44px;
+  }
+
+  :root[data-redesign] .people-glyph svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  :root[data-redesign] .people-act {
+    font-size: 14px;
+  }
+
+  :root[data-redesign] .people-member b,
+  :root[data-redesign] .people-member .people-row b,
+  :root[data-redesign] .people-picker label {
+    font-size: 15px;
+  }
+
+  :root[data-redesign] .people-member small,
+  :root[data-redesign] .people-row em {
+    font-size: 13px;
+  }
+
+  :root[data-redesign] .people-panel .people-copy {
+    font-size: 16px;
+  }
+
+  :root[data-redesign] .people-picker label {
+    min-height: 52px;
+  }
+
+  /* The form dialog rises from the bottom edge, as a sheet. */
+  :root[data-redesign] .people-dialog {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-width: 100%;
+    translate: none;
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+    padding: 0 21px 12px;
+  }
+
+  :root[data-redesign] .people-dialog [data-slot="dialog-footer"] button,
+  :root[data-redesign] .people-dialog input {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

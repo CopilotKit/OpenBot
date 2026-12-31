@@ -1,0 +1,472 @@
+import {
+  useMutation,
+  useMutationState,
+  useQuery,
+} from "@tanstack/react-query";
+import { useId, useState } from "react";
+import { BotOrb } from "@/components/agents/bot-orb";
+import { ReadOnlyTag } from "@/components/bot-admin/sharing/read-only";
+import type { InvitableBot } from "@/components/channels/invite-field";
+import { IconPlus, IconUserPlus, IconX } from "@/components/icons";
+import { agentListQueryOptions } from "@/lib/agents/queries";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
+import {
+  addGroupBotMutationOptions,
+  addGroupMemberMutationOptions,
+  type GroupBot,
+  type GroupPerson,
+  type GroupPersonToAdd,
+  groupMemberWriteKeys,
+  groupQueryOptions,
+  readOnlyMember,
+  removeGroupBotMutationOptions,
+  removeGroupMemberMutationOptions,
+  SHARED_PEOPLE_MAX,
+  setConversationOwnerMutationOptions,
+  sharedFailureSaid,
+} from "@/lib/groups";
+import { personName } from "@/lib/organizations/words";
+import { queryClient } from "@/query-client";
+import { AddBotDialog, AddPeopleDialog, ConfirmDialog } from "./people-dialogs";
+import { PersonFace } from "./person-face";
+
+/** What the panel is asking about, one question at a time. */
+type Asking =
+  | { kind: "remove"; person: GroupPerson }
+  | { kind: "owner"; person: GroupPerson }
+  | { kind: "leave" }
+  | { kind: "remove-bot"; bot: GroupBot }
+  | { kind: "add-people" }
+  | { kind: "add-bot" };
+
+/**
+ * WHO IS IN A SHARED CONVERSATION, in the new design's side panel ("People in this conversation").
+ *
+ * One line of what being here means, then People, with You first, then Bots, each with what the
+ * person may do there: the owner takes others out and makes somebody else the owner; anyone else may
+ * leave; the owner may leave once nobody else is in it. Taking somebody out, leaving and handing it
+ * over each ask first. Add someone and Add a Bot open pickers. Someone added before they signed in is
+ * listed as not signed in yet, counts toward the 50 a conversation holds, and is taken out like
+ * anyone else.
+ *
+ * Every rule here is the server's, read from what it answers (`creator` is the owner, `status` says
+ * pending), and every write is refused by the server in its own words if the screen is out of date.
+ *
+ * Drawn as the panel's body: the side panel gives it its title and its Back and Close.
+ */
+export function SharedPeoplePanel({
+  channelId,
+  title,
+  onMention,
+  onLeft,
+}: {
+  channelId: string;
+  /** The conversation's title, for Leave's question. */
+  title?: string;
+  /** Mention a Bot in the message box: its row becomes "Mention in conversation". */
+  onMention?: (bot: GroupBot) => void;
+  /** After the person has left: the conversation is no longer theirs to show. */
+  onLeft?: () => void;
+}) {
+  const group = useQuery({
+    ...groupQueryOptions(channelId, { shared: true }),
+    refetchInterval: false,
+  });
+  const me = useQuery(currentUserQueryOptions()).data;
+  const mine = useQuery(agentListQueryOptions()).data ?? [];
+  const add = useMutation(
+    addGroupMemberMutationOptions(queryClient, channelId),
+  );
+  const remove = useMutation(
+    removeGroupMemberMutationOptions(queryClient, channelId),
+  );
+  const owner = useMutation(
+    setConversationOwnerMutationOptions(queryClient, channelId),
+  );
+  const addBot = useMutation(
+    addGroupBotMutationOptions(queryClient, channelId),
+  );
+  const removeBot = useMutation(
+    removeGroupBotMutationOptions(queryClient, channelId),
+  );
+  const removing = useRemoving(channelId);
+  const botAdmin = useBotAdmin();
+  const [asking, setAsking] = useState<Asking | null>(null);
+  // What was last done, for the line under the list and a screen reader.
+  const [said, setSaid] = useState<string | null>(null);
+  const fullId = useId();
+
+  if (!group.data) return null;
+  const people = group.data.people;
+  const bots = group.data.bots;
+  const self = people.find((person) => person.userId === me?.id);
+  const others = people.filter((person) => person.userId !== me?.id);
+  const iOwn = self?.creator === true;
+  const iReadOnly = botAdmin && readOnlyMember(self);
+  const full = people.length >= SHARED_PEOPLE_MAX;
+  const botsIn = new Set(bots.map((bot) => bot.id));
+  const invitable: InvitableBot[] = mine.filter((bot) => !botsIn.has(bot.id));
+  const seedOf = (botId: string) =>
+    mine.find((bot) => bot.id === botId)?.avatarSeed ?? botId;
+  // The server's own rule: the owner or the Bot's owner, and one Bot always stays.
+  const mayRemoveBot = (botId: string) =>
+    bots.length > 1 &&
+    (iOwn || mine.some((bot) => bot.id === botId && bot.mine));
+  const present = {
+    ids: new Set(
+      people.flatMap((person) => [person.userId, person.email.toLowerCase()]),
+    ),
+    count: people.length,
+  };
+  const close = () => {
+    setAsking(null);
+    add.reset();
+    remove.reset();
+    owner.reset();
+    addBot.reset();
+    removeBot.reset();
+  };
+  const ask = (next: Asking) => {
+    close();
+    setAsking(next);
+  };
+  const nameOf = (person: GroupPerson) => personName(person);
+
+  return (
+    <div
+      className="people-panel"
+      data-slot="shared-people"
+      data-conversation={channelId}
+    >
+      <p className="people-copy">
+        Everyone here can see the whole conversation. Mention a Bot with @ to
+        ask it a question.
+      </p>
+      <h3 className="people-subhead">People</h3>
+      <ul aria-label="People" className="people-list">
+        {self ? (
+          <li
+            className="people-member"
+            data-owner={iOwn ? "" : undefined}
+            data-person-id={self.userId}
+          >
+            <PersonFace label="You" />
+            <span className="people-who">
+              <b>You</b>
+              {iOwn ? <small>Owner</small> : null}
+            </span>
+            {botAdmin && readOnlyMember(self) ? <ReadOnlyTag /> : null}
+            <button
+              aria-label="Leave this conversation"
+              className="people-act"
+              data-leave=""
+              disabled={removing.has(self.userId)}
+              onClick={() => ask({ kind: "leave" })}
+              type="button"
+            >
+              Leave
+            </button>
+          </li>
+        ) : null}
+        {others.map((person) => {
+          const pending = person.status === "pending";
+          return (
+            <li
+              className="people-member"
+              data-owner={person.creator ? "" : undefined}
+              data-pending={pending ? "" : undefined}
+              data-person-id={person.userId}
+              key={person.userId}
+            >
+              <PersonFace label={nameOf(person)} />
+              <span className="people-who">
+                <b>{nameOf(person)}</b>
+                {person.creator ? (
+                  <small>Owner</small>
+                ) : pending ? (
+                  <small>Hasn't signed in yet</small>
+                ) : null}
+              </span>
+              {botAdmin && readOnlyMember(person) ? <ReadOnlyTag /> : null}
+              {iOwn && !pending ? (
+                <button
+                  className="people-act"
+                  onClick={() => ask({ kind: "owner", person })}
+                  type="button"
+                >
+                  Make owner
+                  <span className="sr-only">: {nameOf(person)}</span>
+                </button>
+              ) : null}
+              {iOwn ? (
+                <button
+                  aria-label={`Remove ${nameOf(person)}`}
+                  className="people-glyph"
+                  disabled={removing.has(person.userId)}
+                  onClick={() => ask({ kind: "remove", person })}
+                  title={`Remove ${nameOf(person)}`}
+                  type="button"
+                >
+                  <IconX aria-hidden />
+                </button>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {iReadOnly ? null : (
+        <>
+          <button
+            aria-describedby={full ? fullId : undefined}
+            className="people-row"
+            disabled={full}
+            onClick={() => ask({ kind: "add-people" })}
+            type="button"
+          >
+            <IconUserPlus aria-hidden />
+            <span>
+              <b>Add someone</b>
+            </span>
+          </button>
+          {full ? (
+            <p className="people-note" id={fullId}>
+              This conversation has {SHARED_PEOPLE_MAX} people, the most it can
+              hold.
+            </p>
+          ) : null}
+        </>
+      )}
+      <h3 className="people-subhead">Bots</h3>
+      <ul aria-label="Bots" className="people-list">
+        {bots.map((bot) => (
+          <li className="people-member" data-bot-id={bot.id} key={bot.id}>
+            {onMention ? (
+              <button
+                className="people-row"
+                onClick={() => onMention(bot)}
+                type="button"
+              >
+                <BotOrb name={bot.name} seed={seedOf(bot.id)} size={24} />
+                <span>
+                  <b>{bot.name}</b>
+                  <em>Mention in conversation</em>
+                </span>
+              </button>
+            ) : (
+              <>
+                <BotOrb name={bot.name} seed={seedOf(bot.id)} size={24} />
+                <span className="people-who">
+                  <b>{bot.name}</b>
+                </span>
+              </>
+            )}
+            {mayRemoveBot(bot.id) ? (
+              <button
+                aria-label={`Remove ${bot.name}`}
+                className="people-glyph"
+                disabled={removeBot.isPending}
+                onClick={() => ask({ kind: "remove-bot", bot })}
+                title={`Remove ${bot.name}`}
+                type="button"
+              >
+                <IconX aria-hidden />
+              </button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {iReadOnly || invitable.length === 0 ? null : (
+        <button
+          className="people-row"
+          onClick={() => ask({ kind: "add-bot" })}
+          type="button"
+        >
+          <IconPlus aria-hidden />
+          <span>
+            <b>Add a Bot</b>
+          </span>
+        </button>
+      )}
+      {said ? (
+        <p className="people-note" role="status">
+          {said}
+        </p>
+      ) : null}
+
+      <ConfirmDialog
+        action="Remove"
+        description={
+          asking?.kind === "remove-bot"
+            ? "Everyone here will lose access to this Bot in this conversation. Previous messages will stay here."
+            : "They'll lose access to this conversation. Previous messages will stay here."
+        }
+        destructive
+        error={
+          remove.error || removeBot.error
+            ? sharedFailureSaid(remove.error ?? removeBot.error)
+            : undefined
+        }
+        onConfirm={() => {
+          if (asking?.kind === "remove") {
+            const { person } = asking;
+            remove.mutate(person.userId, {
+              onSuccess: () => {
+                setAsking(null);
+                setSaid(`${nameOf(person)} was removed.`);
+              },
+            });
+          }
+          if (asking?.kind === "remove-bot") {
+            const { bot } = asking;
+            removeBot.mutate(bot.id, {
+              onSuccess: () => {
+                setAsking(null);
+                setSaid(`${bot.name} was removed.`);
+              },
+            });
+          }
+        }}
+        onOpenChange={(open) => (open ? null : close())}
+        open={asking?.kind === "remove" || asking?.kind === "remove-bot"}
+        pending={remove.isPending || removeBot.isPending}
+        title={
+          asking?.kind === "remove"
+            ? `Remove ${nameOf(asking.person)}?`
+            : asking?.kind === "remove-bot"
+              ? `Remove ${asking.bot.name}?`
+              : "Remove?"
+        }
+      />
+      <ConfirmDialog
+        action="Leave"
+        description={`You'll lose access to ${title ? `“${title}”` : "this conversation"}. Everyone else keeps the conversation.`}
+        destructive
+        error={remove.error ? sharedFailureSaid(remove.error) : undefined}
+        onConfirm={() => {
+          if (!self) return;
+          remove.mutate(self.userId, {
+            onSuccess: () => {
+              setAsking(null);
+              onLeft?.();
+            },
+          });
+        }}
+        onOpenChange={(open) => (open ? null : close())}
+        open={asking?.kind === "leave"}
+        pending={remove.isPending}
+        // The server's rule: the owner stays while anybody else is in it, until they hand it over.
+        refusal={
+          iOwn && others.length > 0
+            ? "You own this conversation, so you can't leave while others are in it. Make someone else the owner first, with Make owner beside their name."
+            : undefined
+        }
+        title="Leave this conversation?"
+      />
+      <ConfirmDialog
+        action="Make owner"
+        description="They'll decide who is in this conversation, and you'll be able to leave it."
+        error={owner.error ? sharedFailureSaid(owner.error) : undefined}
+        onConfirm={() => {
+          if (asking?.kind !== "owner") return;
+          const { person } = asking;
+          owner.mutate(person.userId, {
+            onSuccess: () => {
+              setAsking(null);
+              setSaid(`${nameOf(person)} is the owner now.`);
+            },
+          });
+        }}
+        onOpenChange={(open) => (open ? null : close())}
+        open={asking?.kind === "owner"}
+        pending={owner.isPending}
+        title={
+          asking?.kind === "owner"
+            ? `Make ${nameOf(asking.person)} the owner?`
+            : "Make owner?"
+        }
+      />
+      <AddPeopleDialog
+        error={add.error ? sharedFailureSaid(add.error) : undefined}
+        onAdd={async (chosen: GroupPersonToAdd[]) => {
+          add.reset();
+          const added: string[] = [];
+          const joining: string[] = [];
+          for (const person of chosen) {
+            try {
+              const answer = await add.mutateAsync(person);
+              (answer.pending ? joining : added).push(personName(person));
+            } catch {
+              // Said in the picker; whoever was added before it stays added.
+              if (added.length + joining.length > 0)
+                setSaid(addedSaid(added, joining));
+              return;
+            }
+          }
+          setAsking(null);
+          setSaid(addedSaid(added, joining));
+        }}
+        onOpenChange={(open) => (open ? null : close())}
+        open={asking?.kind === "add-people"}
+        pending={add.isPending}
+        present={present}
+      />
+      <AddBotDialog
+        bots={invitable}
+        error={addBot.error ? sharedFailureSaid(addBot.error) : undefined}
+        onAdd={async (chosen) => {
+          addBot.reset();
+          const added: string[] = [];
+          for (const bot of chosen) {
+            try {
+              await addBot.mutateAsync(bot.id);
+              added.push(bot.name);
+            } catch {
+              if (added.length > 0) setSaid(addedSaid(added, []));
+              return;
+            }
+          }
+          setAsking(null);
+          setSaid(
+            `${listSaid(added)} ${added.length === 1 ? "was" : "were"} added. Everyone here can ask ${added.length === 1 ? "it" : "them"} now.`,
+          );
+        }}
+        onOpenChange={(open) => (open ? null : close())}
+        open={asking?.kind === "add-bot"}
+        pending={addBot.isPending}
+      />
+    </div>
+  );
+}
+
+/** "Ada was added.", "Ada and Lin were added. sam@example.com joins when they first sign in." */
+function addedSaid(added: readonly string[], joining: readonly string[]) {
+  const parts: string[] = [];
+  if (added.length > 0)
+    parts.push(
+      `${listSaid(added)} ${added.length === 1 ? "was" : "were"} added.`,
+    );
+  if (joining.length > 0)
+    parts.push(
+      `${listSaid(joining)} ${joining.length === 1 ? "joins" : "join"} when they first sign in.`,
+    );
+  return parts.join(" ");
+}
+
+function listSaid(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** Who is being taken out right now, each row waiting on its own write. */
+function useRemoving(channelId: string): ReadonlySet<string | undefined> {
+  return new Set(
+    useMutationState({
+      filters: {
+        mutationKey: groupMemberWriteKeys.remove(channelId),
+        status: "pending",
+      },
+      select: (write) => write.state.variables as string | undefined,
+    }),
+  );
+}

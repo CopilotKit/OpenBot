@@ -18,6 +18,7 @@ import {
   removeConversationMember,
   respondToConversationQuestion,
   sendConversationMessage,
+  setConversationOwner,
   sharePrivateAnswer,
   stopConversationTurn,
 } from "@/lib/api/generated/conversations/conversations";
@@ -222,6 +223,13 @@ export type GroupPerson = {
    * `read` (read only) or `read_reply`. Absent for everyone else, who may post as always.
    */
   access?: string;
+  /**
+   * `pending`: added to a shared conversation before they signed in to the organization. They see
+   * nothing of it yet, count toward its people, and are taken out by their id like anyone else.
+   * Absent for a member, and from a server before pending people. A value this app doesn't know
+   * reads as a member, as the API says.
+   */
+  status?: "pending";
 };
 export type GroupBot = { id: string; name: string };
 export type GroupConversation = {
@@ -298,6 +306,7 @@ function membersOf(members: ConversationMember[]) {
         name: member.name,
         creator: member.creator ?? false,
         ...(member.access ? { access: member.access } : {}),
+        ...(member.status === "pending" ? { status: "pending" as const } : {}),
       })),
     membersReadAt: Date.now(),
   };
@@ -716,13 +725,39 @@ export function addGroupMemberMutationOptions(
   const key = groupKeys.detail(channelId);
   return mutationOptions({
     mutationKey: groupMemberWriteKeys.add(channelId),
-    mutationFn: async (person: GroupPersonToAdd) => {
-      await addConversationMember(
+    mutationFn: async (person: GroupPersonToAdd): Promise<AddedPerson> => {
+      const added = await addConversationMember(
         organizationId(),
         channelId,
         { email: person.email },
         once(),
         { fallback: "That person could not be added." },
+      );
+      return {
+        personId: added.personId,
+        pending: added.status === "pending",
+      };
+    },
+    /*
+     * Their row takes the id the server gave them, and says they haven't signed in yet when they were
+     * added as pending: somebody added by address alone was drawn under that address until now.
+     */
+    onSuccess: (added, person) => {
+      queryClient.setQueryData<GroupConversation>(
+        key,
+        (now) =>
+          now && {
+            ...now,
+            people: now.people.map((one) =>
+              one.userId === person.userId
+                ? {
+                    ...one,
+                    userId: added.personId,
+                    ...(added.pending ? { status: "pending" as const } : {}),
+                  }
+                : one,
+            ),
+          },
       );
     },
     onMutate: async (person) => {
@@ -759,8 +794,66 @@ export function addGroupMemberMutationOptions(
       ) {
         // The members are read again with it, not only what is new.
         membersChanged(queryClient, channelId);
-        inBackground(queryClient.invalidateQueries({ queryKey: key }));
+        inBackground(
+          queryClient.invalidateQueries({ queryKey: key }),
+          queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+        );
       }
+    },
+  });
+}
+
+/** What the server answered for a person added: their id, and whether they join at first sign-in. */
+export type AddedPerson = { personId: string; pending: boolean };
+
+/** At most this many people are in one shared conversation, pending people included. */
+export const SHARED_PEOPLE_MAX = 50;
+
+/**
+ * Make somebody else in a shared conversation its owner: they take others out and stay while others
+ * are in it, and the person who owned it may leave. Only the owner may; everyone in it then reads a
+ * line saying who made whom the owner.
+ *
+ * THE OWNER MOVES ON THE SERVER'S ANSWER, never before: until then the person pressing still owns
+ * it. The answer names the owner, so the list marks them at once, and the members, the transcript
+ * (which carries the new line) and the conversation lists are read again behind the screen.
+ */
+export function setConversationOwnerMutationOptions(
+  queryClient: QueryClient,
+  channelId: string,
+) {
+  const key = groupKeys.detail(channelId);
+  return mutationOptions({
+    mutationFn: async (personId: string): Promise<string> =>
+      (
+        await setConversationOwner(
+          organizationId(),
+          channelId,
+          { personId },
+          once(),
+          { fallback: "The owner could not be changed." },
+        )
+      ).personId,
+    onSuccess: (owner) => {
+      queryClient.setQueryData<GroupConversation>(
+        key,
+        (now) =>
+          now && {
+            ...now,
+            people: now.people.map((one) => ({
+              ...one,
+              creator: one.userId === owner,
+            })),
+          },
+      );
+    },
+    onError: (error) => noteSharedRefusal(queryClient, error),
+    onSettled: () => {
+      membersChanged(queryClient, channelId);
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: key }),
+        queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+      );
     },
   });
 }
@@ -855,6 +948,8 @@ export const CONVERSATION_ONLY_ASKER = "CONVERSATION_ONLY_ASKER";
  * asked to post, reply, add someone or answer a Bot in it.
  */
 export const CONVERSATION_READ_ONLY = "CONVERSATION_READ_ONLY";
+/** A shared conversation already holds {@link SHARED_PEOPLE_MAX} people, pending ones included. */
+export const CONVERSATION_PEOPLE_LIMIT = "CONVERSATION_PEOPLE_LIMIT";
 
 /** Whether a member's access lets them only read: anything but `read_reply` that is set. */
 export function readOnlyMember(
@@ -879,6 +974,8 @@ export function sharedFailureSaid(
       return "Only the person who asked that Bot can do this.";
     if (error.code === CONVERSATION_READ_ONLY)
       return "You can read this conversation, but not post in it.";
+    if (error.code === CONVERSATION_PEOPLE_LIMIT)
+      return `A conversation holds at most ${SHARED_PEOPLE_MAX} people. Nobody was added.`;
   }
   return failureSaid(error);
 }
