@@ -60,6 +60,7 @@ export * from "./notification-settings/notification-settings.zod";
 export * from "./organization-settings/organization-settings.zod";
 export * from "./organizations/organizations.zod";
 export * from "./people/people.zod";
+export * from "./personal-order/personal-order.zod";
 export * from "./proactivity-activity/proactivity-activity.zod";
 export * from "./product-events/product-events.zod";
 export * from "./reactions/reactions.zod";
