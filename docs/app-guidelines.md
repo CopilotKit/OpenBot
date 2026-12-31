@@ -27,6 +27,14 @@ near-black sidebar (#09090a) on hue 286, and the panel and cards each a small st
 One indigo, Linear's #5e6ad2, marks only what it means: the `ring`, the selected sidebar row
 (`sidebar-accent`) and the empty pattern. `tokens/tests/grays.test.ts` holds both.
 
+In the new design (OpenBot 1.5, behind the `redesign` switch until then) the surfaces are white
+and near-black, and each Bot brings its own finish, one of 16 in
+[`tokens/src/finishes.ts`](../tokens/src/finishes.ts). A Bot's finish is the only color beyond the
+scheme, and it marks only what belongs to that Bot: its selected row, what the person sent it, its
+Send button and quick replies, its unread dot and needs-you mark, its caret and selection, its
+message box's focus glow, Home's art and the Allow once on its requests. A Bot keeps one finish in
+every app. [design-system.md](design-system.md#bot-finishes) has the roles and the rules.
+
 - **Only the tokens.** No color value in a screen or a component: no hex, no `rgb()`, no `oklch()`.
   No class from Tailwind's palette either (`bg-blue-500`, `text-amber-600`). Write `bg-background`,
   `text-muted-foreground`, `border-border`. A tint is the token with an opacity: `bg-warning/10`.
@@ -60,6 +68,8 @@ copy, and the copies are written, never edited:
 | `mobile/global.css` (OpenBot Mobile, under HeroUI Native's names) | CSS custom properties, light under `@variant light` and dark under `@variant dark` |
 | `app/public/manifest.webmanifest`, `app/public/manifest-staging.webmanifest` (the web app on a phone's home screen or installed) | Hex, the light `background` only |
 | `app/src/lib/artifacts/tokens.css` (the page a Bot builds as an artifact, which has none of the app's stylesheets) | CSS custom properties, light in `:root` and dark in `.dark`, with the app's `--radius` |
+| `app/src/redesign.css` (the new design, from `tokens/src/redesign.ts` and `tokens/src/finishes.ts`) | CSS custom properties under `[data-redesign]`, and each finish's roles under `[data-finish]`, light and dark |
+| `mobile/src/finishes.ts` (OpenBot Mobile's copy of the 16 finishes) | The same table, word for word |
 
 To change a color: change it in `tokens/src/scheme.ts`, run `bun run tokens:generate`, and commit
 the scheme with every copy it rewrites. A copy inside a hand-written file sits between two marker
@@ -439,6 +449,20 @@ changes, for every screen at once, in a change agreed first.
     decoration: no other screen draws one. On the first Home of a visit the field draws itself in
     while the heading, the box and Explore Bots rise in; coming back to Home shows it in place.
     Nothing moves when less motion is asked for, and a skin has no field.
+
+**In the new design** (under the `redesign` switch until 1.5 ships), the same rules hold with the
+design's own values ([design-system.md](design-system.md#the-new-design-and-the-one-it-replaces)):
+
+- **Type.** Body text 14px (`text-body`), a conversation 15.5px (`text-conversation`), every field
+  16px (`text-input`), with the design's exact weights (`font-[550]`).
+- **Corners.** Every row, control, menu, dialog and panel 3px, from `--radius`. The message box 28px
+  (`rounded-composer`; Home's `rounded-composer-home`), bubbles and the request dock 24px
+  (`rounded-bubble`, `rounded-dock`), the pickers in the message box 18px (`rounded-pill`), a
+  switch 20px (`rounded-switch`), each a little tighter on a phone.
+- **Surfaces.** The Bot rail (`sidebar`), the thread rail (`rail`), the canvas (`background`) and
+  inset groups (`card`), with no borders between them. What floats is glass: menus and the side
+  panel on `glass-base` with `shadow-glaze`, the message box with `shadow-draft`.
+- **Color.** The scheme's neutrals, plus the Bot's finish on what is the Bot's.
 
 [`app/tests/ui-look-guard.test.ts`](../app/tests/ui-look-guard.test.ts) fails when a screen breaks
 rules 2, 3, 5, 11 or 12. Screens drawn before these rules are counted in its allowlist, which only

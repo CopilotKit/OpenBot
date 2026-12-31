@@ -1,0 +1,202 @@
+/**
+ * The new design's look: its surfaces, corners, type and glass, light and dark, and the roles a
+ * Bot's finish paints (finishes.ts).
+ *
+ * THE DESIGN'S OWN VALUES, EXACTLY. Every value below is the design's measured one, never our nearest
+ * token. `bun run tokens:generate` writes them into app/src/redesign.css, where they apply only under
+ * `data-redesign` on the page (the `redesign` switch the server offers), so today's design is
+ * untouched until the switch is on.
+ *
+ * WHAT THE SCHEME'S NAMES MEAN HERE. The new design keeps the scheme's names (scheme.ts) and gives
+ * them its own values, so every screen built on them moves with it:
+ * - `background` is the canvas, white in light; `card` is the inset tint content groups sit on
+ *   (the text colour at 3.2% over the canvas), so in light a card is darker than the page, not lighter.
+ * - `sidebar` is the first rail (the Bot rail); `rail` is the second (a Bot's subthreads).
+ * - `accent` is a row's hover, the text colour seen through.
+ * It adds what the scheme has no name for: `soft` (tertiary text), `rail`, and the glass.
+ */
+import type { Mode } from "./scheme";
+
+/** A value for each mode. */
+type Pair = Record<Mode, string>;
+
+/**
+ * The scheme's names, with the new design's values. A name left out keeps the scheme's value.
+ * Translucent lines and hovers are the text colour seen through, as the design draws them.
+ */
+export const SURFACES: Record<string, Pair> = {
+  background: { light: "#FFFFFF", dark: "#171719" },
+  foreground: { light: "#101116", dark: "#F2F2F4" },
+  // The inset tint: the text colour at 3.2% over the canvas in light, white at 4.4% in dark.
+  card: {
+    light: "color-mix(in srgb, #101116 3.2%, #FFFFFF)",
+    dark: "color-mix(in srgb, white 4.4%, #171719)",
+  },
+  "card-foreground": { light: "#101116", dark: "#F2F2F4" },
+  // Raised glass's opaque base: menus, pickers, popovers.
+  popover: { light: "#FFFFFF", dark: "#242428" },
+  "popover-foreground": { light: "#101116", dark: "#F2F2F4" },
+  primary: { light: "#101116", dark: "#F2F2F4" },
+  "primary-foreground": { light: "#FFFFFF", dark: "#171719" },
+  "muted-foreground": { light: "#56585D", dark: "#B7B7BC" },
+  accent: { light: "#1011160C", dark: "#FFFFFF0E" },
+  "accent-foreground": { light: "#101116", dark: "#F2F2F4" },
+  border: { light: "#1011161A", dark: "#F2F2F421" },
+  input: { light: "#1011161A", dark: "#F2F2F421" },
+  ring: { light: "#5E6AD2", dark: "#9DA5F9" },
+  sidebar: { light: "#EFF0F3", dark: "#0B0B0E" },
+  "sidebar-foreground": { light: "#101116", dark: "#F2F2F4" },
+  "sidebar-border": { light: "#1011161A", dark: "#F2F2F421" },
+  "sidebar-ring": { light: "#5E6AD2", dark: "#9DA5F9" },
+};
+
+/** What the scheme has no name for, light and dark. */
+export const ADDED: Record<string, Pair> = {
+  /** Tertiary text: times, counts, captions. */
+  soft: { light: "#696B73", dark: "#A4A4A5" },
+  /** The second rail: a Bot's subthreads. */
+  rail: { light: "#F8F9FA", dark: "#111114" },
+  /** A switch that is on. */
+  enabled: { light: "#515DCE", dark: "#6976DB" },
+  /** The message box's solid face, and what it shows where glass isn't drawn. */
+  "composer-face": { light: "#FFFFFF", dark: "#262626" },
+  /** Raised glass's opaque base (menus, side panel). */
+  "glass-base": { light: "#FFFFFF", dark: "#242428" },
+  /** The lit top edge of glass, drawn as an inset highlight. */
+  "glass-light": { light: "#FFFFFFDE", dark: "#FFFFFF19" },
+  /** Glass's fine edge. */
+  "glass-edge": { light: "#2022370B", dark: "#FFFFFF08" },
+  /** The message box's edge. */
+  "draft-edge": { light: "#25273726", dark: "#FFFFFF19" },
+  /** A floating tile's fill and rim. */
+  "float-tint": {
+    light: "color-mix(in srgb, #101116 1.75%, #FFFFFF)",
+    dark: "color-mix(in srgb, white 3.1%, #171719)",
+  },
+  "float-rim": { light: "#FFFFFFD9", dark: "#FFFFFF08" },
+  /** How much raised glass saturates what is behind it. */
+  saturation: { light: "130%", dark: "128%" },
+};
+
+/** Shadows, which the scheme keeps to Tailwind's scale. Only where something truly overlaps. */
+export const SHADOWS: Record<string, Pair> = {
+  /** Raised glass: menus, the side panel. */
+  glaze: {
+    light: "0 3px 8px -4px #0e15231c, 0 14px 38px -10px #10152626",
+    dark: "0 3px 7px -3px #0004, 0 16px 40px -10px #0008",
+  },
+  /** The message box. */
+  draft: {
+    light: "0 2px 5px -3px #13162b18, 0 8px 25px -10px #13162b1a",
+    dark: "0 2px 5px -3px #0002, 0 10px 26px -9px #0005",
+  },
+  /** A dialog. */
+  dialog: { light: "0 14px 55px #0002", dark: "0 14px 55px #0002" },
+  /** The side panel over the page. */
+  desk: {
+    light: "0 6px 18px -4px #0001, 0 26px 88px -10px #10101640",
+    dark: "0 6px 18px -4px #0001, 0 26px 88px -10px #10101640",
+  },
+  /** The request dock, above the message box. */
+  dock: { light: "0 -3px 14px -9px #0002", dark: "0 -3px 14px -9px #0002" },
+};
+
+/**
+ * Corners. Rectilinear rows, ordinary action fills, menus and panels are 3px; the message box,
+ * bubbles, the request dock and the pickers keep their own continuous curvature. Circles (orbs, Send,
+ * avatars) are `rounded-full`.
+ */
+export const RADII = {
+  /** Rows, buttons, menus, dialogs, tooltips, cards, toasts: every `rounded-sm` to `rounded-2xl`. */
+  base: "3px",
+  /** The message box in a conversation (26px on a phone). */
+  composer: "28px",
+  "composer-phone": "26px",
+  /** The message box at Home (24px on a phone). */
+  "composer-home": "25px",
+  "composer-home-phone": "24px",
+  /** Sent and received bubbles (22px on a phone). */
+  bubble: "24px",
+  "bubble-phone": "22px",
+  /** The request dock's top corners (21px when its column is narrow). */
+  dock: "24px",
+  "dock-narrow": "21px",
+  /** The Bot, model and approval pickers inside the message box. */
+  pill: "18px",
+  /** A switch's track. */
+  switch: "20px",
+} as const;
+
+/**
+ * The phone layout: a narrow window, or a short wide one (a phone on its side). Tailwind's `phone:`
+ * variant (app/src/redesign.css), so every screen writes one name for both conditions.
+ */
+export const PHONE =
+  "(max-width: 820px), (max-width: 950px) and (max-height: 500px)";
+
+/**
+ * Type. The design sets body text at 14px/1.42 with a slight negative tracking, chat at 15.5px
+ * (15px when the conversation is narrow, 16px on a phone) and every input at 16px, on every device.
+ */
+export const TYPE = {
+  body: "0.875rem",
+  "body--line-height": "1.42",
+  "body--letter-spacing": "-0.015em",
+  conversation: "0.96875rem",
+  // A reply set in the open transcript: 15.5/25.11 as measured.
+  "conversation--line-height": "1.62",
+  "conversation--letter-spacing": "-0.013em",
+  // A reply or message in a bubble: 15.5/24.49 as measured.
+  bubble: "0.96875rem",
+  "bubble--line-height": "1.58",
+  input: "1rem",
+  "input--line-height": "1.5",
+} as const;
+
+/**
+ * Every font weight the design uses. Inter is a variable face, so each is drawn exactly. A component
+ * asks for one by its number (`font-[550]`); a number not listed here is no weight of the design's,
+ * and app/tests/redesign-weights.test.ts refuses it under the new design's components.
+ */
+export const WEIGHTS = [
+  400, 410, 415, 416, 420, 425, 430, 435, 440, 445, 450, 455, 460, 465, 470,
+  475, 480, 485, 490, 495, 500, 505, 510, 515, 520, 525, 530, 535, 540, 545,
+  550, 555, 560, 565, 570, 575, 580, 585, 590, 595, 600, 605, 610, 615, 620,
+  625, 630, 640, 660, 690, 700,
+] as const;
+
+/**
+ * The roles a Bot's finish paints, and the finish field each takes in a theme. A field a finish
+ * leaves out (`onSelected`, `stroke`, `edge`) falls back as the design's does: the marker to the
+ * badge, the stroke and edge to transparent. Set on the element a
+ * finish applies to (`data-finish="ruby"`): the conversation for its Bot, each row and request for
+ * the Bot it belongs to.
+ */
+export const FINISH_ROLES = {
+  /** The Bot's identifying colour: unread dot, needs-you mark, caret, selection, focus glow. */
+  bot: "badge",
+  /** The Bot's fill. */
+  "bot-accent": "accent",
+  /** The selected row. */
+  "bot-selected": "selected",
+  /** The mark on a selected row: deeper where the badge would be too light. */
+  "bot-marker": "onSelected",
+  /** The sent bubble. */
+  "bot-message": "message",
+  /** An action fill (Allow once) and its ink and outline. */
+  "bot-action": "textFill",
+  "bot-action-ink": "arrow",
+  "bot-stroke": "stroke",
+  /** The outline that keeps Marble and Onyx from vanishing on a selected row or a bubble. */
+  "bot-edge": "edge",
+  /** The message box: Send empty (idle) and ready, quick replies, each with its ink and edge. */
+  "bot-idle": "composer.idleFill",
+  "bot-idle-ink": "composer.idleInk",
+  "bot-ready": "composer.readyFill",
+  "bot-ready-ink": "composer.readyInk",
+  "bot-choice": "composer.choiceFill",
+  "bot-choice-ink": "composer.choiceInk",
+  "bot-choice-edge": "composer.choiceEdge",
+} as const;
+
+export type FinishRole = keyof typeof FINISH_ROLES;

@@ -33,6 +33,11 @@ const buttonVariants = cva(
         destructive:
           "bg-destructive/10 text-destructive hover:bg-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/25",
         link: "text-primary underline-offset-4 hover:underline",
+        // The new design's two finish fills (docs/design-system.md, "Bot finishes"), drawn in the
+        // finish of the nearest `data-finish`: a request's Allow once, and a question's quick reply.
+        bot: "bg-bot-action font-[570] text-bot-action-ink inset-ring-1 inset-ring-bot-stroke hover:bg-[color-mix(in_srgb,var(--bot-action)_93%,var(--foreground))] active:bg-[color-mix(in_srgb,var(--bot-action)_87%,var(--foreground))]",
+        choice:
+          "bg-bot-choice font-[535] text-bot-choice-ink inset-ring-1 inset-ring-bot-choice-edge hover:bg-bot-choice-hover hover:text-foreground",
       },
       size: {
         default:

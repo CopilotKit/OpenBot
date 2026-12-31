@@ -17,6 +17,28 @@ To draw a screen with the system, without changing it, read
 page doesn't repeat them: they say what the system looks like today, and this page says what must
 stay true when it changes.
 
+## The new design, and the one it replaces
+
+OpenBot 1.5 brings a new design: the 16 Bot finishes, a 3px corner on every row and control, the
+glass message box, and its own surfaces, type and weights. It is the system from now on, and every
+rule on this page is written for it.
+
+Until 1.5 ships, the server offers it to its test group only (the `redesign` switch, `Deployment.redesign`).
+The page carries `data-redesign` on `<html>` when it is on, and the new design's values apply
+under that attribute only ([`app/src/redesign.css`](../app/src/redesign.css), written from
+[`tokens/src/redesign.ts`](../tokens/src/redesign.ts) and
+[`tokens/src/finishes.ts`](../tokens/src/finishes.ts)). With the switch off, every screen draws
+exactly as before. This is the one switch between two looks the system allows, and it goes when
+1.5 ships: no other change may add one.
+
+- **New screens are built for the new design,** from its tokens and primitives. A screen being
+  redrawn keeps its old version under the switch until 1.5, and drops it then.
+- **A skin keeps its own look.** The new design applies to the default skin only
+  (`:root[data-redesign]:not([data-skin])`). Under a skin, a finish's roles fall back to the
+  scheme's tokens.
+- **A customer's theme still wins.** Its stylesheet comes after the new design's, so the standard
+  shadcn variables it sets still restyle everything.
+
 ## What it is built on
 
 Three things hold the rest up. Every rule further down follows from one of them.
@@ -41,7 +63,22 @@ change of design system, not a change to this one.
 
 ### 2. Surfaces come in levels
 
-A screen is a few surfaces, one on another. Each level has its token, and the tokens are ordered:
+A screen is a few surfaces, one on another. Each level has its token, and the tokens are ordered.
+In the new design:
+
+| Level | Token | What it is | Light, dark | Edge and shadow |
+| --- | --- | --- | --- | --- |
+| Frame | `sidebar` | The first rail: the Bots. | #EFF0F3, #0B0B0E | None |
+| Rail | `rail` | The second rail: a Bot's threads. | #F8F9FA, #111114 | None |
+| Canvas | `background` | What the page sits in. | #FFFFFF, #171719 | None |
+| Inset | `card` | A group on the canvas: a form, an approval, a table. The text color at 3.2% over the canvas in light, white at 4.4% in dark: a step darker than the canvas in light, lighter in dark. | | No border, no shadow |
+| Raised | `popover`, `glass-base` | What floats: menus, pickers, the side panel, the message box. | #FFFFFF, #242428 | A lit top edge (`glass-light`), a fine edge (`glass-edge`) and `shadow-glaze`; the message box `shadow-draft` |
+| Over | `popover` | Dialogs. | | `shadow-dialog` |
+
+Text is `foreground` (#101116, #F2F2F4), secondary `muted-foreground` (#56585D, #B7B7BC) and
+tertiary `soft` (#696B73, #A4A4A5): times, counts, captions. Focus is `ring` (#5E6AD2, #9DA5F9).
+
+With the switch off, the levels are today's:
 
 | Level | Token | What it is | Edge and shadow |
 | --- | --- | --- | --- |
@@ -74,10 +111,13 @@ are halved.
   so is a list of rows (`PageRows`), split by lines inside it. If a card looks wrong where you
   put it, the layout is wrong, not the token.
 - **In the page, the level is the color. Above it, the level is the shadow.** Nothing in the page
-  has a shadow except the message box, which sits slightly above the transcript on `shadow-xs`.
-- **Neighbors never match.** The frame is darker than the panel and the panel darker than a card,
-  in light and in dark. In dark, a fill on a card is lighter than the card, so a button never reads
-  as a hole. A menu's highlight differs from the menu and from the panel.
+  has a shadow except the message box (`shadow-draft` in the new design, `shadow-xs` before it).
+- **Neighbors never match.** In the new design the frame is darker than the rail and the rail darker
+  than the canvas, in light; in dark the canvas is the lightest of the three and the frame the
+  darkest. An inset group is a step from the canvas in both. Before it, the frame is darker than the
+  panel and the panel darker than a card, in light and in dark. In dark, a fill on a card is lighter
+  than the card, so a button never reads as a hole. A menu's highlight differs from the menu and
+  from the panel.
 - **No level in between.** A surface that needs a shade or a shadow the levels don't have is a
   change to the system (below), not a `bg-card/80`, a `color-mix()` or a `shadow-md` in a screen.
 
@@ -106,21 +146,46 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
 - **The token set is shadcn's.** The color pairs, the chart and sidebar sets and `--radius`, plus
   our `success`, `warning`, `in-progress`, the lit top edge (`border-lit`), the line width (`--hairline`) and the empty-state pattern's color. A new token needs agreeing first, a light and a dark
   value, and one meaning.
-- **No token for a component or for a state.** Not `--color-primary-hover`, not
-  `--spacing-menu-item-x`, not `--radius-card`. A stock shadcn theme doesn't set them, so they stay
-  at our values while everything else changes, and the theme is broken. A state is made from the
-  tokens there are, as shadcn does it: hover is `hover:bg-primary/80` or `hover:bg-muted`, disabled
-  is `disabled:opacity-50`, focus is a solid ring in `ring` (see [Primitives](#primitives)),
-  invalid is `destructive`.
+- **The new design adds its own, in `tokens/src/redesign.ts`:** `soft`, `rail`, `enabled` (a switch
+  that is on), the glass (`glass-base`, `glass-light`, `glass-edge`, `draft-edge`,
+  `composer-face`, `float-tint`, `float-rim`, `saturation`), the shadows `shadow-glaze`,
+  `shadow-draft`, `shadow-dialog`, `shadow-desk` and `shadow-dock`, the type steps `text-body`,
+  `text-conversation`, `text-bubble` and `text-input`, the curved corners (below) and a finish's
+  roles ([Bot finishes](#bot-finishes)). Each has a light and a dark value where it is a color, and
+  outside the new design each reads the scheme's token that means the same, so a stock shadcn theme
+  still restyles what uses them.
+- **No token for a state.** Not `--color-primary-hover`. A stock shadcn theme doesn't set it, so it
+  stays at our value while everything else changes, and the theme is broken. A state is made from
+  the tokens there are, as shadcn does it: hover is `hover:bg-primary/80` or `hover:bg-muted`,
+  disabled is `disabled:opacity-50`, focus is a solid ring in `ring` (see
+  [Primitives](#primitives)), invalid is `destructive`. A token for a component is the new design's
+  named corners and shadows only (the message box, a bubble, the request dock, a picker's pill, a
+  switch): the design measures them apart from the scale, and nothing else gets one.
 - **A token is a token wherever it is declared.** `:root`, `.dark`, `@theme` or a component's own
   stylesheet: the rules above hold for all of them. The test reads only `:root` and `.dark`; the
   rule is wider than the test.
 - **The shared scales keep their meaning.** `rounded-lg`, `text-sm`, `p-4` and `shadow-lg` mean
-  what they mean in Tailwind and shadcn. Corners all come from the one `--radius`: to make the app
-  rounder or sharper, change that one value, as the look did. Don't set `--radius-lg` and its
-  neighbors to pixel values of your own. The spacing grid is Tailwind's own. The type scale is
-  Tailwind's times 15/16, set once in `theme.css` (`text-sm` is 13.125px), because Inter at
-  Tailwind's own sizes read a size too big. Neither is redefined to match a design.
+  what they mean in Tailwind and shadcn. Rectilinear corners all come from the one `--radius`
+  times its step's scale (`--radius-sm-scale` and the rest, in `theme.css`). The new design sets
+  `--radius` to 3px and every scale to 1, so every row, control, menu, dialog and panel has the same
+  3px corner. Today's design keeps 12px and its steps. Don't set `--radius-lg` and its neighbors to
+  pixel values of your own. The spacing grid is Tailwind's own. The type scale is Tailwind's times
+  15/16, set once in `theme.css` (`text-sm` is 13.125px), because Inter at Tailwind's own sizes read
+  a size too big.
+- **The phone layout is one variant.** `phone:` applies in a window at most 820px wide, or at most
+  950px wide and 500px tall (a phone on its side), as the design lays a phone out. Write
+  `phone:rounded-composer-phone`, never the two media conditions by hand.
+- **The curved corners are named.** The message box is `rounded-composer` (28px; 26px on a phone,
+  `rounded-composer-phone`), at Home `rounded-composer-home` (25px; 24px on a phone), a bubble
+  `rounded-bubble` (24px; 22px), the request dock's top `rounded-dock` (24px; 21px when narrow), a
+  picker in the message box `rounded-pill` (18px), a switch's track `rounded-switch` (20px). Round
+  things are `rounded-full`.
+- **Weights are the design's numbers.** Inter is variable, and the new design sets each weight
+  exactly: Send 550, Allow once 570, a quick reply 535, a decision's title 605, and so on. Write
+  `font-[550]`; the weights the design uses are listed in `WEIGHTS` in `tokens/src/redesign.ts`, and
+  [`app/tests/redesign-weights.test.ts`](../app/tests/redesign-weights.test.ts) refuses any other
+  number. Body text is `text-body` (14px, line 1.42, tracked -0.015em), a conversation
+  `text-conversation` (15.5px), every field `text-input` (16px, on every device).
 - **Names are a contract.** A customer's theme sets tokens by name. A token is never renamed or
   removed; change its value.
 
@@ -139,15 +204,17 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   button a pill, redraws every screen at once. A new look is a new variant, agreed first. A size
   of our own goes beside shadcn's, never in place of one: `SidebarMenuButton`'s `page` (36px) is
   for a page's own menu, Settings and Admin, and the app's main sidebar keeps `default` (32px).
-- **A button's label is semibold,** and its keyboard focus is every control's solid ring (below),
-  the same on every variant. Its corner is a control's, `rounded-md`, from `--radius`.
+- **A button's label is semibold** before the new design and the design's weight in it, and its
+  keyboard focus is every control's solid ring (below), the same on every variant. Its corner is a
+  control's, `rounded-md`, from `--radius`.
 - **One system.** No second kit beside the first, no "legacy" mode, no variant that switches
-  between two looks. A skin keeps its own layout and wears the scheme's colors: it sets none of
+  between two looks. The `redesign` switch is the one exception, until 1.5 ships
+  ([above](#the-new-design-and-the-one-it-replaces)). A skin keeps its own layout and wears the scheme's colors: it sets none of
   them under `:root[data-skin]`, and each color role of its own reads the scheme's token that means
   the same (`--opendots-label: var(--muted-foreground)`). A state it draws is made from those
   tokens, as any state is: a hover is half the fill it leads to
-  (`color-mix(in oklab, var(--secondary) 50%, transparent)`). If a change needs a switch to keep old
-  screens as they were, it is the wrong change.
+  (`color-mix(in oklab, var(--secondary) 50%, transparent)`). Apart from the `redesign` switch, if a
+  change needs a switch to keep old screens as they were, it is the wrong change.
 - **Every state, both modes.** A primitive is done when rest, hover, focus, pressed, disabled and
   invalid are all drawn, in light and in dark, and the keyboard reaches it.
 - **An alert is named by its title.** An `Alert` with an `AlertTitle` points `aria-labelledby` at it,
@@ -195,14 +262,51 @@ what Chrome and WebKit paint, a screen's notice in `statusFill` included;
 in the web app or OpenBot Mobile writes a status tint by hand, or OpenBot Desktop's stylesheet tints
 without a dark strength.
 
+## Bot finishes
+
+In the new design each Bot has a finish: one of 16, twelve colors and four metals (Ruby, Coral,
+Tangerine, Sun, Citron, Jade, Lagoon, Azure, Cobalt, Violet, Orchid, Marble, Silver, Gold, Bronze,
+Onyx), each with a light and a dark paint, in [`tokens/src/finishes.ts`](../tokens/src/finishes.ts).
+A Bot's finish is the one color beyond the scheme, and it marks only what belongs to that Bot:
+
+| Role | Token | Where |
+| --- | --- | --- |
+| The Bot's color | `bot` | The unread dot, the needs-you mark, the caret and selection (mixed with the text), the focus glow of its message box, Home's art |
+| Selected row | `bot-selected`, `bot-marker` | Its row in the rails, and the mark on it |
+| Sent bubble | `bot-message` | What the person sent it |
+| Send, empty | `bot-idle`, `bot-idle-ink` | Send with nothing to send |
+| Send, ready | `bot-ready`, `bot-ready-ink` | Send with something to send |
+| Quick replies | `bot-choice`, `bot-choice-ink`, `bot-choice-edge` | A question's answers in the message box |
+| Allow once | `bot-action`, `bot-action-ink`, `bot-stroke` | The approving action of its requests |
+| Outline | `bot-edge` | Keeps Marble and Onyx visible on a selected row or a bubble |
+| As text | `bot-signal` | Small type in the Bot's colour, such as a row's flag or the driver bar's Review: the badge with its OKLCH lightness held at most 0.455 in light and at least 0.79 in dark |
+
+- **The finish is set by the element it belongs to,** with `data-finish="<name>"`: the conversation
+  for its Bot, each row and each request for the Bot that owns it. A row or approval belonging to
+  another Bot shows that Bot's finish, never the open conversation's.
+- **Which finish:** the Bot's saved finish, else the finish named like the orb palette its seed
+  picks (`botFinish` in [`app/src/lib/finish.ts`](../app/src/lib/finish.ts)), so a Bot keeps its
+  color family. A saved name this app doesn't know is drawn as the seed's finish and never written
+  back.
+- **Everything else stays neutral.** A finish never colors a heading, a page, a status or a
+  decoration.
+- **Contrast, unrounded.** Send's and a quick reply's words read at 4.5:1 on their fill, a quick
+  reply's edge at 3:1 on the message box, the unread dot at 3:1 on the canvas and the rail, and the
+  text at 4.5:1 on a bubble and a selected row, for all 16 in both themes. Coral's and Sun's ready
+  Send clear 4.5 by about 0.05, so the test never rounds
+  ([`app/tests/finishes.test.ts`](../app/tests/finishes.test.ts)).
+- OpenBot Mobile keeps a written copy, `mobile/src/finishes.ts`, so a Bot has one color everywhere.
+
 ## The rest of the look
 
 [The look](app-guidelines.md#the-look) names the type, the corners, the shadows, the sizes and the
 icons a screen draws with. What it leaves to this page:
 
-- **No pixel value copied from a design** (`w-[91px]`, `h-[43px]`). Use the nearest step of the
-  scale, never a smaller one. A look changes how things are drawn. A change of size is a change to
-  a scale, for every screen at once, agreed first.
+- **The new design's values are exact.** Its colors, corners, weights and type are the design's
+  measured values, written once as tokens in `tokens/src/redesign.ts` and `tokens/src/finishes.ts`,
+  never our nearest step. A screen still writes no pixel value of its own (`w-[91px]`,
+  `h-[43px]`): a value the design measures that the tokens lack is added to them first, for every
+  screen. A change of size is a change to a scale, for every screen at once, agreed first.
 - **One typeface and one icon set, in every app.** Inter and Hugeicons' free set today, in the
   web app, OpenBot Desktop and the extension. Changing either is a change for all three at once,
   agreed first. It never lands in one app. Inter covers Latin, Cyrillic, Greek and
@@ -265,7 +369,10 @@ A change to a token or a primitive changes every screen, so it lands differently
 
 | Test | Holds |
 | --- | --- |
-| [`tokens/tests/generated.test.ts`](../tokens/tests/generated.test.ts) | Every app's copy of the scheme is what the scheme writes. |
+| [`tokens/tests/generated.test.ts`](../tokens/tests/generated.test.ts) | Every app's copy of the scheme, the new design's stylesheet and the phone's finishes are what the tokens write. |
+| [`app/tests/finishes.test.ts`](../app/tests/finishes.test.ts) | All 16 finishes read in both themes (unrounded), each Bot keeps its seed's family, an unknown saved name is kept, and the stylesheet paints every finish only under the new design. |
+| [`app/tests/redesign-paint.test.ts`](../app/tests/redesign-paint.test.ts) | In Chromium and WebKit, the new design's canvas, corners, finish fills and Bot-coloured text under the switch, the `phone:` variant at its edges, and today's look without the switch or under a skin. |
+| [`app/tests/redesign-weights.test.ts`](../app/tests/redesign-weights.test.ts) | Every weight written by number is one of the design's. |
 | [`app/tests/design-tokens.test.ts`](../app/tests/design-tokens.test.ts) | The surface levels keep their order, and `theme.css` declares only shadcn's tokens and ours. |
 | [`app/tests/color-scheme.test.ts`](../app/tests/color-scheme.test.ts) | No class from Tailwind's palette in a screen. |
 | [`app/tests/ui-look-guard.test.ts`](../app/tests/ui-look-guard.test.ts) | No corner, shadow, text size, `dark:` color or hand-drawn card of a screen's own. |
