@@ -41,9 +41,9 @@ jobs:
     permissions:
       contents: read
     steps:
-      # check-image.rb opens the finished image through nbd. Known here, before a build starts.
-      - name: The runner's kernel has nbd
-        run: sudo modprobe nbd max_part=16
+      # check-image.rb mounts the finished image through a loop device. Known here, before a build starts.
+      - name: The runner has a loop device
+        run: sudo losetup --find
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
@@ -162,8 +162,8 @@ jobs:
         with: *build-checkout
       - name: Install the build tools
         run: |
-          # First, so a kernel without nbd (check-image.rb needs it) stops here, not after the build.
-          sudo modprobe nbd max_part=16
+          # First, so a runner with no loop device (check-image.rb needs one) stops here, not after the build.
+          sudo losetup --find
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             ruby mmdebstrap umoci skopeo mtools dosfstools gpg gpgv qemu-utils e2fsprogs fdisk zstd python3 libcap2-bin

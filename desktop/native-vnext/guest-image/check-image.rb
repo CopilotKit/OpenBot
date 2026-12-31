@@ -37,23 +37,19 @@ check = lambda do |name, failures|
     puts "#{failures.empty? ? 'PASS' : 'FAIL'} #{name}#{failures.empty? ? '' : ': ' + failures.first(12).join('; ')}#{failures.size > 12 ? " (+#{failures.size - 12} more)" : ''}"
 end
 
-device = nil
 mount = Dir.mktmpdir("openbot-check-") rescue (require "tmpdir"; Dir.mktmpdir("openbot-check-"))
-system("modprobe", "nbd", "max_part=16", exception: true)
-(0..15).each do |n|
-    candidate = "/dev/nbd#{n}"
-    next unless File.read("/sys/block/nbd#{n}/size").to_i.zero?
-    next unless system("qemu-nbd", "--read-only", "--connect=#{candidate}", image, out: File::NULL, err: File::NULL)
-    device = candidate
-    break
-end
-abort "No free nbd device." unless device
+# The root partition is mounted from a raw copy through a loop device: not every runner's kernel has
+# nbd. The copy is sparse, sits beside the image and is deleted at the end; the image is only read.
+copy = Dir.mktmpdir("openbot-check-raw-", File.dirname(File.expand_path(image)))
 begin
-    sleep 1
-    system("udevadm", "settle")
-    partitions = Dir.glob("#{device}p*")
-    root_partition = partitions.max_by { |p| capture("blockdev", "--getsize64", p).first.to_i }
-    system("mount", "-o", "ro,noload", root_partition, mount, exception: true)
+    raw = File.join(copy, "disk.raw")
+    system("qemu-img", "convert", "-O", "raw", image, raw, exception: true)
+    listing, listed = Open3.capture2("sfdisk", "--json", raw)
+    abort "sfdisk can't read the image's partitions." unless listed.success?
+    table = JSON.parse(listing).fetch("partitiontable")
+    root_partition = table.fetch("partitions").max_by { |partition| partition.fetch("size") }
+    offset, size = root_partition.values_at("start", "size").map { |sectors| sectors * table.fetch("sectorsize", 512) }
+    system("mount", "-o", "ro,noload,loop,offset=#{offset},sizelimit=#{size}", raw, mount, exception: true)
     stock = File.join(mount, "opt/openbot-managed-stock")
     roots = { "guest" => mount, "stock Computer" => stock }
     rel = ->(path) { path.delete_prefix(mount) }
@@ -201,7 +197,7 @@ begin
     check.("openbot-apt is v1.3.3's wrapper, byte for byte", wrapper)
 ensure
     system("umount", mount)
-    system("qemu-nbd", "--disconnect", device, out: File::NULL) if device
+    FileUtils.rm_rf(copy)
     Dir.rmdir(mount) rescue nil
 end
 ok = results.all?
