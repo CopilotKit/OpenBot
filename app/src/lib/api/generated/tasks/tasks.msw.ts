@@ -395,6 +395,40 @@ export const getGetMorningBriefResponseMock = (): MorningBrief => ({
   createdAt: "2026-12-09T08:00:41Z",
 });
 
+export const getRestoreTaskListEntryResponseMock = (): TaskListEntry => ({
+  id: "task:7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a",
+  kind: "task",
+  sourceId: "7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a",
+  state: "needs_you",
+  speed: "today",
+  rank: 2,
+  title: "Draft the Q1 renewal reply to Acme",
+  detail: "The draft is in the conversation, ready to send.",
+  ask: "review",
+  bots: [
+    {
+      id: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+      name: "Sales Bot",
+      avatarSeed: null,
+      role: "holder",
+    },
+  ],
+  taskId: "7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a",
+  conversationId: "2e6a1c9d-4b3f-4e7a-8d15-0c9b7f2a6e31",
+  link: null,
+  sourceApp: null,
+  waitingOn: null,
+  looksDone: {
+    botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+    note: "The reply is drafted and the pricing is checked.",
+    at: "2026-12-09T10:12:00Z",
+  },
+  returnedAt: null,
+  raisedAt: "2026-12-09T09:40:00Z",
+  updatedAt: "2026-12-09T10:12:00Z",
+  doneAt: null,
+});
+
 export const getListTasksMockHandler = (
   overrideResponse?:
     | TaskPage
@@ -810,6 +844,48 @@ export const getGetMorningBriefMockHandler = (
     options,
   );
 };
+
+export const getRestoreTaskListEntryMockHandler = (
+  overrideResponse?:
+    | TaskListEntry
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            personId: string;
+            taskListEntryId: string;
+          }>
+        >[0],
+      ) => Promise<TaskListEntry> | TaskListEntry),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{
+    organizationId: string;
+    personId: string;
+    taskListEntryId: string;
+  }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/task-list/:taskListEntryId/restore",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{
+          organizationId: string;
+          personId: string;
+          taskListEntryId: string;
+        }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getRestoreTaskListEntryResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
 export const getTasksMock = () => [
   getListTasksMockHandler(),
   getGetTaskMockHandler(),
@@ -824,4 +900,5 @@ export const getTasksMock = () => [
   getGetMorningBriefSettingsMockHandler(),
   getUpdateMorningBriefSettingsMockHandler(),
   getGetMorningBriefMockHandler(),
+  getRestoreTaskListEntryMockHandler(),
 ];

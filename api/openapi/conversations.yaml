@@ -474,8 +474,12 @@ paths:
         request that names the shared-conversations capability. For any other
         request one with two or more Bots is listed as the group conversation
         it would be, unmarked, so a member on an older app keeps it, and one
-        with a single Bot is not listed. A missing cursor starts at the first
-        page and nextCursor null ends the list."
+        with a single Bot is not listed. archived and driver narrow the page
+        in the same order, with q, botId or neither; left out, every
+        conversation is listed as before, archived ones included. Pins keep
+        this order too: pinRank says the order the caller put their pins in.
+        A missing cursor starts at the first page and nextCursor null ends the
+        list."
       security:
         - webSession: []
         - appOAuth:
@@ -528,6 +532,23 @@ paths:
             type: string
             minLength: 1
             maxLength: 200
+        - name: archived
+          in: query
+          description: >-
+            false for only the conversations the caller hasn't archived, as a
+            sidebar lists them; true for only the ones they archived, to find
+            one again. Absent, both, as a server older than it lists them. A
+            client sends it only where getDeployment says personalOrder.
+          schema:
+            type: boolean
+        - name: driver
+          in: query
+          description: >-
+            Only the conversations a person drives (person) or a Bot drives
+            (bot), as each one's driver says. Absent, both. A client sends it
+            only where getDeployment says personalOrder.
+          schema:
+            $ref: '#/components/schemas/ConversationDriverFilter'
         - $ref: '#/components/parameters/ConversationLimit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -1033,16 +1054,26 @@ paths:
       tags:
         - Conversations
       operationId: updateConversation
-      summary: Rename or pin a conversation, or change its Bot
-      description: Change what the conversation is called, whether the caller has it
-        pinned, which Bot carries it on, or any of them. Only the person who
-        started a conversation may rename it or change its Bot; title null, or
-        blank, gives the name back to OpenBot to write. A pin is the caller's
-        own and moves nothing for anybody else. The answer holds what was
-        changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller
-        can't use, and 409 with CONFLICT for a group conversation, a task's own
-        conversation, or one a Bot is still answering in. A client offers it
-        only where getDeployment says conversationBotChange.
+      summary: Rename, pin or archive a conversation, or change its Bot
+      description: >-
+        Change what the conversation is called, whether the caller has it
+        pinned, whether they archived it, which Bot carries it on, or any of
+        them. Only the person who started a conversation may rename it or
+        change its Bot; title null, or blank, gives the name back to OpenBot
+        to write. A pin is the caller's own and moves nothing for anybody
+        else. A new pin goes at the end of the caller's pins (see pinRank and
+        placePinnedConversation), and a person keeps at most 50 pins in an
+        organization: one more is refused 409 with PIN_LIMIT_REACHED. An
+        archive is the caller's own too: it takes the conversation out of
+        their sidebar and nothing else. It stops no work, answers no request,
+        leaves every member and Bot in it, and keeps its pin and pinRank. A
+        routine keeps posting into it, and new messages don't bring it back:
+        only archived false does, the Undo after archiving included. The
+        answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND
+        for a Bot the caller can't use, and 409 with CONFLICT for a group
+        conversation, a task's own conversation, or one a Bot is still
+        answering in. A client offers it only where getDeployment says
+        conversationBotChange, and archived only where it says personalOrder.
       security:
         - webSession: []
         - appOAuth:
@@ -1080,7 +1111,7 @@ paths:
         '404':
           $ref: './common.yaml#/components/responses/ConversationNotFound'
         '409':
-          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+          $ref: '#/components/responses/ConversationUpdateConflict'
         '429':
           $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
@@ -4569,6 +4600,13 @@ components:
           $ref: '#/components/schemas/ConversationRunNumber'
         unread:
           $ref: '#/components/schemas/ConversationUnread'
+        archivedAt:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When the caller archived it, or null when they haven't. Absent
+            from a server that predates it. An app reads null and absence
+            alike: as not archived.
     ConversationMain:
       type: boolean
       description: >-
@@ -4581,6 +4619,10 @@ components:
         For a subthread: the main chat it was started from, or that its Bot
         handed the work out from. Absent for a conversation that is no
         subthread.
+    ConversationDriverFilter:
+      type: string
+      enum: [person, bot]
+      description: Who drives the conversations to list.
     ConversationDriver:
       type: string
       x-extensible-enum: [person, bot]
@@ -4762,6 +4804,27 @@ components:
         pinned:
           type: boolean
           description: Whether the caller pinned it.
+        pinRank:
+          type: [string, 'null']
+          maxLength: 200
+          description: >-
+            Where the caller put it among their pins, which are one list
+            across every Bot in the organization: a sort key compared as bytes,
+            the smaller first. A new pin goes at the end, and future activity
+            never moves a pin; placePinnedConversation moves one. Null when it
+            isn't pinned, and for a pin made before pins had an order, which
+            goes after the ones that have one, newest first. Absent from a
+            server that predates it.
+        archivedAt:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When the caller archived it, or null when they haven't. An archived
+            conversation is out of their sidebar and counts as nothing unread
+            there until they unarchive it. Absent from a server that predates
+            it. An app reads null and absence alike: as not archived.
+        driver:
+          $ref: '#/components/schemas/ConversationDriver'
         lastReadAt:
           type:
             - string
@@ -5099,6 +5162,13 @@ components:
         pinned:
           type: boolean
           description: Whether the caller has it pinned.
+        archived:
+          type: boolean
+          description: >-
+            Whether the caller has it archived: true takes it out of their
+            sidebar, false brings it back where it was. Archiving an archived
+            conversation, or bringing back one that isn't, changes nothing.
+            Sent only where getDeployment says personalOrder.
         botId:
           type: string
           minLength: 1
@@ -5122,6 +5192,20 @@ components:
         pinned:
           type: boolean
           description: Whether the caller has it pinned, when that was changed.
+        pinRank:
+          type: [string, 'null']
+          description: >-
+            Where it now stands among the caller's pins, when pinned was
+            changed: the end for a new pin, null once unpinned.
+        archived:
+          type: boolean
+          description: Whether the caller has it archived, when that was changed.
+        archivedAt:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When the caller archived it, when archived was changed; null once
+            it is back.
         botIds:
           type: array
           description: The Bots in the conversation now, when its Bot was changed.
@@ -7854,6 +7938,49 @@ components:
                 status: 409
                 detail: Send or remove queued messages before handing back this subthread.
                 code: HAND_BACK_BLOCKED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ConversationUpdateConflict:
+      description: >-
+        The change can't be made as it stands: botId for a group conversation,
+        a task's own conversation, or one a Bot is still answering in
+        (CONFLICT); or a pin past the caller's 50 (PIN_LIMIT_REACHED). Or the
+        Idempotency-Key was used for a different request
+        (IDEMPOTENCY_KEY_CONFLICT) or is still being answered
+        (IDEMPOTENCY_IN_PROGRESS), as IdempotencyConflict says.
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            pinLimit:
+              value:
+                type: https://open.bot/errors/pin-limit-reached
+                title: You have as many pins as you can keep.
+                status: 409
+                detail: You can pin up to 50 conversations. Unpin one to pin this one.
+                code: PIN_LIMIT_REACHED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
                 category: conflict
                 retryable: false
                 requestId: req_example
