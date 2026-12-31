@@ -13,6 +13,18 @@ export interface UpdatedConversation {
   summary?: string | null;
   /** Whether the caller has it pinned, when that was changed. */
   pinned?: boolean;
+  /**
+   * Where it now stands among the caller's pins, when pinned was changed: the end for a new pin, null once unpinned.
+   * @nullable
+   */
+  pinRank?: string | null;
+  /** Whether the caller has it archived, when that was changed. */
+  archived?: boolean;
+  /**
+   * When the caller archived it, when archived was changed; null once it is back.
+   * @nullable
+   */
+  archivedAt?: string | null;
   /** The Bots in the conversation now, when its Bot was changed. */
   botIds?: string[];
   /** The name OpenBot gives it from its Bots now, when its Bot was changed. */

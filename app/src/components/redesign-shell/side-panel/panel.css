@@ -1,0 +1,240 @@
+/*
+ * The side panel, the rails toggle and focus mode. Drawn only under <html data-redesign>.
+ *
+ * Sizes are the design's measured ones; colours, corners, shadows and the body type are the new
+ * design's tokens (redesign.css). These rules sit
+ * outside any layer on purpose, so they win over the Sheet primitive's utility classes where the
+ * panel is drawn as a sheet below 1,120px.
+ */
+
+/* ---------- The rails toggle ---------- */
+
+.redesign-shell .shell-rails-toggle {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  z-index: 5;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
+}
+
+.redesign-shell .shell-rails-toggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+.redesign-shell[data-small] .shell-rails-toggle {
+  top: 5px;
+  left: 8px;
+  width: 44px;
+  height: 44px;
+  padding: 0 6px;
+  color: var(--foreground);
+}
+
+/* ---------- Mod+B and focus mode ---------- */
+
+/* The list's wrapper adds no box of its own: the list lays out as the rails' own column. */
+.redesign-shell .shell-list:not([hidden]) {
+  display: contents;
+}
+
+/* A small screen's rails over the page. */
+.redesign-shell[data-small] .shell-rails[data-overlay] {
+  width: min(375px, 96vw);
+}
+
+.redesign-shell[data-small] .shell-rails[data-overlay] > .shell-list > * {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+/* ---------- The side panel ---------- */
+
+:root[data-redesign] .side-panel {
+  --side-panel-bar: var(--shell-bar, 56px);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: clamp(342px, 28vw, 475px);
+  min-width: 0;
+  max-width: 100%;
+  /* The paper the page is drawn on. */
+  background: var(--background);
+  color: var(--foreground);
+  border-left: 1px solid var(--border);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+}
+
+/*
+ * Beside the page, it sits above the page's own layers. Over the page, the sheet keeps the
+ * primitive's stacking, above its backdrop: a lower layer here put the panel under the backdrop's
+ * blur.
+ */
+:root[data-redesign] .side-panel:not([data-compact]) {
+  position: relative;
+  z-index: 4;
+}
+
+/* Below 1,120px: over the page, from the right edge, on the sheet's own backdrop. */
+:root[data-redesign] .side-panel[data-compact] {
+  position: fixed;
+  inset: 0 0 0 auto;
+  gap: 0;
+  width: min(430px, 100%);
+  height: 100%;
+  max-width: 100%;
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: var(--shadow-dialog);
+  padding: 0;
+}
+
+@media (max-width: 590px) {
+  :root[data-redesign] .side-panel[data-compact] {
+    width: 100%;
+    border: 0;
+  }
+}
+
+:root[data-redesign] .side-panel-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: var(--side-panel-bar);
+  padding: 0 20px;
+}
+
+:root[data-redesign] .side-panel-head button {
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .side-panel-head button:hover {
+  color: var(--foreground);
+}
+
+:root[data-redesign] .side-panel-head > button:first-child {
+  margin-left: -10px;
+}
+
+:root[data-redesign] .side-panel-title {
+  min-width: 0;
+  margin: 0 auto 0 0;
+  overflow: hidden;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 610;
+  line-height: var(--text-body--line-height);
+  letter-spacing: -0.035em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--foreground);
+  outline: 0;
+}
+
+:root[data-redesign] .side-panel-title:focus-visible {
+  outline: none;
+  text-decoration: underline;
+  text-decoration-color: var(--ring);
+  text-underline-offset: 4px;
+}
+
+:root[data-redesign] .side-panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px 12px 24px;
+  scrollbar-width: thin;
+}
+
+/* A row in a panel: what a panel's lists are made of. */
+:root[data-redesign] .side-panel-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 42px;
+  padding: 11px 10px;
+  border-radius: var(--radius-md);
+  font-size: 13.5px;
+  text-align: left;
+  color: var(--foreground);
+}
+
+/* The grip on the panel's left edge, between the bars. */
+:root[data-redesign] .side-panel-grip {
+  position: absolute;
+  top: var(--side-panel-bar);
+  bottom: var(--side-panel-bar);
+  left: -13px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+:root[data-redesign] .side-panel-grip::before {
+  content: "";
+  width: 3px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  background: var(--border);
+}
+
+:root[data-redesign] .side-panel-grip:is(:hover, :focus-visible)::before {
+  background: var(--muted-foreground);
+}
+
+:root[data-redesign] .side-panel-grip:focus-visible {
+  outline: none;
+}
+
+/*
+ * The phone layout (`data-phone`, set from the frame's one phone test): a taller title and rows sized
+ * for a finger.
+ */
+:root[data-redesign] .side-panel[data-phone] .side-panel-head {
+  gap: 0;
+  height: 56px;
+  min-height: 56px;
+  padding: 0 8px;
+}
+
+:root[data-redesign] .side-panel[data-phone] .side-panel-head button {
+  width: 44px;
+  height: 44px;
+  color: var(--foreground);
+}
+
+:root[data-redesign]
+  .side-panel[data-phone]
+  .side-panel-head
+  > button:first-child {
+  margin-left: 0;
+}
+
+:root[data-redesign] .side-panel[data-phone] .side-panel-title {
+  margin-inline-start: 12px;
+  font-size: 18px;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+}
+
+:root[data-redesign] .side-panel[data-phone] .side-panel-row {
+  min-height: 48px;
+  font-size: 15px;
+}

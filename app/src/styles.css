@@ -16,6 +16,8 @@
  */
 @import "./typeset.css";
 @import "./bot-markdown.css";
+/* The new design's frame; draws nothing unless <html data-redesign> is set. */
+@import "./components/redesign-shell/shell.css";
 
 /*
  * Streamdown draws a Bot's prose, and Tailwind only ships classes it can see used. Its markup lives
