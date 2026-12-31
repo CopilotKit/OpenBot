@@ -6,6 +6,7 @@ import {
   AccountPerson,
   AccountRow,
 } from "../../../src/account/account-list";
+import { AccountAppearance } from "../../../src/account/appearance-row";
 import { getAccountDeletion } from "../../../src/api/generated/people/people";
 import { authClient, serverUrl } from "../../../src/auth";
 import { offersBugReports } from "../../../src/bug-reports";
@@ -25,6 +26,7 @@ import {
   IconBuilding,
   IconChecks,
   IconClock,
+  IconHelpCircle,
   IconHierarchy2,
   IconLogout,
   IconPlug,
@@ -151,6 +153,8 @@ export default function Account() {
           </View>
         ) : null}
         <AccountHeading title="Preferences" />
+        {/* Appearance, first in Preferences: Light, Dark or System, on this phone (src/account/appearance-row.tsx). */}
+        <AccountAppearance />
         {YOU.map(redesignRow)}
         {chiefOfStaff.data ? (
           <AccountRow
@@ -160,6 +164,12 @@ export default function Account() {
             onPress={() => router.push("/chief-of-staff")}
           />
         ) : null}
+        {/* Help, last in Preferences: the web app's Help, the phone's way (src/account/help-list.tsx). */}
+        <AccountRow
+          icon={IconHelpCircle}
+          title="Help"
+          onPress={() => router.push("/help")}
+        />
         <AccountHeading title="Your Bots" />
         {EVERY_BOT.map(redesignRow)}
         {listed.length > 0 ? (

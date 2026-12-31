@@ -39,6 +39,8 @@ import { OrbFlightProvider } from "../src/orb-flight";
 import { forgetEverything, queryClient } from "../src/query-client";
 import { onSessionRefused } from "../src/session-refused";
 import { SetupGate, useSetupGate } from "../src/setup-gate";
+// Read and drawn as it loads, so the app's first frame is in the person's own Appearance.
+import { useAppearanceOffered } from "../src/use-appearance";
 import { useVersionVerdict, VersionGate } from "../src/version-gate";
 import { organizationToOpenIn } from "../src/where-it-lives";
 
@@ -160,6 +162,8 @@ function Layout() {
     return () => subscription.remove();
   }, [session]);
   const signedIn = Boolean(session);
+  // The person's Appearance is drawn only where this OpenBot offers the new design: src/use-appearance.ts.
+  useAppearanceOffered(signedIn);
   // Whether a signed-in person has setting up to finish (the terms, onboarding, their AI): src/setup-gate.tsx.
   const setup = useSetupGate(signedIn, session?.user.id);
   // Whether the person's account is being deleted: then only that page is shown (src/deletion-gate.tsx).
@@ -328,6 +332,8 @@ function Layout() {
             <Stack.Screen name="routine" options={{ title: "Routine" }} />
             <Stack.Screen name="rules" options={{ title: "Custom rules" }} />
             <Stack.Screen name="general" options={{ title: "General" }} />
+            {/* Help, in the new design: opened from Account. */}
+            <Stack.Screen name="help" options={{ title: "Help" }} />
             <Stack.Screen
               name="notification-settings"
               options={{ title: "Notifications" }}
