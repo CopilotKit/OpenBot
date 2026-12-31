@@ -343,6 +343,60 @@ until you mark it done or say it isn't finished.
 doesn't need it, then brings the approval back to the top of your list. When you allow it, the
 task carries on with it.
 
+## Inbox
+
+In the new design your Tasks list is **Inbox**: one list of everything your Bots bring you, from
+every Bot, in three tabs.
+
+- **For review**: what waits on you, **Now** first, then **Today**. Under it, **Later** holds what
+  you put off.
+- **In progress**: what a Bot is working on.
+- **Done today**: what was finished today, counted in your own time zone.
+
+**Opening Inbox never starts anything.** Reading it, switching tabs, opening a row and closing it
+again run no Bot and cost nothing. Your Chief of Staff's old pages, its page, **All tasks** and
+**Made**, open Inbox, and a link to one row of **All tasks** opens that row in Inbox.
+
+**Open Inbox** from the rail. Pressing it while you're in Inbox takes you back to the top.
+
+**Review or answer a row.** Press **Review** (an approval or something to look at) or **Answer** (a
+question). The row opens in place, with everything you need to decide: **Allow** and **Deny** on an
+approval, a box on a question. Opening, copying or closing it answers nothing. **Esc** closes it
+again.
+
+**Open where it's worked on.** A row's title opens where the work is: its conversation, or the page
+in the service it came from (an email opens in Gmail, in a new tab). Something a Bot found opens on
+its own page in Inbox: what it found, where from, the replies it suggests and a box to write your
+own.
+
+**Work on it.** On something a Bot found, **Work on it** is the only thing that starts work. OpenBot
+checks your plan first, then starts a new conversation with that Bot for this one thing, and the
+finding leaves **For review**. A reply you pick or write does the same, with your words in it.
+
+**Dismiss from review.** **Dismiss** takes a row off **For review**, for you alone. It answers
+nothing, declines nothing and stops nothing: an approval or a question still waits in its
+conversation. Something a Bot found isn't raised again for 30 days. Anything else comes back by
+itself when it changes.
+
+- **Undo**: for a few seconds after you dismiss, a bar at the bottom says **Dismissed from review**,
+  with **Undo**. It stays while your pointer or keyboard is on it. **Cmd+Z** (Mac) or **Ctrl+Z**
+  (Windows) undoes it too, when you're not typing in a box.
+- **Restore finding**: after the bar has gone, a finding you dismissed still has **Restore finding**
+  on its page, which puts it back in **For review**.
+
+**Later and Bring back.** **Later** on an approval or a question moves it to the **Later** section,
+out of **For review**, without answering it. It still waits in its conversation, and it comes back by
+itself when the Bot asks again or changes what it asks. **Bring back** puts it in **For review**
+again.
+
+**Ask a Bot.** Any Bot can do these for you: "what's in my Inbox?", "dismiss the Westlake finding",
+"put the region question off until later", "bring it back", "what did I dismiss this week?". A change
+shows you a card first, as your approval settings say, and then the row as Inbox now reads it.
+
+**Your Chief of Staff's checks.** What your Chief of Staff watched across your Bots is now **Checks
+across Bots**, in its settings: which Bots it checks, how often, its instructions and the connectors
+it reads. Nothing about them changes, and your morning brief still arrives as before.
+
 ## Your morning brief
 
 On weekdays, within half an hour after 8:00 your time, your Chief of Staff takes its first look of

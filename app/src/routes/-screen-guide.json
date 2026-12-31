@@ -174,11 +174,10 @@
       "why": "A new conversation, until its first message is sent."
     },
     "_authed/_app/chief-of-staff.index.tsx": {
-      "screen": "chief_of_staff"
+      "oldAddress": true
     },
     "_authed/_app/chief-of-staff.made.tsx": {
-      "partOf": "chief_of_staff",
-      "why": "Made, a list opened from the Chief of Staff's page."
+      "oldAddress": true
     },
     "_authed/_app/chief-of-staff.settings.activity.tsx": {
       "partOf": "chief_of_staff_settings",
@@ -198,8 +197,7 @@
       "why": "How often the Chief of Staff looks, opened from Schedule in its settings."
     },
     "_authed/_app/chief-of-staff.tasks.tsx": {
-      "partOf": "chief_of_staff",
-      "why": "All tasks, a list opened from the Chief of Staff's page."
+      "oldAddress": true
     },
     "_authed/_app/connections.$key.tsx": {
       "screen": "app_connection"
@@ -229,6 +227,13 @@
     "_authed/_app/group/new.tsx": {
       "oldAddress": true
     },
+    "_authed/_app/inbox.tsx": {
+      "screen": "inbox"
+    },
+    "_authed/_app/inbox_.findings.$itemId.tsx": {
+      "partOf": "inbox",
+      "why": "One finding a Bot raised, opened from its row in Inbox, where Work on it starts its work."
+    },
     "_authed/_app/index.tsx": {
       "screen": "home"
     },
@@ -239,8 +244,7 @@
       "screen": "invitations"
     },
     "_authed/_app/items.$itemId.tsx": {
-      "partOf": "conversation",
-      "why": "Something a Bot found, read as a conversation with it until the first reply starts one."
+      "oldAddress": true
     },
     "_authed/_app/memory.tsx": {
       "screen": "memory"
