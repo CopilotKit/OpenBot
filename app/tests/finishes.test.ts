@@ -21,6 +21,20 @@ const MODES = ["light", "dark"] as const;
 const TEXT = 4.5;
 const EDGE = 3;
 
+test("Delete reads on the page, the side panel and a menu, in both themes", () => {
+  const below: string[] = [];
+  for (const mode of MODES)
+    for (const ink of ["alert", "page-danger"])
+      for (const ground of ["background", "popover"]) {
+        const ratio = contrast(
+          ADDED[ink]?.[mode] as string,
+          SURFACES[ground]?.[mode] as string,
+        );
+        if (ratio < TEXT) below.push(`${ink} on ${ground}, ${mode}: ${ratio}`);
+      }
+  expect(below).toEqual([]);
+});
+
 describe("every finish is readable in both themes", () => {
   for (const finish of FINISHES) {
     for (const mode of MODES) {
