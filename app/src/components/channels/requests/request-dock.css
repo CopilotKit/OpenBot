@@ -785,4 +785,19 @@
       background-color 0.14s ease-out,
       color 0.14s ease-out;
   }
+
+  /*
+   * Brought forward by the driver bar's Review (`review`): the request lights in the Bot's tone and
+   * fades back, as the design's `.spotlight` does. Reduced motion: the focus on its title says it.
+   */
+  .request-dock[data-spotlight] .rd-contents {
+    animation: rd-spotlight 1.25s ease-out;
+  }
+}
+
+@keyframes rd-spotlight {
+  from {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--rd-hero) 11%, transparent);
+    background: color-mix(in srgb, var(--rd-hero) 11%, transparent);
+  }
 }

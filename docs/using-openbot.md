@@ -235,6 +235,11 @@ in it.
   above the message box, everything its work is waiting on you for, its subthreads' included. Beside
   a question from a subthread the Bot is driving, **Take over** takes that subthread over and opens
   it.
+- **Review.** When the Bot is waiting on you in a subthread it's driving, the line that says it
+  **is driving** names what it waits for instead: **Review approval** for an action it needs you to
+  allow, **Review pause** for work that stopped at its limit, and **Review request** for something
+  you need to do yourself. Press it to bring that request forward in the list above the message
+  box, ready to answer.
 - **Hand back.** In a subthread you took over, the message box's **+** menu has **Hand back to** the
   Bot. Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
   reports back in your chat. You can't hand back during a call, or while a message of yours is still

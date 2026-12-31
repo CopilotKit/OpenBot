@@ -82,6 +82,45 @@ const WAITING = {
   receipt: null,
 };
 
+/** A request of another kind, raised `minute` minutes past the hour (a later one is newer). */
+const raised = (
+  id: string,
+  minute: number,
+  over: Record<string, unknown>,
+): typeof WAITING & Record<string, unknown> => {
+  const when = new Date(Date.UTC(2026, 11, 31, 10, minute)).toISOString();
+  return {
+    ...WAITING,
+    id,
+    raisedAt: when,
+    updatedAt: when,
+    options: [],
+    source: { kind: String(over.kind ?? "question"), id },
+    ...over,
+  };
+};
+const SEND_NOTE = raised("a-send", 5, {
+  kind: "approval",
+  subject: "Send the renewal note to Northwind",
+  message: "Sending something to other people asks you first.",
+  allowedDecisions: ["allow_once", "deny"],
+});
+const AT_LIMIT = raised("p-limit", 7, {
+  kind: "run_limit",
+  subject: "Keep going on the pricing page?",
+  allowedChoices: ["keep_going", "stop"],
+});
+const YOURS_TO_DO = raised("a-sign-in", 6, {
+  kind: "approval",
+  subject: "Sign in to the billing portal",
+  canAnswer: false,
+  answeredIn: "conversation",
+  allowedDecisions: [],
+});
+
+/** What the server lists as waiting on the person: the question, unless a test says otherwise. */
+let waitingNow: unknown[] = [WAITING];
+
 const json = (body: unknown) =>
   Response.json(body, { headers: { "cache-control": "private, no-store" } });
 
@@ -107,8 +146,8 @@ async function mainChatServer(request: Request): Promise<Response | undefined> {
   if (path === `${ORGANIZATION}/bots/${SALES.id}`) return json({ bot: SALES });
   if (path === `${ORGANIZATION}/people/me/requests`)
     return json({
-      requests: [WAITING],
-      counts: { open: 1, later: 0 },
+      requests: waitingNow,
+      counts: { open: waitingNow.length, later: 0 },
       nextCursor: null,
     });
   if (path === `${ORGANIZATION}/people/me/approvals`)
@@ -152,7 +191,10 @@ async function open(
   engine: string,
   window: { width: number; height: number },
   theme: "light" | "dark",
-  /** `taken`: a subthread the person took over (the fixture's `?place=`). */
+  /**
+   * `taken`: a subthread the person took over; `driven`: one its Bot drives, with the driver bar in
+   * place of the box (the fixture's `?place=`).
+   */
   place = "main",
 ): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
@@ -172,7 +214,10 @@ async function open(
   await page.evaluate(() =>
     document.documentElement.setAttribute("data-redesign", ""),
   );
-  await box(page).waitFor();
+  await (place === "driven"
+    ? page.locator('[data-slot="driver-bar"]')
+    : box(page)
+  ).waitFor();
   return page;
 }
 
@@ -227,6 +272,193 @@ describe.skipIf(!asked)("a Bot's main chat, above the message box", () => {
         }
       });
 });
+
+/** What waits on the person in a subthread its Bot drives, and what the bar says for it. */
+const WAITS = [
+  { what: "an approval", requests: [SEND_NOTE], review: "Review approval" },
+  // Newest first, as the server lists them: the run at its limit is what the bar names.
+  {
+    what: "a paused run",
+    requests: [AT_LIMIT, SEND_NOTE],
+    review: "Review pause",
+  },
+  { what: "a request", requests: [YOURS_TO_DO], review: "Review request" },
+  { what: "a question", requests: [WAITING], review: null },
+  { what: "nothing", requests: [], review: null },
+] as const;
+
+/** The driver bar's parts, where they are and how they are drawn. */
+const driverBar = (page: Page) =>
+  page.locator('[data-slot="driver-bar"]').evaluate((bar) => {
+    const rect = (element: Element | null) => {
+      const r = element?.getBoundingClientRect();
+      return r
+        ? {
+            left: r.left,
+            right: r.right,
+            top: r.top,
+            bottom: r.bottom,
+            width: r.width,
+            height: r.height,
+          }
+        : null;
+    };
+    const review = bar.querySelector('[data-slot="driver-review"]');
+    const takeOver = bar.querySelector('[data-slot="driver-take-over"]');
+    // What a press on each lands on: the control itself, never the dock's glass over it.
+    const pressed = (element: Element | null) => {
+      const r = element?.getBoundingClientRect();
+      if (!r) return true;
+      const hit = document.elementFromPoint(
+        r.left + r.width / 2,
+        r.top + r.height / 2,
+      );
+      return hit !== null && element?.contains(hit) === true;
+    };
+    return {
+      reachable: pressed(review) && pressed(takeOver),
+      // Drawn in the message box's frame, as the design's bar sits in its `#composer`.
+      framed:
+        bar.closest('[data-slot="composer"][data-glass]') !== null &&
+        bar.getBoundingClientRect().bottom <= window.innerHeight,
+      words: bar.firstElementChild?.textContent ?? "",
+      asksUser: bar.hasAttribute("data-asks-user"),
+      orb: bar.querySelector("[data-palette], [data-slot=bot-orb]") !== null,
+      name: rect(bar.querySelector("bdi")),
+      review: rect(review),
+      reviewSize: review ? getComputedStyle(review).fontSize : null,
+      takeOverFace: takeOver
+        ? getComputedStyle(takeOver).backgroundColor
+        : null,
+    };
+  });
+
+describe.skipIf(!asked)(
+  "a subthread its Bot drives, while something waits on the person",
+  () => {
+    for (const engine of engines)
+      for (const [size, window] of [
+        ["laptop", LAPTOP],
+        ["phone", PHONE],
+      ] as const) {
+        test(`the bar says what waits, Review in place of "is driving", on a ${size} in ${engine}`, async () => {
+          try {
+            for (const theme of ["light", "dark"] as const)
+              for (const wait of WAITS) {
+                waitingNow = [...wait.requests];
+                const page = await open(engine, window, theme, "driven");
+                const bar = page.locator('[data-slot="driver-bar"]');
+                if (wait.review) {
+                  await expectSettled(() =>
+                    bar.getByRole("button", { name: wait.review }).count(),
+                  ).toBe(1);
+                  // Styled once Review is drawn: the build styles the classes on the page.
+                  await styleConversation(page);
+                  const drawn = await driverBar(page);
+                  // Review takes the place of "is driving", right after the Bot's name, on its line.
+                  expect(drawn.words).not.toContain("is driving");
+                  expect(drawn.orb).toBe(true);
+                  if (!drawn.name || !drawn.review)
+                    throw new Error("no name or Review");
+                  // At a computer on the name's line; in a phone's column it may wrap under the
+                  // name, as the design's row wraps (`flex-wrap`, 8px apart).
+                  if (size === "laptop") {
+                    expect(drawn.review.left).toBeGreaterThanOrEqual(
+                      drawn.name.right,
+                    );
+                    expect(drawn.review.top).toBeLessThan(drawn.name.bottom);
+                  } else
+                    expect(
+                      drawn.review.left >= drawn.name.right ||
+                        drawn.review.top >= drawn.name.bottom - 1,
+                    ).toBe(true);
+                  expect(drawn.reviewSize).toBe("13px");
+                  // 36px tall; 44px square where a finger presses it.
+                  if (size === "phone") {
+                    expect(drawn.review.height).toBeGreaterThanOrEqual(44);
+                    expect(drawn.review.width).toBeGreaterThanOrEqual(44);
+                  } else expect(drawn.review.height).toBeGreaterThanOrEqual(36);
+                  // It asks the person, so Take over goes quiet beside it.
+                  expect(drawn.asksUser).toBe(true);
+                  expect(drawn.takeOverFace).toBe("rgba(0, 0, 0, 0)");
+                } else if (wait.requests.length > 0) {
+                  // A question: the Bot is driving, no orb, no Review; it is answered where it is asked.
+                  await page
+                    .getByRole("region", { name: "Pending requests" })
+                    .waitFor({ timeout: 20_000 });
+                  await expectSettled(
+                    async () => (await driverBar(page)).asksUser,
+                  ).toBe(true);
+                  await styleConversation(page);
+                  const drawn = await driverBar(page);
+                  expect(drawn.words).toBe(`${LEAD.name} is driving`);
+                  expect(drawn.orb).toBe(false);
+                  expect(drawn.review).toBeNull();
+                  expect(drawn.takeOverFace).toBe("rgba(0, 0, 0, 0)");
+                } else {
+                  await expectSettled(
+                    async () => (await driverBar(page)).words,
+                  ).toBe(`${LEAD.name} is driving`);
+                  await styleConversation(page);
+                  const drawn = await driverBar(page);
+                  expect(drawn.orb).toBe(true);
+                  expect(drawn.asksUser).toBe(false);
+                  expect(drawn.takeOverFace).not.toBe("rgba(0, 0, 0, 0)");
+                }
+                // In the box's frame, whole on the screen, and the dock above never over it.
+                const placed = await driverBar(page);
+                expect([placed.framed, placed.reachable]).toEqual([true, true]);
+                await shoot(
+                  page,
+                  shots,
+                  `driver-waiting-${wait.what.replace(/\W+/g, "-")}-${size}-${theme}-${engine}`,
+                );
+                await page.close();
+              }
+          } finally {
+            waitingNow = [WAITING];
+          }
+        });
+
+        test(`Review brings the waiting request forward, its title focused, on a ${size} in ${engine}`, async () => {
+          try {
+            waitingNow = [AT_LIMIT, SEND_NOTE];
+            const page = await open(engine, window, "light", "driven");
+            const dock = page.getByRole("region", { name: "Pending requests" });
+            await dock.waitFor({ timeout: 20_000 });
+            await page
+              .locator('[data-slot="driver-bar"]')
+              .getByRole("button", { name: "Review pause" })
+              .waitFor();
+            await styleConversation(page);
+            // The person moves the dock on to the approval behind it.
+            await dock.getByRole("button", { name: "Next request" }).click();
+            await page.locator("#request-title-a-send").waitFor();
+            await page
+              .locator('[data-slot="driver-bar"]')
+              .getByRole("button", { name: "Review pause" })
+              .click();
+            // The run at its limit, again: its title takes the focus, in view, and it is lit.
+            await expectSettled(() =>
+              page.evaluate(() => document.activeElement?.id ?? ""),
+            ).toBe("request-title-p-limit");
+            const title = await edges(page, "#request-title-p-limit");
+            expect(title.top).toBeGreaterThanOrEqual(0);
+            expect(title.bottom).toBeLessThanOrEqual(window.height);
+            await expectSettled(() =>
+              page
+                .locator('[data-slot="request-dock"]')
+                .evaluate((element) => element.hasAttribute("data-spotlight")),
+            ).toBe(true);
+            await shoot(page, shots, `driver-review-${size}-${engine}`);
+            await page.close();
+          } finally {
+            waitingNow = [WAITING];
+          }
+        });
+      }
+  },
+);
 
 /** Whether the header is out of the way: the layer says it is reading. */
 const reading = (page: Page) =>
