@@ -206,6 +206,41 @@ where you left it. **Close panel**, or Escape, closes it. On a wide screen, drag
 make it wider or narrower, or press the edge to switch between wide and the usual width. On a
 smaller window the panel opens over the conversation.
 
+### Bot settings
+
+Press the sliders beside a conversation's Bot to open **Bot settings** in the side panel. At the
+top are the Bot's orb, its name and what it does. Under them:
+
+- **Active** pauses the Bot's work for you, and starts it again. Nobody else's Bot is paused.
+- **Routines**, **Proactivity**, **Plugins**, **Artifacts**, **Memory**, **Skills** and
+  **Activity** each say what the Bot has, and open it.
+- **Setup**, **Computer**, **Approvals**, **Sharing** and **Notifications** say how the Bot is set
+  up, and open the page that changes each.
+- **Hide from my list** takes the Bot off your list of Bots, and **Show in my list** brings it back.
+  **Explore Bots** opens every Bot you can use.
+
+**Pin Bot**, beside **Close panel**, keeps the Bot at the top of your Bots. Only your list changes.
+
+**Choose a Bot's orb color.** If you may change the Bot, press its orb at the top of Bot settings.
+Sixteen finishes open under it: twelve colors, Marble, and three metals. Pick one and the Bot is
+drawn in it at once, for everybody who sees it. Only this Bot changes. If OpenBot can't save it, the
+orb goes back to its color and the panel says why. Press the orb again, or Escape, to close the
+colors.
+
+**Duplicate a Bot.** In Bot settings, open **Setup**, then **Duplicate Bot**. New Bot opens with a
+private copy of the Bot, with its instructions and color, without its conversations or keys. It
+starts with none of your apps: turn on the ones it needs in New Bot, then create it. The copy is yours and private, whoever the Bot is shared
+with. Duplicate Bot is there for a Bot you may change that runs on OpenBot; a Bot connected from
+outside OpenBot can't be copied this way.
+
+**Setup** also shows the Bot's instructions, **Edit setup** for its name, title and instructions,
+its default model (or the agent it's connected to), who it's shared with, and, if you may change
+it, the **Isolated computer** switch: the Bot gets a computer of its own, at extra cost, and
+everybody who uses it shares that computer's files and sign-ins.
+
+You can also ask a Bot to do these: "draw Scout in Gold" or "duplicate Scout". It asks before it
+changes anything.
+
 You can also ask a Bot: "show how my Bots are arranged", "move Atlas under Ledger", "group Scout and
 Atlas as Sales", "rename the Sales group to Revenue", "fold Sales", "archive this subthread",
 "unarchive the invoices one" or "move this pin to the top". The Bot shows each change on a card,

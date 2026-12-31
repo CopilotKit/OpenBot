@@ -1,4 +1,3 @@
-import { stopIfReadOnly } from "@/lib/licence/read-only";
 import {
   DEFAULT_BOT_ENGINE,
   OPENBOT_HARNESS_NAME,
@@ -61,6 +60,7 @@ import {
   type SpaceTree,
   type TreeBot,
 } from "@/lib/bot-folders/tree";
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import {
   type Failure,
   failureOf,
@@ -112,7 +112,8 @@ export function useBotAdminNavigation() {
 /**
  * What "New bot here" makes: a Bot that runs inside OpenBot, private, on the engine new Bots are made
  * on, as the New Bot sheet makes one from a name alone (`new-bot-sheet.tsx`). No model: it follows
- * the default until the person picks one.
+ * the default until the person picks one. It starts with none of the admin's connected apps: they
+ * give it apps on its page.
  */
 const UNTITLED_BOT = "Untitled bot";
 const NEW_BOT: CreateBotRequest = {
@@ -121,6 +122,7 @@ const NEW_BOT: CreateBotRequest = {
   roleDescription: `You are ${UNTITLED_BOT}. Help the people you work with on whatever they bring you, clearly and briefly.`,
   visibility: "private",
   harness: DEFAULT_BOT_ENGINE,
+  connectedApps: "none",
 };
 
 const NEW_FOLDER = "New folder";
