@@ -418,3 +418,30 @@ export const getMorningBrief = async (
     },
   );
 };
+
+export const getRestoreTaskListEntryUrl = (
+  organizationId: string,
+  personId: string,
+  taskListEntryId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/task-list/${encodeURIComponent(String(taskListEntryId))}/restore`;
+};
+
+/**
+ * Undo taking an entry off the person's Tasks list, whatever its kind: an item or a question they dismissed goes back to Needs you, and a task they marked done opens again, as reopenTask does. It answers nothing and starts nothing: it puts back what was there. An entry that is still on the list is answered as it stands. Nothing taken off the list is ever deleted, so an entry can be brought back however long ago it went. What can't be undone is refused 409 with TASK_LIST_ENTRY_NOT_RESTORABLE: an approval decided, a question answered, an item started or replaced by a newer one, a hand-off stopped. Only the person themselves may, by me or by their own id; another person's entry is not found. Offered only where getDeployment says personalOrder.
+ * @summary Bring back an entry the person dismissed or finished
+ */
+export const restoreTaskListEntry = async (
+  organizationId: string,
+  personId: string,
+  taskListEntryId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<TaskListEntry> => {
+  return apiRequest<TaskListEntry>(
+    getRestoreTaskListEntryUrl(organizationId, personId, taskListEntryId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
