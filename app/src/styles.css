@@ -18,6 +18,8 @@
  */
 @import "./typeset.css";
 @import "./bot-markdown.css";
+/* The new design's Inbox (under data-redesign only). */
+@import "./components/inbox/inbox.css";
 /* The new design's frame; draws nothing unless <html data-redesign> is set. */
 @import "./components/redesign-shell/shell.css";
 /* The new design's decision dock above the message box, drawn only where it is offered. */

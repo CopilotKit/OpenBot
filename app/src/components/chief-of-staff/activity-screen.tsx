@@ -193,7 +193,7 @@ export function ChiefOfStaffActivityScreen() {
  * each a whole sentence (`lookSentences`, shared/proactivity-look-words.ts). A look that was skipped,
  * couldn't finish or wasn't woken says why, in the server's sentence.
  */
-function LookRow({ look }: { look: Look }) {
+export function LookRow({ look }: { look: Look }) {
   const outcome = outcomeOf(look);
   return (
     <Item
@@ -232,7 +232,7 @@ function LookRow({ look }: { look: Look }) {
 }
 
 /** Something held back: what the Bot raised, which Bot and when, and Raise anyway. */
-function HeldBackRow({
+export function HeldBackRow({
   item,
   at,
 }: {
