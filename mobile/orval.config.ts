@@ -18,6 +18,7 @@ export default defineConfig({
       target: "../api/openapi.yaml",
       filters: {
         tags: [
+          "API keys",
           "App access requests",
           "Approval rules",
           "Approvals",
@@ -46,6 +47,7 @@ export default defineConfig({
           "Requests",
           "Routines",
           "Saved logins",
+          "Sessions",
           "Shared use",
           "Skills",
           "Tasks",
