@@ -54,6 +54,8 @@ const CONVERSATIONS: &str = "Conversations in Platform that aren't from OpenBot"
 const NOTES: &str = "Notes on Recordings in Platform";
 const SPACES: &str = "Learning spaces made in Platform";
 const OTHER: &str = "Other data in Platform";
+/// Said when a memory stays (`memory_stays`). No number, and nothing of what it says.
+pub const MEMORIES: &str = "Memories in Platform";
 
 /// The tables a row in any of which is `CHANNELS`.
 const OF_CHANNELS: &[&str] = &[
@@ -143,6 +145,60 @@ struct Made {
     imported: Vec<Vec<String>>,
 }
 
+/// A memory Platform holds, never what it says.
+#[derive(Clone)]
+pub struct Memory {
+    id: String,
+    /// Whose it is. None: a whole project's.
+    whose: Option<String>,
+}
+
+/// OpenBot's own row for a memory Platform holds (`OWN_MEMORIES_QUERY`), never what it says.
+#[derive(Clone, serde::Deserialize)]
+pub struct OwnMemory {
+    id: String,
+    in_platform: String,
+    whose: String,
+    /// The person deleted it.
+    deleted: bool,
+}
+
+/// OpenBot's own database asked for each `OwnMemory`, all in one answer: one cut short isn't JSON.
+/// Not every version has the column.
+pub const OWN_MEMORIES_QUERY: &str =
+    "select coalesce(json_agg(json_build_object('id', m.id, 'in_platform', to_jsonb(m) ->> \
+     'intelligence_memory_id', 'whose', m.owner_user_id, 'deleted', m.deleted_at is not null)), \
+     '[]')::text from personal_memories m where to_jsonb(m) ->> 'intelligence_memory_id' is not null";
+
+/// The answer to `OWN_MEMORIES_QUERY`.
+pub fn own_memories(answer: &str) -> Result<Vec<OwnMemory>, String> {
+    serde_json::from_str(answer.trim())
+        .map_err(|_| "OpenBot's own list of memories can't be read".to_owned())
+}
+
+/**
+Whether any memory in Platform (`there`) stays behind when `person` moves with the memories whose
+ids are `went`. Told by id alone: one came along when it is the person's own and either OpenBot's
+row for it (`own`) went, or the export wrote it as a row of its own (`intelligence-<id>`). One the
+person deleted in OpenBot doesn't stay. A project's memory and one of anybody else always do.
+*/
+pub fn memory_stays(
+    there: &[Memory],
+    own: &[OwnMemory],
+    went: &std::collections::HashSet<String>,
+    person: &str,
+) -> bool {
+    !there.iter().all(|memory| {
+        memory.whose.as_deref() == Some(person)
+            && (went.contains(&format!("intelligence-{}", memory.id))
+                || own.iter().any(|row| {
+                    row.in_platform == memory.id
+                        && row.whose == person
+                        && (row.deleted || went.contains(&row.id))
+                }))
+    })
+}
+
 /// Platform's database as it was asked.
 #[derive(Clone)]
 pub struct Found {
@@ -207,6 +263,29 @@ impl Found {
     /// Whether it has Recordings.
     pub fn recordings(&self) -> bool {
         self.holds("trajectories") || self.holds("project_recordings")
+    }
+
+    /// The memories Platform still shows, without those that say nothing, all in one answer: one cut
+    /// short isn't JSON. None without a row of them. What can't be read is Err, never none.
+    pub fn memories(&self, ask: Ask) -> Result<Vec<Memory>, String> {
+        if !self.holds("memories") {
+            return Ok(Vec::new());
+        }
+        let answer = ask(
+            &self.database,
+            "select coalesce(json_agg(json_build_array(m.id::text, m.scope, m.user_id)), \
+             '[]')::text from cpki.memories m where m.invalidated_at is null and m.content ~ \
+             '[^[:space:]]'",
+        )?;
+        let all: Vec<(String, String, Option<String>)> = serde_json::from_str(answer.trim())
+            .map_err(|_| "the memories in it can't be read".to_owned())?;
+        Ok(all
+            .into_iter()
+            .map(|(id, scope, whose)| Memory {
+                id,
+                whose: whose.filter(|_| scope == "user"),
+            })
+            .collect())
     }
 
     /// Whether it has tests of Bots.

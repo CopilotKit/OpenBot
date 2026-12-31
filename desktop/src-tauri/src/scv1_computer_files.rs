@@ -51,6 +51,9 @@ pub struct Carried {
     pub rows: HashMap<String, u64>,
     /// Each workspace file left out for its size (`workspace-file-left`), in the export's order.
     pub left: Vec<LeftFile>,
+    /// The ids of the memories that went (`personal_memories` rows), never what they say. None: not
+    /// known, as when not every part was read whole.
+    pub memories: Option<HashSet<String>>,
 }
 
 /// A Bot's workspace file the export left out for its size.
@@ -68,6 +71,9 @@ struct Lines {
     carried: Carried,
     /// The SHA-256 so far of each workspace file (`Carried::workspace_sha256`).
     hashing: HashMap<(String, String), Option<Sha256>>,
+    /// The ids so far of the memories (`Carried::memories`), and whether a row couldn't be read.
+    memories: HashSet<String>,
+    row_unread: bool,
 }
 
 impl Lines {
@@ -81,6 +87,7 @@ impl Lines {
             return;
         }
         let Ok(record) = serde_json::from_slice::<Value>(line) else {
+            self.row_unread |= row;
             return;
         };
         if record["t"] == "workspace-file-left" {
@@ -108,6 +115,12 @@ impl Lines {
         if record["t"] == "row" {
             if let Some(table) = record["table"].as_str() {
                 *self.carried.rows.entry(table.to_owned()).or_insert(0) += 1;
+            }
+            if record["table"] == "personal_memories" {
+                match record["row"]["id"].as_str() {
+                    Some(id) => drop(self.memories.insert(id.to_owned())),
+                    None => self.row_unread = true,
+                }
             }
             return;
         }
@@ -224,9 +237,17 @@ impl Reading {
             .iter()
             .map(|(key, sha256)| (key.clone(), sha256.clone().map(hex)))
             .collect();
-        carried.person = serde_json::from_slice::<Value>(&self.manifest)
-            .ok()
-            .and_then(|manifest| manifest["sourcePersonId"].as_str().map(str::to_owned));
+        let manifest = serde_json::from_slice::<Value>(&self.manifest).unwrap_or_default();
+        carried.person = manifest["sourcePersonId"].as_str().map(str::to_owned);
+        // Each data part the manifest names, read to its last byte.
+        let whole = manifest["dataParts"].as_array().is_some_and(|parts| {
+            parts.iter().all(|part| {
+                let number = part["number"].as_u64().and_then(|n| u32::try_from(n).ok());
+                let read = number.and_then(|number| self.read.get(&number).copied());
+                read.is_some() && read == part["bytes"].as_u64()
+            })
+        });
+        carried.memories = (whole && !lines.row_unread).then(|| lines.memories.clone());
         Ok(carried)
     }
 

@@ -2929,6 +2929,8 @@ fn move_into_native(
         quarantine: None,
         found: None,
         made: None,
+        memories: None,
+        memories_unread: None,
         left_here: Vec::new(),
         rows_left,
         learning_spaces: None,
@@ -3130,6 +3132,11 @@ struct Scv1Here {
     found: Option<openbot_desktop_lib::platform_contents::Found>,
     /// What someone made in its Platform themselves, a line each (`export_starting`). None: not known.
     made: Option<Vec<String>>,
+    /// The memories its Platform holds, and its own rows for them (`export_starting`). None until
+    /// then.
+    memories: Option<Memories>,
+    /// Why it isn't known whether a memory stays (`stays_in_platform`): the move ends (`record`).
+    memories_unread: Option<String>,
     /// What its own database holds that the export leaves out, a line each (`export_starting`).
     left_here: Vec<String>,
     /// What was read of its database for the bundle and can't go, a line each (`WithRegularRows`).
@@ -4097,7 +4104,7 @@ impl moving::Here for Scv1Here {
         self.made = made_in_platform(&stopped.found, &self.held, |query| {
             stack::database_answer(engine, root, query, DATABASE_WITHIN)
         });
-        self.found = Some(stopped.found);
+        let found = stopped.found;
         self.learning_spaces =
             stack::database_answer(engine, root, scv1_learning::SPACES_QUERY, DATABASE_WITHIN)
                 .and_then(|answer| scv1_learning::spaces_of(&answer))
@@ -4125,6 +4132,16 @@ impl moving::Here for Scv1Here {
         argv.extend(args.iter().map(String::as_str));
         self.left_here = stack::service_answer(engine, root, "postgres", &argv, DATABASE_WITHIN)
             .and_then(|answer| scv1_tables::left_here(&self.held, &answer))?;
+        // The same for its memories: not read is never none.
+        self.memories = Some(memories_in_platform(
+            &found,
+            &self.held,
+            &mut |database, query| {
+                platform_writers::Cluster::database(&mut cluster, database, query)
+            },
+            |query| stack::database_answer(engine, root, query, DATABASE_WITHIN),
+        )?);
+        self.found = Some(found);
         Ok(())
     }
 
@@ -4134,7 +4151,15 @@ impl moving::Here for Scv1Here {
             .rows_left
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let left = [self.left_here.as_slice(), rows_left.as_slice()].concat();
+        let mut left = [self.left_here.as_slice(), rows_left.as_slice()].concat();
+        let carried = match self.reading.lock() {
+            Ok(mut reading) => reading.carried(),
+            Err(_) => Err("the export's reading stopped".to_owned()),
+        };
+        match carried.and_then(|carried| memories_left(self.memories.as_ref(), &carried)) {
+            Ok(line) => left.extend(line),
+            Err(detail) => self.memories_unread = Some(detail),
+        }
         goes_with_it(self.found.as_ref(), self.made.as_deref(), &left)
     }
 
@@ -4310,11 +4335,15 @@ impl moving::Here for Scv1Here {
         self.stays.clone()
     }
 
-    /// The record of the move into native, beside the journal (`move_waiting`).
+    /// The record of the move into native, beside the journal (`move_waiting`). Not known whether a
+    /// memory stays: the move ends here, before anything is stopped or removed.
     fn record(
         &mut self,
         import: &moving::Import,
     ) -> Result<Option<(PathBuf, move_waiting::Waiting)>, String> {
+        if let Some(detail) = self.memories_unread.take() {
+            return Err(detail);
+        }
         Ok(Some((
             self.waiting_dir.clone(),
             move_waiting::Waiting {
@@ -6139,6 +6168,46 @@ fn made_in_platform(
             })
             .collect()
     })
+}
+
+/// The memories the earlier OpenBot's Platform holds, and OpenBot's own rows for them.
+type Memories = (
+    Vec<openbot_desktop_lib::platform_contents::Memory>,
+    Vec<openbot_desktop_lib::platform_contents::OwnMemory>,
+);
+
+/// `Memories`, asked of Platform's database (`platform`), and of OpenBot's own (`ask`) when there are
+/// any and it has the table (`held`). Err when either can't be read, or not all of it: never none.
+fn memories_in_platform(
+    found: &openbot_desktop_lib::platform_contents::Found,
+    held: &std::collections::BTreeMap<String, u64>,
+    platform: openbot_desktop_lib::platform_contents::Ask,
+    ask: impl FnOnce(&str) -> Result<String, String>,
+) -> Result<Memories, String> {
+    use openbot_desktop_lib::platform_contents::{own_memories, OWN_MEMORIES_QUERY};
+    let there = found.memories(platform)?;
+    if there.is_empty() || !held.contains_key("personal_memories") {
+        return Ok((there, Vec::new()));
+    }
+    let own = own_memories(&ask(OWN_MEMORIES_QUERY)?)?;
+    Ok((there, own))
+}
+
+/// The line for the person to confirm when a memory in Platform isn't among those that went
+/// (`platform_contents::memory_stays`). Err when it isn't known what went.
+fn memories_left(
+    memories: Option<&Memories>,
+    carried: &scv1_computer_files::Carried,
+) -> Result<Option<String>, String> {
+    use openbot_desktop_lib::platform_contents::{memory_stays, MEMORIES};
+    let (there, own) = memories.ok_or("the memories in its Platform weren't read")?;
+    if there.is_empty() {
+        return Ok(None);
+    }
+    let (Some(went), Some(person)) = (&carried.memories, &carried.person) else {
+        return Err("which memories went can't be read".to_owned());
+    };
+    Ok(memory_stays(there, own, went, person).then(|| MEMORIES.to_owned()))
 }
 
 /// What the window is to show of what the move leaves out: each kind there is any of, with its
@@ -13895,57 +13964,9 @@ mod tests {
                 staying,
                 scv1_computer_files::changed_said(&changed),
             );
-            let regular = FakeRegular::new(Some(true), true);
-            let (base, scv1, folder, _native) = move_with_delivery(&regular);
-            move_waiting::keep(
-                &folder,
-                &move_waiting::Waiting {
-                    into: move_waiting::MovedInto::Native,
-                    source: scv1,
-                    import_id: "imp_1".to_owned(),
-                    expected: vec![moving::Count {
-                        kind: "bots".to_owned(),
-                        count: 3,
-                    }],
-                    echoed: true,
-                    alone: true,
-                    waits: true,
-                    complete: true,
-                    notes: staying.clone().into_iter().collect(),
-                    stays_here: staying,
-                    left_out: made.map(|_| Vec::new()),
-                    accounted: Some(vec![Default::default()]),
-                    skills_left_out: Some(Default::default()),
-                    skills_not_read: Some(Default::default()),
-                    compared: Some(move_waiting::Compared::default()),
-                    paused_at: Some(1),
-                    quarantine: Some(platform_writers::QuarantineShown::Nothing),
-                    ..Default::default()
-                },
-            )
-            .unwrap();
-            let mut waited = Waited {
-                regular,
-                ran: Ok(false),
-                check: Ok(answered(true, false)),
-                confirmed: Ok(answered(true, false)),
-                sent_confirmed: 0,
-                removed: 0,
-                old_server: false,
-                released: false,
-                confirmed_matched: false,
-                events: Vec::new(),
-            };
-            let first = move_waiting::finish(&folder, &mut waited);
-            println!("{name}: {first:?}, removed {}", waited.removed);
-            let before_a_yes = waited.removed;
-            if let move_waiting::Finished::Ask(asked) = first {
-                move_waiting::confirm(&folder, &asked.key).unwrap();
-                let then = move_waiting::finish(&folder, &mut waited);
-                println!("{name}, confirmed: {then:?}, removed {}", waited.removed);
-            }
-            removed.push((name, before_a_yes, waited.removed));
-            let _ = std::fs::remove_dir_all(&base);
+            let (before_a_yes, in_all) =
+                removed_around_a_yes(name, staying, made.map(|_| Vec::new()));
+            removed.push((name, before_a_yes, in_all));
         }
         assert_eq!(
             removed,
@@ -13966,6 +13987,294 @@ mod tests {
                 ("a space", 0, 1),
                 ("a file", 0, 1),
                 ("not read", 0, 0)
+            ]
+        );
+    }
+
+    /// How often the earlier OpenBot was removed before the person confirmed `staying`, and in all.
+    fn removed_around_a_yes(
+        name: &str,
+        staying: Option<moving::MoveNote>,
+        left_out: Option<Vec<move_waiting::LeftOut>>,
+    ) -> (u32, u32) {
+        let regular = FakeRegular::new(Some(true), true);
+        let (base, scv1, folder, _native) = move_with_delivery(&regular);
+        move_waiting::keep(
+            &folder,
+            &move_waiting::Waiting {
+                into: move_waiting::MovedInto::Native,
+                source: scv1,
+                import_id: "imp_1".to_owned(),
+                expected: vec![moving::Count {
+                    kind: "bots".to_owned(),
+                    count: 3,
+                }],
+                echoed: true,
+                alone: true,
+                waits: true,
+                complete: true,
+                notes: staying.clone().into_iter().collect(),
+                stays_here: staying,
+                left_out,
+                accounted: Some(vec![Default::default()]),
+                skills_left_out: Some(Default::default()),
+                skills_not_read: Some(Default::default()),
+                compared: Some(move_waiting::Compared::default()),
+                paused_at: Some(1),
+                quarantine: Some(platform_writers::QuarantineShown::Nothing),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut waited = Waited {
+            regular,
+            ran: Ok(false),
+            check: Ok(answered(true, false)),
+            confirmed: Ok(answered(true, false)),
+            sent_confirmed: 0,
+            removed: 0,
+            old_server: false,
+            released: false,
+            confirmed_matched: false,
+            events: Vec::new(),
+        };
+        let first = move_waiting::finish(&folder, &mut waited);
+        println!("{name}: {first:?}, removed {}", waited.removed);
+        let before_a_yes = waited.removed;
+        if let move_waiting::Finished::Ask(asked) = first {
+            move_waiting::confirm(&folder, &asked.key).unwrap();
+            let then = move_waiting::finish(&folder, &mut waited);
+            println!("{name}, confirmed: {then:?}, removed {}", waited.removed);
+        }
+        let _ = std::fs::remove_dir_all(&base);
+        (before_a_yes, waited.removed)
+    }
+
+    /**
+    A memory in the earlier OpenBot's Platform that didn't come along, told by its id, is named to
+    the person, and nothing is removed before they confirmed it: a project's, somebody else's, and
+    one of the person's own that the package doesn't hold. Memories that can't be read, or not all
+    of them, end the move: they are never none. Where only OpenBot made them, the move goes on by
+    itself. Asked as the move asks it, of real PostgreSQL (`SCV1_PLATFORM_DATABASE_URL`, a scratch
+    server; skipped without it), in two databases of its own, with the package read as it is sent.
+    */
+    #[test]
+    fn a_memory_that_stays_in_platform_is_told_before_anything_is_removed() {
+        use moving::Local as _;
+        use openbot_desktop_lib::{move_left_behind, platform_contents, scv1_tables};
+        let Ok(url) = std::env::var("SCV1_PLATFORM_DATABASE_URL") else {
+            return;
+        };
+        const PLATFORM: &str = "openbot_move_memories";
+        const OWN: &str = "openbot_move_memories_own";
+        let psql = |database: &str, query: &str| -> Result<String, String> {
+            let out = std::process::Command::new("psql")
+                .args([&url, "-XqtA", "-v", "ON_ERROR_STOP=1", "-c"])
+                .arg(format!("\\connect {database}"))
+                .args(["-c", query])
+                .output()
+                .map_err(|error| error.to_string())?;
+            if out.status.success() {
+                Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+            } else {
+                Err(String::from_utf8_lossy(&out.stderr).into_owned())
+            }
+        };
+        let id = |last: u32| format!("00000000-0000-4000-8000-{last:012}");
+        let sent = |ids: &[String]| -> Vec<Value> {
+            ids.iter()
+                .map(|id| json!({"t": "row", "table": "personal_memories", "row": {"id": id}}))
+                .collect()
+        };
+        // 1 has a row of OpenBot's, 2 the export found in Platform alone, and 3 the person deleted.
+        // Platform doesn't show 4, and 5 says nothing.
+        let normal = sent(&["m1".to_owned(), format!("intelligence-{}", id(2))]);
+        let more = |last: u32, scope: &str, whose: &str| {
+            format!(
+                "insert into cpki.memories values ('{}', '{scope}', {whose}, 'x', null)",
+                id(last)
+            )
+        };
+        let own_without_its_row = sent(&[format!("intelligence-{}", id(2))]);
+        let none = String::new;
+        let mut came = Vec::new();
+        for (name, platform, own, package, cut) in [
+            ("a normal install", none(), none(), &normal, ""),
+            (
+                "none in Platform",
+                "delete from cpki.memories".to_owned(),
+                none(),
+                &normal,
+                "",
+            ),
+            (
+                "no such table",
+                "drop table cpki.memories".to_owned(),
+                none(),
+                &normal,
+                "",
+            ),
+            (
+                "a project's",
+                more(6, "project", "null"),
+                none(),
+                &normal,
+                "",
+            ),
+            (
+                "somebody else's",
+                more(6, "user", "'bob'"),
+                none(),
+                &normal,
+                "",
+            ),
+            (
+                "their own, only in Platform",
+                more(6, "user", "'ada'"),
+                none(),
+                &normal,
+                "",
+            ),
+            (
+                "their own, its row not sent",
+                none(),
+                none(),
+                &own_without_its_row,
+                "",
+            ),
+            (
+                "not readable",
+                "alter table cpki.memories drop column scope".to_owned(),
+                none(),
+                &normal,
+                "",
+            ),
+            ("partly read", none(), none(), &normal, "platform"),
+            (
+                "OpenBot's rows not readable",
+                none(),
+                "alter table personal_memories drop column owner_user_id".to_owned(),
+                &normal,
+                "",
+            ),
+            ("OpenBot's rows partly read", none(), none(), &normal, "own"),
+            (
+                "the package partly read",
+                none(),
+                none(),
+                &normal,
+                "package",
+            ),
+        ] {
+            for database in [PLATFORM, OWN] {
+                psql("postgres", &format!("drop database if exists {database}")).unwrap();
+                psql("postgres", &format!("create database {database}")).unwrap();
+            }
+            for query in [
+                "create schema cpki".to_owned(),
+                "create table cpki.projects (id int)".to_owned(),
+                "create table cpki.memories (id uuid, scope text, user_id text, content text, \
+                 invalidated_at timestamptz)"
+                    .to_owned(),
+                format!(
+                    "insert into cpki.memories values ('{}', 'user', 'ada', 'x', null), \
+                     ('{}', 'user', 'ada', 'x', null), ('{}', 'user', 'ada', 'x', null), \
+                     ('{}', 'project', null, 'x', now()), ('{}', 'project', null, E' \\n', null)",
+                    id(1),
+                    id(2),
+                    id(3),
+                    id(4),
+                    id(5)
+                ),
+                platform,
+            ] {
+                psql(PLATFORM, &query).unwrap();
+            }
+            for query in [
+                "create table personal_memories (id text, owner_user_id text, \
+                 intelligence_memory_id text, deleted_at timestamptz)"
+                    .to_owned(),
+                format!(
+                    "insert into personal_memories values ('m1', 'ada', '{}', null), \
+                     ('m3', 'ada', '{}', now()), ('m9', 'ada', null, null)",
+                    id(1),
+                    id(3)
+                ),
+                own,
+            ] {
+                psql(OWN, &query).unwrap();
+            }
+            // An answer that stopped arriving.
+            let short = |answer: String, whose: &str| {
+                if cut == whose && answer.contains(&id(1)) {
+                    answer[..answer.len() / 2].to_owned()
+                } else {
+                    answer
+                }
+            };
+            let mut ask = |database: &str, query: &str| {
+                if query == scv1_tables::DATABASES_QUERY {
+                    return Ok(format!("{PLATFORM}\n"));
+                }
+                psql(database, query).map(|answer| short(answer, "platform"))
+            };
+            let own_ask = |query: &str| psql(OWN, query).map(|answer| short(answer, "own"));
+            // The package, read as it goes to this OpenBot.
+            let mut export = RegularExport::of(package);
+            if cut == "package" {
+                // What was read is whole by itself, and its manifest names one more part.
+                let mut manifest: Value = serde_json::from_slice(&export.0[&1]).unwrap();
+                let parts = manifest["dataParts"].as_array_mut().unwrap();
+                parts.push(json!({"number": 3, "bytes": 5, "sha256": "00"}));
+                export.0.insert(1, serde_json::to_vec(&manifest).unwrap());
+            }
+            let bytes: Vec<(u32, usize)> = [1, 2].map(|part| (part, export.0[&part].len())).into();
+            let mut tap = scv1_computer_files::Tap::new(export);
+            for (part, bytes) in bytes {
+                let mut read = 0;
+                while read < bytes {
+                    read += tap.download("e", part, read as u64).unwrap().len();
+                }
+            }
+            let reading = tap.reading();
+            let held: std::collections::BTreeMap<String, u64> =
+                [("personal_memories".to_owned(), 3)].into();
+            let stays = platform_contents::found(&mut ask).and_then(|found| {
+                let memories = memories_in_platform(&found, &held, &mut ask, own_ask)?;
+                let line = memories_left(Some(&memories), &reading.lock().unwrap().carried()?)?;
+                let left: Vec<String> = line.into_iter().collect();
+                Ok(goes_with_it(Some(&found), Some(&[]), &left))
+            });
+            println!("{name}: {stays:?}");
+            // A move that ended removes nothing.
+            let removed = match &stays {
+                Ok(lines) => {
+                    let staying = move_left_behind::with_platform(None, lines.clone());
+                    removed_around_a_yes(name, staying, Some(Vec::new()))
+                }
+                Err(_) => (0, 0),
+            };
+            came.push((name, stays.ok().map(|lines| lines.join("\n")), removed));
+        }
+        for database in [PLATFORM, OWN] {
+            psql("postgres", &format!("drop database {database}")).unwrap();
+        }
+        let line = Some("Memories in Platform".to_owned());
+        assert_eq!(
+            came,
+            [
+                ("a normal install", Some(String::new()), (1, 1)),
+                ("none in Platform", Some(String::new()), (1, 1)),
+                ("no such table", Some(String::new()), (1, 1)),
+                ("a project's", line.clone(), (0, 1)),
+                ("somebody else's", line.clone(), (0, 1)),
+                ("their own, only in Platform", line.clone(), (0, 1)),
+                ("their own, its row not sent", line, (0, 1)),
+                ("not readable", None, (0, 0)),
+                ("partly read", None, (0, 0)),
+                ("OpenBot's rows not readable", None, (0, 0)),
+                ("OpenBot's rows partly read", None, (0, 0)),
+                ("the package partly read", None, (0, 0)),
             ]
         );
     }
