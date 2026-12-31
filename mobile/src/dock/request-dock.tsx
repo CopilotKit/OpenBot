@@ -66,6 +66,7 @@ import {
 import { queries } from "../queries";
 import { useLoad } from "../use-load";
 import { useRedesign } from "../use-redesign";
+import { useRedesignColors } from "../use-redesign-colors";
 import {
   type DockAction,
   type DockItem,
@@ -153,6 +154,7 @@ export function RequestDockShown({
 }: RequestDockProps) {
   const client = useQueryClient();
   const { theme } = useUniwind();
+  const colors = useRedesignColors();
   const window = useWindowDimensions();
   const short = window.height <= SHORT_HEIGHT;
   const low = window.height <= LOW_HEIGHT;
@@ -615,7 +617,12 @@ export function RequestDockShown({
       <View accessibilityLabel="All requests" className="gap-0.5">
         {state.order.filter((id) => !laterIds.has(id)).map(row)}
         {state.later.length > 0 && activeCount > 0 ? (
-          <Text tone="muted" className="px-2 pt-2 pb-1 font-medium text-[12px]">
+          <Text
+            {...(colors
+              ? { style: { color: colors.soft } }
+              : { tone: "muted" })}
+            className="px-2 pt-2 pb-1 font-medium text-[12px]"
+          >
             Later
           </Text>
         ) : null}
@@ -772,8 +779,18 @@ export function RequestDockShown({
   return (
     <View
       accessibilityLabel="Pending requests"
+      // The dock's own fill and edge in the new design; the scheme's card and border only where it's drawn without it.
+      style={
+        colors
+          ? {
+              backgroundColor: colors["dock-fill"],
+              borderColor: colors["dock-edge"],
+            }
+          : undefined
+      }
       className={cn(
-        "mx-3 rounded-t-[21px] border border-border border-b-0 bg-surface",
+        "mx-3 rounded-t-[21px] border border-b-0",
+        !colors && "border-border bg-surface",
         foldedNow
           ? "py-0.5"
           : writing
