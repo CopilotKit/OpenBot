@@ -35,7 +35,7 @@ import { settleReactWork } from "./settle-react-work";
  */
 const NativeResponse = globalThis.Response;
 const SUBTHREAD = "sub-pricing";
-const LEDGER = { id: "ledger", name: "Ledger", seed: "ledger" };
+const LEDGER = { id: "ledger", name: "Ledger", seed: "ledger", finish: null };
 
 type Driven = { driver: string; tookOver: boolean; run: number };
 let server: Driven;

@@ -240,6 +240,8 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
     id: place.lead,
     name: input.channel.name,
     seed: place.lead,
+    // Not in the person's list of Bots, so no record of a finish: drawn from its id.
+    finish: null,
   };
   const chat: DrivenChat = {
     main: place.kind === "main",
@@ -329,7 +331,14 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
             {
               id: "hand-back",
               label: `Hand back to ${lead.name}`,
-              icon: <BotOrb name={lead.name} seed={lead.seed} size={20} />,
+              icon: (
+                <BotOrb
+                  finish={lead.finish}
+                  name={lead.name}
+                  seed={lead.seed}
+                  size={20}
+                />
+              ),
               onSelect: () => setHandingBack(true),
             },
           ],

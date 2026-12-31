@@ -74,7 +74,12 @@ type Memory = {
 
 type Source = {
   title: string;
-  bot: { id: string; name: string; avatarSeed: string } | null;
+  bot: {
+    id: string;
+    name: string;
+    avatarSeed: string;
+    finish: string | null;
+  } | null;
   enabled: boolean;
   syncStatus: string;
   lastSyncAt: string | null;
@@ -100,6 +105,7 @@ export function sourceOf(value: unknown): Source | null {
           id: text(bot.id) || text(bot.name),
           name: text(bot.name),
           avatarSeed: text(bot.avatarSeed) || text(bot.id) || text(bot.name),
+          finish: text(bot.finish) || null,
         }
       : null,
     enabled: value.enabled !== false,
@@ -199,6 +205,7 @@ export function SourceRow({
       {source.bot ? (
         <ItemMedia>
           <AbstractAvatar
+            finish={source.bot.finish}
             name={source.bot.name}
             seed={source.bot.avatarSeed}
             size={32}

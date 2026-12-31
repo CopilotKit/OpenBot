@@ -116,7 +116,12 @@ export default function NewConversation() {
 
   const toBots: ToBot[] = picked.map((id) => {
     const bot = bots.data?.find((one) => one.id === id);
-    return { id, name: bot?.name ?? "Bot", seed: bot?.avatarSeed || id };
+    return {
+      id,
+      name: bot?.name ?? "Bot",
+      seed: bot?.avatarSeed || id,
+      finish: bot?.finish,
+    };
   });
   const plan: StartPlan | undefined = choosing
     ? startPlan({
@@ -331,6 +336,7 @@ export default function NewConversation() {
             >
               <BotOrb
                 seed={bot.avatarSeed || bot.id}
+                finish={bot.finish}
                 name={bot.name}
                 size={36}
               />
@@ -437,7 +443,14 @@ function ChoosingHeader({
           {toBots.map((bot) => (
             <RecipientChip
               key={`bot:${bot.id}`}
-              leading={<BotOrb seed={bot.seed} name={bot.name} size={20} />}
+              leading={
+                <BotOrb
+                  seed={bot.seed}
+                  finish={bot.finish}
+                  name={bot.name}
+                  size={20}
+                />
+              }
               name={bot.name}
               disabled={busy}
               onRemove={() => onRemoveBot(bot.id)}

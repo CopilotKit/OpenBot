@@ -1,0 +1,248 @@
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
+
+/*
+ * Guard: a Bot's colour is never taken from its seed alone.
+ *
+ * A Bot carries the finish somebody chose for it. Only when it has none is it drawn in the colour its
+ * seed gives. `botFinish(seed, saved)` (app/src/lib/finish.ts, and its phone mirror in
+ * mobile/src/orb-palette.ts) is the one place that decides, so:
+ *
+ * - no file outside the few below turns a seed into a colour itself (orbLook, orbPalette, the
+ *   palette's index, the seed's hash, a palette picked by a worked-out index, or a finish named
+ *   from one of those);
+ * - every call to botFinish or finishAttributes passes the saved finish, `null` where there is no
+ *   Bot record (a Bot not yet saved, a sample);
+ * - every BotOrb and AbstractAvatar is handed a `finish`;
+ * - and those stay required, so a seed-only call does not compile either.
+ *
+ * FOUND IN THE REDESIGN: the decision dock drew Allow once in the seed's colour for a Bot somebody
+ * had made gold, and so did the main chat, the routines list and every orb that had only a seed.
+ * The finish argument was optional, so each of those compiled.
+ */
+
+const REPO = join(import.meta.dir, "../..");
+
+/** The files that may turn a seed into a colour, each with why. */
+const RESOLVERS: Record<string, string> = {
+  "app/src/lib/finish.ts":
+    "the one place a Bot's colour is decided: its saved finish, else its seed's",
+  "app/src/lib/orb-look.ts":
+    "the seed's look (palette and tilt), read by finish.ts and by the orb drawing below",
+  "app/src/lib/orb-palette.ts": "the seed-to-palette table itself",
+  "mobile/src/orb-palette.ts":
+    "the phone's mirror of the palette table and of botFinish",
+  "mobile/src/finishes.ts":
+    "names a finish by its name (finishNamed), the phone's copy of the tokens",
+  "app/src/components/agents/bot-orb.tsx":
+    "the orb drawing: with the redesign off it paints its seed's look, as before finishes; on, it calls botFinish with the finish it is handed",
+  "mobile/src/components/bot-orb.tsx":
+    "the phone's orb drawing, the same two ways as the web app's",
+};
+
+/** A call that turns a seed (or a name worked out from one) into a colour. */
+const SEED_TO_COLOUR =
+  /\b(?:orbLook|orbPalette|orbIndex|paletteIndex|seedHash|finishNamed)\s*\(|\bORB_PALETTES\s*\[\s*(?!\d+\s*\])/g;
+
+/** The source with its comments taken out, and every string and template emptied. */
+function code(source: string): string {
+  let out = "";
+  let i = 0;
+  while (i < source.length) {
+    const c = source[i];
+    const next = source[i + 1];
+    if (c === "/" && next === "/") {
+      while (i < source.length && source[i] !== "\n") i++;
+    } else if (c === "/" && next === "*") {
+      const end = source.indexOf("*/", i + 2);
+      i = end === -1 ? source.length : end + 2;
+    } else if (c === '"' || c === "'" || c === "`") {
+      out += c;
+      i++;
+      while (i < source.length && source[i] !== c) {
+        if (source[i] === "\\") i++;
+        // A newline ends a broken ' or " string, so one stray quote can't swallow the file.
+        else if (source[i] === "\n" && c !== "`") break;
+        i++;
+      }
+      out += c;
+      i++;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+/** The text from `open` to its matching `close`, at depth zero of (), [] and {}. */
+function balanced(text: string, from: number, close: string): string | null {
+  let depth = 0;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    if (depth === 0 && c === close) return text.slice(from, i);
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") {
+      if (depth === 0) return null;
+      depth--;
+    }
+  }
+  return null;
+}
+
+/** How many arguments a call's argument text holds. */
+function argumentCount(args: string): number {
+  let depth = 0;
+  let count = args.trim() ? 1 : 0;
+  for (let i = 0; i < args.length; i++) {
+    const c = args[i];
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") depth--;
+    else if (c === "," && depth === 0 && args.slice(i + 1).trim()) count++;
+  }
+  return count;
+}
+
+/** Every way a source takes a Bot's colour from its seed alone, as lines to show. */
+function seedOnly(source: string, file = ""): string[] {
+  const text = code(source);
+  const found: string[] = [];
+  if (!(file in RESOLVERS))
+    for (const match of text.matchAll(SEED_TO_COLOUR))
+      found.push(`turns a seed into a colour: ${match[0].trim()}`);
+  for (const match of text.matchAll(/\b(botFinish|finishAttributes)\s*\(/g)) {
+    const before = text.slice(Math.max(0, match.index - 9), match.index);
+    if (/function\s*$/.test(before)) continue;
+    const args = balanced(text, match.index + match[0].length, ")");
+    if (args !== null && argumentCount(args) < 2)
+      found.push(`${match[1]}(${args.trim()}) without the saved finish`);
+  }
+  for (const match of text.matchAll(/<(BotOrb|AbstractAvatar)(?=[\s/>])/g)) {
+    const props = balanced(text, match.index + match[0].length, ">") ?? "";
+    if (!/(?:^|\s)finish\s*=/.test(props) && !/\{\s*\.\.\./.test(props))
+      found.push(`<${match[1]}> without a finish`);
+  }
+  return found;
+}
+
+/** Every .ts and .tsx under a directory, relative to the repository, less what `skip` names. */
+function sources(dir: string, skip: string[]): string[] {
+  return readdirSync(join(REPO, dir)).flatMap((name) => {
+    const path = join(dir, name);
+    if (skip.some((each) => path === each || path.startsWith(`${each}/`)))
+      return [];
+    if (statSync(join(REPO, path)).isDirectory()) return sources(path, skip);
+    return /\.tsx?$/.test(name) && !/\.(test|d)\.tsx?$/.test(name)
+      ? [path]
+      : [];
+  });
+}
+
+const FILES = [
+  ...sources("app/src", ["app/src/lib/api/generated"]),
+  ...sources("mobile/src", ["mobile/src/api/generated"]),
+  ...sources("mobile/app", []),
+];
+
+describe("the rule", () => {
+  test("finds a Bot coloured from its seed alone", () => {
+    for (const each of [
+      "const look = orbLook(bot.avatarSeed);",
+      "const colors = orbPalette(seed);",
+      "const finish = finishNamed(orbLook(seed).name);",
+      "const p = ORB_PALETTES[index];",
+      "const drawn = botFinish(seed);",
+      "const drawn = botFinish(bot.avatarSeed ?? bot.id);",
+      // The decision dock, before it read the saved finish.
+      "return finishAttributes(options.seedOf?.(asker) ?? asker);",
+      "const a = <BotOrb name={bot.name} seed={bot.avatarSeed} size={20} />;",
+      "const a = <AbstractAvatar\n  name={bot.name}\n  seed={bot.avatarSeed}\n/>;",
+    ])
+      expect({ each, found: seedOnly(each).length > 0 }).toEqual({
+        each,
+        found: true,
+      });
+  });
+
+  test("passes a Bot drawn with its saved finish", () => {
+    for (const each of [
+      "const drawn = botFinish(seed, bot.finish);",
+      "const drawn = botFinish(seed, null);",
+      "return finishAttributes(\n  options.seedOf?.(asker) ?? asker,\n  options.savedFinishOf(asker),\n);",
+      "const a = <BotOrb finish={bot.finish} name={bot.name} seed={s} />;",
+      "const a = <BotOrb\n  seed={s}\n  finish={null}\n  name={n}\n  state={on ? 'working' : 'idle'}\n/>;",
+      "const a = <AbstractAvatar {...bot} size={20} />;",
+      "const p = ORB_PALETTES[0].mesh;",
+      "export function botFinish(seed: string, saved: string | null | undefined) {}",
+      "const a = <BotOrbs bots={bots} />;",
+    ])
+      expect({ each, found: seedOnly(each) }).toEqual({ each, found: [] });
+  });
+
+  test("a call in a comment or a string is not counted", () => {
+    expect(
+      seedOnly(
+        '// botFinish(seed)\nconst a = "orbLook(seed)";\n/* <BotOrb seed={s} /> */',
+      ),
+    ).toEqual([]);
+  });
+
+  test("a resolver may turn a seed into a colour; a screen may not", () => {
+    const source = "const look = orbLook(seed);";
+    expect(seedOnly(source, "app/src/lib/finish.ts")).toEqual([]);
+    expect(
+      seedOnly(source, "app/src/components/routines/bot-group.tsx"),
+    ).toHaveLength(1);
+  });
+});
+
+describe("every Bot is drawn with its saved finish", () => {
+  test("no file takes a Bot's colour from its seed alone", () => {
+    const found = FILES.flatMap((file) =>
+      seedOnly(readFileSync(join(REPO, file), "utf8"), file).map(
+        (each) => `${file}: ${each}`,
+      ),
+    );
+    expect(found).toEqual([]);
+  });
+
+  test("the saved finish stays a required argument and prop", () => {
+    const optional = [
+      ["app/src/lib/finish.ts", /\bsaved\s*\?\s*:/],
+      ["mobile/src/orb-palette.ts", /\bsaved\s*\?\s*:/],
+      ["app/src/components/agents/bot-orb.tsx", /\bfinish\s*\?\s*:/],
+      ["app/src/components/agents/abstract-avatar.tsx", /\bfinish\s*\?\s*:/],
+      ["mobile/src/components/bot-orb.tsx", /\bfinish\s*\?\s*:/],
+    ] as const;
+    const loose = optional
+      .filter(([file, rule]) =>
+        rule.test(code(readFileSync(join(REPO, file), "utf8"))),
+      )
+      .map(([file]) => file);
+    expect(loose).toEqual([]);
+  });
+
+  test("every listed resolver still exists and still turns a seed into a colour", () => {
+    const once = new RegExp(SEED_TO_COLOUR.source);
+    const stale = Object.keys(RESOLVERS).filter(
+      (file) =>
+        !FILES.includes(file) ||
+        !once.test(code(readFileSync(join(REPO, file), "utf8"))),
+    );
+    expect(stale).toEqual([]);
+  });
+
+  test("it reads the screens it means to", () => {
+    // A path that moved would leave the guard reading nothing.
+    expect(FILES).toContain(
+      "app/src/components/channels/requests/request-dock.tsx",
+    );
+    expect(FILES).toContain("app/src/components/routines/bot-group.tsx");
+    expect(FILES).toContain("mobile/app/conversation.tsx");
+    expect(FILES).toContain("mobile/src/check-ins.tsx");
+  });
+});

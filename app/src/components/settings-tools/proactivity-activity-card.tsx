@@ -85,7 +85,12 @@ const plural = (count: number, one: string, many = `${one}s`) =>
 
 function BotAvatar({ bot }: { bot: ProactivityBotRef }) {
   return (
-    <AbstractAvatar name={bot.name} seed={bot.avatarSeed || bot.id} size={28} />
+    <AbstractAvatar
+      finish={bot.finish}
+      name={bot.name}
+      seed={bot.avatarSeed || bot.id}
+      size={28}
+    />
   );
 }
 

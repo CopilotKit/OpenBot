@@ -180,6 +180,8 @@ export type BotShown = {
   id: string;
   name: string;
   avatarSeed: string;
+  /** The finish somebody chose for the Bot, where the answer names one; else null. */
+  finish: string | null;
   change?: Change;
 };
 
@@ -194,6 +196,7 @@ export function botsOf(value: unknown): BotShown[] {
             id: text(bot.id) || text(bot.name),
             name: text(bot.name),
             avatarSeed: text(bot.avatarSeed) || text(bot.id) || text(bot.name),
+            finish: text(bot.finish) || null,
             ...(change ? { change } : {}),
           },
         ];
@@ -259,7 +262,12 @@ export function BotRows({
           {index > 0 ? <Separator /> : null}
           <Item size="sm">
             <ItemMedia>
-              <AbstractAvatar name={bot.name} seed={bot.avatarSeed} size={32} />
+              <AbstractAvatar
+                finish={bot.finish}
+                name={bot.name}
+                seed={bot.avatarSeed}
+                size={32}
+              />
             </ItemMedia>
             <ItemContent className="min-w-0">
               <ItemTitle className="w-auto min-w-0">

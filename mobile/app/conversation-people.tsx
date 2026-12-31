@@ -82,6 +82,8 @@ export default function ConversationPeople() {
   const myOwn = new Set(mine.filter((bot) => bot.mine).map((bot) => bot.id));
   const seedOf = (botId: string) =>
     mine.find((bot) => bot.id === botId)?.avatarSeed || botId;
+  const finishOf = (botId: string) =>
+    mine.find((bot) => bot.id === botId)?.finish;
   const invitable =
     offered && typed.trim() ? botsToInvite(mine, inBots, typed) : [];
 
@@ -239,7 +241,12 @@ export default function ConversationPeople() {
               <Row
                 key={`bot:${bot.id}`}
                 leading={
-                  <BotOrb seed={seedOf(bot.id)} name={bot.name} size={LEAD} />
+                  <BotOrb
+                    seed={seedOf(bot.id)}
+                    finish={finishOf(bot.id)}
+                    name={bot.name}
+                    size={LEAD}
+                  />
                 }
                 title={bot.name}
                 description="Bot"
@@ -329,6 +336,7 @@ export default function ConversationPeople() {
                     leading={
                       <BotOrb
                         seed={bot.avatarSeed || bot.id}
+                        finish={bot.finish}
                         name={bot.name}
                         size={LEAD}
                       />

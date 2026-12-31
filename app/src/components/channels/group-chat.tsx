@@ -509,6 +509,7 @@ export function GroupChat({
         key={question.id}
         avatarSeed={asker?.avatarSeed || (askerId ?? question.id)}
         botName={(askerId && names.get(askerId)) || asker?.name || "A Bot"}
+        finish={asker?.finish}
         onAnswered={(text) => answerTo(text, question)}
         question={question}
       />

@@ -27,7 +27,7 @@ export function DriverBar({
   onTakeOver,
   onReview,
 }: {
-  bot: { name: string; seed: string };
+  bot: { name: string; seed: string; finish: string | null | undefined };
   waiting: Waiting;
   /** The Bot is working on its computer: the bar names the subthread, which is all Take over takes. */
   computerStep?: boolean;
@@ -51,7 +51,12 @@ export function DriverBar({
           className={`flex min-w-0 items-center gap-2.5 text-muted-foreground @max-[490px]/composer:gap-2 phone:min-h-11 ${DRIVER_INFO_TYPE}`}
           id={labelId}
         >
-          <BotOrb name={bot.name} seed={bot.seed} size={24} />
+          <BotOrb
+            finish={bot.finish}
+            name={bot.name}
+            seed={bot.seed}
+            size={24}
+          />
           <span className={`min-w-0 truncate ${DRIVER_INFO_NARROW_TYPE}`}>
             <bdi className={`text-foreground ${DRIVER_NAME_TYPE}`}>
               {bot.name}

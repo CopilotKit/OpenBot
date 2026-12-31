@@ -55,6 +55,7 @@ export default function Bots() {
           <BotTile
             name={bot.name}
             seed={bot.avatarSeed || bot.id}
+            finish={bot.finish}
             title={bot.title}
             onPress={() =>
               router.push({ pathname: "/bot", params: { botId: bot.id } })

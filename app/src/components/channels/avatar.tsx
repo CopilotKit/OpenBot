@@ -145,6 +145,7 @@ function OrbFace({
   return (
     <span aria-hidden="true" className="contents">
       <BotOrb
+        finish={bot?.finish}
         name={bot?.name ?? ""}
         seed={bot?.avatarSeed ?? id}
         size={size}

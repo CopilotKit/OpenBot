@@ -73,7 +73,12 @@ export function SendToBotButton({
             botId: usable.id,
             label: usable.name,
             media: (
-              <BotOrb name={usable.name} seed={usable.avatarSeed} size={20} />
+              <BotOrb
+                finish={usable.finish}
+                name={usable.name}
+                seed={usable.avatarSeed}
+                size={20}
+              />
             ),
             onChoose: () => send(usable.id),
           },
@@ -93,7 +98,12 @@ export function SendToBotButton({
       {open ? (
         <BotTypeahead
           avatar={(bot) => (
-            <BotOrb name={bot.name} seed={bot.avatarSeed} size={20} />
+            <BotOrb
+              finish={bot.finish}
+              name={bot.name}
+              seed={bot.avatarSeed}
+              size={20}
+            />
           )}
           chooseWord="Send"
           extra={extra}
@@ -132,7 +142,12 @@ export function SendToBotButton({
         variant="outline"
       >
         {usable ? (
-          <BotOrb name={usable.name} seed={usable.avatarSeed} size={14} />
+          <BotOrb
+            finish={usable.finish}
+            name={usable.name}
+            seed={usable.avatarSeed}
+            size={14}
+          />
         ) : (
           <IconSparkles data-icon="inline-start" />
         )}

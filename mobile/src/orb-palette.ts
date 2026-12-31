@@ -334,10 +334,12 @@ export type BotFinish = { finish: Finish; chosen: boolean };
  * picks, so no Bot changes colour family. A saved name this app doesn't know is drawn as the seed's
  * and never written back. The web app's `botFinish`, but for the tilt, which turns the web orb's silk
  * folds, and this orb draws none.
+ *
+ * The saved finish is always passed, as on the web: `null` only where there is no Bot record.
  */
 export function botFinish(
   seed: string,
-  saved?: string | null | undefined,
+  saved: string | null | undefined,
 ): BotFinish {
   const chosen = finishNamed(saved);
   if (chosen) return { finish: chosen, chosen: true };

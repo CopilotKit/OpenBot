@@ -4480,6 +4480,7 @@ export function ChannelChat({
       .some((message) => message.role === "assistant");
   const botName = botProfile?.name ?? channel.name;
   const botSeed = botProfile?.avatarSeed || runtimeAgentId;
+  const botFinishName = botProfile?.finish;
 
   const sayRef = useRef(say);
   sayRef.current = say;
@@ -4733,6 +4734,7 @@ export function ChannelChat({
       <QuestionNotice
         key={question.id}
         avatarSeed={botSeed}
+        finish={botFinishName}
         botName={botName}
         disabled={copyShown}
         onAnswered={answerTo}
@@ -5062,6 +5064,10 @@ export function ChannelChat({
             avatarSeed={
               agentProfiles?.find((profile) => profile.id === runtimeAgentId)
                 ?.avatarSeed ?? runtimeAgentId
+            }
+            finish={
+              agentProfiles?.find((profile) => profile.id === runtimeAgentId)
+                ?.finish
             }
             taskRunning={agent.isRunning || runsInFlight > 0}
           />
@@ -5509,7 +5515,12 @@ export function ChannelChat({
                       <ProgressRow
                         label={`${botName} is reading your answer…`}
                         media={
-                          <BotOrb name={botName} seed={botSeed} size={20} />
+                          <BotOrb
+                            finish={botFinishName}
+                            name={botName}
+                            seed={botSeed}
+                            size={20}
+                          />
                         }
                       />
                     ) : null}
