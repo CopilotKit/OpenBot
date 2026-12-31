@@ -6,6 +6,7 @@ import { reloadAppAsync } from "expo";
 import * as Network from "expo-network";
 import * as Notifications from "expo-notifications";
 import { getGetDeploymentUrl } from "./api/generated/organization-settings/organization-settings";
+import { DEPLOYMENT_ORGANIZATION_ID } from "./api/request";
 import { authClient } from "./auth";
 import { builtForUrl, keepChoice, serverUrl } from "./chosen-server";
 import { forgetKeptAnswers } from "./kept-answers";
@@ -47,7 +48,7 @@ export async function moveToServerAt(typed: string): Promise<void> {
   if (asked === builtForUrl) return moveTo(asked);
   await moveTo(
     await findServer(asked, {
-      deploymentPath: getGetDeploymentUrl("default"),
+      deploymentPath: getGetDeploymentUrl(DEPLOYMENT_ORGANIZATION_ID),
       development: __DEV__,
       release: RELEASE,
       headers: clientHeaders(),
