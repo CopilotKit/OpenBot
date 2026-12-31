@@ -106,6 +106,7 @@ import { withoutHidden } from "../src/main-chat/hidden-messages";
 import { SentLine, SentLook } from "../src/main-chat/sent-bubble";
 import { BelowUnreadLine } from "../src/main-chat/unread-line";
 import { useMainChat } from "../src/main-chat/use-main-chat";
+import { RequestDock, useDockReply } from "../src/dock";
 import { useRedesign } from "../src/use-redesign";
 import {
   type Answer,
@@ -1083,11 +1084,21 @@ function PlainConversation({
     unsent: text.trim().length > 0,
   });
   /*
-   * The slot directly above the message box, in a Bot's main chat and its subthreads, where the requests dock mounts:
-   * <RequestDock organization={ORGANIZATION_ID} botId={mainChat.leadId} conversationId={channelId}
-   * isMain={mainChat.isMain} />. Empty until it does.
+   * The requests dock, directly above the message box, in a Bot's main chat and its subthreads (../src/dock/). It draws
+   * nothing unless this server serves requests. While it has a reply to one request open, the message box writes that
+   * answer: the reply's own words and Send, without files, tags, the model or approvals.
    */
-  const dock: ReactNode = null;
+  const dock: ReactNode =
+    mainChat.on && mainChat.leadId ? (
+      <RequestDock
+        botId={mainChat.leadId}
+        conversationId={channelId}
+        isMain={mainChat.isMain}
+      />
+    ) : null;
+  const dockReply = useDockReply(mainChat.on ? channelId : undefined);
+  const replying = dockReply.reply;
+  const [replySending, setReplySending] = useState(false);
   const hearMainChat = useRef(mainChat.hear);
   hearMainChat.current = mainChat.hear;
   // The person's bubbles in the new design, in the chat Bot's finish; null keeps today's.
@@ -1392,6 +1403,26 @@ function PlainConversation({
   sendAsPerson.current = (said) => void send(said);
   sendStopped.current = send;
 
+  /**
+   * Sends the answer to the request the dock has open, through the dock: it closes the reply once the server took it,
+   * and says in the dock why when it didn't.
+   */
+  async function sendReply() {
+    if (!replying?.sendable || !dockReply.draft.trim() || replySending) return;
+    setReplySending(true);
+    try {
+      await replying.send(dockReply.draft);
+    } catch (failure) {
+      setError(
+        failure instanceof Error && failure.message
+          ? failure.message
+          : "Couldn't send your answer. Try again.",
+      );
+    } finally {
+      setReplySending(false);
+    }
+  }
+
   /** Sends what is in the box, or `given` as the person (an app card carrying the task on), leaving the box alone. */
   async function send(given?: string) {
     const pendingText = given ?? text;
@@ -1628,40 +1659,63 @@ function PlainConversation({
               <Notice message={mainChat.notice} />
               {skip ? <SkipApprovalsLine skip={skip} /> : null}
               {dock}
-              <Composer
-                look={mainChat.composerLook}
-                scope={mainChat.scopeLine}
-                inPlace={mainChat.inPlace}
-                tags={mainChat.tags}
-                menu={mainChat.menu}
-                value={text}
-                onChangeText={setText}
-                onSend={() => void send()}
-                placeholder={
-                  isGroup
-                    ? "Message the group"
-                    : `Message ${current?.name ?? "this Bot"}`
-                }
-                disabled={!conversation?.active || (!agentId && !isGroup)}
-                sending={Boolean(sending)}
-                autoFocus={Boolean(draft)}
-                onAttach={
-                  attaching ? (from) => void chatFiles.attach(from) : undefined
-                }
-                files={chatFiles.files}
-                onRemoveFile={chatFiles.remove}
-                models={chatModel}
-                skip={skip}
-                stop={
-                  offer
-                    ? {
-                        onStop: () => void stop(),
-                        stopping: offer.stopping,
-                        label: "Stop the Bot",
-                      }
-                    : undefined
-                }
-              />
+              {replying ? (
+                // The answer to the request the dock has open: its words, its Send, nothing else of the box's.
+                <Composer
+                  look={{
+                    ...mainChat.composerLook,
+                    reply: {
+                      label: replying.label,
+                      sendable: replying.sendable,
+                      opened: replying.opened,
+                    },
+                  }}
+                  menu={mainChat.menu}
+                  value={dockReply.draft}
+                  onChangeText={dockReply.setDraft}
+                  onSend={() => void sendReply()}
+                  placeholder={replying.placeholder}
+                  disabled={!conversation?.active}
+                  sending={replySending}
+                />
+              ) : (
+                <Composer
+                  look={mainChat.composerLook}
+                  scope={mainChat.scopeLine}
+                  inPlace={mainChat.inPlace}
+                  tags={mainChat.tags}
+                  menu={mainChat.menu}
+                  value={text}
+                  onChangeText={setText}
+                  onSend={() => void send()}
+                  placeholder={
+                    isGroup
+                      ? "Message the group"
+                      : `Message ${current?.name ?? "this Bot"}`
+                  }
+                  disabled={!conversation?.active || (!agentId && !isGroup)}
+                  sending={Boolean(sending)}
+                  autoFocus={Boolean(draft)}
+                  onAttach={
+                    attaching
+                      ? (from) => void chatFiles.attach(from)
+                      : undefined
+                  }
+                  files={chatFiles.files}
+                  onRemoveFile={chatFiles.remove}
+                  models={chatModel}
+                  skip={skip}
+                  stop={
+                    offer
+                      ? {
+                          onStop: () => void stop(),
+                          stopping: offer.stopping,
+                          label: "Stop the Bot",
+                        }
+                      : undefined
+                  }
+                />
+              )}
             </View>
           </KeyboardBar>
         </Animated.View>
