@@ -132,7 +132,7 @@ function MakeOwnerButton({
         opacity: busy ? 0.5 : 1,
       }}
     >
-      <Text className="text-muted" style={{ fontSize: 14, fontWeight: "500" }}>
+      <Text className="font-medium text-muted" style={{ fontSize: 14 }}>
         {MAKE_OWNER}
       </Text>
     </Pressable>
@@ -144,10 +144,9 @@ function SectionName({ title, first }: { title: string; first?: boolean }) {
   return (
     <Text
       accessibilityRole="header"
-      className="text-muted"
+      className="font-medium text-muted"
       style={{
         fontSize: 13,
-        fontWeight: "500",
         marginTop: first ? 9 : 24,
         marginBottom: 5,
         paddingLeft: 2,
@@ -207,7 +206,7 @@ export function MemberRow({
     <View className="min-w-0 flex-1 flex-row items-center" style={{ gap: 10 }}>
       {face}
       <View className="min-w-0 flex-1">
-        <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "500" }}>
+        <Text className="font-medium" style={{ fontSize: 15, lineHeight: 20 }}>
           {title}
         </Text>
         {line ? (
@@ -623,8 +622,8 @@ export function PeopleSheetView({
                   style={{ minHeight: 44, minWidth: 44 }}
                 >
                   <Text
-                    className="text-danger"
-                    style={{ fontSize: 15, fontWeight: "500" }}
+                    className="font-medium text-danger"
+                    style={{ fontSize: 15 }}
                   >
                     Leave
                   </Text>
@@ -754,8 +753,8 @@ export function AddPicker({
       <Notice message={error} />
       <View className="flex-row items-center justify-between">
         <Text
-          className="text-muted"
-          style={{ fontSize: 13, fontWeight: "500" }}
+          className="font-medium text-muted"
+          style={{ fontSize: 13 }}
         >
           {selectedCount(picked.size)}
         </Text>
