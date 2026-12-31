@@ -41,8 +41,6 @@ export type State = {
   name: string;
   plan: string;
   admin: boolean;
-  employee?: boolean;
-  pays?: boolean;
   /** The people the plan names: the admins to ask, or the members who wait (the fixture's `people`). */
   people?: boolean;
   /** A card that can be saved before one is needed (the fixture's `billing`). */
@@ -132,17 +130,6 @@ export const STATES: State[] = [
   { name: "not-required", plan: "not_required", admin: true },
   CARD_DECLINED,
 ];
-/** A CopilotKit employee past the free allowance: still free, never a card, never blocked. */
-export const EMPLOYEE: State = {
-  name: "employee",
-  plan: "free",
-  admin: true,
-  employee: true,
-};
-export const EMPLOYEE_LINE =
-  "Free because you're a CopilotKit employee. Thanks, Uncle Atai!";
-export const SENTRY_ALT =
-  "Sentry, a white golden retriever, sitting on a rock above a mountain meadow";
 export const SCENES = ["shell", "settings", "chat"] as const;
 export type Scene =
   | (typeof SCENES)[number]
@@ -312,7 +299,7 @@ export async function withPlanBrowser(
       return route.fulfill({ status: 404 });
     });
     await page.goto(
-      `${ORIGIN}/?scene=${scene}&plan=${state.plan}&admin=${state.admin ? 1 : 0}&employee=${state.employee ? 1 : 0}&pays=${state.pays ? 1 : 0}&people=${state.people ? 1 : 0}&billing=${state.billing ?? ""}&planCheckout=${state.cameBack ?? ""}&width=${width}&theme=${theme}`,
+      `${ORIGIN}/?scene=${scene}&plan=${state.plan}&admin=${state.admin ? 1 : 0}&people=${state.people ? 1 : 0}&billing=${state.billing ?? ""}&planCheckout=${state.cameBack ?? ""}&width=${width}&theme=${theme}`,
     );
     await page.waitForFunction(
       () => (document.getElementById("root")?.textContent?.length ?? 0) > 0,
@@ -329,16 +316,6 @@ export async function shot(page: Page, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: join(shots, `plan-${name}.png`) });
-}
-
-/** Waits for Sentry's photo to have loaded and been drawn. */
-export async function sentryDrawn(page: Page) {
-  await page.waitForFunction((alt) => {
-    const img = document.querySelector(
-      `img[alt="${alt}"]`,
-    ) as HTMLImageElement | null;
-    return img?.complete === true && img.naturalWidth > 0;
-  }, SENTRY_ALT);
 }
 
 /** Whether anything on the page runs off its right edge. */
