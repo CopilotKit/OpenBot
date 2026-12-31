@@ -28,7 +28,9 @@ const NO_RECORD = "silver";
 /** A Bot's finish, from the Bot as the server sends it. */
 export function finishOf(bot: FinishedBot): BotFinish {
   if (bot.avatarSeed) return botFinish(bot.avatarSeed, bot.finish);
-  return botFinish("", bot.finish ?? NO_RECORD);
+  if (bot.finish) return botFinish("", bot.finish);
+  // Nobody chose it: it stands in for a Bot not known here.
+  return { ...botFinish("", NO_RECORD), chosen: false };
 }
 
 /** A finish's paints for the phone's light or dark scheme. */
