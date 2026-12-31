@@ -353,7 +353,7 @@ paths:
         - Bots
       operationId: createBot
       summary: Create a Bot
-      description: Create a Bot owned by the caller. With no endpoint it runs inside OpenBot on its role description; with one, OpenBot sends each turn to that AG-UI address, which the server checks before saving. A key, when given, is stored encrypted and never returned. Asking for isolated needs the caller's Isolated Bots switch and a deployment that can give a Bot a computer of its own. A repeated request with the same Idempotency-Key and body returns the first result.
+      description: Create a Bot owned by the caller. With no endpoint it runs inside OpenBot on its role description; with one, OpenBot sends each turn to that AG-UI address, which the server checks before saving. A key, when given, is stored encrypted and never returned. Asking for isolated needs the caller's Isolated Bots switch and a deployment that can give a Bot a computer of its own. With connectedApps none, it starts with none of the caller's connected apps (see BotConnectedApps). A repeated request with the same Idempotency-Key and body returns the first result.
       security:
         - webSession: []
         - appOAuth:
@@ -22002,7 +22002,7 @@ paths:
         - Bots
       operationId: duplicateBot
       summary: Duplicate a Bot
-      description: 'Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original''s key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot''s auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller''s Bots switch.'
+      description: 'Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original''s key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot''s auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller''s Bots switch. With connectedApps none, the copy starts with none of the caller''s connected apps (see BotConnectedApps). Sent with no body, it is copied as before.'
       security:
         - webSession: []
         - appOAuth:
@@ -22010,6 +22010,17 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DuplicateBotRequest'
+            examples:
+              noConnectedApps:
+                summary: A copy that starts with none of the caller's connected apps.
+                value:
+                  connectedApps: none
       responses:
         '201':
           description: The copy.
@@ -44163,6 +44174,8 @@ components:
             - ag2
             - langroid
             - mastra
+        connectedApps:
+          $ref: '#/components/schemas/BotConnectedApps'
     UpdateBotRequest:
       description: 'What changes about a Bot: only the fields to change. A field left out keeps the value it has, so a change to one field never writes another back as an app last read it. Sending every field, as apps did before, still works and changes what it says. A server older than this needed name, title, roleDescription and visibility on every change; getDeployment says partialBotChanges where they may be left out.'
       type: object
@@ -47413,6 +47426,13 @@ components:
         - bronze
         - black
       description: 'A finish to draw the Bot in, by its name. The names a person reads are, in this order: Ruby, Coral, Tangerine, Sun, Citron, Jade, Lagoon, Azure, Cobalt, Violet, Orchid, Marble, Silver, Gold, Bronze and Onyx. Choosing one changes this Bot only. Absent leaves the finish as it is. A later release may add names.'
+    BotConnectedApps:
+      type: string
+      enum:
+        - given
+        - none
+      default: given
+      description: 'Whether the new Bot starts with the caller''s connected apps. none: it starts with none of them. Each app the caller could give it is taken back on it as takeBackBotApp does, on the trail and kept as their decision, so it holds an app only once they give it one (giveBotApp). given, or left out as apps before this sent it: where the organization''s apps are open, it is given each app the caller connected the first time its apps are read. Either way it changes nothing in OpenBot Personal, where every Bot can use every app turned on, and an app connected later reaches it as it reaches any of the caller''s Bots.'
     BotComputer:
       type: string
       enum:
@@ -61697,6 +61717,13 @@ components:
           description: The models people may switch to when allowed is some, as provider/model like the organization's model allowlist (from the catalogue's provider and a model's id). Ignored when allowed is all.
           items:
             $ref: '#/components/schemas/TeamModelId'
+    DuplicateBotRequest:
+      description: How the copy starts. Every field may be left out.
+      type: object
+      additionalProperties: false
+      properties:
+        connectedApps:
+          $ref: '#/components/schemas/BotConnectedApps'
     BotCallbackToken:
       type: object
       required:
@@ -73100,7 +73127,7 @@ components:
           format: date
           description: Today, YYYY-MM-DD, in the person's time zone.
         timeZone:
-          type: string
+          $ref: '#/components/schemas/TimeZoneName'
           description: The IANA time zone the day is counted in, such as Europe/London.
         startsAt:
           type: string

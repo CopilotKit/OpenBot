@@ -271,7 +271,7 @@ export function duplicateAgentMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (agentId: string): Promise<AgentProfile> =>
       (
-        await duplicateBot(organizationId(), agentId, once(), {
+        await duplicateBot(organizationId(), agentId, once(), undefined, {
           fallback: FALLBACK,
         })
       ).bot,

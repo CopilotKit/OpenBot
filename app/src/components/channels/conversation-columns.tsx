@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
+import { useRedesign } from "@/lib/deployment/queries";
+import { usePhoneViewport } from "@/lib/phone/phone-viewport";
 import { cn } from "@/lib/utils";
 
 /**
@@ -32,6 +34,9 @@ export const transcriptColumn = "mx-auto w-full max-w-3xl px-4";
  * `position: fixed` at the caret (see `DictationSurface`).
  *
  * `composer-column` is the hook skins restyle it by (`skins.css`, and OpenDuet's and OpenDots' own).
+ * `data-phone-composer` is how a phone's keyboard rules find the message box (phone-viewport.ts):
+ * typing in it on a phone on its side makes the box one line, and is how the box is rescued when the
+ * keyboard leaves it no room.
  */
 export function ComposerColumn({
   children,
@@ -41,14 +46,29 @@ export function ComposerColumn({
   /** A screen's own width for the column, such as the new design's shared conversation. */
   className?: string;
 }) {
+  // Under the new design, the phone's keyboard states on <html>, and the notice when the box is lost.
+  const phone = usePhoneViewport(useRedesign());
+  const { notice, dismiss } = phone;
+  // The notice goes once the person types somewhere again.
+  useEffect(() => {
+    if (!notice) return;
+    window.addEventListener("focusin", dismiss, { once: true });
+    return () => window.removeEventListener("focusin", dismiss);
+  }, [notice, dismiss]);
   return (
     <div
       className={cn(
         "mx-auto w-full max-w-[calc(var(--container-3xl)+2rem)] shrink-0 px-4 pb-4",
         className,
       )}
+      data-phone-composer=""
       data-slot="composer-column"
     >
+      {phone.notice ? (
+        <p className="px-2.5 pb-2 text-muted-foreground text-sm" role="status">
+          {phone.notice}
+        </p>
+      ) : null}
       {children}
     </div>
   );

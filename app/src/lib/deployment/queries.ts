@@ -5,11 +5,12 @@ import {
   RELEASE,
 } from "@openbot/shared/client-version";
 import {
-  type QueryClient,
+  QueryClient,
+  QueryClientContext,
   queryOptions,
   useQuery,
 } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import type { Deployment } from "@/lib/api/generated/model";
 import { getDeployment } from "@/lib/api/generated/organization-settings/organization-settings";
 import { listOrganizations } from "@/lib/api/generated/organizations/organizations";
@@ -631,10 +632,24 @@ export function redesignQueryOptions() {
  * Whether to draw the new design: true only once the server has said it offers it to this person.
  * False while the answer is on its way, and wherever it says no, so today's design never flickers
  * away for somebody not offered the new one.
+ *
+ * Drawn with no query client around it (a component's test, an embed's part), it asks nothing and
+ * says no, as a server that never answered would: the switch is off by default, so every component
+ * that branches on it can be drawn on its own, as `usePublicAppAddress` can.
  */
 export function useRedesign(): boolean {
-  return useQuery(redesignQueryOptions()).data === true;
+  const client = useContext(QueryClientContext);
+  const options = redesignQueryOptions();
+  return (
+    useQuery(
+      { ...options, enabled: client !== undefined && options.enabled },
+      client ?? NO_CLIENT,
+    ).data === true
+  );
 }
+
+/** For a component drawn with no query client around it: it asks nothing. */
+const NO_CLIENT = new QueryClient();
 
 /**
  * Whether a person's message in a shared conversation carries files (`sharedConversationAttachments`
