@@ -1474,7 +1474,10 @@ function PlainConversation({
           conversationId: channelId,
           members: conversation?.botIds ?? NO_BOTS,
           text: pendingText,
+          // The files held here go with it, to the subthread it starts.
+          files: chatFiles.held(),
         });
+        chatFiles.sent();
         mainChat.onSent();
         if (target !== channelId)
           router.push({

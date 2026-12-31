@@ -1,4 +1,5 @@
 import MenuView from "@expo/ui/community/menu";
+import type { ReactNode } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { useCSSVariable } from "uniwind";
 import { BotOrb, cn, Icon, Text } from "../components";
@@ -28,7 +29,13 @@ export function HomeComposer({
   paint,
   sending,
   disabled,
+  draft,
+  tools,
 }: {
+  /** Over the text: the scope line and the chips of what goes with the message (./home-box-tools.tsx). */
+  draft?: ReactNode;
+  /** Between the Bot and Send: +, @ and the microphone (./home-box-tools.tsx). */
+  tools?: ReactNode;
   value: string;
   onChangeText: (text: string) => void;
   onSend: () => void;
@@ -58,6 +65,7 @@ export function HomeComposer({
         !face && "bg-surface",
       )}
     >
+      {draft}
       <TextInput
         accessibilityLabel="Message"
         multiline
@@ -72,6 +80,7 @@ export function HomeComposer({
       />
       <View className="flex-row items-center justify-between">
         <Recipient choices={choices} picked={picked} onPick={onPick} />
+        {tools}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={picked ? `Send to ${picked.name}` : "Send"}
