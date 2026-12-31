@@ -15,6 +15,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
 import { useUnderlap } from "./use-underlap";
 
 /*
@@ -58,7 +59,13 @@ export function MessageBoxStack({
   useUnderlap(stack, place === "conversation");
   return (
     <div
-      className={className}
+      // The corner the glass and the box take (message-box.css), a phone's on a phone.
+      className={cn(
+        place === "home"
+          ? "rounded-composer-home phone:rounded-composer-home-phone"
+          : "rounded-composer phone:rounded-composer-phone",
+        className,
+      )}
       data-place={place}
       data-question={question ? "" : undefined}
       data-slot="message-box-stack"
@@ -122,7 +129,7 @@ export function useFullDraft(
 /**
  * Send, as the new design draws it: the Bot's ready fill the moment there is something to send, and
  * its empty fill, natively disabled and at full strength, when there isn't. Stop is its own neutral
- * square (`MessageBoxStop`).
+ * square (`MessageBoxStop`). Drawn so inside a glass box (`data-glass`, message-box.css).
  */
 export function MessageBoxSend({
   ready,
