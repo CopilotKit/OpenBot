@@ -1,0 +1,261 @@
+import type * as React from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import {
+  IconArrowUp,
+  IconFile,
+  IconPlayerStopFilled,
+  IconPlus,
+} from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
+import { useUnderlap } from "./use-underlap";
+
+/*
+ * THE NEW DESIGN'S MESSAGE BOX, as parts a screen builds with: the stack and its glass, Send, a quick
+ * reply and the + menu. Drawn only under the `redesign` switch; its whole look is in
+ * message-box.css, keyed on the `data-slot`s here, so today's design never sees it.
+ *
+ * ONE GLASS. The stack draws one non-interactive layer under everything in it (a question above the
+ * box, and the box), and only that layer filters what is behind it. Nothing inside the stack filters
+ * again, and the + menu, and every menu, opens in a portal outside it: an element with a backdrop
+ * filter becomes the containing block of what is fixed inside it, and a second filter inside a
+ * blurred one samples nothing (Filter Effects 2, "backdrop root").
+ */
+
+/** A row of the + menu under "Attach a file". The contract the main chat builds on: keep its shape. */
+export type MessageBoxMenuRow = {
+  id: string;
+  label: string;
+  icon?: ReactNode;
+  onSelect: () => void;
+};
+
+/**
+ * The stack: the glass, then what sits on it. In a conversation it also makes the transcript run on
+ * under it (`useUnderlap`): the last message stays readable over a spacer as tall as the overlap.
+ */
+export function MessageBoxStack({
+  place,
+  question,
+  children,
+  className,
+}: {
+  /** A conversation's box (16px blur) or Home's (its own 13px). */
+  place: "conversation" | "home";
+  /** A question or request drawn on the same glass, above the box. */
+  question?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  const stack = useRef<HTMLDivElement>(null);
+  useUnderlap(stack, place === "conversation");
+  return (
+    <div
+      // The corner the glass and the box take (message-box.css), a phone's on a phone.
+      className={cn(
+        place === "home"
+          ? "rounded-composer-home phone:rounded-composer-home-phone"
+          : "rounded-composer phone:rounded-composer-phone",
+        className,
+      )}
+      data-place={place}
+      data-question={question ? "" : undefined}
+      data-slot="message-box-stack"
+      ref={stack}
+    >
+      <div aria-hidden="true" data-slot="message-box-glass" />
+      {question}
+      {children}
+    </div>
+  );
+}
+
+/** A phone, or a short landscape window: where the design takes its phone measures. */
+export const PHONE_QUERY =
+  "(max-width: 820px), (max-width: 950px) and (max-height: 500px)";
+
+/** Narrower than this, the box draws its words on a row of their own (the design's 456px). */
+const ONE_ROW_MIN_WIDTH = 456;
+
+/** Taller than one 24px line: the words have wrapped. */
+const ONE_LINE_MAX = 25;
+
+/**
+ * Whether the box draws its words across a row of their own, above the controls, rather than between
+ * them: always at Home and on a phone, in a box narrower than 456px, and once the words wrap. Once
+ * they have wrapped the box keeps the two rows until it is empty again, so a line that fits again in
+ * the wider row doesn't flip the box back and forth as the person types.
+ */
+export function useFullDraft(
+  boxRef: React.RefObject<HTMLElement | null>,
+  enabled: boolean,
+  home: boolean,
+  empty: boolean,
+): boolean {
+  const [wrapped, setWrapped] = useState(false);
+  const [narrow, setNarrow] = useState(false);
+  if (empty && wrapped) setWrapped(false);
+  useLayoutEffect(() => {
+    if (!enabled || empty || wrapped) return;
+    const editor = boxRef.current?.querySelector("[contenteditable]");
+    if (editor && editor.scrollHeight > ONE_LINE_MAX) setWrapped(true);
+  });
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!enabled || !box || typeof ResizeObserver === "undefined") return;
+    const phone = window.matchMedia(PHONE_QUERY);
+    const check = () =>
+      setNarrow(phone.matches || box.offsetWidth < ONE_ROW_MIN_WIDTH);
+    check();
+    const sizes = new ResizeObserver(check);
+    sizes.observe(box);
+    phone.addEventListener("change", check);
+    return () => {
+      sizes.disconnect();
+      phone.removeEventListener("change", check);
+    };
+  }, [boxRef, enabled]);
+  return enabled && (home || narrow || wrapped);
+}
+
+/**
+ * Send, as the new design draws it: the Bot's ready fill the moment there is something to send, and
+ * its empty fill, natively disabled and at full strength, when there isn't. Stop is its own neutral
+ * square (`MessageBoxStop`). Drawn so inside a glass box (`data-glass`, message-box.css).
+ */
+export function MessageBoxSend({
+  ready,
+  label,
+  children,
+  ...props
+}: Omit<React.ComponentProps<typeof Button>, "variant" | "size" | "type"> & {
+  ready: boolean;
+  label: string;
+}) {
+  return (
+    <Button
+      aria-label={label}
+      data-slot="composer-send"
+      data-state={ready ? "ready" : "idle"}
+      disabled={!ready}
+      size="icon"
+      type="submit"
+      {...props}
+    >
+      {children ?? <IconArrowUp />}
+    </Button>
+  );
+}
+
+/** Stop: a neutral square in the same place as Send, with its own name. */
+export function MessageBoxStop(
+  props: Omit<React.ComponentProps<typeof Button>, "variant" | "size">,
+) {
+  return (
+    <Button
+      aria-label="Stop the Bot"
+      data-slot="composer-stop"
+      data-testid="composer-stop"
+      size="icon"
+      type="button"
+      {...props}
+    >
+      <IconPlayerStopFilled />
+    </Button>
+  );
+}
+
+/**
+ * A quick reply: Button's `choice` (the Bot's choice fill and ink, its edge inside, a deeper tint
+ * under the pointer), named so the box's forced-colours outline finds it.
+ */
+export function QuickReply(
+  props: Omit<React.ComponentProps<typeof Button>, "variant">,
+) {
+  return (
+    <Button data-slot="quick-reply" type="button" variant="choice" {...props} />
+  );
+}
+
+/**
+ * The + at the start of the box. With nothing but files behind it, it is "Attach a file" and opens
+ * the file picker. With rows (`menuRows`), it is "Message options": a menu with Attach a file first
+ * and the rows under it.
+ */
+export function MessageBoxPlus({
+  menuRows = [],
+  attachments,
+  disabled,
+  onAttach,
+}: {
+  menuRows?: readonly MessageBoxMenuRow[];
+  /** Files can be attached here. */
+  attachments: boolean;
+  disabled: boolean;
+  onAttach: () => void;
+}) {
+  if (menuRows.length === 0)
+    return attachments ? (
+      <Button
+        aria-label="Attach a file"
+        data-slot="composer-attach"
+        // A box that can't take another message hasn't lost the ability to attach.
+        disabled={disabled}
+        onClick={onAttach}
+        size="icon"
+        type="button"
+        variant="ghost"
+      >
+        <IconPlus />
+      </Button>
+    ) : null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            aria-label="Message options"
+            data-slot="composer-attach"
+            disabled={disabled}
+            size="icon"
+            title="Message options"
+            type="button"
+            variant="ghost"
+          />
+        }
+      >
+        <IconPlus />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        className="w-max"
+        data-slot="message-box-menu"
+        side="top"
+      >
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Message options</DropdownMenuLabel>
+          {attachments ? (
+            <DropdownMenuItem onClick={onAttach}>
+              <IconFile />
+              Attach a file
+            </DropdownMenuItem>
+          ) : null}
+          {menuRows.map((row) => (
+            <DropdownMenuItem key={row.id} onClick={row.onSelect}>
+              {row.icon}
+              {row.label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

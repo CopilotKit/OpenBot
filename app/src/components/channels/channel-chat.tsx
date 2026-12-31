@@ -267,6 +267,7 @@ import {
   useConnectionLost,
   useReconnected,
 } from "@/lib/desktop/connection-lost";
+import { botFinish } from "@/lib/finish";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { conversationModelQueryOptions } from "@/lib/models/queries";
@@ -5078,6 +5079,9 @@ export function ChannelChat({
             value={requestDock.on || cardsElsewhere}
           >
             <ConversationView
+              // The Bot's colour for the new design's Send, quick replies and caret (lib/finish.ts);
+              // a main chat or subthread names its own below.
+              finish={botFinish(botSeed).finish.name}
               {...mainChatProps(mainChat)}
               // Remounted per conversation, so opening one puts the caret in its composer once.
               autoFocus

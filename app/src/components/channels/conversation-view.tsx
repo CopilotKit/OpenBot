@@ -1087,7 +1087,8 @@ export function ConversationView({
       {...(finish ? { "data-finish": finish } : {})}
       ref={dropArea}
     >
-      <div className="flex flex-1 min-h-0">
+      {/* Under the new design's glass the transcript runs on under the box (message-box.css). */}
+      <div className="flex flex-1 min-h-0" data-slot="conversation-transcript">
         {/*
          * The commands and their names as one string, rather than the option objects.
          *
@@ -1213,6 +1214,7 @@ export function ConversationView({
             {...(commands ? { commands } : {})}
             className="relative w-full mt-auto"
             compact
+            glass="conversation"
             voiceCall={voiceCall}
             disabled={disabled}
             {...(onSendHeld ? { onSendHeld } : {})}
