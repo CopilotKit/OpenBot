@@ -3,10 +3,16 @@
 # file that breaks it, and the report names the rule, never the file or its text.
 #
 #   ruby desktop/scripts/check-native-input-files.test.rb   (needs bun, tar and gzip)
+require "digest"
 require "fileutils"
+require "json"
 require "open3"
 require "tmpdir"
 require_relative "check-native-input-files"
+require_relative "native_input_sources"
+
+TARGET = "x86_64-pc-windows-msvc"
+PROFILE = "embedded-postgres"
 
 REPOSITORY = "example-private-server"
 COMMIT = "c0ffee" * 6 + "beef"
@@ -27,7 +33,7 @@ BUN = run("bun", "-e", "console.log(process.execPath)")
 BUN_FILES = { "intelligence" => BUN, "openbot" => BUN }.freeze
 
 # The result for an input of the clean files and `extra` (path in the profile => text, or a file to copy).
-def result(root, clean, extra = {}, twice: false)
+def result(root, clean, extra = {}, twice: false, **options)
     dir = Dir.mktmpdir("input-", root)
     tree = File.join(dir, "embedded-postgres")
     FileUtils.cp_r(clean, tree)
@@ -39,7 +45,7 @@ def result(root, clean, extra = {}, twice: false)
     tar = File.join(dir, "input.tar")
     run("tar", "-cf", tar, "-C", dir, "embedded-postgres")
     run("tar", "-rf", tar, "-C", dir, "embedded-postgres/openbot/bin/app.mjs") if twice
-    NativeInputFiles.check(tar, repository: REPOSITORY, commit: COMMIT, buns: BUN_FILES)
+    NativeInputFiles.check(tar, repository: REPOSITORY, commit: COMMIT, buns: BUN_FILES, **options)
 end
 
 Dir.mktmpdir("native-input-files-test-") do |root|
@@ -86,6 +92,65 @@ Dir.mktmpdir("native-input-files-test-") do |root|
                   log.lines.size == 2 && !log.include?(extra.keys.first) && !log.include?(REPOSITORY) && !log.include?(COMMIT[0, 12]), log)
         end
     end
+    # The Windows input's bundle-sources.json and manifest.json, written by the build script's own lines.
+    script = File.read(File.join(__dir__, "build-native-windows-input.rb"))
+    lines = script[/^    bundle_sources = .*?(?=^    put\.call\("bundle-sources\.json")/m] + script[/^    manifest = .*?(?=^    manifest_bytes)/m]
+    platform = "facade" * 6 + "cafe"
+    records = {}
+    origin = {}
+    receipt = { "upstream" => {}, "sources" => {
+        "openbot" => "0b" * 20, "backend" => COMMIT, "backend-openbot" => "0c" * 20, "intelligence" => platform,
+    }.transform_values { |commit| { "commit" => commit, "tree" => "0d" * 20, "sha256" => "0e" * 32 } } }
+    sources = receipt["sources"]
+    written = binding.eval("#{lines}\n[bundle_sources, manifest]").map { |record| JSON.pretty_generate(record) }
+    found = result(root, clean, { "bundle-sources.json" => written.first, "manifest.json" => written.last })
+    check("the Windows input's own records pass", found[:broken].empty?, found[:broken])
+    check("  and name the public sources' commits only",
+          JSON.parse(written.first)["sources"].keys == %w[openbot backend-openbot] && !written.join.include?(platform), written.join)
+
+    # The two exceptions for public libraries, each exactly as wide as it says.
+    host = NativeInputFiles::LIBRARY_HOST
+    library = "const HOSTS = [\"metadata\",\"#{host}\"];"
+    dll = "computer-vm/bin/libgnutls-30.dll"
+    keys = "MZ" + "-----BEGIN PRIVATE KEY-----\n#{'B' * 64}\n" * 2
+    sums = { dll => Digest::SHA256.hexdigest(keys) }
+    [
+        ["the library's host name passes while the library has it", { "openbot/bin/server" => library * 2 }, { library: library }, [],
+         { "the metadata host name of @better-auth/core" => 2 }],
+        ["it is refused when the library does not have it", { "openbot/bin/server" => library }, { library: "const HOSTS = [];" }, ["an internal host name"], {}],
+        ["another host name is refused", { "openbot/x" => "\"ip-10-0-0-1.ec2.internal\"" }, { library: library }, ["an internal host name"], {}],
+        ["a longer name that starts with it is refused", { "openbot/x" => "\"#{host}.svc.cluster.local\"" }, { library: library }, ["an internal host name"], {}],
+        ["a longer name that ends with it is refused", { "openbot/x" => "\"a.#{host}\"" }, { library: library }, ["an internal host name"], {}],
+        ["the library's test keys pass in the exact file", { dll => keys }, { keys: sums }, [], { "the test keys of libgnutls-30.dll" => 2 }],
+        ["the file with one byte changed is refused", { dll => keys.sub("MZ", "MY") }, { keys: sums }, ["a private key"], {}],
+        ["the same file at another path is refused", { "computer-vm/bin/other.dll" => keys }, { keys: sums }, ["a private key"], {}],
+        ["a key in another file is refused beside it", { dll => keys, "openbot/x" => keys }, { keys: sums }, ["a private key"], { "the test keys of libgnutls-30.dll" => 2 }],
+        ["another rule still holds for that file", { dll => keys + REPOSITORY }, { keys: { dll => Digest::SHA256.hexdigest(keys + REPOSITORY) } },
+         ["the server repository's name"], { "the test keys of libgnutls-30.dll" => 2 }],
+    ].each do |name, extra, options, broken, allowed|
+        found = result(root, clean, extra, **options)
+        check(name, found[:broken].keys == broken && found[:allowed] == allowed, found)
+        log = NativeInputFiles.report(found)
+        check("  and the log counts each exception", allowed.all? { |text, count| log.include?("Allowed: #{text} (#{count})") }, log)
+    end
+
+    browser = "\"// packages/injected/src/clock.ts\\n\" #{NativeInputFiles::MAP_EXPRESSION}"
+    computer = "openbot/bin/openbot-computer"
+    own = "x // packages/injected/src/clock.ts\nlet a = #{NativeInputFiles::MAP_EXPRESSION}"
+    both = { "playwright-core's own source map expression" => 2, "playwright-core's own source paths" => 1 }
+    [
+        ["playwright-core's own texts pass in the Computer's program", { computer => own }, browser, [], both],
+        ["they are refused when the package does not have them", { computer => own }, "", ["a source map", "a source path"], {}],
+        ["they are refused in another program", { "openbot/bin/openbot" => own }, browser, ["a source map", "a source path"], {}],
+        ["a source path the package does not have is refused", { computer => "#{own}\n// packages/injected/src/clock2.ts" }, browser, ["a source path"], both],
+        ["a longer path that starts with one it has is refused", { computer => "// packages/injected/src/clock.ts/own.ts" }, browser, ["a source path"], {}],
+        ["a real source map beside the expression is refused", { computer => "#{own}\n//# sourceMappingURL=data:application/json;base64,e30=" }, browser, ["a source map"], both],
+        ["a source map's address after the expression's start is refused", { computer => "/(?:\\/\\/[@#][\\s]*sourceMappingURL=own.js.map" }, browser, ["a source map"], {}],
+    ].each do |name, extra, text, broken, allowed|
+        found = result(root, clean, extra, browser: text)
+        check(name, found[:broken].keys == broken && found[:allowed] == allowed, found)
+    end
+
     found = result(root, clean, twice: true)
     check("a name the tar holds twice is refused", found[:broken].keys == ["a name the tar holds twice"], found[:broken])
 

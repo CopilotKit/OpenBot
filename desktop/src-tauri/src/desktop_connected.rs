@@ -1454,10 +1454,17 @@ fn connect_window_now<R: tauri::Runtime>(
     };
     let host = openbot_desktop_lib::connected::host_of(address);
     let attempt = begin_attempt(app);
-    let code = window::sign_in_with_browser(&window, &host, &attempt, sign_in::WAIT, |to| {
-        opened.store(true, std::sync::atomic::Ordering::SeqCst);
-        open_in_browser(to)
-    });
+    let code = window::sign_in_with_browser(
+        &window,
+        &metadata.issuer,
+        &host,
+        &attempt,
+        sign_in::WAIT,
+        |to| {
+            opened.store(true, std::sync::atomic::Ordering::SeqCst);
+            open_in_browser(to)
+        },
+    );
     end_attempt(app, &attempt);
     let code = code?;
     stop_local_first(app)?;

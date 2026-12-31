@@ -583,6 +583,9 @@ The desktop installer bundles the Intelligence CLI and the Node runtime that run
   `https://pkg.pr.new/CopilotKit/Intelligence/<package>@<commit>`, where `<package>` is
   `copilotkit`, `copilotkit-pr` or `copilotkit-push` and `<commit>` is 7 to 40 lowercase hex
   characters, such as `https://pkg.pr.new/CopilotKit/Intelligence/copilotkit-pr@4dd2119`
+- `file:` and the name of a package kept beside `intelligence-cli.json`, such as
+  `file:copilotkit-cli.tgz`, with the package's SHA-256 in `cliSha256`. The build checks the file
+  before it unpacks it, and a wrong or missing SHA-256 stops the build
 
 pkg.pr.new also serves a preview by PR number (`copilotkit-pr@123`) or by branch
 (`copilotkit-pr@main`), and the bot comment on a PR links the PR-number form. Those move with every
@@ -614,10 +617,10 @@ same `lockfileSha256` carry the same dependency tree.
 
 Cutting a release candidate or beta pins `cli` to an exact version when it names an npm dist-tag,
 whether `latest`, `next` or another. The tag is replaced with the version it resolves to at that
-moment. An exact version and a pkg.pr.new URL are left as they are: a version cannot move, and the
-only pkg.pr.new URL a build accepts names a commit. So the candidate and the release built from it
-carry the same CLI. A final release cannot change the file. The pin stays on the release branch: the
-merge-back PR keeps main's own choice, as described under
+moment. An exact version, a pkg.pr.new URL and a file are left as they are: a version cannot move,
+the only pkg.pr.new URL a build accepts names a commit, and a file has its SHA-256. So the candidate
+and the release built from it carry the same CLI. A final release cannot change the file. The pin
+stays on the release branch: the merge-back PR keeps main's own choice, as described under
 [Finishing a candidate](#finishing-a-candidate).
 
 To assemble the bundle locally, from the repository root:

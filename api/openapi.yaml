@@ -5374,7 +5374,7 @@ paths:
         - Conversations
       operationId: sendConversationMessage
       summary: Send a message for the server to answer
-      description: Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is for the people in it, and no Bot answers it. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
+      description: 'Send the caller''s message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. The message''s id is the caller''s own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.'
       security:
         - webSession: []
         - appOAuth:
@@ -16358,8 +16358,6 @@ paths:
                   $ref: '#/components/examples/OrganizationPlanCardDeclined'
                 freeRunsUsedUpMember:
                   $ref: '#/components/examples/OrganizationPlanFreeRunsUsedUpMember'
-                copilotKitEmployee:
-                  $ref: '#/components/examples/OrganizationPlanCopilotKitEmployee'
                 active:
                   $ref: '#/components/examples/OrganizationPlanActive'
                 notRequired:
@@ -21625,7 +21623,7 @@ paths:
         - Bots
       operationId: duplicateBot
       summary: Duplicate a Bot
-      description: Make a private copy of a Bot the caller can see, owned by the caller, with its address and its key. The copy keeps a computer of its own only when the caller may give it one. Needs the caller's Bots switch.
+      description: 'Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original''s key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot''s auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller''s Bots switch.'
       security:
         - webSession: []
         - appOAuth:
@@ -37053,7 +37051,7 @@ paths:
         - Chief of Staff
       operationId: setUpChiefOfStaff
       summary: Set up a Chief of Staff
-      description: 'Make the person''s Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every 4 hours unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied, and, when it has never looked yet (one made by a read), runs that first look now, live, as a new one''s does: a page opening it calls this. Refused while Proactivity is off for them.'
+      description: 'Make the person''s Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every 4 hours unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied, and, when it has never looked yet (one made by a read), runs that first look now, live, as a new one''s does: a page opening it calls this. That first look, a new one''s included, is asked of the organization''s plan first, as runCheckIn is: while the plan can''t start a run (no card once the free runs are used, or OpenBot read-only for a payment), no look starts, it still answers 200 with the Chief of Staff, and `hasLooked` stays false until the first look runs. Refused while Proactivity is off for them.'
       security:
         - webSession: []
         - appOAuth:
@@ -48294,7 +48292,7 @@ components:
           description: The one Bot to answer. Needed in a conversation that is not a group; in a group, leave it out for every Bot or the ones the message names. In a shared conversation, send botIds instead.
         botIds:
           type: array
-          description: In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it. Not read in any other conversation.
+          description: 'In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it, unless its sender is the only person in the conversation and it has one Bot: then that Bot answers. Not read in any other conversation.'
           minItems: 1
           maxItems: 20
           uniqueItems: true
@@ -48323,7 +48321,7 @@ components:
           description: The message's id.
         queued:
           type: boolean
-          description: True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when the message named no Bot, so no Bot answers it.
+          description: 'True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when no Bot answers it: it named no Bot, and the conversation is not one person''s alone with one Bot.'
     RefusedTurnMessage:
       type: object
       description: The message a refused turn was for.
@@ -55995,7 +55993,7 @@ components:
             - past_due
             - none
             - unknown
-          description: 'not_required when this OpenBot needs no plan. free when the organization isn''t on the plan and the person reading has free runs left (or, from an older OpenBot, copilotKitEmployee is true and they would otherwise read none). active on the plan. past_due when a payment failed and the card needs updating. none when a card is needed: the person''s free runs are used up, or there are none, or the plan ended. trialing during a free trial that ends on a date (trialEndsAt); OpenBot Cloud''s free allowance is counted in runs and doesn''t use it. unknown when the plan couldn''t be read just now; Bots keep running meanwhile.'
+          description: 'not_required when this OpenBot needs no plan. free when the organization isn''t on the plan and the person reading has free runs left. active on the plan. past_due when a payment failed and the card needs updating. none when a card is needed: the person''s free runs are used up, or there are none, or the plan ended. trialing during a free trial that ends on a date (trialEndsAt); OpenBot Cloud''s free allowance is counted in runs and doesn''t use it. unknown when the plan couldn''t be read just now; Bots keep running meanwhile.'
         freeRunsUsedPercent:
           type: integer
           minimum: 0
@@ -56012,10 +56010,13 @@ components:
         freeRunsAllowance:
           type: integer
           minimum: 1
-          description: How many free runs each person gets. Present only once the reading person has used them all (freeRunsUsedPercent is 100, and status is none, or free for copilotKitEmployee), so the number is never shown while runs are left; absent otherwise.
+          description: How many free runs each person gets. Present only once the reading person has used them all (freeRunsUsedPercent is 100 and status is none), so the number is never shown while runs are left; absent otherwise.
         copilotKitEmployee:
           type: boolean
-          description: 'Sent only by an older OpenBot. One that leaves it out treats everybody alike, whoever they work for, so read it as false when it is absent. From an older OpenBot: true when the reading person works for the company that makes OpenBot: their verified email address is on the copilotkit.ai domain exactly. An employee''s own runs are never refused for want of a plan, in any organization, whatever status says. status is still the organization''s own (active, past_due and the rest), with one exception: where it would be none, an employee reads free, so once their free allowance is used they get freeRunsUsedPercent 100 and freeRunsAllowance. Their addCardUrl is null, unless they are an owner or an admin and the organization needs a card for members who aren''t employees: then it is set, so they can pay for the others. past_due keeps its addCardUrl for an owner or an admin, since the organization''s payment still needs updating for everyone else in it. Present only while required is true and the reader is an employee; absent otherwise. It is about the reader alone: other members of the same organization are unaffected, and the organization''s plan is unchanged.'
+          deprecated: true
+          x-deprecation-date: '2026-12-31'
+          x-sunset: '2027-12-31'
+          description: Deprecated, with nothing in its place. Everybody's runs are billed alike, whoever they work for, so read status and addCardUrl alone. This OpenBot never sends it. An older OpenBot sent it as true when the reading person's verified email address was on the copilotkit.ai domain, and then let their runs go ahead without a plan.
         trialEndsAt:
           type:
             - string
@@ -67357,9 +67358,27 @@ components:
         to:
           type: string
           description: Its name here.
+    ImportSkillLeftOut:
+      type: object
+      required:
+        - reason
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: Its name. Absent when it is someone else's.
+        reason:
+          type: string
+          x-extensible-enum:
+            - shared-space-not-allowed
+            - name-taken
+            - too-large
+            - not-valid
+            - not-confirmed
+          description: 'Why. shared-space-not-allowed: this account can''t have a space shared with everyone. name-taken: there is a skill with this name here already. too-large: it is larger than a skill can be here, or there is no room left for it. not-valid: it can''t be read as a skill here. not-confirmed: anything else, so it isn''t known whether it can come. While any skill is not-confirmed, matches is false. A client reads a reason it doesn''t know as not-confirmed.'
     ImportLearnedSkills:
       type: object
-      description: What became of the learned skills in the bundle. Only the caller's own are named. Present whenever accounted is; absent from a server that doesn't know this field.
+      description: What became of the learned skills in the bundle. Only the caller's own and those shared with everyone are named. Present whenever accounted is; absent from a server that doesn't know this field.
       required:
         - renamed
         - leftOutNames
@@ -67379,6 +67398,11 @@ components:
           type: integer
           minimum: 0
           description: 'How many others were not brought: someone else''s, or shared with everyone.'
+        leftOut:
+          type: array
+          description: One entry for each learned skill that was not brought, with why. Those with any reason but not-confirmed are counted in leftOutNames or leftOutOthers too. Absent from a server that doesn't know this field; then no reason is known.
+          items:
+            $ref: '#/components/schemas/ImportSkillLeftOut'
     ImportVerification:
       type: object
       required:
@@ -90010,19 +90034,6 @@ components:
             name: Dana Reyes
             image: null
             role: owner
-    OrganizationPlanCopilotKitEmployee:
-      summary: From an older OpenBot, an employee of the company that makes it, past the free allowance, whose runs still go ahead.
-      value:
-        required: true
-        status: free
-        freeRunsUsedPercent: 100
-        freeRunsUsed: 500
-        freeRunsLimit: 500
-        freeRunsAllowance: 500
-        copilotKitEmployee: true
-        trialEndsAt: null
-        renewsAt: null
-        addCardUrl: null
     OrganizationPlanActive:
       summary: An organization on the plan with a card saved, read by an admin. Inviting somebody adds a seat.
       value:

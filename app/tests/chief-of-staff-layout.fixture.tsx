@@ -52,6 +52,8 @@ import { answerScheduleLists, pathOf } from "./schedules-api";
  *   card `suggest_next_step` draws in each state, so the card is seen beside the row it matches.
  * - `tasks`, `tasks-empty`: the page's Tasks tab, with a question, a found item and tasks in each
  *   state, and with nothing.
+ * - `tasks-never-looked-empty`: All tasks, opened by a notification's link, for a Chief of Staff
+ *   that has never looked: opening it starts no look, so it says it hasn't looked yet.
  * - `made`, `made-empty`: the Made tab, with what was made and with nothing.
  * - `settings`, `settings-off`: its Settings screen, and the same while an admin has Proactivity off.
  * - `schedule`, `activity`, `instructions`, `apps`: the Settings screen's own screens.
@@ -924,9 +926,11 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
               pausedRunId: "d4".padEnd(32, "0"),
             },
           }
-        : queuedLookEnded
-          ? { ...SET_UP, lastRun: queuedLookEnded }
-          : SET_UP,
+        : view === "tasks-never-looked-empty"
+          ? { ...SET_UP, hasLooked: false, lastRun: null }
+          : queuedLookEnded
+            ? { ...SET_UP, lastRun: queuedLookEnded }
+            : SET_UP,
     off: view === "settings-off" ? "admin" : null,
   };
   const bots = answerBotsList(input, init, { visible: BOTS });
@@ -1222,6 +1226,7 @@ const START: Record<string, string> = {
   column: "/channel/ch_1",
   tasks: "/chief-of-staff/tasks",
   "tasks-empty": "/chief-of-staff/tasks",
+  "tasks-never-looked-empty": "/chief-of-staff/tasks?entry=item_1",
   "tasks-paused": "/chief-of-staff/tasks",
   "tasks-lost-bot": "/chief-of-staff/tasks",
   "look-recent": "/chief-of-staff/tasks",
