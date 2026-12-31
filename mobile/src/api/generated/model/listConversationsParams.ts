@@ -21,6 +21,12 @@ export type ListConversationsParams = {
    */
   botId?: string;
   /**
+   * Only the subthreads of this main chat (openMainConversation): the ones the caller started from it and the work its Bot handed out from it, most recently used first, including those the list leaves out otherwise. A conversation that is not the caller's main chat answers an empty page. Cannot be combined with q or botId. A client sends it only where getDeployment says mainConversations.
+   * @minLength 1
+   * @maxLength 200
+   */
+  subthreadsOf?: string;
+  /**
    * Most items in one page.
    * @minimum 1
    * @maximum 200

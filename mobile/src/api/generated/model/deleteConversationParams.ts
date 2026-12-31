@@ -3,6 +3,6 @@
  */
 
 export type DeleteConversationParams = {
-  /** true when the conversation is one whose first message failed to send, so it is removed only if nothing was ever said in it. */
+  /** true when the conversation is one whose first message failed to send, so it is removed only if nothing was ever said in it and no Bot started on it. Otherwise 409 CONVERSATION_HAS_MESSAGES. */
   discardFailedStart?: boolean;
 };
