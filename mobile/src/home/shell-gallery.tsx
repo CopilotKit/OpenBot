@@ -125,7 +125,7 @@ export function ShellGallery({
           />
           <AccountRow
             icon={IconHierarchy2}
-            title="Chief of Staff"
+            title="Checks across Bots"
             value="Set up"
             onPress={() => {}}
           />

@@ -81,6 +81,7 @@ import { routineLines } from "../src/routines";
 import { useAction } from "../src/use-action";
 import { useBotActivity } from "../src/use-bot-activity";
 import { useBotContext } from "../src/use-bot-context";
+import { useChecksWords } from "../src/use-checks-words";
 import { useLoad } from "../src/use-load";
 import { useNewestPages } from "../src/use-newest-pages";
 import { usePull } from "../src/use-pull";
@@ -114,6 +115,7 @@ export default function BotScreen() {
   // from before them.
   const proactivityPause = useLoad(queries.checkInPause(botId), signedIn);
   const chiefOfStaff = useLoad(queries.chiefOfStaff(), signedIn);
+  const checks = useChecksWords(signedIn);
   // The person's checks, shared with the Proactivity screen, so its row says whether this Bot looks and how often.
   const proactiveChecks = useLoad(
     queries.proactiveChecks(),
@@ -419,7 +421,7 @@ export default function BotScreen() {
           ) : (
             <View className="gap-6">
               {found?.length ? (
-                <Section title="Needs you">
+                <Section title="For review">
                   <Rows iconless>
                     {found.map((item) => (
                       <ItemRow
@@ -493,7 +495,7 @@ export default function BotScreen() {
                   {chiefOfStaff.data?.chiefOfStaff?.botId === botId ? (
                     <Row
                       icon={IconHierarchy2}
-                      title="Chief of Staff"
+                      title={checks.title}
                       description="Which Bots it covers, its instructions, and its last look"
                       onPress={() => router.push("/chief-of-staff")}
                     />
@@ -516,6 +518,7 @@ export default function BotScreen() {
                                   proactiveChecks.data,
                                   botId,
                                 ),
+                                checks,
                                 proactiveChecks.data.find(
                                   (check) => check.botId === botId,
                                 )?.intervalMinutes,

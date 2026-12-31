@@ -15,6 +15,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { chooseOrganization, setSignedInPerson } from "../src/api";
 import { authClient } from "../src/auth";
 import { AwayCover, useAwayCover } from "../src/away-cover";
+import { checksWords } from "../src/checks-words";
 import { useCriticalUpdate } from "../src/critical-update-gate";
 import { DeletionGate, useDeletionGate } from "../src/deletion-gate";
 import { useDevLaunchRoute } from "../src/dev-launch-route";
@@ -358,9 +359,10 @@ function Layout() {
               name="bot-proactivity"
               options={{ title: "Proactivity" }}
             />
+            {/* Today's title; the screen sets its own (Checks across Bots, in the new design). */}
             <Stack.Screen
               name="chief-of-staff"
-              options={{ title: "Chief of Staff" }}
+              options={{ title: checksWords(false).title }}
             />
             <Stack.Screen
               name="chief-of-staff-instructions"
@@ -369,7 +371,7 @@ function Layout() {
             {/* Only the way to the Chief of Staff's conversation, from a brief's notification or the Tasks tab. */}
             <Stack.Screen
               name="chief-of-staff-chat"
-              options={{ title: "Chief of Staff" }}
+              options={{ title: checksWords(false).title }}
             />
             <Stack.Screen
               name="learned-note"

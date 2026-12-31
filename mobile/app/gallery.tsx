@@ -731,7 +731,7 @@ export default function Gallery() {
             <ListRow
               leading={<RowGlyph icon={IconBell} />}
               title="Notifications"
-              description="Get told when a Bot finishes or needs you."
+              description="Get told when a Bot finishes or needs your input."
               onPress={() => {}}
               chevron
             />
@@ -903,10 +903,10 @@ export default function Gallery() {
           <View className="gap-4">
             <MessageEvent
               icon={IconRadar}
-              text="Looking across your connectors and Bots for what needs you."
+              text="Looking across your connectors and Bots for what needs your input."
             />
             {GALLERY_ITEMS.map((item) => (
-              <ItemCard key={item.id} item={item} botName="Chief of Staff" />
+              <ItemCard key={item.id} item={item} botName="Operations" />
             ))}
           </View>
         </Part>
@@ -1401,7 +1401,7 @@ const GALLERY_PROMPT = {
   reason: "connect" as const,
 };
 const GALLERY_SETTING = {
-  bot: "Chief of Staff",
+  bot: "Operations",
   edition: "team" as const,
   admin: false,
   admins: [{ name: "Priya Raman", email: "priya@northwind.test" }],

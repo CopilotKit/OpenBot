@@ -282,18 +282,21 @@ export function needsYouCount(list: TaskList): number {
     : list.needs_you.length;
 }
 
-/** The tab's name, and the parts' headings, as the web app's Tasks tab says them. */
+/**
+ * The tab's name, and the parts' headings, in the Inbox's words (src/inbox/inbox-model.ts): the values stay
+ * `needs_you`, `being_handled` and `done`; a person reads For review, In progress and Done today.
+ */
 export const TASKS_TITLE = "Tasks";
 export const SECTION_TITLES: Record<TaskSection, string> = {
-  needs_you: "Needs you",
-  being_handled: "Being handled",
-  done: "Done",
+  needs_you: "For review",
+  being_handled: "In progress",
+  done: "Done today",
 };
 
-/** A part's heading with how many are in it: "Needs you · 3". */
+/** A part's heading with how many are in it: "For review · 3". */
 export function sectionHeading(section: TaskSection, count: number): string {
   return `${SECTION_TITLES[section]} · ${count}`;
 }
 
-/** What the tab says when nothing needs the person, as the web app's empty Tasks tab does. */
-export const NOTHING_NEEDS_YOU = "Nothing needs you";
+/** What the tab says when nothing waits on the person, as the Inbox's empty For review does. */
+export const NOTHING_NEEDS_YOU = "Nothing for review";
