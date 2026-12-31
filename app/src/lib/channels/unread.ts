@@ -102,6 +102,27 @@ export function isUnread(
   return channel.id !== openChannelId && hasUnseenActivity(channel);
 }
 
+/**
+ * The count a conversation's row draws: how many messages @mentioned the person since they last read
+ * it (`mentionsUnread`, the rule every app keeps). None on the open conversation, which is never
+ * unread.
+ */
+export function mentionCount(
+  channel: ChannelSummary,
+  openChannelId: string | undefined,
+): number {
+  if (channel.id === openChannelId) return 0;
+  return mentionsUnread({
+    ...unreadFactsOf(channel),
+    unreadMentions: channel.unreadMentions,
+  });
+}
+
+/** A count as a pill says it: 99+ past 99. */
+export function countSaid(count: number): string {
+  return count > 99 ? "99+" : String(count);
+}
+
 type ChannelCache = { pages: ChannelPage[] };
 
 /** Every cached list a conversation's row can be in: Chats, each Bot's, each search. */

@@ -1,15 +1,5 @@
 import { type RefObject, useRef } from "react";
-import {
-  IconArrowDown,
-  IconArrowUp,
-  IconFolder,
-  IconFolders,
-  IconPencil,
-  IconPin,
-  IconPinnedOff,
-  IconPlus,
-  IconTrash,
-} from "@/components/icons";
+import { IconPencil, IconTrash, ListIcon } from "@/components/icons";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -164,7 +154,7 @@ function BotItems({
     <>
       {up ? (
         <DropdownMenuItem onClick={() => actions.stepBot(botId, -1)}>
-          <IconArrowUp />
+          <ListIcon.up />
           Move up
           {phone ? null : (
             <DropdownMenuShortcut>{`${alt} ↑`}</DropdownMenuShortcut>
@@ -173,7 +163,7 @@ function BotItems({
       ) : null}
       {down ? (
         <DropdownMenuItem onClick={() => actions.stepBot(botId, 1)}>
-          <IconArrowDown />
+          <ListIcon.down />
           Move down
           {phone ? null : (
             <DropdownMenuShortcut>{`${alt} ↓`}</DropdownMenuShortcut>
@@ -181,14 +171,14 @@ function BotItems({
         </DropdownMenuItem>
       ) : null}
       <DropdownMenuItem onClick={() => actions.pin(botId, !pinned)}>
-        {pinned ? <IconPinnedOff /> : <IconPin />}
+        <ListIcon.pin />
         {pinned ? "Unpin Bot" : "Pin Bot"}
       </DropdownMenuItem>
       {arrangeable ? <DropdownMenuSeparator /> : null}
       {arrangeable && all.length > 0 ? (
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>
-            <IconFolder />
+            <ListIcon.group />
             Move to group
             {current ? (
               <DropdownMenuShortcut>{current.name}</DropdownMenuShortcut>
@@ -208,20 +198,20 @@ function BotItems({
             ))}
             {current ? (
               <DropdownMenuItem onClick={() => actions.moveTo(botId, null)}>
-                <IconFolders />
+                <ListIcon.leaveGroup />
                 Remove from group
               </DropdownMenuItem>
             ) : null}
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => actions.newGroup(botId)}>
-              <IconPlus />
+              <ListIcon.newGroup />
               New group
             </DropdownMenuItem>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
       ) : arrangeable ? (
         <DropdownMenuItem onClick={() => actions.newGroup(botId)}>
-          <IconPlus />
+          <ListIcon.newGroup />
           New group
         </DropdownMenuItem>
       ) : null}
@@ -255,13 +245,13 @@ function GroupItems({
       </DropdownMenuItem>
       {up ? (
         <DropdownMenuItem onClick={() => actions.stepGroup(groupId, -1)}>
-          <IconArrowUp />
+          <ListIcon.up />
           Move up
         </DropdownMenuItem>
       ) : null}
       {down ? (
         <DropdownMenuItem onClick={() => actions.stepGroup(groupId, 1)}>
-          <IconArrowDown />
+          <ListIcon.down />
           Move down
         </DropdownMenuItem>
       ) : null}

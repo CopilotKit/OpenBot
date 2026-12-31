@@ -5,6 +5,7 @@ import {
   IconLayoutGrid,
   IconMessage,
   IconUserCircle02,
+  ListIcon,
 } from "@/components/icons";
 import { useBotAttention } from "@/lib/channels/unread";
 import { useInboxCount } from "@/lib/inbox/queries";
@@ -18,6 +19,9 @@ import { useInboxCount } from "@/lib/inbox/queries";
  * it under `data-typing`). Each tab is a link in a `nav` named OpenBot, the current one marked
  * `aria-current="page"`. Inbox's badge is the number waiting for review, drawn for the eye and said
  * as "N for review" to a screen reader.
+ *
+ * While a Bot in a group is carried in the Bots list, the tabs give way to Ungroup (`data-phone-ungroup`,
+ * which the list's drag offers and marks), as the rail's foot does on a computer.
  *
  * Measures (prototype 3915-3922, 4000-4012, 4066-4069; geometry `.phoneRoutes` and `#phoneHome`,
  * 390x768 to 844): 76px tall with a 12px safe bottom, tabs 56px with a 22px icon over a 12px label,
@@ -92,6 +96,11 @@ export function PhoneTabBar(props: PhoneTabBarProps) {
           {`${count} for review`}
         </span>
       ) : null}
+      {/* Offered over the tabs while a grouped Bot is carried in the Bots list: drop it here to take it out of its group. */}
+      <div aria-hidden="true" data-phone-ungroup="">
+        <ListIcon.leaveGroup />
+        <span>Ungroup</span>
+      </div>
     </nav>
   );
 }

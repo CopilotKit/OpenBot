@@ -5,12 +5,11 @@ import {
   IconChevronDown,
   IconChevronRight,
   IconDots,
-  IconFolder,
   IconHome,
   IconInbox,
   IconMessageQuestion,
   IconPlus,
-  IconSelector,
+  ListIcon,
 } from "@/components/icons";
 import { finishAttributes } from "@/lib/finish";
 import { useInboxCount } from "@/lib/inbox/queries";
@@ -190,7 +189,7 @@ export function BotRail() {
               </button>
             </RailHint>
             <div aria-hidden="true" className="rail-ungroup" ref={ungroupRef}>
-              <IconFolder />
+              <ListIcon.leaveGroup />
               <span>Ungroup</span>
             </div>
           </div>
@@ -348,7 +347,7 @@ export function GroupHeading({
         tabIndex={-1}
         type="button"
       >
-        <IconSelector aria-hidden="true" />
+        <ListIcon.grip aria-hidden="true" />
       </button>
       <button
         aria-haspopup="menu"

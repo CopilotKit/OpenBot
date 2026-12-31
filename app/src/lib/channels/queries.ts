@@ -180,6 +180,12 @@ export type ChannelSummary = AgentChannel & {
   /** ISO-8601 when this member last had the channel open, or null for never. The caller's, only. */
   lastReadAt: string | null;
   /**
+   * How many messages @mentioned this member since they last read it, as the server counts it: the
+   * only count a conversation's row draws (`mentionCount`). Absent from a server that predates it,
+   * which reads as none.
+   */
+  unreadMentions?: number;
+  /**
    * The newest message this member had on screen at that read: where they left off, which a
    * conversation with something new opens after (`opening-place.ts`). Null when the read named no
    * message; absent from a server that predates it. Both read as not known.
