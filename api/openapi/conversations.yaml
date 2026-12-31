@@ -1589,7 +1589,14 @@ paths:
         upload in parts, sent with no uploadGroup) go with this message to
         every Bot that answers it, up to 8, in the order they were uploaded.
         A file sent with an uploadGroup belongs to the message that group
-        names and stays held.
+        names and stays held. Where getDeployment says
+        sharedConversationAttachments, a message in a shared conversation
+        carries files too, the ones attachmentIds names, or without it the
+        files held for the next message as above. They are kept on the
+        message for everyone in the conversation to read (its files, and
+        listConversationFiles), and go to every Bot the message names as the
+        sender's files. Whoever is no longer in the conversation can't read
+        them, at any address.
       security:
         - webSession: []
         - appOAuth:
@@ -4772,6 +4779,17 @@ components:
             - string
             - 'null'
           description: The Bot that said it, or null when a person did.
+        lastMessagePersonId:
+          type: [string, 'null']
+          description: >-
+            The person who said the last thing in it, when that is somebody
+            other than the caller: another person in a shared conversation.
+            Null when a Bot said it, when the caller did (from any device),
+            for a notice, and when the server can't say. Absent from a server
+            that predates it. The conversation is unread while a Bot or another
+            person said the last thing after the caller's lastReadAt; an app
+            that reads null and absence alike keeps the rule from before this
+            field, where only a Bot's message is unread.
         lastMessageIsNotice:
           type: boolean
           description: >-
@@ -6130,8 +6148,11 @@ components:
           type: array
           maxItems: 20
           description: In a group conversation, the files a Bot sent from its computer
-            with this reply, in the order it sent them. Each is an attachment of the
-            conversation, read at its attachment address by anyone in it.
+            with this reply, in the order it sent them. In a shared
+            conversation, on a person's message, the files they sent with it.
+            Each is an attachment of the conversation, read at its attachment
+            address by anyone in it, and by nobody once they are no longer in
+            it.
           items:
             $ref: '#/components/schemas/Attachment'
         origin:
@@ -6759,6 +6780,26 @@ components:
             minLength: 1
             maxLength: 256
             pattern: \S
+        attachmentIds:
+          type: array
+          description: >-
+            In a shared conversation, where getDeployment says
+            sharedConversationAttachments, the files this message carries, in
+            the order given: each the caller's own, uploaded to this
+            conversation (uploadConversationAttachment, or an upload in parts,
+            with any uploadGroup or none) and not yet sent with a message. A
+            file that isn't one of those is refused with 400 and nothing is
+            sent. The same id sent again with the same files is the same
+            message. Without it, the files the caller holds for their next
+            message there go with it, as attachmentsSentWithMessage says.
+            Refused with 400 in any other conversation, where the files held
+            for the next message go with it instead.
+          minItems: 1
+          maxItems: 8
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
     CarryOnConversationRequest:
       type: object
       required: [botId, apps, toolCallIds]
@@ -8443,9 +8484,10 @@ components:
                 traceId: trace_example
     SharedConversationRefused:
       description: >-
-        Shared conversations aren't offered to the caller: this OpenBot's
-        configuration doesn't name them, or their organization switched shared
-        conversations off (SHARED_CONVERSATIONS_OFF). Or only the person who
+        Shared conversations aren't offered to the caller: they aren't out for
+        the caller's organization yet, this OpenBot's operator turned them off
+        (OPENBOT_SHARED_CONVERSATIONS=off), it is the personal edition, or the
+        organization switched them off (SHARED_CONVERSATIONS_OFF). Or only the person who
         asked the Bot may stop its turn, answer its question, decide its
         approval, or share or keep its private answer
         (CONVERSATION_ONLY_ASKER). Or the caller is in it read only, where
