@@ -151,6 +151,7 @@ export function ConversationView({
   divider,
   onFollowing,
   aboveComposer,
+  composerHeader,
   inPlaceOfComposer,
   composerMenuRows,
   onTaggedChange,
@@ -172,10 +173,15 @@ export function ConversationView({
   /** A main chat's unread line: forwarded to the transcript. Redesign only. */
   divider?: { at: string; label: DividerLabel };
   /**
-   * Drawn right above the message box, in its column: in a main chat or subthread, the dock's slot
-   * and the line that says what Send will do (`MainChatStack`). Redesign only.
+   * Drawn right above the message box, under the dock, in its column: in a main chat or subthread,
+   * what the screen says of who drives it (`MainChatStack`). Redesign only.
    */
   aboveComposer?: ReactNode;
+  /**
+   * The message box's own top line, inside its frame, in place of the notifications offer: in a main
+   * chat or subthread, the line that says what Send will do with the Bots tagged. Redesign only.
+   */
+  composerHeader?: ReactNode;
   /**
    * Drawn in place of the message box: the bar of a subthread its Bot drives, with Take over.
    * Redesign only.
@@ -1087,7 +1093,8 @@ export function ConversationView({
       {...(finish ? { "data-finish": finish } : {})}
       ref={dropArea}
     >
-      <div className="flex flex-1 min-h-0">
+      {/* Under the new design's glass the transcript runs on under the box (message-box.css). */}
+      <div className="flex flex-1 min-h-0" data-slot="conversation-transcript">
         {/*
          * The commands and their names as one string, rather than the option objects.
          *
@@ -1179,18 +1186,20 @@ export function ConversationView({
         ) : answerPrompt || dock ? null : (
           starterSuggestions
         )}
-        {aboveComposer}
+        {/* The design's order: the dock, then the box, whose own top line says what Send will do. */}
         {dock}
+        {aboveComposer}
         {inPlaceOfComposer ?? (
           <Composer
             answerPrompt={answerPrompt}
             // Offer notifications after a first message, and give a pending question priority.
             header={
-              !attached &&
+              composerHeader ??
+              (!attached &&
               !answerPrompt &&
               messages.some((message) => message.role === "user") ? (
                 <NotifyPrompt />
-              ) : undefined
+              ) : undefined)
             }
             // A reply to a request keeps a draft of its own: the box opens again on it, and back.
             key={`${composerOpening ?? 0}:${draftKey && isReplyDraftKey(draftKey) ? draftKey : ""}`}
@@ -1213,6 +1222,7 @@ export function ConversationView({
             {...(commands ? { commands } : {})}
             className="relative w-full mt-auto"
             compact
+            glass="conversation"
             voiceCall={voiceCall}
             disabled={disabled}
             {...(onSendHeld ? { onSendHeld } : {})}

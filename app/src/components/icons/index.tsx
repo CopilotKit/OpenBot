@@ -239,6 +239,7 @@ import {
   UnplugIcon,
   UserAdd01Icon,
   UserCheck01Icon,
+  UserCircle02Icon,
   UserCircleIcon,
   UserGroupIcon,
   UserIcon,
@@ -720,6 +721,8 @@ export const IconTriangleSquareCircle = defineIcon(
 export const IconUser = defineIcon("user", UserIcon);
 export const IconUserCheck = defineIcon("user-check", UserCheck01Icon);
 export const IconUserCircle = defineIcon("user-circle", UserCircleIcon);
+/** The phone tab bar's Account (redesign-phone/tab-bar.tsx). */
+export const IconUserCircle02 = defineIcon("user-circle-02", UserCircle02Icon);
 export const IconUserCog = defineIcon("user-cog", UserSettings01Icon);
 export const IconUserMinus = defineIcon("user-minus", UserMinus01Icon);
 export const IconUserPlus = defineIcon("user-plus", UserAdd01Icon);

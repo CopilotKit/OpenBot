@@ -5,6 +5,7 @@ import {
   driverOf,
   handBackBlocked,
   handBackDetail,
+  offersTakeOver,
   reviewLabel,
 } from "@/lib/main-chat/driver";
 import {
@@ -135,5 +136,26 @@ describe("who drives a subthread", () => {
     ).toBe(
       "This hands back the subthread only. Computer control stays the same.",
     );
+  });
+
+  test("the dock offers Take over only beside work in a subthread its Bot drives", () => {
+    const mainChat = { id: "main", originConversationId: null };
+    const driven = { id: "s1", originConversationId: "main", driver: "bot" };
+    const takenOver = {
+      id: "s2",
+      originConversationId: "main",
+      driver: "person",
+    };
+    const listed = [driven, takenOver];
+    // From the main chat: its subthreads' requests, as read.
+    expect(offersTakeOver("s1", mainChat, listed)).toBe(true);
+    expect(offersTakeOver("s2", mainChat, listed)).toBe(false);
+    // The main chat's own request, a run with no conversation, and one this screen hasn't read.
+    expect(offersTakeOver("main", mainChat, listed)).toBe(false);
+    expect(offersTakeOver(null, mainChat, listed)).toBe(false);
+    expect(offersTakeOver("elsewhere", mainChat, listed)).toBe(false);
+    // From inside a subthread: its own requests, while its Bot drives.
+    expect(offersTakeOver("s1", driven, [])).toBe(true);
+    expect(offersTakeOver("s2", takenOver, [])).toBe(false);
   });
 });

@@ -91,13 +91,10 @@ export type RequestDockOptions = {
   botId: string;
   /** Who asks, said above a request with no work of its own. */
   botName: string;
-  /**
-   * A Bot as its record draws it: the finish the person chose for it, and its avatar seed, which
-   * picks one until somebody chooses. Undefined for a Bot with no record here (its id stands in).
-   */
-  lookOf?: (
-    botId: string,
-  ) => { seed: string; finish: string | null } | undefined;
+  /** A Bot's avatar seed, which picks its finish until it has one of its own; else its id. */
+  seedOf?: (botId: string) => string | undefined;
+  /** The finish somebody chose for a Bot, which wins over its seed's; null or absent: none chosen. */
+  savedFinishOf?: (botId: string) => string | null | undefined;
   /** Whether the conversation can take answers: a deleted Bot's can't. */
   active: boolean;
   /**
@@ -114,6 +111,8 @@ export type RequestDockOptions = {
   onStop?: (request: BotRequest) => void;
   /** Take the work over from the Bot (the main chat's `useTakeOver` for the request's conversation). */
   onTakeOver?: (request: BotRequest) => void;
+  /** Whether Take over is offered beside this request: only work a Bot drives in a subthread. */
+  canTakeOver?: (request: BotRequest) => boolean;
   /** Go to a request answered in the conversation itself (`answeredIn: conversation`). */
   onShowInConversation?: (request: BotRequest) => void;
 };
@@ -526,7 +525,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             )}
             <span>{inLater ? "Bring back" : "Later"}</span>
           </button>
-          {options.onTakeOver ? (
+          {options.onTakeOver && (options.canTakeOver?.(selected) ?? true) ? (
             <button
               aria-label="Take over"
               className="rd-take-over"
@@ -594,9 +593,10 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   /** The finish of the Bot that asks (else the conversation's Bot): its colour on what it asks. */
   const finishOf = (request: BotRequest | null | undefined) => {
     const asker = request?.askingBotId ?? request?.botId ?? botId;
-    const look = options.lookOf?.(asker);
-    // No record of the Bot here (gone, or not shared with this person): no finish was chosen we can see.
-    return finishAttributes(look?.seed ?? asker, look ? look.finish : null);
+    return finishAttributes(
+      options.seedOf?.(asker) ?? asker,
+      options.savedFinishOf?.(asker),
+    );
   };
 
   const row = (id: string) => {
