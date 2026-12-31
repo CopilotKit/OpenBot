@@ -333,6 +333,27 @@ Native's, and builds its own only when neither fits. The development build shows
   has its own. What is inside a screen, drawn from the scheme, is the same on both. Check a change
   on both before it lands.
 
+### The new design on the phone
+
+The phone draws the new design (Subthreads, Bots, Inbox and Account, Home in each tab's header, a Bot's main chat with
+its subthreads and the decision dock, the personal Bot order, shared conversations) only where the server offers it:
+`useRedesign()` (`mobile/src/use-redesign.ts`, its rule in `mobile/src/redesign.ts`) reads `redesign` on
+getDeployment, and each part that needs the server shows only where its own capability is true (`mainConversations`,
+`personalOrder`, `requests`, `inbox`). Off, or on an older server, the phone is today's app, unchanged.
+
+- **The same rules as the web app.** Where a phone part follows a rule the web app also follows (the work shown in a
+  main chat, the dock's order, the Bot order and its moves, the Subthreads sections), the phone keeps its own copy and
+  a parity test in `mobile/tests` holds it to the web app's answers.
+- **A Bot's colour is its finish.** A Bot is drawn by `BotOrb` with its saved finish; anything else coloured by the Bot
+  (Send, a sent message, an unread dot) takes `finishPaint` from `mobile/src/bot-finish.ts`. These are the only colours
+  a screen sets by style.
+- **Swipes only show or dismiss.** A swipe reveals an action that needs a tap, opens something to look at, or
+  dismisses with Undo. It never starts work, answers, approves, sends, deletes or takes over.
+- **Nothing is dragged with a library.** Reordering is a grip (gesture handler and Reanimated), and every move is also
+  a menu item (Move up, Move down, Move to group) for a screen reader and for anyone who doesn't drag.
+- Each new part is in the development gallery (`/gallery`): Home, Account rows, Bots tab (new design), Subthreads in
+  the new design, Main chat (new design), Decision dock, Inbox, and Shared, new design.
+
 ### iPhone Duo
 
 iPhone Duo folds. Closed, its outer display is a phone. Open, its inner display is about 950

@@ -194,6 +194,8 @@ export function writeRead(prefix: QueryKey, channelId: string, now: string) {
                   { lastMessageAt: item.lastMessageAt ?? null },
                   now,
                 ),
+                // Read, it has no unread mentions left: otherwise the count it was listed with comes back.
+                unreadMentions: 0,
               }
             : item,
         )

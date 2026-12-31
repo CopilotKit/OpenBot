@@ -43,6 +43,7 @@ export default defineConfig({
           "Personal order",
           "Proactivity activity",
           "Reactions",
+          "Requests",
           "Routines",
           "Saved logins",
           "Shared use",
