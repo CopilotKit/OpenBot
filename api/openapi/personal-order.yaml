@@ -18,6 +18,9 @@
 # A BOT NOBODY PLACED YET (a Bot just made, or just shared with the person) sits after the placed
 # ones of its section, by its newest activity: the latest of when it was made and its newest
 # conversation, newest first. It keeps that place until the person moves something in its section.
+# Newest first so that a Bot just made or just shared shows where the person will see it: found in
+# dogfooding (14 Dec 2026), when oldest first left a new Bot at the bottom. To put it elsewhere, the
+# person drags it.
 #
 # Offered only where getDeployment says personalOrder.
 paths:
@@ -455,7 +458,8 @@ components:
           type: boolean
           description: >-
             Whether the caller gave it a place. False for a Bot nobody placed
-            yet, which sits by its newest activity.
+            yet, which sits after the placed ones by its newest activity, so a
+            Bot just made or just shared shows where the caller will see it.
     BotGroup:
       type: object
       description: One of the caller's own Bot groups.
