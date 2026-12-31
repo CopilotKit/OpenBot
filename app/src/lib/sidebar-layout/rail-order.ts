@@ -252,11 +252,11 @@ export function applyPlace(
   else if (request.before !== undefined)
     at = request.before === null ? section.length : indexOf(request.before);
   if (at < 0) at = section.length;
-  const above = pinnedAt(section, at - 1);
-  const below = pinnedAt(section, at);
+  // Pinned Bots head their section: a place above the last of them pins, below unpins, on the seam
+  // itself keeps the pin.
+  const split = section.filter((_, i) => pinnedAt(section, i)).length;
   const pinned =
-    request.pinned ??
-    (above && below ? true : !above && !below ? false : moving.pinned);
+    request.pinned ?? (at === split ? moving.pinned : at < split);
   const placed: BotOrderBot = { ...moving, pinned, placed: true };
   if (to === TOP) {
     entries = insertAt(entries, at, { kind: "bot", bot: placed });
