@@ -40,7 +40,11 @@ function RouteComponent() {
   const { add, reconnect, connect } = Route.useSearch();
   const navigate = useNavigate();
   // Held for this visit, keyed on the app, and dropped from the address and the state below.
-  const arrival = useConnectArrival(key, connect === true);
+  const arrival = useConnectArrival(
+    `/admin/plugins/${key}`,
+    key,
+    connect === true,
+  );
   const { toDrop } = arrival;
   useEffect(() => {
     if (!toDrop) return;

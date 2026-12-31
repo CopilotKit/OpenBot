@@ -195,7 +195,11 @@ function RouteComponent() {
    * Held for this visit, keyed on the app: a press that asked for the connect starts it, and a link
    * that asked only readies the Connect. Both dropped below, so a reload or Back starts nothing.
    */
-  const arrival = useConnectArrival(key, connect === true);
+  const arrival = useConnectArrival(
+    `/connections/${key}`,
+    key,
+    connect === true,
+  );
   const startConnect = arrival.pressed;
   const navigate = Route.useNavigate();
   const { toDrop } = arrival;

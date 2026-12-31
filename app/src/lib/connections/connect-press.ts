@@ -89,22 +89,23 @@ export type ConnectArrival = {
  * left for this tab, and the address's ask (`asked`, its `?connect=true`). The note is dropped once
  * read (in an effect, as a render may run twice); the caller drops the address's ask and the state
  * with one replacing navigation, so a reload or Back starts nothing.
+ *
+ * `page` is the page's own path for this app, such as `/connections/gmail`.
  */
-export function useConnectArrival(key: string, asked: boolean) {
+export function useConnectArrival(page: string, key: string, asked: boolean) {
   const pressedState = useRouterState({
     select: (state) => state.location.state.connectPressed === true,
   });
   /*
-   * Only an address that is this app's page asks anything of it. Moving from one app's page to
-   * another's, the new address can be read a render before its app is, and its ask would otherwise
-   * be taken, or dropped, as this app's.
+   * Only an address that is this page, for this app, asks anything of it. Leaving the page (for
+   * another app's page, or for `/reconnect/<app>` with a press), the new address is read a render
+   * before this page goes, and its ask would otherwise be taken, or dropped, as this page's.
    */
-  const ofThisApp = useRouterState({
-    select: (state) =>
-      safeDecode(state.location.pathname.split("/").pop() ?? "") === key,
+  const ofThisPage = useRouterState({
+    select: (state) => safeDecode(state.location.pathname) === page,
   });
-  const carried = pressedState && ofThisApp;
-  const linked = asked && ofThisApp;
+  const carried = pressedState && ofThisPage;
+  const linked = asked && ofThisPage;
   const read = () => {
     const noted = !carried && notedFor(key);
     const pressed = carried || noted;
