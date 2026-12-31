@@ -130,19 +130,25 @@ test("a run still going keeps its folder, and once killed the next run deletes i
   expect(readdirSync(base)).toEqual([]);
 });
 
-// This process has the number of the run that made the folder, and started long after it.
+// This process has the number of the run that made the folder, and started at another time.
 test.skipIf(process.platform === "win32")(
   "a killed run's folder goes even when its process number is in use again",
   async () => {
-    const day = 24 * 60 * 60;
-    const yesterday = Math.floor(Date.now() / 1000) - day;
-    const folder = join(base, `ob_${process.pid}.${yesterday.toString(36)}`);
+    const folder = join(base, `ob_${process.pid}.1.0`);
     mkdirSync(folder);
     writeFileSync(join(folder, "file"), "left behind");
     expect((await ended(start("pass"))).exitCode).toBe(0);
     expect(readdirSync(base)).toEqual([]);
   },
 );
+
+test("a folder that doesn't say when its process started stays while the number is in use", async () => {
+  // The start that couldn't be read, and the name before it held a start: a date, in seconds.
+  const unsure = [`ob_${process.pid}.0.0`, `ob_${process.pid}.t3k2x1`];
+  for (const name of unsure) mkdirSync(join(base, name));
+  expect((await ended(start("pass"))).exitCode).toBe(0);
+  expect(readdirSync(base).sort()).toEqual(unsure.sort());
+});
 
 test("what is not a run's folder is left alone", async () => {
   const others = ["ob_notes", "ob_12.txt.d", "obtain-Ab12Cd", "openbot-x"];
