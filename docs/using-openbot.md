@@ -2128,7 +2128,7 @@ and **@** tags other Bots: the line at the top of the box says what Send will do
 Finance", and Send starts a subthread from your chat with the Bot, with the Bots you tagged, and opens it. Your files
 go with your message, wherever it goes. On a narrow phone, such as an iPhone SE, **@** is in the **+** menu as **Tag a
 Bot**. Where your OpenBot doesn't keep a chat per Bot, Home has no **@**, and **+** only where your OpenBot sends files
-with a message. **Account** adds **Appearance**, **Account access**, **Import** and **Help** under Preferences (below).
+with a message. **Account** follows the web app's Settings (below).
 
 **Your Bots, in your own order.** The Bots tab lists your Bots in your order, with your groups and pins. Nobody else
 sees it, and changing it changes nothing about a Bot, its chats or who can use it.
@@ -2234,6 +2234,20 @@ is added from OpenBot on your computer, which puts them together.
   into a bug report.
 
 To report a problem, use **Report a problem** on Account.
+
+**Account** follows the web app's Settings. Your name and email head it: tap them to open **General**, where you set
+your name. Under **Preferences** come Appearance, **Notifications**, Account access, Import and Help. Under **Your
+Bots** come **Every Bot** and **Connectors**. Under your organization's name comes **Organization** (or
+**Organizations**, if you're in more than one). **Every Bot** opens a page with what you set once for all your Bots:
+**AI providers**, **Routines**, **Memory**, **Skills**, **Connectors** and **Approvals**. Each opens the same screen
+it always has. Checks across Bots, which was the Chief of Staff, is under **Notifications**.
+
+**The bar at the top of a chat.** In a Bot's main chat, the bar shows the way back, then the Bot's name (tap it for
+the Bot's settings), then **...**: **New subthread**, **Add people** (where your OpenBot offers shared conversations)
+and **Bot settings**. In a subthread it shows the way back to the Bot, the subthread's name on up to two lines, then
+**...**: **Back to** the Bot, **Add people** and **Bot settings**. On a decision waiting on you, **...** at the end of
+its row has more choices; a question has a pencil after its answers, to write your own reply in the message box; and
+**Take over**, under the card beside **Later**, appears when the request comes from a subthread its Bot is running.
 
 ## Suspend a member, or sign them out of their devices
 

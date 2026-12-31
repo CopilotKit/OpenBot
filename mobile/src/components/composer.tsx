@@ -69,7 +69,13 @@ export type ComposerStop = {
 };
 
 /** A Bot that can be tagged in the message box, by its orb and name. */
-export type TaggableBot = { id: string; name: string; seed: string };
+export type TaggableBot = {
+  id: string;
+  name: string;
+  seed: string;
+  /** The finish it saved (null where it saved none). */
+  finish: string | null | undefined;
+};
 
 /**
  * Tagging Bots in the message box (the new design's main chat and subthreads): a tag button beside attach lists the

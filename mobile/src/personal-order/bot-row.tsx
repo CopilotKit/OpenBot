@@ -138,7 +138,12 @@ export function BotRow({
       }}
     >
       <Animated.View style={[{ width: ORB, height: ORB }, orbStyle]}>
-        <BotOrb seed={bot.avatarSeed || bot.id} name={bot.name} size={ORB} />
+        <BotOrb
+          seed={bot.avatarSeed || bot.id}
+          finish={bot.finish}
+          name={bot.name}
+          size={ORB}
+        />
         {needsYou && !hintsHidden ? <NeedsYouMark color={paint.badge} /> : null}
       </Animated.View>
       <Animated.View

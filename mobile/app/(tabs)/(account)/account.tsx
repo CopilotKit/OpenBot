@@ -12,6 +12,7 @@ import { accountAccessOffered } from "../../../src/account-access/model";
 import { getAccountDeletion } from "../../../src/api/generated/people/people";
 import { authClient, serverUrl } from "../../../src/auth";
 import { offersBugReports } from "../../../src/bug-reports";
+import { checksWords } from "../../../src/checks-words";
 import {
   ListHeading,
   Notice,
@@ -92,7 +93,7 @@ export default function Account() {
   const reportable = offersBugReports(
     useLoad(queries.deployment(), Boolean(session)).data,
   );
-  // The person's Chief of Staff, or null on an OpenBot from before it: its row is left off there.
+  // The person's checks across Bots (today's design names them), or null on an OpenBot from before them: the row is left off there.
   const chiefOfStaff = useLoad(queries.chiefOfStaff(), Boolean(session));
   // The new design's list, where this OpenBot offers it; today's otherwise.
   const redesign = useRedesign(Boolean(session));
@@ -162,8 +163,8 @@ export default function Account() {
         {/* Appearance, first in Preferences: Light, Dark or System, on this phone (src/account/appearance-row.tsx). */}
         <AccountAppearance />
         {/*
-         * General is the person's own row above. Chief of Staff is the Inbox now: its settings are reached from
-         * Notifications (Checks across Bots), as the web app's new design keeps them.
+         * General is the person's own row above. The checks across Bots are the Inbox's now: their settings are
+         * reached from Notifications, as the web app's new design keeps them.
          */}
         {YOU.filter((part) => part.href !== "/general").map(redesignRow)}
         {/* Account access: sessions, keys and saved logins, after Notifications, as the design places it. */}
@@ -270,7 +271,7 @@ export default function Account() {
       {chiefOfStaff.data ? (
         <SettingRow
           icon={IconHierarchy2}
-          title="Chief of Staff"
+          title={checksWords(false).title}
           value={chiefOfStaff.data.chiefOfStaff ? undefined : "Set up"}
           onPress={() => router.push("/chief-of-staff")}
         />

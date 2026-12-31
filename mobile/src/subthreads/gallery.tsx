@@ -52,7 +52,7 @@ const noop: RowActions = {
  */
 export function SubthreadsGallery() {
   const scheme = useColorScheme();
-  const tint = rowPaint(finishPaint(botFinish("growth").finish, scheme));
+  const tint = rowPaint(finishPaint(botFinish("growth", null).finish, scheme));
   const marble = rowPaint(
     finishPaint(
       botFinish("growth", scheme === "dark" ? "black" : "white").finish,

@@ -39,9 +39,6 @@ const EXEMPT: readonly string[] = [
   "src/shared-copy",
   // Generated from the API description; its comments are the spec's.
   "src/api/generated",
-  // Account is being reworked beside this change: its new-design row goes, and its old-design row takes
-  // `checksWords(false).title` when the two are fused. Then this line goes too.
-  "app/(tabs)/(account)/account.tsx",
 ];
 
 function filesUnder(dir: string): string[] {

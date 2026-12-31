@@ -19,9 +19,20 @@ const RESEARCH: ScopeBot = {
   id: "research",
   name: "Research",
   seed: "research",
+  finish: "sky",
 };
-const SALES: ScopeBot = { id: "sales", name: "Sales", seed: "sales" };
-const FINANCE: ScopeBot = { id: "finance", name: "Finance", seed: "finance" };
+const SALES: ScopeBot = {
+  id: "sales",
+  name: "Sales",
+  seed: "sales",
+  finish: "orange",
+};
+const FINANCE: ScopeBot = {
+  id: "finance",
+  name: "Finance",
+  seed: "finance",
+  finish: null,
+};
 const BOTS = new Map([RESEARCH, SALES, FINANCE].map((bot) => [bot.id, bot]));
 const none = () => {};
 

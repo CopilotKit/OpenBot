@@ -132,6 +132,17 @@ mock.module("../../src/components", () => ({
   ScrollScreen: children,
   SettingRow: listed,
   Text: nothing,
+  // Notifications' own rows, where Checks across Bots (today's Chief of Staff) lives in the new design.
+  BotOrb: nothing,
+  Row: listed,
+  Rows: children,
+  Section: children,
+  Toggle: nothing,
+}));
+mock.module("heroui-native/button", () => ({ Button: nothing }));
+mock.module("../../src/menu-row", () => ({ MenuRow: nothing }));
+mock.module("../../src/components/status-tint", () => ({
+  statusFill: () => "",
 }));
 // Every glyph the app has, read from its one list, so a row added with a new glyph still loads here.
 const glyphs = [
@@ -178,8 +189,9 @@ const { setSignedInPerson } = await import("../../src/api");
 const { queryClient } = await import("../../src/query-client");
 const { default: Account } = await import("../../app/(tabs)/(account)/account");
 const { default: EveryBot } = await import("../../app/every-bot");
-const { default: Inbox } = await import(
-  "../../app/(tabs)/(notifications)/_layout"
+// The part of Notifications that opens the checks across Bots (src/chief-of-staff.tsx), the rest of it being today's.
+const { ChiefOfStaffSection: Checks } = await import(
+  "../../src/chief-of-staff"
 );
 
 // Nothing on the screen draws an element, so React asks this of the page and nothing more.
@@ -279,7 +291,7 @@ test("without the new design, Account opens today's screens, exactly", async () 
   expect([...pressEvery().keys()].sort()).toEqual(TODAY);
 });
 
-test("with the new design, every screen today's Account opens is reachable from Account, its Every Bot page or Inbox", async () => {
+test("with the new design, every screen today's Account opens is reachable from Account, its Every Bot page or Notifications", async () => {
   offered = true;
   // The new design's list, headed by the person's own row, once this OpenBot has said it offers it.
   await open(
@@ -287,26 +299,27 @@ test("with the new design, every screen today's Account opens is reachable from 
     (shown) => shown.includes("Your profile") && accountReady(false)(shown),
   );
   const account = pressEvery();
-  // Chief of Staff isn't Account's any more: it is the Inbox's.
+  // Chief of Staff isn't Account's any more: it is Checks across Bots, under Notifications.
   expect(titles()).not.toContain("Chief of Staff");
   // Every Bot opens its page, as the design's Your Bots draws it.
   expect(account.has("/every-bot")).toBe(true);
+  expect(account.has("/notification-settings")).toBe(true);
 
   await open(EveryBot, (shown) => shown.length > 0);
   const everyBot = pressEvery();
 
-  await open(Inbox, (shown) => shown.length > 1);
-  const inbox = pressEvery();
+  await open(Checks, (shown) => shown.length > 0);
+  const checks = pressEvery();
 
   const reachable = new Set([
     ...account.keys(),
     ...everyBot.keys(),
-    ...inbox.keys(),
+    ...checks.keys(),
   ]);
   const lost = TODAY.filter((href) => !reachable.has(href));
   expect(lost).toEqual([]);
-  // Where each lives now: the person's row opens General, Every Bot's page what every Bot works with, Inbox its
-  // Chief of Staff's settings.
+  // Where each lives now: the person's row opens General, Every Bot's page what every Bot works with, and
+  // Notifications the checks across Bots.
   expect(account.get("/general")).toBe("Your profile");
   expect([...everyBot.keys()].sort()).toEqual([
     "/connections",
@@ -316,5 +329,5 @@ test("with the new design, every screen today's Account opens is reachable from 
     "/setup/ai",
     "/skills",
   ]);
-  expect(inbox.get("/chief-of-staff")).toBe("Chief of Staff settings");
+  expect(checks.has("/chief-of-staff")).toBe(true);
 });

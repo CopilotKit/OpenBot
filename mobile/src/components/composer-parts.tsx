@@ -19,7 +19,13 @@ import { Text } from "./text";
  */
 
 /** A Bot that can be tagged in a message box, by its orb and name. */
-export type ChipBot = { id: string; name: string; seed: string };
+/** A Bot tagged in a message box, with the finish it saved (null where it saved none). */
+export type ChipBot = {
+  id: string;
+  name: string;
+  seed: string;
+  finish: string | null | undefined;
+};
 
 /** A file waiting to go with the next message, as its chip shows it. */
 export type ChipFile = {
@@ -140,7 +146,12 @@ export function DraftChips({
           key={`tag:${bot.id}`}
           className="max-w-52 flex-row items-center gap-1.5 rounded-full bg-fill py-1 pr-1 pl-1.5"
         >
-          <BotOrb seed={bot.seed} name={bot.name} size={18} />
+          <BotOrb
+            seed={bot.seed}
+            finish={bot.finish}
+            name={bot.name}
+            size={18}
+          />
           <Text numberOfLines={1} className="shrink text-sm">
             {bot.name}
           </Text>

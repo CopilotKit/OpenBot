@@ -297,7 +297,8 @@ export function RequestDockShown({
     (request: BotRequest | null | undefined): FinishPaint => {
       const asker = request?.askingBotId || request?.botId || botId;
       const bot = bots?.find((one) => one.id === asker);
-      const finish = bot ? finishOf(bot) : botFinish(asker);
+      // No Bot record yet: nothing saved to read, so the seed's own finish until the list arrives.
+      const finish = bot ? finishOf(bot) : botFinish(asker, null);
       return finishPaint(finish.finish, scheme);
     },
     [bots, botId, scheme],
