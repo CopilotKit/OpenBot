@@ -66,8 +66,6 @@ export type MainChatViewInput = {
   isAnswered?: (requestId: string) => boolean;
   /** Whether a request shows in the dock: its question doesn't count as unread. */
   inDock?: (requestId: string) => boolean;
-  /** The dock (A4's), drawn in the slot at the top of the message stack. */
-  dock?: ReactNode;
   /** Scrolls the waiting card into view, for the driver bar's Review button. */
   onReview?: () => void;
 };
@@ -140,8 +138,8 @@ export function chatPlaceOf(channel: AgentChannel): ChatPlace | null {
  *
  * Off (today's app, `useMainChats` false, or a conversation that is neither) it adds nothing. On, it
  * gives the conversation's screen what to leave out of the transcript (`shownWork`), where the unread
- * line goes (`nextDivider`), the stack above the message box (the dock's slot, then the line that says
- * what Send will do), and in a subthread its Bot drives, the bar with Take over in place of the box.
+ * line goes (`nextDivider`), what sits above the message box under the dock (the line that says what
+ * Send will do), and in a subthread its Bot drives, the bar with Take over in place of the box.
  */
 export function useMainChatView(input: MainChatViewInput): MainChatView {
   const on = useMainChats();
@@ -277,7 +275,7 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
     onTaggedChange: setTagged,
     scope,
     aboveComposer: (
-      <MainChatStack announcement={announcement} dock={input.dock}>
+      <MainChatStack announcement={announcement}>
         {/* A take over the server refused, in its words: who drives it now is read again meanwhile. */}
         {takeOver.error && composerLocked(chat) ? (
           <p className="px-2.5 pb-2 text-destructive text-sm" role="alert">

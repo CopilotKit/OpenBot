@@ -172,8 +172,8 @@ export function ConversationView({
   /** A main chat's unread line: forwarded to the transcript. Redesign only. */
   divider?: { at: string; label: DividerLabel };
   /**
-   * Drawn right above the message box, in its column: in a main chat or subthread, the dock's slot
-   * and the line that says what Send will do (`MainChatStack`). Redesign only.
+   * Drawn right above the message box, under the dock, in its column: in a main chat or subthread,
+   * the line that says what Send will do (`MainChatStack`). Redesign only.
    */
   aboveComposer?: ReactNode;
   /**
@@ -1179,8 +1179,9 @@ export function ConversationView({
         ) : answerPrompt || dock ? null : (
           starterSuggestions
         )}
-        {aboveComposer}
+        {/* The design's order: the dock, then the box, whose own top line says what Send will do. */}
         {dock}
+        {aboveComposer}
         {inPlaceOfComposer ?? (
           <Composer
             answerPrompt={answerPrompt}

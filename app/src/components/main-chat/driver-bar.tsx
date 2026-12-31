@@ -48,12 +48,15 @@ export function DriverBar({
         data-slot="driver-bar"
       >
         <div
-          className={`flex min-w-0 items-center gap-2.5 text-muted-foreground @max-[490px]/composer:gap-2 phone:min-h-11 ${DRIVER_INFO_TYPE}`}
+          className={cn(
+            "flex min-w-0 items-center gap-2.5 text-muted-foreground @max-[490px]/composer:gap-2 phone:min-h-11",
+            DRIVER_INFO_TYPE,
+          )}
           id={labelId}
         >
           <BotOrb name={bot.name} seed={bot.seed} size={24} />
-          <span className={`min-w-0 truncate ${DRIVER_INFO_NARROW_TYPE}`}>
-            <bdi className={`text-foreground ${DRIVER_NAME_TYPE}`}>
+          <span className={cn("min-w-0 truncate", DRIVER_INFO_NARROW_TYPE)}>
+            <bdi className={cn("text-foreground", DRIVER_NAME_TYPE)}>
               {bot.name}
             </bdi>
             {computerStep && !asksUser
@@ -65,7 +68,10 @@ export function DriverBar({
           {review ? (
             <button
               // The Bot's colour, kept readable (`bot-signal`).
-              className={`min-h-9 rounded-md p-1 text-bot-signal @max-[575px]/composer:min-h-11 @max-[575px]/composer:min-w-11 @max-[575px]/composer:px-0 ${REVIEW_TYPE}`}
+              className={cn(
+                "min-h-9 rounded-md p-1 text-bot-signal @max-[575px]/composer:min-h-11 @max-[575px]/composer:min-w-11 @max-[575px]/composer:px-0",
+                REVIEW_TYPE,
+              )}
               onClick={onReview}
               type="button"
             >
@@ -74,8 +80,8 @@ export function DriverBar({
           ) : null}
           <button
             aria-describedby={labelId}
-            // The type step stays outside `cn`: tailwind-merge reads `text-action` as a colour.
-            className={`${TAKE_OVER_TYPE} ${cn(
+            className={cn(
+              TAKE_OVER_TYPE,
               "min-h-[38px] whitespace-nowrap rounded-full px-[17px] py-2 transition-colors @max-[490px]/composer:px-[13px] @max-[370px]/composer:px-[11px] tap:min-h-11 tap:min-w-11 disabled:opacity-60",
               /*
                * The order the design's rules win in: a phone's 14px over the narrow column's 13px and
@@ -87,7 +93,7 @@ export function DriverBar({
               asksUser
                 ? "bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
                 : "bg-bot-choice text-bot-choice-ink hover:bg-bot-choice-hover active:bg-bot-choice-hover",
-            )}`}
+            )}
             disabled={pending}
             onClick={onTakeOver}
             type="button"

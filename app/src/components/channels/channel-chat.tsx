@@ -58,6 +58,7 @@ import { StillWorkingError } from "@/components/channels/composer/queue";
 import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
+import { useDockTakeOver } from "@/components/main-chat/use-dock-take-over";
 import { useMainChatSend } from "@/components/main-chat/use-main-chat-send";
 import {
   mainChatProps,
@@ -4707,7 +4708,10 @@ export function ChannelChat({
    * person for, answered there by its id and nowhere else. Then a message sent here is always a
    * message: "yes" typed in the box never answers a question or allows an action.
    */
+  // A main chat lists its subthreads' requests too, and offers Take over beside a Bot-driven one's.
+  const dockTakeOver = useDockTakeOver(channel);
   const requestDock = useRequestDock({
+    ...dockTakeOver,
     conversationId: channel.id,
     botId: runtimeAgentId,
     botName,
