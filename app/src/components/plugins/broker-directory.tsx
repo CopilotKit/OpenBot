@@ -398,7 +398,9 @@ export function BrokerDirectory({
         <PageSearch
           label="Search connectors"
           onChange={setSearch}
-          placeholder={narrows ? "Search apps and actions" : "Search connectors"}
+          placeholder={
+            narrows ? "Search apps and actions" : "Search connectors"
+          }
           value={search}
         />
       )}
@@ -623,10 +625,7 @@ export function BrokerDirectory({
                           <ItemTitle>{entry.title}</ItemTitle>
                           {/* The action a search matched, where the server says one; else the summary. */}
                           <ItemDescription title={entry.summary}>
-                            {(drawn &&
-                              (entry as { matchedAction?: string | null })
-                                .matchedAction) ||
-                              entry.summary}
+                            {(drawn && entry.matchedAction) || entry.summary}
                           </ItemDescription>
                           {entry.cannotConnect ? (
                             <UnavailableNote said={entry.cannotConnect} />
