@@ -7215,6 +7215,51 @@ mod tests {
         assert_eq!(listed, expected);
     }
 
+    /// Where the computer has no `sha256sum`, the listing still names each file, with nothing for
+    /// its content: a carried file is then one nothing is known of, never the same nor changed.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_listing_without_the_checksum_tool_says_nothing_of_the_content() {
+        let root = temp_root("computer-listing-no-tool");
+        let workspace = root.join("workspace");
+        let tools = root.join("tools");
+        for folder in [&workspace, &root.join("profiles"), &tools] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        std::fs::write(workspace.join("plan.md"), "plan").unwrap();
+        let path = std::env::var_os("PATH").unwrap();
+        for tool in ["sh", "find", "stat"] {
+            let at = std::env::split_paths(&path)
+                .map(|folder| folder.join(tool))
+                .find(|at| at.is_file())
+                .unwrap();
+            std::os::unix::fs::symlink(at, tools.join(tool)).unwrap();
+        }
+        let script = COMPUTER_LISTING
+            .replace("/workspace", &workspace.display().to_string())
+            .replace("/profiles", &root.join("profiles").display().to_string());
+        let output = Command::new(tools.join("sh"))
+            .args(["-c", &script])
+            .env("PATH", &tools)
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        let listing = String::from_utf8(output.stdout)
+            .unwrap()
+            .replace(&workspace.display().to_string(), "/workspace");
+        println!("{listing:?}");
+        assert_eq!(listing, "4 - /workspace/plan.md\0");
+        let key = ("agent_1".to_owned(), "plan.md".to_owned());
+        let carried = crate::scv1_computer_files::Carried {
+            workspace: [key.clone()].into(),
+            workspace_sha256: [(key, Some("0".repeat(64)))].into(),
+            ..Default::default()
+        };
+        let left = crate::scv1_computer_files::outside(&listing, false, &carried);
+        assert_eq!(left.short, ["/workspace/plan.md"]);
+        assert!(left.changed.is_empty(), "{left:?}");
+    }
+
     /// A release whose server and computer are one image: its image list names the same reference
     /// for both, and Compose answers `config --images` with a line for every service, so that
     /// reference comes back once for each service on it. Install is handed it once, which is what

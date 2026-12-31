@@ -1569,6 +1569,214 @@ fn what_lands_after_the_last_look_is_found_once_stopped_and_nothing_is_removed()
     }
 }
 
+/// The earlier OpenBot whose computer, once stopped, lists `listing`, held to what was carried as
+/// the move into this OpenBot holds it (`scv1_computer_files::outside`).
+struct ComputerListed {
+    here: SameComputer,
+    folder: PathBuf,
+    listing: String,
+    changed: Vec<String>,
+}
+
+impl ComputerListed {
+    /// Whether something keeps it; what changed after it was copied is kept for the person.
+    fn look(&mut self) -> bool {
+        use crate::scv1_computer_files::{changed_said, outside, Carried};
+        let key = ("agent_1".to_owned(), "plan.md".to_owned());
+        let carried = Carried {
+            workspace: [key.clone()].into(),
+            workspace_sha256: [(key, Some(hex(&Sha256::digest(b"old"))))].into(),
+            ..Default::default()
+        };
+        let left = outside(&self.listing, false, &carried);
+        self.changed = changed_said(&left.changed);
+        left.workspace > 0 || !left.short.is_empty()
+    }
+}
+
+impl Here for ComputerListed {
+    fn left_out_counts(&mut self) -> Option<Vec<crate::move_waiting::LeftOut>> {
+        self.here.left_out_counts()
+    }
+    fn skills_left_out(
+        &mut self,
+        verification: &Verification,
+    ) -> Option<crate::move_waiting::SkillsLeftOut> {
+        self.here.skills_left_out(verification)
+    }
+    fn alone(&mut self) -> Result<bool, String> {
+        Ok(true)
+    }
+    fn footprint(&mut self) -> Option<u64> {
+        self.here.footprint()
+    }
+    fn moved(&mut self) -> Result<(), String> {
+        self.here.moved()
+    }
+    fn remove(&mut self) -> Vec<String> {
+        self.here.remove()
+    }
+    fn kept_until_arrived(&self) -> &'static [Arrives] {
+        SAME_COMPUTER_ARRIVES
+    }
+    fn record(&mut self, import: &Import) -> Result<Option<(PathBuf, Waiting)>, String> {
+        Ok(Some((
+            self.folder.clone(),
+            Waiting {
+                into: crate::move_waiting::MovedInto::Native,
+                source: self.folder.clone(),
+                import_id: import.id.clone(),
+                quarantine: Some(crate::platform_writers::QuarantineShown::Nothing),
+                ..Waiting::default()
+            },
+        )))
+    }
+    fn stop(&mut self) -> Result<(), String> {
+        self.look();
+        Ok(())
+    }
+    fn compared(&mut self) -> Option<crate::move_waiting::Compared> {
+        (!self.look()).then(Default::default)
+    }
+    fn stays(&mut self, _: &Verification) -> Option<String> {
+        self.look().then(|| "a file didn't arrive".to_owned())
+    }
+    fn changed_since_copied(&mut self) -> Vec<String> {
+        self.changed.clone()
+    }
+}
+
+/// A server that answers `confirmed` as it answers the check, and reads the move's record as the
+/// check is asked.
+struct ReadsRecord(Confirming, PathBuf, Option<Waiting>);
+
+impl Cloud for ReadsRecord {
+    fn create_import(&mut self, source_name: &str) -> Result<Import, Failure> {
+        self.0.create_import(source_name)
+    }
+    fn upload(&mut self, id: &str, part: u32, bytes: &[u8]) -> Result<Import, NotSent> {
+        self.0.upload(id, part, bytes)
+    }
+    fn apply(&mut self, id: &str) -> Result<Import, String> {
+        self.0.apply(id)
+    }
+    fn import(&mut self, id: &str) -> Result<Import, String> {
+        self.0.import(id)
+    }
+    fn verification(&mut self, id: &str) -> Result<Verification, NotChecked> {
+        self.2 = crate::move_waiting::read(&self.1).unwrap();
+        self.0.verification(id)
+    }
+    fn confirmed(&mut self, id: &str) -> Result<Verification, NotChecked> {
+        self.0.confirmed(id)
+    }
+}
+
+/**
+A workspace file on the earlier OpenBot's computer, once it stopped. Changed after it was copied: the
+move is done, and the removal waits for the person, who reads the file's path; that is on record
+before the check is asked too. A file that didn't come, or one with no checksum: it stays, and nobody
+is asked to have it removed. Unchanged: it is removed.
+*/
+#[test]
+fn a_file_changed_after_it_was_copied_waits_for_the_person_and_a_missing_one_keeps_it() {
+    let sha256 = |content: &[u8]| hex(&Sha256::digest(content));
+    let cases = [
+        (
+            "changed",
+            format!("3 {} /workspace/plan.md\0", sha256(b"new")),
+        ),
+        (
+            "missing",
+            format!("3 {} /workspace/other.md\0", sha256(b"new")),
+        ),
+        ("no checksum", "3 - /workspace/plan.md\0".to_owned()),
+        (
+            "unchanged",
+            format!("3 {} /workspace/plan.md\0", sha256(b"old")),
+        ),
+    ];
+    let mut ended = Vec::new();
+    for (case, listing) in cases {
+        let folder = std::env::temp_dir().join(format!("move-changed-{}", uuid::Uuid::new_v4()));
+        let mut local = MemoryLocal::new(bundle(&[100, 50]));
+        local.counts = [
+            count("conversations", 1),
+            count("messages", 2),
+            count("files", 1),
+            count("settings", 1),
+            count(crate::scv1_profiles::KIND, 0),
+        ]
+        .into_iter()
+        .chain(nothing_else())
+        .collect();
+        let mut cloud = ReadsRecord(
+            Confirming(MemoryCloud {
+                verification: Some(Verification {
+                    holds_routines: true,
+                    ..verification(
+                        true,
+                        &[
+                            ("conversations", 1, 1, 0),
+                            ("messages", 2, 2, 0),
+                            ("files", 1, 1, 0),
+                            ("settings", 1, 1, 0),
+                        ],
+                    )
+                }),
+                ..MemoryCloud::default()
+            }),
+            folder.clone(),
+            None,
+        );
+        let mut here = ComputerListed {
+            here: SameComputer(here()),
+            folder: folder.clone(),
+            listing,
+            changed: Vec::new(),
+        };
+        let outcome = run(
+            &mut local,
+            &mut cloud,
+            &mut here,
+            &Asked {
+                target: Target::ThisComputer,
+                ..asked()
+            },
+            &mut Steps::default(),
+        );
+        let _ = std::fs::remove_dir_all(&folder);
+        let names = |notes: &[MoveNote]| {
+            notes.iter().any(|note| {
+                note.act_first
+                    && note
+                        .items
+                        .iter()
+                        .any(|item| item.contains("/workspace/plan.md"))
+            })
+        };
+        let asks = outcome
+            .unwrap()
+            .to_confirm
+            .is_some_and(|asked| asked.confirm_needed && names(&asked.notes));
+        let on_record = cloud.2.is_some_and(|waiting| names(&waiting.notes));
+        println!(
+            "{case}: asks {asks}, on record before the check {on_record}, removed {}",
+            here.here.0.removed
+        );
+        ended.push((case, asks, on_record, here.here.0.removed));
+    }
+    assert_eq!(
+        ended,
+        [
+            ("changed", true, true, false),
+            ("missing", false, false, false),
+            ("no checksum", false, false, false),
+            ("unchanged", false, false, true),
+        ]
+    );
+}
+
 /// A server that answers `confirmed` as it answers the check.
 struct Confirming(MemoryCloud);
 

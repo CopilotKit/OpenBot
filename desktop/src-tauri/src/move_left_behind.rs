@@ -409,8 +409,12 @@ pub fn stays(declared: Option<&[LeftBehind]>) -> Option<MoveNote> {
 pub const PLATFORM_STAYS: &str = "These don't move, and are deleted when your earlier OpenBot is \
      removed. Copy what you want to keep, then confirm.";
 
-/// `staying` with what of the source's local Platform stays too (`Here::stays_in_platform`).
-pub fn with_platform(staying: Option<MoveNote>, items: Vec<String>) -> Option<MoveNote> {
+/// `staying` with what else stays: of the source's local Platform (`Here::stays_in_platform`), and
+/// the files that changed after they were copied (`Here::changed_since_copied`). Each line once.
+pub fn with_platform(staying: Option<MoveNote>, mut items: Vec<String>) -> Option<MoveNote> {
+    if let Some(note) = &staying {
+        items.retain(|item| !note.items.contains(item));
+    }
     if items.is_empty() {
         return staying;
     }

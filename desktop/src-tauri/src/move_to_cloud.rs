@@ -1103,6 +1103,12 @@ pub trait Here {
     fn stays_in_platform(&mut self) -> Vec<String> {
         Vec::new()
     }
+    /// The files that arrived with other content than they have in this OpenBot now, a line each,
+    /// known once it was stopped (`stop`, `stays`): beside `stays_in_platform`, for the person to
+    /// confirm. None by default.
+    fn changed_since_copied(&mut self) -> Vec<String> {
+        Vec::new()
+    }
     /// An answer that can be read said the server let no routine go, and the move ends before
     /// anything goes: the record is taken off, and this OpenBot may run again as it did.
     fn nothing_released(&mut self) {}
@@ -2060,6 +2066,7 @@ fn moved_once_checked(
     // this OpenBot stopped. On a move into native, what keeps it also holds the routines back.
     let stays_hold_routines = stays.is_some() && asked.target != Target::Cloud;
     let left_out = here.left_out();
+    let staying = crate::move_left_behind::with_platform(staying, here.changed_since_copied());
     // The notes, kept on this computer before anything goes, and whether the person reads and
     // confirms them first (`Waiting::person_needed`).
     let notes = with_staying(
@@ -2091,6 +2098,7 @@ fn moved_once_checked(
                 ..waiting.compared.take().unwrap_or_default()
             });
         }
+        waiting.stays_here = staying.clone();
         waiting.notes = notes.clone();
         waiting.answered_with(&verification);
         waiting.waits = !stays_hold_routines && waiting.person_needed() && here.may_wait();
@@ -2416,6 +2424,8 @@ fn ask(
             .paused_at
             .get_or_insert_with(crate::move_waiting::now_secs);
         waiting.mark_stop();
+        // On record before the check is asked: a later finish asks the person about them too.
+        waiting.stays_too(here.changed_since_copied());
         if let Some(mark) = here.stop_mark() {
             waiting.regular_mark = Some(mark);
         }

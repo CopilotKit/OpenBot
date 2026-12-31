@@ -2935,6 +2935,7 @@ fn move_into_native(
         computer: None,
         aside: Vec::new(),
         links_said: Vec::new(),
+        changed: Vec::new(),
         settings: SettingsNamed::of(&delivery),
         status: &STATUS,
         removed: None,
@@ -3133,6 +3134,9 @@ struct Scv1Here {
     aside: Vec<scv1_set_aside::Kept>,
     /// The result's lines for the file links left on its computer (`stays`, `left_out`).
     links_said: Vec<String>,
+    /// The files on its computer that changed after they were copied, a line each for the person to
+    /// confirm (`stop`, `stays`).
+    changed: Vec<String>,
     /// The settings carried and left out, by name (`carry_delivery`), for the window's status
     /// once the import is checked (`stays`), before anything is removed.
     settings: SettingsNamed,
@@ -3418,7 +3422,7 @@ const WORKSPACE_FILES_LEFT: &str = "files on your Bots' computers outside their 
 const WORKSPACE_FILES_SHORT: &str = "files on your Bots' computers that didn't come over complete";
 
 /// The most short files the window names by path (`short_said`).
-const SHORT_NAMED: usize = 10;
+const SHORT_NAMED: usize = scv1_computer_files::FILES_NAMED;
 
 /// The log's words for what keeps the earlier OpenBot (`kinds`, as `stays_said` says them): the
 /// short files counted (`short_said`), never named, since their paths may hold the person's own.
@@ -3500,7 +3504,8 @@ in. Every file on the shared computer's two volumes (`/workspace`, `/profiles`: 
 `agent-computer` `volumes:`), against the records that went
 (`scv1_computer_files`). The volumes of a computer the supervisor made can't be read from here:
 any is named. Whatever can't be read or compared is named too: doubt keeps scv1. With them, the
-file links on its volumes (`scv1_computer_files::links`), which don't keep scv1.
+file links on its volumes (`scv1_computer_files::links`), which don't keep scv1, and the workspace
+files that changed after they were copied, for the person to confirm (`changed_since_copied`).
 */
 fn computer_kinds(
     engine: &openbot_desktop_lib::engine::Address,
@@ -3508,12 +3513,13 @@ fn computer_kinds(
     reading: &Mutex<scv1_computer_files::Reading>,
     computer: Result<&stack::StoppedComputer, String>,
     kept: &[scv1_set_aside::Kept],
-) -> (Vec<String>, scv1_computer_files::Links) {
+) -> (Vec<String>, scv1_computer_files::Links, Vec<String>) {
     let doubt = |what: &str, detail: String| {
         log::warn!("[scv1 move] {what}: {detail}");
         (
             vec![COMPUTER_UNREAD.to_owned()],
             scv1_computer_files::Links::default(),
+            Vec::new(),
         )
     };
     let carried = match reading.lock() {
@@ -3550,9 +3556,10 @@ fn computer_kinds(
     };
     let left = scv1_computer_files::outside(&listing, separate, &carried);
     log::info!(
-        "[scv1 move] on the earlier OpenBot's computer and not moved: {} workspace files, {} browser files, file links {:?}",
+        "[scv1 move] on the earlier OpenBot's computer and not moved: {} workspace files, {} browser files, {} changed after they were copied, file links {:?}",
         left.workspace,
         left.profiles,
+        left.changed.len(),
         links
     );
     let mut kinds = Vec::new();
@@ -3580,22 +3587,29 @@ fn computer_kinds(
         }
         Err(detail) => return doubt("its Bots' own computers couldn't be listed", detail),
     }
-    (kinds, links)
+    (
+        kinds,
+        links,
+        scv1_computer_files::changed_said(&left.changed),
+    )
 }
 
 /// Whether everything that lasts on scv1's Bots' computers went (`computer_kinds`), and what was
-/// kept on this computer of them is still what was copied. Anything that can't be read is no.
+/// kept on this computer of them is still what was copied. Anything that can't be read is no. What
+/// changed after it was copied goes in `changed`, and isn't a no: the person confirms it.
 fn computer_carried_whole(
     engine: &openbot_desktop_lib::engine::Address,
     root: &Path,
     reading: &Mutex<scv1_computer_files::Reading>,
     computer: &mut Option<stack::StoppedComputer>,
     aside: &[scv1_set_aside::Kept],
+    changed: &mut Vec<String>,
 ) -> bool {
     let Some(computer) = computer.as_mut() else {
         return false;
     };
-    let (kinds, _) = computer_kinds(engine, root, reading, Ok(computer), aside);
+    let (kinds, _, since) = computer_kinds(engine, root, reading, Ok(computer), aside);
+    *changed = since;
     kinds.is_empty()
         && (aside.is_empty() || matches!(scv1_set_aside::unchanged(computer, aside), Ok(true)))
 }
@@ -4083,6 +4097,12 @@ impl moving::Here for Scv1Here {
         goes_with_it(self.found.as_ref(), &self.left_here)
     }
 
+    /// The files on its computer that changed after they were copied, as the last look at it, once
+    /// it was stopped, found them.
+    fn changed_since_copied(&mut self) -> Vec<String> {
+        self.changed.clone()
+    }
+
     /// Asked while it still runs, before it is stopped for the check, and kept for the removal.
     fn ran_since(&mut self) -> Result<Option<String>, String> {
         let ran = scv1_ran_since(&self.engine, &self.root, self.export_started.as_deref());
@@ -4196,7 +4216,7 @@ impl moving::Here for Scv1Here {
         let mut kinds = scv1_tables::keeps(&held, rows.as_ref().ok(), verification);
         self.holders = scv1_tables::holders(&held, rows.as_ref().ok(), verification);
         let found = self.computer().map(drop);
-        let (mut computer, links) = computer_kinds(
+        let (mut computer, links, changed) = computer_kinds(
             &self.engine,
             &self.root,
             &self.reading,
@@ -4208,6 +4228,7 @@ impl moving::Here for Scv1Here {
             &self.aside,
         );
         self.links_said = scv1_computer_files::links_said(&links, &|bot| self.bot_name(bot));
+        self.changed = changed;
         // What was kept on this computer is, on the earlier OpenBot's, still what was copied: its
         // computer stayed stopped. Anything else keeps it.
         if !self.aside.is_empty() {
@@ -4281,6 +4302,7 @@ impl moving::Here for Scv1Here {
         let looks = &mut self.looks;
         let (reading, aside) = (&self.reading, &self.aside);
         let computer_carried = &mut self.computer_carried;
+        let changed = &mut self.changed;
         let mut after_stop = None;
         let stopped = stop_for_check(&mut self.computer, &self.engine, &self.root, |computer| {
             let (engine, root) = (&engine, &root);
@@ -4292,7 +4314,7 @@ impl moving::Here for Scv1Here {
                         (first, || scv1_fingerprint(engine, root)),
                     );
                     *computer_carried = found.is_none()
-                        && computer_carried_whole(engine, root, reading, computer, aside);
+                        && computer_carried_whole(engine, root, reading, computer, aside, changed);
                     found
                 },
                 |since| regular_ran_since_now(root, since),
@@ -13696,8 +13718,9 @@ mod tests {
 
     /**
     Recordings or tests of Bots in the earlier OpenBot's Platform don't move, nor do the Org
-    library's folders, the Bots' places in it and the tasks of deleted Bots: the removal waits until
-    the person confirmed them, and removes nothing before. With none of them it goes on by itself.
+    library's folders, the Bots' places in it, the tasks of deleted Bots and the newest version of a
+    file that changed after it was copied: the removal waits until the person confirmed them, and
+    removes nothing before. With none of them it goes on by itself.
     */
     #[test]
     fn what_doesnt_move_is_removed_only_once_the_person_confirmed() {
@@ -13705,12 +13728,14 @@ mod tests {
         // Of each: how often it was removed before a yes, and in all.
         let mut removed = Vec::new();
         let nothing = "cpki.trajectories=false\ncpki.project_eval_cases=false\n";
+        let file = "/workspace/computers/user_1~agent_1/plan.md";
         for (name, tables, [folders, places, tasks]) in [
             ("a Recording", "cpki.trajectories=true\n", [0, 0, 0]),
             ("a Bot test", "cpki.project_eval_cases=true\n", [0, 0, 0]),
             ("a folder", nothing, [1, 0, 0]),
             ("a place", nothing, [0, 1, 0]),
             ("a task", nothing, [0, 0, 1]),
+            ("a changed file", nothing, [0, 0, 0]),
             ("none", nothing, [0, 0, 0]),
         ] {
             let found = platform_contents::found(&mut |_, query| {
@@ -13729,6 +13754,14 @@ mod tests {
             let left_here = scv1_tables::left_here(&held, &answer).unwrap();
             let staying =
                 move_left_behind::with_platform(None, goes_with_it(Some(&found), &left_here));
+            let changed: Vec<String> = (name == "a changed file")
+                .then(|| file.to_owned())
+                .into_iter()
+                .collect();
+            let staying = move_left_behind::with_platform(
+                staying,
+                scv1_computer_files::changed_said(&changed),
+            );
             let regular = FakeRegular::new(Some(true), true);
             let (base, scv1, folder, _native) = move_with_delivery(&regular);
             move_waiting::keep(
@@ -13789,6 +13822,7 @@ mod tests {
                 ("a folder", 0, 1),
                 ("a place", 0, 1),
                 ("a task", 0, 1),
+                ("a changed file", 0, 1),
                 ("none", 1, 1)
             ]
         );

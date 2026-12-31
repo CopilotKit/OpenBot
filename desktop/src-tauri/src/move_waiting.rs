@@ -564,6 +564,17 @@ impl Waiting {
         self.unsettled() || self.kept
     }
 
+    /// `items` stay on this computer too: on record (`stays_here`), and among the notes the person
+    /// confirms.
+    pub(crate) fn stays_too(&mut self, items: Vec<String>) {
+        let before = self.stays_here.take();
+        self.stays_here = crate::move_left_behind::with_platform(before.clone(), items);
+        if self.stays_here != before {
+            self.notes.retain(|note| Some(note) != before.as_ref());
+            self.notes.extend(self.stays_here.clone());
+        }
+    }
+
     /// Whether the person confirmed this move as it is now.
     pub fn is_confirmed(&self) -> bool {
         self.confirmed.as_deref() == Some(self.key().as_str())

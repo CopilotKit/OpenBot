@@ -42,7 +42,7 @@ pub struct Carried {
     pub workspace: HashSet<(String, String)>,
     /// The SHA-256 (hex) of what each workspace file's records carried, by (Bot, path), its pieces
     /// one after another: held to the one the shared computer lists for it once it is stopped
-    /// (`came_whole`). None: a record's data couldn't be read, so nothing says what was carried.
+    /// (`came`). None: a record's data couldn't be read, so nothing says what was carried.
     pub workspace_sha256: HashMap<(String, String), Option<String>>,
     pub profiles: HashSet<(String, String)>,
     /// The person the export is for: their seats are `<person>~<bot>`.
@@ -277,15 +277,41 @@ impl<L: Local> Local for Tap<L> {
 pub struct Outside {
     pub workspace: usize,
     pub profiles: usize,
-    /// The files carried with other content than they have, or with nothing to say they came whole,
-    /// by their path on the Bot's computer (`came_whole`).
+    /// The files carried with nothing to say they came whole, by their path on the Bot's computer
+    /// (`Came::Unknown`).
     pub short: Vec<String>,
+    /// The workspace files that came over with other content than they have now, by the same path
+    /// (`Came::Changed`): the person confirms them before the earlier OpenBot goes.
+    pub changed: Vec<String>,
 }
 
 impl Outside {
     pub fn any(&self) -> bool {
-        self.workspace > 0 || self.profiles > 0 || !self.short.is_empty()
+        self.workspace > 0
+            || self.profiles > 0
+            || !self.short.is_empty()
+            || !self.changed.is_empty()
     }
+}
+
+/// The most files a line or a list for the person names by path; past it, how many more.
+pub const FILES_NAMED: usize = 10;
+
+/// What the person confirms for the files at `paths`, which changed after they were copied
+/// (`Outside::changed`), a line each: the first ten by path, then how many more.
+pub fn changed_said(paths: &[String]) -> Vec<String> {
+    let mut lines: Vec<String> = paths
+        .iter()
+        .take(FILES_NAMED)
+        .map(|path| format!("The newest version of {path}, which changed after it was copied"))
+        .collect();
+    if paths.len() > FILES_NAMED {
+        lines.push(format!(
+            "The newest version of more files that changed after they were copied: {}",
+            paths.len() - FILES_NAMED
+        ));
+    }
+    lines
 }
 
 /// The Bot a seat is for when it is the person's own seat for it (`<person>~<bot>`), else None.
@@ -342,23 +368,36 @@ fn listed(record: &str) -> Option<Listed<'_>> {
     })
 }
 
+/// How a workspace file that was carried came over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Came {
+    /// As it is now.
+    Whole,
+    /// With other content than it has now: both are known, and they differ.
+    Changed,
+    /// Not known: its content now, or what was carried of it, couldn't be read.
+    Unknown,
+}
+
 /**
-Whether the workspace file `key` came over as it is now: the SHA-256 listed for it (`listed`), taken
-after the computer stopped, is that of what its records carried. A file that changed after it was
-copied, at any size, didn't; neither did one with no SHA-256 on either side. One carried by no record
-of its own (a file kept on this computer) is held to its own check, not to this.
+How the workspace file `key` came over: the SHA-256 listed for it (`listed`), taken after the
+computer stopped, against that of what its records carried. With no SHA-256 on either side it isn't
+known, never the same. One carried by no record of its own (a file kept on this computer) is held to
+its own check, not to this.
 */
-pub fn came_whole(carried: &Carried, key: &(String, String), listed: Option<&str>) -> bool {
-    match carried.workspace_sha256.get(key) {
-        Some(went) => went.is_some() && went.as_deref() == listed,
-        None => true,
+fn came(carried: &Carried, key: &(String, String), listed: Option<&str>) -> Came {
+    match (carried.workspace_sha256.get(key), listed) {
+        (None, _) => Came::Whole,
+        (Some(Some(went)), Some(now)) if went == now => Came::Whole,
+        (Some(Some(_)), Some(_)) => Came::Changed,
+        (Some(_), _) => Came::Unknown,
     }
 }
 
 /**
 Each regular file on the shared computer (`stack::StoppedComputer::listing`), against what was
-carried; a workspace file carried with other content than it has counts as not carried
-(`came_whole`). `separate` is the computer's `COMPUTER_SEPARATE_WORKSPACES`: each Bot's files under
+carried; a workspace file carried with other content than it has is apart from one nothing is known
+of (`came`). `separate` is the computer's `COMPUTER_SEPARATE_WORKSPACES`: each Bot's files under
 `/workspace/computers/<seat>/`, else all of them at `/workspace` itself, where every Bot that
 carried a file must have carried it as it is now.
 */
@@ -404,10 +443,13 @@ pub fn outside(listing: &str, separate: bool, carried: &Carried) -> Outside {
                     .map(|keys| keys.iter().map(|key| (*key).clone()).collect())
                     .unwrap_or_default()
             };
-            if keys.is_empty() {
+            let came: Vec<Came> = keys.iter().map(|key| came(carried, key, sha256)).collect();
+            if came.is_empty() {
                 out.workspace += 1;
-            } else if size_unread || !keys.iter().all(|key| came_whole(carried, key, sha256)) {
+            } else if size_unread || came.contains(&Came::Unknown) {
                 out.short.push(path.to_owned());
+            } else if came.contains(&Came::Changed) {
+                out.changed.push(path.to_owned());
             }
         } else if let Some(inside) = path.strip_prefix("/profiles/") {
             let Some((seat, file)) = inside.split_once('/') else {
@@ -601,8 +643,7 @@ mod tests {
     /**
     A workspace file read short at export time is not carried: what the shared computer lists for
     it must be what went, through the export as it is read (`Tap`). One of 68 B carried as 0 B, or
-    as 30 B, keeps the earlier OpenBot; an empty file carried empty, and one carried in two pieces,
-    went.
+    as 30 B, has other content; an empty file carried empty, and one carried in two pieces, went.
     */
     #[test]
     fn a_workspace_file_carried_short_is_not_carried() {
@@ -627,10 +668,10 @@ mod tests {
         }
         let carried = tap.reading().lock().unwrap().carried().unwrap();
         let seat = "/workspace/computers/user_1~agent_1";
-        // Elsewhere, and short: a short file is named as short, never as one outside its folder.
+        // Elsewhere, not known, and with other content: each file is counted as one of them.
         let count = |listing: &str| {
             let left = outside(listing, true, &carried);
-            (left.workspace, left.short.len())
+            (left.workspace, left.short.len(), left.changed.len())
         };
         let x = |bytes: usize| "x".repeat(bytes).into_bytes();
         let at = |file: &str, bytes: usize| listed_file(&format!("{seat}/{file}"), &x(bytes));
@@ -642,27 +683,23 @@ mod tests {
         // Data that isn't base64 carried nothing that can be held to a content.
         let unread = count(&at("unread.md", 5));
         println!("cut {cut:?}, short {short:?}, whole {whole:?}, more {more:?}, unread {unread:?}");
-        assert_eq!(
-            unread,
-            (0, 1),
-            "data that isn't base64 counts as carried whole"
-        );
+        assert_eq!(unread, (0, 1, 0), "data that isn't base64 counts as known");
         assert_eq!(
             (cut, short),
-            ((0, 1), (0, 1)),
+            ((0, 0, 1), (0, 0, 1)),
             "a file cut short counts as carried"
         );
-        assert_eq!(whole, (0, 0), "a whole file counts as not carried");
+        assert_eq!(whole, (0, 0, 0), "a whole file counts as not carried");
         assert_eq!(
             more,
-            (0, 1),
+            (0, 0, 1),
             "a file that got smaller since counts as carried"
         );
-        let names = outside(&at("cut.md", 68), true, &carried).short;
+        let names = outside(&at("cut.md", 68), true, &carried).changed;
         assert_eq!(
             names,
             [format!("{seat}/cut.md")],
-            "the short file isn't named"
+            "the cut file isn't named"
         );
     }
 
@@ -677,8 +714,8 @@ mod tests {
 
     /**
     A workspace file whose content changed after it was copied is not carried, at the same size or
-    a smaller one: it keeps the earlier OpenBot. One that didn't change is, in one piece, in two, or
-    empty, whatever its name holds.
+    a smaller one: it is one the person confirms. One that didn't change is, in one piece, in two,
+    or empty, whatever its name holds. With no checksum nothing is known, never that it is the same.
     */
     #[test]
     fn a_workspace_file_changed_after_it_was_copied_is_not_carried() {
@@ -701,29 +738,30 @@ mod tests {
         }
         let carried = tap.reading().lock().unwrap().carried().unwrap();
         let seat = "/workspace/computers/user_1~agent_1";
-        let short = |path: &str, content: &[u8]| {
+        let changed = |path: &str, content: &[u8]| {
             let path = format!("{seat}/{path}");
             let left = outside(&listed_file(&path, content), true, &carried);
             assert_eq!((left.workspace, left.profiles), (0, 0), "{path:?}");
-            left.short == [path]
+            assert!(left.short.is_empty(), "{path:?}");
+            left.changed == [path]
         };
         let unchanged = [
-            short("one.md", b"hi!"),
-            short("two.md", b"hi!hi"),
-            short("empty.md", b""),
-            short(odd, b"hi!"),
+            changed("one.md", b"hi!"),
+            changed("two.md", b"hi!hi"),
+            changed("empty.md", b""),
+            changed(odd, b"hi!"),
         ];
         let same_size = [
-            short("one.md", b"ho!"),
-            short("two.md", b"ho!hi"),
-            short(odd, b"ho!"),
+            changed("one.md", b"ho!"),
+            changed("two.md", b"ho!hi"),
+            changed(odd, b"ho!"),
         ];
         let smaller = [
-            short("one.md", b"hi"),
-            short("two.md", b"hi!"),
-            short("one.md", b""),
+            changed("one.md", b"hi"),
+            changed("two.md", b"hi!"),
+            changed("one.md", b""),
         ];
-        println!("kept for: unchanged {unchanged:?}, same size {same_size:?}, smaller {smaller:?}");
+        println!("changed: unchanged {unchanged:?}, same size {same_size:?}, smaller {smaller:?}");
         assert_eq!(unchanged, [false; 4], "an unchanged file isn't carried");
         assert_eq!(
             (same_size, smaller),
@@ -735,6 +773,7 @@ mod tests {
             let path = format!("{seat}/one.md");
             let left = outside(&format!("{unread}{path}\0"), true, &carried);
             assert_eq!(left.short, [path], "{unread:?}");
+            assert!(left.changed.is_empty(), "{unread:?}");
         }
     }
 
@@ -856,6 +895,7 @@ mod tests {
                     workspace: 1,
                     profiles: 0,
                     short: Vec::new(),
+                    changed: Vec::new(),
                 },
             ),
             (
@@ -864,6 +904,7 @@ mod tests {
                     workspace: 1,
                     profiles: 0,
                     short: Vec::new(),
+                    changed: Vec::new(),
                 },
             ),
             (
@@ -872,6 +913,7 @@ mod tests {
                     workspace: 1,
                     profiles: 0,
                     short: Vec::new(),
+                    changed: Vec::new(),
                 },
             ),
             (
@@ -880,6 +922,7 @@ mod tests {
                     workspace: 0,
                     profiles: 1,
                     short: Vec::new(),
+                    changed: Vec::new(),
                 },
             ),
         ];
