@@ -14,7 +14,9 @@ import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import {
+  ANA,
   DANA,
+  INVITED,
   NOT_ITS_OWN,
   RAJ,
   SHARED_CALLS,
@@ -185,6 +187,35 @@ test("adding someone waits with who joins, then shows who's in it now; taking so
   expect(within(unavailable).getByRole("alert").textContent).toBe(
     SHARED_REFUSAL.personUnavailable,
   );
+});
+
+test("making someone the owner waits with the owner before and after, then shows who owns it and that the one before can leave; only the owner can; someone not signed in yet says so", async () => {
+  const view = draw("shared-owner");
+  const [waiting] = await waitingCards(view);
+  if (!waiting) throw new Error("no approval");
+  const change = within(waiting).getByTestId("before-after");
+  expect(change.textContent).toContain(ANA.name);
+  expect(change.textContent).toContain(RAJ.name);
+
+  await view.findByText("Owner now");
+  const [owner, refused, pending] = cardsOf(view.container).filter(
+    (card) => card.dataset.state !== "waiting",
+  );
+  if (!owner || !refused || !pending) throw new Error("no cards");
+  expect(owner.dataset.state).toBe("done");
+  const ownerRow = owner.querySelector<HTMLElement>("[data-owner]");
+  expect(ownerRow?.dataset.person).toBe(RAJ.email);
+  expect(owner.textContent).toContain("Ana Souza stays in it, and can leave it now.");
+
+  expect(within(refused).getByRole("alert").textContent).toBe(
+    SHARED_REFUSAL.handOverOwnerOnly,
+  );
+
+  const lena = pending.querySelector<HTMLElement>(
+    `[data-person="${INVITED}"]`,
+  );
+  expect(lena?.hasAttribute("data-pending")).toBe(true);
+  expect(lena?.textContent).toContain("Hasn't signed in yet");
 });
 
 test("adding a Bot shows its Bots now and who can ask it; the last Bot can't come out", async () => {

@@ -4,10 +4,6 @@
  * design's measured values (.groupMember, .personFace, .groupPicker, .contextLine and the form
  * dialog); colours, corners and shadows are its tokens; `phone:` and `tap:` are its small screen and
  * its 44px targets. Every one of these is drawn only under the new design.
- *
- * These are written on our own elements as they are, never merged through `cn()`, except the few
- * that restyle a primitive (the dialog and its title): those carry `!` where `cn()` would drop the
- * design's size or shadow beside the primitive's own (A8-CN-WORKAROUND).
  */
 
 /** A person's initials in a 25px circle. */
@@ -60,17 +56,12 @@ export const GLYPH =
 export const NOTE = "mx-2.5 mt-1 text-12 text-muted-foreground";
 export const NOTE_ALERT = "mx-2.5 mt-1 text-12 text-destructive";
 
-/**
- * The form dialog: 430 wide, its glass and shadow, a sheet from the bottom edge on a phone.
- * `shadow-dialog!`: A8-CN-WORKAROUND, `cn()` reads it as a shadow colour and keeps the primitive's.
- */
+/** The form dialog: 430 wide, its glass and shadow, a sheet from the bottom edge on a phone. */
 export const DIALOG =
-  "max-w-[430px] gap-0 rounded-lg bg-glass-base px-[21px] pt-0 pb-5 shadow-dialog! backdrop-blur-[28px] backdrop-saturate-125 phone:top-auto phone:bottom-0 phone:left-0 phone:w-full phone:max-w-none phone:translate-x-0 phone:translate-y-0 phone:rounded-b-none phone:pb-3";
+  "max-w-[430px] gap-0 rounded-lg bg-glass-base px-[21px] pt-0 pb-5 shadow-dialog backdrop-blur-[28px] backdrop-saturate-125 phone:top-auto phone:bottom-0 phone:left-0 phone:w-full phone:max-w-none phone:translate-x-0 phone:translate-y-0 phone:rounded-b-none phone:pb-3";
 export const DIALOG_HEADER = "min-h-14 justify-center gap-0 pr-0";
-/** `text-15!` and `font-[610]!`: A8-CN-WORKAROUND, beside the primitive's text-base and font-medium. */
-export const DIALOG_TITLE = "text-15! font-[610]! tracking-[-0.035em]";
-/** `text-14!`: A8-CN-WORKAROUND, beside the primitive's text-sm. */
-export const DIALOG_TEXT = "mt-1 mb-3 text-14! leading-[1.55]";
+export const DIALOG_TITLE = "text-15 font-[610] tracking-[-0.035em]";
+export const DIALOG_TEXT = "mt-1 mb-3 text-14 leading-[1.55]";
 export const DIALOG_FOOTER = "mt-[18px] justify-end gap-2";
 export const DIALOG_BUTTON = "tap:min-h-11";
 export const DIALOG_NOTE = "text-13 text-muted-foreground";
@@ -80,7 +71,10 @@ export const DIALOG_ALERT = "text-13 text-destructive";
 export const PICKER =
   "-mx-[7px] mt-2.5 mb-3.5 max-h-[min(48dvh,365px)] overflow-auto overscroll-contain pb-1";
 export const PICK =
-  "flex min-h-12 min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-[5px] text-14 hover:bg-accent has-[[data-checked]]:bg-accent has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:bg-transparent phone:min-h-[52px] phone:text-15";
+  "flex min-h-12 min-w-0 items-center gap-2.5 rounded-md px-2.5 py-[5px] text-14 hover:bg-accent has-[[data-checked]]:bg-accent has-[[data-disabled]]:bg-transparent phone:min-h-[52px] phone:text-15";
+/** The face and name, the row's height, labelling its tickbox, so pressing anywhere on it ticks. */
+export const PICK_LABEL =
+  "flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 self-stretch";
 export const PICK_TEXT = "min-w-0 flex-1 wrap-anywhere";
 export const PICK_NOTE = "block text-12 text-muted-foreground";
 export const PICK_BOX = "ml-auto size-[17px] flex-none";

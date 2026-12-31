@@ -36,6 +36,7 @@ import {
   DIALOG_TITLE,
   PICK,
   PICK_BOX,
+  PICK_LABEL,
   PICK_NOTE,
   PICK_TEXT,
   PICKER,
@@ -401,21 +402,26 @@ function PickerRow({
   disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
+  const id = useId();
+  // The tickbox beside its label, as the app's other checklists have it: one inside a label would
+  // be ticked twice by a press on it, once for the press and once for the label.
   return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the tickbox inside it is its control.
-    <label className={PICK}>
-      {face}
-      <span className={PICK_TEXT}>
-        {label}
-        {note ? <small className={PICK_NOTE}>{note}</small> : null}
-      </span>
+    <div className={PICK}>
+      <label className={PICK_LABEL} htmlFor={id}>
+        {face}
+        <span className={PICK_TEXT}>
+          {label}
+          {note ? <small className={PICK_NOTE}>{note}</small> : null}
+        </span>
+      </label>
       <Checkbox
         aria-label={note ? `${label}, ${note.toLowerCase()}` : label}
         checked={checked}
         className={PICK_BOX}
         disabled={disabled}
+        id={id}
         onCheckedChange={(next) => onChange(next === true)}
       />
-    </label>
+    </div>
   );
 }
