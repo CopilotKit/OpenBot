@@ -15,7 +15,12 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { PeopleContextLine } from "@/components/shared-conversation/people-context-line";
+import { ShellProvider } from "@/components/redesign-shell/shell-state";
+import {
+  SidePanelHost,
+  SidePanelProvider,
+} from "@/components/redesign-shell/side-panel/side-panel";
+import { PeopleLineOpener } from "@/components/shared-conversation/people-line-opener";
 import { SharedPeoplePanel } from "@/components/shared-conversation/people-panel";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
@@ -157,7 +162,12 @@ function write(method: string, path: string, body: unknown): Response {
 }
 
 beforeAll(() => {
-  GlobalRegistrator.register({ url: "http://localhost/" });
+  // A wide window: the side panel sits beside the conversation rather than over it.
+  GlobalRegistrator.register({
+    url: "http://localhost/",
+    width: 1440,
+    height: 900,
+  });
   document.documentElement.dataset.redesign = "";
   originalFetch = globalThis.fetch;
   globalThis.fetch = (async (
@@ -462,18 +472,45 @@ test("a 409 CONVERSATION_PEOPLE_LIMIT is said in the picker, and nobody is added
   expect(dialog().getByRole("heading", { name: "Add someone" })).not.toBeNull();
 });
 
-test("the context line counts people and Bots and opens the panel", async () => {
+test("the context line counts people and Bots and opens People in this conversation in the side panel; pressed again it closes", async () => {
+  me = PRIYA;
   people = [PRIYA, MARCUS];
-  let opened = 0;
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: createRootRoute({
+      component: () => (
+        <ShellProvider>
+          <SidePanelProvider>
+            <PeopleLineOpener channelId={CHANNEL} title="Launch plan" />
+            <SidePanelHost />
+          </SidePanelProvider>
+        </ShellProvider>
+      ),
+    }),
+  });
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <PeopleContextLine channelId={CHANNEL} onOpen={() => (opened += 1)} />
+      <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
-  fireEvent.click(
-    await view.findByRole("button", { name: "2 people · 2 Bots" }),
+  const line = await view.findByRole("button", { name: "2 people · 2 Bots" });
+  expect(line.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(line);
+
+  const panel = await view.findByRole("complementary", {
+    name: "People in this conversation",
+  });
+  await within(panel).findByRole("list", { name: "People" });
+  await waitFor(() => expect(line.getAttribute("aria-expanded")).toBe("true"));
+
+  fireEvent.click(line);
+  await waitFor(() =>
+    expect(
+      view.queryByRole("complementary", {
+        name: "People in this conversation",
+      }),
+    ).toBeNull(),
   );
-  expect(opened).toBe(1);
 });
 
 test("the dialog keeps the design's size, weight and shadow beside the primitive's own", async () => {

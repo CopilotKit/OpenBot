@@ -31,6 +31,7 @@ import {
 } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { SharedHeading } from "@/components/shared-chat/shared-heading";
+import { PeopleLineOpener } from "@/components/shared-conversation/people-line-opener";
 import type { ConversationAudience } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
@@ -215,7 +216,13 @@ function GroupBody({
             shared={shared}
           />
         ) : null}
-        <GroupPeopleButton channelId={channelId} shared={shared} />
+        {/*
+         * In the new design a shared conversation's people open from "N people · M Bots" at the top of
+         * its transcript (`PeopleLineOpener`), so the header doesn't offer them twice.
+         */}
+        {redesign && shared ? null : (
+          <GroupPeopleButton channelId={channelId} shared={shared} />
+        )}
         <div className="ml-auto flex shrink-0 flex-row items-center gap-1.5">
           {/* Who else has it open: a shared conversation's people only. */}
           <HereNow channelId={channelId} enabled={shared} />
@@ -244,6 +251,11 @@ function GroupBody({
         // Remounted per channel so one group's transcript never flashes in another.
         <GroupChat
           channelId={channelId}
+          contextLine={
+            redesign && shared ? (
+              <PeopleLineOpener channelId={channelId} title={name} />
+            ) : undefined
+          }
           key={channelId}
           shared={shared}
           threadId={threadId}

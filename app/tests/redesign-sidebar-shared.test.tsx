@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
+import { SidePanelProvider } from "@/components/redesign-shell/side-panel/side-panel";
 import { SubthreadList } from "@/components/redesign-shell/subthread-list/subthread-list";
 import { markChannelReadMutationOptions } from "@/lib/channels/mutations";
 import { cachedRow, useBotAttention } from "@/lib/channels/unread";
@@ -261,8 +262,10 @@ function view(path: string) {
     routeTree: createRootRoute({
       component: () => (
         <ShellProvider>
-          <SubthreadList />
-          <BotCounts />
+          <SidePanelProvider>
+            <SubthreadList />
+            <BotCounts />
+          </SidePanelProvider>
         </ShellProvider>
       ),
     }),
