@@ -168,7 +168,12 @@ beforeAll(() => {
       return new Response(null, { status: 204 });
     const bots = answerBotsList(url, init, {
       visible: [
-        { id: COURIER.id, name: COURIER.name, avatarSeed: "courier-seed" },
+        {
+          id: COURIER.id,
+          name: COURIER.name,
+          avatarSeed: "courier-seed",
+          finish: "cobalt",
+        },
         { id: ATLAS.id, name: ATLAS.name, avatarSeed: "atlas-seed" },
       ],
     });
@@ -280,6 +285,18 @@ test("another person's messages are headed once per run with their face and name
   expect(view.queryByRole("article", { name: "You" })).toBeNull();
 });
 
+test("my messages take the colour its first Bot saved, as a group takes its lead Bot's", async () => {
+  const view = await open(
+    twoPeople([said("m1", MORGAN.userId, "Welcome back.", 0)]),
+  );
+  await view.findByText("Welcome back.");
+  const mine = view.container.querySelector("[data-slot=sent-message]");
+  // Courier is the first Bot and saved Cobalt; the bubble's colour is read from the nearest finish.
+  expect(mine?.closest("[data-finish]")?.getAttribute("data-finish")).toBe(
+    "cobalt",
+  );
+});
+
 test("with the switch off, a shared conversation keeps today's lines", async () => {
   redesign = false;
   const view = await open(
@@ -288,6 +305,7 @@ test("with the switch off, a shared conversation keeps today's lines", async () 
   await view.findByText("Morning, both.");
   expect(view.container.querySelector("[data-slot=person-message]")).toBeNull();
   expect(view.queryByRole("button", { name: "Mention someone" })).toBeNull();
+  expect(view.container.querySelector("[data-finish]")).toBeNull();
 });
 
 test("an empty shared conversation shows its Bots and says to use @", async () => {

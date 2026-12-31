@@ -74,6 +74,7 @@ import {
   useRedesign,
   useSharedConversationAttachments,
 } from "@/lib/deployment/queries";
+import { finishAttributes } from "@/lib/finish";
 import {
   awaitingFirstReply,
   type GroupMessage,
@@ -209,6 +210,20 @@ export function GroupChat({
   const seedOf = (botId: string) =>
     agents?.find((bot) => bot.id === botId)?.avatarSeed || botId;
   const bots = group.data?.bots ?? [];
+  /*
+   * THE CONVERSATION'S COLOUR, in the new design: its first Bot's finish, the one that Bot saved, as a
+   * group subthread takes its lead Bot's. Your own messages and everything else that takes a Bot's
+   * colour (`bot-message` and the rest) read it from here. A Bot the person can't list has no record,
+   * so its finish is the one named like its seed.
+   */
+  const lead = bots[0];
+  const conversationFinish =
+    newLook && lead
+      ? finishAttributes(
+          seedOf(lead.id),
+          agents?.find((bot) => bot.id === lead.id)?.finish ?? null,
+        )
+      : undefined;
   /*
    * READ ONLY, from its Bot's sharing (Bot Admin): this person reads along live but may not post,
    * reply, add anyone or answer a Bot, so a plain line takes the box's place.
@@ -603,7 +618,7 @@ export function GroupChat({
     ) : undefined;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col" {...conversationFinish}>
       {/*
        * The message scroller a conversation with one Bot is drawn in (`MessageScroller`): its
        * scrollbar, and its hold on the reader's place as older lines go in above. It follows nothing
