@@ -290,6 +290,8 @@ export const ListConversationsQueryParams = zod.object({
 
 export const listConversationsResponseConversationsItemPinRankMax = 200;
 
+export const listConversationsResponseConversationsItemUnreadMentionsMin = 0;
+
 export const listConversationsResponseConversationsItemLastReadMessageIdMax = 500;
 
 export const listConversationsResponseConversationsItemImportedFromSourceNameMin = 1;
@@ -392,6 +394,13 @@ export const ListConversationsResponse = zod.object({
           .datetime({ offset: true })
           .nullable()
           .describe("When the caller last had it open. Null for never."),
+        unreadMentions: zod
+          .int()
+          .min(listConversationsResponseConversationsItemUnreadMentionsMin)
+          .optional()
+          .describe(
+            "How many messages @mentioned the caller in it since they last read it: what a count is drawn for, as a message from another person that names nobody only makes the conversation unread. Never counts the caller's own messages. Zero once the caller reads it, from any device. Absent from a server that predates it, which an app reads as zero. An app that marks the conversation read clears it at once, and a count stands only while something was said after lastReadAt.",
+          ),
         lastReadMessageId: zod
           .string()
           .max(listConversationsResponseConversationsItemLastReadMessageIdMax)
@@ -2212,13 +2221,19 @@ export const ListConversationMembersResponse = zod.object({
           .boolean()
           .optional()
           .describe(
-            "For a person: whether they started the group, and so may take others out of it.",
+            "For a person: whether they started the group, and so may take others out of it. In a shared conversation, whether they own it: the person who started it until they make somebody else the owner (setConversationOwner).",
           ),
         access: zod
           .string()
           .optional()
           .describe(
             "What a person in a shared conversation may do there: read (read only: reads every message live, can't post, reply, add anyone or answer a Bot) or read_reply. Present only where getDeployment says botAdmin. A value the app doesn't know reads as read only.",
+          ),
+        status: zod
+          .string()
+          .optional()
+          .describe(
+            "For a person in a shared conversation: member, in it; or pending, added before they signed in to the organization, so they see nothing of it yet and join it when they first sign in. A pending person's id is the one to take them out by. Absent from servers before pending people, where everyone is a member. A value the app doesn't know reads as member.",
           ),
       })
       .describe("A Bot or a person in a group conversation."),
@@ -2234,7 +2249,7 @@ export const ListConversationMembersResponse = zod.object({
 });
 
 /**
- * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots, and only from a caller shared conversations are offered to (sharedConversations in getDeployment): anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. A person they aren't offered to can't be added to one: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, and nobody is added. Adding somebody to a group conversation adds them to the group, exactly as before: a group is never made shared in place. To bring a group's people and Bots into a shared conversation, start a new one with createConversation, naming them, with startedFrom naming the group; the group stays as it was.
+ * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots, and only from a caller shared conversations are offered to (sharedConversations in getDeployment): anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. A person they aren't offered to can't be added to one: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, and nobody is added. In a shared conversation, somebody the organization lets in who hasn't signed in to it yet (a pending invitation to the organization) is added as pending: they are listed with status pending, count toward the conversation's people, see nothing of it, and join it when they first sign in to the organization. An address that isn't a member of the organization, or invited to it, is answered exactly as an address nobody has: 400 VALIDATION_ERROR. A shared conversation holds at most 50 people, pending ones included: one more is refused with 409 CONVERSATION_PEOPLE_LIMIT, and nobody is added. Adding somebody to a group conversation adds them to the group, exactly as before: a group is never made shared in place. To bring a group's people and Bots into a shared conversation, start a new one with createConversation, naming them, with startedFrom naming the group; the group stays as it was.
  * @summary Add a person to a group conversation
  */
 export const addConversationMemberPathOrganizationIdMin = 1;
@@ -2282,11 +2297,21 @@ export const AddConversationMemberBody = zod.object({
 });
 
 export const AddConversationMemberResponse = zod.object({
-  personId: zod.string().describe("The person who is now in the conversation."),
+  personId: zod
+    .string()
+    .describe(
+      "The person who is now in the conversation, or their pending id when they join it at their first sign-in.",
+    ),
+  status: zod
+    .string()
+    .optional()
+    .describe(
+      "member, in the conversation now; or pending, joins it when they first sign in to the organization. Absent from servers before pending people. A value the app doesn't know reads as member.",
+    ),
 });
 
 /**
- * Take a person out of a group conversation. Anybody may take themselves out; only the person who started the group may take out somebody else, and they cannot leave while others are still in it. The same holds in a shared conversation, whatever its number of Bots.
+ * Take a person out of a group conversation. Anybody may take themselves out; only the person who started the group may take out somebody else, and they cannot leave while others are still in it. The same holds in a shared conversation, whatever its number of Bots, where its owner (creator in listConversationMembers) is who takes others out and stays while others are in it, until they make somebody else the owner (setConversationOwner). A pending person is taken out by their id in the list, as anyone else is.
  * @summary Leave a group conversation, or take somebody out
  */
 export const removeConversationMemberPathOrganizationIdMin = 1;
@@ -2335,6 +2360,58 @@ export const RemoveConversationMemberHeader = zod.object({
 });
 
 export const RemoveConversationMemberResponse = zod.void();
+
+/**
+ * Hand a shared conversation over to another person in it. Only its owner may (creator in listConversationMembers): until they first hand it over, that is the person who started it. The new owner takes others out and stays while others are in it; the old one stays in it as anyone else, and may leave. Everyone in it sees a line saying who made whom the owner (ConversationMembershipEvent owner_changed). Naming the owner already changes nothing. Somebody not in it, or still pending, is refused with 400 VALIDATION_ERROR; a caller who isn't the owner with 403 PERMISSION_DENIED. Answers only a request that names the shared-conversations capability; a conversation the caller is not in, or that isn't shared, is not found.
+ * @summary Make somebody else the owner of a shared conversation
+ */
+export const setConversationOwnerPathOrganizationIdMin = 1;
+
+export const setConversationOwnerPathConversationIdMin = 1;
+
+export const setConversationOwnerPathConversationIdRegExp = new RegExp("\\S");
+
+export const SetConversationOwnerParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(setConversationOwnerPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  conversationId: zod
+    .string()
+    .min(setConversationOwnerPathConversationIdMin)
+    .regex(setConversationOwnerPathConversationIdRegExp)
+    .describe("The conversation's id."),
+});
+
+export const setConversationOwnerHeaderIdempotencyKeyMin = 1;
+export const setConversationOwnerHeaderIdempotencyKeyMax = 128;
+
+export const SetConversationOwnerHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(setConversationOwnerHeaderIdempotencyKeyMin)
+    .max(setConversationOwnerHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const setConversationOwnerBodyPersonIdMin = 1;
+export const setConversationOwnerBodyPersonIdMax = 255;
+
+export const SetConversationOwnerBody = zod.object({
+  personId: zod
+    .string()
+    .min(setConversationOwnerBodyPersonIdMin)
+    .max(setConversationOwnerBodyPersonIdMax)
+    .describe("The person in the conversation to make its owner."),
+});
+
+export const SetConversationOwnerResponse = zod.object({
+  personId: zod.string().describe("The person who owns the conversation now."),
+});
 
 /**
  * Allow or refuse one action a Bot of a shared conversation is holding for approval. Only the person who asked the Bot (the wait's askedFor) may decide it: anyone else in the conversation is refused with 403 CONVERSATION_ONLY_ASKER. The answer covers that one action and is recorded under the caller's name; a shared conversation offers no standing answer. It answers the approval in the same shape listApprovals gives it. The first answer wins: a decision on an approval already decided, sent at the same moment or later, is refused with 409 CONVERSATION_WAIT_ANSWERED, never a server error. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF.
@@ -3677,13 +3754,15 @@ export const SharePrivateAnswerResponse = zod
         action: zod
           .string()
           .describe(
-            "added, actorId added personId; removed, actorId took personId out; left, actorId left; bot_added and bot_removed, actorId added or took out botId; started_from, the conversation was started from startedFrom; joined, actorId joined a conversation its Bot shares with them (joinSharedConversation). A client reads an action it doesn't know by the line's text.",
+            "added, actorId added personId; removed, actorId took personId out; left, actorId left; bot_added and bot_removed, actorId added or took out botId; started_from, the conversation was started from startedFrom; joined, actorId joined a conversation its Bot shares with them (joinSharedConversation); owner_changed, actorId made personId the owner (setConversationOwner). A pending person who joins at their first sign-in arrives as added, by whoever added them. A client reads an action it doesn't know by the line's text.",
           ),
         actorId: zod.string().describe("The person who made the change."),
         personId: zod
           .string()
           .optional()
-          .describe("The person added or taken out, for added and removed."),
+          .describe(
+            "The person added or taken out, for added and removed; the new owner, for owner_changed.",
+          ),
         botId: zod
           .string()
           .optional()
@@ -4150,14 +4229,14 @@ export const ListConversationMessagesResponse = zod.object({
             action: zod
               .string()
               .describe(
-                "added, actorId added personId; removed, actorId took personId out; left, actorId left; bot_added and bot_removed, actorId added or took out botId; started_from, the conversation was started from startedFrom; joined, actorId joined a conversation its Bot shares with them (joinSharedConversation). A client reads an action it doesn't know by the line's text.",
+                "added, actorId added personId; removed, actorId took personId out; left, actorId left; bot_added and bot_removed, actorId added or took out botId; started_from, the conversation was started from startedFrom; joined, actorId joined a conversation its Bot shares with them (joinSharedConversation); owner_changed, actorId made personId the owner (setConversationOwner). A pending person who joins at their first sign-in arrives as added, by whoever added them. A client reads an action it doesn't know by the line's text.",
               ),
             actorId: zod.string().describe("The person who made the change."),
             personId: zod
               .string()
               .optional()
               .describe(
-                "The person added or taken out, for added and removed.",
+                "The person added or taken out, for added and removed; the new owner, for owner_changed.",
               ),
             botId: zod
               .string()
@@ -4395,7 +4474,7 @@ export const SendConversationMessageBody = zod.object({
     .max(sendConversationMessageBodyMentionsMax)
     .optional()
     .describe(
-      "In a shared conversation, the people the message mentions, by their person ids. Each one in the conversation and offered shared conversations gets a notice, as their own notification settings say; the sender never does. Anyone else named is skipped, with no error. Ignored in any other conversation, and the answer is the same either way.",
+      "In a shared conversation, the people the message mentions, by their person ids. Each one in the conversation and offered shared conversations gets a notice, as their own notification settings say; the sender never does. Each one in the conversation other than the sender also has the message counted in the conversation's unreadMentions until they read it. Anyone else named is skipped, with no error. Ignored in any other conversation, and the answer is the same either way.",
     ),
   attachmentIds: zod
     .array(zod.uuid())

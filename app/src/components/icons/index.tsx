@@ -12,17 +12,13 @@
  * recording dot, a stop square). Where the filled face drew a mark inside it (a check in a circle,
  * an exclamation in a triangle), filling would hide the mark, so those are the outline.
  */
-// The glyphs only an artifact's cards draw (artifact-icons.tsx), kept apart from the app's own.
 import {
-  Activity01Icon,
   AiBrain01Icon,
   AiGenerativeIcon,
   AiImageIcon,
   AiMagicIcon,
-  Airplane01Icon,
   Alert02Icon,
   AlertDiamondIcon,
-  Analytics01Icon,
   AppWindowIcon,
   Archive02Icon,
   ArrowDataTransferHorizontalIcon,
@@ -39,18 +35,11 @@ import {
   ArrowUp02Icon,
   ArrowUpDownIcon,
   ArrowUpRight01Icon,
+  AtIcon,
   AudioWave01Icon,
-  Award01Icon,
-  BadgePercentIcon,
-  BalanceScaleIcon,
-  BalloonsIcon,
   BankIcon,
-  BanknoteIcon,
-  BirthdayCakeIcon,
   BookOpen01Icon,
   BotIcon,
-  BrainIcon,
-  Briefcase01Icon,
   BrowserIcon,
   BubbleChatIcon,
   Bug01Icon,
@@ -59,15 +48,9 @@ import {
   BulbIcon,
   Calendar03Icon,
   CalendarSyncIcon,
-  CallIcon,
   Camera01Icon,
   Cancel01Icon,
-  CanvasIcon,
-  Car01Icon,
-  ChartDownIcon,
   ChartHistogramIcon,
-  ChartLineData01Icon,
-  ChartUpIcon,
   CheckListIcon,
   CheckmarkBadge01Icon,
   CheckmarkCircle02Icon,
@@ -81,7 +64,6 @@ import {
   CloudOffIcon,
   CloudServerIcon,
   CloudUploadIcon,
-  CoinsDollarIcon,
   CompassIcon,
   ComputerArrowDownIcon,
   ComputerIcon,
@@ -92,7 +74,6 @@ import {
   CornerDownLeftIcon,
   CpuIcon,
   CreditCardIcon,
-  CrownIcon,
   Csv01Icon,
   CubeIcon,
   Cursor01Icon,
@@ -104,12 +85,10 @@ import {
   Database01Icon,
   DatabaseLockedIcon,
   Delete02Icon,
-  DeliveryTruck01Icon,
   Doc01Icon,
   DocumentValidationIcon,
   Download01Icon,
   Eraser01Icon,
-  FavouriteIcon,
   File01Icon,
   File02Icon,
   FileAddIcon,
@@ -127,8 +106,6 @@ import {
   Folder01Icon,
   FolderLibraryIcon,
   FolderSearchIcon,
-  GameController01Icon,
-  GiftIcon,
   GitBranchIcon,
   GitCommitIcon,
   GitCompareIcon,
@@ -140,7 +117,6 @@ import {
   GoogleIcon,
   GridViewIcon,
   HandIcon,
-  HandshakeIcon,
   HelpCircleIcon,
   HierarchyIcon,
   HierarchySquare02Icon,
@@ -157,7 +133,6 @@ import {
   LaptopIcon,
   Layers01Icon,
   LayoutGridIcon,
-  Leaf01Icon,
   LeftToRightListBulletIcon,
   LeftToRightListNumberIcon,
   LifebuoyIcon,
@@ -165,7 +140,6 @@ import {
   LinkSquare02Icon,
   ListViewIcon,
   Loading03Icon,
-  Location01Icon,
   LockPasswordIcon,
   Login01Icon,
   Logout01Icon,
@@ -173,7 +147,6 @@ import {
   MailAdd01Icon,
   MailRemove01Icon,
   MailSend01Icon,
-  MapsIcon,
   Maximize01Icon,
   Megaphone01Icon,
   Menu01Icon,
@@ -189,10 +162,8 @@ import {
   MicrosoftTeamsIcon,
   Minimize01Icon,
   MinusSignCircleIcon,
-  MinusSignIcon,
   MoreHorizontalIcon,
   Mortarboard02Icon,
-  MusicNote01Icon,
   NetworkIcon,
   Note01Icon,
   Notification01Icon,
@@ -200,17 +171,13 @@ import {
   Notion01Icon,
   PackageIcon,
   PaintBoardIcon,
-  PartyIcon,
   PauseCircleIcon,
   PauseIcon,
   Pdf01Icon,
   PencilEdit02Icon,
-  PieChartIcon,
-  PiggyBankIcon,
   Pin02Icon,
   PinIcon,
   PinOffIcon,
-  Pizza01Icon,
   PlayIcon,
   Plug01Icon,
   PlugSocketIcon,
@@ -224,15 +191,12 @@ import {
   PuzzleIcon,
   QuoteDownIcon,
   Radar01Icon,
-  ReceiptDollarIcon,
   RecordIcon,
   RefreshIcon,
   ReloadIcon,
   RepeatIcon,
   ReplaceIcon,
-  Restaurant01Icon,
   Robot01Icon,
-  Rocket01Icon,
   Route01Icon,
   Sad01Icon,
   Search01Icon,
@@ -247,13 +211,10 @@ import {
   Settings01Icon,
   ShapesIcon,
   Share08Icon,
-  ShieldCheckIcon,
-  ShoppingCart01Icon,
   SidebarLeftIcon,
   SlackIcon,
   SlidersHorizontalIcon,
   SmartPhone01Icon,
-  SmileIcon,
   Sorting05Icon,
   SourceCodeIcon,
   SparklesIcon,
@@ -262,7 +223,6 @@ import {
   StarIcon,
   StopCircleIcon,
   StopIcon,
-  Store01Icon,
   Sun03Icon,
   SunMoonIcon,
   TableIcon,
@@ -275,16 +235,14 @@ import {
   ThumbsUpIcon,
   Tick02Icon,
   TickDouble02Icon,
-  Timer01Icon,
   TimeScheduleIcon,
   ToggleOnIcon,
-  TrophyIcon,
   UnavailableIcon,
   UnfoldMoreIcon,
   UnplugIcon,
-  UserAccountIcon,
   UserAdd01Icon,
   UserCheck01Icon,
+  UserCircle02Icon,
   UserCircleIcon,
   UserGroupIcon,
   UserIcon,
@@ -296,11 +254,61 @@ import {
   Video01Icon,
   ViewIcon,
   ViewOffSlashIcon,
-  Wallet01Icon,
   WebhookIcon,
   WindowsNewIcon,
   Wrench01Icon,
   Xls01Icon,
+  Add01Icon,
+  Archive01Icon,
+  ArchiveRestoreIcon,
+  GripVerticalIcon,
+  Activity01Icon,
+  BrainIcon,
+  CanvasIcon,
+  MinusSignIcon,
+  ShieldCheckIcon,
+  UserAccountIcon,
+} from "@hugeicons/core-free-icons";
+// The glyphs only an artifact's cards draw (artifact-icons.tsx), kept apart from the app's own.
+import {
+  Airplane01Icon,
+  Analytics01Icon,
+  Award01Icon,
+  BadgePercentIcon,
+  BalanceScaleIcon,
+  BalloonsIcon,
+  BanknoteIcon,
+  BirthdayCakeIcon,
+  Briefcase01Icon,
+  CallIcon,
+  Car01Icon,
+  ChartDownIcon,
+  ChartLineData01Icon,
+  ChartUpIcon,
+  CoinsDollarIcon,
+  CrownIcon,
+  DeliveryTruck01Icon,
+  FavouriteIcon,
+  GameController01Icon,
+  GiftIcon,
+  HandshakeIcon,
+  Leaf01Icon,
+  Location01Icon,
+  MapsIcon,
+  MusicNote01Icon,
+  PartyIcon,
+  PieChartIcon,
+  PiggyBankIcon,
+  Pizza01Icon,
+  ReceiptDollarIcon,
+  Restaurant01Icon,
+  Rocket01Icon,
+  ShoppingCart01Icon,
+  SmileIcon,
+  Store01Icon,
+  Timer01Icon,
+  TrophyIcon,
+  Wallet01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
@@ -374,6 +382,8 @@ export const IconAdjustmentsHorizontal = defineIcon(
   SlidersHorizontalIcon,
 );
 export const IconAiGenerative = defineIcon("ai-generative", AiGenerativeIcon);
+export const IconAiMagic = defineIcon("ai-magic", AiMagicIcon);
+export const IconAt = defineIcon("at", AtIcon);
 export const IconAlertOctagon = defineIcon("alert-octagon", AlertDiamondIcon);
 export const IconAlertTriangle = defineIcon("alert-triangle", Alert02Icon);
 export const IconAlertTriangleFilled = defineIcon(
@@ -626,6 +636,8 @@ export const IconPhoto = defineIcon("photo", Image01Icon);
 export const IconPhotoAi = defineIcon("photo-ai", AiImageIcon);
 export const IconPhotoOff = defineIcon("photo-off", ImageOffIcon);
 export const IconPin = defineIcon("pin", PinIcon);
+/** The phone's swipe-to-pin mark: the design draws Pin02, not Pin. */
+export const IconPin02 = defineIcon("pin-02", Pin02Icon);
 export const IconPinFilled = defineIcon("pin-filled", PinIcon, {
   filled: true,
 });
@@ -726,6 +738,8 @@ export const IconTriangleSquareCircle = defineIcon(
 export const IconUser = defineIcon("user", UserIcon);
 export const IconUserCheck = defineIcon("user-check", UserCheck01Icon);
 export const IconUserCircle = defineIcon("user-circle", UserCircleIcon);
+/** The phone tab bar's Account (redesign-phone/tab-bar.tsx). */
+export const IconUserCircle02 = defineIcon("user-circle-02", UserCircle02Icon);
 export const IconUserCog = defineIcon("user-cog", UserSettings01Icon);
 export const IconUserMinus = defineIcon("user-minus", UserMinus01Icon);
 export const IconUserPlus = defineIcon("user-plus", UserAdd01Icon);
@@ -739,18 +753,15 @@ export const IconWebhook = defineIcon("webhook", WebhookIcon);
 export const IconWorld = defineIcon("world", Globe02Icon);
 export const IconWorldOff = defineIcon("world-off", GlobeOffIcon);
 export const IconX = defineIcon("x", Cancel01Icon);
+export const IconZoomQuestion = defineIcon("zoom-question", SearchList02Icon);
 
 // The new design's Bot settings draws these glyphs by the design's own names.
 export const IconActivity = defineIcon("activity", Activity01Icon);
-export const IconAiMagic = defineIcon("ai-magic", AiMagicIcon);
 export const IconCanvas = defineIcon("canvas", CanvasIcon);
 export const IconMemory = defineIcon("memory", BrainIcon);
 export const IconMinus = defineIcon("minus", MinusSignIcon);
-export const IconPin02 = defineIcon("pin-02", Pin02Icon);
 export const IconShieldTick = defineIcon("shield-tick", ShieldCheckIcon);
 export const IconUserAccount = defineIcon("user-account", UserAccountIcon);
-export const IconUserGroup = defineIcon("user-group", UserGroupIcon);
-export const IconZoomQuestion = defineIcon("zoom-question", SearchList02Icon);
 
 /* The icons only an artifact's cards draw (artifacts/kinds/artifact-icons.tsx). */
 export const IconAnalytics = defineIcon("analytics", Analytics01Icon);
@@ -794,3 +805,26 @@ export const IconTrendingUp = defineIcon("trending-up", ChartUpIcon);
 export const IconTrophy = defineIcon("trophy", TrophyIcon);
 export const IconTruck = defineIcon("truck", DeliveryTruck01Icon);
 export const IconWallet = defineIcon("wallet", Wallet01Icon);
+
+/** The glyphs the new design's list draws, from the app's icon set, by the design's own names. */
+export const ListIcon = {
+  add: defineIcon("add-01", Add01Icon),
+  archive: defineIcon("archive-01", Archive01Icon),
+  unarchive: defineIcon("archive-restore", ArchiveRestoreIcon),
+  down: defineIcon("arrow-down-02", ArrowDown02Icon),
+  choose: defineIcon("arrow-down-01", ArrowDown01Icon),
+  everyBot: defineIcon("grid-view", GridViewIcon),
+  up: defineIcon("arrow-up-02", ArrowUp02Icon),
+  disclose: defineIcon("arrow-right-01", ArrowRight01Icon),
+  open: defineIcon("arrow-up-right-01", ArrowUpRight01Icon),
+  close: defineIcon("cancel-01", Cancel01Icon),
+  remove: defineIcon("delete-02", Delete02Icon),
+  filter: defineIcon("filter", FilterIcon),
+  grip: defineIcon("grip-vertical", GripVerticalIcon),
+  chat: defineIcon("message-01", Message01Icon),
+  more: defineIcon("more-horizontal", MoreHorizontalIcon),
+  draft: defineIcon("pencil-edit-02", PencilEdit02Icon),
+  pin: defineIcon("pin-02", Pin02Icon),
+  details: defineIcon("sliders-horizontal", SlidersHorizontalIcon),
+  check: defineIcon("tick-02", Tick02Icon),
+};

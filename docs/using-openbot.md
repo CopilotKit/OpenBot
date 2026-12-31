@@ -135,21 +135,49 @@ and nothing changes until you allow it. Deleting a conversation and adding someo
 you every time, and a routine or another Bot's hand-off can't do either. Moving a conversation to
 another Bot is its own card ("move this conversation to Scout").
 
+### Order your pinned conversations
+
+Your pinned conversations are one list across all your Bots, in the order you choose. A conversation
+you pin goes to the end of it, and new messages never move a pin. Drag a pin to where you want it.
+You can keep up to 50 pinned conversations in an organization; unpin one to pin another. You can
+ask a Bot too: "move the Northwind invoices conversation to the top of my pins".
+
+### Archive a conversation
+
+Archiving takes a conversation out of your list, for you alone, and its unread messages stop
+counting. Nothing stops: a routine that posts there keeps posting, a task keeps running, and a
+question in it still waits for you. New messages don't bring it back. A pinned conversation keeps its
+pin and its place. Find it again in search, under **Archived**, and unarchive it there. You can also
+ask a Bot: "archive this conversation" or "unarchive the launch plan".
+
+## Arrange your Bots
+
+Your Bots are in the order you choose, on every device you use: the web app, OpenBot Desktop and
+OpenBot Mobile. Drag a Bot to move it. Pinned Bots stay at the top. A Bot you haven't placed yet,
+such as one you just made or one someone just shared with you, shows above the ones you placed,
+newest first, until you move it.
+
+Put Bots that belong together in a group: drag one Bot onto another, then name the group. A group
+name is up to 48 characters, and each of your groups has its own name. You can have up to 50 groups.
+Rename, fold or move a group from its menu. Removing a group deletes no Bot: its Bots go back where
+the group was. A group with no Bots left in it goes away on its own.
+
+Groups and the order are yours alone. Nobody else's list changes, and nobody gains or loses access to
+a Bot. You can also ask a Bot: "move Ledger to the top", "put Scout and Atlas in a group called
+Research", "fold Research" or "remove the Research group". It shows each change on a card first.
+
 ## Your Bots and their subthreads (the new design)
 
 Where your OpenBot has the new design, the sidebar is two columns. The **Bot rail** on the left lists
 your Bots, and the column beside it lists the subthreads of the Bot you chose, or of every Bot on
 Home.
 
-### Arrange your Bots
+### The Bot rail
 
 - The Bot rail shows each Bot's orb. Press the names button at the bottom of the rail to show their
   names too. OpenBot remembers the choice on this computer.
-- Drag a Bot to move it, or focus it and press Alt+↑ or Alt+↓. Pinned Bots stay at the top. A Bot
-  you never moved sits by when you last used it.
-- Drop one Bot on another to make a **group**. A group has a name you can change, folds and unfolds,
-  and moves like a Bot. Removing a group keeps its Bots: they go back where the group stood.
-- The order is yours alone. Nobody else's sidebar changes.
+- Drag a Bot to move it, or focus it and press Alt+↑ or Alt+↓. Drop one Bot on another to make a
+  group. The order and groups work as in [Arrange your Bots](#arrange-your-bots).
 
 ### Pin, archive and filter subthreads
 
@@ -1714,7 +1742,8 @@ Bot can say what they are. [How the layers fit together](coworkers.md#instructio
 
 ## Look after your organization's Bots (Bot admin)
 
-Where your organization has Bot admin (it is being tried out with a few organizations first), **Bot
+Bot admin comes with OpenBot's new design, for every organization (the personal edition doesn't have
+it). Where your organization has it, **Bot
 admin** in the sidebar lists every Bot you look after: as an admin, every Bot in the organization;
 otherwise, the Bots you can change. Over the last 30 days, it shows how many Bots there are and how
 many are active, how many conversations they ran in against the 30 days before, and how many people
@@ -1905,21 +1934,23 @@ I added last week". The Bot shows the change on a card, before and after.
 
 ## Let support into your organization
 
-Where your organization has Bot admin, an admin can let OpenBot by CopilotKit support into it for a
-set time, to help set up Bots. Open Admin → **Support access**, choose **4 hours**, **24 hours** or
-**7 days**, and press **Turn on**. Support access turns off by itself when that time is up, and
-**Turn off** ends it at once, along with any support session under way.
+Where your organization has Bot admin, an admin can let OpenBot by CopilotKit support into it until a
+date and time they pick, to help set up Bots. Open Admin → **Support access**, pick when it ends under
+**Ends** (24 hours from now is filled in; it can be from 5 minutes up to 90 days ahead), and press
+**Turn on**. Support access turns off by itself at that time, and **Turn off** ends it sooner, at
+once, along with any support session under way.
 
 While it's on, support can set up Bots, their models and who can use them. Support can never read
 conversations, credentials or traces, nor turn support access on or off. Everything support does is
 on the audit trail, under Admin → Activity, marked as support, and so is each time support access is
 turned on or off.
 
-Support access lists each time it was on: who turned it on, for how long, how it ended, and which
-support staff came in under it and when.
+Support access lists each time it was on: who turned it on, when it was set to end, how it ended, and
+which support staff came in under it and when.
 
-You can also ask your Bot, for example "Is support access on?", "Turn on support access for 4 hours"
-or "Turn off support access". It shows a card in the conversation, before and after. Turning it on
+You can also ask your Bot, for example "Is support access on?", "Turn on support access until Friday at
+5 pm" or "Turn off support access". Named no time, it offers 24 hours from now. It shows a card in the
+conversation, before and after. Turning it on
 asks you on the approval card every time, and never happens in a routine; turning it off and reading
 it don't ask. Only an admin's Bot can do either.
 

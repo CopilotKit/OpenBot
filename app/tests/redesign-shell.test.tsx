@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -243,10 +244,12 @@ describe.skipIf(!asked)("the new design's frame", () => {
           near(button.y, want.toggle.y);
           near(button.w, want.toggle.w);
           near(button.h, want.toggle.h);
-          expect(await toggle(page).getAttribute("aria-expanded")).toBe("true");
-          expect(await toggle(page).getAttribute("aria-label")).toBe(
-            "Hide subthreads",
-          );
+          await expectSettled(() =>
+            toggle(page).getAttribute("aria-expanded"),
+          ).toBe("true");
+          await expectSettled(() =>
+            toggle(page).getAttribute("aria-label"),
+          ).toBe("Hide subthreads");
 
           // Mod+B hides the list and keeps the Bot rail.
           // The list's wrapper draws no box of its own, so it is its `hidden` that says.
@@ -261,12 +264,12 @@ describe.skipIf(!asked)("the new design's frame", () => {
               .locator("#shell-rails")
               .evaluate((el) => getComputedStyle(el).display),
           ).toBe("flex");
-          expect(await toggle(page).getAttribute("aria-expanded")).toBe(
-            "false",
-          );
-          expect(await toggle(page).getAttribute("aria-label")).toBe(
-            "Show subthreads",
-          );
+          await expectSettled(() =>
+            toggle(page).getAttribute("aria-expanded"),
+          ).toBe("false");
+          await expectSettled(() =>
+            toggle(page).getAttribute("aria-label"),
+          ).toBe("Show subthreads");
           await press(page, "Mod+b");
           expect(await listHidden()).toBe(false);
 
@@ -277,12 +280,14 @@ describe.skipIf(!asked)("the new design's frame", () => {
               .evaluate((el) => getComputedStyle(el).display);
           await press(page, "Shift+Mod+b");
           expect(await railsDisplay()).toBe("none");
-          expect(await toggle(page).getAttribute("aria-label")).toBe(
-            "Exit focus mode",
-          );
+          await expectSettled(() =>
+            toggle(page).getAttribute("aria-label"),
+          ).toBe("Exit focus mode");
           await press(page, "Shift+Mod+b");
           expect(await railsDisplay()).toBe("flex");
-          expect(await toggle(page).getAttribute("aria-expanded")).toBe("true");
+          await expectSettled(() =>
+            toggle(page).getAttribute("aria-expanded"),
+          ).toBe("true");
 
           // The panel beside the page.
           await page.locator("#open-panel").click();
@@ -310,8 +315,8 @@ describe.skipIf(!asked)("the new design's frame", () => {
           expect(await page.evaluate(() => document.activeElement?.id)).toBe(
             "side-panel-title",
           );
-          expect(
-            await panel.getByRole("button", { name: "Back" }).count(),
+          await expectSettled(() =>
+            panel.getByRole("button", { name: "Back" }).count(),
           ).toBe(0);
           await panelOnTop(page);
           await save(page, `panel-desktop-${theme}-${engine}`);
@@ -320,7 +325,9 @@ describe.skipIf(!asked)("the new design's frame", () => {
           await page.locator("#row-skills").click();
           await page.getByRole("complementary", { name: "Skills" }).waitFor();
           const back = page.getByRole("button", { name: "Back" });
-          expect(await back.getAttribute("data-panel-back")).toBe("");
+          await expectSettled(() => back.getAttribute("data-panel-back")).toBe(
+            "",
+          );
           await back.click();
           await page
             .getByRole("complementary", { name: "Bot settings" })
@@ -365,7 +372,9 @@ describe.skipIf(!asked)("the new design's frame", () => {
           const panel = page.getByRole("dialog", { name: "Bot settings" });
           await panel.waitFor();
           await style(page);
-          expect(await panel.getAttribute("aria-modal")).toBe("true");
+          await expectSettled(() => panel.getAttribute("aria-modal")).toBe(
+            "true",
+          );
           const box = await measure(page, "#side-panel");
           near(box.w, geometry.compactPanel.w);
           near(box.x, NARROW.width - geometry.compactPanel.w);
@@ -389,8 +398,12 @@ describe.skipIf(!asked)("the new design's frame", () => {
           near(button.y, want.toggle.y);
           near(button.w, want.toggle.w);
           near(button.h, want.toggle.h);
-          expect(await toggle(page).getAttribute("aria-label")).toBe("Bots");
-          expect(await page.locator("#shell-rails").isHidden()).toBe(true);
+          await expectSettled(() =>
+            toggle(page).getAttribute("aria-label"),
+          ).toBe("Bots");
+          await expectSettled(() =>
+            page.locator("#shell-rails").isHidden(),
+          ).toBe(true);
 
           await toggle(page).click();
           await page.locator("#shell-rails[data-overlay]").waitFor();
@@ -442,7 +455,9 @@ describe.skipIf(!asked)("the new design's frame", () => {
       );
       try {
         await off.locator('[data-hotkey="command-menu"]').waitFor();
-        expect(await off.locator('[data-hotkey="focus-mode"]').count()).toBe(0);
+        await expectSettled(() =>
+          off.locator('[data-hotkey="focus-mode"]').count(),
+        ).toBe(0);
         expect(
           await off.evaluate(
             () => "redesign" in document.documentElement.dataset,
@@ -450,7 +465,9 @@ describe.skipIf(!asked)("the new design's frame", () => {
         ).toBe(false);
         await off.goto(`${ORIGIN}/bots?frame=app&redesign=0`);
         await off.locator("[data-slot=strip-item]").first().waitFor();
-        expect(await off.locator(".redesign-shell").count()).toBe(0);
+        await expectSettled(() => off.locator(".redesign-shell").count()).toBe(
+          0,
+        );
       } finally {
         await off.close();
       }
@@ -464,7 +481,9 @@ describe.skipIf(!asked)("the new design's frame", () => {
             () => "redesign" in document.documentElement.dataset,
           ),
         ).toBe(true);
-        expect(await on.locator("[data-slot=strip-item]").count()).toBe(0);
+        await expectSettled(() =>
+          on.locator("[data-slot=strip-item]").count(),
+        ).toBe(0);
       } finally {
         await on.close();
       }

@@ -1,11 +1,10 @@
-import { UserCircle02Icon } from "@hugeicons/core-free-icons";
 import { useId } from "react";
 import { asksOf } from "@/components/bot-profile/attention";
 import {
-  defineIcon,
   IconInbox,
   IconLayoutGrid,
   IconMessage,
+  IconUserCircle02,
 } from "@/components/icons";
 import { useBotAttention } from "@/lib/channels/unread";
 
@@ -24,7 +23,7 @@ import { useBotAttention } from "@/lib/channels/unread";
  * a 44px row with the icon beside its label in a short landscape window.
  */
 
-const IconAccount = defineIcon("user-circle-02", UserCircle02Icon);
+const IconAccount = IconUserCircle02;
 
 export type PhoneTab = "subthreads" | "bots" | "inbox" | "account";
 
@@ -39,9 +38,8 @@ export function useForReview(): number {
 export type PhoneTabBarProps = {
   /** The tab whose place is shown, or null at Home. */
   current: PhoneTab | null;
-  /** Where each tab goes. A tab already current scrolls its list to the top (Subthreads: all Bots). */
-  hrefs: Record<PhoneTab, string>;
-  onTab: (tab: PhoneTab, event: React.MouseEvent<HTMLAnchorElement>) => void;
+  /** Go to the tab's place; the tab already current scrolls its list to the top. */
+  onTab: (tab: PhoneTab) => void;
   /** Override the count (tests, previews); by default the Bots' asks. */
   forReview?: number;
   className?: string;
@@ -64,25 +62,13 @@ export function PhoneTabBar(props: PhoneTabBarProps) {
         const current = props.current === tab;
         const badge = tab === "inbox" && count > 0;
         return (
-          <a
+          <button
             aria-current={current ? "page" : undefined}
             aria-describedby={badge ? said : undefined}
             data-phone-tab={tab}
-            href={props.hrefs[tab]}
             key={tab}
-            onClick={(event) => {
-              if (
-                event.defaultPrevented ||
-                event.button !== 0 ||
-                event.metaKey ||
-                event.ctrlKey ||
-                event.shiftKey ||
-                event.altKey
-              )
-                return;
-              event.preventDefault();
-              props.onTab(tab, event);
-            }}
+            onClick={() => props.onTab(tab)}
+            type="button"
           >
             <span data-phone-tab-icon="">
               <Icon aria-hidden="true" />
@@ -93,7 +79,7 @@ export function PhoneTabBar(props: PhoneTabBarProps) {
               ) : null}
             </span>
             {label}
-          </a>
+          </button>
         );
       })}
       {count > 0 ? (

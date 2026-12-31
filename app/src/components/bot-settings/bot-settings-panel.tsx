@@ -34,7 +34,7 @@ import {
   IconShieldTick,
   IconStack2,
   IconUserAccount,
-  IconUserGroup,
+  IconUsers,
 } from "@/components/icons";
 import { useMedia } from "@/components/redesign-shell/shell-state";
 import {
@@ -564,7 +564,7 @@ function Profile({
         />
         {personal ? null : (
           <LinkRow
-            icon={IconUserGroup}
+            icon={IconUsers}
             link={{ to: "/bots/$agentId/sharing", params: at }}
             onFollow={follow}
             title="Sharing"
@@ -700,7 +700,7 @@ function Setup({ bot }: { bot: AgentProfile }) {
         )}
         {personal ? null : (
           <LinkRow
-            icon={IconUserGroup}
+            icon={IconUsers}
             link={{ to: "/bots/$agentId/sharing", params: at }}
             onFollow={follow}
             sub={

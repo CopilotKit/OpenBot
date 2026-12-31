@@ -4,8 +4,8 @@ import { ChannelItemContent } from "@/components/app-sidebar/channel-item-conten
 import { Badge } from "@/components/gallery/frame";
 import {
   IconArchive,
-  IconArrowRight,
   IconArrowsVertical,
+  IconArrowRight,
   IconHandStop,
   IconLogout,
   IconMessages,

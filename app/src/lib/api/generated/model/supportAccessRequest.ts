@@ -3,6 +3,15 @@
  */
 import type { SupportAccessDuration } from "./supportAccessDuration";
 
+/**
+ * When support access ends. Send expiresAt, or, from an app before it, duration: exactly one of the two.
+ */
 export interface SupportAccessRequest {
-  duration: SupportAccessDuration;
+  /** When support access ends by itself: at least 5 minutes and at most 90 days from now. The app offers 24 hours from now first. */
+  expiresAt?: string;
+  /**
+   * Deprecated. Send expiresAt instead. How long from now support access stays on: 4 hours, 24 hours or 7 days.
+   * @deprecated
+   */
+  duration?: SupportAccessDuration;
 }

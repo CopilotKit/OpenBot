@@ -494,7 +494,6 @@ export const CONVERSATION_CALLS: ConversationCall[] = [
     },
     NOT_PINNED,
   ),
-
   // A subthread its Bot drives, taken over, then handed back with what to do next.
   ran({
     id: "call-conversations-take-over",

@@ -88,13 +88,19 @@ let stored: AgentProfile = BOT;
 let patches: UpdateBotRequest[] = [];
 /** Whether the server says it takes a change naming only what changes. */
 let offers = true;
+/** While set, the deployment answer waits for it: the page's data still loading. */
+let deploymentHeld: Promise<void> | null = null;
+let releaseDeployment = () => {};
 
 const server = setupServer(
-  getGetDeploymentMockHandler(() => ({
-    ...getGetDeploymentResponseMock(),
-    edition: "team",
-    partialBotChanges: offers ? true : undefined,
-  })),
+  getGetDeploymentMockHandler(async () => {
+    await deploymentHeld;
+    return {
+      ...getGetDeploymentResponseMock(),
+      edition: "team",
+      partialBotChanges: offers ? true : undefined,
+    };
+  }),
   getGetBotMockHandler(() => ({ bot: stored })),
   getUpdateBotMockHandler(async ({ request }) => {
     const body = await request.json();
@@ -124,6 +130,8 @@ afterEach(() => {
   stored = BOT;
   patches = [];
   offers = true;
+  releaseDeployment();
+  deploymentHeld = null;
 });
 afterAll(async () => {
   server.close();
@@ -219,6 +227,34 @@ test("a tab that read the Bot again after the other tab's change still sends onl
 
   expect(patches[1]).toEqual({ name: "Expense Desk" });
   expect(stored.roleDescription).toBe(TAB_A_DOES);
+});
+
+/*
+ * A rename pressed while the deployment answer is still on its way. Before, the app took the server
+ * for an older one that needs every field, and sent the visibility the page had read: a Bot a
+ * teammate had just made private went back to everyone. The save now waits for the answer, then
+ * sends the name alone.
+ */
+test("a rename pressed while the page loads never sends back who the Bot is for", async () => {
+  stored = { ...BOT, visibility: "public" };
+  deploymentHeld = new Promise((resolve) => {
+    releaseDeployment = resolve;
+  });
+  const view = await openTabB();
+  // A teammate makes it just theirs, after this page read it as everyone's.
+  stored = { ...stored, visibility: "private" };
+
+  await tabBRenames(view);
+
+  // Nothing is sent before the server has said how it takes a change.
+  expect(patches).toEqual([]);
+  await act(async () => {
+    releaseDeployment();
+  });
+  await settleReactWork();
+
+  expect(patches).toEqual([{ name: "Expense Desk" }]);
+  expect(stored).toMatchObject({ name: "Expense Desk", visibility: "private" });
 });
 
 /*
