@@ -1,22 +1,35 @@
-import { conversationPath, problem } from "./conversations-api";
-
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { cleanup, render, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MessageOptions } from "@/components/channels/composer/message-options";
+import {
+  conversationQueueKey,
+  forgetQueuedMessages,
+  setQueuedIn,
+} from "@/components/channels/composer/queue-store";
+import {
+  conversationDraftKey,
+  hasUnsentDraft,
+  putWordsInBox,
+} from "@/components/channels/composer/saved-draft";
 import {
   type MainChatViewInput,
   useMainChatView,
 } from "@/components/main-chat/use-main-chat-view";
+import { authKeys } from "@/lib/auth/queries";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import {
   type DeploymentCapabilities,
   deploymentKeys,
 } from "@/lib/deployment/queries";
-import { currentOrganizationId } from "@/lib/organizations/current";
+import {
+  currentOrganizationId,
+  setCurrentOrganization,
+} from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { conversationPath, problem } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -44,6 +57,7 @@ let originalFetch: typeof fetch;
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
+  setCurrentOrganization("org-1");
   originalFetch = globalThis.fetch;
   globalThis.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -99,8 +113,15 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   asked = [];
+  forgetQueuedMessages();
+  window.localStorage.clear();
   queryClient.clear();
 });
+
+/** Somebody signed in (in the organization set up front): what the box keeps its draft and queue under. */
+function signIn() {
+  queryClient.setQueryData(authKeys.currentUser(), { id: "person-1" });
+}
 
 afterAll(async () => {
   await settleReactWork();
@@ -110,6 +131,7 @@ afterAll(async () => {
 
 /** The redesign on, and a server that offers main chats, as getDeployment says them. */
 function offerMainChats() {
+  signIn();
   queryClient.setQueryData(
     deploymentKeys.redesign(currentOrganizationId()),
     true,
@@ -129,19 +151,12 @@ const NO_EVENTS: MainChatViewInput["agent"] = {
 const BOTS = new Map([[LEDGER.id, LEDGER]]);
 
 /** What the conversation screen draws from the view: the stack, then the bar or the box with its +. */
-function Screen({
-  channel,
-  queued,
-}: {
-  channel: AgentChannel;
-  queued: number;
-}) {
+function Screen({ channel }: { channel: AgentChannel }) {
   const view = useMainChatView({
     channel,
     agent: NO_EVENTS,
     messages: [],
     bots: BOTS,
-    queued,
   });
   return (
     <div>
@@ -161,26 +176,34 @@ function Screen({
   );
 }
 
-function Subthread({ queued = 0 }: { queued?: number }) {
+function Subthread() {
   const channel = useQuery(channelQueryOptions(SUBTHREAD)).data;
-  return channel ? <Screen channel={channel} queued={queued} /> : null;
+  return channel ? <Screen channel={channel} /> : null;
 }
 
-function draw(queued = 0) {
+function draw() {
   offerMainChats();
-  const view = render(
+  return render(
     <QueryClientProvider client={queryClient}>
-      <Subthread queued={queued} />
+      <Subthread />
     </QueryClientProvider>,
   );
-  return Object.assign(view, {
-    queue: (count: number) =>
-      view.rerender(
-        <QueryClientProvider client={queryClient}>
-          <Subthread queued={count} />
-        </QueryClientProvider>,
-      ),
-  });
+}
+
+/**
+ * A message waiting in the subthread's queue, where its message box parks one (`queueKey`, under the
+ * same name the conversation screen gives it), or the queue emptied.
+ */
+function queue(count: number) {
+  setQueuedIn(
+    conversationQueueKey(SUBTHREAD),
+    Array.from({ length: count }, (_, index) => ({
+      id: `queued-${index}`,
+      text: "Use the March numbers.",
+      commandIds: [],
+      attachments: [],
+    })),
+  );
 }
 
 test("a subthread its Bot drives shows who is driving in place of the box; Take over gives the person the box", async () => {
@@ -233,9 +256,19 @@ test("a take over another tab beat is refused in the server's words, and the sub
   ]);
 });
 
-test("Hand back waits while a message is queued, then hands the subthread back with what to do next", async () => {
+/*
+ * FOUND WIRING THE DESIGN'S HAND BACK RULES: the dialog took the queued count and the unsent draft as
+ * inputs, and the conversation screen never passed them, so it let a hand back go with a message
+ * still queued (the server then refused it) and never said the draft stays. These read the queue and
+ * the draft from where the message box keeps them, as the screen does.
+ */
+test("Hand back waits while a message is queued, says the draft stays, then hands the subthread back with what to do next", async () => {
   server = { driver: "person", tookOver: true, run: 4 };
-  const view = draw(1);
+  signIn();
+  queue(1);
+  // Something typed in the subthread's box and not sent.
+  putWordsInBox(conversationDraftKey(SUBTHREAD), "Also check the footer");
+  const view = draw();
   const user = userEvent.setup({ document });
   await user.click(
     await view.findByRole("button", { name: "Message options" }),
@@ -253,10 +286,17 @@ test("Hand back waits while a message is queued, then hands the subthread back w
       .getByRole("button", { name: "Hand back" })
       .hasAttribute("disabled"),
   ).toBe(true);
+  // The design's "Preserve a personal unsent draft": what the person typed stays, and it says so.
+  expect(dialog.textContent).toContain("Your draft stays here.");
+  // Pressed anyway, through the form: nothing goes to the server while a message waits.
+  await user.type(
+    within(dialog).getByRole("textbox", { name: "Instructions (optional)" }),
+    "{Enter}",
+  );
   expect(asked).toEqual([]);
 
   // The queued message goes; now it can.
-  view.queue(0);
+  act(() => queue(0));
   await waitFor(() =>
     expect(
       within(dialog)
@@ -279,4 +319,28 @@ test("Hand back waits while a message is queued, then hands the subthread back w
   expect(view.getByRole("status").textContent).toBe(
     "Ledger is driving this subthread.",
   );
+  // Handing back sent nothing of the draft, and kept it.
+  expect(hasUnsentDraft(conversationDraftKey(SUBTHREAD))).toBe(true);
+});
+
+test("with nothing queued and nothing typed, Hand back can go at once and says nothing about a draft", async () => {
+  server = { driver: "person", tookOver: true, run: 4 };
+  const view = draw();
+  const user = userEvent.setup({ document });
+  await user.click(
+    await view.findByRole("button", { name: "Message options" }),
+  );
+  await user.click(
+    await view.findByRole("menuitem", { name: /Hand back to Ledger/ }),
+  );
+  const dialog = await view.findByRole("dialog", {
+    name: /^Hand back to\s*Ledger\s*\?$/,
+  });
+  expect(within(dialog).queryByRole("alert")).toBeNull();
+  expect(dialog.textContent).not.toContain("draft");
+  expect(
+    within(dialog)
+      .getByRole("button", { name: "Hand back" })
+      .hasAttribute("disabled"),
+  ).toBe(false);
 });
