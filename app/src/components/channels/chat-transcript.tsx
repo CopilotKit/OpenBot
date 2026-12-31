@@ -204,6 +204,7 @@ import {
 } from "@/lib/markdown";
 import { messageTime, messageTimeInFull } from "@/lib/message-time";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
+import { TranscriptScrollerReport } from "@/lib/phone/conversation-reading";
 import { ownStepBody } from "@/lib/plugins/own-step-words";
 import {
   RESEARCH_RESULTS_LABELS,
@@ -4163,6 +4164,15 @@ export function ChatTranscript({
       ? (retryingWords ?? "Thinking")
       : undefined;
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  // A screen whose header steps aside while reading on a phone is told the scroller (`useConversationReading`).
+  const reportScroller = useContext(TranscriptScrollerReport);
+  const viewportElement = useCallback(
+    (element: HTMLDivElement | null) => {
+      viewportRef.current = element;
+      reportScroller?.(element);
+    },
+    [reportScroller],
+  );
   const newestUserMessageId =
     items.findLast(
       (item) =>
@@ -4988,21 +4998,36 @@ export function ChatTranscript({
                 autoScroll={follow.following}
                 scrollPreviousItemPeek={48}
               >
-                <MessageScroller className="@container">
+                <MessageScroller
+                  className="@container"
+                  // It runs on under the screen's header on a phone (phone-states.css).
+                  {...(reportScroller ? { "data-phone-transcript": "" } : {})}
+                >
                   <TranscriptViewport
                     {...follow.viewportHandlers}
                     {...(label ? { "aria-label": label } : {})}
                     data-following={follow.following}
                     onScroll={(event) => {
                       follow.viewportHandlers.onScroll?.(event);
+                      /*
+                       * Scrolled past its top, the transcript fades in under the top bar rather than
+                       * being cut off at it (message-box.css; the design's `readingAbove`, at 8px).
+                       */
+                      event.currentTarget.toggleAttribute(
+                        "data-reading-above",
+                        event.currentTarget.scrollTop > 8,
+                      );
                       drawEarlierNearTop(pagesFrom);
                       readActiveTurn();
                     }}
-                    ref={viewportRef}
+                    ref={viewportElement}
                   >
                     <MessageScrollerContent
                       aria-busy={busy}
                       className={cn("py-6", column)}
+                      {...(reportScroller
+                        ? { "data-phone-transcript-content": "" }
+                        : {})}
                       data-transcript-column
                       spacerClassName="order-2"
                     >

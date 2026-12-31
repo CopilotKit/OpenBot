@@ -17,25 +17,29 @@ import {
   chiefOfStaffCoverageQueryOptions,
   chiefOfStaffQueryOptions,
 } from "@/lib/chief-of-staff/queries";
+import { useRedesign } from "@/lib/deployment/queries";
+import {
+  type CoordinatorWords,
+  useCoordinatorWords,
+} from "@/lib/inbox/design-words";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
 type Choice = "reports" | "direct";
 
-const CHOICES: { value: Choice; title: string; means: string }[] = [
-  {
-    value: "reports",
-    title: "Your Chief of Staff",
-    means:
-      "It tells your Chief of Staff, which brings you what needs you with everything else. It looks on your Chief of Staff's schedule.",
-  },
-  {
-    value: "direct",
-    title: "Reaches you directly",
-    means:
-      "It tells you itself, on its own schedule, and your Chief of Staff doesn't hear from it.",
-  },
-];
+/** The two choices, in the words of the design that is on. */
+function choicesOf(
+  words: CoordinatorWords,
+): { value: Choice; title: string; means: string }[] {
+  return [
+    { value: "reports", title: words.reportsTitle, means: words.reportsMeans },
+    {
+      value: "direct",
+      title: "Reaches you directly",
+      means: words.directMeans,
+    },
+  ];
+}
 
 /**
  * Who a Bot reports to: the person's Chief of Staff, or the person directly. One choice that saves
@@ -43,6 +47,8 @@ const CHOICES: { value: Choice; title: string; means: string }[] = [
  * is the same setting, for one Bot, reached from that Bot.
  */
 export function ReportsToScreen({ agent }: { agent: AgentProfile }) {
+  const words = useCoordinatorWords();
+  const redesign = useRedesign();
   const state = useQuery(chiefOfStaffQueryOptions());
   const chiefOfStaff = state.data?.chiefOfStaff;
   const coverage = useQuery({
@@ -65,20 +71,23 @@ export function ReportsToScreen({ agent }: { agent: AgentProfile }) {
         <PageEmpty
           action={
             <Button
-              render={(props) => (
-                <Link to="/settings/chief-of-staff" {...props} />
-              )}
+              render={(props) =>
+                redesign ? (
+                  <Link to="/settings/notifications/checks" {...props} />
+                ) : (
+                  <Link to="/settings/chief-of-staff" {...props} />
+                )
+              }
               size="sm"
               variant="outline"
             >
-              Set up a Chief of Staff
+              {words.setUp}
             </Button>
           }
           icon={IconUsersGroup}
           title="It reaches you directly"
         >
-          You have no Chief of Staff yet. Set one up to have your Bots report to
-          it.
+          {words.noneBody}
         </PageEmpty>
       </PageSection>
     );
@@ -114,7 +123,7 @@ export function ReportsToScreen({ agent }: { agent: AgentProfile }) {
         }}
         value={shown}
       >
-        {CHOICES.map((choice) => (
+        {choicesOf(words).map((choice) => (
           <FieldLabel htmlFor={`reports-to-${choice.value}`} key={choice.value}>
             <Field orientation="horizontal">
               <RadioGroupItem

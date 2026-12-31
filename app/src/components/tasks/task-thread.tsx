@@ -30,6 +30,7 @@ import { Button } from "@/components/ui/button";
 import { statusWash } from "@/components/ui/status-tint";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { elapsed, useNow } from "@/lib/elapsed";
+import { useListWords } from "@/lib/inbox/design-words";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
 import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
@@ -101,7 +102,7 @@ const STATE: Record<
     text: "text-muted-foreground",
   },
   needs: {
-    label: "Needs you",
+    label: "Needs your input",
     icon: IconHandStop,
     dot: "bg-warning",
     text: "text-warning",
@@ -463,8 +464,9 @@ function TaskFrame({
   below?: ReactNode;
   children?: ReactNode;
 }) {
-  const { label: word, text } = STATE[state];
-  const label = said ?? word;
+  const { text } = STATE[state];
+  const labelOf = useStateLabel();
+  const label = said ?? labelOf(state);
   return (
     <div className="my-2 w-full max-w-md space-y-1.5" data-slot="task">
       <section
@@ -505,6 +507,12 @@ function TaskFrame({
  * that it couldn't finish. The words are the Bot's own, drawn by the transcript; this frames them
  * with the task they are about and the way into its thread.
  */
+/** A state's words, with the person's input named as the design that is on names it. */
+function useStateLabel(): (state: CardState) => string {
+  const words = useListWords();
+  return (state) => (state === "needs" ? words.input : STATE[state].label);
+}
+
 export function TaskReport({
   taskId,
   kind,
@@ -524,6 +532,8 @@ export function TaskReport({
   children: ReactNode;
 }) {
   const task = useQuery(taskQueryOptions(taskId));
+  const listWords = useListWords();
+  const labelOf = useStateLabel();
   const title = task.data?.title;
   const channelId = task.data?.channelId;
   const live = cardState(task.data ?? undefined);
@@ -684,11 +694,11 @@ export function TaskReport({
           <p className={cn("font-medium text-xs", STATE[state].text)}>
             {kind === "needs"
               ? answered
-                ? "Needed you"
-                : "Needs you"
+                ? listWords.inputAnswered
+                : listWords.input
               : cutShort && task.data
-                ? (taskStateLabel(task.data) ?? STATE[state].label)
-                : STATE[state].label}
+                ? (taskStateLabel(task.data) ?? labelOf(state))
+                : labelOf(state)}
             {title ? (
               <span className="text-muted-foreground"> · {title}</span>
             ) : null}
@@ -758,6 +768,7 @@ export function ThreadLinks({ threads }: { threads: LinkedThread[] }) {
 
 function ThreadLink({ thread }: { thread: LinkedThread }) {
   const task = useQuery(taskQueryOptions(thread.taskId));
+  const labelOf = useStateLabel();
   // A task this OpenBot has no such task for has no thread here to lead into.
   if (task.data === null) return null;
   const state = cardState(task.data ?? { status: thread.status as TaskStatus });
@@ -775,8 +786,8 @@ function ThreadLink({ thread }: { thread: LinkedThread }) {
           </span>
           <span className={cn("block text-xs", STATE[state].text)}>
             {state === "stopped_short" && task.data
-              ? (taskStateLabel(task.data) ?? STATE[state].label)
-              : STATE[state].label}
+              ? (taskStateLabel(task.data) ?? labelOf(state))
+              : labelOf(state)}
           </span>
         </span>
         <IconArrowUpRight className="size-4 shrink-0 text-muted-foreground" />

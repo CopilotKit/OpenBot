@@ -1,0 +1,402 @@
+import { useMutation } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { TaskListEntry } from "@/lib/api/generated/model";
+import {
+  dismissable,
+  INBOX_TABS,
+  type InboxTab,
+  inboxTitle,
+  nextFocus,
+  rowAction,
+  TAB_EMPTY,
+  TAB_NAMES,
+} from "@/lib/inbox/model";
+import {
+  bringBackMutationOptions,
+  dismissEntry,
+  dismissEntryMutationOptions,
+  laterMutationOptions,
+  restoreEntryMutationOptions,
+} from "@/lib/inbox/mutations";
+import { useInbox } from "@/lib/inbox/queries";
+import { failureSaid } from "@/lib/load-failure";
+import { entryPlace } from "@/lib/tasks-list/place";
+import { queryClient } from "@/query-client";
+import { CheckNow, InboxOptions } from "./header-controls";
+import { InboxRow, type InboxSwipeActions } from "./row";
+import { UndoBar } from "./undo-bar";
+import { useUndo } from "./use-undo";
+
+/** A phone's swipe row (A7), wrapped round each row where the shell hands one in. */
+export type InboxRowFrame = (
+  row: ReactNode,
+  actions: InboxSwipeActions,
+) => ReactNode;
+
+/**
+ * INBOX: everything the person's Bots are waiting on them for, across every Bot, in the server's
+ * order. For review (Now, then Today, then what they saved for Later), In progress and Done today.
+ *
+ * Opening it reads; it never starts anything. Review and Answer open a row in place; a finding opens
+ * on its own page; Dismiss takes a finding or a question off For review with Undo on a bar at the
+ * foot (6.5 s, Cmd+Z or Ctrl+Z), and focus moves to the next row, else the one before, else the tab.
+ */
+export function InboxPage({
+  tab,
+  entry: openedEntry,
+  frame,
+}: {
+  tab: InboxTab;
+  /** A row a link opened the page on: opened in place and put in view. */
+  entry?: string;
+  frame?: InboxRowFrame;
+}) {
+  const navigate = useNavigate();
+  const inbox = useInbox();
+  const [expanded, setExpanded] = useState<string | null>(openedEntry ?? null);
+  /** Rows dismissed while the server has no Undo of its own: sent when the bar closes. */
+  const [held, setHeld] = useState<ReadonlySet<string>>(new Set());
+  const dismiss = useMutation(dismissEntryMutationOptions(queryClient));
+  const restore = useMutation(restoreEntryMutationOptions(queryClient));
+  const later = useMutation(laterMutationOptions(queryClient));
+  const bringBack = useMutation(bringBackMutationOptions(queryClient));
+  const undo = useUndo<TaskListEntry>();
+  const page = useRef<HTMLElement>(null);
+  const tabRefs = useRef<Partial<Record<InboxTab, HTMLButtonElement | null>>>(
+    {},
+  );
+  /** Where focus goes once the list has drawn again: a row's key, or the active tab. */
+  const focusNext = useRef<{ key: string | null } | null>(null);
+
+  useEffect(() => {
+    const before = document.title;
+    document.title = inboxTitle();
+    return () => {
+      document.title = before;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (openedEntry) setExpanded(openedEntry);
+  }, [openedEntry]);
+
+  const { lists } = inbox;
+  const visible = useCallback(
+    (rows: TaskListEntry[]) => rows.filter((one) => !held.has(one.id)),
+    [held],
+  );
+  const now = visible(lists.now);
+  const today = visible(lists.today);
+  const laterRows = visible(lists.later);
+  const rows =
+    tab === "review"
+      ? [...now, ...today]
+      : tab === "progress"
+        ? visible(lists.progress)
+        : visible(lists.done);
+  const keys = useMemo(
+    () =>
+      [...rows, ...(tab === "review" ? laterRows : [])].map((one) => one.id),
+    [rows, laterRows, tab],
+  );
+
+  // Put the row a link opened in view, once it is drawn.
+  const scrolled = useRef<string | null>(null);
+  useEffect(() => {
+    if (!openedEntry || scrolled.current === openedEntry) return;
+    const row = rowElement(page.current, openedEntry);
+    if (!row) return;
+    scrolled.current = openedEntry;
+    row.scrollIntoView?.({ block: "center" });
+  });
+
+  // Focus after a row left: the next row, else the one before, else the active tab.
+  useLayoutEffect(() => {
+    const target = focusNext.current;
+    if (!target) return;
+    focusNext.current = null;
+    const row = target.key ? rowElement(page.current, target.key) : null;
+    const control = row?.querySelector<HTMLElement>(
+      ".inbox-review-toggle, .inbox-row-main",
+    );
+    if (control) control.focus({ preventScroll: false });
+    else tabRefs.current[tab]?.focus();
+  });
+
+  const forReview = inbox.forReview;
+  const tabCounts: Record<InboxTab, number | undefined> = {
+    review: forReview ?? undefined,
+    progress: inbox.counts?.beingHandled,
+    done: inbox.counts?.done,
+  };
+
+  const take = (entry: TaskListEntry) => {
+    const after = new Set(keys.filter((key) => key !== entry.id));
+    focusNext.current = { key: nextFocus(keys, entry.id, after) };
+    if (expanded === entry.id) setExpanded(null);
+    if (inbox.offers.restore) {
+      dismiss.mutate({ entry, inboxServed: inbox.offers.inbox });
+      undo.offer({
+        value: entry,
+        undo: () => {
+          restore.mutate(entry, {
+            onSuccess: () => {
+              focusNext.current = { key: entry.id };
+            },
+          });
+        },
+      });
+      return;
+    }
+    // No Undo on this server: the row goes now, and the dismissal is sent when the bar closes.
+    setHeld((set) => new Set(set).add(entry.id));
+    undo.offer({
+      value: entry,
+      undo: () => {
+        setHeld((set) => {
+          const next = new Set(set);
+          next.delete(entry.id);
+          return next;
+        });
+        focusNext.current = { key: entry.id };
+      },
+      settle: () => {
+        dismissEntry(entry)
+          .catch(() => undefined)
+          .finally(() => {
+            void queryClient.invalidateQueries({ queryKey: ["tasks-list"] });
+            setHeld((set) => {
+              const next = new Set(set);
+              next.delete(entry.id);
+              return next;
+            });
+          });
+      },
+    });
+  };
+
+  const toggle = (entry: TaskListEntry, byKey: boolean) => {
+    const action = rowAction(entry);
+    if (!action.expands) {
+      if (entry.kind === "item" && entry.sourceId)
+        void navigate({
+          to: "/inbox/findings/$itemId",
+          params: { itemId: entry.sourceId },
+        });
+      else {
+        const place = entryPlace(entry);
+        if (place?.kind === "conversation")
+          void navigate({
+            to: "/channel/$channelId",
+            params: { channelId: place.channelId },
+          });
+      }
+      return;
+    }
+    const opening = expanded !== entry.id;
+    setExpanded(opening ? entry.id : null);
+    if (opening && byKey)
+      requestAnimationFrame(() => {
+        rowElement(page.current, entry.id)
+          ?.querySelector<HTMLElement>(".inbox-answer-focus")
+          ?.focus();
+      });
+  };
+
+  const collapse = (entry: TaskListEntry) => {
+    setExpanded(null);
+    requestAnimationFrame(() => {
+      rowElement(page.current, entry.id)
+        ?.querySelector<HTMLElement>(".inbox-review-toggle")
+        ?.focus();
+    });
+  };
+
+  /** Later, for a row with a request behind it: saved at the version the person saw. */
+  const saveForLater = (entry: TaskListEntry) => {
+    const request = inbox.requestOf.get(entry.id);
+    if (!request || request.later) return undefined;
+    return () => {
+      const after = new Set(keys.filter((key) => key !== entry.id));
+      focusNext.current = { key: nextFocus(keys, entry.id, after) };
+      setExpanded(null);
+      later.mutate(request);
+    };
+  };
+
+  const drawRow = (entry: TaskListEntry, inReview: boolean) => {
+    const onLater = inReview ? saveForLater(entry) : undefined;
+    return (
+      <InboxRow
+        day={inbox.list.data?.day}
+        entry={entry}
+        expanded={expanded === entry.id}
+        {...(frame ? { frame } : {})}
+        key={entry.id}
+        onCollapse={() => collapse(entry)}
+        {...(inReview && dismissable(entry, inbox.offers.inbox)
+          ? { onDismiss: () => take(entry) }
+          : {})}
+        {...(onLater ? { onLater } : {})}
+        onToggle={(byKey) => toggle(entry, byKey)}
+      />
+    );
+  };
+
+  const loading = inbox.list.isPending;
+  const failed = inbox.list.error;
+  const empty =
+    !loading &&
+    !failed &&
+    rows.length === 0 &&
+    !(tab === "review" && laterRows.length > 0);
+  const actionError =
+    dismiss.error ?? restore.error ?? later.error ?? bringBack.error;
+
+  return (
+    <main
+      aria-labelledby="inbox-title"
+      className="inbox-page"
+      data-inbox-page=""
+      data-undo={undo.shown ? "" : undefined}
+      ref={page}
+    >
+      <a className="inbox-skip" href="#inbox-title">
+        Skip to Inbox
+      </a>
+      <div className="inbox-bar" />
+      <header className="inbox-heading">
+        <h1 id="inbox-title" tabIndex={-1}>
+          Inbox
+        </h1>
+        <span className="inbox-heading-space" />
+        <CheckNow zone={inbox.list.data?.day?.timeZone} />
+        <InboxOptions />
+      </header>
+      <div className="inbox-body">
+        {/* biome-ignore lint/a11y/useSemanticElements: pressed buttons that pick a view, as the design names them; a fieldset is a form's. */}
+        <div aria-label="Inbox status" className="inbox-tabs" role="group">
+          {INBOX_TABS.map((one) => (
+            <button
+              aria-label={`${TAB_NAMES[one]} ${tabCounts[one] ?? ""}`.trim()}
+              aria-pressed={one === tab}
+              key={one}
+              onClick={() =>
+                void navigate({
+                  to: "/inbox",
+                  search: one === "review" ? {} : { tab: one },
+                  replace: true,
+                })
+              }
+              ref={(node) => {
+                tabRefs.current[one] = node;
+              }}
+              type="button"
+            >
+              {TAB_NAMES[one]}
+              {one === "review" ? (
+                <span aria-hidden="true" className="inbox-count">
+                  {forReview ? String(forReview) : ""}
+                </span>
+              ) : null}
+            </button>
+          ))}
+        </div>
+        {failed ? (
+          <p className="inbox-note" role="alert">
+            {failureSaid(failed)}
+          </p>
+        ) : null}
+        {actionError ? (
+          <p className="inbox-note" role="alert">
+            {failureSaid(actionError)}
+          </p>
+        ) : null}
+        {loading ? (
+          <p aria-busy="true" className="inbox-note">
+            Loading…
+          </p>
+        ) : null}
+        {empty ? <p className="inbox-empty">{TAB_EMPTY[tab]}</p> : null}
+        {tab === "review" ? (
+          <>
+            {now.length > 0 ? (
+              <section aria-labelledby="inbox-now-title">
+                <h2 className="inbox-subhead" data-now="" id="inbox-now-title">
+                  Now
+                </h2>
+                {now.map((one) => drawRow(one, true))}
+              </section>
+            ) : null}
+            {today.length > 0 && now.length > 0 ? (
+              <section aria-labelledby="inbox-today-title">
+                <h2 className="inbox-subhead" id="inbox-today-title">
+                  Today
+                </h2>
+                {today.map((one) => drawRow(one, true))}
+              </section>
+            ) : (
+              today.map((one) => drawRow(one, true))
+            )}
+            {laterRows.length > 0 ? (
+              <section
+                aria-labelledby="inbox-later-title"
+                className="inbox-later"
+              >
+                <h2 className="inbox-subhead" id="inbox-later-title">
+                  Later <span>{laterRows.length}</span>
+                </h2>
+                {laterRows.map((one) => {
+                  const request = inbox.requestOf.get(one.id);
+                  return (
+                    <div className="inbox-later-row" key={one.id}>
+                      {drawRow(one, false)}
+                      {request ? (
+                        <button
+                          aria-label={`Bring back · ${one.title}`}
+                          className="inbox-act"
+                          disabled={bringBack.isPending}
+                          onClick={() => bringBack.mutate(request)}
+                          type="button"
+                        >
+                          Bring back
+                        </button>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </section>
+            ) : null}
+          </>
+        ) : (
+          rows.map((one) => drawRow(one, false))
+        )}
+      </div>
+      {undo.shown ? (
+        <UndoBar
+          onClose={undo.dismissBar}
+          onHold={undo.hold}
+          onUndo={undo.undo}
+          title={undo.shown.value.title}
+        />
+      ) : null}
+    </main>
+  );
+}
+
+function rowElement(root: HTMLElement | null, key: string): HTMLElement | null {
+  return (
+    root?.querySelector<HTMLElement>(
+      `article[data-entry-key="${CSS.escape(key)}"]`,
+    ) ?? null
+  );
+}

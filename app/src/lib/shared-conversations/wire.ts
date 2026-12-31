@@ -16,7 +16,9 @@ import type {
 /** What happened to the conversation, as a membership line says it. */
 export type MembershipEvent = {
   /**
-   * `added`, `removed`, `left`, `bot_added`, `bot_removed` or `started_from`; the list can grow, and
+   * `added`, `removed`, `left`, `bot_added`, `bot_removed`, `started_from`, `joined` or
+   * `owner_changed` (`actorId` made `personId` the owner) or `took_over` (`actorId` took the
+   * conversation over, and drives it now); the list can grow, and
    * a line with an action the app doesn't know is drawn from the server's own sentence (`text`).
    */
   action: string;

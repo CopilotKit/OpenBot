@@ -32,11 +32,14 @@ export function VoiceCallWidget({
   call,
   name,
   avatarSeed,
+  finish,
   taskRunning,
 }: {
   call: ReturnType<typeof useVoiceCall>;
   name: string;
   avatarSeed: string;
+  /** The finish somebody chose for the Bot, drawn with its seed. */
+  finish: string | null | undefined;
   taskRunning: boolean;
 }) {
   const { state, session, minimized, setMinimized } = call;
@@ -101,7 +104,12 @@ export function VoiceCallWidget({
       </div>
       {minimized ? (
         <div className="flex items-center gap-3">
-          <AbstractAvatar name={name} seed={avatarSeed} size={32} />
+          <AbstractAvatar
+            finish={finish}
+            name={name}
+            seed={avatarSeed}
+            size={32}
+          />
           <span className="min-w-0 flex-1 truncate text-sm">{name}</span>
           <Button
             aria-label="Expand voice call"
@@ -133,7 +141,12 @@ export function VoiceCallWidget({
                 state.speaking && "ring-primary/40",
               )}
             >
-              <AbstractAvatar name={name} seed={avatarSeed} size={40} />
+              <AbstractAvatar
+                finish={finish}
+                name={name}
+                seed={avatarSeed}
+                size={40}
+              />
             </div>
             <div className="min-w-0 flex-1">
               {connecting ? (

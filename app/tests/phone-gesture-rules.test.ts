@@ -1,4 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import {
+  EDGE_BACK_LIMIT,
+  edgeBackCompletes,
+  edgeBackCueTop,
+  edgeBackPosition,
+  edgeBackStarts,
+} from "@/lib/phone/edge-back";
 import { type ViewportFacts, viewportState } from "@/lib/phone/phone-viewport";
 import { readingStep } from "@/lib/phone/reading-header";
 import {
@@ -12,8 +19,8 @@ import {
 
 /*
  * The new design's phone rules, held to the design's own numbers (the prototype's phoneGestures,
- * reading and trackViewport): pulling a sheet down, the header stepping aside while reading, and the
- * keyboard states. Real phones' sizes: an iPhone upright (390x844) and on its side (844x390).
+ * reading and trackViewport): pulling a sheet down, the swipe that goes Back, the header stepping
+ * aside while reading, and the keyboard states. Real phones' sizes: an iPhone upright (390x844) and on its side (844x390).
  */
 
 describe("pulling a sheet down", () => {
@@ -58,6 +65,39 @@ describe("pulling a sheet down", () => {
   test("the spring back starts no faster than the design allows", () => {
     expect(pullSpringSpeed(-2000)).toBe(-900);
     expect(pullSpringSpeed(1000)).toBe(320);
+  });
+});
+
+describe("the swipe that goes Back", () => {
+  test("starts 24px in or further, never past half the screen or 210px", () => {
+    expect(edgeBackStarts(23, 390)).toBe(false);
+    expect(edgeBackStarts(24, 390)).toBe(true);
+    expect(edgeBackStarts(195, 390)).toBe(true);
+    expect(edgeBackStarts(196, 390)).toBe(false);
+    // On its side, 844 wide: 210px at most.
+    expect(edgeBackStarts(210, 844)).toBe(true);
+    expect(edgeBackStarts(211, 844)).toBe(false);
+  });
+
+  test("the cue follows the finger to 76px, then gives a sixth as much, 28px at most", () => {
+    expect(edgeBackPosition(50)).toBe(50);
+    expect(edgeBackPosition(EDGE_BACK_LIMIT)).toBe(76);
+    expect(edgeBackPosition(126)).toBeCloseTo(84);
+    expect(edgeBackPosition(1000)).toBe(104);
+  });
+
+  test("let go at 76px, or fast past 36px, it goes back; moving back left, it never does", () => {
+    expect(edgeBackCompletes(76, 0)).toBe(true);
+    expect(edgeBackCompletes(75, 0)).toBe(false);
+    expect(edgeBackCompletes(37, 641)).toBe(true);
+    expect(edgeBackCompletes(36, 2000)).toBe(false);
+    expect(edgeBackCompletes(90, -481)).toBe(false);
+  });
+
+  test("the cue sits level with the finger, clear of the header and the foot", () => {
+    expect(edgeBackCueTop(400, 844)).toBe(379);
+    expect(edgeBackCueTop(40, 844)).toBe(64);
+    expect(edgeBackCueTop(840, 844)).toBe(770);
   });
 });
 

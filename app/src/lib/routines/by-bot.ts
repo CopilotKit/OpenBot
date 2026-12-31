@@ -15,12 +15,14 @@ export type RowTone = "running" | "warning" | "muted" | "normal";
 /** The one fact a row says about itself, and how loudly. */
 export type RowFact = { text: string; tone: RowTone };
 
-type BotName = Pick<AgentProfile, "id" | "name" | "avatarSeed">;
+type BotName = Pick<AgentProfile, "id" | "name" | "avatarSeed" | "finish">;
 
 export type BotGroup = {
   botId: string;
   name: string;
   seed: string;
+  /** The finish somebody chose for the Bot, drawn with its seed. */
+  finish: string | null | undefined;
   hidden: boolean;
   /** Whether a Bot list knows this Bot; false for "A Bot", one only a row names. */
   known: boolean;
@@ -216,7 +218,13 @@ export function routinesByBot(
   const listed = new Set([...shown, ...hidden].map((bot) => bot.id));
   const strays = [...new Set(rows.map((row) => row.agentId))]
     .filter((botId) => !listed.has(botId))
-    .map((botId) => ({ id: botId, name: "A Bot", avatarSeed: botId }));
+    // No list has the Bot, so there is no record of a finish: it is drawn from its id.
+    .map((botId) => ({
+      id: botId,
+      name: "A Bot",
+      avatarSeed: botId,
+      finish: null,
+    }));
   // Right after a hide or an unhide a Bot can be in both lists for a moment: it is one group, in
   // the shown position.
   const shownIds = new Set(shown.map((bot) => bot.id));
@@ -235,6 +243,7 @@ export function routinesByBot(
             botId: bot.id,
             name: bot.name,
             seed: bot.avatarSeed,
+            finish: bot.finish,
             hidden,
             known,
             rows: sortedRows(mine),

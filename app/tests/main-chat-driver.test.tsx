@@ -1,22 +1,44 @@
-import { conversationPath, problem } from "./conversations-api";
-
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { cleanup, render, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Composer } from "@/components/channels/composer/composer";
 import { MessageOptions } from "@/components/channels/composer/message-options";
+import { forgetOutgoing } from "@/components/channels/composer/outgoing";
+import {
+  conversationQueueKey,
+  forgetQueuedMessages,
+  setQueuedIn,
+} from "@/components/channels/composer/queue-store";
+import {
+  conversationDraftKey,
+  hasUnsentDraft,
+  putWordsInBox,
+} from "@/components/channels/composer/saved-draft";
 import {
   type MainChatViewInput,
   useMainChatView,
 } from "@/components/main-chat/use-main-chat-view";
+import { authKeys } from "@/lib/auth/queries";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import {
   type DeploymentCapabilities,
   deploymentKeys,
 } from "@/lib/deployment/queries";
-import { currentOrganizationId } from "@/lib/organizations/current";
+import {
+  currentOrganizationId,
+  setCurrentOrganization,
+} from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { conversationPath, problem } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -35,15 +57,18 @@ import { settleReactWork } from "./settle-react-work";
  */
 const NativeResponse = globalThis.Response;
 const SUBTHREAD = "sub-pricing";
-const LEDGER = { id: "ledger", name: "Ledger", seed: "ledger" };
+const LEDGER = { id: "ledger", name: "Ledger", seed: "ledger", finish: null };
 
 type Driven = { driver: string; tookOver: boolean; run: number };
 let server: Driven;
 let asked: { path: string; body: unknown }[] = [];
+/** Uploads in the air, each waiting to be let land. */
+const uploads: (() => void)[] = [];
 let originalFetch: typeof fetch;
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
+  setCurrentOrganization("org-1");
   originalFetch = globalThis.fetch;
   globalThis.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -90,6 +115,23 @@ beforeAll(() => {
         return change("person", true);
       if (url.pathname === conversationPath(SUBTHREAD, "/hand-back"))
         return change("bot", false);
+      // A file put on the box: held in the air until the test lets it land.
+      if (
+        url.pathname === conversationPath(SUBTHREAD, "/attachments") &&
+        method === "POST"
+      ) {
+        const file = (init?.body as FormData | undefined)?.get("file") as File;
+        await new Promise<void>((resolve) => uploads.push(resolve));
+        return NativeResponse.json(
+          {
+            id: `row-${file.name}`,
+            name: file.name,
+            mimeType: "text/plain",
+            sizeBytes: file.size,
+          },
+          { status: 201 },
+        );
+      }
       return problem(404, "Not here.");
     },
     { preconnect: () => undefined },
@@ -99,8 +141,17 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   asked = [];
+  for (const land of uploads.splice(0)) land();
+  forgetQueuedMessages();
+  forgetOutgoing();
+  window.localStorage.clear();
   queryClient.clear();
 });
+
+/** Somebody signed in (in the organization set up front): what the box keeps its draft and queue under. */
+function signIn() {
+  queryClient.setQueryData(authKeys.currentUser(), { id: "person-1" });
+}
 
 afterAll(async () => {
   await settleReactWork();
@@ -110,6 +161,7 @@ afterAll(async () => {
 
 /** The redesign on, and a server that offers main chats, as getDeployment says them. */
 function offerMainChats() {
+  signIn();
   queryClient.setQueryData(
     deploymentKeys.redesign(currentOrganizationId()),
     true,
@@ -129,19 +181,12 @@ const NO_EVENTS: MainChatViewInput["agent"] = {
 const BOTS = new Map([[LEDGER.id, LEDGER]]);
 
 /** What the conversation screen draws from the view: the stack, then the bar or the box with its +. */
-function Screen({
-  channel,
-  queued,
-}: {
-  channel: AgentChannel;
-  queued: number;
-}) {
+function Screen({ channel }: { channel: AgentChannel }) {
   const view = useMainChatView({
     channel,
     agent: NO_EVENTS,
     messages: [],
     bots: BOTS,
-    queued,
   });
   return (
     <div>
@@ -161,26 +206,34 @@ function Screen({
   );
 }
 
-function Subthread({ queued = 0 }: { queued?: number }) {
+function Subthread() {
   const channel = useQuery(channelQueryOptions(SUBTHREAD)).data;
-  return channel ? <Screen channel={channel} queued={queued} /> : null;
+  return channel ? <Screen channel={channel} /> : null;
 }
 
-function draw(queued = 0) {
+function draw() {
   offerMainChats();
-  const view = render(
+  return render(
     <QueryClientProvider client={queryClient}>
-      <Subthread queued={queued} />
+      <Subthread />
     </QueryClientProvider>,
   );
-  return Object.assign(view, {
-    queue: (count: number) =>
-      view.rerender(
-        <QueryClientProvider client={queryClient}>
-          <Subthread queued={count} />
-        </QueryClientProvider>,
-      ),
-  });
+}
+
+/**
+ * A message waiting in the subthread's queue, where its message box parks one (`queueKey`, under the
+ * same name the conversation screen gives it), or the queue emptied.
+ */
+function queue(count: number) {
+  setQueuedIn(
+    conversationQueueKey(SUBTHREAD),
+    Array.from({ length: count }, (_, index) => ({
+      id: `queued-${index}`,
+      text: "Use the March numbers.",
+      commandIds: [],
+      attachments: [],
+    })),
+  );
 }
 
 test("a subthread its Bot drives shows who is driving in place of the box; Take over gives the person the box", async () => {
@@ -233,9 +286,19 @@ test("a take over another tab beat is refused in the server's words, and the sub
   ]);
 });
 
-test("Hand back waits while a message is queued, then hands the subthread back with what to do next", async () => {
+/*
+ * FOUND WIRING THE DESIGN'S HAND BACK RULES: the dialog took the queued count and the unsent draft as
+ * inputs, and the conversation screen never passed them, so it let a hand back go with a message
+ * still queued (the server then refused it) and never said the draft stays. These read the queue and
+ * the draft from where the message box keeps them, as the screen does.
+ */
+test("Hand back waits while a message is queued, says the draft stays, then hands the subthread back with what to do next", async () => {
   server = { driver: "person", tookOver: true, run: 4 };
-  const view = draw(1);
+  signIn();
+  queue(1);
+  // Something typed in the subthread's box and not sent.
+  putWordsInBox(conversationDraftKey(SUBTHREAD), "Also check the footer");
+  const view = draw();
   const user = userEvent.setup({ document });
   await user.click(
     await view.findByRole("button", { name: "Message options" }),
@@ -253,10 +316,17 @@ test("Hand back waits while a message is queued, then hands the subthread back w
       .getByRole("button", { name: "Hand back" })
       .hasAttribute("disabled"),
   ).toBe(true);
+  // The design's "Preserve a personal unsent draft": what the person typed stays, and it says so.
+  expect(dialog.textContent).toContain("Your draft stays here.");
+  // Pressed anyway, through the form: nothing goes to the server while a message waits.
+  await user.type(
+    within(dialog).getByRole("textbox", { name: "Instructions (optional)" }),
+    "{Enter}",
+  );
   expect(asked).toEqual([]);
 
   // The queued message goes; now it can.
-  view.queue(0);
+  act(() => queue(0));
   await waitFor(() =>
     expect(
       within(dialog)
@@ -279,4 +349,145 @@ test("Hand back waits while a message is queued, then hands the subthread back w
   expect(view.getByRole("status").textContent).toBe(
     "Ledger is driving this subthread.",
   );
+  // Handing back sent nothing of the draft, and kept it.
+  expect(hasUnsentDraft(conversationDraftKey(SUBTHREAD))).toBe(true);
+});
+
+/** The conversation screen with the real message box: its + carries the view's rows. */
+function BoxScreen({
+  channel,
+  send,
+}: {
+  channel: AgentChannel;
+  send: () => Promise<void>;
+}) {
+  const view = useMainChatView({
+    channel,
+    agent: NO_EVENTS,
+    messages: [],
+    bots: BOTS,
+  });
+  return (
+    <div>
+      {view.aboveComposer}
+      <Composer
+        channelId={SUBTHREAD}
+        compact
+        menuRows={view.composerMenuRows ?? []}
+        onSubmit={send}
+      />
+    </div>
+  );
+}
+
+function WithTheBox({ send }: { send: () => Promise<void> }) {
+  const channel = useQuery(channelQueryOptions(SUBTHREAD)).data;
+  return channel ? <BoxScreen channel={channel} send={send} /> : null;
+}
+
+/** Open Hand back from the box's +, and the dialog it opens. */
+async function openHandBack(
+  view: ReturnType<typeof render>,
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  await user.click(
+    await view.findByRole("button", { name: "Message options" }),
+  );
+  await user.click(
+    await view.findByRole("menuitem", { name: /Hand back to Ledger/ }),
+  );
+  return view.findByRole("dialog", { name: /^Hand back to\s*Ledger\s*\?$/ });
+}
+
+/*
+ * The design: "While an outgoing item is queued, committed without a receipt or still uploading,
+ * block Hand back with the precise reason." Driven through the real message box: a file put on it
+ * whose upload hasn't landed, then a Send the server hasn't yet taken.
+ */
+test("Hand back waits for a file still uploading and a message still sending in the box, and says which", async () => {
+  server = { driver: "person", tookOver: true, run: 4 };
+  offerMainChats();
+  let taken: (() => void) | undefined;
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <WithTheBox
+        send={() =>
+          new Promise<void>((resolve) => {
+            taken = resolve;
+          })
+        }
+      />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup({ document });
+  await view.findByRole("button", { name: "Message options" });
+  const form = view.container.querySelector("form") as HTMLFormElement;
+  fireEvent.drop(form, {
+    dataTransfer: {
+      files: [new File(["hello"], "notes.txt", { type: "text/plain" })],
+      items: [],
+      types: ["Files"],
+    },
+  });
+  await waitFor(() => expect(uploads).toHaveLength(1));
+
+  // Uploading: said, and Hand back is off.
+  let dialog = await openHandBack(view, user);
+  const handBackButton = () =>
+    within(dialog).getByRole("button", { name: "Hand back" });
+  expect(within(dialog).getByRole("alert").textContent).toContain("uploading");
+  expect(handBackButton().hasAttribute("disabled")).toBe(true);
+  // The upload lands: nothing holds it now.
+  act(() => {
+    for (const land of uploads.splice(0)) land();
+  });
+  await waitFor(() => expect(within(dialog).queryByRole("alert")).toBeNull());
+  expect(handBackButton().hasAttribute("disabled")).toBe(false);
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+  // The file is sent, and the server hasn't taken it yet.
+  await waitFor(() =>
+    expect(
+      (view.getByLabelText("Send message") as HTMLButtonElement).disabled,
+    ).toBe(false),
+  );
+  fireEvent.submit(form);
+  await waitFor(() => expect(taken).toBeDefined());
+  dialog = await openHandBack(view, user);
+  expect(within(dialog).getByRole("alert").textContent).toContain("sending");
+  expect(handBackButton().hasAttribute("disabled")).toBe(true);
+  expect(asked).toEqual([]);
+
+  // Taken: Hand back can go.
+  act(() => taken?.());
+  await waitFor(() => expect(within(dialog).queryByRole("alert")).toBeNull());
+  await user.click(handBackButton());
+  await waitFor(() =>
+    expect(view.queryByRole("dialog", { name: /^Hand back to/ })).toBeNull(),
+  );
+  expect(asked.map((one) => one.path)).toEqual([
+    conversationPath(SUBTHREAD, "/hand-back"),
+  ]);
+});
+
+test("with nothing queued and nothing typed, Hand back can go at once and says nothing about a draft", async () => {
+  server = { driver: "person", tookOver: true, run: 4 };
+  const view = draw();
+  const user = userEvent.setup({ document });
+  await user.click(
+    await view.findByRole("button", { name: "Message options" }),
+  );
+  await user.click(
+    await view.findByRole("menuitem", { name: /Hand back to Ledger/ }),
+  );
+  const dialog = await view.findByRole("dialog", {
+    name: /^Hand back to\s*Ledger\s*\?$/,
+  });
+  expect(within(dialog).queryByRole("alert")).toBeNull();
+  expect(dialog.textContent).not.toContain("draft");
+  expect(
+    within(dialog)
+      .getByRole("button", { name: "Hand back" })
+      .hasAttribute("disabled"),
+  ).toBe(false);
 });

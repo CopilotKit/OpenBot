@@ -1,5 +1,4 @@
 import type { ComponentType } from "react";
-import { ChannelAvatar } from "@/components/channels/avatar";
 import { Badge } from "@/components/gallery/frame";
 import {
   IconArrowsVertical,
@@ -15,6 +14,7 @@ import { finishAttributes } from "@/lib/finish";
 import { cn } from "@/lib/utils";
 import { AdminChangeCard, CardLabel, CardRows } from "./admin-card-parts";
 import { type ChangeView, changeViewOf } from "./admin-tool-results";
+import { type CardBot, CardBotOrb, cardBotOf, useBotColour } from "./card-bot";
 import {
   NoteLine,
   NothingListed,
@@ -34,14 +34,8 @@ import { SettingsReadCard } from "./settings-read-card";
  * reload, and for a Bot connected over AG-UI as for a built-in one. Stacked for the chat column.
  */
 
-export type ArrangedBot = {
-  id: string;
-  name: string;
-  pinned: boolean;
-  /** What the Bot's colour is drawn from: its orb's seed, and the finish it saved, if any. */
-  seed: string;
-  finish: string | null;
-};
+/** A Bot in the order, with its seed and saved finish where the server sends them (`CardBot`). */
+export type ArrangedBot = CardBot & { pinned: boolean };
 export type ArrangedGroup = {
   id: string;
   name: string;
@@ -69,14 +63,10 @@ const text = (value: unknown): string =>
 function botOf(value: unknown): ArrangedBot | undefined {
   if (!isObject(value)) return undefined;
   const id = text(value.botId) || text(value.id);
-  if (!id) return undefined;
-  return {
-    id,
-    name: text(value.name) || "A Bot",
-    pinned: value.pinned === true,
-    seed: text(value.avatarSeed) || id,
-    finish: text(value.finish) || null,
-  };
+  const bot = id
+    ? cardBotOf({ ...value, id, name: text(value.name) || "A Bot" })
+    : undefined;
+  return bot ? { ...bot, pinned: value.pinned === true } : undefined;
 }
 
 function groupOf(value: unknown): ArrangedGroup | undefined {
@@ -316,6 +306,7 @@ function BotRow({
   changed: boolean;
   inGroup?: boolean;
 }) {
+  const colour = useBotColour(bot);
   return (
     <div
       className={cn(
@@ -324,12 +315,12 @@ function BotRow({
         // What moved is marked as the rail marks a selected Bot, in that Bot's colour.
         changed && "bg-bot-selected",
       )}
-      {...finishAttributes(bot.seed, bot.finish)}
+      {...(colour ? finishAttributes(colour.seed, colour.finish) : {})}
       data-bot={bot.id}
       data-changed={changed ? "" : undefined}
       data-pinned={bot.pinned ? "" : undefined}
     >
-      <ChannelAvatar participantIds={[bot.id]} size={24} />
+      <CardBotOrb bot={bot} size={24} />
       <span className="min-w-0 flex-1 truncate text-sm">{bot.name}</span>
       {bot.pinned ? (
         <IconPinFilled

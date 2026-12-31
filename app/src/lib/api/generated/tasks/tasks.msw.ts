@@ -341,6 +341,10 @@ export const getKeepTaskOpenResponseMock = (): TaskListEntry => ({
   raisedAt: "2026-12-09T09:40:00Z",
   updatedAt: "2026-12-09T10:12:00Z",
   doneAt: null,
+  result: {
+    text: "Hi Dana, thanks for the renewal note. We can hold this year's price for a two-year term, with the support upgrade included.",
+    label: null,
+  },
 });
 
 export const getAnswerPausedRunResponseMock = (): PausedRunAnswer => ({
@@ -434,6 +438,10 @@ export const getRestoreTaskListEntryResponseMock = (): TaskListEntry => ({
   raisedAt: "2026-12-09T09:40:00Z",
   updatedAt: "2026-12-09T10:12:00Z",
   doneAt: null,
+  result: {
+    text: "Hi Dana, thanks for the renewal note. We can hold this year's price for a two-year term, with the support upgrade included.",
+    label: null,
+  },
 });
 
 export const getListTaskListHistoryResponseMock = (): TaskListHistoryPage => ({

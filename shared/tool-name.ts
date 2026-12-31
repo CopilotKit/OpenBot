@@ -736,11 +736,13 @@ export function settingsAsk(
     case "manage_chief_of_staff":
       return (
         {
-          set_up: "set up your Chief of Staff",
-          change_coverage: "change which Bots your Chief of Staff hears from",
-          change_instructions: "change your Chief of Staff's instructions",
-          reset_instructions: "reset your Chief of Staff's instructions",
-        }[String(asked)] ?? "change your Chief of Staff"
+          set_up: "set up your checks across Bots",
+          change_coverage: "change which Bots your checks across Bots include",
+          change_instructions:
+            "change what matters to you in your checks across Bots",
+          reset_instructions:
+            "reset what matters to you in your checks across Bots",
+        }[String(asked)] ?? "change your checks across Bots"
       );
     case "manage_tasks_list":
       return (
@@ -750,13 +752,18 @@ export function settingsAsk(
           reopen: "reopen a task",
           retry: "try a task again",
           stop: "stop a task",
-        }[String(asked)] ?? "change your Tasks list"
+          // The Inbox's own actions, as its buttons and the tool's card say them.
+          dismiss: "dismiss something from review",
+          restore: "bring something back to review",
+          put_off_request: "save a request for Later",
+          bring_back_request: "bring a request back from Later",
+        }[String(asked)] ?? "change your Inbox"
       );
     case "manage_morning_brief":
       return "change your morning brief";
     // The Proactivity Activity tab's Raise, as its card says it.
     case "raise_held_back_item":
-      return "raise what your Chief of Staff held back";
+      return "raise what your checks across Bots held back";
     // A proactive check's Wakes when, as the Bot's Proactivity tab and its card say it.
     case "manage_event_wake_ups":
       return (
@@ -823,6 +830,18 @@ export function settingsAsk(
           remove_person: "take someone out of a group conversation",
           leave: "leave a group conversation",
         }[String(asked)] ?? "change your conversations"
+      );
+    // The new design's Bot rail, as its own menus say each change.
+    case "arrange_my_bots":
+      return (
+        {
+          move: "move a Bot in your Bots",
+          create_group: "make a group of your Bots",
+          rename_group: "rename a group of your Bots",
+          fold_group: "fold or unfold a group of your Bots",
+          move_group: "move a group of your Bots",
+          remove_group: "remove a group of your Bots",
+        }[String(asked)] ?? "arrange your Bots"
       );
     // A shared conversation's jobs, as its People list and its Bot lines say them.
     case "manage_shared_conversation":

@@ -111,10 +111,16 @@ describe("who drives a subthread", () => {
     );
   });
 
-  test("Hand back waits for a call to end and the queue to empty", () => {
-    expect(handBackBlocked({ inCall: true, queued: 0 })).not.toBeNull();
-    expect(handBackBlocked({ inCall: false, queued: 2 })).not.toBeNull();
-    expect(handBackBlocked({ inCall: false, queued: 0 })).toBeNull();
+  test("Hand back waits for a call, the queue, a message still sending and files still uploading", () => {
+    const free = { inCall: false, queued: 0, sending: false, uploading: 0 };
+    expect(handBackBlocked(free)).toBeNull();
+    for (const held of [
+      { inCall: true },
+      { queued: 2 },
+      { sending: true },
+      { uploading: 1 },
+    ])
+      expect(handBackBlocked({ ...free, ...held })).not.toBeNull();
   });
 
   test("the bar's review button and the dialog name what still waits", () => {

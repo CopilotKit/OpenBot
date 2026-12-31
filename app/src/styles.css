@@ -18,6 +18,8 @@
  */
 @import "./typeset.css";
 @import "./bot-markdown.css";
+/* The new design's Inbox (under data-redesign only). */
+@import "./components/inbox/inbox.css";
 /* The new design's frame; draws nothing unless <html data-redesign> is set. */
 @import "./components/redesign-shell/shell.css";
 /* The new design's decision dock above the message box, drawn only where it is offered. */
@@ -28,6 +30,15 @@
 @import "./components/bots/finish-picker.css";
 /* The new design's New Bot dialog and a new Bot's first greeting. */
 @import "./components/bots/bot-maker.css";
+/* The computer panel, its request card and its confirm, in the new design. */
+@import "./components/computer/computer.css";
+/* Bot settings in the new design's side panel. */
+@import "./components/bot-settings/bot-settings.css";
+/* A configuration page in the new design, and its switch; draws nothing without data-redesign. */
+@import "./components/layout/redesign-page.css";
+@import "./components/settings-frame/settings-frame.css";
+/* The new design's first visit: onboarding's card, drawn only where the new design is offered. */
+@import "./components/onboarding/first-visit.css";
 
 /*
  * Streamdown draws a Bot's prose, and Tailwind only ships classes it can see used. Its markup lives

@@ -57,7 +57,12 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     requests: tasksWaitingRequests(),
   });
   if (approvals) return approvals;
-  if (path === DEPLOYMENT_PATH) return Response.json(deploymentBody());
+  // Inbox's jobs are drawn where the new design is on; the Tasks list's where it is off.
+  if (path === DEPLOYMENT_PATH)
+    return Response.json({
+      ...deploymentBody(),
+      redesign: location.pathname.startsWith("/conversation/inbox-"),
+    });
   return Response.json({ detail: "Not found." }, { status: 404 });
 }) as typeof fetch;
 

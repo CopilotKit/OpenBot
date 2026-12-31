@@ -14,7 +14,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { failureSaid } from "@/lib/load-failure";
 import {
   HAND_BACK_NOTE_MAX,
-  handBackBlocked,
   handBackDetail,
   type Waiting,
 } from "@/lib/main-chat/driver";
@@ -26,8 +25,8 @@ import { useHandBack } from "@/lib/main-chat/mutations";
  *
  * The design's hand-back dialog: "Hand back to {Bot}?", what will happen (an approval still needs
  * their decision, a question stays open, the computer stays as it is, the draft stays here), and an
- * optional instruction of up to 2000 characters. It can't go ahead during a call or with messages
- * still queued, and says which.
+ * optional instruction of up to 2000 characters. It can't go ahead during a call, with messages still
+ * queued, a message still sending or a file still uploading, and says which.
  */
 export function HandBackDialog({
   conversationId,
@@ -35,8 +34,7 @@ export function HandBackDialog({
   waiting,
   computerStep = false,
   unsent = false,
-  inCall = false,
-  queued = 0,
+  blocked,
   open,
   onOpenChange,
   onHandedBack,
@@ -47,8 +45,8 @@ export function HandBackDialog({
   computerStep?: boolean;
   /** Something is typed in the message box and not sent. */
   unsent?: boolean;
-  inCall?: boolean;
-  queued?: number;
+  /** Why it can't go now, or null (`useHandBackBlockers`): said, and the button is off. */
+  blocked: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** After the server has the subthread back with the Bot: the caller announces it. */
@@ -57,7 +55,6 @@ export function HandBackDialog({
   const formId = useId();
   const { handBack, pending, error, reset } = useHandBack(conversationId);
   const [note, setNote] = useState("");
-  const blocked = handBackBlocked({ inCall, queued });
   const detail = handBackDetail({ waiting, computerStep, unsent });
 
   useEffect(() => {

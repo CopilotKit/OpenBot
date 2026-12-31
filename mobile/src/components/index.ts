@@ -60,7 +60,13 @@ export { Segmented } from "./segmented";
 export { SheetTitle } from "./sheet-title";
 export { SkipApprovalsButton, SkipApprovalsLine } from "./skip-approvals";
 export { type CardSwipe, SwipeCard } from "./swipe-card";
-export { type SwipeAction, SwipeRow } from "./swipe-row";
+export {
+  closeSweptRow,
+  type SwipeAction,
+  SwipeRow,
+  type SweepAction,
+  SweepRow,
+} from "./swipe-row";
 export { Text, type TextVariant } from "./text";
 export { Toggle } from "./toggle";
 export {

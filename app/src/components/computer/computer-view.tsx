@@ -54,7 +54,10 @@ import {
   startComputer,
 } from "@/lib/computers/screen";
 import { useComputerControl } from "@/lib/computers/use-control";
-import { useOffersSignInBackToForm } from "@/lib/deployment/queries";
+import {
+  useOffersSignInBackToForm,
+  useRedesign,
+} from "@/lib/deployment/queries";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { useSignInAtWheel } from "@/lib/passwords/at-wheel";
 import { askForPrivateSignIn } from "@/lib/passwords/form-asked";
@@ -414,7 +417,7 @@ function BrowserWindow({
       {/* The window over the app: the browser's frame, lifted off the dimmed page under it. */}
       <div
         ref={frame}
-        className="pointer-events-auto relative flex w-full min-w-0 flex-col overflow-clip rounded-xl border border-border bg-background shadow-2xl"
+        className="computer-window-frame pointer-events-auto relative flex w-full min-w-0 flex-col overflow-clip rounded-xl border border-border bg-background shadow-2xl"
         style={width === undefined ? undefined : { width }}
       >
         {offer ? (
@@ -498,6 +501,11 @@ type Props = {
    * with Take control on it.
    */
   inCard?: boolean;
+  /**
+   * The new design's computer panel, which says who has the wheel in one block under the screen
+   * (`ComputerPanelControl`): the tile draws the screen alone, without its own strip, request lines or foot.
+   */
+  bare?: boolean;
 };
 
 export function ComputerView({
@@ -514,7 +522,9 @@ export function ComputerView({
   startupGraceMs = STARTUP_GRACE_MS,
   opensToDrive = false,
   inCard = false,
+  bare = false,
 }: Props) {
+  const redesign = useRedesign();
   const [shot, setShot] = useState<Screenshot | null>(null);
   /**
    * The last screenshot that was attempted and failed. Held, not shown: see `shownProblem` below.
@@ -1070,6 +1080,7 @@ export function ComputerView({
    * has the full-size view's own.
    */
   const stripShown =
+    !bare &&
     !settled &&
     !startBlocked &&
     !troubleShown &&
@@ -1146,11 +1157,19 @@ export function ComputerView({
    */
   const leavePrompt = (
     <Dialog open={leaving} onOpenChange={setLeaving}>
-      <DialogContent overlayClassName="bg-black/20 supports-backdrop-filter:backdrop-blur-sm">
+      <DialogContent
+        className="computer-confirm"
+        overlayClassName="bg-black/20 supports-backdrop-filter:backdrop-blur-sm"
+      >
         <DialogHeader>
-          <DialogTitle>You still have control</DialogTitle>
+          {/* The new design asks the question itself, and says what keeping it means. */}
+          <DialogTitle>
+            {redesign ? "Hand the computer back?" : "You still have control"}
+          </DialogTitle>
           <DialogDescription>
-            {`Hand control back to ${name ?? "the Bot"} so it can carry on, or keep it and come back later.`}
+            {redesign
+              ? `${name ?? "The Bot"} will wait if you keep control.`
+              : `Hand control back to ${name ?? "the Bot"} so it can carry on, or keep it and come back later.`}
           </DialogDescription>
         </DialogHeader>
         {controlProblem ? (
@@ -1214,7 +1233,10 @@ export function ComputerView({
   /** Asked when the browser is touched while the Bot drives it: take the wheel, or leave it with the Bot. */
   const offerPrompt = (
     <Dialog open={offering && canOffer} onOpenChange={setOffering}>
-      <DialogContent overlayClassName="bg-black/20 supports-backdrop-filter:backdrop-blur-sm">
+      <DialogContent
+        className="computer-confirm"
+        overlayClassName="bg-black/20 supports-backdrop-filter:backdrop-blur-sm"
+      >
         <DialogHeader>
           <DialogTitle>Take control?</DialogTitle>
           <DialogDescription>
@@ -1347,7 +1369,7 @@ export function ComputerView({
           where the card is wide in the conversation. */}
       <figure
         ref={previewRef}
-        className="@container overflow-hidden rounded-2xl border bg-background"
+        className="computer-tile @container overflow-hidden rounded-2xl border bg-background"
       >
         {/*
           The card read as a browser window: where it is, as an address bar says it (the site in ink, the rest of the
@@ -1355,7 +1377,7 @@ export function ComputerView({
           it is now rather than of a turn that is over. With no page open, whose browser it is.
         */}
         {address || name ? (
-          <figcaption className="flex h-8 items-center gap-2 border-b bg-sidebar px-3 text-xs">
+          <figcaption className="computer-address flex h-8 items-center gap-2 border-b bg-sidebar px-3 text-xs">
             {address ? (
               <span className="flex min-w-0 flex-1 items-center gap-1.5">
                 {address.secure ? (
@@ -1427,7 +1449,7 @@ export function ComputerView({
               {polledScreen}
 
               {/* Whose hands are on it, said on the picture itself. Whose computer it is, the frame above says. */}
-              {wheelHere ? (
+              {wheelHere && !bare ? (
                 <span className="absolute right-2 bottom-2 rounded-full border bg-popover px-2.5 py-1 font-medium text-popover-foreground text-xs shadow-sm">
                   You have control
                 </span>
@@ -1523,7 +1545,7 @@ export function ComputerView({
         )}
 
         {/* The request reason appears above the always-available ownership controls. */}
-        {!inCard && !driving && !settled && control?.requested ? (
+        {!inCard && !bare && !driving && !settled && control?.requested ? (
           <div
             className={`flex items-start justify-between gap-3 border-t px-3 py-2 text-sm ${statusFill.warning}`}
           >
@@ -1534,7 +1556,7 @@ export function ComputerView({
           </div>
         ) : null}
 
-        {!inCard && !settled && control?.requested ? (
+        {!inCard && !bare && !settled && control?.requested ? (
           <div className="px-3 pb-2 text-sm">
             <button
               type="button"
@@ -1642,7 +1664,7 @@ export function ComputerView({
           needs you" does: someone who closes the big view and moves on is not left with a Bot
           quietly waiting on them.
         */}
-        {!settled && driving && !control?.transitioning ? (
+        {!bare && !settled && driving && !control?.transitioning ? (
           <div
             className={`flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 ${statusFill.warning}`}
           >
@@ -1684,7 +1706,8 @@ export function ComputerView({
             aria-label="The Bot's screen"
             initialFocus={closeButton}
             finalFocus={focusAfterClose}
-            className={`fixed inset-0 z-50 flex flex-col overflow-y-auto outline-none ${settled ? "p-2 sm:p-8" : "p-2 sm:p-4"}`}
+            data-live={settled ? undefined : ""}
+            className={`computer-window fixed inset-0 z-50 flex flex-col overflow-y-auto outline-none ${settled ? "p-2 sm:p-8" : "p-2 sm:p-4"}`}
           >
             {/*
                 The dimmed app around the window: a click on it closes, as Close and Escape do, and

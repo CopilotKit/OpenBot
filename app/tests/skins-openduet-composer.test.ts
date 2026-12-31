@@ -18,11 +18,13 @@ test("OpenBot marks a conversation's composer column with its hook", () => {
   // The column is drawn once, for a conversation with one Bot and for a group.
   const columns = read("../src/components/channels/conversation-columns.tsx");
   expect(columns).toMatch(
-    /export function ComposerColumn[\s\S]*?<div\s+className="[^"]*"\s+data-slot="composer-column"\s*>\s*\{children\}/,
+    /export function ComposerColumn[\s\S]*?<div\s[^>]*data-slot="composer-column"[^>]*>[\s\S]*?\{children\}\s*<\/div>/,
   );
+  // The column may take a class of its own (the new design's shared conversation gives it one): the
+  // hook is the column's, whatever it is given.
   for (const file of ["conversation-view.tsx", "group-chat.tsx"])
     expect(read(`../src/components/channels/${file}`)).toMatch(
-      /<ComposerColumn>[\s\S]*?<Composer\b[\s\S]*?<\/ComposerColumn>/,
+      /<ComposerColumn\b[^>]*>[\s\S]*?<Composer\b[\s\S]*?<\/ComposerColumn>/,
     );
 });
 

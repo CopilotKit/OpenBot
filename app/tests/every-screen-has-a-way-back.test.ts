@@ -53,6 +53,11 @@ const NO_BACK_NEEDED: Record<string, string> = {
   "chief-of-staff.index.tsx": "the Chief of Staff's Chat tab, in the rail",
   "chief-of-staff.tasks.tsx": "the Chief of Staff's Tasks tab",
   "chief-of-staff.made.tsx": "the Chief of Staff's Made tab",
+  "inbox.tsx": "Inbox, in the rail and the phone's tab bar",
+  // Has a Back, the design's arrow in the bar over its title, with every Back's history behaviour
+  // (`useBackTo`), not drawn by `PageBackLink`.
+  "inbox_.findings.$itemId.tsx":
+    "a finding opened from Inbox: `FindingPage` draws its own Back to Inbox in the design's bar",
   "connections.index.tsx": "Apps, in the rail",
   "skills.tsx": "Skills, in the rail",
   "memory.tsx": "Memory, in the rail",

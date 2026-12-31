@@ -1,0 +1,739 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { Browser, Page } from "playwright-core";
+import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { atTestEnd } from "../../tests/support/wait-until";
+import { browserBuild } from "./browser-bundle";
+import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import geometry from "./fixtures/inbox-geometry.json";
+import {
+  type Asked,
+  FINDING_ENTRY,
+  FINDING_ID,
+  inboxReadsUnanswered,
+  NOON,
+  RESULT_ENTRY,
+  type Scene,
+  type World,
+  writesIn,
+} from "./inbox-scene";
+import { still } from "./page-still";
+import { test } from "./renderer-crash";
+
+/**
+ * THE INBOX, AS THE NEW DESIGN MEASURES IT, AND OPENING IT STARTS NOTHING.
+ *
+ * The whole app on its real route tree (inbox-app.fixture.tsx), with the server offering the new
+ * design (`redesign` on getDeployment, the `data-redesign` mark on <html>), against a stand-in for
+ * the API that answers the design's own scene (inbox-scene.ts): a Bot's finding Now, six things for
+ * Today, among them a task ready for review.
+ *
+ * - Each of the Inbox's own elements measures as the design does (app/tests/fixtures/
+ *   inbox-geometry.json, the design's measured scenes `inbox`, `result` and `finding`), at a laptop's
+ *   1440x900 and a phone's 390x844, light and dark: its box (within 1px, from the page region's own
+ *   top-left, so the rail beside it, another part's, moves nothing here), its type (size, weight,
+ *   line), its fill and ink (as sRGB numbers, whatever syntax the engine writes them in), its corner,
+ *   padding and gap.
+ * - Opening Inbox, every tab, a finding's page, a row by its address, a review opened and Back sends
+ *   the server nothing but reads: never a Chief of Staff's first look, a check, Work on it, a
+ *   routine or a goal, each of which starts a run the person pays for. The world is one where the old
+ *   Chief of Staff page would start one (it has never looked).
+ * - Work on it, with no card on file and the free trial used up, stops at the card check and sends
+ *   nothing; with a card on file it sends one Work on it and opens the conversation it names.
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/inbox-layout-browser.test.tsx
+ *
+ * Chromium by default; OPENBOT_APP_ENGINES=webkit draws it in Safari's engine. With
+ * OPENBOT_APP_SHOTS=<dir> each scene is saved as <scene>-<desktop|phone>-<light|dark>.png (a WebKit
+ * run adds -webkit), with what didn't match beside it as <scene>-<view>.json.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+const selection = process.env.OPENBOT_APP_ENGINES;
+
+const APP = join(import.meta.dir, "..");
+const ORIGIN = "http://openbot.test";
+
+type View = "desktop" | "phone";
+type Theme = "light" | "dark";
+const WINDOWS: Record<View, { width: number; height: number }> = {
+  desktop: { width: 1440, height: 900 },
+  phone: { width: 390, height: 844 },
+};
+
+/** The page region: the design's `#work`. Every box is measured from its top-left. */
+const REGION = "main[data-inbox-page]";
+
+/** The design's selector, and the page's own element it stands for, in each scene. */
+function ours(handoff: string, scene: Scene | "finding"): string {
+  const row = `${REGION} article.inbox-row`;
+  switch (handoff) {
+    case "#work":
+      return REGION;
+    case "#workTitle":
+      return `${REGION} h1#inbox-title`;
+    case "#work .wHead":
+      return `${REGION} .inbox-heading`;
+    case "#work .pTask":
+      return row;
+    case "#work .wRow":
+      return scene === "finding"
+        ? `${REGION} .inbox-finding .inbox-finding-source`
+        : `${row} .inbox-row-main`;
+    case "#work .reviewToggle":
+      return `${row} .inbox-review-toggle`;
+    case "#work .pTaskAnswer":
+      return `${REGION} .inbox-answer`;
+    default:
+      throw new Error(`no element of ours for ${handoff}`);
+  }
+}
+
+type Measured = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  size: string;
+  weight: string;
+  line: string;
+  fill: string;
+  ink: string;
+  radius: string;
+  pad: string;
+  gap: string;
+};
+type Scenes = Record<string, Record<string, Record<string, Measured>>>;
+const SCENES = (geometry as unknown as { scenes: Scenes }).scenes;
+
+let script: string;
+const browsers: [string, Browser][] = [];
+
+async function bundle(): Promise<string> {
+  const built = await browserBuild({
+    entrypoints: [join(import.meta.dir, "inbox-app.fixture.tsx")],
+    target: "browser",
+    external: ["maplibre-gl"],
+    // `@/lib/marks` is Vite's `import.meta.glob`, so no brand marks, as in the other browser tests.
+    plugins: [
+      {
+        name: "no-marks",
+        setup(build) {
+          build.onResolve({ filter: /^@\/lib\/marks$/ }, () => ({
+            path: "marks",
+            namespace: "no-marks",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "no-marks" }, () => ({
+            contents: "export const markFor = () => null;",
+            loader: "js",
+          }));
+        },
+      },
+    ],
+    define: {
+      "process.env.NODE_ENV": JSON.stringify("production"),
+      "import.meta.env.DEV": "false",
+      "import.meta.env.PROD": "true",
+      "import.meta.env.MODE": JSON.stringify("production"),
+    },
+  });
+  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const entry = built.outputs.find((output) => output.kind === "entry-point");
+  if (!entry) throw new Error("bundle has no entry point");
+  return entry.text();
+}
+
+function packageDir(name: string): string {
+  const dir = [
+    join(APP, "node_modules", name),
+    join(APP, "..", "node_modules", name),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package ${name}`);
+  return dir;
+}
+
+/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = (
+    id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]
+  ) as string;
+  const dir = packageDir(name);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const entry = pkg.exports?.[`.${id.slice(name.length)}`];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
+async function stylesheet(classes: string[]): Promise<string> {
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  return compiler.build(classes);
+}
+
+/** Styles what the page draws now (a press draws what the last stylesheet wasn't built for). */
+async function restyle(page: Page) {
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await still(page);
+}
+
+beforeAll(async () => {
+  if (!asked) return;
+  script = await bundle();
+  await launchBrowserEngines(
+    await import("playwright-core"),
+    selection,
+    browsers,
+  );
+}, 180_000);
+
+afterAll(async () => {
+  for (const [, browser] of browsers) await browser.close();
+}, BROWSER_TEARDOWN_MS);
+
+/** Every request the page made, across its loads (each load starts its own list). */
+type Opened = { page: Page; asked: () => Promise<Asked[]> };
+
+async function open(
+  engine: string,
+  path: string,
+  { view, theme, world }: { view: View; theme: Theme; world: World },
+): Promise<Opened> {
+  const browser = browsers.find(([name]) => name === engine)?.[1];
+  if (!browser) throw new Error(`no ${engine}`);
+  const phone = view === "phone";
+  const page = await browser.newPage({
+    viewport: WINDOWS[view],
+    colorScheme: theme,
+    reducedMotion: "reduce",
+    timezoneId: "UTC",
+    ...(phone ? { hasTouch: true, isMobile: engine === "chromium" } : {}),
+  });
+  atTestEnd(() => page.close());
+  page.on("pageerror", (error) => console.error(error));
+  // The scene's day, stated: rows say times of day.
+  await page.clock.setFixedTime(new Date(NOON));
+  await page.addInitScript((given) => {
+    (window as unknown as { inboxWorld: unknown }).inboxWorld = given;
+  }, world);
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  await page.route(`${ORIGIN}/**`, (route) => {
+    const at = new URL(route.request().url()).pathname;
+    if (at === "/app.js")
+      return route.fulfill({ contentType: "text/javascript", body: script });
+    const font = join(inter, at.split("/").pop() ?? "");
+    if (at.startsWith("/files/") && existsSync(font))
+      return route.fulfill({ path: font });
+    if (at.includes(".")) return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
+    });
+  });
+  const seen: Asked[] = [];
+  const take = async () => {
+    if (page.isClosed()) return;
+    seen.push(
+      ...(await page.evaluate(() =>
+        (window as unknown as { inboxAsked?: Asked[] }).inboxAsked
+          ? (window as unknown as { inboxAsked: Asked[] }).inboxAsked.splice(0)
+          : [],
+      )),
+    );
+  };
+  await page.goto(`${ORIGIN}${path}`);
+  await page.locator(REGION).waitFor();
+  await restyle(page);
+  return {
+    page,
+    asked: async () => {
+      await take();
+      return [...seen];
+    },
+  };
+}
+
+/** Each owned element's measures, from the page region's own top-left, as the design gives them. */
+async function measure(page: Page, selectors: Record<string, string>) {
+  return page.evaluate(
+    ({ selectors, region }) => {
+      const base = document.querySelector(region)?.getBoundingClientRect();
+      const out: Record<string, Record<string, unknown> | null> = {};
+      for (const [key, selector] of Object.entries(selectors)) {
+        const element = document.querySelector(selector);
+        if (!element || !base) {
+          out[key] = null;
+          continue;
+        }
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        out[key] = {
+          x: rect.left - base.left,
+          y: rect.top - base.top,
+          w: rect.width,
+          h: rect.height,
+          size: style.fontSize,
+          weight: style.fontWeight,
+          line: style.lineHeight,
+          fill: style.backgroundColor,
+          ink: style.color,
+          radius: style.borderTopLeftRadius,
+          pad: [
+            style.paddingTop,
+            style.paddingRight,
+            style.paddingBottom,
+            style.paddingLeft,
+          ].join(" "),
+          gap:
+            style.rowGap === style.columnGap
+              ? style.rowGap
+              : `${style.rowGap} ${style.columnGap}`,
+        };
+      }
+      return out;
+    },
+    { selectors, region: REGION },
+  );
+}
+
+/** A CSS colour as sRGB numbers, 0-255 and alpha 0-1, whatever syntax the engine wrote it in. */
+export function srgb(colour: string): [number, number, number, number] | null {
+  const text = colour.trim().toLowerCase();
+  if (text === "transparent") return [0, 0, 0, 0];
+  const numbers = (inside: string) =>
+    inside
+      .replace(/[,/]/g, " ")
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((part) =>
+        part.endsWith("%") ? Number.parseFloat(part) / 100 : Number(part),
+      );
+  const alphaOf = (inside: string) => {
+    const slash = inside.split("/")[1];
+    if (slash === undefined) return 1;
+    const value = slash.trim();
+    return value.endsWith("%") ? Number.parseFloat(value) / 100 : Number(value);
+  };
+  const encode = (linear: number) => {
+    const clamped = Math.min(1, Math.max(0, linear));
+    return (
+      255 *
+      (clamped <= 0.0031308
+        ? 12.92 * clamped
+        : 1.055 * clamped ** (1 / 2.4) - 0.055)
+    );
+  };
+  const fromOklab = (l: number, a: number, b: number, alpha: number) => {
+    const l1 = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+    const m1 = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+    const s1 = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
+    return [
+      encode(4.0767416621 * l1 - 3.3077115913 * m1 + 0.2309699292 * s1),
+      encode(-1.2684380046 * l1 + 2.6097574011 * m1 - 0.3413193965 * s1),
+      encode(-0.0041960863 * l1 - 0.7034186147 * m1 + 1.707614701 * s1),
+      alpha,
+    ] as [number, number, number, number];
+  };
+  const call = /^([a-z-]+)\((.*)\)$/.exec(text);
+  if (!call) return null;
+  const [, fn, inside = ""] = call;
+  if (fn === "rgb" || fn === "rgba") {
+    const commas = inside.includes(",");
+    const values = numbers(inside);
+    const [r = 0, g = 0, b = 0] = values;
+    const alpha = commas ? (values[3] ?? 1) : alphaOf(inside);
+    return [r, g, b, alpha];
+  }
+  if (fn === "color") {
+    const [space, ...rest] = inside.split(/\s+/);
+    if (space !== "srgb") return null;
+    const values = numbers(rest.join(" ").split("/")[0] ?? "");
+    const [r = 0, g = 0, b = 0] = values;
+    return [r * 255, g * 255, b * 255, alphaOf(inside)];
+  }
+  if (fn === "oklab") {
+    const [l = 0, a = 0, b = 0] = numbers(inside.split("/")[0] ?? "");
+    return fromOklab(l, a, b, alphaOf(inside));
+  }
+  if (fn === "oklch") {
+    const [l = 0, c = 0, h = 0] = numbers(inside.split("/")[0] ?? "");
+    const radians = (h * Math.PI) / 180;
+    return fromOklab(
+      l,
+      c * Math.cos(radians),
+      c * Math.sin(radians),
+      alphaOf(inside),
+    );
+  }
+  return null;
+}
+
+/** The same colour: both see-through, or each channel within 1 of 255 and alpha within 1/255. */
+function sameColour(expected: string, got: string): boolean {
+  const one = srgb(expected);
+  const other = srgb(got);
+  if (!one || !other) return false;
+  if (one[3] === 0 && other[3] === 0) return true;
+  return (
+    one
+      .slice(0, 3)
+      .every((value, at) => Math.abs(value - (other[at] ?? 0)) <= 1) &&
+    Math.abs(one[3] - other[3]) <= 1 / 255
+  );
+}
+
+const px = (value: string) =>
+  value.endsWith("px") ? Number.parseFloat(value) : Number.NaN;
+
+/** Four sides from a CSS padding shorthand. */
+function sides(value: string): string[] {
+  const [top, right = top, bottom = top, left = right] = value.split(/\s+/);
+  return [top, right, bottom, left].map((side) =>
+    side === "0" ? "0px" : (side ?? ""),
+  );
+}
+
+/** Row gap and column gap from a `gap` value. */
+function gaps(value: string): string[] {
+  const [row, column = row] = value.split(/\s+/);
+  return [row ?? "", column ?? ""];
+}
+
+/** What doesn't match, field by field, for one scene in one window and theme. */
+function differences(
+  scene: string,
+  key: string,
+  handoff: Record<string, Measured>,
+  got: Record<string, Record<string, unknown> | null>,
+): string[] {
+  const work = handoff["#work"];
+  if (!work) throw new Error(`${scene} ${key}: the design has no #work`);
+  // The page centres its column in the region, and the region's width is the frame's: the rail
+  // beside it is another part's. So across the region x is read from its middle, and a region of
+  // another width (said below, as its own line) moves nothing of the page's.
+  const region = Number(got["#work"]?.w ?? work.w);
+  const out: string[] = [];
+  const round = (value: number) => Math.round(value * 10) / 10;
+  for (const [selector, want] of Object.entries(handoff)) {
+    const have = got[selector];
+    const at = `${scene} ${key} ${selector}`;
+    if (!have) {
+      out.push(`${at}: missing`);
+      continue;
+    }
+    const inside = selector !== "#work";
+    const box = {
+      x: want.x - work.x - (inside ? work.w / 2 : 0),
+      y: want.y - work.y,
+      w: want.w,
+      h: want.h,
+    };
+    const measured = {
+      x: Number(have.x) - (inside ? region / 2 : 0),
+      y: Number(have.y),
+      w: Number(have.w),
+      h: Number(have.h),
+    };
+    for (const field of ["x", "y", "w", "h"] as const)
+      if (Math.abs(box[field] - measured[field]) > 1)
+        out.push(
+          `${at} ${field}${field === "x" && inside ? " (from the region's middle)" : ""}: expected ${round(box[field])}, got ${round(measured[field])}`,
+        );
+    for (const field of ["size", "line"] as const)
+      if (!(Math.abs(px(want[field]) - px(String(have[field]))) <= 0.01))
+        out.push(`${at} ${field}: expected ${want[field]}, got ${have[field]}`);
+    if (Number(want.weight) !== Number(have.weight))
+      out.push(`${at} weight: expected ${want.weight}, got ${have.weight}`);
+    for (const field of ["fill", "ink"] as const)
+      if (!sameColour(want[field], String(have[field])))
+        out.push(`${at} ${field}: expected ${want[field]}, got ${have[field]}`);
+    if (want.radius !== have.radius)
+      out.push(`${at} radius: expected ${want.radius}, got ${have.radius}`);
+    if (sides(want.pad).join(" ") !== sides(String(have.pad)).join(" "))
+      out.push(`${at} pad: expected ${want.pad}, got ${have.pad}`);
+    if (gaps(want.gap).join(" ") !== gaps(String(have.gap)).join(" "))
+      out.push(`${at} gap: expected ${want.gap}, got ${have.gap}`);
+  }
+  return out;
+}
+
+function save(name: string, value: unknown) {
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  writeFileSync(join(shots, name), `${JSON.stringify(value, null, 1)}\n`);
+}
+
+async function shoot(page: Page, name: string) {
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: join(shots, `${name}.png`) });
+}
+
+const WORLD: World = { scene: "inbox", usedUp: false, redesign: true };
+
+/** The For review tab, drawn with its rows. */
+const rowsDrawn = (page: Page) =>
+  page.locator(`${REGION} article.inbox-row`).first().waitFor();
+
+describe.skipIf(!asked)("the Inbox", () => {
+  for (const [engine] of selection?.includes("webkit")
+    ? [["webkit"]]
+    : [["chromium"]]) {
+    const suffix = engine === "webkit" ? "-webkit" : "";
+    for (const view of ["desktop", "phone"] as const)
+      for (const theme of ["light", "dark"] as const) {
+        const key = `${view}-${theme}`;
+
+        test(`the list measures as the design does, ${key}, in ${engine}`, async () => {
+          const { page } = await open(engine, "/inbox", {
+            view,
+            theme,
+            world: WORLD,
+          });
+          await rowsDrawn(page);
+          await restyle(page);
+          // The finding is first, Now, on the For review tab.
+          await expectSettled(() =>
+            page
+              .locator(`${REGION} article.inbox-row`)
+              .first()
+              .getAttribute("data-entry-key"),
+          ).toBe(FINDING_ENTRY);
+          const handoff = SCENES.inbox?.[key] ?? {};
+          const got = await measure(
+            page,
+            Object.fromEntries(
+              Object.keys(handoff).map((one) => [one, ours(one, "inbox")]),
+            ),
+          );
+          await shoot(page, `inbox-${key}${suffix}`);
+          const wrong = differences("inbox", key, handoff, got);
+          save(`inbox-${key}${suffix}.json`, { measured: got, wrong });
+          expect(wrong).toEqual([]);
+        }, 120_000);
+
+        test(`a review opened measures as the design does, ${key}, in ${engine}`, async () => {
+          const { page } = await open(engine, "/inbox", {
+            view,
+            theme,
+            world: { ...WORLD, scene: "result" },
+          });
+          await rowsDrawn(page);
+          const row = page.locator(
+            `${REGION} article.inbox-row[data-entry-key="${RESULT_ENTRY}"]`,
+          );
+          const toggle = row.locator(".inbox-review-toggle");
+          await expectSettled(() => toggle.getAttribute("aria-expanded")).toBe(
+            "false",
+          );
+          await toggle.click();
+          await expectSettled(() => toggle.getAttribute("aria-expanded")).toBe(
+            "true",
+          );
+          const answer = row.locator(".inbox-answer");
+          await answer.waitFor();
+          // The result, and what to do with it: mark it done, or keep it open.
+          await answer.getByRole("button", { name: "Mark done" }).waitFor();
+          await answer.getByRole("button", { name: "Keep open" }).waitFor();
+          await restyle(page);
+          const handoff = SCENES.result?.[key] ?? {};
+          const got = await measure(
+            page,
+            Object.fromEntries(
+              Object.keys(handoff).map((one) => [one, ours(one, "result")]),
+            ),
+          );
+          await shoot(page, `result-${key}${suffix}`);
+          const wrong = differences("result", key, handoff, got);
+          save(`result-${key}${suffix}.json`, { measured: got, wrong });
+          expect(wrong).toEqual([]);
+        }, 120_000);
+
+        test(`a finding's page measures as the design does, ${key}, in ${engine}`, async () => {
+          const { page } = await open(engine, `/inbox/findings/${FINDING_ID}`, {
+            view,
+            theme,
+            world: WORLD,
+          });
+          await page.locator(`${REGION} .inbox-finding`).waitFor();
+          await page.locator(`${REGION} .inbox-finding-source`).waitFor();
+          await restyle(page);
+          const handoff = SCENES.finding?.[key] ?? {};
+          const got = await measure(
+            page,
+            Object.fromEntries(
+              Object.keys(handoff).map((one) => [one, ours(one, "finding")]),
+            ),
+          );
+          await shoot(page, `finding-${key}${suffix}`);
+          const wrong = differences("finding", key, handoff, got);
+          save(`finding-${key}${suffix}.json`, { measured: got, wrong });
+          expect(wrong).toEqual([]);
+        }, 120_000);
+      }
+
+    for (const theme of ["light", "dark"] as const)
+      test(`the Now dot is the shared alert colour, ${theme}, in ${engine}`, async () => {
+        const { page } = await open(engine, "/inbox", {
+          view: "desktop",
+          theme,
+          world: WORLD,
+        });
+        await rowsDrawn(page);
+        const [dot, alert, destructive] = await page.evaluate((region) => {
+          const now = document.querySelector(
+            `${region} .inbox-subhead[data-now]`,
+          );
+          const probe = (value: string) => {
+            const one = document.createElement("i");
+            one.style.backgroundColor = value;
+            document.querySelector(region)?.append(one);
+            const got = getComputedStyle(one).backgroundColor;
+            one.remove();
+            return got;
+          };
+          return [
+            now ? getComputedStyle(now, "::before").backgroundColor : "",
+            probe("var(--alert)"),
+            probe("var(--destructive)"),
+          ];
+        }, REGION);
+        expect(sameColour(alert, dot)).toBe(true);
+        // The design's own alert, not the app's destructive red.
+        expect(sameColour(destructive, alert)).toBe(false);
+      }, 120_000);
+
+    test(`opening it, every tab, a finding, a row by its address, a review and Back read only, in ${engine}`, async () => {
+      const { page, asked: requests } = await open(engine, "/inbox", {
+        view: "desktop",
+        theme: "light",
+        world: WORLD,
+      });
+      await rowsDrawn(page);
+      // Every tab, each pressed in turn.
+      const tabs = page
+        .getByRole("group", { name: "Inbox status" })
+        .getByRole("button");
+      await expectSettled(() => tabs.count()).toBe(3);
+      for (const at of [1, 2, 0]) {
+        await tabs.nth(at).click();
+        await expectSettled(() =>
+          tabs.nth(at).getAttribute("aria-pressed"),
+        ).toBe("true");
+        await still(page);
+      }
+      // The finding's page, from its row, and back.
+      await page
+        .locator(
+          `${REGION} article.inbox-row[data-entry-key="${FINDING_ENTRY}"] .inbox-row-main`,
+        )
+        .click();
+      await page.waitForURL(`${ORIGIN}/inbox/findings/${FINDING_ID}`);
+      await page.locator(`${REGION} .inbox-finding`).waitFor();
+      await still(page);
+      await page.goBack();
+      await page.waitForURL(/\/inbox(\?.*)?$/);
+      await rowsDrawn(page);
+      // A row by its address opens in place; its review closed and opened again by pressing; Back.
+      await requests();
+      await page.goto(`${ORIGIN}/inbox?entry=task:targets`);
+      const row = page.locator(
+        `${REGION} article.inbox-row[data-entry-key="task:targets"]`,
+      );
+      await row.waitFor();
+      const toggle = row.locator(".inbox-review-toggle");
+      const expanded = (state: "true" | "false") =>
+        expectSettled(() => toggle.getAttribute("aria-expanded")).toBe(state);
+      await expanded("true");
+      await toggle.click();
+      await expanded("false");
+      await toggle.click();
+      await expanded("true");
+      await still(page);
+      await page.goBack();
+      await page.waitForLoadState("domcontentloaded");
+      await still(page);
+      const all = await requests();
+      expect(all.length).toBeGreaterThan(0);
+      expect(writesIn(all)).toEqual([]);
+      expect(
+        inboxReadsUnanswered(
+          await page.evaluate(
+            () =>
+              (window as unknown as { unanswered?: string[] }).unanswered ?? [],
+          ),
+        ),
+      ).toEqual([]);
+    }, 120_000);
+
+    test(`Work on it, with the free trial used up and no card, stops at the card and sends nothing, in ${engine}`, async () => {
+      const { page, asked: requests } = await open(
+        engine,
+        `/inbox/findings/${FINDING_ID}`,
+        { view: "desktop", theme: "light", world: { ...WORLD, usedUp: true } },
+      );
+      await page.locator(`${REGION} .inbox-finding`).waitFor();
+      // The plan is read before anybody presses anything.
+      await expectSettled(async () =>
+        (await requests()).some((one) => one.path.endsWith("/plan")),
+      ).toBe(true);
+      await still(page);
+      // The app says the trial is used up as it opens; the person puts that away first.
+      const told = page.getByRole("dialog");
+      await told.waitFor();
+      // Drawn after the page was styled: style what it draws, so it settles where it sits.
+      await restyle(page);
+      await told.getByRole("button", { name: "Not now" }).click();
+      await told.waitFor({ state: "detached" });
+      await page.getByRole("button", { name: "Work on it" }).click();
+      await page.getByRole("dialog").waitFor();
+      await still(page);
+      expect(writesIn(await requests())).toEqual([]);
+      // Still on the finding: nothing opened in its place.
+      expect(new URL(page.url()).pathname).toBe(
+        `/inbox/findings/${FINDING_ID}`,
+      );
+    }, 120_000);
+
+    test(`Work on it, with a card on file, sends one Work on it and opens its conversation, in ${engine}`, async () => {
+      const { page, asked: requests } = await open(
+        engine,
+        `/inbox/findings/${FINDING_ID}`,
+        { view: "desktop", theme: "light", world: WORLD },
+      );
+      await page.locator(`${REGION} .inbox-finding`).waitFor();
+      await expectSettled(async () =>
+        (await requests()).some((one) => one.path.endsWith("/plan")),
+      ).toBe(true);
+      await page.getByRole("button", { name: "Work on it" }).click();
+      await page.waitForURL(`${ORIGIN}/channel/conv_fix_link`);
+      await expectSettled(async () => writesIn(await requests())).toEqual([
+        `POST /api/v2/organizations/default/check-in-items/${FINDING_ID}/work-on (workOnCheckInItem: starts a paid run)`,
+      ]);
+    }, 120_000);
+  }
+});

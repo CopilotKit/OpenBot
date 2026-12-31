@@ -312,7 +312,7 @@ function pairs(page: Page) {
 /** The waiting approvals' titles: what the change does, as a person would say it. */
 const APPROVAL_TITLES: Record<string, string[]> = {
   reads: [],
-  changes: ["Change your Chief of Staff's instructions"],
+  changes: ["Change what matters to you in your checks across Bots"],
 };
 
 describe.skipIf(!asked)(

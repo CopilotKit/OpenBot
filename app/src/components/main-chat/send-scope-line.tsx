@@ -7,7 +7,7 @@ export type ScopeBot = {
   name: string;
   seed: string;
   /** The finish somebody chose for the Bot, which wins over its seed's (`botFinish`). */
-  finish?: string | null;
+  finish: string | null | undefined;
 };
 
 /**
@@ -41,7 +41,13 @@ export function SendScopeLine({
           {scope.botIds.map((id) => {
             const bot = bots.get(id);
             return bot ? (
-              <BotOrb key={id} name={bot.name} seed={bot.seed} size={16} />
+              <BotOrb
+                finish={bot.finish}
+                key={id}
+                name={bot.name}
+                seed={bot.seed}
+                size={16}
+              />
             ) : null;
           })}
         </span>

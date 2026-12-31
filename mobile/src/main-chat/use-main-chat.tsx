@@ -1,0 +1,354 @@
+/**
+ * EVERYTHING A BOT'S MAIN CHAT AND ITS SUBTHREADS ADD TO THE CONVERSATION SCREEN, IN ONE PLACE: the phone's copy of the
+ * web app's main-chat view.
+ *
+ * - The new design off (`look` false): nothing. The screen is today's, unchanged.
+ * - The new design on, without main chats from this server: the new look over today's conversation (the message box
+ *   and the person's bubbles in the Bot's finish), nothing else.
+ * - Both, in a main chat or a subthread: what to leave out of the transcript (`shownWork`), where the unread line goes
+ *   (`nextDivider`), tagging Bots in the message box and the line that says what Send will do, the bar heading the
+ *   screen, and in a subthread its Bot drives the bar with Take over in place of the box, or in one the person took
+ *   over, Hand back on the box's + menu.
+ */
+import { router } from "expo-router";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { AccessibilityInfo } from "react-native";
+import type { ConversationMessage } from "../api";
+import type { Conversation } from "../api/generated/model";
+import type { FinishedBot } from "../bot-finish";
+import type {
+  ComposerLook,
+  ComposerMenuRow,
+  ComposerTags,
+} from "../components/composer";
+import { readThroughOf, refusalSaid, takeOver } from "./api";
+import { canHandBack, composerLocked, type Waiting } from "./driver";
+import { DriverBar } from "./driver-bar";
+import { BackToBot, MainChatTitle, SubthreadTitle } from "./heading";
+import { hiddenIds, shownWork, type WorkEntry } from "./shown-work";
+import { type ChatPaint, useChatPaint } from "./paint";
+import { chatPlaceOf, drivenChat } from "./place";
+import { ScopeLine, type ScopeBot } from "./scope-line";
+import { canTag, type SendScope, sendScope } from "./send-scope";
+import {
+  type Divider,
+  type DividerLabel,
+  dividerRow,
+  nextDivider,
+} from "./unread-divider";
+import { heardTag, mergedTags, readTags } from "./work-history";
+import type { WorkTag } from "./work-tags";
+
+/** How near the newest message the person must be, in points, to have seen what arrives. */
+const FOLLOWING = 80;
+
+const ALWAYS_OPEN = () => true;
+const NEVER = () => false;
+const NO_TAGS: ReadonlyMap<string, WorkTag> = new Map();
+
+type ListedBot = FinishedBot & { name: string };
+
+export type MainChatInput = {
+  /** The new design is on for the person (`useRedesign().on`). */
+  look: boolean;
+  /** This OpenBot serves main chats (`useRedesign().mainConversations`). */
+  mainChats: boolean;
+  channelId: string;
+  conversation: Conversation | undefined;
+  /** Every Bot the person can reach, from the Bot list the screen reads. */
+  bots: readonly ListedBot[] | undefined;
+  /** The transcript as drawn, newest first. */
+  messages: readonly ConversationMessage[];
+  /** What waits on the person here: an approval on its card. */
+  waiting: Waiting;
+  /** Shows the waiting card, for the driver bar's Review button. */
+  onReview?: () => void;
+  /** Something is typed in the message box and not sent. */
+  unsent: boolean;
+};
+
+export type MainChat = {
+  /** A main chat or a subthread, with main chats served: everything below may be set. */
+  on: boolean;
+  /** The chat's own Bot, in a main chat or a subthread. */
+  leadId?: string;
+  /** A Bot's main chat (not one of its subthreads). */
+  isMain: boolean;
+  /** The message box's new look, when the new design is on. */
+  composerLook?: ComposerLook;
+  /** The Bot's paint for the person's bubbles, when the new design is on. */
+  paint?: ChatPaint;
+  /** Left out of the transcript. */
+  hidden?: ReadonlySet<string>;
+  /** The message the unread line is drawn above, and its words. */
+  divider?: { at: string; label: DividerLabel };
+  /** What Send does with the tagged Bots, or null for an ordinary message. */
+  scope: SendScope | null;
+  tags?: ComposerTags;
+  menu?: readonly ComposerMenuRow[];
+  /** The line at the top of the box. */
+  scopeLine?: ReactNode;
+  /** The driver bar, in place of the box. */
+  inPlace?: ReactNode;
+  /** A Take over the server refused, in its words. */
+  notice?: string;
+  /** The middle of the bar heading the screen. */
+  title?: ReactNode;
+  /** The start of the bar, in a subthread: Back to its Bot. */
+  back?: ReactNode;
+  /** Tell it the person sent: the tags go, and so does the unread line. */
+  onSent: () => void;
+  /** Tell it every live event on the conversation's socket: a message's work tag comes as one. */
+  hear: (event: unknown) => void;
+  /** Tell it where the list is scrolled to (an inverted list: 0 is the newest message). */
+  scrolled: (offset: number) => void;
+};
+
+export function useMainChat(input: MainChatInput): MainChat {
+  const { conversation, bots } = input;
+  const place =
+    input.look && input.mainChats && conversation
+      ? chatPlaceOf(conversation)
+      : null;
+  const leadId = place?.lead ?? conversation?.botIds[0];
+  const leadBot = bots?.find((bot) => bot.id === leadId);
+  const paint = useChatPaint(input.look ? leadBot : undefined);
+  const [tagged, setTagged] = useState<readonly string[]>([]);
+  const [live, setLive] = useState<ReadonlyMap<string, WorkTag>>(NO_TAGS);
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [divider, setDivider] = useState<Divider | null>(null);
+  const following = useRef(true);
+  const opened = useRef<string | null>(null);
+  const seen = useRef(new Set<string>());
+  // Another conversation on this screen starts again.
+  const [heldFor, setHeldFor] = useState(input.channelId);
+  if (heldFor !== input.channelId) {
+    setHeldFor(input.channelId);
+    setTagged([]);
+    setLive(NO_TAGS);
+    setNotice("");
+    setDivider(null);
+  }
+  const on = place !== null;
+
+  // Oldest first, as the rules read them: the people's and the Bots' messages, each with its work tag.
+  const read = useMemo(
+    () => (on ? readTags(input.messages) : NO_TAGS),
+    [on, input.messages],
+  );
+  const tags = useMemo(() => mergedTags(read, live), [read, live]);
+  const entries = useMemo<WorkEntry[]>(
+    () =>
+      on
+        ? input.messages
+            .filter(
+              (message) => message.role === "person" || message.role === "bot",
+            )
+            .map(
+              (message): WorkEntry => ({
+                id: message.id,
+                from: message.role === "person" ? "person" : "bot",
+                tag: tags.get(message.id) ?? null,
+              }),
+            )
+            .reverse()
+        : [],
+    [on, input.messages, tags],
+  );
+  const hidden = useMemo(
+    () => hiddenIds(shownWork(entries, ALWAYS_OPEN, NEVER)),
+    [entries],
+  );
+
+  // The unread line, in a main chat: placed once as it opens, moved only by what arrives while the person reads
+  // further up, and gone once they send.
+  const inMain = place?.kind === "main";
+  useEffect(() => {
+    if (!inMain || entries.length === 0) return;
+    if (opened.current !== input.channelId) {
+      opened.current = input.channelId;
+      seen.current = new Set(entries.map((entry) => entry.id));
+      setDivider(
+        nextDivider(null, {
+          type: "opened",
+          entries,
+          readThrough: readThroughOf(input.channelId),
+        }),
+      );
+      return;
+    }
+    const arrived = entries
+      .map((entry) => entry.id)
+      .filter((id) => !seen.current.has(id));
+    if (arrived.length === 0) return;
+    for (const id of arrived) seen.current.add(id);
+    setDivider((held) =>
+      nextDivider(held, {
+        type: "arrived",
+        entries,
+        arrived,
+        atEnd: following.current,
+      }),
+    );
+  }, [entries, inMain, input.channelId]);
+
+  const hear = useCallback(
+    (event: unknown) => setLive((held) => heardTag(held, event)),
+    [],
+  );
+  const scrolled = useCallback((offset: number) => {
+    following.current = offset < FOLLOWING;
+  }, []);
+  const onSent = useCallback(() => {
+    setTagged([]);
+    setDivider((held) => nextDivider(held, { type: "sent" }));
+  }, []);
+
+  const off: MainChat = {
+    on: false,
+    isMain: false,
+    scope: null,
+    onSent,
+    hear,
+    scrolled,
+    ...(input.look ? { composerLook: { paint: paint?.composer }, paint } : {}),
+  };
+  if (!place || !conversation) return off;
+
+  const named = (id: string): ScopeBot => {
+    const bot = bots?.find((one) => one.id === id);
+    return { id, name: bot?.name ?? "Bot", seed: bot?.avatarSeed || id };
+  };
+  const lead = named(place.lead);
+  const chat = drivenChat(conversation);
+  const scope = sendScope(place, tagged);
+  const byId = new Map(
+    [...(bots ?? []).map((bot) => bot.id), place.lead].map((id) => [
+      id,
+      named(id),
+    ]),
+  );
+  const taggable = (bots ?? [])
+    .filter((bot) => canTag(place, bot.id))
+    .map((bot) => named(bot.id));
+  const title = conversation.name;
+
+  const takeOverNow = () => {
+    setPending(true);
+    setNotice("");
+    takeOver(conversation.id, chat.run)
+      .then(() =>
+        AccessibilityInfo.announceForAccessibility(
+          `You took over ${title}. You can send a message.`,
+        ),
+      )
+      .catch((error: unknown) =>
+        setNotice(
+          refusalSaid(error, "Couldn't take over this subthread. Try again."),
+        ),
+      )
+      .finally(() => setPending(false));
+  };
+
+  return {
+    ...off,
+    on: true,
+    leadId: place.lead,
+    isMain: place.kind === "main",
+    hidden,
+    ...(divider
+      ? (() => {
+          const at = dividerRow(
+            divider,
+            entries.map((entry) => entry.id),
+            (id) => !hidden.has(id),
+          );
+          return at ? { divider: { at, label: divider.label } } : {};
+        })()
+      : {}),
+    scope,
+    tags: {
+      bots: taggable,
+      tagged: tagged.map(named),
+      onTag: (botId) =>
+        setTagged((held) => (held.includes(botId) ? held : [...held, botId])),
+      onUntag: (botId) =>
+        setTagged((held) => held.filter((id) => id !== botId)),
+    },
+    ...(scope ? { scopeLine: <ScopeLine scope={scope} bots={byId} /> } : {}),
+    ...(notice && composerLocked(chat) ? { notice } : {}),
+    ...(composerLocked(chat)
+      ? {
+          inPlace: (
+            <DriverBar
+              bot={lead}
+              waiting={input.waiting}
+              pending={pending}
+              paint={paint}
+              onTakeOver={takeOverNow}
+              {...(input.onReview ? { onReview: input.onReview } : {})}
+            />
+          ),
+        }
+      : {}),
+    ...(canHandBack(chat)
+      ? {
+          menu: [
+            {
+              id: "hand-back",
+              title: `Hand back to ${lead.name}`,
+              image: "arrow.uturn.backward",
+              onPress: () =>
+                router.push({
+                  pathname: "/hand-back",
+                  params: {
+                    channelId: conversation.id,
+                    bot: lead.name,
+                    waiting:
+                      input.waiting.kind === "none" ? "" : input.waiting.kind,
+                    unsent: input.unsent ? "1" : "",
+                  },
+                }),
+            },
+          ],
+        }
+      : {}),
+    title:
+      place.kind === "main" ? (
+        <MainChatTitle
+          bot={lead}
+          onOpenSettings={() =>
+            router.push({ pathname: "/bot", params: { botId: lead.id } })
+          }
+        />
+      ) : (
+        <SubthreadTitle title={title} />
+      ),
+    ...(place.kind === "subthread" && conversation.originConversationId
+      ? {
+          back: (
+            <BackToBot
+              botName={lead.name}
+              onPress={() =>
+                router.dismissTo({
+                  pathname: "/conversation",
+                  params: {
+                    channelId: conversation.originConversationId ?? "",
+                    agentId: lead.id,
+                  },
+                })
+              }
+            />
+          ),
+        }
+      : {}),
+  };
+}

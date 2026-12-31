@@ -12,6 +12,7 @@ import {
 import type {
   Boundaries,
   BoundariesDraft,
+  ComputerActivity,
   ComputerRestore,
   ComputerRetention,
   WorkspaceSnapshot,
@@ -107,7 +108,23 @@ export type ComputerStatus = {
   reasonCode?: string;
   /** Set when `state` is `failed`: whether starting it again may work, which is when the screen offers Try again. */
   recoverable?: boolean;
+  /** Whether it is in use now, and by what. Absent from a server older than it: then nothing is said about it. */
+  activity?: ComputerActivity;
 };
+
+/**
+ * A computer's activity (`ComputerStatus.activity`) as one of the four states this app knows: `idle`, `working` (a
+ * Bot's run is taking steps on it), `waiting` (a Bot asked the person to take over) or `held` (a person holds
+ * control). One this app doesn't know reads as `working`, as the API says.
+ */
+export function activityState(
+  activity: ComputerActivity,
+): "idle" | "working" | "waiting" | "held" {
+  const { state } = activity;
+  return state === "idle" || state === "waiting" || state === "held"
+    ? state
+    : "working";
+}
 
 /** A computer that tried to start and can't: why, and whether starting it again may work. */
 export type ComputerFailure = {

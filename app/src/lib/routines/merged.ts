@@ -30,7 +30,7 @@ export type MergedRoutine =
     };
 
 /** Whether a row is working now: on, active, not paused. Working rows come first. */
-function working(row: MergedRoutine): boolean {
+export function working(row: MergedRoutine): boolean {
   switch (row.kind) {
     case "routine":
       return row.routine.enabled;
