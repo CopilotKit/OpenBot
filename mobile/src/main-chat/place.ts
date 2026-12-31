@@ -16,7 +16,9 @@ export type PlacedConversation = Pick<
 >;
 
 /** A main chat or a subthread, with its lead Bot first; null for anything else. */
-export function chatPlaceOf(conversation: PlacedConversation): ChatPlace | null {
+export function chatPlaceOf(
+  conversation: PlacedConversation,
+): ChatPlace | null {
   const lead = conversation.botIds[0];
   if (lead === undefined) return null;
   if (conversation.main === true) return { kind: "main", lead };

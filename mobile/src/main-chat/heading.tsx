@@ -19,7 +19,10 @@ export function MainChatTitle({
   onOpenSettings: () => void;
 }) {
   return (
-    <View accessibilityRole="header" accessibilityLabel={`Chat with ${bot.name}`}>
+    <View
+      accessibilityRole="header"
+      accessibilityLabel={`Chat with ${bot.name}`}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${bot.name} settings`}

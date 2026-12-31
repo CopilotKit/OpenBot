@@ -1077,8 +1077,7 @@ function PlainConversation({
     conversation,
     bots: bots.data,
     messages: refusedIn.messages,
-    waiting:
-      waitingHere.length > 0 ? { kind: "approval" } : { kind: "none" },
+    waiting: waitingHere.length > 0 ? { kind: "approval" } : { kind: "none" },
     onReview: () =>
       router.push({ pathname: "/approvals", params: { channelId } }),
     unsent: text.trim().length > 0,
@@ -1447,7 +1446,10 @@ function PlainConversation({
         });
         mainChat.onSent();
         if (target !== channelId)
-          router.push({ pathname: "/conversation", params: { channelId: target } });
+          router.push({
+            pathname: "/conversation",
+            params: { channelId: target },
+          });
         return;
       }
       const id = Crypto.randomUUID();
@@ -1513,37 +1515,37 @@ function PlainConversation({
           <View className="flex-1">
             <SentLook.Provider value={sentLook}>
               <Transcript
-              store={store}
-              list={list}
-              newest={shownNewest}
-              readRows={readRowsNow}
-              mineItems={mineItems}
-              approvalItems={approvalItems}
-              readAnswers={readAnswers}
-              readReport={readReport}
-              botName={botName}
-              botIds={botIds ?? NO_BOTS}
-              signedIn={Boolean(session)}
-              renderItem={renderItem}
-              header={header}
-              footer={footer}
-              onLoadOlder={loadOlder}
-              sending={Boolean(sending)}
-              calls={calls}
-              carryOn={carryOn}
-              botId={agentId}
-              me={person}
-              people={people}
-              refusals={refusedIn.refusals}
-              speaker={
-                speakers.get(agentId) ??
-                speakers.get(botsHere[0]?.id ?? "") ??
-                NO_SPEAKER
-              }
-              scroll={scroll}
-              side={side}
-              stopped={stopped}
-            />
+                store={store}
+                list={list}
+                newest={shownNewest}
+                readRows={readRowsNow}
+                mineItems={mineItems}
+                approvalItems={approvalItems}
+                readAnswers={readAnswers}
+                readReport={readReport}
+                botName={botName}
+                botIds={botIds ?? NO_BOTS}
+                signedIn={Boolean(session)}
+                renderItem={renderItem}
+                header={header}
+                footer={footer}
+                onLoadOlder={loadOlder}
+                sending={Boolean(sending)}
+                calls={calls}
+                carryOn={carryOn}
+                botId={agentId}
+                me={person}
+                people={people}
+                refusals={refusedIn.refusals}
+                speaker={
+                  speakers.get(agentId) ??
+                  speakers.get(botsHere[0]?.id ?? "") ??
+                  NO_SPEAKER
+                }
+                scroll={scroll}
+                side={side}
+                stopped={stopped}
+              />
             </SentLook.Provider>
             {/* An empty conversation opens on the Bot: its orb, its name and what it does, in the middle of the page. */}
             {empty && current ? (
@@ -1663,10 +1665,7 @@ function PlainConversation({
             </View>
           </KeyboardBar>
         </Animated.View>
-        <HidingHeader
-          shown={hiding.shown}
-          back={!inPane && !mainChat.back}
-        >
+        <HidingHeader shown={hiding.shown} back={!inPane && !mainChat.back}>
           {mainChat.title ?? heading}
           {mainChat.back ? (
             <View className="absolute left-4">{mainChat.back}</View>

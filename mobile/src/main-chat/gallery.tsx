@@ -14,19 +14,15 @@ import { ScopeLine, type ScopeBot } from "./scope-line";
 import { SentBubble } from "./sent-bubble";
 import { UnreadLine } from "./unread-line";
 
-const RESEARCH: ScopeBot = { id: "research", name: "Research", seed: "research" };
+const RESEARCH: ScopeBot = {
+  id: "research",
+  name: "Research",
+  seed: "research",
+};
 const SALES: ScopeBot = { id: "sales", name: "Sales", seed: "sales" };
 const FINANCE: ScopeBot = { id: "finance", name: "Finance", seed: "finance" };
 const BOTS = new Map([RESEARCH, SALES, FINANCE].map((bot) => [bot.id, bot]));
 const none = () => {};
-
-function Caption({ children }: { children: string }) {
-  return (
-    <Text variant="caption" tone="muted" className="font-medium">
-      {children}
-    </Text>
-  );
-}
 
 export function MainChatGallery() {
   const paint = useChatPaint({ id: RESEARCH.id, avatarSeed: RESEARCH.seed });
@@ -37,15 +33,20 @@ export function MainChatGallery() {
     bots: [SALES, FINANCE],
     tagged: tagged.flatMap((id) => BOTS.get(id) ?? []),
     onTag: (id: string) => setTagged((held) => [...held, id]),
-    onUntag: (id: string) => setTagged((held) => held.filter((one) => one !== id)),
+    onUntag: (id: string) =>
+      setTagged((held) => held.filter((one) => one !== id)),
   };
   return (
     <View className="gap-4">
-      <Caption>Heading: a main chat</Caption>
+      <Text variant="caption" tone="muted">
+        Heading: a main chat
+      </Text>
       <View className="items-center">
         <MainChatTitle bot={RESEARCH} onOpenSettings={none} />
       </View>
-      <Caption>Heading: a subthread</Caption>
+      <Text variant="caption" tone="muted">
+        Heading: a subthread
+      </Text>
       <View className="flex-row items-center">
         <BackToBot botName={RESEARCH.name} onPress={none} />
         <View className="flex-1 items-center">
@@ -53,20 +54,36 @@ export function MainChatGallery() {
         </View>
         <View className="size-11" />
       </View>
-      <Caption>What Send will do</Caption>
+      <Text variant="caption" tone="muted">
+        What Send will do
+      </Text>
       <ScopeLine
         scope={{ action: "new-subthread", botIds: [SALES.id, FINANCE.id] }}
         bots={BOTS}
       />
       <ScopeLine scope={{ action: "add", botIds: [FINANCE.id] }} bots={BOTS} />
-      <Caption>Unread line</Caption>
+      <Text variant="caption" tone="muted">
+        Unread line
+      </Text>
       <UnreadLine label="since-you-left" />
       <UnreadLine label="new-messages" />
-      <Caption>Sent, in the Bot's finish</Caption>
-      <SentBubble text="Can you check the signup PRs before the release?" paint={paint} />
+      <Text variant="caption" tone="muted">
+        Sent, in the Bot's finish
+      </Text>
+      <SentBubble
+        text="Can you check the signup PRs before the release?"
+        paint={paint}
+      />
       <SentBubble text="Sending…" paint={paint} pending />
-      <Caption>Driver bar</Caption>
-      <DriverBar bot={RESEARCH} waiting={{ kind: "none" }} paint={paint} onTakeOver={none} />
+      <Text variant="caption" tone="muted">
+        Driver bar
+      </Text>
+      <DriverBar
+        bot={RESEARCH}
+        waiting={{ kind: "none" }}
+        paint={paint}
+        onTakeOver={none}
+      />
       <DriverBar
         bot={RESEARCH}
         waiting={{ kind: "approval" }}
@@ -82,7 +99,9 @@ export function MainChatGallery() {
         paint={paint}
         onTakeOver={none}
       />
-      <Caption>Message box: at rest</Caption>
+      <Text variant="caption" tone="muted">
+        Message box: at rest
+      </Text>
       <Composer
         look={look}
         value=""
@@ -92,7 +111,9 @@ export function MainChatGallery() {
         onSpeak={none}
         placeholder="Message Research"
       />
-      <Caption>Message box: ready, with a Bot tagged</Caption>
+      <Text variant="caption" tone="muted">
+        Message box: ready, with a Bot tagged
+      </Text>
       <Composer
         look={look}
         value={draft}
@@ -110,7 +131,9 @@ export function MainChatGallery() {
         }
         placeholder="Message Research"
       />
-      <Caption>Message box: a subthread its Bot drives</Caption>
+      <Text variant="caption" tone="muted">
+        Message box: a subthread its Bot drives
+      </Text>
       <Composer
         look={look}
         value=""
@@ -126,7 +149,9 @@ export function MainChatGallery() {
         }
         placeholder="Message Research"
       />
-      <Caption>Message box: taken over, Hand back on +</Caption>
+      <Text variant="caption" tone="muted">
+        Message box: taken over, Hand back on +
+      </Text>
       <Composer
         look={look}
         value=""

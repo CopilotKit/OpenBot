@@ -530,8 +530,7 @@ function NewComposer({
                   onPressAction={({ nativeEvent }) => {
                     const id = nativeEvent.event;
                     if (id === "photos" || id === "files") onAttach?.(id);
-                    else
-                      menu?.find((row) => `row:${row.id}` === id)?.onPress();
+                    else menu?.find((row) => `row:${row.id}` === id)?.onPress();
                   }}
                 >
                   <BarButton label="Add" disabled={disabled}>
@@ -614,7 +613,9 @@ function NewComposer({
                       icon={IconArrowUp}
                       size={22}
                       strokeWidth={1.85}
-                      color={ready ? "accent-accent-foreground" : "accent-muted"}
+                      color={
+                        ready ? "accent-accent-foreground" : "accent-muted"
+                      }
                     />
                   )}
                 </Pressable>

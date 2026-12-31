@@ -81,7 +81,10 @@ test("the work tags read the same", () => {
   for (const message of MAIN_CHAT)
     expect(tags.workTagOf(message)).toEqual(webTags.workTagOf(message));
   for (const [name, value] of [
-    [tags.MESSAGE_WORK_EVENT, { messageId: "m", kind: "progress", taskId: "j" }],
+    [
+      tags.MESSAGE_WORK_EVENT,
+      { messageId: "m", kind: "progress", taskId: "j" },
+    ],
     [tags.MESSAGE_WORK_EVENT, { kind: "progress" }],
     ["openbot.other", { messageId: "m", kind: "result" }],
     [tags.MESSAGE_WORK_EVENT, null],
@@ -179,7 +182,12 @@ test("what Send does with the tagged Bots, and its words, are the same", () => {
 
 test("names join the same without the engine's list format, as on a phone without it", () => {
   const ListFormat = Intl.ListFormat;
-  const lists = [[], ["Sales"], ["Sales", "Finance"], ["Sales", "Finance", "Ops"]];
+  const lists = [
+    [],
+    ["Sales"],
+    ["Sales", "Finance"],
+    ["Sales", "Finance", "Ops"],
+  ];
   const withIt = lists.map(scope.joinNames);
   try {
     (Intl as { ListFormat?: unknown }).ListFormat = undefined;
@@ -230,7 +238,17 @@ test("hidden messages leave the transcript, and the same array stays when none a
   );
   // The web app's messages: a hidden assistant message takes its steps' results with it.
   const web = [
-    { id: "a", role: "assistant" as const, toolCalls: [{ id: "call-1", type: "function" as const, function: { name: "x", arguments: "{}" } }] },
+    {
+      id: "a",
+      role: "assistant" as const,
+      toolCalls: [
+        {
+          id: "call-1",
+          type: "function" as const,
+          function: { name: "x", arguments: "{}" },
+        },
+      ],
+    },
     { id: "t", role: "tool" as const, toolCallId: "call-1", content: "done" },
     { id: "u", role: "user" as const, content: "hi" },
   ];
@@ -243,7 +261,10 @@ test("the phone reads tags from history and the socket, the live one winning", (
   const read = readTags(MAIN_CHAT);
   expect(read.get("ack")).toEqual({ kind: "ack", jobIds: ["job-1"] });
   expect(read.has("plain")).toBe(false);
-  const none = heardTag(new Map(), { type: "TEXT_MESSAGE_CONTENT", delta: "x" });
+  const none = heardTag(new Map(), {
+    type: "TEXT_MESSAGE_CONTENT",
+    delta: "x",
+  });
   expect(none.size).toBe(0);
   const live = heardTag(none, {
     type: "CUSTOM",
