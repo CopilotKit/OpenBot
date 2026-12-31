@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import type { SFSymbol } from "expo-symbols";
 import {
   Platform,
@@ -8,7 +9,9 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 import { IconButton, Text } from "./components";
-import type { TablerIcon } from "./icons";
+import { IconHome, type TablerIcon } from "./icons";
+import { HOME_HREF, type TabRoute, tabOf } from "./tabs-model";
+import { useRedesign } from "./use-redesign";
 import { sideRoom, WIDE } from "./wide";
 
 /**
@@ -103,23 +106,81 @@ export function headerActions(actions: HeaderAction[]) {
  * A tab's own screen. Its title sits at the start of the bar, level with the screen's buttons at the
  * end: on iOS drawn in the bar's left slot, with no glass of its own; on Android it is Material's top
  * app bar title. The person's account is a tab of its own, so no header carries it.
+ *
+ * With `home` (the new design, `useTabRoot`), Home leads the bar, before the title: on iOS a bar button item with
+ * SF Symbols' house, which iOS 26 sets in its glass; on Android an icon button before Material's title.
  */
-export function tabRoot(title: string, actions: HeaderAction[] = []) {
+export function tabRoot(
+  title: string,
+  actions: HeaderAction[] = [],
+  home?: () => void,
+) {
   if (Platform.OS === "ios")
     return {
       title,
       headerTitle: "",
-      headerLeft: () => <TabHeading title={title} inBar />,
+      headerLeft: () =>
+        home ? (
+          <View className="flex-row items-center gap-1">
+            <HomeButton onPress={home} />
+            <TabHeading title={title} />
+          </View>
+        ) : (
+          <TabHeading title={title} inBar />
+        ),
       unstable_headerLeftItems: () => [
+        ...(home
+          ? [
+              {
+                type: "button" as const,
+                label: HOME_LABEL,
+                accessibilityLabel: HOME_LABEL,
+                icon: { type: "sfSymbol" as const, name: "house" as const },
+                onPress: home,
+              },
+            ]
+          : []),
         {
           type: "custom" as const,
-          element: <TabHeading title={title} inBar />,
+          // Beside Home, the title follows it; alone, it lines up with the column's rows on a big screen.
+          element: <TabHeading title={title} inBar={!home} />,
           hidesSharedBackground: true,
         },
       ],
       ...headerActions(actions),
     } as const;
-  return { title, ...headerActions(actions) } as const;
+  return {
+    title,
+    ...(home ? { headerLeft: () => <HomeButton onPress={home} /> } : {}),
+    ...headerActions(actions),
+  } as const;
+}
+
+/** Home's name, for its button and a screen reader. */
+const HOME_LABEL = "Home";
+
+/** Open Home (app/home.tsx) over the tabs, from the header's Home button. */
+function goHome() {
+  router.push(HOME_HREF);
+}
+
+/** The header's Home button where the bar takes a view of the app's own (Android, and iOS before bar items). */
+function HomeButton({ onPress }: { onPress: () => void }) {
+  return <IconButton icon={IconHome} label={HOME_LABEL} onPress={onPress} />;
+}
+
+/**
+ * A tab stack's root screen options, in the design the person is offered: the tab's own title (Subthreads and Inbox
+ * in the new design, Chats and Tasks today, ./tabs-model.ts), its buttons at the end, and, in the new design, Home at
+ * the start. Each tab's stack layout calls it for its root screen:
+ *
+ *     <Stack.Screen name="bots" options={useTabRoot("(bots)", actions)} />
+ *
+ * Off, it is exactly `tabRoot(title, actions)`, today's header.
+ */
+export function useTabRoot(route: TabRoute, actions: HeaderAction[] = []) {
+  const { on } = useRedesign();
+  return tabRoot(tabOf(on, route).label, actions, on ? goHome : undefined);
 }
 
 /**

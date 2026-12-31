@@ -73,6 +73,7 @@ import {
   type DrawnSetting,
   GALLERY_SAMPLES,
 } from "../src/gallery";
+import { ShellGallery } from "../src/home/shell-gallery";
 import {
   IconAlertCircle,
   IconBell,
@@ -109,6 +110,7 @@ import {
   type MembershipEvent,
   typingLine,
 } from "../src/shared-conversation/words";
+import { SubthreadsGallery } from "../src/subthreads/gallery";
 
 const BOTS = [
   { id: "research", name: "Research", seed: "research" },
@@ -665,6 +667,9 @@ export default function Gallery() {
         <Part only={params.only} title="Bots tab (new design)">
           <BotsTabSamples />
         </Part>
+        <Part only={params.only} title="Subthreads, in the new design">
+          <SubthreadsGallery />
+        </Part>
         <Part only={params.only} title="A list's rows, to the screen's edges">
           <View className="-mx-4">
             <ListRow
@@ -1149,6 +1154,8 @@ export default function Gallery() {
             size={56}
           />
         </Part>
+        {/* The new design's shell: Home and Account (src/home/shell-gallery.tsx). */}
+        <ShellGallery only={params.only} Part={Part} />
       </ScrollScreen>
       <SearchBar
         value={query}

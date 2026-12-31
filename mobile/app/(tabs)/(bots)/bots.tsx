@@ -10,7 +10,7 @@ import {
   Screen,
   ScreenList,
 } from "../../../src/components";
-import { tabRoot } from "../../../src/header";
+import { useTabRoot } from "../../../src/header";
 import { IconPlus, IconRobot } from "../../../src/icons";
 import { RedesignedBots } from "../../../src/personal-order/bots-screen";
 import { queries } from "../../../src/queries";
@@ -32,18 +32,18 @@ function TodaysBots() {
   const pull = usePull(bots.refresh);
   // Pinned first, then the newest made or talked to, so a Bot just made is at the top.
   const listed = orderBots((bots.data ?? []).filter((bot) => !bot.hidden));
+  // With the new design off, today's header exactly.
+  const header = useTabRoot("(bots)", [
+    {
+      label: "New Bot",
+      sf: "plus",
+      icon: IconPlus,
+      onPress: () => router.push("/new-bot"),
+    },
+  ]);
   return (
     <Screen>
-      <Stack.Screen
-        options={tabRoot("Bots", [
-          {
-            label: "New Bot",
-            sf: "plus",
-            icon: IconPlus,
-            onPress: () => router.push("/new-bot"),
-          },
-        ])}
-      />
+      <Stack.Screen options={header} />
       <ScreenList
         className="flex-1"
         data={listed}

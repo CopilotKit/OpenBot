@@ -8,7 +8,7 @@ import { openMainConversation } from "../api/generated/conversations/conversatio
 import type { BotGroup, BotOrder } from "../api/generated/model";
 import { authClient } from "../auth";
 import { EmptyState, Notice, Screen } from "../components";
-import { tabRoot } from "../header";
+import { useTabRoot } from "../header";
 import { IconFolderPlus, IconPlus, IconRobot } from "../icons";
 import { openConversationWith } from "../open-conversation";
 import { queries } from "../queries";
@@ -213,6 +213,25 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
   const unitIndex = (groupId: string) =>
     units.findIndex((unit) => unit.kind === "group" && unit.id === groupId);
   const notice = bots.error ?? own.error ?? actions.refusal ?? chatError;
+  // Home, the tab's title, New group where groups can be made, New Bot.
+  const header = useTabRoot("(bots)", [
+    ...(movable
+      ? [
+          {
+            label: "New group",
+            sf: "folder.badge.plus" as const,
+            icon: IconFolderPlus,
+            onPress: () => setSheet({ kind: "new", botIds: [] }),
+          },
+        ]
+      : []),
+    {
+      label: "New Bot",
+      sf: "plus",
+      icon: IconPlus,
+      onPress: () => router.push("/new-bot"),
+    },
+  ]);
 
   return (
     <Screen>
@@ -230,25 +249,7 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
             onCancelButtonPress: () => setQuery(""),
             onClose: () => setQuery(""),
           },
-          // M1's Home button goes first here, from src/header.tsx, once it lands.
-          ...tabRoot("Bots", [
-            ...(movable
-              ? [
-                  {
-                    label: "New group",
-                    sf: "folder.badge.plus" as const,
-                    icon: IconFolderPlus,
-                    onPress: () => setSheet({ kind: "new", botIds: [] }),
-                  },
-                ]
-              : []),
-            {
-              label: "New Bot",
-              sf: "plus",
-              icon: IconPlus,
-              onPress: () => router.push("/new-bot"),
-            },
-          ]),
+          ...header,
         }}
       />
       <BotsList

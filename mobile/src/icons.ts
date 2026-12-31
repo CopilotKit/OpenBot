@@ -47,12 +47,12 @@ export { default as IconFile } from "@tabler/icons-react-native/IconFile";
 export { default as IconFilePlus } from "@tabler/icons-react-native/IconFilePlus";
 export { default as IconFileText } from "@tabler/icons-react-native/IconFileText";
 export { default as IconFolder } from "@tabler/icons-react-native/IconFolder";
-// The Bots tab in the new design (src/personal-order): the grip, the chat button, New group.
+// The Bots tab in the new design (src/personal-order): New group. Its grip is IconGripVertical, with Subthreads'.
 export { default as IconFolderPlus } from "@tabler/icons-react-native/IconFolderPlus";
-export { default as IconGripVertical } from "@tabler/icons-react-native/IconGripVertical";
 export { default as IconHandStop } from "@tabler/icons-react-native/IconHandStop";
 export { default as IconHierarchy2 } from "@tabler/icons-react-native/IconHierarchy2";
 export { default as IconHistory } from "@tabler/icons-react-native/IconHistory";
+export { default as IconHome } from "@tabler/icons-react-native/IconHome";
 export { default as IconInfoCircle } from "@tabler/icons-react-native/IconInfoCircle";
 export { default as IconKey } from "@tabler/icons-react-native/IconKey";
 export { default as IconLayoutGrid } from "@tabler/icons-react-native/IconLayoutGrid";
@@ -95,3 +95,9 @@ export { default as IconUserPlus } from "@tabler/icons-react-native/IconUserPlus
 export { default as IconUsersGroup } from "@tabler/icons-react-native/IconUsersGroup";
 export { default as IconWorld } from "@tabler/icons-react-native/IconWorld";
 export { default as IconX } from "@tabler/icons-react-native/IconX";
+// The new design's Subthreads tab (src/subthreads).
+export { default as IconArchiveOff } from "@tabler/icons-react-native/IconArchiveOff";
+export { default as IconArrowDown } from "@tabler/icons-react-native/IconArrowDown";
+export { default as IconFilter } from "@tabler/icons-react-native/IconFilter";
+export { default as IconGripVertical } from "@tabler/icons-react-native/IconGripVertical";
+export { default as IconMessage } from "@tabler/icons-react-native/IconMessage";
