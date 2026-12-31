@@ -40,6 +40,12 @@ When you move between setup screens with the keyboard, focus follows the new scr
 Cloud, **Back** from the agreement returns focus to **Get started**. You can sign out during setup
 and resume where you left off.
 
+Where your OpenBot offers the new design, setup is one card: OpenBot and what you've set up so far
+on the left, the screen you're on at the right, with **Back** (the arrow) and the dashes at its top
+and the screen's buttons at its foot. **Welcome** shows the Bots already in your workspace and how
+many there are. **Sign out** is at the card's top right. The demo calendar for OpenBot for
+Business opens in the card, under the offer. On a phone the card fills the screen.
+
 ## Home
 
 Home is where you start a new conversation. To start one, press OpenBot's orb at the top of the
