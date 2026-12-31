@@ -479,7 +479,8 @@ export function RequestsReadCard({
     { place: "review" as const, rows: requests.filter((one) => !one.later) },
     { place: "later" as const, rows: requests.filter((one) => one.later) },
   ];
-  const waiting = parts[0]?.rows.length ?? 0;
+  // A request put off for later still waits on the person: the count is every row the card shows.
+  const waiting = requests.length;
   return (
     <SettingsReadCard
       caption={
