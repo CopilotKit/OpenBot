@@ -5,15 +5,18 @@ import { cn, Icon, SweepRow, Text } from "../components";
 import { MentionCount, mentionsLabel } from "../components/mention-count";
 import {
   IconDotsVertical,
-  IconMessage,
+  IconInfoCircle,
+  IconMessageFilled,
   IconPin,
   IconPinnedOff,
   IconPlayerPause,
-  IconInfoCircle,
-  IconShieldCheck,
+  IconShieldCheckFilled,
   type TablerIcon,
 } from "../icons";
+import { type RowPaint, rowLook } from "./paint";
 import { ATTENTION_LABEL, type Attention, type ListRow } from "./sections";
+
+export type { RowPaint };
 
 /** Which section a row is drawn in. */
 export type Group = "pinned" | "review" | "rest";
@@ -30,17 +33,17 @@ export type RowActions = {
   shift: (row: ListRow, delta: -1 | 1) => void;
 };
 
-/** The glyph a row waiting on the person carries, as the design draws each. */
+/**
+ * The mark a row waiting on the person carries, as the design draws each: a solid shield for an approval and a solid
+ * speech bubble for a question (its ApprovalMark and ReplyMark), the outline info and pause glyphs for the rest.
+ */
 const ATTENTION_ICON: Record<Attention, TablerIcon> = {
-  approval: IconShieldCheck,
-  input: IconMessage,
+  approval: IconShieldCheckFilled,
+  input: IconMessageFilled,
   error: IconInfoCircle,
   offline: IconInfoCircle,
   paused: IconPlayerPause,
 };
-
-/** The row's colours from its Bot's finish (src/bot-finish.ts): its unread dot and marks, and its open fill. */
-export type RowPaint = { badge: string; selected: string };
 
 /**
  * ONE SUBTHREAD IN THE NEW DESIGN'S LIST, as the design draws the phone's row: its title on one line, at Home its Bot's
@@ -158,16 +161,22 @@ export function SubthreadListRow({
       : []),
     { name: "options", label: "All subthread options" },
   ];
+  const look = rowLook(paint, Boolean(selected));
   const body = (
     <View
       className={cn(
         "mb-0.5 flex-row items-center rounded-[3px]",
-        selected ? "" : "bg-background",
+        look.fill ? "" : "bg-background",
       )}
-      style={
-        selected && paint ? { backgroundColor: paint.selected } : undefined
-      }
+      style={look.fill ? { backgroundColor: look.fill } : undefined}
     >
+      {look.edge ? (
+        <View
+          pointerEvents="none"
+          className="absolute inset-0 rounded-[3px] border"
+          style={{ borderColor: look.edge }}
+        />
+      ) : null}
       {grip}
       <MenuView
         title={row.title}
@@ -218,14 +227,17 @@ export function SubthreadListRow({
           >
             {working && !waits ? <WorkingMark /> : null}
             {waits ? (
-              <TintedIcon icon={ATTENTION_ICON[waits]} color={paint?.badge} />
+              <TintedIcon icon={ATTENTION_ICON[waits]} color={look.mark} />
             ) : null}
             {mentions > 0 ? (
               <MentionCount count={mentions} />
             ) : unread ? (
               <View
-                className={cn("size-[7px] rounded-full", !paint && "bg-accent")}
-                style={paint ? { backgroundColor: paint.badge } : undefined}
+                className={cn(
+                  "size-[7px] rounded-full",
+                  !look.mark && "bg-accent",
+                )}
+                style={look.mark ? { backgroundColor: look.mark } : undefined}
               />
             ) : null}
           </View>
