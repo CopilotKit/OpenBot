@@ -63,6 +63,8 @@ tags:
     description: Where Bot computers may connect, for the organization and for a directory group.
   - name: Conversations
     description: A person's conversations with Bots. What a Bot is doing in one streams over a WebSocket, described in api/asyncapi.yaml; the operations here hand out what that socket needs.
+  - name: Requests
+    description: 'What a person''s Bots are waiting on them for: each question, approval and run paused at its limit as one record with its own id and version, listed per Bot and per person, answered by id and version, put off with Later, and closed with a receipt the server writes.'
   - name: Tasks
     description: 'The work a Bot does for a person in a conversation of its own: started from something a check-in found, or handed to the Bot by another. Where a task stands is read from its conversation, never stored.'
   - name: Voice
@@ -199,6 +201,8 @@ tags:
     description: A monthly spend limit on each Bot, in US dollars, against the same estimated spend Bot Admin usage gives. A Bot over its limit refuses new conversations and runs (BOT_SPEND_LIMIT_REACHED) until the first of the next month (UTC) or until an organization admin raises it; replies already running finish. Only the organization's admins set, change or remove it.
   - name: Bot Admin audit
     description: 'A Bot''s audit log and traces, for its Activity tab in Bot Admin: its conversation events and the changes made to it, each run''s steps with their models, tools, timings and tokens, exports as JSON, OpenTelemetry (experimental) and a readable transcript, and the Bot''s compliance file. Only for the organization''s admins. Never what anybody wrote, except what the Bot learned (each person''s learned items and its own learned skills) in the compliance file, and every export is on the audit trail.'
+  - name: Personal order
+    description: 'How each person arranges their own sidebar, kept on the server so every app they use reads the same: the order of their Bots, the Bot groups they make, and the order of the conversations they pinned. Each item has a sort key of its own, so a move writes one record. Nothing here changes anything for anybody else, or who can see or use a Bot.'
 paths:
   /api/v2/organizations/{organizationId}/reactions:
     parameters:
@@ -4219,7 +4223,7 @@ paths:
         - Conversations
       operationId: listConversations
       summary: List conversations
-      description: 'Return one page of the caller''s conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the caller''s conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order; where getDeployment says listFilters, q and botId go together, for a search of one Bot''s conversations. unread, needsInput, pinned and shared narrow the page the same way, with q, botId or neither, where getDeployment says listFilters; order title-first puts the conversations whose own name holds q first. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. archived and driver narrow the page in the same order, with q, botId or neither; left out, every conversation is listed as before, archived ones included. Pins keep this order too: pinRank says the order the caller put their pins in. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -4244,11 +4248,57 @@ paths:
             default: all
         - name: botId
           in: query
-          description: Only the conversations this Bot takes part in, one-Bot and group alike. A Bot the caller has no conversations with answers an empty page. Cannot be combined with q.
+          description: Only the conversations this Bot takes part in, one-Bot and group alike. A Bot the caller has no conversations with answers an empty page. Goes with q, for a search of this Bot's conversations, only where getDeployment says listFilters; a server older than it refuses the two together with 400.
           schema:
             type: string
             minLength: 1
             maxLength: 200
+        - name: subthreadsOf
+          in: query
+          description: 'Only the subthreads of this main chat (openMainConversation): the ones the caller started from it and the work its Bot handed out from it, most recently used first, including those the list leaves out otherwise. A conversation that is not the caller''s main chat answers an empty page. Cannot be combined with q or botId. A client sends it only where getDeployment says mainConversations.'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: archived
+          in: query
+          description: false for only the conversations the caller hasn't archived, as a sidebar lists them; true for only the ones they archived, to find one again. Absent, both, as a server older than it lists them. A client sends it only where getDeployment says personalOrder.
+          schema:
+            type: boolean
+        - name: driver
+          in: query
+          description: Only the conversations a person drives (person) or a Bot drives (bot), as each one's driver says. Absent, both. A client sends it only where getDeployment says personalOrder.
+          schema:
+            $ref: '#/components/schemas/ConversationDriverFilter'
+        - name: unread
+          in: query
+          description: 'true for only the conversations with something new to the caller, false for only the ones without: a message from a Bot or another person since they last read it, as the server decides unread for the caller''s sidebar, where a Bot saying it took work on or how far it got never counts. Absent, both. A client sends it only where getDeployment says listFilters.'
+          schema:
+            type: boolean
+        - name: needsInput
+          in: query
+          description: 'true for only the conversations where something waits on the caller: a request listRequests lists open for them there (a question, an approval, a run paused at its limit) that they haven''t put off with Later. false for only the ones where nothing does. Absent, both. A client sends it only where getDeployment says listFilters.'
+          schema:
+            type: boolean
+        - name: pinned
+          in: query
+          description: true for only the conversations the caller pinned, false for only the ones they didn't. Absent, both. A client sends it only where getDeployment says listFilters.
+          schema:
+            type: boolean
+        - name: shared
+          in: query
+          description: 'true for only the conversations the caller has with somebody else besides one Bot: another person (a shared or group conversation with people) or more than one Bot. false for only their conversations with one Bot and nobody else. Absent, both. A client sends it only where getDeployment says listFilters.'
+          schema:
+            type: boolean
+        - name: order
+          in: query
+          description: 'How a search page is ordered. recent, the default and what a server older than it always does: pinned first, then the most recently used. title-first, read only with q: the conversations whose own name (what they are called, as summary says) holds q come first, then the rest, each part the most recently used first, pins not leading. A cursor belongs to the order that made it. A client sends title-first only where getDeployment says listFilters.'
+          schema:
+            type: string
+            enum:
+              - recent
+              - title-first
+            default: recent
         - $ref: '#/components/parameters/ConversationLimit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -4436,8 +4486,8 @@ paths:
       tags:
         - Conversations
       operationId: updateConversation
-      summary: Rename or pin a conversation, or change its Bot
-      description: Change what the conversation is called, whether the caller has it pinned, which Bot carries it on, or any of them. Only the person who started a conversation may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in. A client offers it only where getDeployment says conversationBotChange.
+      summary: Rename, pin or archive a conversation, or change its Bot
+      description: 'Change what the conversation is called, whether the caller has it pinned, whether they archived it, which Bot carries it on, or any of them. Only the person who started a conversation may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller''s own and moves nothing for anybody else. A new pin goes at the end of the caller''s pins (see pinRank and placePinnedConversation), and a person keeps at most 50 pins in an organization: one more is refused 409 with PIN_LIMIT_REACHED. An archive is the caller''s own too: it takes the conversation out of their sidebar and nothing else. It stops no work, answers no request, leaves every member and Bot in it, and keeps its pin and pinRank. A routine keeps posting into it, and new messages don''t bring it back: only archived false does, the Undo after archiving included. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can''t use, and 409 with CONFLICT for a group conversation, a task''s own conversation, or one a Bot is still answering in. A client offers it only where getDeployment says conversationBotChange, and archived only where it says personalOrder.'
       security:
         - webSession: []
         - appOAuth:
@@ -4475,7 +4525,7 @@ paths:
         '404':
           $ref: '#/components/responses/ConversationNotFound'
         '409':
-          $ref: '#/components/responses/IdempotencyConflict'
+          $ref: '#/components/responses/ConversationUpdateConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -4487,7 +4537,7 @@ paths:
         - Conversations
       operationId: deleteConversation
       summary: Delete a conversation
-      description: Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that.
+      description: 'Remove the conversation from the caller''s list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Only a conversation nobody else is in is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes. A client whose first message''s outcome is unknown (the connection dropped) reads the conversation''s messages for its own message id before it discards anything, and sends discardFailedStart when it does.'
       security:
         - webSession: []
         - appOAuth:
@@ -4497,7 +4547,7 @@ paths:
         - $ref: '#/components/parameters/IdempotencyKey'
         - name: discardFailedStart
           in: query
-          description: true when the conversation is one whose first message failed to send, so it is removed only if nothing was ever said in it.
+          description: true when the conversation is one whose first message failed to send, so it is removed only if nothing was ever said in it and no Bot started on it. Otherwise 409 CONVERSATION_HAS_MESSAGES.
           schema:
             type: boolean
             default: false
@@ -4566,6 +4616,235 @@ paths:
           $ref: '#/components/responses/ConversationNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/main-conversation:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    post:
+      tags:
+        - Conversations
+      operationId: openMainConversation
+      summary: Open the caller's main chat with a Bot
+      description: 'Return the caller''s one main chat with this Bot, starting it on first use. Each person has one main chat per Bot: private to them, with that Bot alone, and never a task''s or a shared conversation. Opening it again, from any app or tab or at the same moment, returns the same conversation, with created false. The first time, it is the conversation the caller already talks to this Bot alone in, when they have one, so what was said there stays; otherwise a new one. Work the Bot hands out from it, and subthreads the caller starts from it (createSubthread), name it as their originConversationId. A main chat the caller deletes is no longer their main chat: the next call starts another. A client opens it only where getDeployment says mainConversations.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The caller's main chat with the Bot.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MainConversation'
+              examples:
+                example:
+                  $ref: '#/components/examples/MainConversationExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/subthreads:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      tags:
+        - Conversations
+      operationId: createSubthread
+      summary: Start a subthread from a main chat
+      description: 'Start a subthread from the caller''s main chat with a Bot: a conversation of its own with that Bot, and any other Bots named in botIds, that the caller drives (driver person). Its originConversationId is the main chat. A subthread is listed with listConversations and subthreadsOf. Work the Bot hands out from the main chat is a subthread too, which the Bot drives (driver bot). A conversation that is not the caller''s main chat is refused with 409 NOT_A_MAIN_CONVERSATION. A retry with the same Idempotency-Key returns the first subthread.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSubthreadRequest'
+      responses:
+        '201':
+          description: The new subthread.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationResponse'
+              examples:
+                subthread:
+                  value:
+                    conversation:
+                      id: channel_7d1c
+                      name: Research Assistant
+                      botIds:
+                        - research-assistant
+                      threadId: thread_8e2b
+                      active: true
+                      lastMessageAt: null
+                      originConversationId: channel_3b8e
+                      driver: person
+                      tookOver: false
+                      run: 0
+                      unread: false
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/SubthreadConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/take-over:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      tags:
+        - Conversations
+      operationId: takeOverConversation
+      summary: Take over a subthread from its Bot
+      description: 'Make the caller the driver of a subthread the Bot drives. Give the run the caller last read on it as expectedRun: when it has moved on since (another tab or person took it over, the Bot was handed it back), the change is refused with 409 DRIVER_CHANGED and nothing changes, so two takeovers never both win. On success the run goes up by one and tookOver is true; the Bot''s turn under way there is stopped, keeping what it already did, and anything it reports from that turn afterwards is not said. Taking over never answers anything: an approval or a question the Bot asked stays open, as it was, and is answered only on its own card. The Bot''s computer is neither taken nor given back. A subthread the caller already drives is answered as it stands. A conversation that is not a subthread (a main chat, or one with no originConversationId) is refused with 409 NOT_A_SUBTHREAD.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TakeOverConversationRequest'
+      responses:
+        '200':
+          description: Who drives the subthread now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationDriverChange'
+              examples:
+                tookOver:
+                  value:
+                    conversationId: channel_7d1c
+                    driver: person
+                    tookOver: true
+                    run: 3
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/DriverConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/hand-back:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      tags:
+        - Conversations
+      operationId: handBackConversation
+      summary: Hand a subthread back to its Bot
+      description: 'Give a subthread the caller took over back to its Bot. Give the run the caller last read on it as expectedRun: one that has moved on since is refused with 409 DRIVER_CHANGED. Only a subthread that was taken over can be handed back (409 NOT_TAKEN_OVER otherwise). It is refused with 409 HAND_BACK_BLOCKED while a message the caller sent there is still waiting for the Bot''s next step (sendMidTurnMessage): send or take it back first. A call with the Bot runs in the caller''s app, which keeps it from handing back during one. On success the Bot drives, the run goes up by one, and the Bot reports back in the main chat. note, when given, is said in the subthread as the caller''s message, and the Bot carries on from it; without one it carries on with what is there. Nothing the Bot is waiting on the caller for (an approval, a question) is answered by handing back: the Bot carries on once it is. The Bot''s computer is neither taken nor given back.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandBackConversationRequest'
+      responses:
+        '200':
+          description: Who drives the subthread now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationDriverChange'
+              examples:
+                handedBack:
+                  value:
+                    conversationId: channel_7d1c
+                    driver: bot
+                    tookOver: false
+                    run: 4
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/DriverConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -5374,7 +5653,7 @@ paths:
         - Conversations
       operationId: sendConversationMessage
       summary: Send a message for the server to answer
-      description: Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is for the people in it, and no Bot answers it. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
+      description: 'Send the caller''s message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. The message''s id is the caller''s own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held. Where getDeployment says sharedConversationAttachments, a message in a shared conversation carries files too, the ones attachmentIds names, or without it the files held for the next message as above. They are kept on the message for everyone in the conversation to read (its files, and listConversationFiles), and go to every Bot the message names as the sender''s files. Whoever is no longer in the conversation can''t read them, at any address.'
       security:
         - webSession: []
         - appOAuth:
@@ -17951,6 +18230,291 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/requests:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Requests
+      operationId: listRequests
+      summary: List what a person's Bots are waiting on them for
+      description: 'Return one page of the requests that wait on the person: every question, approval and run paused at its limit their Bots asked them, however it was asked (OpenBot''s tools, a card the Bot drew, a Bot that paused its own run, a task, a routine or a check-in), by any Bot, built in or connected over AG-UI, in their own conversations and in shared ones where they are the person asked. Every one, however many and however old, a page at a time, newest raised first, then by id. With botId, only the requests that belong to that Bot''s conversations: those it asked, and those a Bot it handed work to asked on its behalf. With conversationId, only those raised in that conversation. With state closed, the requests that were answered, ran out of time or were withdrawn, each with its receipt, newest closed first. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list. A client hears that the list changed from the conversationEvents socket of api/asyncapi.yaml (dataChanged with requests), then reads it again. A client offers this only where getDeployment says requests.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - approvals:read
+        - apiKey: []
+      parameters:
+        - name: botId
+          in: query
+          required: false
+          description: Only the requests that belong to this Bot's conversations.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: conversationId
+          in: query
+          required: false
+          description: Only the requests raised in this conversation.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: state
+          in: query
+          required: false
+          description: 'open (the default): the requests still waiting. closed: the ones that no longer wait, with their receipts.'
+          schema:
+            $ref: '#/components/schemas/BotRequestStateFilter'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of requests.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRequestPage'
+              examples:
+                waiting:
+                  $ref: '#/components/examples/BotRequestPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsOwnOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/requests/{requestId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/BotRequestId'
+    get:
+      tags:
+        - Requests
+      operationId: getRequest
+      summary: Read one request as it stands
+      description: 'Return one request as it stands now: still waiting, at which version, or closed and how (its receipt). This is how a client checks whether an answer it sent arrived, when the connection dropped before the answer came back: a read changes nothing. Only the person themselves may read it.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - approvals:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The request.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRequest'
+              examples:
+                approval:
+                  $ref: '#/components/examples/BotRequestApprovalExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsOwnOnly'
+        '404':
+          $ref: '#/components/responses/BotRequestNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/requests/{requestId}/answer:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/BotRequestId'
+    post:
+      tags:
+        - Requests
+      operationId: answerRequest
+      summary: Answer a request
+      description: 'Answer one request at the version the person saw: a question with the person''s words (response), an approval with one of its allowedDecisions (decision), a run paused at its limit with keep_going or stop (choice). It is the same answer, under the same rules, as the operation of its kind (respondToQuestion, decideApproval, respondToConversationQuestion, decideConversationApproval, answerPausedRun): what an approval may be allowed for, and who may answer, are those rules. The answer goes to that version only. A request that changed since (a new version: what it asks, its answers or whom it waits on) is refused with 409 REQUEST_CHANGED, carrying the request as it stands now and the answer that was not sent (unsent), so the person reviews the new version; nothing is applied to it. A request no longer waiting (answered here or elsewhere, from Slack, Teams or another tab; out of time; withdrawn because its work stopped or the conversation moved on) is refused with 409 REQUEST_CLOSED, carrying the request and its receipt, and unsent. The first answer wins. Nothing a person types in a conversation ever answers an approval: only this operation and the operations of its kind do. Sending again with the same Idempotency-Key answers once. Recorded on the audit trail. Only the person themselves may answer it.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - approvals:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnswerBotRequestBody'
+            examples:
+              allowOnce:
+                value:
+                  version: 1
+                  decision: allow_once
+              question:
+                value:
+                  version: 2
+                  response: Only the ones from the payments team.
+              keepGoing:
+                value:
+                  version: 1
+                  choice: keep_going
+      responses:
+        '200':
+          description: 'The request, answered, with its receipt. The receipt''s outcome says what came of it so far: an approval''s action may still be running (pending).'
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRequest'
+              examples:
+                answered:
+                  $ref: '#/components/examples/BotRequestAnsweredExample'
+        '400':
+          $ref: '#/components/responses/BotRequestAnswerRefused'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotRequestNotTheirs'
+        '404':
+          $ref: '#/components/responses/BotRequestNotFound'
+        '409':
+          $ref: '#/components/responses/BotRequestConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/requests/{requestId}/later:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/BotRequestId'
+    put:
+      tags:
+        - Requests
+      operationId: deferRequest
+      summary: Put a request off until later
+      description: 'Mark one waiting request Later for the person, at the version they saw, on every device they use. Later changes only where the request sits: it goes behind the others and stops counting as waiting on the person (counts.later), and it stays open, unanswered, at its source. Nothing is decided, dismissed or stopped, and the Bot is told nothing. Later holds for that version only: when the request changes (a new version) it comes back by itself. A request no longer waiting is refused with 409 REQUEST_CLOSED, and one that changed since with 409 REQUEST_CHANGED. Asking twice is harmless. Only the person themselves may put it off.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - approvals:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeferBotRequestBody'
+            examples:
+              later:
+                value:
+                  version: 1
+      responses:
+        '200':
+          description: The request, put off until later.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRequest'
+              examples:
+                later:
+                  $ref: '#/components/examples/BotRequestLaterExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsOwnOnly'
+        '404':
+          $ref: '#/components/responses/BotRequestNotFound'
+        '409':
+          $ref: '#/components/responses/BotRequestConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    delete:
+      tags:
+        - Requests
+      operationId: bringBackRequest
+      summary: Bring a request back from Later
+      description: Take a request out of Later, so it waits on the person with the rest again. Nothing is answered. A request that isn't in Later, or no longer waits, is answered as it stands, so asking twice is harmless. Only the person themselves may bring it back.
+      security:
+        - webSession: []
+        - appOAuth:
+            - approvals:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The request as it stands, no longer in Later.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRequest'
+              examples:
+                back:
+                  $ref: '#/components/examples/BotRequestApprovalExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsOwnOnly'
+        '404':
+          $ref: '#/components/responses/BotRequestNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/approval-preferences:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -21377,7 +21941,7 @@ paths:
         - Bots
       operationId: duplicateBot
       summary: Duplicate a Bot
-      description: Make a private copy of a Bot the caller can see, owned by the caller, with its address and its key. The copy keeps a computer of its own only when the caller may give it one. Needs the caller's Bots switch.
+      description: 'Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original''s key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot''s auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller''s Bots switch.'
       security:
         - webSession: []
         - appOAuth:
@@ -32701,7 +33265,7 @@ paths:
         - Artifacts
       operationId: listArtifacts
       summary: List artifacts
-      description: 'Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search and kinds that made it.'
+      description: 'Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. botId narrows it to one Bot''s artifacts, as that Bot''s Artifacts page lists them, the caller''s pins first. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search, kinds and botId that made it.'
       security:
         - webSession: []
         - appOAuth:
@@ -32730,6 +33294,13 @@ paths:
             maxItems: 20
             items:
               $ref: '#/components/schemas/ArtifactKind'
+        - name: botId
+          in: query
+          description: 'Only the artifacts made in one of the caller''s own conversations that this Bot takes part in (its main chat, its subthreads and the group ones), among those the caller can open, with the ones the caller pinned first, then the most recently changed. A Bot the caller has no conversations with answers an empty page. A client sends it only where getDeployment says listFilters: a server older than it doesn''t read it and lists every artifact.'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -38431,7 +39002,7 @@ paths:
         - Tasks
       operationId: listTaskListEntries
       summary: List a person's Tasks list
-      description: 'Return one page of the person''s Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person''s time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the person''s Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person''s time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list. An entry the person dismissed from review (dismissTaskListEntry) is left off, and out of the counts, until it changes or is brought back; listTaskListHistory lists it. One they saved for Later stays in Needs you with `later` set. "Today" is the person''s business day, which the page states (`day`). Reading the list changes nothing and starts nothing.'
       security:
         - webSession: []
         - appOAuth:
@@ -40819,6 +41390,537 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bot-order:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Personal order
+      operationId: getBotOrder
+      summary: Read the caller's Bot order
+      description: 'Return the caller''s own sidebar order of the Bots they can see, top to bottom: the Bots and groups at the top level, and inside each group its Bots. It holds every Bot listBots lists for the caller (their own, the ones shared with them, the ones assigned to them and the ones that come with OpenBot), and none they hid. Within the top level and within each group, pinned Bots come first (a Bot an administrator assigned to the caller counts as pinned), then the Bots they haven''t placed yet by newest activity, then the placed Bots and the groups by the place the caller gave them. A group with no Bot the caller can see is left out. One answer, never paged.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The caller's Bot order.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotOrder'
+              examples:
+                arranged:
+                  $ref: '#/components/examples/BotOrderExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bot-order/bots/{botId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    put:
+      tags:
+        - Personal order
+      operationId: placeBotInOrder
+      summary: Move a Bot in the caller's order
+      description: 'Put one Bot the caller can see in a new place in their own order: right after or right before another Bot or group, into a group or out of one, at the top or the bottom of its section. Only this Bot gets a new sort key, apart from Bots of the same section nobody had placed yet, which are placed where they stood. Pinning is kept per Bot, as pinBot keeps it: a Bot moved among pinned Bots is pinned, one moved among unpinned Bots is unpinned, and one dropped on the seam between them keeps its pin, unless pinned says. A Bot an administrator assigned to the caller stays pinned. A hidden Bot can be placed and keeps its place until it is shown again. Putting a Bot where it already is changes nothing. A retry with the same Idempotency-Key and body returns the first answer. The answer is the whole order, as getBotOrder reads it now.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceBotInOrderRequest'
+            examples:
+              after:
+                summary: Right after another Bot.
+                value:
+                  after:
+                    kind: bot
+                    id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+              intoGroup:
+                summary: Into a group, at its end.
+                value:
+                  groupId: bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr
+                  before: null
+              outOfGroup:
+                summary: Out of its group, right after the group.
+                value:
+                  groupId: null
+                  after:
+                    kind: group
+                    id: bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr
+      responses:
+        '200':
+          description: The caller's Bot order, with the Bot in its new place.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotOrder'
+              examples:
+                arranged:
+                  $ref: '#/components/examples/BotOrderExample'
+        '400':
+          $ref: '#/components/responses/InvalidBotOrderMove'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BotOrGroupNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bot-groups:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Personal order
+      operationId: createBotGroup
+      summary: Make a Bot group
+      description: Make a named group of Bots in the caller's own order, only visible to them, with the Bots named, in that order. A Bot already in another group moves out of it. Without after or before, the group goes where the first Bot named stood. A person has at most 50 groups in an organization (409 BOT_GROUP_LIMIT), and no two with the same name, compared without regard to case or repeated spaces (409 BOT_GROUP_NAME_TAKEN). A retry with the same Idempotency-Key and body returns the first answer.
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBotGroupRequest'
+            examples:
+              paired:
+                summary: Two Bots dropped on each other.
+                value:
+                  name: Sales
+                  botIds:
+                    - agent_2c7d1e4f-8a9b-4c3d-9e1f-5a6b7c8d9e0f
+                    - agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+      responses:
+        '201':
+          description: The group, and the caller's order with it.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            Location:
+              description: The new group.
+              schema:
+                type: string
+              example: /api/v2/organizations/default/bot-groups/bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotGroupChange'
+              examples:
+                created:
+                  $ref: '#/components/examples/BotGroupChangeExample'
+        '400':
+          $ref: '#/components/responses/InvalidBotGroup'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BotOrGroupNotFound'
+        '409':
+          $ref: '#/components/responses/BotGroupConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bot-groups/{botGroupId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotGroupId'
+    patch:
+      tags:
+        - Personal order
+      operationId: updateBotGroup
+      summary: Rename, fold or move a Bot group
+      description: 'Rename one of the caller''s groups, fold or unfold it, or move it right after or right before a Bot or another group at the top level. A field that is absent stays as it is. Only the group moves: its Bots keep their order inside it. Folding is the caller''s, on every app they use. Another person''s group is not found. A retry with the same Idempotency-Key and body returns the first answer.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBotGroupRequest'
+            examples:
+              renamed:
+                value:
+                  name: Sales EMEA
+              folded:
+                value:
+                  folded: true
+              moved:
+                value:
+                  before:
+                    kind: bot
+                    id: agent_2c7d1e4f-8a9b-4c3d-9e1f-5a6b7c8d9e0f
+      responses:
+        '200':
+          description: The group as it now is, and the caller's order with it.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotGroupChange'
+              examples:
+                changed:
+                  $ref: '#/components/examples/BotGroupChangeExample'
+        '400':
+          $ref: '#/components/responses/InvalidBotGroup'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BotOrGroupNotFound'
+        '409':
+          $ref: '#/components/responses/BotGroupConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    delete:
+      tags:
+        - Personal order
+      operationId: deleteBotGroup
+      summary: Remove a Bot group
+      description: 'Remove one of the caller''s groups. No Bot and no conversation is removed: its Bots go back to the top level where the group stood, in the group''s order, and keep their pins. Removing a group that is not there changes nothing and answers the same. The answer is the whole order, as getBotOrder reads it now.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The caller's order without the group.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotOrder'
+              examples:
+                arranged:
+                  $ref: '#/components/examples/BotOrderExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/pin-position:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    put:
+      tags:
+        - Personal order
+      operationId: placePinnedConversation
+      summary: Move a pinned conversation
+      description: 'Move one of the caller''s pinned conversations right after or right before another of their pinned conversations, or to the top or the bottom of their pins. Pins are one list per person in an organization, across every Bot, so a list that shows one Bot''s pins keeps the other Bots'' pins where they are. Only this conversation gets a new pinRank, apart from pins that had none yet, which are placed where they stood. Future activity never moves a pin. Putting a pin where it already is changes nothing. A conversation that isn''t pinned is refused 409 CONVERSATION_NOT_PINNED: pin it first with updateConversation, which puts a new pin at the end. A retry with the same Idempotency-Key and body returns the first answer.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlacePinnedConversationRequest'
+            examples:
+              up:
+                summary: Up one place, before the pin above it.
+                value:
+                  before: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+              top:
+                summary: To the top of the pins.
+                value:
+                  after: null
+      responses:
+        '200':
+          description: Every pin of the caller's, in order.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PinnedConversationOrder'
+              examples:
+                pins:
+                  $ref: '#/components/examples/PinnedConversationOrderExample'
+        '400':
+          $ref: '#/components/responses/InvalidPinMove'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/PinMoveConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/task-list/{taskListEntryId}/restore:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+      - name: taskListEntryId
+        in: path
+        required: true
+        description: 'The entry''s id on the list, as TaskListEntry''s id gives it: its kind and its source''s id, such as item:<id> or question:<id>.'
+        schema:
+          type: string
+          minLength: 3
+          maxLength: 300
+          pattern: ^[a-z_]+:\S+$
+    post:
+      tags:
+        - Tasks
+      operationId: restoreTaskListEntry
+      summary: Bring back an entry the person dismissed or finished
+      description: 'Undo taking an entry off the person''s Tasks list, whatever its kind: an item or a question they dismissed goes back to Needs you, and a task they marked done opens again, as reopenTask does. It answers nothing and starts nothing: it puts back what was there. An entry that is still on the list is answered as it stands. Nothing taken off the list is ever deleted, so an entry can be brought back however long ago it went. What can''t be undone is refused 409 with TASK_LIST_ENTRY_NOT_RESTORABLE: an approval decided, a question answered, an item started or replaced by a newer one, a hand-off stopped. Only the person themselves may, by me or by their own id; another person''s entry is not found. Offered only where getDeployment says personalOrder.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - tasks:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The entry on the Tasks list, as it stands now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListEntry'
+              examples:
+                answer:
+                  $ref: '#/components/examples/TaskListTaskEntryExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/TaskListEntryNotFound'
+        '409':
+          $ref: '#/components/responses/TaskListEntryNotRestorable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/task-list/history:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    get:
+      tags:
+        - Tasks
+      operationId: listTaskListHistory
+      summary: List what a person finished or dismissed, a page at a time
+      description: 'Return one page of what has left the person''s Tasks list: with view done, every task they marked done, on any day; with view dismissed, everything they dismissed from review that is still dismissed (dismissTaskListEntry, and a check-in item dismissed with dismissCheckInItem). Nothing here is ever deleted for age, so a person can page back as far as they like. Newest first, by when it was done or dismissed, then by id. Each entry says the day it was done or dismissed on, in the person''s time zone (`day`), so a client groups by the server''s day, never its own clock. Reading it changes nothing and starts nothing. With botId, only entries that Bot holds or that came from it. A missing cursor starts at the newest, and nextCursor null ends the list. Offered only where getDeployment says inbox.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - tasks:read
+        - apiKey: []
+      parameters:
+        - name: view
+          in: query
+          required: true
+          description: done for what the person marked done, dismissed for what they dismissed.
+          schema:
+            $ref: '#/components/schemas/TaskListHistoryView'
+        - name: botId
+          in: query
+          description: Only entries this Bot holds, or that came from it.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: \S
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of what was done or dismissed.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListHistoryPage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/TaskListHistoryPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/task-list/{taskListEntryId}/dismiss:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+      - name: taskListEntryId
+        in: path
+        required: true
+        description: 'The entry''s id on the list, as TaskListEntry''s id gives it: its kind and its source''s id, such as item:<id> or approval:<id>.'
+        schema:
+          type: string
+          minLength: 3
+          maxLength: 300
+          pattern: ^[a-z_]+:\S+$
+    post:
+      tags:
+        - Tasks
+      operationId: dismissTaskListEntry
+      summary: Dismiss an entry from review
+      description: 'Take an entry that needs the person off their review, for them alone. It answers nothing, declines nothing and stops nothing: an approval or a question still waits in its conversation and in the person''s requests (listRequests), and a task carries on as it was. A check-in item is dismissed as dismissCheckInItem does it, so its check-in doesn''t raise the same thing again for 30 days. Anything else is left off the list until it changes (its updatedAt moves on), when it comes back by itself, or until restoreTaskListEntry brings it back. Either way listTaskListHistory lists it with view dismissed. Only an entry in Needs you can be dismissed; one being handled or done is refused 409 with TASK_LIST_ENTRY_NOT_DISMISSIBLE. One already dismissed is answered as it stands. Only the person themselves may, by me or by their own id; another person''s entry is not found. Offered only where getDeployment says inbox.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - tasks:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: 'The entry as it stands now, dismissed: its state dismissed, with dismissedAt and day.'
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListEntry'
+              examples:
+                answer:
+                  $ref: '#/components/examples/TaskListDismissedEntryExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/TaskListEntryNotFound'
+        '409':
+          $ref: '#/components/responses/TaskListEntryNotDismissible'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
 components:
   securitySchemes:
     agentCallback:
@@ -41618,6 +42720,16 @@ components:
         maxLength: 200
         pattern: ^[A-Za-z0-9_-]+$
       example: 2fn8w1c6y4tq7h0mbe3s
+    BotRequestId:
+      name: requestId
+      in: path
+      required: true
+      description: The request's id (BotRequest.id).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: ^[A-Za-z0-9_-]+$
     ApprovalRuleId:
       name: approvalRuleId
       in: path
@@ -42554,6 +43666,17 @@ components:
           - opentelemetry
           - transcript
         default: json
+    BotGroupId:
+      name: botGroupId
+      in: path
+      required: true
+      description: The group's id. Opaque.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: ^[A-Za-z0-9_-]+$
+      example: bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr
   headers:
     PrivateNoStore:
       description: The answer is private to the caller, and never cached.
@@ -44148,9 +45271,24 @@ components:
         runStop:
           type: boolean
           description: Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it.
+        requests:
+          type: boolean
+          description: 'Whether this server serves requests: what a person''s Bots wait on them for as one record each, with an id and a version (listRequests, getRequest, answerRequest, deferRequest, bringBackRequest), and tells a socket opened with data-changed when they change (dataChanged with requests). Absent from a server older than it.'
         conversationBotChange:
           type: boolean
           description: Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId.
+        mainConversations:
+          type: boolean
+          description: Whether the server keeps a main chat per person and Bot (openMainConversation), with its subthreads (createSubthread, subthreadsOf on listConversations), who drives each (takeOverConversation, handBackConversation), work tags on messages, and unread decided by the server. Absent from a server older than it.
+        personalOrder:
+          type: boolean
+          description: 'Whether a person can arrange their own sidebar on the server, the same on every app they use: their Bot order and Bot groups (getBotOrder), the order of their pinned conversations (placePinnedConversation), archiving a conversation (archived on updateConversation), listConversations'' archived and driver filters, and bringing back an entry they took off their Tasks list (restoreTaskListEntry). Absent from a server older than it, which serves none of them.'
+        inbox:
+          type: boolean
+          description: 'Whether the server serves Inbox, the person''s work list across their Bots: dismissing an entry from review (dismissTaskListEntry), what they finished or dismissed a page at a time however long ago (listTaskListHistory), and on the Tasks list the person''s business day (`day`), what they saved for Later (`later`, counts.later) and each closed entry''s day. Reading any of it never starts a run. Absent from a server older than it, which serves none of them.'
+        listFilters:
+          type: boolean
+          description: 'Whether search and lists can be narrowed on the server: listConversations takes q and botId together, the unread, needsInput, pinned and shared filters and order title-first, and listArtifacts takes botId, a Bot''s own artifacts, with each artifact''s source naming the message that made it. Absent from a server older than it, which refuses q with botId and lists every artifact for botId.'
         listEntryChanges:
           type: boolean
           description: 'Whether a list can be changed an entry at a time, every entry not named kept as it is stored: updateTeamModels, updateAppTeamGrants, updateSkillTeamGrants, updateModelAllowlist, updateMcpAllowlist, and routingChanges on updateNotificationSettings. Absent from a server older than it, where an app sends the whole list as it last read it.'
@@ -44302,6 +45440,9 @@ components:
         attachmentsSentWithMessage:
           type: boolean
           description: Whether the files a person holds for their next message in a conversation (uploaded with uploadConversationAttachment, or in parts, with no uploadGroup) go to the Bots with the message sendConversationMessage sends there. Absent or false, as from an older OpenBot, sendConversationMessage sends the text alone and the files stay where they are, so an app that sends messages with it doesn't offer attaching files.
+        sharedConversationAttachments:
+          type: boolean
+          description: 'Whether a person''s message in a shared conversation carries files (sendConversationMessage''s attachmentIds, or the files held for the next message): kept on the message for everyone in it, listed in its files, and sent to the Bots it names as the sender''s files. Absent or false, as from an older OpenBot, such a message is sent as its text alone, attachmentIds is refused, and an app offers no attaching in a shared conversation.'
         conversationFiles:
           type: boolean
           description: 'Whether listConversationFiles answers: one list of a conversation''s files (what people attached and what Bots sent), the artifacts made in it, the links said in it and the websites its Bots read. Absent or false, as from an older OpenBot, an app doesn''t offer the conversation''s Files and links panel.'
@@ -44363,6 +45504,7 @@ components:
               - grants
               - deliveries
               - memory
+              - requests
         openbotUpdates:
           type: boolean
           description: 'Whether this OpenBot looks for newer releases of itself and tells its administrators when one is out (getOpenBotUpdate). Only an OpenBot a company runs itself does: never OpenBot Cloud, which is kept up to date for its people, nor the OpenBot that OpenBot Desktop runs, which updates with the app. False where whoever runs it turned the check off (OPENBOT_UPDATE_CHECK=off), as an installation with no way out to the internet does. Absent from a server older than it: a client then asks nothing and shows nothing.'
@@ -46741,6 +47883,18 @@ components:
           description: When the run ended, or null while outcome is null.
         failure:
           $ref: '#/components/schemas/ConversationRunFailure'
+    ConversationDriverFilter:
+      type: string
+      enum:
+        - person
+        - bot
+      description: Who drives the conversations to list.
+    ConversationDriver:
+      type: string
+      x-extensible-enum:
+        - person
+        - bot
+      description: 'Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task''s own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn''t know alike: as person.'
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot that was asked and has not answered (handoff), a routine running into it (routine), or the person''s own turn, which the server is carrying on with no page open (turn).'
@@ -46828,6 +47982,22 @@ components:
         - read
         - read_reply
       description: 'What a person in a shared conversation may do there: read (read only: reads every message live, can''t post, reply, add anyone or answer a Bot) or read_reply. Present only where getDeployment says botAdmin. A value the app doesn''t know reads as read only.'
+    ConversationMain:
+      type: boolean
+      description: Present and true for the caller's main chat with its Bot (openMainConversation). Absent otherwise, and from a server that predates main chats.
+    ConversationOrigin:
+      type: string
+      description: 'For a subthread: the main chat it was started from, or that its Bot handed the work out from. Absent for a conversation that is no subthread.'
+    ConversationTookOver:
+      type: boolean
+      description: 'For a subthread: true while the caller has taken it over from its Bot (takeOverConversation), so it can be handed back (handBackConversation). A subthread the caller started themselves is driven by them without being taken over.'
+    ConversationRunNumber:
+      type: integer
+      minimum: 0
+      description: 'For a subthread: which run of drivers it is in. It goes up by one on every take over and every hand back, and never down. Give it back as expectedRun to change who drives it, so a change made since is never overwritten. Whatever the Bot says from a run that has ended (it was taken over or handed back since) is not said.'
+    ConversationUnread:
+      type: boolean
+      description: 'Whether something in it is new to the caller, as the server decides it: a message from a Bot or another person since they last read it. A Bot saying it took a piece of work on, or how far it has got, is never new, so it doesn''t make a conversation unread; its result, a question for the caller, or a failure does. Absent from a server that predates it, where an app decides from lastMessageAt and lastReadAt as before.'
     ConversationSummary:
       type: object
       description: A conversation as the caller's list shows it.
@@ -46892,6 +48062,11 @@ components:
             - string
             - 'null'
           description: The Bot that said it, or null when a person did.
+        lastMessagePersonId:
+          type:
+            - string
+            - 'null'
+          description: 'The person who said the last thing in it, when that is somebody other than the caller: another person in a shared conversation. Null when a Bot said it, when the caller did (from any device), for a notice, and when the server can''t say. Absent from a server that predates it. The conversation is unread while a Bot or another person said the last thing after the caller''s lastReadAt; an app that reads null and absence alike keeps the rule from before this field, where only a Bot''s message is unread.'
         lastMessageIsNotice:
           type: boolean
           description: 'True when lastMessage is a notice and not a message in the conversation: a routine that failed, a step that was skipped, work waiting for an answer. The conversation''s messages hold no message that says it, so an app doesn''t look for one. Absent when it is a message, and when the server can''t say, which includes a server that predates this field. An app reads absence and false alike: as a message.'
@@ -46911,6 +48086,20 @@ components:
         pinned:
           type: boolean
           description: Whether the caller pinned it.
+        pinRank:
+          type:
+            - string
+            - 'null'
+          maxLength: 200
+          description: 'Where the caller put it among their pins, which are one list across every Bot in the organization: a sort key compared as bytes, the smaller first. A new pin goes at the end, and future activity never moves a pin; placePinnedConversation moves one. Null when it isn''t pinned, and for a pin made before pins had an order, which goes after the ones that have one, newest first. Absent from a server that predates it.'
+        archivedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: 'When the caller archived it, or null when they haven''t. An archived conversation is out of their sidebar and counts as nothing unread there until they unarchive it. Absent from a server that predates it. An app reads null and absence alike: as not archived.'
+        driver:
+          $ref: '#/components/schemas/ConversationDriver'
         lastReadAt:
           type:
             - string
@@ -46946,6 +48135,16 @@ components:
           $ref: '#/components/schemas/ConversationAudience'
         access:
           $ref: '#/components/schemas/ConversationMemberAccess'
+        main:
+          $ref: '#/components/schemas/ConversationMain'
+        originConversationId:
+          $ref: '#/components/schemas/ConversationOrigin'
+        tookOver:
+          $ref: '#/components/schemas/ConversationTookOver'
+        run:
+          $ref: '#/components/schemas/ConversationRunNumber'
+        unread:
+          $ref: '#/components/schemas/ConversationUnread'
     ConversationPage:
       type: object
       required:
@@ -47063,6 +48262,24 @@ components:
           $ref: '#/components/schemas/ConversationAudience'
         access:
           $ref: '#/components/schemas/ConversationMemberAccess'
+        main:
+          $ref: '#/components/schemas/ConversationMain'
+        originConversationId:
+          $ref: '#/components/schemas/ConversationOrigin'
+        driver:
+          $ref: '#/components/schemas/ConversationDriver'
+        tookOver:
+          $ref: '#/components/schemas/ConversationTookOver'
+        run:
+          $ref: '#/components/schemas/ConversationRunNumber'
+        unread:
+          $ref: '#/components/schemas/ConversationUnread'
+        archivedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: 'When the caller archived it, or null when they haven''t. Absent from a server that predates it. An app reads null and absence alike: as not archived.'
     FirstRunStart:
       type: object
       required:
@@ -47161,6 +48378,9 @@ components:
         pinned:
           type: boolean
           description: Whether the caller has it pinned.
+        archived:
+          type: boolean
+          description: 'Whether the caller has it archived: true takes it out of their sidebar, false brings it back where it was. Archiving an archived conversation, or bringing back one that isn''t, changes nothing. Sent only where getDeployment says personalOrder.'
         botId:
           type: string
           minLength: 1
@@ -47179,6 +48399,20 @@ components:
         pinned:
           type: boolean
           description: Whether the caller has it pinned, when that was changed.
+        pinRank:
+          type:
+            - string
+            - 'null'
+          description: 'Where it now stands among the caller''s pins, when pinned was changed: the end for a new pin, null once unpinned.'
+        archived:
+          type: boolean
+          description: Whether the caller has it archived, when that was changed.
+        archivedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When the caller archived it, when archived was changed; null once it is back.
         botIds:
           type: array
           description: The Bots in the conversation now, when its Bot was changed.
@@ -47200,6 +48434,77 @@ components:
           minLength: 1
           maxLength: 500
           description: The newest message the caller has on screen in the conversation, by the id its transcript gives it. The caller's list gives it back as lastReadMessageId until their next read.
+    MainConversation:
+      type: object
+      required:
+        - conversation
+        - created
+      properties:
+        conversation:
+          $ref: '#/components/schemas/Conversation'
+        created:
+          type: boolean
+          description: True when this call started it, false when it was there already.
+    CreateSubthreadRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        botIds:
+          type: array
+          description: Other Bots to bring into the subthread beside the main chat's own Bot, each once. The main chat's Bot is always in it.
+          maxItems: 19
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: What the subthread is called, until its Bot names it.
+    TakeOverConversationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedRun
+      properties:
+        expectedRun:
+          type: integer
+          minimum: 0
+          description: The subthread's run as the caller last read it.
+    ConversationDriverChange:
+      type: object
+      description: Who drives a subthread, after a take over or a hand back.
+      required:
+        - conversationId
+        - driver
+        - tookOver
+        - run
+      properties:
+        conversationId:
+          type: string
+        driver:
+          $ref: '#/components/schemas/ConversationDriver'
+        tookOver:
+          $ref: '#/components/schemas/ConversationTookOver'
+        run:
+          $ref: '#/components/schemas/ConversationRunNumber'
+    HandBackConversationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedRun
+      properties:
+        expectedRun:
+          type: integer
+          minimum: 0
+          description: The subthread's run as the caller last read it.
+        note:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: What the caller tells the Bot as they hand it back, said in the subthread as their message.
     ConversationActivity:
       type: object
       additionalProperties: false
@@ -47703,6 +49008,38 @@ components:
             - share
             - keep
           description: share shows the answer to everyone in the conversation, and the conversation's Bots read it from then on; keep keeps it to the asker.
+    MessageWork:
+      type: object
+      description: 'Which piece of work a message is part of and what it says about it, for a message that is part of one: the Bot taking a job on (acknowledgement), saying how far it has got (progress), what it came to (result), or a question for the person (request). Absent from a message that is part of no job. Read from what the Bot did, never from its words.'
+      required:
+        - kind
+      properties:
+        kind:
+          type: string
+          x-extensible-enum:
+            - acknowledgement
+            - progress
+            - result
+            - request
+          description: What the message says about the work. acknowledgement and progress never make a conversation unread. Read a value you don't know as a plain message.
+        taskId:
+          type: string
+          description: The job it belongs to (a Task's id), when it names one. Absent on a combined result, which names its jobs in taskIds.
+        taskIds:
+          type: array
+          description: 'On a combined result: every job that started from the same message of the person''s, in the order they started. When one message starts several jobs, the server holds their results and says them in one result once all of them have finished or failed (failed true when any did). A lone job''s result names it in taskId, as before.'
+          minItems: 2
+          items:
+            type: string
+        conversationId:
+          type: string
+          description: The subthread the job is worked in, when it has one.
+        requestId:
+          type: string
+          description: 'For request: the request the person answers on its own card (an approval or a question). For a message that answers one, the request it answers.'
+        failed:
+          type: boolean
+          description: Present and true on a result saying the job failed or was stopped; on a combined result, that one of its jobs did.
     DrawnComponent:
       type: object
       description: One gallery component a Bot drew in a message.
@@ -47911,6 +49248,8 @@ components:
         id:
           type: string
           description: The message's id.
+        work:
+          $ref: '#/components/schemas/MessageWork'
         role:
           type: string
           enum:
@@ -47981,7 +49320,7 @@ components:
         files:
           type: array
           maxItems: 20
-          description: In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. Each is an attachment of the conversation, read at its attachment address by anyone in it.
+          description: In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a shared conversation, on a person's message, the files they sent with it. Each is an attachment of the conversation, read at its attachment address by anyone in it, and by nobody once they are no longer in it.
           items:
             $ref: '#/components/schemas/Attachment'
         origin:
@@ -48049,7 +49388,7 @@ components:
           description: The one Bot to answer. Needed in a conversation that is not a group; in a group, leave it out for every Bot or the ones the message names. In a shared conversation, send botIds instead.
         botIds:
           type: array
-          description: In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it. Not read in any other conversation.
+          description: 'In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. A message that names no Bot either way is for the people in it, and no Bot answers it, unless its sender is the only person in the conversation and it has one Bot: then that Bot answers. Not read in any other conversation.'
           minItems: 1
           maxItems: 20
           uniqueItems: true
@@ -48068,6 +49407,15 @@ components:
             minLength: 1
             maxLength: 256
             pattern: \S
+        attachmentIds:
+          type: array
+          description: 'In a shared conversation, where getDeployment says sharedConversationAttachments, the files this message carries, in the order given: each the caller''s own, uploaded to this conversation (uploadConversationAttachment, or an upload in parts, with any uploadGroup or none) and not yet sent with a message. A file that isn''t one of those is refused with 400 and nothing is sent. The same id sent again with the same files is the same message. Without it, the files the caller holds for their next message there go with it, as attachmentsSentWithMessage says. Refused with 400 in any other conversation, where the files held for the next message go with it instead.'
+          minItems: 1
+          maxItems: 8
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
     SentConversationMessage:
       type: object
       required:
@@ -48078,7 +49426,7 @@ components:
           description: The message's id.
         queued:
           type: boolean
-          description: True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when the message named no Bot, so no Bot answers it.
+          description: 'True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when no Bot answers it: it named no Bot, and the conversation is not one person''s alone with one Bot.'
     RefusedTurnMessage:
       type: object
       description: The message a refused turn was for.
@@ -56635,6 +57983,481 @@ components:
         inConversation:
           type: boolean
           description: Sent from the open conversation, which then runs the answer as its own next turn when that is where it belongs.
+    BotRequestStateFilter:
+      type: string
+      description: open lists the requests still waiting; closed lists the rest.
+      enum:
+        - open
+        - closed
+    BotRequestKind:
+      type: string
+      description: 'What the request asks. question: the Bot asks something the person answers in words, or by picking one of its options, or by filling in what its responseSchema describes. approval: the Bot asks before it does something, and the person allows it or denies it. run_limit: a run nobody was watching reached its step or spending limit and asks whether to keep going. A client reads a kind it doesn''t know as other, shows its subject, and offers to open its conversation.'
+      x-extensible-enum:
+        - question
+        - approval
+        - run_limit
+    BotRequestState:
+      type: string
+      description: 'Where the request stands. open: it waits on the person. answered: it was answered, here or elsewhere; the receipt says how and by whom. expired: its time ran out (expiresAt) before anyone answered. withdrawn: it no longer waits and was never answered: its work was stopped, the conversation went on without it, or it was deleted (receipt.reason says which). A client reads a state it doesn''t know as closed.'
+      x-extensible-enum:
+        - open
+        - answered
+        - expired
+        - withdrawn
+    BotRequestAnsweredIn:
+      type: string
+      description: 'Where the request is answered. here: with answerRequest. conversation: only in its conversation, on the card the Bot drew there (a card) or as the conversation''s next turn (a Bot that paused its own run, on a server that doesn''t hold such a pause as an approval): a client shows it and opens the conversation at it, and answerRequest refuses it. A client reads a value it doesn''t know as conversation.'
+      x-extensible-enum:
+        - here
+        - conversation
+    PausedRunChoiceAnswer:
+      type: string
+      x-extensible-enum:
+        - keep_going
+        - stop
+      description: The answer given, as PausedRunChoice says it. A client that doesn't know one reads it as answered.
+    BotRequestSourceKind:
+      type: string
+      description: 'Which of OpenBot''s records the request stands for, so an app that draws that record''s card finds it: approval (listApprovals, and a shared conversation''s wait, listConversationWaits), question (listQuestions, and a shared conversation''s wait), paused_run (a run paused at its limit, answerPausedRun), card (an approval card, a choice or a form a Bot drew in the conversation, answered on the card), interrupt (a Bot that paused its own run, AG-UI''s interrupt, answered in the conversation). A client reads a kind it doesn''t know as nothing it acts on.'
+      x-extensible-enum:
+        - approval
+        - question
+        - paused_run
+        - card
+        - interrupt
+    BotRequestSource:
+      type: object
+      description: The record the request stands for. Never changes.
+      required:
+        - kind
+        - id
+      properties:
+        kind:
+          $ref: '#/components/schemas/BotRequestSourceKind'
+        id:
+          type: string
+          minLength: 1
+          description: 'That record''s id: an approval''s, a question''s, or a paused run''s (TaskListPausedRun.id). For a card or an interrupt, opaque: it is answered in its conversation, at toolCallId or interruptId.'
+    BotRequestJobState:
+      type: string
+      description: 'Where the work that asked stands. working: it carries on with something else. waiting: it waits on this request, or on another of the person''s. stopping: the person asked it to stop and the server hasn''t confirmed it has: its requests take no answer meanwhile, and a client shows the work as stopping, never as stopped. stopped: it stopped. finished: it ended before it was stopped, with its result. failed: it ended without finishing. A client reads a state it doesn''t know as working.'
+      x-extensible-enum:
+        - working
+        - waiting
+        - stopping
+        - stopped
+        - finished
+        - failed
+    BotRequestJob:
+      type: object
+      description: 'The piece of work that asked: a task, or a run of a routine, a goal, a check-in or a conversation.'
+      required:
+        - taskId
+        - runId
+        - title
+        - state
+        - canStop
+      properties:
+        taskId:
+          type:
+            - string
+            - 'null'
+          description: The task that asked (getTask, stopTask), or null when the work is not a task.
+        runId:
+          type:
+            - string
+            - 'null'
+          description: The run that asked, as its events on the threadStream channel name it (stopConversationRun), or null when it isn't running now.
+        title:
+          type:
+            - string
+            - 'null'
+          description: The work's title, in plain words, or null when it has none.
+        state:
+          $ref: '#/components/schemas/BotRequestJobState'
+        canStop:
+          type: boolean
+          description: 'Whether a client offers Stop for this work beside the request. False while the work waits on an approval: an approval is decided (Deny), never stopped. False once it is stopping or ended. Stopping the work withdraws its open questions and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.'
+    BotRequestLater:
+      type: object
+      description: The person put this request off until later (deferRequest), at its current version.
+      required:
+        - at
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: When they put it off.
+    BotRequestVia:
+      type: string
+      description: 'Where it was answered: in an OpenBot app, from Slack, from Teams, or by a standing rule of the person''s or their organization''s. A client reads a value it doesn''t know as elsewhere.'
+      x-extensible-enum:
+        - app
+        - slack
+        - teams
+        - rule
+    BotRequestAnswer:
+      type: object
+      description: 'What the request was answered with: the field of its kind. Absent from the receipt for anyone but the person who answered, and for an answer typed in words when it may hold something private.'
+      properties:
+        decision:
+          $ref: '#/components/schemas/ApprovalDecisionAnswer'
+        choice:
+          $ref: '#/components/schemas/PausedRunChoiceAnswer'
+        response:
+          description: 'A question''s answer: the person''s words, or what they filled in, as sent. Any JSON value.'
+    BotRequestClosedReason:
+      type: string
+      description: 'Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. A client reads a reason it doesn''t know as withdrawn.'
+      x-extensible-enum:
+        - stopped
+        - moved_on
+        - deleted
+        - dismissed
+        - access_lost
+    BotRequestOutcome:
+      type: string
+      description: 'What came of the answer, as far as the server knows. pending: the work carries on with it and hasn''t said yet (an allowed action may still be running). done: it was acted on (an allowed action ran; a question''s answer reached the Bot; a paused run carried on or wrapped up). not_done: it was answered, but the action failed or was not run (message says why). declined: it was denied, so nothing was done. unknown: the server can''t tell whether it was acted on, and never claims it was. A client reads an outcome it doesn''t know as unknown, and never says an allowed action happened unless the outcome is done.'
+      x-extensible-enum:
+        - pending
+        - done
+        - not_done
+        - declined
+        - unknown
+    BotRequestReceipt:
+      type: object
+      description: How a closed request closed, as the server recorded it. Written by the server when it closes, never by a client, and the same wherever it is read. Null while the request is open.
+      required:
+        - closedAt
+        - outcome
+      properties:
+        closedAt:
+          type: string
+          format: date-time
+          description: When it stopped waiting.
+        answeredBy:
+          type:
+            - string
+            - 'null'
+          description: The person who answered it, or null when nobody did (expired, withdrawn, or answered by a rule).
+        via:
+          oneOf:
+            - $ref: '#/components/schemas/BotRequestVia'
+            - type: 'null'
+          description: Where it was answered, or null when it wasn't.
+        answer:
+          $ref: '#/components/schemas/BotRequestAnswer'
+        version:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          description: The version that was answered, or null when it wasn't.
+        reason:
+          oneOf:
+            - $ref: '#/components/schemas/BotRequestClosedReason'
+            - type: 'null'
+          description: On a withdrawn request, why; null otherwise.
+        outcome:
+          $ref: '#/components/schemas/BotRequestOutcome'
+        message:
+          type:
+            - string
+            - 'null'
+          description: The sentence that says what came of it, in the person's words, or null when there is nothing more to say than the outcome.
+    TaskListPausedRunReason:
+      type: string
+      x-extensible-enum:
+        - step_limit
+        - cost_limit
+      description: 'Which limit the run reached: its step limit, or its spending (input token) limit. A client that doesn''t know a reason reads it as a limit.'
+    TaskListPausedRunVerdict:
+      type: string
+      x-extensible-enum:
+        - progressing
+        - found
+        - looping
+      description: 'How the run was going, as OpenBot''s check of its steps found it: still getting somewhere, done enough to use (`found` holds what it found), or going round in circles (`repeated` says what it kept doing). The entry''s title is the heading for it. A client that doesn''t know one reads it as progressing.'
+    TaskListPausedRunHostKind:
+      type: string
+      x-extensible-enum:
+        - check-in
+        - routine
+        - goal
+        - task
+        - turn
+      description: 'What the run was: a scheduled or event-woken check (a Chief of Staff''s look among them), a routine, a goal, a task, or a turn of a conversation nobody was watching.'
+    TaskListPausedRunHost:
+      type: object
+      description: What the paused run was doing it for.
+      required:
+        - kind
+        - title
+      properties:
+        kind:
+          $ref: '#/components/schemas/TaskListPausedRunHostKind'
+        title:
+          type:
+            - string
+            - 'null'
+          description: The check's focus, the routine's or the goal's title, or the task's; null when it has none.
+    TaskListPausedRun:
+      type: object
+      description: A run nobody was watching that paused at its limit and waits on the person to say whether it goes on (answerPausedRun).
+      required:
+        - id
+        - reason
+        - verdict
+        - steps
+        - host
+      properties:
+        id:
+          type: string
+          pattern: ^[0-9a-f]{32}$
+          description: The paused run's id, for answerPausedRun.
+        reason:
+          $ref: '#/components/schemas/TaskListPausedRunReason'
+        verdict:
+          $ref: '#/components/schemas/TaskListPausedRunVerdict'
+        steps:
+          type: integer
+          minimum: 0
+          description: The steps it took since it was started or last kept going.
+        host:
+          $ref: '#/components/schemas/TaskListPausedRunHost'
+        summary:
+          type: string
+          description: 'How far it got, in one line for the person, as its card in a conversation says it. Absent from a server that predates it: read the entry''s `detail`.'
+        found:
+          type:
+            - string
+            - 'null'
+          description: What it found, in markdown, when the verdict is found; null otherwise. Absent from a server that predates it.
+        repeated:
+          type:
+            - string
+            - 'null'
+          description: What it kept doing, when the verdict is looping; null otherwise. Absent from a server that predates it.
+    BotRequest:
+      type: object
+      description: 'One thing a Bot is waiting on a person for, or was: a question, an approval or a run paused at its limit, as one record with its own id and version. It follows AG-UI''s interrupt: an id the answer names, an optional expiry, the reason it asks, and the shape of the answer it wants; a Bot that paused its own run (an AG-UI interrupt) is a request with that interrupt''s id (interruptId). The same request is the same record wherever it is shown (the Bot''s conversation, a task, the Tasks list, a notification), so answering it anywhere closes it everywhere.'
+      required:
+        - id
+        - version
+        - kind
+        - state
+        - botId
+        - askingBotId
+        - conversationId
+        - askedFor
+        - canAnswer
+        - answeredIn
+        - subject
+        - message
+        - raisedAt
+        - updatedAt
+        - expiresAt
+        - interruptId
+        - toolCallId
+        - responseSchema
+        - source
+        - job
+        - later
+        - receipt
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: ^[A-Za-z0-9_-]+$
+          description: The request's id, stable for its whole life. Opaque.
+        version:
+          type: integer
+          minimum: 1
+          description: 'Which version of the request this is, 1 first. It goes up whenever what it asks changes: its subject or message, what it would do, the answers it takes, whom it waits on, or its expiry. An answer or a Later names the version the person saw, and is refused for any other. Only ever goes up.'
+        kind:
+          $ref: '#/components/schemas/BotRequestKind'
+        state:
+          $ref: '#/components/schemas/BotRequestState'
+        botId:
+          type: string
+          description: 'The Bot whose conversation it belongs to, and whose list of requests it is on: for work one Bot handed to another, the Bot that handed it on.'
+        askingBotId:
+          type: string
+          description: The Bot that asked. The same as botId unless it was handed work.
+        conversationId:
+          type:
+            - string
+            - 'null'
+          description: The conversation it was raised in, or null for a run that has none (a scheduled check, the Chief of Staff's look).
+        askedFor:
+          type: string
+          description: The person it waits on, the only one who may answer it.
+        canAnswer:
+          type: boolean
+          description: 'Whether the reader may answer it now with answerRequest: they are askedFor, it is open, it is answered here, and its work isn''t stopping. A client offers no answer where this is false.'
+        answeredIn:
+          $ref: '#/components/schemas/BotRequestAnsweredIn'
+        subject:
+          type: string
+          minLength: 1
+          description: 'What is being decided, in a few plain words: the question, or what the action would do. Not the work''s title, which job.title gives.'
+        message:
+          type:
+            - string
+            - 'null'
+          description: More of what the Bot asks, in its words, or null when the subject says it all.
+        options:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+          description: On a question, the answers it offers to pick from. Absent where the person writes the answer.
+        allowedDecisions:
+          type: array
+          uniqueItems: true
+          maxItems: 16
+          items:
+            $ref: '#/components/schemas/ApprovalDecisionAnswer'
+          description: 'On an approval, the decisions answerRequest takes from the reader, in the order a card offers them, exactly as Approval.allowedDecisions says: allow once and deny, and for the conversation or always only where OpenBot''s approval rules let it be remembered. Empty once it is closed, or for a reader who may not answer.'
+        allowedChoices:
+          type: array
+          uniqueItems: true
+          maxItems: 8
+          items:
+            $ref: '#/components/schemas/PausedRunChoiceAnswer'
+          description: On a run paused at its limit, the choices it takes.
+        raisedAt:
+          type: string
+          format: date-time
+          description: When the Bot asked.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When it last changed (a new version, Later, or closing).
+        expiresAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When it stops taking an answer, as the Bot set it (AG-UI's expiresAt), or null when it waits as long as it takes.
+        interruptId:
+          type:
+            - string
+            - 'null'
+          description: When a Bot paused its own run to ask (an AG-UI interrupt), that interrupt's id, which the answer carries back to the Bot; null otherwise.
+        toolCallId:
+          type:
+            - string
+            - 'null'
+          description: The tool call in the conversation the request is about, so a screen draws it where the call is; null when it isn't about one.
+        responseSchema:
+          description: On a question that asks for something to fill in, the JSON Schema of the answer it wants (AG-UI's responseSchema), which the answer is checked against; null otherwise. Any JSON value.
+        source:
+          $ref: '#/components/schemas/BotRequestSource'
+        job:
+          description: The work that asked, or null when it was asked outside any.
+          oneOf:
+            - $ref: '#/components/schemas/BotRequestJob'
+            - type: 'null'
+        later:
+          description: Set when the reader put it off until later at this version; null otherwise. A new version clears it.
+          oneOf:
+            - $ref: '#/components/schemas/BotRequestLater'
+            - type: 'null'
+        receipt:
+          description: How it closed, once it is closed; null while it is open.
+          oneOf:
+            - $ref: '#/components/schemas/BotRequestReceipt'
+            - type: 'null'
+        question:
+          description: On a question, the question as listQuestions gives it, so a client draws the card it already draws. Absent otherwise.
+          $ref: '#/components/schemas/Question'
+        approval:
+          description: 'On an approval, the approval as listApprovals gives it: the action, its account and target, and why it asks. Absent otherwise.'
+          $ref: '#/components/schemas/Approval'
+        pausedRun:
+          description: On a run paused at its limit, the run as the Tasks list gives it. Absent otherwise.
+          $ref: '#/components/schemas/TaskListPausedRun'
+    BotRequestCounts:
+      type: object
+      description: How many open requests wait on the person, whatever the page, with the same botId and conversationId.
+      required:
+        - open
+        - later
+      properties:
+        open:
+          type: integer
+          minimum: 0
+          description: Open and not put off until later.
+        later:
+          type: integer
+          minimum: 0
+          description: Open and put off until later.
+    BotRequestPage:
+      type: object
+      required:
+        - requests
+        - counts
+        - nextCursor
+      properties:
+        requests:
+          type: array
+          description: Newest raised first, then by id; with state closed, newest closed first.
+          items:
+            $ref: '#/components/schemas/BotRequest'
+        counts:
+          $ref: '#/components/schemas/BotRequestCounts'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    PausedRunChoice:
+      type: string
+      enum:
+        - keep_going
+        - stop
+      description: 'The person''s answer. keep_going: it carries on from where it stopped, with a fresh allowance. stop: one last step with no tools, its answer written from what it has, and it ends as stopped short.'
+    AnswerBotRequestBody:
+      type: object
+      additionalProperties: false
+      required:
+        - version
+      description: 'The version the person saw, and the one field of the request''s kind: decision for an approval, response for a question, choice for a run paused at its limit. Any other field is refused.'
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: The version the person answered (BotRequest.version).
+        decision:
+          $ref: '#/components/schemas/ApprovalDecision'
+        response:
+          description: 'A question''s answer: the person''s words, one of its options, or, where it has a responseSchema, what fits that schema. Words are trimmed and hold at most 6000 characters. Any JSON value.'
+        choice:
+          $ref: '#/components/schemas/PausedRunChoice'
+    BotRequestConflictProblem:
+      description: The request changed since the person saw it (REQUEST_CHANGED), or no longer waits (REQUEST_CLOSED). Nothing was applied.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            request:
+              $ref: '#/components/schemas/BotRequest'
+            unsent:
+              $ref: '#/components/schemas/BotRequestAnswer'
+    DeferBotRequestBody:
+      type: object
+      additionalProperties: false
+      required:
+        - version
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: The version the person put off (BotRequest.version).
     HostCommandPolicy:
       type: string
       description: 'Commands on a person''s own computer: ask each time, allow them, or never run them.'
@@ -66727,9 +68550,27 @@ components:
         to:
           type: string
           description: Its name here.
+    ImportSkillLeftOut:
+      type: object
+      required:
+        - reason
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: Its name. Absent when it is someone else's.
+        reason:
+          type: string
+          x-extensible-enum:
+            - shared-space-not-allowed
+            - name-taken
+            - too-large
+            - not-valid
+            - not-confirmed
+          description: 'Why. shared-space-not-allowed: this account can''t have a space shared with everyone. name-taken: there is a skill with this name here already. too-large: it is larger than a skill can be here, or there is no room left for it. not-valid: it can''t be read as a skill here. not-confirmed: anything else, so it isn''t known whether it can come. While any skill is not-confirmed, matches is false. A client reads a reason it doesn''t know as not-confirmed.'
     ImportLearnedSkills:
       type: object
-      description: What became of the learned skills in the bundle. Only the caller's own are named. Present whenever accounted is; absent from a server that doesn't know this field.
+      description: What became of the learned skills in the bundle. Only the caller's own and those shared with everyone are named. Present whenever accounted is; absent from a server that doesn't know this field.
       required:
         - renamed
         - leftOutNames
@@ -66749,6 +68590,11 @@ components:
           type: integer
           minimum: 0
           description: 'How many others were not brought: someone else''s, or shared with everyone.'
+        leftOut:
+          type: array
+          description: One entry for each learned skill that was not brought, with why. Those with any reason but not-confirmed are counted in leftOutNames or leftOutOthers too. Absent from a server that doesn't know this field; then no reason is known.
+          items:
+            $ref: '#/components/schemas/ImportSkillLeftOut'
     ImportVerification:
       type: object
       required:
@@ -67005,6 +68851,12 @@ components:
             - string
             - 'null'
           description: The Bot's turn (its run) that made it, when known.
+        messageId:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+          description: 'The message in that conversation that made it, as the conversation''s messages name it: the Bot''s message that called the tool, or the reply a person made an artifact of. An app opens the conversation at it for Show in conversation. Null when it isn''t known (an artifact made before servers kept it, or not from a message). Absent from a server older than it, which an app reads as null.'
     ArtifactSummary:
       type: object
       description: One artifact, as a list shows it. The can fields are the server's verdicts about the caller.
@@ -67067,7 +68919,7 @@ components:
       properties:
         artifacts:
           type: array
-          description: Most recently changed first.
+          description: Most recently changed first; with botId, the caller's pins first, then the most recently changed.
           items:
             $ref: '#/components/schemas/ArtifactSummary'
         nextCursor:
@@ -67110,6 +68962,12 @@ components:
           maxLength: 200
           pattern: ^[^\x00]*[^\s\x00][^\x00]*$
           description: The Bot's turn (its run) in that conversation.
+        messageId:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: 'The message in that conversation it was made from, such as the reply a person made an artifact of, as the conversation''s messages name it. Kept as sent, for Show in conversation. A client sends it only where getDeployment says listFilters: a server older than it refuses it with 400.'
     CreateArtifactRequest:
       type: object
       additionalProperties: false
@@ -71069,6 +72927,30 @@ components:
         - being_handled
         - done
       description: A state to filter the Tasks list by.
+    TaskListDay:
+      type: object
+      description: 'The person''s business day as the server counts it: the calendar day it is now in their time zone (their saved one, else UTC). Done today and every entry''s `day` are counted in it. A client reads the day from here, never from the device''s clock or zone, and reads the list again at endsAt, when the day turns over.'
+      required:
+        - date
+        - timeZone
+        - startsAt
+        - endsAt
+      properties:
+        date:
+          type: string
+          format: date
+          description: Today, YYYY-MM-DD, in the person's time zone.
+        timeZone:
+          type: string
+          description: The IANA time zone the day is counted in, such as Europe/London.
+        startsAt:
+          type: string
+          format: date-time
+          description: When today began in that zone.
+        endsAt:
+          type: string
+          format: date-time
+          description: When today ends in that zone, and tomorrow begins.
     TaskListEntryKind:
       type: string
       x-extensible-enum:
@@ -71085,7 +72967,8 @@ components:
         - needs_you
         - being_handled
         - done
-      description: 'Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a card a run is stopped on, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person''s time zone.'
+        - dismissed
+      description: 'Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a card a run is stopped on, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person''s time zone; in listTaskListHistory, finished on any day. dismissed is one the person dismissed from review, only in listTaskListHistory and in dismissTaskListEntry''s answer.'
     TaskListAsk:
       type: string
       x-extensible-enum:
@@ -71155,79 +73038,16 @@ components:
           type: string
           format: date-time
           description: When it said so.
-    TaskListPausedRunReason:
-      type: string
-      x-extensible-enum:
-        - step_limit
-        - cost_limit
-      description: 'Which limit the run reached: its step limit, or its spending (input token) limit. A client that doesn''t know a reason reads it as a limit.'
-    TaskListPausedRunVerdict:
-      type: string
-      x-extensible-enum:
-        - progressing
-        - found
-        - looping
-      description: 'How the run was going, as OpenBot''s check of its steps found it: still getting somewhere, done enough to use (`found` holds what it found), or going round in circles (`repeated` says what it kept doing). The entry''s title is the heading for it. A client that doesn''t know one reads it as progressing.'
-    TaskListPausedRunHostKind:
-      type: string
-      x-extensible-enum:
-        - check-in
-        - routine
-        - goal
-        - task
-        - turn
-      description: 'What the run was: a scheduled or event-woken check (a Chief of Staff''s look among them), a routine, a goal, a task, or a turn of a conversation nobody was watching.'
-    TaskListPausedRunHost:
+    TaskListLater:
       type: object
-      description: What the paused run was doing it for.
+      description: The person saved this for Later (deferRequest) at the version it has now. A new version brings it back by itself.
       required:
-        - kind
-        - title
+        - at
       properties:
-        kind:
-          $ref: '#/components/schemas/TaskListPausedRunHostKind'
-        title:
-          type:
-            - string
-            - 'null'
-          description: The check's focus, the routine's or the goal's title, or the task's; null when it has none.
-    TaskListPausedRun:
-      type: object
-      description: A run nobody was watching that paused at its limit and waits on the person to say whether it goes on (answerPausedRun).
-      required:
-        - id
-        - reason
-        - verdict
-        - steps
-        - host
-      properties:
-        id:
+        at:
           type: string
-          pattern: ^[0-9a-f]{32}$
-          description: The paused run's id, for answerPausedRun.
-        reason:
-          $ref: '#/components/schemas/TaskListPausedRunReason'
-        verdict:
-          $ref: '#/components/schemas/TaskListPausedRunVerdict'
-        steps:
-          type: integer
-          minimum: 0
-          description: The steps it took since it was started or last kept going.
-        host:
-          $ref: '#/components/schemas/TaskListPausedRunHost'
-        summary:
-          type: string
-          description: 'How far it got, in one line for the person, as its card in a conversation says it. Absent from a server that predates it: read the entry''s `detail`.'
-        found:
-          type:
-            - string
-            - 'null'
-          description: What it found, in markdown, when the verdict is found; null otherwise. Absent from a server that predates it.
-        repeated:
-          type:
-            - string
-            - 'null'
-          description: What it kept doing, when the verdict is looping; null otherwise. Absent from a server that predates it.
+          format: date-time
+          description: When they saved it for Later.
     TaskListEntry:
       type: object
       description: One entry on a person's Tasks list.
@@ -71268,7 +73088,7 @@ components:
         rank:
           type: integer
           minimum: 1
-          description: 'Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read.'
+          description: 'Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read. In listTaskListHistory, and on a dismissed entry, its place in that history, newest first.'
         title:
           type: string
           description: The bottom line, in plain words.
@@ -71345,6 +73165,23 @@ components:
             - $ref: '#/components/schemas/CheckInItemFeedback'
             - type: 'null'
           description: On an item, what the person said of it, Useful or Not useful (the check-in item's own `feedback`, as giveCheckInItemFeedback saved it), so a list shows the rating it was given. Null until they said, and null on every other entry. Absent from a server that predates it.
+        later:
+          oneOf:
+            - $ref: '#/components/schemas/TaskListLater'
+            - type: 'null'
+          description: 'On an approval, a question or a card the person saved for Later (deferRequest; the request whose source is this entry''s kind and sourceId), when: it stays in Needs you, and Inbox lists it under Later rather than for review (counts.later says how many). Bring it back with bringBackRequest. Null otherwise. Absent from a server that predates it.'
+        dismissedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When the person dismissed it from review, on an entry whose state is dismissed; null otherwise. Absent from a server that predates it.
+        day:
+          type:
+            - string
+            - 'null'
+          format: date
+          description: The person's business day it was done or dismissed on, YYYY-MM-DD in their time zone (TaskListDay), on an entry whose state is done or dismissed; null otherwise. Group by it, never by the device's day. Absent from a server that predates it.
     TaskListCounts:
       type: object
       description: How many entries the whole list has, whatever the page and the filters.
@@ -71368,6 +73205,10 @@ components:
           type: integer
           minimum: 0
           description: How many of Needs you are now.
+        later:
+          type: integer
+          minimum: 0
+          description: 'How many of Needs you the person saved for Later (an entry''s `later`): Inbox''s For review count is needsYou less later. Absent from a server that predates it.'
     TaskListPage:
       type: object
       required:
@@ -71375,6 +73216,8 @@ components:
         - counts
         - nextCursor
       properties:
+        day:
+          $ref: '#/components/schemas/TaskListDay'
         entries:
           type: array
           description: By rank.
@@ -71392,12 +73235,6 @@ components:
           description: Items left off Needs you because the person can no longer use the Bot that would work on them, one entry per Bot. Present only when there are any, on the first page.
           items:
             $ref: '#/components/schemas/LostBotItems'
-    PausedRunChoice:
-      type: string
-      enum:
-        - keep_going
-        - stop
-      description: 'The person''s answer. keep_going: it carries on from where it stopped, with a fresh allowance. stop: one last step with no tools, its answer written from what it has, and it ends as stopped short.'
     AnswerPausedRunBody:
       type: object
       additionalProperties: false
@@ -71406,12 +73243,6 @@ components:
       properties:
         choice:
           $ref: '#/components/schemas/PausedRunChoice'
-    PausedRunChoiceAnswer:
-      type: string
-      x-extensible-enum:
-        - keep_going
-        - stop
-      description: The answer given, as PausedRunChoice says it. A client that doesn't know one reads it as answered.
     PausedRunAnswer:
       type: object
       description: The answer, as taken.
@@ -74245,6 +76076,273 @@ components:
             $ref: '#/components/schemas/BotCompliancePersonLearned'
         botLearned:
           $ref: '#/components/schemas/BotComplianceBotLearned'
+    BotOrderEntryKind:
+      type: string
+      x-extensible-enum:
+        - bot
+        - group
+      description: 'What an entry of the order is: one Bot, or a group of Bots. A client that doesn''t know a kind skips the entry.'
+    BotOrderBot:
+      type: object
+      description: One Bot in the caller's order.
+      required:
+        - botId
+        - pinned
+        - placed
+      properties:
+        botId:
+          type: string
+          description: The Bot's id, as listBots gives it.
+        pinned:
+          type: boolean
+          description: 'Whether it heads its section: the caller pinned it (pinBot), or an administrator assigned it to them.'
+        placed:
+          type: boolean
+          description: Whether the caller gave it a place. False for a Bot nobody placed yet, which sits by its newest activity.
+    BotGroup:
+      type: object
+      description: One of the caller's own Bot groups.
+      required:
+        - id
+        - name
+        - folded
+        - bots
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: The group's id. Opaque.
+        name:
+          type: string
+          description: What the caller called it.
+        folded:
+          type: boolean
+          description: Whether the caller folded it, so only its name shows.
+        bots:
+          type: array
+          description: Its Bots the caller can see, in order. Never empty in getBotOrder.
+          items:
+            $ref: '#/components/schemas/BotOrderBot'
+        createdAt:
+          type: string
+          format: date-time
+          description: When it was made.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When it was last renamed, folded, moved or given a Bot.
+    BotOrderEntry:
+      type: object
+      description: One entry at the top level of the caller's order.
+      required:
+        - kind
+      properties:
+        kind:
+          $ref: '#/components/schemas/BotOrderEntryKind'
+        bot:
+          $ref: '#/components/schemas/BotOrderBot'
+          description: The Bot, for a bot entry.
+        group:
+          $ref: '#/components/schemas/BotGroup'
+          description: The group and its Bots, for a group entry.
+    BotOrder:
+      type: object
+      description: The caller's own order of the Bots they can see, top to bottom.
+      required:
+        - entries
+      properties:
+        entries:
+          type: array
+          description: The top level, in order.
+          items:
+            $ref: '#/components/schemas/BotOrderEntry'
+    BotOrderAnchorKind:
+      type: string
+      enum:
+        - bot
+        - group
+      description: Whether the neighbour is a Bot or a group.
+    BotOrderAnchor:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - id
+      description: A Bot or a group to put something next to.
+      properties:
+        kind:
+          $ref: '#/components/schemas/BotOrderAnchorKind'
+        id:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: The Bot's id or the group's id.
+    PlaceBotInOrderRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 'Where the Bot goes. Send after or before, not both; with neither it goes to the end of the section groupId names. A neighbour must be in the section the Bot goes to: a Bot of that group, or at the top level a Bot with no group or a group.'
+      properties:
+        groupId:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 200
+          pattern: ^[A-Za-z0-9_-]+$
+          description: The group it goes in. Null takes it out of its group to the top level. Absent keeps it in the section it is in.
+        after:
+          oneOf:
+            - $ref: '#/components/schemas/BotOrderAnchor'
+            - type: 'null'
+          description: What it goes right after. Null puts it first in its section.
+        before:
+          oneOf:
+            - $ref: '#/components/schemas/BotOrderAnchor'
+            - type: 'null'
+          description: What it goes right before. Null puts it last in its section.
+        pinned:
+          type: boolean
+          description: Pin or unpin it as it moves. Absent, its new place decides, as the operation says.
+    BotGroupName:
+      type: string
+      minLength: 1
+      maxLength: 48
+      pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+      description: What it is called, at most 48 characters. Leading and trailing spaces are dropped and inner runs of spaces kept as one.
+    CreateBotGroupRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - botIds
+      properties:
+        name:
+          $ref: '#/components/schemas/BotGroupName'
+        botIds:
+          type: array
+          description: The Bots it holds, in order, each one the caller can see.
+          minItems: 1
+          maxItems: 200
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: \S
+        after:
+          oneOf:
+            - $ref: '#/components/schemas/BotOrderAnchor'
+            - type: 'null'
+          description: What it goes right after at the top level. Null puts it first. Absent, with before absent too, it goes where the first Bot named stood.
+        before:
+          oneOf:
+            - $ref: '#/components/schemas/BotOrderAnchor'
+            - type: 'null'
+          description: What it goes right before at the top level. Null puts it last.
+    BotGroupChange:
+      type: object
+      required:
+        - group
+        - order
+      properties:
+        group:
+          $ref: '#/components/schemas/BotGroup'
+        order:
+          $ref: '#/components/schemas/BotOrder'
+    UpdateBotGroupRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Send after or before, not both.
+      properties:
+        name:
+          $ref: '#/components/schemas/BotGroupName'
+        folded:
+          type: boolean
+          description: Whether only its name shows.
+        after:
+          oneOf:
+            - $ref: '#/components/schemas/BotOrderAnchor'
+            - type: 'null'
+          description: What it goes right after at the top level. Null puts it first.
+        before:
+          oneOf:
+            - $ref: '#/components/schemas/BotOrderAnchor'
+            - type: 'null'
+          description: What it goes right before at the top level. Null puts it last.
+    PlacePinnedConversationRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      maxProperties: 1
+      description: Where the pin goes. Send after or before, not both.
+      properties:
+        after:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 256
+          pattern: \S
+          description: The pinned conversation it goes right after. Null puts it first.
+        before:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 256
+          pattern: \S
+          description: The pinned conversation it goes right before. Null puts it last.
+    PinnedConversation:
+      type: object
+      required:
+        - conversationId
+        - pinRank
+      properties:
+        conversationId:
+          type: string
+          description: The conversation's id.
+        pinRank:
+          type: string
+          description: Its sort key among the caller's pins, compared as bytes, as listConversations gives it.
+    PinnedConversationOrder:
+      type: object
+      required:
+        - pins
+      properties:
+        pins:
+          type: array
+          description: Every conversation the caller pinned in the organization, in order, archived ones included.
+          items:
+            $ref: '#/components/schemas/PinnedConversation'
+    TaskListHistoryView:
+      type: string
+      enum:
+        - done
+        - dismissed
+      description: 'Which history to list: done, the tasks the person marked done, on any day; dismissed, what they dismissed from review and is still dismissed.'
+    TaskListHistoryPage:
+      type: object
+      required:
+        - entries
+        - nextCursor
+        - day
+      properties:
+        entries:
+          type: array
+          description: Newest first, by when each was done (doneAt) or dismissed (dismissedAt), then by id. Each has its `day`.
+          items:
+            $ref: '#/components/schemas/TaskListEntry'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
+        day:
+          $ref: '#/components/schemas/TaskListDay'
   responses:
     InvalidRequest:
       description: A parameter is malformed.
@@ -75902,7 +78000,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     ConversationConflict:
-      description: 'The conversation cannot take this: it comes with OpenBot and cannot be deleted, it is no longer active, or the call was already saved in another conversation. Or the Idempotency-Key was already used for a different request.'
+      description: 'The conversation cannot take this: it comes with OpenBot and cannot be deleted, it is no longer active, or the call was already saved in another conversation. Or a failed start is discarded once a message is in it (CONVERSATION_HAS_MESSAGES). Or the Idempotency-Key was already used for a different request.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -75911,6 +78009,17 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
           examples:
+            hasMessages:
+              value:
+                type: https://open.bot/errors/conversation-has-messages
+                title: The conversation has messages.
+                status: 409
+                detail: Your message reached this conversation, so it wasn't deleted.
+                code: CONVERSATION_HAS_MESSAGES
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
             builtIn:
               value:
                 type: https://open.bot/errors/conflict
@@ -75933,8 +78042,98 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    ConversationUpdateConflict:
+      description: 'The change can''t be made as it stands: botId for a group conversation, a task''s own conversation, or one a Bot is still answering in (CONFLICT); or a pin past the caller''s 50 (PIN_LIMIT_REACHED). Or the Idempotency-Key was used for a different request (IDEMPOTENCY_KEY_CONFLICT) or is still being answered (IDEMPOTENCY_IN_PROGRESS), as IdempotencyConflict says.'
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            pinLimit:
+              value:
+                type: https://open.bot/errors/pin-limit-reached
+                title: You have as many pins as you can keep.
+                status: 409
+                detail: You can pin up to 50 conversations. Unpin one to pin this one.
+                code: PIN_LIMIT_REACHED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    SubthreadConflict:
+      description: 'A subthread can''t be started here: the conversation is not the caller''s main chat (NOT_A_MAIN_CONVERSATION). Or the Idempotency-Key was already used for a different request.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notMain:
+              value:
+                type: https://open.bot/errors/not-a-main-conversation
+                title: The conversation is not a main chat.
+                status: 409
+                detail: Subthreads start from your main chat with a Bot.
+                code: NOT_A_MAIN_CONVERSATION
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    DriverConflict:
+      description: 'Who drives the subthread can''t change this way. DRIVER_CHANGED: its run is no longer expectedRun, because somebody changed it since the caller read it; read it again and decide. NOT_A_SUBTHREAD: the conversation is a main chat or no subthread. NOT_TAKEN_OVER: hand back only a subthread that was taken over. HAND_BACK_BLOCKED: a message is still waiting for the Bot''s next step. Or the Idempotency-Key was already used for a different request. getConversation reads the subthread''s run as it is now.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            changed:
+              value:
+                type: https://open.bot/errors/driver-changed
+                title: The subthread changed hands.
+                status: 409
+                detail: Somebody else changed who drives this subthread. Have a look and try again.
+                code: DRIVER_CHANGED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            queued:
+              value:
+                type: https://open.bot/errors/hand-back-blocked
+                title: The subthread can't be handed back yet.
+                status: 409
+                detail: Send or remove queued messages before handing back this subthread.
+                code: HAND_BACK_BLOCKED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     SharedConversationRefused:
-      description: 'Shared conversations aren''t offered to the caller: this OpenBot''s configuration doesn''t name them, or their organization switched shared conversations off (SHARED_CONVERSATIONS_OFF). Or only the person who asked the Bot may stop its turn, answer its question, decide its approval, or share or keep its private answer (CONVERSATION_ONLY_ASKER). Or the caller is in it read only, where getDeployment says botAdmin, and may read it but not post, reply, add anyone or answer a Bot there (CONVERSATION_READ_ONLY). Or the organization doesn''t have Bot admin, for an operation only Bot admin serves (BOT_ADMIN_OFF). Or the caller holds no role here, or may not do this (PERMISSION_DENIED), as Forbidden says.'
+      description: 'Shared conversations aren''t offered to the caller: they aren''t out for the caller''s organization yet, this OpenBot''s operator turned them off (OPENBOT_SHARED_CONVERSATIONS=off), it is the personal edition, or the organization switched them off (SHARED_CONVERSATIONS_OFF). Or only the person who asked the Bot may stop its turn, answer its question, decide its approval, or share or keep its private answer (CONVERSATION_ONLY_ASKER). Or the caller is in it read only, where getDeployment says botAdmin, and may read it but not post, reply, add anyone or answer a Bot there (CONVERSATION_READ_ONLY). Or the organization doesn''t have Bot admin, for an operation only Bot admin serves (BOT_ADMIN_OFF). Or the caller holds no role here, or may not do this (PERMISSION_DENIED), as Forbidden says.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -79511,6 +81710,94 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    BotRequestNotFound:
+      description: The person has no such request, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/request-not-found
+                title: Request not found.
+                status: 404
+                detail: This request could not be found.
+                code: REQUEST_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotRequestAnswerRefused:
+      description: 'The answer doesn''t fit the request: a field of another kind, a decision it doesn''t take (not in allowedDecisions), an answer that doesn''t fit its responseSchema, an answer past its expiry other than deny, or a request that is answered only in its conversation (answeredIn conversation). Nothing was applied, and the request still waits.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            asksEveryTime:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: Your admin set this to ask every time. Allow it once, or deny it.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            wrongKind:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: This approval takes a decision, not a written answer.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotRequestNotTheirs:
+      description: The caller asked about somebody else's requests, which only that person may answer (PERMISSION_DENIED); or it waits on another person in a shared conversation (CONVERSATION_ONLY_ASKER); or the caller may only read the conversation it was asked in (CONVERSATION_READ_ONLY).
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notYours:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only they can see or answer what their Bots are waiting on.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotRequestConflict:
+      description: 'The request changed since the person saw it (REQUEST_CHANGED): a new version waits, carried in request, for them to review. Or it no longer waits (REQUEST_CLOSED): answered here or elsewhere, out of time, or withdrawn; request carries its receipt. Either way nothing was applied, and unsent holds the answer that was not sent, so a client can offer to copy or discard it. Or the Idempotency-Key was already used with a different body (IDEMPOTENCY_CONFLICT).'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/BotRequestConflictProblem'
+          examples:
+            changed:
+              $ref: '#/components/examples/BotRequestChangedExample'
+            closed:
+              $ref: '#/components/examples/BotRequestClosedExample'
     ApprovalRuleNotFound:
       description: There is no such rule in force, or the organization does not exist.
       headers:
@@ -85533,6 +87820,237 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    InvalidBotOrderMove:
+      description: The neighbour isn't in the section the Bot goes to, both after and before were sent, or the Bot was named as its own neighbour. Or the Idempotency-Key is malformed.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            neighbour:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: That neighbour isn't in the list the Bot goes to.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotOrGroupNotFound:
+      description: The organization, the Bot, a Bot named or the group does not exist or is not visible to the caller. Another person's group is not found.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            bot:
+              value:
+                type: https://open.bot/errors/bot-not-found
+                title: Bot not found.
+                status: 404
+                detail: Couldn't find that Bot.
+                code: BOT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            group:
+              value:
+                type: https://open.bot/errors/bot-group-not-found
+                title: Group not found.
+                status: 404
+                detail: Couldn't find that group.
+                code: BOT_GROUP_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    InvalidBotGroup:
+      description: The name is missing, blank or longer than 48 characters, both after and before were sent, a neighbour isn't at the top level, or no Bot was named. Or the Idempotency-Key is malformed.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            name:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: A group name of 1 to 48 characters is required.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotGroupConflict:
+      description: The caller already has a group with that name (BOT_GROUP_NAME_TAKEN), or already has 50 groups in the organization (BOT_GROUP_LIMIT). Or the Idempotency-Key was used for a different request (IDEMPOTENCY_KEY_CONFLICT) or is still being answered (IDEMPOTENCY_IN_PROGRESS), as IdempotencyConflict says.
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            nameTaken:
+              value:
+                type: https://open.bot/errors/bot-group-name-taken
+                title: You already have a group with this name.
+                status: 409
+                detail: You already have a group with this name.
+                code: BOT_GROUP_NAME_TAKEN
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            limit:
+              value:
+                type: https://open.bot/errors/bot-group-limit
+                title: You have as many groups as you can make.
+                status: 409
+                detail: You can have up to 50 groups. Remove one to make another.
+                code: BOT_GROUP_LIMIT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    InvalidPinMove:
+      description: Both after and before were sent, or the conversation was named as its own neighbour. Or the Idempotency-Key is malformed.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            both:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: Send after or before, not both.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    PinMoveConflict:
+      description: The conversation, or the neighbour named, isn't pinned (CONVERSATION_NOT_PINNED). Or the Idempotency-Key was used for a different request (IDEMPOTENCY_KEY_CONFLICT) or is still being answered (IDEMPOTENCY_IN_PROGRESS), as IdempotencyConflict says.
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notPinned:
+              value:
+                type: https://open.bot/errors/conversation-not-pinned
+                title: That conversation isn't pinned.
+                status: 409
+                detail: Pin the conversation before you move it among your pins.
+                code: CONVERSATION_NOT_PINNED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    TaskListEntryNotFound:
+      description: 'No entry has that id for the person: its source does not exist or is another person''s, its kind is one this server doesn''t know, or the organization does not exist.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: Couldn't find that entry.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    TaskListEntryNotRestorable:
+      description: 'The entry left the list in a way that can''t be undone: an approval decided, a question answered, an item started or replaced, a hand-off stopped (TASK_LIST_ENTRY_NOT_RESTORABLE). Or the Idempotency-Key was used for a different request (IDEMPOTENCY_KEY_CONFLICT) or is still being answered (IDEMPOTENCY_IN_PROGRESS), as IdempotencyConflict says.'
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            answered:
+              value:
+                type: https://open.bot/errors/task-list-entry-not-restorable
+                title: This can't be brought back.
+                status: 409
+                detail: This was answered, so it can't be brought back.
+                code: TASK_LIST_ENTRY_NOT_RESTORABLE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    TaskListEntryNotDismissible:
+      description: 'The entry doesn''t need the person, so there is nothing to dismiss from review: a Bot is working on it, or it is done (TASK_LIST_ENTRY_NOT_DISMISSIBLE). Nothing changed. Or the Idempotency-Key was used for a different request (IDEMPOTENCY_KEY_CONFLICT) or is still being answered (IDEMPOTENCY_IN_PROGRESS), as IdempotencyConflict says.'
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            working:
+              value:
+                type: https://open.bot/errors/task-list-entry-not-dismissible
+                title: There's nothing to dismiss.
+                status: 409
+                detail: Your Bot is still working on this, so there's nothing to dismiss.
+                code: TASK_LIST_ENTRY_NOT_DISMISSIBLE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
   examples:
     ReactionPageLast:
       summary: Every reaction in a conversation, on one page.
@@ -85955,6 +88473,7 @@ components:
         attachmentUploadsInParts: true
         attachmentsReadWhole: true
         attachmentsSentWithMessage: true
+        sharedConversationAttachments: true
         api:
           - v2
         minimumClients:
@@ -86595,6 +89114,20 @@ components:
       value:
         summary: Quarterly forecast
         pinned: true
+    MainConversationExample:
+      summary: The caller's main chat with a Bot, already there.
+      value:
+        conversation:
+          id: channel_3b8e
+          name: Research Assistant
+          botIds:
+            - research-assistant
+          threadId: thread_5c1a
+          active: true
+          lastMessageAt: '2026-12-31T09:12:44.000Z'
+          main: true
+          unread: false
+        created: false
     ConversationMemberPageExample:
       summary: A group of two Bots and one person.
       value:
@@ -89585,6 +92118,185 @@ components:
                   - Q4
             createdAt: '2026-11-14T09:20:00.000Z'
         nextCursor: null
+    BotRequestPageExample:
+      value:
+        requests:
+          - id: rq_91be04
+            version: 2
+            kind: question
+            state: open
+            botId: bot_research
+            askingBotId: bot_research
+            conversationId: conv_42
+            askedFor: person_ada
+            canAnswer: true
+            answeredIn: here
+            subject: Include drafts?
+            message: Two of the open pull requests are drafts.
+            options:
+              - Include drafts
+              - Skip drafts
+            raisedAt: '2026-12-31T09:15:00Z'
+            updatedAt: '2026-12-31T09:16:00Z'
+            expiresAt: null
+            interruptId: null
+            toolCallId: null
+            responseSchema: null
+            source:
+              kind: question
+              id: q_77
+            job:
+              taskId: task_9
+              runId: null
+              title: Billing pull requests
+              state: waiting
+              canStop: true
+            later: null
+            receipt: null
+        counts:
+          open: 1
+          later: 0
+        nextCursor: null
+    BotRequestApprovalExample:
+      value:
+        id: rq_7f3a2c
+        version: 1
+        kind: approval
+        state: open
+        botId: bot_research
+        askingBotId: bot_research
+        conversationId: conv_42
+        askedFor: person_ada
+        canAnswer: true
+        answeredIn: here
+        subject: Post the summary to
+        message: null
+        allowedDecisions:
+          - allow_once
+          - allow_conversation
+          - allow_always
+          - deny
+        raisedAt: '2026-12-31T09:12:00Z'
+        updatedAt: '2026-12-31T09:12:00Z'
+        expiresAt: null
+        interruptId: null
+        toolCallId: call_9
+        responseSchema: null
+        source:
+          kind: approval
+          id: apr_51
+        job:
+          taskId: task_8
+          runId: run_3
+          title: Weekly summary
+          state: waiting
+          canStop: false
+        later: null
+        receipt: null
+    BotRequestAnsweredExample:
+      value:
+        id: rq_7f3a2c
+        version: 1
+        kind: approval
+        state: answered
+        botId: bot_research
+        askingBotId: bot_research
+        conversationId: conv_42
+        askedFor: person_ada
+        canAnswer: false
+        answeredIn: here
+        subject: Post the summary to
+        message: null
+        allowedDecisions: []
+        raisedAt: '2026-12-31T09:12:00Z'
+        updatedAt: '2026-12-31T09:21:00Z'
+        expiresAt: null
+        interruptId: null
+        toolCallId: call_9
+        responseSchema: null
+        source:
+          kind: approval
+          id: apr_51
+        job:
+          taskId: task_8
+          runId: run_3
+          title: Weekly summary
+          state: working
+          canStop: true
+        later: null
+        receipt:
+          closedAt: '2026-12-31T09:21:00Z'
+          answeredBy: person_ada
+          via: app
+          answer:
+            decision: allow_once
+          version: 1
+          reason: null
+          outcome: pending
+          message: null
+    BotRequestChangedExample:
+      value:
+        type: https://open.bot/errors/request-changed
+        title: This request changed.
+        status: 409
+        detail: This request changed. Review it again.
+        code: REQUEST_CHANGED
+        category: conflict
+        retryable: false
+        requestId: req_example
+        traceId: trace_example
+        unsent:
+          response: Only the ones from the payments team.
+    BotRequestClosedExample:
+      value:
+        type: https://open.bot/errors/request-closed
+        title: This request was already answered.
+        status: 409
+        detail: Somebody already answered that.
+        code: REQUEST_CLOSED
+        category: conflict
+        retryable: false
+        requestId: req_example
+        traceId: trace_example
+        unsent:
+          decision: allow_once
+    BotRequestLaterExample:
+      value:
+        id: rq_7f3a2c
+        version: 1
+        kind: approval
+        state: open
+        botId: bot_research
+        askingBotId: bot_research
+        conversationId: conv_42
+        askedFor: person_ada
+        canAnswer: true
+        answeredIn: here
+        subject: Post the summary to
+        message: null
+        allowedDecisions:
+          - allow_once
+          - allow_conversation
+          - allow_always
+          - deny
+        raisedAt: '2026-12-31T09:12:00Z'
+        updatedAt: '2026-12-31T09:20:00Z'
+        expiresAt: null
+        interruptId: null
+        toolCallId: call_9
+        responseSchema: null
+        source:
+          kind: approval
+          id: apr_51
+        job:
+          taskId: task_8
+          runId: run_3
+          title: Weekly summary
+          state: waiting
+          canStop: false
+        later:
+          at: '2026-12-31T09:20:00Z'
+        receipt: null
     ApprovalPreferencesExample:
       summary: Asks before changes, with commands held to ask by the organization.
       value:
@@ -93903,7 +96615,13 @@ components:
           beingHandled: 0
           done: 0
           now: 3
+          later: 0
         nextCursor: null
+        day:
+          date: '2026-12-09'
+          timeZone: Europe/London
+          startsAt: '2026-12-09T00:00:00Z'
+          endsAt: '2026-12-10T00:00:00Z'
     TaskListTaskEntryExample:
       summary: A task a Bot says looks finished.
       value:
@@ -94830,3 +97548,142 @@ components:
                     description: How this team words a renewal quote.
                     ---
                     Quote in the customer's currency.
+    BotOrderExample:
+      summary: A pinned Bot, a group of two, and a Bot nobody placed yet.
+      value:
+        entries:
+          - kind: bot
+            bot:
+              botId: general-assistant
+              pinned: true
+              placed: true
+          - kind: bot
+            bot:
+              botId: agent_5e1f0a7c-3b2d-4c9e-8f6a-1d2c3b4a5e6f
+              pinned: false
+              placed: false
+          - kind: group
+            group:
+              id: bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr
+              name: Sales
+              folded: false
+              bots:
+                - botId: agent_2c7d1e4f-8a9b-4c3d-9e1f-5a6b7c8d9e0f
+                  pinned: false
+                  placed: true
+                - botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                  pinned: false
+                  placed: true
+              createdAt: '2026-12-31T10:01:15.000Z'
+              updatedAt: '2026-12-31T10:01:15.000Z'
+    BotGroupChangeExample:
+      summary: A group just made from two Bots.
+      value:
+        group:
+          id: bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr
+          name: Sales
+          folded: false
+          bots:
+            - botId: agent_2c7d1e4f-8a9b-4c3d-9e1f-5a6b7c8d9e0f
+              pinned: false
+              placed: true
+            - botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+              pinned: false
+              placed: true
+          createdAt: '2026-12-31T10:01:15.000Z'
+          updatedAt: '2026-12-31T10:01:15.000Z'
+        order:
+          entries:
+            - kind: group
+              group:
+                id: bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr
+                name: Sales
+                folded: false
+                bots:
+                  - botId: agent_2c7d1e4f-8a9b-4c3d-9e1f-5a6b7c8d9e0f
+                    pinned: false
+                    placed: true
+                  - botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                    pinned: false
+                    placed: true
+                createdAt: '2026-12-31T10:01:15.000Z'
+                updatedAt: '2026-12-31T10:01:15.000Z'
+    PinnedConversationOrderExample:
+      summary: Two pins, in order.
+      value:
+        pins:
+          - conversationId: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+            pinRank: a0
+          - conversationId: 7a1e2d3c-4b5a-4f6e-8d7c-9b0a1f2e3d4c
+            pinRank: a1
+    TaskListHistoryPageExample:
+      summary: The first page of what was marked done.
+      value:
+        entries:
+          - id: task:7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a
+            kind: task
+            sourceId: 7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a
+            state: done
+            speed: today
+            rank: 1
+            title: Draft the Q1 renewal reply to Acme
+            detail: The draft is in the conversation, ready to send.
+            ask: review
+            bots:
+              - id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                name: Sales Bot
+                avatarSeed: null
+                role: holder
+            taskId: 7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a
+            conversationId: 2e6a1c9d-4b3f-4e7a-8d15-0c9b7f2a6e31
+            link: null
+            sourceApp: null
+            waitingOn: null
+            looksDone: null
+            returnedAt: null
+            raisedAt: '2026-12-08T09:40:00Z'
+            updatedAt: '2026-12-08T16:02:00Z'
+            doneAt: '2026-12-08T16:02:00Z'
+            pausedRun: null
+            feedback: null
+            later: null
+            dismissedAt: null
+            day: '2026-12-08'
+        nextCursor: eyJhdCI6IjIwMjYtMTItMDhUMTY6MDI6MDBaIn0
+        day:
+          date: '2026-12-09'
+          timeZone: Europe/London
+          startsAt: '2026-12-09T00:00:00Z'
+          endsAt: '2026-12-10T00:00:00Z'
+    TaskListDismissedEntryExample:
+      summary: A question dismissed from review; it still waits in its conversation.
+      value:
+        id: question:q_4e2a9c1b
+        kind: question
+        sourceId: q_4e2a9c1b
+        state: dismissed
+        speed: now
+        rank: 1
+        title: Which region should the new workspace live in?
+        detail: The admin console asks before it creates it.
+        ask: question
+        bots:
+          - id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            name: Sales Bot
+            avatarSeed: null
+            role: holder
+        taskId: null
+        conversationId: 2e6a1c9d-4b3f-4e7a-8d15-0c9b7f2a6e31
+        link: null
+        sourceApp: null
+        waitingOn: null
+        looksDone: null
+        returnedAt: null
+        raisedAt: '2026-12-09T09:20:00Z'
+        updatedAt: '2026-12-09T09:20:00Z'
+        doneAt: null
+        pausedRun: null
+        feedback: null
+        later: null
+        dismissedAt: '2026-12-09T09:45:00Z'
+        day: '2026-12-09'
