@@ -18,7 +18,7 @@ import { LeftOrganizationBanner } from "@/components/organizations/left-organiza
 import { KeptStateProvider } from "@/lib/kept-state";
 import { BotRail } from "./bot-rail/bot-rail";
 import { RailsToggle, useShellHotkeys } from "./rails-toggle";
-import { ShellProvider, useShell } from "./shell-state";
+import { LIST_ID, RAILS_ID, ShellProvider, useShell } from "./shell-state";
 import { SidePanelHost, SidePanelProvider } from "./side-panel/side-panel";
 import { SubthreadList } from "./subthread-list/subthread-list";
 
@@ -50,17 +50,35 @@ function Shell() {
   const shell = useShell();
   useShellHotkeys();
   const overlay = shell.small && shell.railsOpen;
+  // A desktop keeps the Bot rail when the list is hidden; focus mode, and a small screen's closed
+  // rails, hide both.
+  const rails =
+    shell.focusMode || (shell.small && !shell.railsOpen)
+      ? "closed"
+      : shell.railsOpen
+        ? "open"
+        : "list-closed";
   return (
     <div
       className="redesign-shell"
       data-names-open={shell.namesOpen ? "" : undefined}
-      data-rails={shell.railsOpen && !shell.focusMode ? "open" : "closed"}
+      data-rails={rails}
       data-focus-mode={shell.focusMode ? "" : undefined}
       data-small={shell.small ? "" : undefined}
     >
-      <div className="shell-rails" data-overlay={overlay ? "" : undefined}>
+      <div
+        className="shell-rails"
+        data-overlay={overlay ? "" : undefined}
+        id={RAILS_ID}
+      >
         <BotRail />
-        <SubthreadList />
+        <div
+          className="shell-list"
+          hidden={rails === "list-closed"}
+          id={LIST_ID}
+        >
+          <SubthreadList />
+        </div>
       </div>
       {overlay ? (
         <button

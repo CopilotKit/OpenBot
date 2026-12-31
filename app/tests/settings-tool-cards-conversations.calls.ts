@@ -13,7 +13,8 @@ export type ConversationScene =
   | "conversations-list"
   | "conversations-rename"
   | "conversations-delete"
-  | "conversations-group";
+  | "conversations-group"
+  | "conversations-archive";
 
 export type ConversationChange = {
   before: Record<string, unknown>;
@@ -186,7 +187,34 @@ const REMOVE: ConversationChange = {
   },
 };
 
+const ARCHIVE: ConversationChange = {
+  before: { conversation: INVOICES.id, archived: false },
+  after: { conversation: INVOICES.id, archived: true },
+  summary: `Archived "${INVOICES.title}"`,
+  changes: [
+    { label: `"${INVOICES.title}"`, before: "In your list", after: "Archived" },
+  ],
+};
+
+const UNARCHIVE: ConversationChange = {
+  before: { conversation: INVOICES.id, archived: true },
+  after: { conversation: INVOICES.id, archived: false },
+  summary: `Unarchived "${INVOICES.title}"`,
+  changes: [
+    { label: `"${INVOICES.title}"`, before: "Archived", after: "In your list" },
+  ],
+};
+
+const MOVE_PIN: ConversationChange = {
+  before: { conversation: BUDGET.id, pinPosition: 2 },
+  after: { conversation: BUDGET.id, pinPosition: 1 },
+  summary: `Moved "${BUDGET.title}" above "${OFFSITE.title}" in your pins`,
+  changes: [{ label: `"${BUDGET.title}"`, before: "Pin 2", after: "Pin 1" }],
+};
+
 /** The server's sentences for what it refuses (conversation-words.ts, conversations-manage.ts). */
+export const NOT_PINNED =
+  "That conversation isn't pinned. Pin it first, then move it among your pins.";
 export const NOT_STARTER =
   "Only the person who started this conversation can rename it.";
 export const DELETE_UNATTENDED =
@@ -384,6 +412,62 @@ export const CONVERSATION_CALLS: ConversationCall[] = [
       args: { action: "leave", conversation: "launch plan" },
     },
     CREATOR_STAYS,
+  ),
+
+  // Archive, unarchive, and a pin moved up among the pins.
+  ran({
+    id: "call-conversations-archive",
+    scene: "conversations-archive",
+    ask: "Archive the invoices one, it's done.",
+    tool: "manage_conversation",
+    args: { action: "archive", conversation: "Northwind invoices" },
+    change: ARCHIVE,
+    output: {
+      action: "archive",
+      conversation: { ...INVOICES, archivedAt: ago(0) },
+    },
+  }),
+  ran({
+    id: "call-conversations-unarchive",
+    scene: "conversations-archive",
+    ask: "Actually, bring it back.",
+    tool: "manage_conversation",
+    args: { action: "unarchive", conversation: "Northwind invoices" },
+    change: UNARCHIVE,
+    output: {
+      action: "unarchive",
+      conversation: { ...INVOICES, archivedAt: null },
+    },
+  }),
+  ran({
+    id: "call-conversations-move-pin",
+    scene: "conversations-archive",
+    ask: "Put the budget pin above the Lisbon one.",
+    tool: "manage_conversation",
+    args: {
+      action: "move_pin",
+      conversation: "Q3 budget",
+      before: "Offsite venues",
+    },
+    change: MOVE_PIN,
+    output: {
+      action: "move_pin",
+      conversation: { ...BUDGET, pinned: true },
+      conversations: [
+        { ...BUDGET, pinned: true, lastMessageAt: null },
+        { ...OFFSITE, lastMessageAt: null },
+      ].map(({ group: _group, ...rest }) => rest),
+    },
+  }),
+  refused(
+    {
+      id: "call-conversations-move-pin-refused",
+      scene: "conversations-archive",
+      ask: "And move the launch one above it.",
+      tool: "manage_conversation",
+      args: { action: "move_pin", conversation: "launch plan" },
+    },
+    NOT_PINNED,
   ),
 ];
 
