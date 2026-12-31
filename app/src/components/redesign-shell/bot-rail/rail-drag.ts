@@ -224,10 +224,11 @@ export function createRailDrag(root: HTMLElement, hooks: RailDragHooks) {
       groupHandle ??
       e.target.closest<HTMLElement>(".rail-orb") ??
       (e.pointerType !== "touch" ? e.target.closest<HTMLElement>("[data-bot-row]") : null);
-    const source = handle?.closest<HTMLElement>(
+    const found = handle?.closest<HTMLElement>(
       groupHandle ? "[data-sortable][data-group]" : "[data-bot-row]",
     );
-    if (!handle || !source || source.parentElement !== root) return;
+    if (!handle || !found || found.parentElement !== root) return;
+    const source: HTMLElement = found;
     const isGroup = groupHandle !== null;
     const key = (isGroup ? source.dataset.group : source.dataset.botRow) ?? "";
     const pointer = e.pointerId;

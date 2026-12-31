@@ -1,24 +1,23 @@
 /*
- * The Bot rail, at the design's measured sizes: 66px with orbs only, 248px with names. Colors are
- * the app's tokens where it has them (sidebar, foreground, muted, ring, border); the design's few
- * colors with no token (its soft grey, hover wash and glass) are set here, light and dark.
+ * The Bot rail, at the design's measured sizes: 66px with orbs only, 248px with names. Colours,
+ * corners, shadows and the body type come only from the new design's tokens (redesign.css) and
+ * shadcn's, so light and dark follow them; a Bot's colours come from its finish (`data-finish`).
+ * The sizes here are the design's geometry.
  */
 
 .redesign-shell .bot-rail {
-  --rail-radius: 3px;
+  --rail-radius: var(--radius);
   --rail-row: 44px;
   --rail-space: 8px;
   --rail-ink: var(--sidebar-foreground);
   --rail-muted: var(--muted-foreground);
-  --rail-soft: #696b73;
+  --rail-soft: var(--soft);
   --rail-rule: var(--sidebar-border);
-  --rail-hover: #1011160c;
+  --rail-hover: var(--accent);
   --rail-focus: var(--ring);
-  --rail-paper: var(--card);
-  --rail-glass-light: #ffffffde;
-  --rail-glass-edge: #2022370b;
-  --rail-glass-face: #fff;
-  --rail-glaze: 0 3px 8px -4px #0e15231c, 0 14px 38px -10px #10152626;
+  --rail-paper: var(--background);
+  --rail-glass-light: var(--glass-light);
+  --rail-glass-edge: var(--glass-edge);
   --rail-ease: cubic-bezier(0.21, 0.79, 0.26, 1);
   --rail-ease-sheet: cubic-bezier(0.19, 1, 0.22, 1);
   position: relative;
@@ -31,17 +30,8 @@
   overflow: hidden;
   background: var(--sidebar);
   color: var(--rail-ink);
-  font-size: 14px;
-  line-height: 19.88px;
-}
-
-.dark .redesign-shell .bot-rail {
-  --rail-soft: #a4a4a5;
-  --rail-hover: #ffffff0e;
-  --rail-glass-light: #ffffff19;
-  --rail-glass-edge: #ffffff08;
-  --rail-glass-face: #242428;
-  --rail-glaze: 0 3px 7px -3px #0004, 0 16px 40px -10px #0008;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
 }
 
 .redesign-shell[data-names-open] .bot-rail {
@@ -240,8 +230,9 @@
   pointer-events: none;
 }
 
+/* A Bot's row is in its finish: its selected tile, and the mark on it. */
 .bot-rail .rail-bot {
-  --chosen: color-mix(in srgb, var(--bot) 10%, var(--sidebar));
+  --chosen: var(--bot-selected);
   --orb-light: color-mix(in srgb, var(--bot) 20%, var(--rail-paper));
   --orb-depth: color-mix(in srgb, var(--bot) 50%, var(--sidebar));
 }
@@ -249,17 +240,8 @@
 .bot-rail :is(.rail-bot[aria-current="page"] .rail-orb, .rail-destination[aria-current="page"] .rail-icon) {
   --cast: 32%;
   --shine: color-mix(in srgb, var(--rail-glass-light) 54%, transparent);
-  --glint: #ffffffc4;
-  --refract: color-mix(in srgb, var(--bot) 42%, white);
-  --rail-shadow: #1819341a;
-}
-
-.dark .bot-rail :is(.rail-bot[aria-current="page"] .rail-orb, .rail-destination[aria-current="page"] .rail-icon) {
-  --cast: 28%;
-  --shine: var(--rail-glass-light);
-  --glint: #ffffff5e;
-  --refract: color-mix(in srgb, var(--bot) 68%, white);
-  --rail-shadow: #0008;
+  --glint: var(--rail-glass-light);
+  --refract: color-mix(in srgb, var(--bot) 42%, var(--rail-paper));
 }
 
 .bot-rail :is(.rail-bot[aria-current="page"] .rail-orb, .rail-destination[aria-current="page"] .rail-icon)::before {
@@ -277,9 +259,7 @@
     ),
     linear-gradient(128deg, var(--shine), transparent 46%, transparent 65%, var(--rail-glass-edge))
       var(--chosen);
-  box-shadow:
-    0 1px 2px -1px var(--rail-shadow),
-    0 2px 6px -4px var(--rail-shadow);
+  box-shadow: inset 0 0 0 1px var(--bot-edge);
 }
 
 .bot-rail :is(.rail-bot[aria-current="page"] .rail-orb, .rail-destination[aria-current="page"] .rail-icon)::after {
@@ -329,10 +309,10 @@
   place-items: center;
   width: 12px;
   height: 12px;
-  border-radius: 4px;
+  border-radius: var(--rail-radius);
   background: var(--sidebar);
   box-shadow: 0 0 0 2px var(--sidebar);
-  color: var(--bot);
+  color: var(--bot-signal);
   pointer-events: none;
 }
 
@@ -575,19 +555,11 @@
   border-radius: 50%;
   color: var(--rail-muted);
   background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.35), transparent 66%),
+    linear-gradient(145deg, color-mix(in srgb, var(--rail-glass-light) 40%, transparent), transparent 66%),
     color-mix(in srgb, var(--rail-paper) 46%, transparent);
   box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--rail-ink) 13%, transparent),
-    inset 0 1px 1px #ffffff69,
-    0 1px 2px #00000008;
-}
-
-.dark .bot-rail .rail-disc {
-  background: linear-gradient(145deg, #ffffff13, #ffffff05);
-  box-shadow:
-    inset 0 0 0 1px #ffffff1f,
-    inset 0 1px 0 #ffffff0a;
+    inset 0 0 0 1px var(--border),
+    inset 0 1px 0 var(--rail-glass-edge);
 }
 
 .bot-rail .rail-disc svg {
@@ -778,7 +750,7 @@
   padding: 0 11px;
   gap: 11px;
   color: var(--rail-ink-wide);
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 470;
   letter-spacing: -0.014em;
   line-height: 20px;
@@ -833,7 +805,7 @@
   min-width: 20px;
   margin-left: auto;
   padding: 0 6px;
-  border-radius: 10px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--rail-ink) 10%, transparent);
   color: var(--rail-ink);
   font-size: 11.5px;
@@ -906,20 +878,31 @@
   --chosen: color-mix(in srgb, var(--rail-focus) 16%, var(--sidebar));
 }
 
-.redesign-shell[data-names-open] .bot-rail .rail-bot {
-  --chosen: color-mix(in srgb, var(--rail-focus) 16%, var(--sidebar));
-}
-
 .redesign-shell[data-names-open] .bot-rail
   :is(.rail-destination[aria-current="page"], .rail-bot[aria-current="page"]:not([data-lifting]), .rail-gear[aria-current="page"]) {
   background:
     linear-gradient(120deg, color-mix(in srgb, var(--rail-glass-light) 50%, transparent), transparent 50%),
     var(--chosen);
   box-shadow:
-    inset 0 1px color-mix(in srgb, white 10%, transparent),
-    inset 0 0 0 1px color-mix(in srgb, var(--rail-ink) 4%, transparent);
+    inset 0 1px color-mix(in srgb, var(--rail-glass-light) 10%, transparent),
+    inset 0 0 0 1px var(--rail-glass-edge);
   color: var(--rail-ink);
   font-weight: 570;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-bot[aria-current="page"]:not([data-lifting]) {
+  box-shadow:
+    inset 0 1px color-mix(in srgb, var(--rail-glass-light) 10%, transparent),
+    inset 0 0 0 1px var(--bot-edge),
+    inset 0 0 0 1px var(--rail-glass-edge);
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-bot[aria-current="page"] .rail-notice {
+  color: var(--bot-marker);
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-bot[aria-current="page"] .rail-unread {
+  background: var(--bot-marker);
 }
 
 .redesign-shell[data-names-open] .bot-rail .rail-destination[aria-current="page"] .rail-icon {
@@ -1093,7 +1076,7 @@
   border-radius: 50%;
   box-shadow:
     0 0 0 1.5px var(--sidebar),
-    0 3px 9px #0003;
+    var(--elevation-draft);
 }
 
 .bot-rail .rail-list[data-reordering] [data-lifting] .rail-orb::before,
@@ -1124,9 +1107,7 @@
 .bot-rail .rail-list [data-lifting][data-paired] .rail-orb {
   scale: 1;
   transform: translate(6px, calc(3px + var(--seatY, 0px))) scale(0.77);
-  box-shadow:
-    0 0 0 1.5px var(--rail-paper),
-    0 1px 3px #0001;
+  box-shadow: 0 0 0 1.5px var(--rail-paper);
 }
 
 .redesign-shell[data-names-open] .bot-rail .rail-list [data-pair-target] .rail-label {
@@ -1150,12 +1131,11 @@
   left: 0;
   z-index: 80;
   padding: 6px 10px;
-  border-radius: 3px;
+  border-radius: var(--radius);
   background: var(--popover);
   box-shadow:
     inset 0 0 0 1px var(--border),
-    0 3px 8px -4px #0e15231c,
-    0 14px 38px -10px #10152626;
+    var(--elevation-glaze);
   color: var(--popover-foreground);
   font-size: 12px;
   font-weight: 520;
@@ -1177,7 +1157,7 @@
   inset-inline: 9px;
   z-index: 1;
   height: 2px;
-  border-radius: 2px;
+  border-radius: var(--rail-radius);
   background: linear-gradient(
     90deg,
     var(--carryColor) 0 20%,
@@ -1282,7 +1262,7 @@
   background: color-mix(in srgb, var(--sidebar) 96%, var(--rail-ink));
   box-shadow:
     inset 0 0 0 1px var(--rail-rule),
-    0 3px 14px #0002;
+    var(--elevation-draft);
   pointer-events: none;
 }
 
@@ -1405,6 +1385,21 @@
 .rail-group-editor [data-slot="dialog-title"] {
   font-size: 17px;
   letter-spacing: -0.028em;
+  @variant phone {
+    font-size: 18px;
+  }
+}
+
+.rail-group-field input {
+  height: 40px;
+  @variant phone {
+    height: 44px;
+    font-size: var(--text-input);
+  }
+}
+
+.rail-pair-editor .rail-group-field input {
+  height: 36px;
 }
 
 .rail-group-field {
@@ -1415,7 +1410,6 @@
 }
 
 .rail-group-field input {
-  height: 40px;
   margin-top: 7px;
 }
 
@@ -1436,7 +1430,7 @@
 
 .rail-group-members-title > span + span,
 .rail-group-actions small {
-  color: color-mix(in srgb, var(--muted-foreground) 85%, var(--popover));
+  color: var(--soft);
   font-size: 12px;
   font-weight: 430;
   letter-spacing: -0.005em;
@@ -1458,7 +1452,7 @@
   min-height: 42px;
   padding: 4px 8px;
   gap: 10px;
-  border-radius: 3px;
+  border-radius: var(--radius);
   cursor: pointer;
   font-size: 13.5px;
   font-weight: 470;
@@ -1481,7 +1475,7 @@
   flex-shrink: 2;
   max-width: 38%;
   margin-left: auto;
-  color: color-mix(in srgb, var(--muted-foreground) 85%, var(--popover));
+  color: var(--soft);
   font-size: 11.5px;
 }
 
@@ -1496,7 +1490,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .rail-group-choice:hover {
-    background: color-mix(in srgb, var(--foreground) 5%, transparent);
+    background: var(--accent);
   }
 }
 
@@ -1521,13 +1515,12 @@
 }
 
 .rail-pair-editor [data-slot="dialog-title"] {
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 610;
   letter-spacing: -0.016em;
 }
 
 .rail-pair-editor .rail-group-field input {
-  height: 36px;
   margin-top: 0;
 }
 
@@ -1555,12 +1548,3 @@
   white-space: nowrap;
 }
 
-@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
-  .rail-group-editor [data-slot="dialog-title"] {
-    font-size: 18px;
-  }
-  .rail-group-field input {
-    height: 44px;
-    font-size: 16px;
-  }
-}

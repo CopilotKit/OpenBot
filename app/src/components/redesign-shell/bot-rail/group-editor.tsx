@@ -31,6 +31,7 @@ import {
   groups,
 } from "@/lib/sidebar-layout/rail-order";
 import { queryClient } from "@/query-client";
+import { useShell } from "../shell-state";
 import type { Held } from "./rail-drag";
 import type { RailModel } from "./rail-model";
 
@@ -60,6 +61,7 @@ export function GroupEditor({
   onSaved: (group: BotGroup, made: boolean) => void;
 }) {
   const { order, profiles, nameOf } = model;
+  const { small } = useShell();
   const group =
     editing.kind === "edit" ? groups(order).find((g) => g.id === editing.groupId) : undefined;
   const pair = editing.kind === "pair" ? editing.bots : null;
@@ -136,14 +138,14 @@ export function GroupEditor({
 
   // Beside the rail for a pair, centred on the two orbs, as the design opens it.
   const beside =
-    editing.kind === "pair" && editing.anchor && !window.matchMedia("(max-width: 820px)").matches
+    editing.kind === "pair" && editing.anchor && !small
       ? railSide(editing.anchor)
       : undefined;
 
   return (
     <Dialog onOpenChange={(open) => !open && close()} open>
       <DialogContent
-        className={pair ? "rail-pair-editor" : "rail-group-editor"}
+        className={pair ? "rail-pair-editor shadow-dialog" : "rail-group-editor shadow-dialog"}
         showCloseButton={false}
         style={beside}
       >
@@ -293,7 +295,7 @@ export function RemoveGroup({
   const remove = useMutation(deleteBotGroupMutationOptions(queryClient));
   return (
     <Dialog onOpenChange={(open) => !open && onClose()} open>
-      <DialogContent className="rail-remove-group" showCloseButton={false}>
+      <DialogContent className="shadow-dialog" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>Remove group?</DialogTitle>
           <DialogDescription>

@@ -1,7 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
-  type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
   useCallback,
@@ -12,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { BotOrb, orbColor } from "@/components/agents/bot-orb";
+import { BotOrb } from "@/components/agents/bot-orb";
 import {
   IconChevronDown,
   IconChevronRight,
@@ -27,8 +26,8 @@ import {
 import { toast } from "@/components/ui/toast";
 import { setAgentPinnedMutationOptions } from "@/lib/agents/mutations";
 import type { BotGroup, PlaceBotInOrderRequest } from "@/lib/sidebar-layout/types";
+import { finishAttributes } from "@/lib/finish";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
-import { orbLook } from "@/lib/orb-look";
 import {
   placeBotMutationOptions,
   updateBotGroupMutationOptions,
@@ -197,7 +196,7 @@ export function BotRail() {
       busy: () => latest.current.editing !== null || document.querySelector("[role=dialog]") !== null,
       ungroupTarget: () => ungroupRef.current,
       nameOf: (id) => latest.current.model.nameOf(id),
-      colorOf: (id) => colorOf(latest.current.model, id),
+      colorOf: (id) => colorOf(list, id),
       order: () => latest.current.model.source ?? latest.current.model.order,
       onLift: () => setCarrying(true),
       onEnd: () => {
@@ -451,9 +450,10 @@ export function BotRail() {
   );
 }
 
-function colorOf(model: RailModel, botId: string): string {
-  const seed = model.profiles.get(botId)?.avatarSeed ?? botId;
-  return orbColor(orbLook(seed));
+/** A Bot's colour as its row draws it, in its finish and the current theme. */
+function colorOf(list: HTMLElement, botId: string): string {
+  const row = list.querySelector<HTMLElement>(`[data-bot-row="${CSS.escape(botId)}"]`);
+  return row ? getComputedStyle(row).getPropertyValue("--bot").trim() : "";
 }
 
 function BotRow({
@@ -494,8 +494,8 @@ function BotRow({
         data-unread={signal === "unread" ? "" : undefined}
         id={`rail-bot-${botId}`}
         onClick={() => onOpen(botId)}
-        style={{ "--bot": colorOf(model, botId) } as CSSProperties}
         type="button"
+        {...finishAttributes(profile?.avatarSeed ?? botId)}
       >
         <span aria-hidden="true" className="rail-orb">
           <BotOrb name={name} seed={profile?.avatarSeed ?? botId} size={28} />
