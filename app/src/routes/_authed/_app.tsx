@@ -24,9 +24,11 @@ import { MovedElsewhereBanner } from "@/components/moves/moved-elsewhere-banner"
 import { UnlessOnboarding } from "@/components/onboarding/connected-tab";
 import { FirstTaskArrival } from "@/components/onboarding/first-task-arrival";
 import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
+import { RedesignFrame } from "@/components/redesign-shell/frame";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { useRedesign } from "@/lib/deployment/queries";
 import {
   CONVERSATIONS,
   isBotAdminPath,
@@ -58,8 +60,12 @@ function RouteComponent() {
     select: (state) => isBotAdminPath(state.location.pathname),
   });
   const role = useQuery(currentUserQueryOptions()).data?.role;
+  const redesign = useRedesign();
   // The organization-admin view supplies its own settings frame.
   if (botAdmin && isOrganizationAdmin(role)) return <Outlet />;
+
+  // The new design, only where the server offers it; today's frame everywhere else.
+  if (redesign) return <RedesignFrame />;
 
   if (Frame) {
     return (
