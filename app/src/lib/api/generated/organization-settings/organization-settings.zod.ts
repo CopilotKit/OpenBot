@@ -104,6 +104,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether the server keeps a main chat per person and Bot (openMainConversation), with its subthreads (createSubthread, subthreadsOf on listConversations), who drives each (takeOverConversation, handBackConversation), work tags on messages, and unread decided by the server. Absent from a server older than it.",
       ),
+    personalOrder: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a person can arrange their own sidebar on the server, the same on every app they use: their Bot order and Bot groups (getBotOrder), the order of their pinned conversations (placePinnedConversation), archiving a conversation (archived on updateConversation), listConversations' archived and driver filters, and bringing back an entry they took off their Tasks list (restoreTaskListEntry). Absent from a server older than it, which serves none of them.",
+      ),
     listEntryChanges: zod
       .boolean()
       .optional()

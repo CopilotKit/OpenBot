@@ -161,6 +161,75 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/task-list/{taskListEntryId}/restore:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+      - name: taskListEntryId
+        in: path
+        required: true
+        description: >-
+          The entry's id on the list, as TaskListEntry's id gives it: its kind
+          and its source's id, such as item:<id> or question:<id>.
+        schema:
+          type: string
+          minLength: 3
+          maxLength: 300
+          pattern: ^[a-z_]+:\S+$
+    post:
+      tags: [Tasks]
+      operationId: restoreTaskListEntry
+      summary: Bring back an entry the person dismissed or finished
+      description: >-
+        Undo taking an entry off the person's Tasks list, whatever its kind:
+        an item or a question they dismissed goes back to Needs you, and a
+        task they marked done opens again, as reopenTask does. It answers
+        nothing and starts nothing: it puts back what was there. An entry
+        that is still on the list is answered as it stands. Nothing taken off
+        the list is ever deleted, so an entry can be brought back however long
+        ago it went. What can't be undone is refused 409 with
+        TASK_LIST_ENTRY_NOT_RESTORABLE: an approval decided, a question
+        answered, an item started or replaced by a newer one, a hand-off
+        stopped. Only the person themselves may, by me or by their own id;
+        another person's entry is not found. Offered only where getDeployment
+        says personalOrder.
+      security:
+        - webSession: []
+        - appOAuth: [tasks:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The entry on the Tasks list, as it stands now.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListEntry'
+              examples:
+                answer:
+                  $ref: '#/components/examples/TaskListTaskEntryExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/TaskListEntryNotFound'
+        '409':
+          $ref: '#/components/responses/TaskListEntryNotRestorable'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/paused-runs/{pausedRunId}/answer:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -970,6 +1039,61 @@ components:
           format: date-time
           description: When it was posted.
   responses:
+    TaskListEntryNotFound:
+      description: >-
+        No entry has that id for the person: its source does not exist or is
+        another person's, its kind is one this server doesn't know, or the
+        organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: Couldn't find that entry.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    TaskListEntryNotRestorable:
+      description: >-
+        The entry left the list in a way that can't be undone: an approval
+        decided, a question answered, an item started or replaced, a hand-off
+        stopped (TASK_LIST_ENTRY_NOT_RESTORABLE). Or the Idempotency-Key was
+        used for a different request (IDEMPOTENCY_KEY_CONFLICT) or is still
+        being answered (IDEMPOTENCY_IN_PROGRESS), as IdempotencyConflict says.
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            answered:
+              value:
+                type: https://open.bot/errors/task-list-entry-not-restorable
+                title: This can't be brought back.
+                status: 409
+                detail: This was answered, so it can't be brought back.
+                code: TASK_LIST_ENTRY_NOT_RESTORABLE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     TaskListTaskNotFound:
       description: >-
         The task does not exist or is another person's, or the organization
