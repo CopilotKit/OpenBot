@@ -1,10 +1,15 @@
 import { Link } from "@tanstack/react-router";
 import { BotOrb } from "@/components/agents/bot-orb";
 import {
+  BOT_SETTINGS_PANEL,
+  openBotSettings,
+} from "@/components/bot-settings/bot-settings-panel";
+import {
   IconArrowLeft,
   IconArrowRight,
   IconChevronDown,
 } from "@/components/icons";
+import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
 import type { AgentChannel } from "@/lib/channels/queries";
 import { useMainChats } from "@/lib/deployment/queries";
 import { BACK_TYPE, BOT_DETAILS_TYPE, HEADING_TYPE } from "./type";
@@ -33,9 +38,31 @@ export function MainChatHeading({
     | undefined;
 }) {
   const on = useMainChats();
+  const panel = useSidePanelIfAny();
   const place = on ? chatPlaceOf(channel) : null;
   if (!place || !bot) return null;
-  if (place.kind === "main")
+  if (place.kind === "main") {
+    const look = `flex h-[34px] max-w-full items-center justify-start gap-[7px] rounded-md px-[7px] hover:bg-muted phone:min-h-11 phone:min-w-11 phone:gap-2 phone:px-[5px] ${BOT_DETAILS_TYPE}`;
+    const face = (
+      <>
+        {/* Beside the Bot list the orb is already there; on a phone it is the only one. */}
+        <span className="hidden shrink-0 phone:inline-flex">
+          <BotOrb
+            finish={bot.finish}
+            name={bot.name}
+            seed={bot.seed}
+            size={21}
+          />
+        </span>
+        <span className="min-w-0 truncate">
+          <bdi>{bot.name}</bdi>
+        </span>
+        <IconChevronDown aria-hidden className="size-3.5 shrink-0 text-soft" />
+      </>
+    );
+    const settingsOpen =
+      panel?.current?.name === BOT_SETTINGS_PANEL &&
+      panel.current.bot === bot.id;
     return (
       <h1
         aria-label={`Chat with ${bot.name}`}
@@ -44,32 +71,35 @@ export function MainChatHeading({
         id="pageHeading"
         tabIndex={-1}
       >
-        <Link
-          aria-label={`${bot.name} settings`}
-          className={`flex h-[34px] max-w-full items-center justify-start gap-[7px] rounded-md px-[7px] hover:bg-muted phone:min-h-11 phone:min-w-11 phone:gap-2 phone:px-[5px] ${BOT_DETAILS_TYPE}`}
-          params={{ agentId: bot.id }}
-          title="Bot settings"
-          to="/bots/$agentId/settings"
-        >
-          {/* Beside the Bot list the orb is already there; on a phone it is the only one. */}
-          <span className="hidden shrink-0 phone:inline-flex">
-            <BotOrb
-              finish={bot.finish}
-              name={bot.name}
-              seed={bot.seed}
-              size={21}
-            />
-          </span>
-          <span className="min-w-0 truncate">
-            <bdi>{bot.name}</bdi>
-          </span>
-          <IconChevronDown
-            aria-hidden
-            className="size-3.5 shrink-0 text-soft"
-          />
-        </Link>
+        {panel ? (
+          // The design's Bot settings: the panel beside this chat, as the rail's sliders open it.
+          <button
+            aria-expanded={settingsOpen}
+            aria-label={`${bot.name} settings`}
+            className={look}
+            onClick={() =>
+              openBotSettings(panel, { botId: bot.id, chatId: channel.id })
+            }
+            title="Bot settings"
+            type="button"
+          >
+            {face}
+          </button>
+        ) : (
+          // Drawn outside the new design's frame: the Bot's settings page, as before.
+          <Link
+            aria-label={`${bot.name} settings`}
+            className={look}
+            params={{ agentId: bot.id }}
+            title="Bot settings"
+            to="/bots/$agentId/settings"
+          >
+            {face}
+          </Link>
+        )}
       </h1>
     );
+  }
   const title = channel.name;
   return (
     <div

@@ -19,6 +19,10 @@ import {
   NONE_DELEGATING,
 } from "@/components/app-sidebar/conversations-panel";
 import {
+  BOT_SETTINGS_PANEL,
+  openBotSettings,
+} from "@/components/bot-settings/bot-settings-panel";
+import {
   conversationDraftKey,
   readSavedDraft,
   savedDraftKey,
@@ -399,12 +403,14 @@ export function ScopedList({
           name: bot?.name ?? "",
           seed: bot?.avatarSeed || scope.botId,
           finish: bot?.finish,
+          // The design's sliders: Bot settings opens in the side panel, beside what is open. On a
+          // phone the list is in that panel, so Bot settings comes in over it and Back returns.
           openDetails: () => {
-            void navigate({
-              to: "/bots/$agentId",
-              params: { agentId: scope.botId },
+            openBotSettings(panel, {
+              botId: scope.botId,
+              chatId: openId ?? null,
             });
-            leave();
+            if (!phone && shell.small) shell.setRailsOpen(false);
           },
           openMain: () => {
             void openMain.open(scope.botId);
@@ -571,7 +577,7 @@ const noCounts = (): Record<DriverFilter, number | null> => ({
   all: null,
 });
 
-/** The Bot's main chat and its details, at the top of its list. */
+/** The Bot's main chat and its settings ("{Bot} settings"), at the top of its list. */
 function BotHeader({
   botId,
   name,
@@ -589,6 +595,10 @@ function BotHeader({
   openDetails: () => void;
 }) {
   const current = useMainChatOpen(botId);
+  const shown = useSidePanel().current;
+  // Expanded while this Bot's settings are in the panel, as the design marks its sliders.
+  const settingsOpen =
+    shown?.name === BOT_SETTINGS_PANEL && shown.bot === botId;
   return (
     <div className="returnRow" id="returnRow" {...rowFinish(seed, finish)}>
       <button
@@ -608,11 +618,12 @@ function BotHeader({
         <ListIcon.chat aria-hidden="true" />
       </button>
       <button
-        aria-label="Bot details"
+        aria-expanded={settingsOpen}
+        aria-label={`${name} settings`}
         className="botConfig"
         id="railDetails"
         onClick={openDetails}
-        title="Bot details"
+        title={`${name} settings`}
         type="button"
       >
         <ListIcon.details aria-hidden="true" />

@@ -79,6 +79,11 @@ export function useSidePanel(): SidePanel {
   return panel;
 }
 
+/** The side panel where the new design's frame is drawn, else null (a screen also drawn outside it). */
+export function useSidePanelIfAny(): SidePanel | null {
+  return useContext(SidePanelContext);
+}
+
 export type PanelOptions = {
   /**
    * What the head's title draws in place of `label`, such as the phone's Subthreads chooser. `label`
